@@ -39,7 +39,7 @@ FString HmWords(const std::string& S) { return HmF(S).Replace(TEXT("_"), TEXT(" 
 const FLinearColor CPaper(0.93f, 0.91f, 0.83f, 1.0f);
 const FLinearColor CMargin(0.97f, 0.96f, 0.92f, 1.0f);
 const FLinearColor CInk(0.08f, 0.08f, 0.08f, 1.0f);
-const FLinearColor CGrid(0.15f, 0.15f, 0.15f, 0.55f);
+const FLinearColor CGrid(0.15f, 0.15f, 0.15f, 0.275f);  // the owner, 27 Nov 2026: half as strong, under the map's own lines
 const FLinearColor CContour(0.62f, 0.40f, 0.20f, 0.75f);
 const FLinearColor CWood(0.67f, 0.83f, 0.58f, 1.0f);
 const FLinearColor CWater(0.60f, 0.79f, 0.92f, 1.0f);
