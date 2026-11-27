@@ -172,7 +172,10 @@ public:
             osa_callsign_ = d.osa_callsign;
         }
         runner_ = std::make_unique<ScenarioRunner>(std::move(def), std::move(console));
-        if (osa_) runner_->SetExternalLauncher(osa_callsign_);
+        if (osa_) {
+            runner_->SetExternalLauncher(osa_callsign_);
+            osa_->ServeFrom(runner_->MutableBattery(), osa_callsign_);  // its TZM and fuel truck are the post's battery's
+        }
         faction_ = d.faction;
         if (regiment_) {  // O7: the regiment's places are the session's anchors
             regiment_->SetPlaces(
@@ -513,6 +516,7 @@ public:
                 sv.id = v.def.id;
                 sv.position = v.position;
                 if (v.def.kind == BatteryVehicleKind::Reload || v.def.kind == BatteryVehicleKind::Fuel) sv.stock = v.stock;
+                if (v.def.kind == BatteryVehicleKind::Reload) sv.fuel_l = v.fuel_l;
                 if (v.def.kind == BatteryVehicleKind::Launcher) {
                     all = all && v.deployed;
                     if (const BatteryFire* f = r.GetBatteryFire()) {

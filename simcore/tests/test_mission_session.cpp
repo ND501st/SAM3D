@@ -588,3 +588,117 @@ SC_TEST("supply in the session (17.4): the battery's march while the TZM is away
     tzm = r.GetBattery()->Find("TZM");
     SC_EXPECT(tzm != nullptr && tzm->away && !tzm->absent);
 }
+
+SC_TEST("mission session (O3): the Osa beside the post is refuelled by the post's battery, from the TZM's fuel, not its missiles") {
+    campaign::MissionSessionDef d;
+    d.scenario = kData + "/scenarios/pu12m_mission_cover.json";
+    d.briefings = "campaign/briefings.json";
+    d.osa_scenario = kData + "/scenarios/osa_mission_cover.json";
+    d.osa_callsign = "21";
+    d.hours = 4.0;
+    campaign::MissionSession s;
+    std::string e;
+    SC_EXPECT(s.Start(d, kData, &e));
+    if (s.Osa() == nullptr) {
+        std::printf("    %s\n", e.c_str());
+        return;
+    }
+    ScenarioRunner& post = s.Runner();
+    ScenarioRunner& osa = *s.Osa();
+    const FuelModel* fuel = osa.Fuel();
+    SC_EXPECT(fuel != nullptr);
+    if (fuel == nullptr) return;
+    // The turbine burns the tank to its reserve; the commander asks; a service vehicle of the post's battery comes.
+    bool asked = false, refilled = false, served_by_post = false;
+    double missiles_before = -1.0;
+    std::string server;
+    while (post.Time() < 4.0 * 3600.0 && !post.Finished() && !refilled) {
+        s.Step(0.5);
+        asked = asked || fuel->Requested();
+        for (const Battery::Vehicle& v : post.GetBattery()->Vehicles()) {
+            if (v.serving == "21" && v.service == Battery::Service::Refuel) {
+                served_by_post = true;
+                server = v.def.id;
+                if (missiles_before < 0.0 && v.def.kind == BatteryVehicleKind::Reload) missiles_before = v.stock;
+            }
+        }
+        refilled = asked && fuel->LevelL() >= fuel->TankL() - 1e-6;
+    }
+    std::printf("    asked %d, served by the post's %s, refilled %d at %.0f s\n", asked ? 1 : 0, server.c_str(), refilled ? 1 : 0, post.Time());
+    SC_EXPECT(asked && served_by_post && refilled);
+    // The Osa's own scenario's TZM never left.
+    for (const Battery::Vehicle& v : osa.GetBattery()->Vehicles()) SC_EXPECT(v.serving.empty());
+    const Battery::Vehicle* tzm = post.GetBattery()->Find(server);
+    SC_EXPECT(tzm != nullptr);
+    if (tzm != nullptr && tzm->def.kind == BatteryVehicleKind::Reload) {
+        SC_EXPECT_NEAR(tzm->stock, missiles_before, 1e-9);  // its missiles untouched
+        SC_EXPECT(tzm->fuel_l < 600.0 - 100.0);             // its own fuel handed over
+    }
+    // The crew saw it come alongside.
+    bool seen = false;
+    for (const DebriefEntry& en : osa.Log().Entries()) seen = seen || (en.who == server && en.detail.find("alongside 21") != std::string::npos);
+    SC_EXPECT(seen);
+}
+
+SC_TEST("mission session (O3): the launchers answer on the battery net in turn, and the radiotelephonist writes every read-back") {
+    campaign::MissionSessionDef d;
+    d.scenario = kData + "/scenarios/pu12m_mission_cover.json";
+    campaign::MissionSession s;
+    std::string e;
+    SC_EXPECT(s.Start(d, kData, &e));
+    ScenarioRunner& r = s.Runner();
+    const command::BatteryOrderNet* net = r.GetBatteryOrders();
+    SC_EXPECT(net != nullptr);
+    if (net == nullptr) return;
+    // Every word on the net as it is spoken (its end): one speaker at a time, the pause between them.
+    std::map<std::string, double> last;
+    std::vector<double> spoken;
+    while (r.Time() < 3600.0 && !r.Finished()) {
+        s.Step(0.2);
+        for (const char* v : {"21", "22", "23", "24", "TZM"}) {
+            const command::BatteryOrderNet::Word* w = net->LastFrom(v);
+            if (w == nullptr || w->mean != "radio_voice") continue;
+            auto it = last.find(v);
+            if (it != last.end() && std::fabs(it->second - w->t) < 1e-9) continue;
+            last[v] = w->t;
+            spoken.push_back(w->t);
+        }
+    }
+    std::sort(spoken.begin(), spoken.end());
+    const double turn = net->Def().say_s + net->Def().turn_gap_s;
+    int overlapping = 0;
+    for (std::size_t i = 1; i < spoken.size(); ++i) overlapping += spoken[i] - spoken[i - 1] < turn - 1e-6 ? 1 : 0;
+    std::printf("    %zu replies on the net, %d on top of another\n", spoken.size(), overlapping);
+    SC_EXPECT(spoken.size() >= 5);
+    SC_EXPECT(overlapping == 0);
+    // Nobody is called again for an answer still waiting its turn on the net.
+    int again = 0;
+    for (const command::BatteryOrderRecord& o : net->Book().Orders()) {
+        for (const command::OrderLeg& l : o.to) again += l.mean == "radio_voice" && l.sent.size() > 1 ? 1 : 0;
+    }
+    // What reached the commander is on the journal's page: every read-back and report he heard written (in the short
+    // form when others wait behind it), every report logged.
+    int replies = 0, written = 0, brief = 0;
+    for (const DebriefEntry& en : r.Log().Entries()) {
+        if (en.what != "battery order") continue;
+        for (const char* w : {"repeated back", "reported", "cannot"}) replies += en.detail.rfind(w, 0) == 0 ? 1 : 0;
+    }
+    for (const RadioJournalEntry& j : r.Journal().Written()) {
+        if (j.from == "Battery commander") continue;
+        for (const char* v : {"21", "22", "23", "24", "TZM"}) written += j.from == v ? 1 : 0;
+        brief += j.brief ? 1 : 0;
+    }
+    int reported = 0, logged = 0;
+    for (const command::BatteryOrderRecord& o : net->Book().Orders()) {
+        for (const command::OrderLeg& l : o.to) {
+            if (!l.Has(command::OrderStep::Reported)) continue;
+            ++reported;
+            logged += l.Has(command::OrderStep::Logged) ? 1 : 0;
+        }
+    }
+    std::printf("    called again %d; %d of %d replies written (%d short); %d of %d reports logged; %d lines lost unwritten\n", again,
+                written, replies, brief, logged, reported, r.Journal().Forgotten());
+    SC_EXPECT(again == 0);
+    SC_EXPECT(replies >= 10 && written == replies && brief > 0);
+    SC_EXPECT(reported >= 5 && logged == reported);
+}

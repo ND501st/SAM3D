@@ -59,6 +59,7 @@ struct BatteryTactics {
     double ambush_dwell_s = 1200.0;
     double alongside_offset_m = 8.0;
     double tzm_capacity = 12.0;
+    double tzm_fuel_l = 600.0;  // the fuel a TZM carries for the launchers (apart from its missiles)
     double fuel_truck_capacity_l = 3800.0;
     double slot_tolerance_m = 15.0;
     double breakdown_per_100km = 0.0;  // a fault on the march, each vehicle, per 100 km (0: none; G3.5, a fixed chance while G6 is on hold)
@@ -101,6 +102,7 @@ struct BatteryVehicleDef {
     double sector_from_deg = 0.0;
     double sector_to_deg = 0.0;
     double stock = -1.0;  // a TZM's missiles (a fuel truck's litres) at the start; < 0: the tactics' full load
+    double fuel_l = -1.0; // a TZM's fuel for the launchers at the start; < 0: the tactics' full load
     int missiles = -1;    // a launcher's missiles at the start (a campaign's session resumed: track O, O1); < 0: a full load
 };
 
@@ -199,7 +201,7 @@ public:
             {"threat_range_m", &t.threat_range_m},         {"water_speed_mps", &t.water_speed_mps},
             {"river_standoff_m", &t.river_standoff_m},     {"ambush_dwell_s", &t.ambush_dwell_s},
             {"alongside_offset_m", &t.alongside_offset_m}, {"tzm_capacity", &t.tzm_capacity},
-            {"fuel_truck_capacity_l", &t.fuel_truck_capacity_l}};
+            {"tzm_fuel_l", &t.tzm_fuel_l},                 {"fuel_truck_capacity_l", &t.fuel_truck_capacity_l}};
         // Optional: the board's warning time (board_reading.hpp).
         const std::pair<const char*, double*> optional[] = {
             {"warning_s", &t.warning_s}, {"zone_edge_m", &t.zone_edge_m}, {"short_halt_in_column_m", &t.short_halt_in_column_m},
@@ -274,6 +276,7 @@ public:
         bool deployed = false;     // stopped and deployed (short halt or formation slot reached and set up)
         double deploy_done_s = -1.0;
         double stock = 0.0;        // a TZM: missiles aboard; a fuel truck: litres aboard
+        double fuel_l = 0.0;       // a TZM: the litres it carries for the launchers (never its missiles)
         // A service run (a TZM or fuel truck going alongside another vehicle): the served vehicle, and where to go back to.
         std::string serving;
         Service service = Service::Reload;
@@ -336,6 +339,7 @@ public:
             v.position = d.start;
             v.goal = d.start;
             if (d.kind == BatteryVehicleKind::Reload) v.stock = d.stock >= 0.0 ? d.stock : tactics_.tzm_capacity;
+            if (d.kind == BatteryVehicleKind::Reload) v.fuel_l = d.fuel_l >= 0.0 ? d.fuel_l : tactics_.tzm_fuel_l;
             if (d.kind == BatteryVehicleKind::Fuel) v.stock = d.stock >= 0.0 ? d.stock : tactics_.fuel_truck_capacity_l;
             rank_.push_back(vehicles_.size());
             vehicles_.push_back(v);
@@ -472,6 +476,7 @@ public:
             }
             v.helping.clear();
             if (v.def.kind == BatteryVehicleKind::Reload) v.stock = tactics_.tzm_capacity;
+            if (v.def.kind == BatteryVehicleKind::Reload) v.fuel_l = tactics_.tzm_fuel_l;
             if (v.def.kind == BatteryVehicleKind::Fuel) v.stock = tactics_.fuel_truck_capacity_l;
         }
         events_.push_back({t, "Battery commander", "rested and repaired: the faults mended, the TZM and the fuel truck full"});
@@ -849,12 +854,23 @@ public:
         if (target == nullptr) return false;
         for (const Vehicle& v : vehicles_)
             if (v.serving == target->def.id && v.service == kind && !v.returning) return true;  // already on its way
+        // On the move the column keeps its order: the run waits for the next halt (a scheduled halt's checks and fuel).
+        const std::string at_halt = target->def.id + (kind == Service::Reload ? "/reload/halt" : "/refuel/halt");
+        if (mode_ == Mode::Marching || mode_ == Mode::Forming) {
+            if (std::find(told_nothing_.begin(), told_nothing_.end(), at_halt) == told_nothing_.end()) {
+                told_nothing_.push_back(at_halt);
+                events_.push_back({t, "Battery commander", std::string(kind == Service::Reload ? "reload" : "refuel") + " for " +
+                                                               target->def.callsign + ": at the next halt"});
+            }
+            return false;
+        }
+        told_nothing_.erase(std::remove(told_nothing_.begin(), told_nothing_.end(), at_halt), told_nothing_.end());
         Vehicle* best = nullptr;
         double best_d = 1e18;
         for (Vehicle& v : vehicles_) {
             const bool fits = kind == Service::Reload ? v.def.kind == BatteryVehicleKind::Reload
                                                       : (v.def.kind == BatteryVehicleKind::Fuel || v.def.kind == BatteryVehicleKind::Reload);
-            if (!fits || !v.serving.empty() || v.away || v.stock <= 0.0) continue;
+            if (!fits || !v.serving.empty() || v.away || Carries(v, kind) <= 0.0) continue;
             // a fuel truck is preferred for fuel; a TZM only if no fuel truck can come
             const double d = Dist(v.position, target->position) + (kind == Service::Refuel && v.def.kind == BatteryVehicleKind::Reload ? 1e7 : 0.0);
             if (d < best_d) {
@@ -894,8 +910,9 @@ public:
         if (target == nullptr) return;
         for (Vehicle& v : vehicles_) {
             if (v.serving != target->def.id || v.service != kind || !v.alongside) continue;
-            v.stock = std::max(0.0, v.stock - amount);
-            if (v.stock <= 0.0) Release(v, t, "empty");
+            double& load = kind == Service::Refuel && v.def.kind == BatteryVehicleKind::Reload ? v.fuel_l : v.stock;
+            load = std::max(0.0, load - amount);
+            if (load <= 0.0) Release(v, t, "empty");
             return;
         }
     }
@@ -904,7 +921,7 @@ public:
         const Vehicle* target = vehicle.empty() ? Own() : Find(vehicle);
         if (target == nullptr) return -1.0;
         for (const Vehicle& v : vehicles_) {
-            if (v.serving == target->def.id && v.service == kind && v.alongside) return v.stock;
+            if (v.serving == target->def.id && v.service == kind && v.alongside) return Carries(v, kind);
         }
         return -1.0;
     }
@@ -924,6 +941,11 @@ public:
 
 private:
     static double Dist(const Vec3& a, const Vec3& b) { return std::hypot(a.x - b.x, a.y - b.y); }
+    // What a service vehicle has for this service: a TZM's missiles to reload, its own fuel to refuel (never its
+    // missiles counted as litres); a fuel truck's litres.
+    static double Carries(const Vehicle& v, Service kind) {
+        return kind == Service::Refuel && v.def.kind == BatteryVehicleKind::Reload ? v.fuel_l : v.stock;
+    }
     static std::string Fmt(double v) { return std::to_string(static_cast<long long>(std::llround(v))); }
 
     void BuildArcs() {

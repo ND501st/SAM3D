@@ -44,6 +44,7 @@ struct BatteryOrdersDef {
     double lamps_m = 1000.0;    // lamp signals by night
     double pass_s = 5.0;        // a vehicle commander passing a signal on
     double say_s = 4.0;         // an order, a repeat-back or a report said
+    double turn_gap_s = 1.0;    // on the battery net one speaks at a time: the pause before the next takes it
     double ring_s = 15.0;       // a field telephone on a direct line rung and answered
     double write_s = 20.0;      // the giver's radiotelephonist writes a line in the journal (an NPC's)
     double runner_mps = 5.0 / 3.6;
@@ -274,6 +275,7 @@ public:
                 std::string mean;
                 const double at = WayBack(tr, tr.heard_s + v.callout_delay_s, t, true, mean);
                 if (at >= 0.0) {
+                    TookNet(mean, at);
                     tr.back_s = at;
                     book_.Mark(tr.order, v.post, OrderStep::RepeatedBack, Hour(at));
                     out.push_back({at, tr.order, v.vehicle, v.callsign, "repeated back", mean, "Есть " + tr.words});
@@ -285,6 +287,7 @@ public:
                 std::string mean;
                 const double at = WayBack(tr, tr.cannot_s + v.callout_delay_s, t, false, mean);
                 if (at >= 0.0) {
+                    TookNet(mean, at);
                     tr.cannot_reported_s = at;
                     book_.Cannot(tr.order, v.post, Hour(at), tr.cannot_why);
                     out.push_back({at, tr.order, v.vehicle, v.callsign, "cannot", mean, tr.cannot_text});
@@ -296,6 +299,7 @@ public:
                 std::string mean;
                 const double at = WayBack(tr, tr.done_s + v.callout_delay_s, t, false, mean);
                 if (at >= 0.0) {
+                    TookNet(mean, at);
                     tr.reported_s = at;
                     book_.Mark(tr.order, v.post, OrderStep::Reported, Hour(at));
                     out.push_back({at, tr.order, v.vehicle, v.callsign, "reported", mean, tr.report});
@@ -303,9 +307,12 @@ public:
                 }
             }
         }
-        // A silence: say it again, then the next means, then a runner.
+        // A silence: say it again, then the next means, then a runner. Not while the net is still busy with the others'
+        // answers: his may be waiting its turn (the giver hears them going on, and waits for the net to fall quiet).
+        const bool net_busy = t < net_free_s_ + def_.say_s;
         for (Track& tr : tracks_) {
             if (tr.back_s >= 0.0 || tr.cannot_reported_s >= 0.0) continue;
+            if (net_busy) break;
             const OrderVehicle& v = vehicles_[tr.v];
             ChaseRule rule = def_.chase;
             rule.next_means.erase(std::remove_if(rule.next_means.begin(), rule.next_means.end(),
@@ -418,6 +425,7 @@ private:
         double at = -1.0;
         if (mean == "radio_voice") {
             if (!v.seats && Receives(v, t)) at = t + def_.say_s;
+            TookNet(mean, t + def_.say_s);  // said once on the net for all who hear it
         } else if (mean == "flags" || mean == "lamps") {
             at = SignalTimes(t)[tr.v];
         } else if (mean == "field_telephone") {
@@ -447,7 +455,10 @@ private:
                 mean = m;
             }
         };
-        if (!v.seats && v.set_on && v.on_net && !v.jammed && v.may_call) offer(std::max(from, TransmitsFrom(v)) + def_.say_s, "radio_voice");
+        // On the net he waits his turn: one speaker at a time, in the order the replies come (the call signs' order).
+        if (!v.seats && v.set_on && v.on_net && !v.jammed && v.may_call) {
+            offer(std::max({from, TransmitsFrom(v), net_free_s_}) + def_.say_s, "radio_voice");
+        }
         if (tr.heard_mean == "flags" || tr.heard_mean == "lamps") {
             if (repeat_back) {
                 offer(from + (tr.heard_s - tr.heard_sent_s), tr.heard_mean.c_str());
@@ -470,6 +481,10 @@ private:
     std::string giver_callsign_;
     double hour_at_zero_ = 0.0;
     Vec3 giver_at_;
+    double net_free_s_ = -1e18;  // the battery net free from (the last speaker done and the pause after him)
+    void TookNet(const std::string& mean, double done_s) {
+        if (mean == "radio_voice") net_free_s_ = std::max(net_free_s_, done_s + def_.turn_gap_s);
+    }
     std::function<double(const Vec3&, const Vec3&)> walk_s_;
     bool night_ = false;
     std::vector<OrderVehicle> vehicles_;
@@ -490,7 +505,8 @@ public:
         const std::pair<const char*, double*> fields[] = {{"set_warm_s", &d.set_warm_s}, {"set_tx_s", &d.set_tx_s},
                                                           {"flags_m", &d.flags_m},       {"lamps_m", &d.lamps_m},
                                                           {"pass_s", &d.pass_s},         {"say_s", &d.say_s},
-                                                          {"ring_s", &d.ring_s},         {"write_s", &d.write_s}};
+                                                          {"ring_s", &d.ring_s},         {"write_s", &d.write_s},
+                                                          {"turn_gap_s", &d.turn_gap_s}};
         for (const auto& f : fields) {
             if (!Value(*b, Join("orders", f.first), f.first, *f.second)) return false;
         }

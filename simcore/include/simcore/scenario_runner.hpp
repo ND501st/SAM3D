@@ -5892,17 +5892,20 @@ private:
         UpdateBatteryFire();
         // The TZM or fuel truck alongside: the console's inputs (the launcher's crane and the fuel model act on them).
         bool has_tzm = false, has_fuel = false;
-        for (const Battery::Vehicle& v : battery_->Vehicles()) {
+        for (const Battery::Vehicle& v : ServiceBattery().Vehicles()) {
             has_tzm = has_tzm || v.def.kind == BatteryVehicleKind::Reload;
             has_fuel = has_fuel || v.def.kind == BatteryVehicleKind::Fuel;
         }
-        if (has_tzm) {
-            console_.equipment.SetInput("tzm_alongside", battery_->Alongside("", Battery::Service::Reload) ||
-                                                             battery_->Alongside("", Battery::Service::Refuel));
+        // Which of them is alongside: a TZM's crane or hose, or the fuel truck's hose (the fuel model takes either).
+        bool tzm_on = false, truck_on = false;
+        for (const Battery::Vehicle& v : ServiceBattery().Vehicles()) {
+            if (!v.alongside || v.serving != ServedId()) continue;
+            tzm_on = tzm_on || v.def.kind == BatteryVehicleKind::Reload;
+            truck_on = truck_on || v.def.kind == BatteryVehicleKind::Fuel;
         }
-        if (has_fuel && console_.equipment.HasInput("fuel_truck_alongside")) {
-            console_.equipment.SetInput("fuel_truck_alongside", battery_->Alongside("", Battery::Service::Refuel));
-        }
+        if (has_tzm) console_.equipment.SetInput("tzm_alongside", tzm_on);
+        if (has_fuel && console_.equipment.HasInput("fuel_truck_alongside")) console_.equipment.SetInput("fuel_truck_alongside", truck_on);
+        if (served_from_ != nullptr) SeenServers();
         if (def_.battery_drive_own) {
             if (const Battery::Vehicle* own = battery_->Own()) {
                 SetUnitPosition(Vec3{own->position.x, own->position.y, def_.unit_position.z});
@@ -7593,28 +7596,61 @@ private:
     void ServiceDrills() {
         if (launcher_) {
             const int loaded = launcher_->LoadedCount();
-            if (last_loaded_ >= 0 && loaded > last_loaded_) battery_->Consume("", Battery::Service::Reload, loaded - last_loaded_, time_);
+            Battery& b = ServiceBattery();
+            if (last_loaded_ >= 0 && loaded > last_loaded_) b.Consume(ServedId(), Battery::Service::Reload, loaded - last_loaded_, time_);
             last_loaded_ = loaded;
-            const double aboard = battery_->StockAlongside("", Battery::Service::Reload);  // the crane lifts no more
-            launcher_->SetReloadStock(aboard < 0.0 ? -1 : static_cast<int>(std::floor(aboard + 1e-6)));
-            if (loaded == 0 && launcher_->ShotsFlying().empty() && (CommanderAsks() ? tzm_asked_ : RequestOnAir("the TZM"))) {
-                battery_->RequestService("", Battery::Service::Reload, time_);
+            const double aboard = b.StockAlongside(ServedId(), Battery::Service::Reload);  // the crane lifts no more
+            // A TZM alongside only to refuel lifts no missiles across (its load is counted on a reload run).
+            bool refuel_only = false;
+            for (const Battery::Vehicle& v : b.Vehicles()) {
+                refuel_only = refuel_only || (v.alongside && v.serving == ServedId() && v.def.kind == BatteryVehicleKind::Reload &&
+                                              v.service == Battery::Service::Refuel);
             }
-            if (loaded == launcher_->Capacity()) battery_->Done("", Battery::Service::Reload, time_);
-            if (loaded > 0 && !battery_->Alongside("", Battery::Service::Reload)) tzm_asked_ = false;  // served and gone
+            launcher_->SetReloadStock(aboard >= 0.0 ? static_cast<int>(std::floor(aboard + 1e-6)) : refuel_only ? 0 : -1);
+            if (loaded == 0 && launcher_->ShotsFlying().empty() && (CommanderAsks() ? tzm_asked_ : RequestOnAir("the TZM"))) {
+                b.RequestService(ServedId(), Battery::Service::Reload, time_);
+            }
+            if (loaded == launcher_->Capacity()) b.Done(ServedId(), Battery::Service::Reload, time_);
+            if (loaded > 0 && !b.Alongside(ServedId(), Battery::Service::Reload)) tzm_asked_ = false;  // served and gone
         }
         if (fuel_) {
+            Battery& b = ServiceBattery();
             const double level = fuel_->LevelL();
-            if (last_fuel_l_ >= 0.0 && level > last_fuel_l_) battery_->Consume("", Battery::Service::Refuel, level - last_fuel_l_, time_);
+            if (last_fuel_l_ >= 0.0 && level > last_fuel_l_) b.Consume(ServedId(), Battery::Service::Refuel, level - last_fuel_l_, time_);
             last_fuel_l_ = level;
             if (fuel_->Requested() && (CommanderAsks() ? fuel_asked_ : RequestOnAir("the fuel truck"))) {
-                battery_->RequestService("", Battery::Service::Refuel, time_);
+                b.RequestService(ServedId(), Battery::Service::Refuel, time_);
             }
             if (level >= fuel_->TankL() - 1e-6) {
-                battery_->Done("", Battery::Service::Refuel, time_);
+                b.Done(ServedId(), Battery::Service::Refuel, time_);
                 fuel_asked_ = false;
             }
         }
+    }
+    // Track O, O3: a linked Osa is served by the post's battery, where its TZM and fuel truck are (the Osa's own
+    // scenario's battery is only a copy the post's moves; its service vehicles may stand far off). Null: its own.
+    Battery* served_from_ = nullptr;
+    std::string served_id_;
+    std::string server_seen_;  // the service vehicle the crew last saw alongside (its callsign; "": none)
+    Battery& ServiceBattery() { return served_from_ != nullptr ? *served_from_ : *battery_; }
+    const Battery& ServiceBattery() const { return served_from_ != nullptr ? *served_from_ : *battery_; }
+    // The served vehicle's id in that battery (the battery's own vehicle's id for its own).
+    std::string ServedId() const {
+        if (served_from_ != nullptr) return served_id_;
+        const Battery::Vehicle* own = battery_->Own();
+        return own != nullptr ? own->def.id : std::string();
+    }
+    // Served from another runner's battery, its events go on that runner's net: the crew still sees the truck come
+    // alongside and go.
+    void SeenServers() {
+        std::string now;
+        for (const Battery::Vehicle& v : served_from_->Vehicles()) {
+            if (v.alongside && v.serving == served_id_) now = v.def.callsign;
+        }
+        if (now == server_seen_) return;
+        if (!now.empty()) log_.Record({time_, DebriefEntry::Kind::Scenario, now, "battery", "alongside " + OwnCallsign()});
+        else log_.Record({time_, DebriefEntry::Kind::Scenario, server_seen_, "battery", "going back"});
+        server_seen_ = now;
     }
     // The commander asks for the TZM and the fuel truck himself (an NPC who thinks, or a player in his seat); with nobody
     // there to ask, they come when needed.
@@ -9057,13 +9093,18 @@ private:
         journal_press_ = press;
         if (journal_.Waiting().empty() || journal_.Busy(time_)) return;
         const double speed = SeatSpeed(keeper);
-        const double write_s = a.journal_write_s / (speed > 0.1 ? speed : 0.1);
+        // Under load, the short form (rrs_1986 art. 154): another message waits behind this one. Only the battery net's
+        // replies: an air report is written in full all the same (the plotter reads its numbers off the page), and so are
+        // the march's points and the regiment's words (the records the report and the review are built on).
+        const RadioJournalEntry* next = journal_.Waiting().empty() ? nullptr : &journal_.Waiting().front();
+        const bool brief = journal_.Waiting().size() >= 2 && next->said_number == 0 && next->net == "battery net";
+        const double write_s = (brief ? a.journal_brief_s : a.journal_write_s) / (speed > 0.1 ? speed : 0.1);
         if (NpcDoes(keeper, SeatDuty::Control(keeper, console_.post_journal_write, 1, "a message heard: write it in the journal"))) {
             const CrewMember* m = MemberAt(keeper);
             if (m != nullptr && m->IsBusy()) return;
             const SkillTier* t = TierAt(keeper);
             const bool slip = t != nullptr && static_cast<double>(hear_rng_()) / 4294967296.0 < t->slip_chance;
-            journal_.WriteNext(time_, write_s, slip ? static_cast<int>(hear_rng_() % 1000u) : -1);
+            journal_.WriteNext(time_, write_s, slip ? static_cast<int>(hear_rng_() % 1000u) : -1, brief);
         } else if (pressed) {
             journal_.BeginDraft(time_);
         }
@@ -15212,6 +15253,12 @@ public:
     // The post's side: a launcher of its battery is a linked Osa. Designations to it are handed to the link, its state
     // comes from its crew, and its reports from its commander.
     void SetExternalLauncher(const std::string& callsign) { external_launchers_.insert(callsign); }
+    // The Osa's side (track O, O3): its TZM and fuel truck are the post's battery's, which knows the Osa as `id`.
+    void ServeFrom(Battery* battery, const std::string& id) {
+        served_from_ = battery;
+        served_id_ = id;
+    }
+    Battery* MutableBattery() { return battery_.get(); }
     bool ExternalLauncher(const std::string& callsign) const { return external_launchers_.count(callsign) != 0; }
     bool SetExternalLauncherState(const std::string& callsign, int missiles, const std::string& target, bool tracking) {
         if (!battery_fire_) return false;

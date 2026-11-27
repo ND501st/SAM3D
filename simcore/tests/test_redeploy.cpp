@@ -652,3 +652,32 @@ SC_TEST("redeploy (O7): a loan begun before a save ends after the resume, and th
     SC_EXPECT_NEAR(back.rest_until_h, 40.5, 1e-9);
     SC_EXPECT_NEAR(back.in_line_h, 12.0, 1e-9);
 }
+
+SC_TEST("redeploy (O7, situation 7): the roving battery reports ready to the regiment once its pairs are on their points") {
+    campaign::MissionSessionDef md;
+    md.scenario = kData + "/scenarios/pu12m_mission_cover.json";
+    md.tasking = "campaign/tasking.json";
+    campaign::MissionSession s;
+    std::string e;
+    SC_EXPECT(s.Start(md, kData, &e));
+    if (s.Regiment() == nullptr) {
+        std::printf("    %s\n", e.c_str());
+        return;
+    }
+    ScenarioRunner& r = s.Runner();
+    while (!r.Finished() && r.TaskReadyS() < 0.0) s.Step(0.2);
+    SC_EXPECT(r.TaskReadyS() > 0.0);
+    const campaign::TaskingRules rules = Rules();
+    const campaign::TaskingRule* rule = RuleOf(rules, "contact_lost_roving");
+    SC_EXPECT(rule != nullptr);
+    if (rule == nullptr) return;
+    const campaign::BatteryTask roving = campaign::RovingTask(r.Task(), *rule, "test");
+    SC_EXPECT(roving.kind == campaign::TaskKind::Ambush && roving.roving);
+    std::string why;
+    SC_EXPECT(r.GiveTask(roving, "radio", &why));
+    const double given = r.Time();
+    while (!r.Finished() && r.Time() < given + 3.0 * 3600.0 && r.LastReportS() <= given) s.Step(0.2);
+    std::printf("    reported %.0f min after the task (%d missiles)\n", (r.LastReportS() - given) / 60.0, r.LastReportMissiles());
+    SC_EXPECT(r.LastReportS() > given);
+    SC_EXPECT(r.TaskReadyS() > given);
+}

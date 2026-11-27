@@ -446,6 +446,7 @@ inline std::string CampaignSaveJson(const CampaignSave& s) {
         Put(x, "enu_m", at);
         Put(x, "missiles", Num(v.missiles));
         Put(x, "stock", Num(v.stock));
+        Put(x, "fuel_l", Num(v.fuel_l));
         Push(vs, x);
     }
     Put(bj, "vehicles", vs);
@@ -512,6 +513,7 @@ inline bool LoadCampaignSaveJson(const std::string& text, CampaignSave& out, std
             if (!vec(x.Find("enu_m"), v.position)) return fail("battery.vehicles: " + v.id + " has no place");
             v.missiles = static_cast<int>(Num(x, "missiles", -1.0));
             v.stock = Num(x, "stock", -1.0);
+            v.fuel_l = Num(x, "fuel_l", -1.0);
             b.vehicles.push_back(v);
         }
     }

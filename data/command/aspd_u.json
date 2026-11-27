@@ -38,6 +38,7 @@
     "air_net_range_step_m": { "value": 1000, "source": "bguir_tsp (the azimuth-range report: range in kilometres)", "confidence": "medium" },
     "journal_write_s": { "value": 5, "source": "estimate (one message written into the radiotelephonist's journal: the time, the net, a report's six groups of digits; pvo_bu_x_1984 art. 24, rrs_1986 art. 154: under load the numbers and times only)", "confidence": "estimate",
       "notes": "Shorter than one air report's reading (air_net_report_s), so a practised radiotelephonist keeps up with the net." },
+    "journal_brief_s": { "value": 2, "source": "estimate (a message in the short form: the time and its number only, rrs_1986 art. 154, under load; the NPC radiotelephonist writes it so when another message waits behind)", "confidence": "estimate" },
     "journal_remember_s": { "value": 30, "source": "estimate (how long a message heard stays in the radiotelephonist's head before it is lost unwritten)", "confidence": "estimate" },
     "regiment_net_range_m": { "value": 30000, "source": "flak11 (PU12-1: FuG-3, the R-111, 25-30 km, the regiment's command net)", "confidence": "medium",
       "notes": "The regiment's voice commands reach the post within this range of the regiment's post (the R-111's)." },

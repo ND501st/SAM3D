@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <sstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "simcore/campaign/campaign_save.hpp"
 #include "simcore/campaign/mission_session.hpp"
@@ -196,12 +198,32 @@ SC_TEST("opening march (O6): a long march's halt is not its end: the battery com
     }
     const ScenarioRunner& r = s.Runner();
     bool halted = false;
+    std::vector<std::pair<double, bool>> marching;  // (time, the column moving) at each change
     while (!r.Finished() && r.Time() < 9.0 * 3600.0 && r.TaskReadyS() < 0.0) {
         s.Step(0.2);
         if (r.GetBattery() != nullptr && r.GetBattery()->CurrentMode() == Battery::Mode::Halted) halted = true;
+        const bool moving = r.GetBattery() != nullptr && r.GetBattery()->CurrentMode() == Battery::Mode::Marching;
+        if (marching.empty() || marching.back().second != moving) marching.push_back({r.Time(), moving});
     }
+    const auto marching_at = [&marching](double t) {
+        bool m = false;
+        for (const auto& c : marching) {
+            if (c.first > t + 1e-9) break;
+            m = c.second;
+        }
+        return m;
+    };
     SC_EXPECT(halted);  // the march to the dam has its halts (the post deployed at the long one)
     SC_EXPECT(r.TaskReadyS() > 0.0);
+    // The Osa beside the post asks for fuel on the march: the TZM waits for the halt, it never leaves the column.
+    int to_serve_on_march = 0, at_halt = 0;
+    for (const DebriefEntry& en : r.Log().Entries()) {
+        if (en.what != "battery") continue;
+        at_halt += en.detail.find(": at the next halt") != std::string::npos ? 1 : 0;
+        to_serve_on_march += (en.detail.rfind("to refuel ", 0) == 0 || en.detail.rfind("to reload ", 0) == 0) && marching_at(en.time_s) ? 1 : 0;
+    }
+    std::printf("    service runs asked for on the march %d, begun on the march %d\n", at_halt, to_serve_on_march);
+    SC_EXPECT(to_serve_on_march == 0);
     const nav::Anchor* main = r.Nav() != nullptr ? r.Nav()->GetAnchors().Find(r.Task().main) : nullptr;
     SC_EXPECT(main != nullptr);
     if (main == nullptr) return;

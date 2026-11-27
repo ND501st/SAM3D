@@ -306,3 +306,15 @@ arrival, the march to rest, then repairs and missiles. A save carries the regime
 Try this: headless, `simcore_tests "redeploy"`. In a rebels campaign, wait (W) for helicopter raids: by the next briefing
 the launchers split over Vrbice, Horka, Dubník and Polány; with `?SimSeat=osa:commander` you drive to Vrbice and are told
 you are on your own. Against NATO, wait three days in line for the 25th Battery's column and the march to the rear.
+
+**From play** (27-28 Nov 2026). The campaign's menu is menus and submenus (Campaign, the enemy, the PU-12M or the Osa,
+the crewman). The pause menu's wait runs at 360x. In the campaign the Osa's hull follows the simulation, so the TZM no
+longer comes alongside again and again. The driver calls half the fuel once, again only after a refuel above 60 per
+cent. The session's Osa is served by the post's battery's TZM and fuel truck (`ScenarioRunner::ServeFrom`), not by its
+own scenario's copy of them about 110 km off. A TZM refuels from its own fuel load (`tzm_fuel_l`, 600 l, an estimate,
+saved), never from its missiles, and a TZM alongside only to refuel lifts none across. On the march a service run waits for
+the next halt: the column keeps its order. On the battery net one speaks at a
+time (`turn_gap_s`): the launchers' read-backs and reports come in turn, the battery commander waits while the net is
+busy before he calls anyone again, and the NPC radiotelephonist writes in the short form under load (`journal_brief_s`,
+rrs_1986 art. 154; air reports always in full), so every reply he hears is on the page. The roving battery's ready
+report was checked and holds (a test in `test_redeploy.cpp`).

@@ -130,6 +130,11 @@
       "source": "voenizdat_osa_1991 p188 (the 9T217BM2 carries 1 to 12 missiles, six a side; loads a launcher in 5-8 min)",
       "confidence": "high"
     },
+    "tzm_fuel_l": {
+      "value": 600,
+      "source": "estimate (the fuel model refuels a launcher from the TZM as well as the fuel truck, osa_ak.json; no source gives the fuel a TZM carries for them: four launchers from the reserve to full, 4 x 150 l)",
+      "confidence": "estimate"
+    },
     "fuel_truck_capacity_l": {
       "value": 3800,
       "source": "estimate (an ATZ-3.8 tanker: 3.8 m3 by its designation)",

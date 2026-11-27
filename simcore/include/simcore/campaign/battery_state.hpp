@@ -50,6 +50,7 @@ struct SavedVehicle {
     Vec3 position;       // the session's frame
     int missiles = -1;   // a launcher's (< 0: not known, a full load)
     double stock = -1.0; // a TZM's missiles, a fuel truck's litres (< 0: not one)
+    double fuel_l = -1.0; // a TZM's fuel for the launchers (< 0: not one, or not saved: a full load)
 };
 
 struct BatteryState {
@@ -94,6 +95,7 @@ inline void ApplyBatteryState(ScenarioDef& def, const BatteryState& s) {
             v.start = sv.position;
             if (v.kind == BatteryVehicleKind::Launcher) v.missiles = sv.missiles;
             if ((v.kind == BatteryVehicleKind::Reload || v.kind == BatteryVehicleKind::Fuel) && sv.stock >= 0.0) v.stock = sv.stock;
+            if (v.kind == BatteryVehicleKind::Reload && sv.fuel_l >= 0.0) v.fuel_l = sv.fuel_l;
         }
     }
     if (s.siding_tested >= 0) def.siding_tested = s.siding_tested;
