@@ -7,6 +7,7 @@
 #include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
+#include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "SAM3D.h"
@@ -20,6 +21,14 @@ namespace
 	const FLinearColor Dim(0.62f, 0.64f, 0.58f, 1.0f);
 	const FLinearColor Amber(1.0f, 0.78f, 0.35f, 1.0f);
 	const FLinearColor Bad(1.0f, 0.4f, 0.3f, 1.0f);
+
+	// The campaign is fought on the map's level when it exists (the district's ground, roads and towns, which the held
+	// map prints from), as the air war's raids are (SimAirCampaignSubsystem); else on this one.
+	FString CampaignLevel(const UObject* WorldContext)
+	{
+		const TCHAR* MapLevel = TEXT("/Game/Maps/KesmarkRange");
+		return FPackageName::DoesPackageExist(MapLevel) ? FString(MapLevel) : UGameplayStatics::GetCurrentLevelName(WorldContext, true);
+	}
 }
 
 ASimMissionMenuHUD::ASimMissionMenuHUD()
@@ -192,8 +201,9 @@ void ASimMissionMenuHUD::StartSelected()
 			Options += FString::Printf(TEXT("?SimSeat=%s"), *Choices[StartIndex].Seat);
 		}
 		CampaignWar.Reset();
-		UE_LOG(LogSAM3D, Log, TEXT("Missions menu: a new campaign in %s (%s)"), *Level, *Options);
-		UGameplayStatics::OpenLevel(this, FName(*Level), true, Options);
+		const FString WarLevel = CampaignLevel(this);
+		UE_LOG(LogSAM3D, Log, TEXT("Missions menu: a new campaign in %s (%s)"), *WarLevel, *Options);
+		UGameplayStatics::OpenLevel(this, FName(*WarLevel), true, Options);
 		return;
 	}
 	const FString Options = OptionsFor(Missions[Selected].Id, Choices[StartIndex].Vehicle, Choices[StartIndex].Seat, Missions[Selected].Tutorial,
@@ -809,7 +819,7 @@ void ASimMissionMenuHUD::ContinueSavedCampaign()
 		Options += FString::Printf(TEXT("?SimSeat=%s"), *SavedCampaignSeat);
 	}
 	UE_LOG(LogSAM3D, Log, TEXT("Missions menu: the saved campaign (%s, %s)"), *SavedCampaignLabel, *Options);
-	UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this, true)), true, Options);
+	UGameplayStatics::OpenLevel(this, FName(*CampaignLevel(this)), true, Options);
 }
 
 void ASimMissionMenuHUD::DrawCampaignBox(float X, float Y, float Width)
