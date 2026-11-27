@@ -14228,9 +14228,15 @@ private:
                 npc_fuel_reported_ = true;
                 Say("fuel_half", "driver");
             }
-            if (!half) npc_fuel_reported_ = false;
+            if (FuelHalfRearms(fuel_->LevelL(), fuel_->TankL())) npc_fuel_reported_ = false;
         }
     }
+public:
+    // The driver calls half the fuel again only after a real refuel (the tank over 60 per cent: a sam3d game value), not
+    // each time a few litres lift a level hovering about half over it (the owner's campaign, 27 Nov 2026: a TZM topping
+    // the tank up a little at a time had him call it every few seconds).
+    static bool FuelHalfRearms(double level_l, double tank_l) { return level_l >= 0.6 * tank_l; }
+private:
     std::string OwnCallsign() const {
         if (battery_) {
             for (const Battery::Vehicle& v : battery_->Vehicles()) {

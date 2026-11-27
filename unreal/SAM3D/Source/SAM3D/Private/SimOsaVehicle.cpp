@@ -1292,6 +1292,28 @@ void ASimOsaVehicle::FollowGround()
 
 void ASimOsaVehicle::UpdateSim(USimWorldSubsystem* Sim)
 {
+	if (Sim->IsCampaign())
+	{
+		// The campaign moves the vehicle (the post's battery: its marches, its formation, the spot the commander chose):
+		// the hull follows the simulation's unit and never writes its own place back. Two writers made the Osa's place
+		// jump between the hull and the battery every frame, and the TZM beside it lose it and come alongside again and
+		// again (the owner's campaign, 27 Nov 2026).
+		const FVector At = Sim->GetUnitLocation();
+		const FVector Here = GetActorLocation();
+		const FVector2D Moved(At.X - Here.X, At.Y - Here.Y);
+		if (Moved.Size() > 10.0)  // more than 10 cm
+		{
+			if (Moved.Size() > 50.0 && Moved.Size() < 5000.0)
+			{
+				HeadingDeg = FMath::RadiansToDegrees(FMath::Atan2(Moved.Y, Moved.X));  // it drove there: it faces the way it went
+			}
+			SetActorLocation(FVector(At.X, At.Y, Here.Z));
+			FollowGround();
+		}
+		Sim->SetUnitHeading(Sim->YawToHeadingDeg(GetActorLocation(), HeadingDeg));
+		Sim->SetSimInput(StoppedInput, FMath::Abs(SpeedMps) < StoppedBelowMps);
+		return;
+	}
 	// The sim unit sits about 3 m above the ground, where the antennas are.
 	Sim->SetUnitLocation(GetActorLocation() + GetActorUpVector() * 300.0);
 	Sim->SetUnitHeading(Sim->YawToHeadingDeg(GetActorLocation(), HeadingDeg));  // HeadingDeg is the Unreal yaw

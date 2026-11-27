@@ -201,8 +201,8 @@ namespace
 {
 TAutoConsoleVariable<float> CVarSimTimeScale(TEXT("sam3d.TimeScale"), 1.0f,
 	TEXT("Time compression: how fast sim time runs against real time, 0.25 to 32 (1 = real time)."), ECVF_Default);
-TAutoConsoleVariable<float> CVarSimWaitScale(TEXT("sam3d.WaitScale"), 120.0f,
-	TEXT("The campaign's wait (the pause menu's W, track O): how fast sim time runs until something reaches the player, 1 to 600."),
+TAutoConsoleVariable<float> CVarSimWaitScale(TEXT("sam3d.WaitScale"), 360.0f,
+	TEXT("The campaign's wait (the pause menu's W, track O): how fast sim time runs until something reaches the player, 1 to 600 (360: the owner, 27 Nov 2026, three times the first 120)."),
 	ECVF_Default);
 
 constexpr float MinTimeScale = 0.25f;

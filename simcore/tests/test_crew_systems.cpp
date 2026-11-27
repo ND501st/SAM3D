@@ -265,3 +265,29 @@ SC_TEST("npc systems: at the fuel reserve the commander asks for the fuel truck,
     SC_EXPECT(Said(*r, "request_fuel", "commander"));
     SC_EXPECT(alongside);
 }
+
+SC_TEST("npc systems: the driver calls half the fuel once, not again each time a few litres lift the tank over half") {
+    // The owner's campaign (27 Nov 2026): a truck alongside that tops the tank up only a little, so the level hovers
+    // about half (the Osa's reserve too), had the driver call it every few seconds.
+    std::string t = BatteryFight("");
+    t = Replace(t, "\"heading_deg\": 35,", "\"heading_deg\": 35, \"fuel_fraction\": 0.5,");
+    t = Replace(t, "\"kind\": \"fuel\",", "\"kind\": \"fuel\", \"stock\": 6,");
+    std::unique_ptr<ScenarioRunner> r = Load(t);
+    SC_EXPECT(r != nullptr);
+    if (!r) return;
+    const FuelModel* fuel = r->Fuel();
+    SC_EXPECT(fuel != nullptr);
+    if (fuel == nullptr) return;
+    while (!r->Finished() && r->Time() < 900.0) r->Step(0.1);
+    int calls = 0;
+    for (const DebriefEntry& e : r->Log().Entries()) {
+        if (e.detail.find("Half the fuel left") != std::string::npos) ++calls;
+    }
+    std::printf("    the driver called half %d times (the tank at %.0f of %.0f l)\n", calls, fuel->LevelL(), fuel->TankL());
+    SC_EXPECT(calls == 1);
+    // The rule itself: a few litres over half (the truck's six, a TZM's top-ups) never re-arm the call; a refuel does.
+    SC_EXPECT(!ScenarioRunner::FuelHalfRearms(156.0, 300.0));
+    SC_EXPECT(!ScenarioRunner::FuelHalfRearms(170.0, 300.0));
+    SC_EXPECT(ScenarioRunner::FuelHalfRearms(180.0, 300.0));
+    SC_EXPECT(ScenarioRunner::FuelHalfRearms(300.0, 300.0));
+}
