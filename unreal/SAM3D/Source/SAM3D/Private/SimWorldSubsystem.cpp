@@ -747,7 +747,13 @@ void USimWorldSubsystem::AfterCampaignStep()
 	{
 		const simcore::campaign::CampaignSave Save = simcore::campaign::SaveOfSeam(CampaignHeader, *Session, Seam);
 		const FString File = CampaignSaveFile();
-		if (FFileHelper::SaveStringToFile(ToF(simcore::campaign::CampaignSaveJson(Save)), *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+		FString MenuTest;
+		if (FParse::Value(FCommandLine::Get(), TEXT("SimMenuTest="), MenuTest))
+		{
+			// A scripted menu check never overwrites the player's campaign.
+			UE_LOG(LogSAM3D, Log, TEXT("Campaign: %s not saved (a menu check)"), *ToF(Save.label));
+		}
+		else if (FFileHelper::SaveStringToFile(ToF(simcore::campaign::CampaignSaveJson(Save)), *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 		{
 			CampaignSavedLabel = ToF(Save.label);
 			UE_LOG(LogSAM3D, Log, TEXT("Campaign saved: %s (%s)"), *CampaignSavedLabel, *File);

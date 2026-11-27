@@ -19,6 +19,7 @@ namespace
 {
 	const FLinearColor Paper(0.93f, 0.92f, 0.86f, 1.0f);
 	const FLinearColor Dim(0.62f, 0.64f, 0.58f, 1.0f);
+	const FLinearColor Faint(0.42f, 0.44f, 0.40f, 1.0f);
 	const FLinearColor Amber(1.0f, 0.78f, 0.35f, 1.0f);
 	const FLinearColor Bad(1.0f, 0.4f, 0.3f, 1.0f);
 
@@ -29,6 +30,24 @@ namespace
 		const TCHAR* MapLevel = TEXT("/Game/Maps/KesmarkRange");
 		return FPackageName::DoesPackageExist(MapLevel) ? FString(MapLevel) : UGameplayStatics::GetCurrentLevelName(WorldContext, true);
 	}
+
+	// The groups under Training (the rest are under Missions).
+	bool IsTrainingGroup(const FString& Group)
+	{
+		return Group == TEXT("tutorial") || Group == TEXT("drills");
+	}
+
+	bool IsOsaVehicle(const FSimMissionVehicle& V)
+	{
+		return V.Id == TEXT("osa") || V.SystemId.StartsWith(TEXT("osa"));
+	}
+
+	bool IsPostVehicle(const FSimMissionVehicle& V)
+	{
+		return V.Id == TEXT("post") || V.SystemId.StartsWith(TEXT("pu12"));
+	}
+
+	const TCHAR* const AirWarFactions[] = {TEXT("rebels"), TEXT("neutral"), TEXT("warsaw_pact"), TEXT("nato")};
 }
 
 ASimMissionMenuHUD::ASimMissionMenuHUD()
@@ -40,13 +59,31 @@ ASimMissionMenuHUD::ASimMissionMenuHUD()
 void ASimMissionMenuHUD::BeginPlay()
 {
 	Super::BeginPlay();
+	Stack.Reset();
+	Stack.Add(FFrame());
 	if (USimWorldSubsystem* Sim = GetWorld() != nullptr ? GetWorld()->GetSubsystem<USimWorldSubsystem>() : nullptr)
 	{
 		Sim->GetMissions(Missions, LoadError);
-		FString CampaignError;
-		if (!Sim->GetCampaignChoices(CampaignChoices, CampaignError))
+		// The campaigns, with the Osa's mission beside the post's (track O, O3: campaigns.json "osa_mission").
+		simcore::campaign::CampaignsData Data;
+		std::string Error;
+		if (simcore::campaign::LoadCampaignsData(std::string(TCHAR_TO_UTF8(*Sim->GetDataDirectory())), "campaign/campaigns.json", Data, &Error))
 		{
-			CampaignNote = TEXT("The campaigns don't load: ") + CampaignError;
+			for (const simcore::campaign::CampaignAdversary& A : Data.adversaries)
+			{
+				FCampaign& C = Campaigns.AddDefaulted_GetRef();
+				C.Id = UTF8_TO_TCHAR(A.id.c_str());
+				C.Label = UTF8_TO_TCHAR(A.label.c_str());
+				C.Line = UTF8_TO_TCHAR(A.line.c_str());
+				C.Mission = FPaths::GetBaseFilename(UTF8_TO_TCHAR(A.mission.c_str()));
+				C.OsaMission = A.osa_mission.empty() ? FString() : FPaths::GetBaseFilename(UTF8_TO_TCHAR(A.osa_mission.c_str()));
+				C.bPlayable = A.playable;
+				C.NotYet = UTF8_TO_TCHAR(A.not_yet.c_str());
+			}
+		}
+		else
+		{
+			Note = TEXT("The campaigns don't load: ") + FString(UTF8_TO_TCHAR(Error.c_str()));
 		}
 		bHasSavedCampaign = Sim->ReadCampaignSave(SavedCampaignLabel, SavedCampaignAdversary, SavedCampaignSeat);
 	}
@@ -55,10 +92,12 @@ void ASimMissionMenuHUD::BeginPlay()
 		StartIndex = DefaultStart(Missions[0]);
 		ResetTime();
 	}
-	UE_LOG(LogSAM3D, Log, TEXT("Missions menu: %d missions%s%s"), Missions.Num(), LoadError.IsEmpty() ? TEXT("") : TEXT(", "), *LoadError);
+	UE_LOG(LogSAM3D, Log, TEXT("Missions menu: %d missions, %d campaigns%s%s"), Missions.Num(), Campaigns.Num(), LoadError.IsEmpty() ? TEXT("") : TEXT(", "), *LoadError);
 	FParse::Value(FCommandLine::Get(), TEXT("SimMenuTest="), TestFolder);
 	FParse::Value(FCommandLine::Get(), TEXT("SimMenuPick="), TestPick);
 }
+
+// ------------------------------------------------------------------ the missions' crews
 
 TArray<ASimMissionMenuHUD::FStartChoice> ASimMissionMenuHUD::StartChoices(const FSimMission& Mission) const
 {
@@ -105,42 +144,100 @@ int32 ASimMissionMenuHUD::DefaultStart(const FSimMission& Mission) const
 	{
 		for (int32 I = 0; I < Choices.Num(); ++I)
 		{
-			for (const FSimMissionSeat& S : Mission.Vehicles[0].Seats)
+			if (Choices[I].bCommands && Choices[I].Vehicle == Mission.Vehicles[0].Id)
 			{
-				if (S.bCommands && Choices[I].Vehicle == Mission.Vehicles[0].Id && Choices[I].Seat == S.Id)
-				{
-					return I;
-				}
+				return I;
 			}
 		}
 	}
 	return 0;
 }
 
+int32 ASimMissionMenuHUD::MissionIndexOf(const FString& Id) const
+{
+	for (int32 I = 0; I < Missions.Num(); ++I)
+	{
+		if (Missions[I].Id == Id)
+		{
+			return I;
+		}
+	}
+	return INDEX_NONE;
+}
+
+TArray<int32> ASimMissionMenuHUD::MissionCrew() const
+{
+	TArray<int32> Out;
+	if (!Missions.IsValidIndex(Selected))
+	{
+		return Out;
+	}
+	const TArray<FStartChoice> Choices = StartChoices(Missions[Selected]);
+	for (int32 I = 0; I < Choices.Num(); ++I)
+	{
+		if (MissionVehicle.IsEmpty() || Choices[I].Vehicle == MissionVehicle)
+		{
+			Out.Add(I);
+		}
+	}
+	return Out;
+}
+
+const FSimMissionVehicle* ASimMissionMenuHUD::CampaignCrewVehicle(const FCampaign& C, const FString& Vehicle) const
+{
+	const bool bOsa = Vehicle == TEXT("osa");
+	// The war's own mission first (its vehicle is the one played), then any mission with that vehicle: the crews are the
+	// system's (data/crew/<system>_crew.json), the same in every mission.
+	const FString Own = bOsa ? C.OsaMission : C.Mission;
+	const int32 OwnIndex = MissionIndexOf(Own);
+	if (Missions.IsValidIndex(OwnIndex))
+	{
+		for (const FSimMissionVehicle& V : Missions[OwnIndex].Vehicles)
+		{
+			if (bOsa ? IsOsaVehicle(V) : IsPostVehicle(V))
+			{
+				return &V;
+			}
+		}
+	}
+	for (const FSimMission& M : Missions)
+	{
+		for (const FSimMissionVehicle& V : M.Vehicles)
+		{
+			if ((bOsa ? IsOsaVehicle(V) : IsPostVehicle(V)) && V.Seats.Num() > 0)
+			{
+				return &V;
+			}
+		}
+	}
+	return nullptr;
+}
+
 bool ASimMissionMenuHUD::Select(const FString& MissionId, const FString& VehicleId, const FString& SeatId)
 {
-	for (int32 M = 0; M < Missions.Num(); ++M)
+	const int32 M = MissionIndexOf(MissionId);
+	if (!Missions.IsValidIndex(M))
 	{
-		if (Missions[M].Id != MissionId)
+		return false;
+	}
+	// No vehicle named: the mission's first (the only one but in a battery link).
+	const FString Want = VehicleId.IsEmpty() && Missions[M].Vehicles.Num() > 0 ? Missions[M].Vehicles[0].Id : VehicleId;
+	const TArray<FStartChoice> Choices = StartChoices(Missions[M]);
+	for (int32 I = 0; I < Choices.Num(); ++I)
+	{
+		if (Choices[I].Seat == SeatId && Choices[I].Vehicle == Want)
 		{
-			continue;
-		}
-		// No vehicle named: the mission's first (the only one but in a battery link).
-		const FString Want = VehicleId.IsEmpty() && Missions[M].Vehicles.Num() > 0 ? Missions[M].Vehicles[0].Id : VehicleId;
-		const TArray<FStartChoice> Choices = StartChoices(Missions[M]);
-		for (int32 I = 0; I < Choices.Num(); ++I)
-		{
-			if (Choices[I].Seat == SeatId && Choices[I].Vehicle == Want)
-			{
-				Selected = M;
-				StartIndex = I;
-				ResetTime();
-				return true;
-			}
+			Selected = M;
+			StartIndex = I;
+			MissionVehicle = Missions[M].bLink ? Want : FString();
+			ResetTime();
+			return true;
 		}
 	}
 	return false;
 }
+
+// ------------------------------------------------------------------ starting
 
 FString ASimMissionMenuHUD::TimeOptionsFor(const FSimMission& Mission, int32 TimeIndex, float Hour)
 {
@@ -192,25 +289,83 @@ void ASimMissionMenuHUD::StartSelected()
 	}
 	// A mission on a map of its own (missions.json "level") opens that level; the rest reopen this one.
 	const FString Level = Missions[Selected].Level.IsEmpty() ? UGameplayStatics::GetCurrentLevelName(this, true) : Missions[Selected].Level;
-	if (!CampaignWar.IsEmpty())
-	{
-		// A new campaign (track O, O1): the war's own mission, at its own hour, in the chosen seat.
-		FString Options = FString::Printf(TEXT("SimWar=%s"), *CampaignWar);
-		if (!Choices[StartIndex].Seat.IsEmpty())
-		{
-			Options += FString::Printf(TEXT("?SimSeat=%s"), *Choices[StartIndex].Seat);
-		}
-		CampaignWar.Reset();
-		const FString WarLevel = CampaignLevel(this);
-		UE_LOG(LogSAM3D, Log, TEXT("Missions menu: a new campaign in %s (%s)"), *WarLevel, *Options);
-		UGameplayStatics::OpenLevel(this, FName(*WarLevel), true, Options);
-		return;
-	}
 	const FString Options = OptionsFor(Missions[Selected].Id, Choices[StartIndex].Vehicle, Choices[StartIndex].Seat, Missions[Selected].Tutorial,
 		TimeOptionsFor(Missions[Selected], TimeIndex, TimeHour));
 	UE_LOG(LogSAM3D, Log, TEXT("Missions menu: starting %s in %s (%s)"), *Missions[Selected].Id, *Level, *Options);
 	UGameplayStatics::OpenLevel(this, FName(*Level), true, Options);
 }
+
+void ASimMissionMenuHUD::StartCampaignSeat(const FString& Seat)
+{
+	if (!Campaigns.IsValidIndex(CampaignIndex))
+	{
+		return;
+	}
+	// A new campaign (track O, O1): the war's own mission, at its own hour, in the chosen seat (O3: osa:<station> in the
+	// battery's Osa beside the post).
+	FString Options = FString::Printf(TEXT("SimWar=new:%s"), *Campaigns[CampaignIndex].Id);
+	if (!Seat.IsEmpty())
+	{
+		Options += FString::Printf(TEXT("?SimSeat=%s"), *Seat);
+	}
+	const FString WarLevel = CampaignLevel(this);
+	UE_LOG(LogSAM3D, Log, TEXT("Missions menu: a new campaign in %s (%s)"), *WarLevel, *Options);
+	UGameplayStatics::OpenLevel(this, FName(*WarLevel), true, Options);
+}
+
+void ASimMissionMenuHUD::ContinueSavedCampaign()
+{
+	if (!bHasSavedCampaign)
+	{
+		Note = TEXT("No campaign is saved yet.");
+		return;
+	}
+	FString Options = TEXT("SimWar=continue");
+	if (!SavedCampaignSeat.IsEmpty())
+	{
+		Options += FString::Printf(TEXT("?SimSeat=%s"), *SavedCampaignSeat);
+	}
+	UE_LOG(LogSAM3D, Log, TEXT("Missions menu: the saved campaign (%s, %s)"), *SavedCampaignLabel, *Options);
+	UGameplayStatics::OpenLevel(this, FName(*CampaignLevel(this)), true, Options);
+}
+
+void ASimMissionMenuHUD::StartAirWarScreen(int32 Index)
+{
+	USimAirCampaignSubsystem* AirWar = GetGameInstance() != nullptr ? GetGameInstance()->GetSubsystem<USimAirCampaignSubsystem>() : nullptr;
+	if (AirWar == nullptr || Index < 0 || Index >= 4)
+	{
+		return;
+	}
+	FString Error;
+	const int32 Seed = 1 + static_cast<int32>(FDateTime::Now().GetTicks() % 100000);
+	if (!AirWar->NewCampaign(AirWarFactions[Index], Seed, Error))
+	{
+		Note = TEXT("The air war doesn't start: ") + Error;
+		return;
+	}
+	USimAirCampaignSubsystem::OpenCampaignScreen(this);
+}
+
+void ASimMissionMenuHUD::ContinueAirWarScreen()
+{
+	USimAirCampaignSubsystem* AirWar = GetGameInstance() != nullptr ? GetGameInstance()->GetSubsystem<USimAirCampaignSubsystem>() : nullptr;
+	if (AirWar == nullptr)
+	{
+		return;
+	}
+	if (!AirWar->HasCampaign())
+	{
+		FString Error;
+		if (!AirWar->HasSavedCampaign() || !AirWar->LoadSavedCampaign(Error))
+		{
+			Note = Error.IsEmpty() ? FString(TEXT("No air war to continue.")) : TEXT("The saved air war does not load: ") + Error;
+			return;
+		}
+	}
+	USimAirCampaignSubsystem::OpenCampaignScreen(this);
+}
+
+// ------------------------------------------------------------------ settings
 
 void ASimMissionMenuHUD::CycleHelper()
 {
@@ -224,17 +379,6 @@ void ASimMissionMenuHUD::ToggleFaults()
 	const bool bOn = !USimWorldSubsystem::GetFaultsPreference();
 	USimWorldSubsystem::SetFaultsPreference(bOn);
 	UE_LOG(LogSAM3D, Log, TEXT("Missions menu: faults %s"), bOn ? TEXT("on") : TEXT("off"));
-}
-
-void ASimMissionMenuHUD::MoveSelection(int32 Step)
-{
-	if (Missions.Num() == 0)
-	{
-		return;
-	}
-	Selected = (Selected + Step + Missions.Num()) % Missions.Num();
-	StartIndex = DefaultStart(Missions[Selected]);
-	ResetTime();
 }
 
 void ASimMissionMenuHUD::ResetTime()
@@ -254,6 +398,12 @@ void ASimMissionMenuHUD::CycleTime(int32 Step)
 	UE_LOG(LogSAM3D, Log, TEXT("Missions menu: the time of day %s"), *TimeLabel());
 }
 
+bool ASimMissionMenuHUD::HourChosen() const
+{
+	return Missions.IsValidIndex(Selected) && !Missions[Selected].bTimeFixed && Missions[Selected].TimeOptions.IsValidIndex(TimeIndex) &&
+		Missions[Selected].TimeOptions[TimeIndex] == TEXT("hour");
+}
+
 FString ASimMissionMenuHUD::TimeLabel() const
 {
 	if (!Missions.IsValidIndex(Selected))
@@ -265,13 +415,558 @@ FString ASimMissionMenuHUD::TimeLabel() const
 	{
 		return (M.TimeLabels.Num() > 0 ? M.TimeLabels[0] : FString(TEXT("The mission's own"))) + TEXT(" (held by the mission)");
 	}
-	if (M.TimeOptions.IsValidIndex(TimeIndex) && M.TimeOptions[TimeIndex] == TEXT("hour"))
-	{
-		const int32 Minutes = FMath::RoundToInt(TimeHour * 60.0f) % (24 * 60);
-		return FString::Printf(TEXT("An hour: %02d:%02d  (, and . move it)"), Minutes / 60, Minutes % 60);
-	}
 	return M.TimeLabels[TimeIndex];
 }
+
+FString ASimMissionMenuHUD::SavedSeatLabel() const
+{
+	FString Seat = SavedCampaignSeat;
+	const bool bOsa = Seat.RemoveFromStart(TEXT("osa:"));
+	Seat.RemoveFromStart(TEXT("post:"));
+	Seat = Seat.Replace(TEXT("_"), TEXT(" "));
+	if (Seat.IsEmpty())
+	{
+		return TEXT("the battery commander");
+	}
+	return FString::Printf(TEXT("the %s%s"), *Seat, bOsa ? TEXT(" in the Osa") : TEXT(" in the PU-12M"));
+}
+
+// ------------------------------------------------------------------ the pages
+
+void ASimMissionMenuHUD::Push(EPage Page, int32 HighlightAt)
+{
+	FFrame F;
+	F.Page = Page;
+	F.Highlight = HighlightAt;
+	Stack.Add(F);
+	Scroll = 0;
+	Note.Reset();
+}
+
+void ASimMissionMenuHUD::Back()
+{
+	if (Stack.Num() > 1)
+	{
+		Stack.Pop();
+		Scroll = 0;
+		Note.Reset();
+	}
+}
+
+int32& ASimMissionMenuHUD::Highlight()
+{
+	if (Stack.Num() == 0)
+	{
+		Stack.Add(FFrame());
+	}
+	return Stack.Last().Highlight;
+}
+
+FString ASimMissionMenuHUD::PageTitle(EPage Page) const
+{
+	switch (Page)
+	{
+	case EPage::Enemy:
+		return TEXT("Campaign");
+	case EPage::Vehicle:  // the step before it named the war or the mission
+		return Stack.Num() > 1 && Stack[1].Page == EPage::Enemy && Campaigns.IsValidIndex(CampaignIndex) ? Campaigns[CampaignIndex].Label : FString();
+	case EPage::Crew:
+		if (Stack.Num() > 1 && Stack[1].Page == EPage::Enemy)
+		{
+			if (CampaignVehicle == TEXT("osa"))
+			{
+				return TEXT("Osa 21");
+			}
+			return Stack.Num() > 2 && Stack[2].Page == EPage::Vehicle ? TEXT("PU-12M") : (Campaigns.IsValidIndex(CampaignIndex) ? Campaigns[CampaignIndex].Label : FString());
+		}
+		for (const FSimMissionVehicle& V : Missions.IsValidIndex(Selected) ? Missions[Selected].Vehicles : TArray<FSimMissionVehicle>())
+		{
+			if (V.Id == MissionVehicle)
+			{
+				return V.Label;
+			}
+		}
+		return TEXT("Crew");
+	case EPage::Groups:
+		return bTrainingSection ? TEXT("Training") : TEXT("Missions");
+	case EPage::Missions:
+		for (const FSimMission& M : Missions)
+		{
+			if (M.GroupId == GroupId)
+			{
+				return M.GroupLabel;
+			}
+		}
+		return GroupId;
+	case EPage::Brief:
+		return Missions.IsValidIndex(Selected) ? Missions[Selected].Title : FString();
+	case EPage::Options:
+		return TEXT("Options");
+	default:
+		return FString();
+	}
+}
+
+FString ASimMissionMenuHUD::PageQuestion(EPage Page) const
+{
+	switch (Page)
+	{
+	case EPage::Main:
+		return TEXT("Main menu");
+	case EPage::Enemy:
+		return TEXT("Choose your enemy");
+	case EPage::Vehicle:
+		return TEXT("Choose your vehicle");
+	case EPage::Crew:
+		return TEXT("Choose who you play");
+	case EPage::Groups:
+		return bTrainingSection ? TEXT("Training") : TEXT("Missions");
+	case EPage::Missions:
+		return PageTitle(EPage::Missions);
+	case EPage::Brief:
+		return TEXT("Briefing");
+	case EPage::Options:
+		return TEXT("Options");
+	}
+	return FString();
+}
+
+TArray<ASimMissionMenuHUD::FItem> ASimMissionMenuHUD::BuildItems()
+{
+	TArray<FItem> Out;
+	switch (CurrentPage())
+	{
+	case EPage::Main:
+		AddMainItems(Out);
+		break;
+	case EPage::Enemy:
+		AddEnemyItems(Out);
+		break;
+	case EPage::Vehicle:
+		AddVehicleItems(Out);
+		break;
+	case EPage::Crew:
+		AddCrewItems(Out);
+		break;
+	case EPage::Groups:
+		AddGroupItems(Out);
+		break;
+	case EPage::Missions:
+		AddMissionItems(Out);
+		break;
+	case EPage::Brief:
+		AddBriefItems(Out);
+		break;
+	case EPage::Options:
+		AddOptionItems(Out);
+		break;
+	}
+	return Out;
+}
+
+void ASimMissionMenuHUD::AddMainItems(TArray<FItem>& Out)
+{
+	if (bHasSavedCampaign)
+	{
+		FString Against = SavedCampaignAdversary;
+		for (const FCampaign& C : Campaigns)
+		{
+			if (C.Id == SavedCampaignAdversary)
+			{
+				Against = C.Label.ToLower();
+			}
+		}
+		FItem& I = Out.AddDefaulted_GetRef();
+		I.Label = TEXT("Continue the campaign");
+		I.Value = SavedCampaignLabel;
+		I.Heading = TEXT("Continue");
+		I.Body.Add(FString::Printf(TEXT("%s: the war against %s, as %s."), *SavedCampaignLabel, *Against, *SavedSeatLabel()));
+		I.Note = TEXT("The campaign is saved at each evening briefing and comes back there.");
+		I.Choose = [this]() { ContinueSavedCampaign(); };
+	}
+	{
+		FItem& I = Out.AddDefaulted_GetRef();
+		I.Label = TEXT("Campaign");
+		I.Heading = TEXT("Campaign");
+		I.Body.Add(TEXT("Battery 21's war against one enemy, for two weeks. Its raids come when they come, and you know only what reaches you: "
+			"the regiment's orders, the warning net, the crews' reports."));
+		I.Body.Add(TEXT("Choose the enemy, then the PU-12M command post or the Osa beside it, then who you play."));
+		I.Choose = [this]() { Push(EPage::Enemy); };
+	}
+	{
+		FItem& I = Out.AddDefaulted_GetRef();
+		I.Label = TEXT("Missions");
+		I.Heading = TEXT("Missions");
+		I.Body.Add(TEXT("Single missions: the battery's work, ranges and history, raids planned by the enemy's air command, and the test map."));
+		I.Body.Add(TEXT("NPC commanders run the crew and the battery by the drill; take any seat and do your part."));
+		I.Choose = [this]()
+		{
+			bTrainingSection = false;
+			Push(EPage::Groups);
+		};
+	}
+	{
+		FItem& I = Out.AddDefaulted_GetRef();
+		I.Label = TEXT("Training");
+		I.Heading = TEXT("Training");
+		I.Body.Add(TEXT("The lessons, one seat at a time in the Osa and in the PU-12M, then scripted drills: each step lights up the control to work."));
+		I.Choose = [this]()
+		{
+			bTrainingSection = true;
+			Push(EPage::Groups);
+		};
+	}
+	{
+		FItem& I = Out.AddDefaulted_GetRef();
+		I.Label = TEXT("Options");
+		I.Heading = TEXT("Options");
+		I.Body.Add(TEXT("The helper and the faults, kept for every mission and the campaign."));
+		I.Value = FString::Printf(TEXT("Helper: %s"), *USimWorldSubsystem::HelperLevelLabel(USimWorldSubsystem::GetHelperPreference()));
+		I.Choose = [this]() { Push(EPage::Options); };
+	}
+	{
+		FItem& I = Out.AddDefaulted_GetRef();
+		I.Label = TEXT("Quit");
+		I.Heading = TEXT("Quit");
+		I.Body.Add(TEXT("Back to the desktop. The campaign stays saved at its last evening briefing."));
+		I.Choose = []() { FGenericPlatformMisc::RequestExit(false); };
+	}
+}
+
+void ASimMissionMenuHUD::AddEnemyItems(TArray<FItem>& Out)
+{
+	for (int32 Index = 0; Index < Campaigns.Num(); ++Index)
+	{
+		const FCampaign& C = Campaigns[Index];
+		FItem& I = Out.AddDefaulted_GetRef();
+		I.Label = C.Label;
+		I.Value = C.bPlayable ? FString() : TEXT("not yet");
+		I.bEnabled = C.bPlayable;
+		I.Heading = C.Label;
+		I.Body.Add(C.Line);
+		if (!C.bPlayable)
+		{
+			I.Note = TEXT("Not yet: ") + C.NotYet;
+		}
+		else
+		{
+			I.Note = C.OsaMission.IsEmpty() ? FString(TEXT("Played in the PU-12M command post.")) : FString(TEXT("Played in the PU-12M command post or the Osa 21 beside it."));
+		}
+		I.Choose = [this, Index]()
+		{
+			CampaignIndex = Index;
+			MissionVehicle.Reset();
+			if (Campaigns[Index].OsaMission.IsEmpty())
+			{
+				CampaignVehicle = TEXT("post");
+				Push(EPage::Crew);
+			}
+			else
+			{
+				CampaignVehicle.Reset();
+				Push(EPage::Vehicle);
+			}
+		};
+	}
+	if (Out.Num() == 0)
+	{
+		Note = Note.IsEmpty() ? FString(TEXT("No campaigns are listed (data/campaign/campaigns.json).")) : Note;
+	}
+}
+
+void ASimMissionMenuHUD::AddVehicleItems(TArray<FItem>& Out)
+{
+	const bool bCampaign = Stack.Num() > 1 && Stack[1].Page == EPage::Enemy;
+	if (bCampaign && Campaigns.IsValidIndex(CampaignIndex))
+	{
+		const FCampaign& C = Campaigns[CampaignIndex];
+		struct FVehicleChoice
+		{
+			const TCHAR* Id;
+			const TCHAR* Label;
+			const TCHAR* Body;
+		};
+		const FVehicleChoice Choices[] = {
+			{TEXT("post"), TEXT("PU-12M command post"),
+				TEXT("The battery's post: the plotting board and the air picture from the regiment, the radios to the launchers, the regiment's "
+					 "orders and the battery commander's plan. Its people command and plot; they do not shoot.")},
+			{TEXT("osa"), TEXT("Osa 21, the launcher"),
+				TEXT("The battery's Osa beside the post: its radars, its missiles and its five men. It takes its targets from the post's orders and "
+					 "its own search, and fires.")},
+		};
+		for (const FVehicleChoice& V : Choices)
+		{
+			const FString Id = V.Id;
+			if (Id == TEXT("osa") && C.OsaMission.IsEmpty())
+			{
+				continue;
+			}
+			const FSimMissionVehicle* Crew = CampaignCrewVehicle(C, Id);
+			FItem& I = Out.AddDefaulted_GetRef();
+			I.Label = V.Label;
+			I.Heading = V.Label;
+			I.Body.Add(V.Body);
+			if (Crew != nullptr)
+			{
+				for (const FSimMissionSeat& S : Crew->Seats)
+				{
+					I.Bullets.Add(S.Title.IsEmpty() ? S.Label : S.Title);
+				}
+			}
+			I.bEnabled = Crew != nullptr;
+			I.Note = Crew != nullptr ? FString() : FString(TEXT("Its crew isn't in the missions list."));
+			I.Choose = [this, Id]()
+			{
+				CampaignVehicle = Id;
+				Push(EPage::Crew);
+			};
+		}
+		return;
+	}
+	if (!Missions.IsValidIndex(Selected))
+	{
+		return;
+	}
+	for (const FSimMissionVehicle& V : Missions[Selected].Vehicles)
+	{
+		const FString Id = V.Id;
+		FItem& I = Out.AddDefaulted_GetRef();
+		I.Label = V.Label;
+		I.Heading = V.Label;
+		I.Body.Add(Missions[Selected].Name);
+		for (const FSimMissionSeat& S : V.Seats)
+		{
+			I.Bullets.Add(S.Title.IsEmpty() ? S.Label : S.Title);
+		}
+		I.Choose = [this, Id]()
+		{
+			MissionVehicle = Id;
+			Push(EPage::Crew);
+		};
+	}
+}
+
+void ASimMissionMenuHUD::AddCrewItems(TArray<FItem>& Out)
+{
+	const bool bCampaign = Stack.Num() > 1 && Stack[1].Page == EPage::Enemy;
+	if (bCampaign)
+	{
+		if (!Campaigns.IsValidIndex(CampaignIndex))
+		{
+			return;
+		}
+		const FCampaign& C = Campaigns[CampaignIndex];
+		const bool bOsa = CampaignVehicle == TEXT("osa");
+		const FSimMissionVehicle* Crew = CampaignCrewVehicle(C, CampaignVehicle);
+		if (Crew == nullptr)
+		{
+			Note = TEXT("This vehicle's crew isn't in the missions list.");
+			return;
+		}
+		for (const FSimMissionSeat& S : Crew->Seats)
+		{
+			const FString Seat = bOsa ? TEXT("osa:") + S.Id : S.Id;
+			FItem& I = Out.AddDefaulted_GetRef();
+			I.Label = S.Title.IsEmpty() ? S.Label : S.Title;
+			I.Value = S.bCommands ? TEXT("in command") : TEXT("in the crew");
+			I.Heading = I.Label;
+			I.Body.Add(FString::Printf(TEXT("%s, %s. %s"), *C.Label, bOsa ? TEXT("in the Osa 21") : TEXT("in the PU-12M"),
+				S.bCommands ? TEXT("You give the orders; the crew carries them out.") : TEXT("Your commander gives the orders; you do your part.")));
+			I.Bullets = S.Duties;
+			I.Choose = [this, Seat]() { StartCampaignSeat(Seat); };
+		}
+		return;
+	}
+	if (!Missions.IsValidIndex(Selected))
+	{
+		return;
+	}
+	const TArray<FStartChoice> Choices = StartChoices(Missions[Selected]);
+	for (const int32 Index : MissionCrew())
+	{
+		const FStartChoice& C = Choices[Index];
+		FItem& I = Out.AddDefaulted_GetRef();
+		if (C.Seat.IsEmpty())
+		{
+			I.Label = TEXT("Outside, no seat");
+			I.Heading = I.Label;
+			I.Body.Add(TEXT("You start outside the vehicle with no seat: look round, then C, Tab and T take one."));
+		}
+		else
+		{
+			I.Label = C.Title;
+			I.Value = C.bCommands ? TEXT("in command") : TEXT("in the crew");
+			I.Heading = C.Title;
+			I.Body.Add(C.bCommands ? TEXT("You give the orders; the crew carries them out.") : TEXT("Your commander gives the orders; you do your part."));
+			I.Bullets = C.Duties;
+		}
+		I.Choose = [this, Index]()
+		{
+			StartIndex = Index;
+			StartSelected();
+		};
+	}
+}
+
+void ASimMissionMenuHUD::AddGroupItems(TArray<FItem>& Out)
+{
+	TArray<FString> Seen;
+	for (const FSimMission& M : Missions)
+	{
+		if (IsTrainingGroup(M.GroupId) != bTrainingSection || Seen.Contains(M.GroupId))
+		{
+			continue;
+		}
+		Seen.Add(M.GroupId);
+		int32 Count = 0;
+		for (const FSimMission& Other : Missions)
+		{
+			Count += Other.GroupId == M.GroupId ? 1 : 0;
+		}
+		const FString Id = M.GroupId;
+		FItem& I = Out.AddDefaulted_GetRef();
+		I.Label = M.GroupLabel;
+		I.Value = FString::Printf(TEXT("%d"), Count);
+		I.Heading = M.GroupLabel;
+		I.Body.Add(M.GroupNotes);
+		I.Choose = [this, Id]()
+		{
+			GroupId = Id;
+			Push(EPage::Missions);
+		};
+	}
+}
+
+void ASimMissionMenuHUD::AddMissionItems(TArray<FItem>& Out)
+{
+	for (int32 Index = 0; Index < Missions.Num(); ++Index)
+	{
+		const FSimMission& M = Missions[Index];
+		if (M.GroupId != GroupId)
+		{
+			continue;
+		}
+		FItem& I = Out.AddDefaulted_GetRef();
+		I.Label = M.Title;
+		I.Heading = M.Name;
+		I.Body.Add(M.Description);
+		TArray<FString> In;
+		for (const FSimMissionVehicle& V : M.Vehicles)
+		{
+			In.Add(V.Label);
+		}
+		I.Note = In.Num() > 0 ? TEXT("In: ") + FString::Join(In, TEXT(" and ")) : FString();
+		if (!M.Tutorial.IsEmpty())
+		{
+			I.Note += TEXT(". A lesson: it starts in its own seat.");
+		}
+		I.Choose = [this, Index]()
+		{
+			Selected = Index;
+			StartIndex = DefaultStart(Missions[Index]);
+			MissionVehicle.Reset();
+			CampaignIndex = INDEX_NONE;
+			ResetTime();
+			if (!Missions[Index].Tutorial.IsEmpty())
+			{
+				StartSelected();  // a lesson is for its own seat
+				return;
+			}
+			Push(EPage::Brief);
+		};
+	}
+}
+
+void ASimMissionMenuHUD::AddBriefItems(TArray<FItem>& Out)
+{
+	if (!Missions.IsValidIndex(Selected))
+	{
+		return;
+	}
+	const FSimMission& M = Missions[Selected];
+	auto Card = [&M](FItem& I)
+	{
+		I.Heading = M.Name;
+		I.Body.Add(M.Description);
+	};
+	{
+		FItem& I = Out.AddDefaulted_GetRef();
+		I.Label = M.bLink ? TEXT("Choose the vehicle") : TEXT("Choose who you play");
+		Card(I);
+		I.Note = TEXT("Then Enter on a crewman starts the mission.");
+		I.Choose = [this]()
+		{
+			const FSimMission& Mission = Missions[Selected];
+			if (Mission.bLink && Mission.Vehicles.Num() > 1)
+			{
+				Push(EPage::Vehicle);
+				return;
+			}
+			MissionVehicle.Reset();
+			if (StartChoices(Mission).Num() <= 1)
+			{
+				StartSelected();  // nobody to choose between
+				return;
+			}
+			// The crew page opens on the mission's own start.
+			const TArray<int32> Crew = MissionCrew();
+			const int32 At = Crew.Find(DefaultStart(Mission));
+			Push(EPage::Crew, At == INDEX_NONE ? 0 : At);
+		};
+	}
+	{
+		FItem& I = Out.AddDefaulted_GetRef();
+		I.Label = TEXT("Time of day");
+		I.Value = TimeLabel();
+		I.bSetting = !M.bTimeFixed;
+		I.bEnabled = !M.bTimeFixed;
+		Card(I);
+		I.Note = M.bTimeFixed ? FString(TEXT("This mission plays at its own time."))
+							  : FString(TEXT("Left and Right (or T) turn it: the light, the TV, the night march and the sky all follow the sun."));
+		I.Choose = [this]() { CycleTime(1); };
+		I.Turn = [this](int32 Step) { CycleTime(Step); };
+	}
+	if (HourChosen())
+	{
+		const int32 Minutes = FMath::RoundToInt(TimeHour * 60.0f) % (24 * 60);
+		FItem& I = Out.AddDefaulted_GetRef();
+		I.Label = TEXT("The hour");
+		I.Value = FString::Printf(TEXT("%02d:%02d"), Minutes / 60, Minutes % 60);
+		I.bSetting = true;
+		Card(I);
+		I.Note = TEXT("Left and Right move it by half an hour.");
+		I.Choose = [this]() { TimeHour = FMath::Fmod(TimeHour + 0.5f, 24.0f); };
+		I.Turn = [this](int32 Step) { TimeHour = FMath::Fmod(TimeHour + 0.5f * static_cast<float>(Step) + 24.0f, 24.0f); };
+	}
+}
+
+void ASimMissionMenuHUD::AddOptionItems(TArray<FItem>& Out)
+{
+	{
+		FItem& I = Out.AddDefaulted_GetRef();
+		I.Label = TEXT("Helper");
+		I.Value = USimWorldSubsystem::HelperLevelLabel(USimWorldSubsystem::GetHelperPreference());
+		I.bSetting = true;
+		I.Heading = TEXT("The helper");
+		I.Body.Add(TEXT("The switch, wheel, order or report your seat's crewman would take next, lit in the cabin. Off, hints, or on."));
+		I.Note = TEXT("H turns it from any page.");
+		I.Choose = [this]() { CycleHelper(); };
+		I.Turn = [this](int32) { CycleHelper(); };
+	}
+	{
+		FItem& I = Out.AddDefaulted_GetRef();
+		I.Label = TEXT("Faults");
+		I.Value = USimWorldSubsystem::GetFaultsPreference() ? TEXT("On") : TEXT("Off");
+		I.bSetting = true;
+		I.Heading = TEXT("Faults");
+		I.Body.Add(TEXT("The vehicle's blocks fail by chance, by their hours, heat and maintenance; the crew finds them by its checks."));
+		I.Note = TEXT("F turns it from any page.");
+		I.Choose = [this]() { ToggleFaults(); };
+		I.Turn = [this](int32) { ToggleFaults(); };
+	}
+}
+
+// ------------------------------------------------------------------ input
 
 void ASimMissionMenuHUD::Tick(float DeltaSeconds)
 {
@@ -286,39 +981,37 @@ void ASimMissionMenuHUD::Tick(float DeltaSeconds)
 void ASimMissionMenuHUD::HandleInput()
 {
 	APlayerController* Pc = PlayerOwner;
-	if (Pc == nullptr || Missions.Num() == 0)
+	if (Pc == nullptr)
 	{
-		if (Pc != nullptr && Pc->WasInputKeyJustPressed(EKeys::Q))
+		return;
+	}
+	const bool bShift = Pc->IsInputKeyDown(EKeys::LeftShift) || Pc->IsInputKeyDown(EKeys::RightShift);
+	// The air war's developer screen.
+	if (bShift)
+	{
+		const FKey Keys[] = {EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four};
+		for (int32 I = 0; I < 4; ++I)
 		{
-			FGenericPlatformMisc::RequestExit(false);
+			if (Pc->WasInputKeyJustPressed(Keys[I]))
+			{
+				StartAirWarScreen(I);
+				return;
+			}
 		}
+		if (Pc->WasInputKeyJustPressed(EKeys::C))
+		{
+			ContinueAirWarScreen();
+			return;
+		}
+	}
+	if (Pc->WasInputKeyJustPressed(EKeys::Escape) || Pc->WasInputKeyJustPressed(EKeys::BackSpace))
+	{
+		Back();
 		return;
 	}
-	if (bChoosingCrew)
+	if (CurrentPage() == EPage::Main && Pc->WasInputKeyJustPressed(EKeys::Q))
 	{
-		HandleCrewChoiceInput(Pc);
-		return;
-	}
-	if (Pc->WasInputKeyJustPressed(EKeys::Down) || Pc->WasInputKeyJustPressed(EKeys::S))
-	{
-		MoveSelection(1);
-	}
-	if (Pc->WasInputKeyJustPressed(EKeys::Up) || Pc->WasInputKeyJustPressed(EKeys::W))
-	{
-		MoveSelection(-1);
-	}
-	const int32 Starts = StartChoices(Missions[Selected]).Num();
-	if (Pc->WasInputKeyJustPressed(EKeys::Right) || Pc->WasInputKeyJustPressed(EKeys::D))
-	{
-		StartIndex = (StartIndex + 1) % FMath::Max(1, Starts);
-	}
-	if (Pc->WasInputKeyJustPressed(EKeys::Left) || Pc->WasInputKeyJustPressed(EKeys::A))
-	{
-		StartIndex = (StartIndex + Starts - 1) % FMath::Max(1, Starts);
-	}
-	if (Pc->WasInputKeyJustPressed(EKeys::Enter) || Pc->WasInputKeyJustPressed(EKeys::SpaceBar))
-	{
-		OpenCrewChoice();
+		FGenericPlatformMisc::RequestExit(false);
 		return;
 	}
 	if (Pc->WasInputKeyJustPressed(EKeys::H))
@@ -329,272 +1022,101 @@ void ASimMissionMenuHUD::HandleInput()
 	{
 		ToggleFaults();
 	}
-	if (Pc->WasInputKeyJustPressed(EKeys::T))
+	if (CurrentPage() == EPage::Brief && Pc->WasInputKeyJustPressed(EKeys::T))
 	{
-		CycleTime(Pc->IsInputKeyDown(EKeys::LeftShift) || Pc->IsInputKeyDown(EKeys::RightShift) ? -1 : 1);
+		CycleTime(bShift ? -1 : 1);
 	}
-	const bool bHourChoice = !Missions[Selected].bTimeFixed && Missions[Selected].TimeOptions.IsValidIndex(TimeIndex) &&
-		Missions[Selected].TimeOptions[TimeIndex] == TEXT("hour");
-	if (bHourChoice && (Pc->WasInputKeyJustPressed(EKeys::Comma) || Pc->WasInputKeyJustPressed(EKeys::Period)))
-	{
-		TimeHour += Pc->WasInputKeyJustPressed(EKeys::Period) ? 0.5f : -0.5f;
-		TimeHour = FMath::Fmod(TimeHour + 24.0f, 24.0f);
-	}
-	// The campaign (track O, O1): 1-4 a new one against that enemy, C the saved one. Shift: the air war's developer screen.
-	const bool bShift = Pc->IsInputKeyDown(EKeys::LeftShift) || Pc->IsInputKeyDown(EKeys::RightShift);
-	const FKey CampaignKeys[] = {EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four};
-	for (int32 I = 0; I < 4; ++I)
-	{
-		if (Pc->WasInputKeyJustPressed(CampaignKeys[I]))
-		{
-			if (bShift)
-			{
-				StartCampaign(I);
-			}
-			else
-			{
-				NewCampaign(I);
-			}
-			return;
-		}
-	}
-	if (Pc->WasInputKeyJustPressed(EKeys::C))
-	{
-		if (bShift)
-		{
-			ContinueCampaign();
-		}
-		else
-		{
-			ContinueSavedCampaign();
-		}
-		return;
-	}
-	if (Pc->WasInputKeyJustPressed(EKeys::Q))
-	{
-		FGenericPlatformMisc::RequestExit(false);
-		return;
-	}
-	if (Pc->WasInputKeyJustPressed(EKeys::LeftMouseButton))
-	{
-		float Mx = 0.0f;
-		float My = 0.0f;
-		if (Pc->GetMousePosition(Mx, My))
-		{
-			const FVector2D At(Mx, My);
-			if (StartBox.bIsValid && StartBox.IsInside(At))
-			{
-				OpenCrewChoice();
-				return;
-			}
-			if (HelperBox.bIsValid && HelperBox.IsInside(At))
-			{
-				CycleHelper();
-				return;
-			}
-			if (FaultsBox.bIsValid && FaultsBox.IsInside(At))
-			{
-				ToggleFaults();
-				return;
-			}
-			if (TimeBox.bIsValid && TimeBox.IsInside(At))
-			{
-				CycleTime(1);
-				return;
-			}
-			for (int32 I = 0; I < CampaignBoxes.Num(); ++I)
-			{
-				if (CampaignBoxes[I].bIsValid && CampaignBoxes[I].IsInside(At))
-				{
-					if (I < 4)
-					{
-						NewCampaign(I);
-					}
-					else
-					{
-						ContinueSavedCampaign();
-					}
-					return;
-				}
-			}
-			for (int32 I = 0; I < RowBoxes.Num(); ++I)
-			{
-				if (RowBoxes[I].bIsValid && RowBoxes[I].IsInside(At) && I != Selected)
-				{
-					Selected = I;
-					StartIndex = DefaultStart(Missions[Selected]);
-					ResetTime();
-				}
-			}
-		}
-	}
-}
 
-void ASimMissionMenuHUD::OpenCrewChoice()
-{
-	if (!Missions.IsValidIndex(Selected))
+	TArray<FItem> Items = BuildItems();
+	if (Items.Num() == 0)
 	{
 		return;
 	}
-	const TArray<FStartChoice> Choices = StartChoices(Missions[Selected]);
-	if (Choices.Num() <= 1)
-	{
-		StartSelected();  // nobody to choose between
-		return;
-	}
-	if (!Choices.IsValidIndex(StartIndex))
-	{
-		StartIndex = DefaultStart(Missions[Selected]);
-	}
-	bChoosingCrew = true;
-	UE_LOG(LogSAM3D, Log, TEXT("Missions menu: choosing who to play in %s"), *Missions[Selected].Id);
-}
-
-void ASimMissionMenuHUD::HandleCrewChoiceInput(APlayerController* Pc)
-{
-	const int32 Count = StartChoices(Missions[Selected]).Num();
-	if (Pc->WasInputKeyJustPressed(EKeys::Escape) || Pc->WasInputKeyJustPressed(EKeys::BackSpace))
-	{
-		bChoosingCrew = false;
-		CampaignWar.Reset();
-		return;
-	}
+	int32& At = Highlight();
+	At = FMath::Clamp(At, 0, Items.Num() - 1);
 	if (Pc->WasInputKeyJustPressed(EKeys::Down) || Pc->WasInputKeyJustPressed(EKeys::S))
 	{
-		StartIndex = (StartIndex + 1) % FMath::Max(1, Count);
+		At = (At + 1) % Items.Num();
 	}
 	if (Pc->WasInputKeyJustPressed(EKeys::Up) || Pc->WasInputKeyJustPressed(EKeys::W))
 	{
-		StartIndex = (StartIndex + Count - 1) % FMath::Max(1, Count);
+		At = (At + Items.Num() - 1) % Items.Num();
 	}
-	const FKey Numbers[] = {EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine};
-	for (int32 I = 0; I < 9 && I < Count; ++I)
+	const int32 Turn = (Pc->WasInputKeyJustPressed(EKeys::Right) || Pc->WasInputKeyJustPressed(EKeys::D)) ? 1
+		: (Pc->WasInputKeyJustPressed(EKeys::Left) || Pc->WasInputKeyJustPressed(EKeys::A)) ? -1 : 0;
+	if (Turn != 0 && Items[At].bSetting && Items[At].bEnabled && Items[At].Turn)
 	{
-		if (Pc->WasInputKeyJustPressed(Numbers[I]))
+		Items[At].Turn(Turn);
+		return;
+	}
+	auto ChooseAt = [this, &Items](int32 Index)
+	{
+		const FItem& I = Items[Index];
+		if (!I.bEnabled)
 		{
-			StartIndex = I;
+			Note = I.Note.IsEmpty() ? FString(TEXT("Not available.")) : I.Note;
+			return;
+		}
+		Note.Reset();
+		if (I.Choose)
+		{
+			I.Choose();
+		}
+	};
+	if (Pc->WasInputKeyJustPressed(EKeys::Enter) || Pc->WasInputKeyJustPressed(EKeys::SpaceBar) || Pc->WasInputKeyJustPressed(EKeys::Right) ||
+		Pc->WasInputKeyJustPressed(EKeys::D))
+	{
+		ChooseAt(At);
+		return;
+	}
+	// The mouse: hovering highlights, a click chooses (a setting turns), the Back button goes back.
+	float Mx = 0.0f;
+	float My = 0.0f;
+	if (!Pc->GetMousePosition(Mx, My))
+	{
+		return;
+	}
+	const FVector2D Mouse(Mx, My);
+	const bool bMoved = !Mouse.Equals(LastMouse, 0.5f);
+	LastMouse = Mouse;
+	int32 Under = INDEX_NONE;
+	for (int32 I = 0; I < ItemBoxes.Num() && I < Items.Num(); ++I)
+	{
+		if (ItemBoxes[I].bIsValid && ItemBoxes[I].IsInside(Mouse))
+		{
+			Under = I;
 		}
 	}
-	if (Pc->WasInputKeyJustPressed(EKeys::Enter) || Pc->WasInputKeyJustPressed(EKeys::SpaceBar))
+	if (bMoved && Under != INDEX_NONE)
 	{
-		bChoosingCrew = false;
-		StartSelected();
-		return;
+		At = Under;
 	}
 	if (Pc->WasInputKeyJustPressed(EKeys::LeftMouseButton))
 	{
-		float Mx = 0.0f;
-		float My = 0.0f;
-		if (!Pc->GetMousePosition(Mx, My))
+		if (BackBox.bIsValid && BackBox.IsInside(Mouse))
 		{
+			Back();
 			return;
 		}
-		const FVector2D At(Mx, My);
-		if (CrewPlayBox.bIsValid && CrewPlayBox.IsInside(At))
+		if (Under != INDEX_NONE)
 		{
-			bChoosingCrew = false;
-			StartSelected();
-			return;
+			At = Under;
+			ChooseAt(Under);
 		}
-		if (CrewBackBox.bIsValid && CrewBackBox.IsInside(At))
-		{
-			bChoosingCrew = false;
-			CampaignWar.Reset();
-			return;
-		}
-		for (int32 I = 0; I < CrewBoxes.Num(); ++I)
-		{
-			if (!CrewBoxes[I].bIsValid || !CrewBoxes[I].IsInside(At))
-			{
-				continue;
-			}
-			if (I == StartIndex)  // a second click on the chosen crewman plays him
-			{
-				bChoosingCrew = false;
-				StartSelected();
-				return;
-			}
-			StartIndex = I;
-		}
+	}
+	if (Pc->WasInputKeyJustPressed(EKeys::RightMouseButton))
+	{
+		Back();
 	}
 }
 
-void ASimMissionMenuHUD::DrawCrewChoice(float W, float H)
-{
-	UFont* Medium = GEngine->GetMediumFont();
-	UFont* Small = GEngine->GetSmallFont();
-	const TArray<FStartChoice> Choices = StartChoices(Missions[Selected]);
-	DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.6f), 0.0f, 0.0f, W, H);
-	const float PanelW = FMath::Min(760.0f, W * 0.7f);
-	const float RowH = 28.0f;
-	int32 MostDuties = 2;  // room for the longest list shown (at most five lines), so the panel doesn't jump
-	for (const FStartChoice& C : Choices)
-	{
-		MostDuties = FMath::Max(MostDuties, FMath::Min(5, C.Duties.Num()));
-	}
-	const float DutiesH = 20.0f * MostDuties;
-	const float PanelH = FMath::Min(H * 0.9f, 110.0f + RowH * Choices.Num() + DutiesH + 100.0f);
-	const float X = (W - PanelW) * 0.5f;
-	float Y = (H - PanelH) * 0.5f;
-	DrawRect(FLinearColor(0.03f, 0.04f, 0.03f, 0.97f), X, Y, PanelW, PanelH);
-	DrawLine(X, Y, X + PanelW, Y, Amber, 2.0f);
-	const float In = X + 22.0f;
-	const float TextW = PanelW - 44.0f;
-	Y += 16.0f;
-	DrawText(TEXT("Who do you play?"), Amber, In, Y, Medium);
-	Y += 28.0f;
-	Y = DrawWrapped(CampaignWar.IsEmpty() ? Missions[Selected].Title : CampaignLabel, In, Y, TextW, Small, Dim, 2.0f) + 10.0f;
-
-	CrewBoxes.SetNum(Choices.Num());
-	for (int32 I = 0; I < Choices.Num(); ++I)
-	{
-		const FStartChoice& C = Choices[I];
-		CrewBoxes[I] = FBox2D(FVector2D(In - 8.0f, Y - 3.0f), FVector2D(In - 8.0f + TextW + 16.0f, Y + RowH - 5.0f));
-		const bool bOn = I == StartIndex;
-		if (bOn)
-		{
-			DrawRect(FLinearColor(1.0f, 0.78f, 0.35f, 0.18f), In - 8.0f, Y - 3.0f, TextW + 16.0f, RowH - 2.0f);
-		}
-		const FString Who = C.Seat.IsEmpty() ? C.Label : FString::Printf(TEXT("%s  (%s)"), *C.Title, C.bCommands ? TEXT("in command") : TEXT("in the crew"));
-		const FString Line = FString::Printf(TEXT("%s  %s"), I < 9 ? *FString::FromInt(I + 1) : TEXT(" "), *Who);
-		DrawText(Line, bOn ? Paper : Dim, In, Y, Medium);
-		Y += RowH;
-	}
-
-	// The chosen crewman's duties: what playing him means.
-	Y += 8.0f;
-	const FStartChoice& Chosen = Choices.IsValidIndex(StartIndex) ? Choices[StartIndex] : Choices[0];
-	if (Chosen.Seat.IsEmpty())
-	{
-		Y = DrawWrapped(TEXT("You start outside the vehicle, with no seat: look round, then C, Tab and T take one."), In, Y, TextW, Small, Paper, 2.0f);
-	}
-	else
-	{
-		for (int32 D = 0; D < Chosen.Duties.Num() && D < 5; ++D)
-		{
-			Y = DrawWrapped(TEXT("- ") + Chosen.Duties[D], In, Y, TextW, Small, Paper, 1.0f);
-		}
-	}
-
-	// Play and Back.
-	const float Bw = 150.0f;
-	const float Bh = 32.0f;
-	const float By = (H + PanelH) * 0.5f - Bh - 14.0f;
-	CrewPlayBox = FBox2D(FVector2D(In, By), FVector2D(In + Bw, By + Bh));
-	DrawRect(FLinearColor(1.0f, 0.78f, 0.35f, 0.85f), In, By, Bw, Bh);
-	DrawText(TEXT("Play"), FLinearColor(0.05f, 0.05f, 0.04f, 1.0f), In + 54.0f, By + 6.0f, Medium);
-	CrewBackBox = FBox2D(FVector2D(In + Bw + 16.0f, By), FVector2D(In + 2.0f * Bw + 16.0f, By + Bh));
-	DrawRect(FLinearColor(0.3f, 0.3f, 0.28f, 0.85f), In + Bw + 16.0f, By, Bw, Bh);
-	DrawText(TEXT("Back"), Paper, In + Bw + 16.0f + 52.0f, By + 6.0f, Medium);
-	DrawText(TEXT("Up / Down or 1-9 a crewman    Enter or a second click plays him    Esc back"), Dim, In, By - 24.0f, Small);
-}
+// ------------------------------------------------------------------ drawing
 
 float ASimMissionMenuHUD::DrawWrapped(const FString& Text, float X, float Y, float Width, UFont* Font, const FLinearColor& Colour, float LineGap)
 {
 	TArray<FString> Words;
 	Text.ParseIntoArrayWS(Words);
 	FString Line;
-	float LineH = 0.0f;
 	auto Flush = [&]()
 	{
 		if (Line.IsEmpty())
@@ -605,7 +1127,6 @@ float ASimMissionMenuHUD::DrawWrapped(const FString& Text, float X, float Y, flo
 		float H = 0.0f;
 		GetTextSize(Line, W, H, Font);
 		DrawText(Line, Colour, X, Y, Font);
-		LineH = FMath::Max(LineH, H);
 		Y += H + LineGap;
 		Line.Reset();
 	};
@@ -629,6 +1150,57 @@ float ASimMissionMenuHUD::DrawWrapped(const FString& Text, float X, float Y, flo
 	return Y;
 }
 
+void ASimMissionMenuHUD::DrawCard(const FItem& Item, float X, float Y, float W, float H)
+{
+	UFont* Medium = GEngine->GetMediumFont();
+	UFont* Small = GEngine->GetSmallFont();
+	DrawRect(FLinearColor(0.05f, 0.06f, 0.05f, 0.92f), X, Y, W, H);
+	DrawLine(X, Y, X + W, Y, Amber, 2.0f);
+	const float In = X + 24.0f;
+	const float TextW = W - 48.0f;
+	float Cy = Y + 20.0f;
+	// The heading larger when it fits on a line (a mission's long name wraps at the normal size).
+	float Hw = 0.0f;
+	float Hh = 0.0f;
+	GetTextSize(Item.Heading, Hw, Hh, Medium, 1.4f);
+	if (Hw <= TextW)
+	{
+		DrawText(Item.Heading, Paper, In, Cy, Medium, 1.4f);
+		Cy += Hh + 14.0f;
+	}
+	else
+	{
+		Cy = DrawWrapped(Item.Heading, In, Cy, TextW, Medium, Paper, 4.0f) + 10.0f;
+	}
+	for (const FString& Para : Item.Body)
+	{
+		if (!Para.IsEmpty())
+		{
+			Cy = DrawWrapped(Para, In, Cy, TextW, Small, Paper, 3.0f) + 10.0f;
+		}
+	}
+	if (Item.Bullets.Num() > 0)
+	{
+		Cy += 4.0f;
+		for (const FString& B : Item.Bullets)
+		{
+			if (Cy > Y + H - 60.0f)
+			{
+				DrawText(TEXT("..."), Dim, In, Cy, Small);
+				Cy += 18.0f;
+				break;
+			}
+			DrawText(TEXT("-"), Amber, In, Cy, Small);
+			Cy = DrawWrapped(B, In + 16.0f, Cy, TextW - 16.0f, Small, Paper, 2.0f) + 3.0f;
+		}
+		Cy += 8.0f;
+	}
+	if (!Item.Note.IsEmpty())
+	{
+		DrawWrapped(Item.Note, In, FMath::Max(Cy, Y + H - 56.0f), TextW, Small, Dim, 2.0f);
+	}
+}
+
 void ASimMissionMenuHUD::DrawHUD()
 {
 	Super::DrawHUD();
@@ -641,261 +1213,135 @@ void ASimMissionMenuHUD::DrawHUD()
 	UFont* Small = GEngine->GetSmallFont();
 	const float W = Canvas->ClipX;
 	const float H = Canvas->ClipY;
-	const float Margin = FMath::Max(24.0f, W * 0.04f);
-	DrawRect(FLinearColor(0.015f, 0.02f, 0.015f, 0.86f), 0.0f, 0.0f, W, H);
+	const float Margin = FMath::Max(24.0f, W * 0.05f);
+	DrawRect(FLinearColor(0.012f, 0.016f, 0.012f, 0.985f), 0.0f, 0.0f, W, H);
 
-	float Y = Margin * 0.8f;
-	DrawText(TEXT("SAM3D"), Amber, Margin, Y, Large, 1.4f);
-	Y += 46.0f;
-	DrawText(TEXT("9K33M2 Osa-AK battery, 1985: the campaign (1-4, C continues it), or a training mission and your seat"), Dim, Margin, Y, Medium);
+	// The title and where you are.
+	float Y = Margin * 0.6f;
+	DrawText(TEXT("SAM3D"), Amber, Margin, Y, Large, 3.0f);
+	Y += 70.0f;
+	DrawText(TEXT("9K33M2 Osa-AK battery, 1985"), Dim, Margin, Y, Medium, 1.1f);
 	Y += 34.0f;
-	DrawLine(Margin, Y, W - Margin, Y, FLinearColor(1.0f, 0.78f, 0.35f, 0.4f), 1.0f);
-	Y += 14.0f;
-	if (Missions.Num() == 0)
+	TArray<FString> Crumbs;
+	for (int32 I = 1; I < Stack.Num(); ++I)
 	{
-		DrawWrapped(LoadError.IsEmpty() ? FString(TEXT("No missions.")) : TEXT("The missions don't load: ") + LoadError, Margin, Y, W - 2.0f * Margin, Medium, Bad);
-		DrawText(TEXT("Q quit"), Dim, Margin, H - Margin, Medium);
-		return;
+		const FString T = PageTitle(Stack[I].Page);
+		if (!T.IsEmpty() && (Crumbs.Num() == 0 || Crumbs.Last() != T))
+		{
+			Crumbs.Add(T);
+		}
+	}
+	if (Crumbs.Num() > 0)
+	{
+		DrawText(FString::Join(Crumbs, TEXT("   /   ")).ToUpper(), Amber, Margin, Y, Small);
+	}
+	Y += 22.0f;
+	DrawLine(Margin, Y, W - Margin, Y, FLinearColor(1.0f, 0.78f, 0.35f, 0.35f), 1.0f);
+	Y += 22.0f;
+
+	if (Missions.Num() == 0 && !LoadError.IsEmpty())
+	{
+		DrawWrapped(TEXT("The missions don't load: ") + LoadError, Margin, Y, W - 2.0f * Margin, Medium, Bad);
 	}
 
-	// The list, by group.
-	const float ListW = W * 0.38f;
+	// The page: its question, then its entries.
+	const TArray<FItem> Items = BuildItems();
+	const bool bMain = CurrentPage() == EPage::Main;
+	const float ListW = FMath::Clamp(W * 0.36f, 360.0f, 600.0f);
+	DrawText(PageQuestion(CurrentPage()), Amber, Margin, Y, Medium, 1.4f);
+	Y += 46.0f;
 	const float Top = Y;
-	RowBoxes.SetNum(Missions.Num());
-	FString Group;
-	for (int32 I = 0; I < Missions.Num(); ++I)
+	const float RowH = bMain ? 52.0f : 40.0f;
+	const float Bottom = H - Margin - 70.0f;
+	const int32 Visible = FMath::Max(1, FMath::FloorToInt((Bottom - Top) / RowH));
+	const int32 At = Stack.Num() > 0 ? FMath::Clamp(Stack.Last().Highlight, 0, FMath::Max(0, Items.Num() - 1)) : 0;
+	Scroll = FMath::Clamp(Scroll, FMath::Max(0, At - Visible + 1), At);
+	Scroll = FMath::Clamp(Scroll, 0, FMath::Max(0, Items.Num() - Visible));
+	ItemBoxes.Init(FBox2D(ForceInit), Items.Num());
+	for (int32 I = Scroll; I < Items.Num() && I < Scroll + Visible; ++I)
 	{
-		const FSimMission& M = Missions[I];
-		if (M.GroupId != Group)
+		const FItem& It = Items[I];
+		const bool bOn = I == At;
+		ItemBoxes[I] = FBox2D(FVector2D(Margin, Y), FVector2D(Margin + ListW, Y + RowH - 6.0f));
+		if (bOn)
 		{
-			Group = M.GroupId;
-			Y += I == 0 ? 0.0f : 10.0f;
-			DrawText(M.GroupLabel.ToUpper(), Amber, Margin, Y, Medium);
-			Y += 26.0f;
+			DrawRect(FLinearColor(1.0f, 0.78f, 0.35f, 0.16f), Margin, Y, ListW, RowH - 6.0f);
+			DrawRect(Amber, Margin, Y, 4.0f, RowH - 6.0f);
 		}
-		const float RowH = 24.0f;
-		RowBoxes[I] = FBox2D(FVector2D(Margin, Y - 2.0f), FVector2D(Margin + ListW, Y + RowH - 2.0f));
-		if (I == Selected)
+		const FLinearColor Colour = !It.bEnabled ? Faint : bOn ? Paper : Dim;
+		const float TextY = Y + (RowH - 6.0f) * 0.5f - (bMain ? 13.0f : 10.0f);
+		DrawText(It.Label, Colour, Margin + 18.0f, TextY, Medium, bMain ? 1.3f : 1.0f);
+		if (!It.Value.IsEmpty())
 		{
-			DrawRect(FLinearColor(1.0f, 0.78f, 0.35f, 0.18f), Margin - 6.0f, Y - 2.0f, ListW, RowH);
+			const FString Value = It.bSetting ? FString::Printf(TEXT("<  %s  >"), *It.Value) : It.Value;
+			float Vw = 0.0f;
+			float Vh = 0.0f;
+			GetTextSize(Value, Vw, Vh, Small);
+			const float MaxW = ListW * 0.55f;
+			FString Shown = Value;
+			while (Vw > MaxW && Shown.Len() > 4)
+			{
+				Shown = Shown.LeftChop(5) + TEXT("...");
+				GetTextSize(Shown, Vw, Vh, Small);
+			}
+			DrawText(Shown, It.bSetting && bOn ? Amber : Colour, Margin + ListW - Vw - 14.0f, Y + (RowH - 6.0f) * 0.5f - Vh * 0.5f, Small);
 		}
-		DrawText(M.Title, I == Selected ? Paper : Dim, Margin + 8.0f, Y, Medium);
 		Y += RowH;
 	}
+	if (Scroll > 0)
+	{
+		DrawText(TEXT("more above"), Faint, Margin + ListW - 90.0f, Top - 22.0f, Small);
+	}
+	if (Scroll + Visible < Items.Num())
+	{
+		DrawText(TEXT("more below"), Faint, Margin + ListW - 90.0f, Y, Small);
+	}
+	if (!Note.IsEmpty())
+	{
+		DrawWrapped(Note, Margin, FMath::Min(Y + 26.0f, Bottom), ListW, Small, Bad, 2.0f);
+	}
 
-	// The selected mission.
-	const FSimMission& M = Missions[Selected];
-	const float X = Margin + ListW + Margin;
-	const float Width = W - X - Margin;
-	Y = Top;
-	Y = DrawWrapped(M.Name, X, Y, Width, Medium, Paper, 4.0f) + 8.0f;
-	Y = DrawWrapped(M.Description, X, Y, Width, Small, Paper, 3.0f) + 12.0f;
-	Y = DrawWrapped(M.GroupNotes, X, Y, Width, Small, Dim, 3.0f) + 18.0f;
-	const TArray<FStartChoice> Choices = StartChoices(M);
-	if (Choices.IsValidIndex(StartIndex))
+	// The card: what the highlighted entry is.
+	if (Items.IsValidIndex(At))
 	{
-		DrawText(TEXT("Start as"), Amber, X, Y, Medium);
-		Y += 26.0f;
-		DrawText(FString::Printf(TEXT("<  %s  >"), *Choices[StartIndex].Label), Paper, X, Y, Medium);
-		Y += 26.0f;
-		DrawText(FString::Printf(TEXT("%d of %d: Start shows the whole crew to choose from (Left and Right here)"), StartIndex + 1, Choices.Num()), Dim, X, Y, Small);
-		Y += 30.0f;
+		const float CardX = Margin + ListW + Margin * 0.8f;
+		DrawCard(Items[At], CardX, Top, W - CardX - Margin, Bottom - Top);
 	}
-	// The helper: what the seat's NPC would do, highlighted like a lesson's step (docs/crew/14_HELPER.md).
-	DrawText(TEXT("Helper"), Amber, X, Y, Medium);
-	Y += 26.0f;
-	const FString HelperLine = FString::Printf(TEXT("<  %s  >"), *USimWorldSubsystem::HelperLevelLabel(USimWorldSubsystem::GetHelperPreference()));
-	float Hw = 0.0f;
-	float Hh = 0.0f;
-	GetTextSize(HelperLine, Hw, Hh, Medium);
-	HelperBox = FBox2D(FVector2D(X, Y - 2.0f), FVector2D(X + Hw, Y + Hh + 2.0f));
-	DrawText(HelperLine, Paper, X, Y, Medium);
-	Y += 26.0f;
-	DrawText(TEXT("H turns it: the switch, wheel, order or report your seat's crewman would take next, lit in the cabin"), Dim, X, Y, Small);
-	Y += 30.0f;
-	// Faults that come about by themselves (docs/FAULTS.md): on unless turned off here.
-	DrawText(TEXT("Faults"), Amber, X, Y, Medium);
-	Y += 26.0f;
-	const FString FaultsLine = FString::Printf(TEXT("<  %s  >"), USimWorldSubsystem::GetFaultsPreference() ? TEXT("On") : TEXT("Off"));
-	float Fw = 0.0f;
-	float Fh = 0.0f;
-	GetTextSize(FaultsLine, Fw, Fh, Medium);
-	FaultsBox = FBox2D(FVector2D(X, Y - 2.0f), FVector2D(X + Fw, Y + Fh + 2.0f));
-	DrawText(FaultsLine, Paper, X, Y, Medium);
-	Y += 26.0f;
-	DrawText(TEXT("F turns it: the vehicle's blocks fail by chance, by their hours, heat and maintenance; the crew finds them by its checks"), Dim, X, Y, Small);
-	Y += 30.0f;
-	// The time of day (roadmap R7): by the scenario's own sun at its place and date.
-	DrawText(TEXT("Time of day"), Amber, X, Y, Medium);
-	Y += 26.0f;
-	const FString TimeLine = M.bTimeFixed ? TimeLabel() : FString::Printf(TEXT("<  %s  >"), *TimeLabel());
-	float Tw = 0.0f;
-	float Th = 0.0f;
-	GetTextSize(TimeLine, Tw, Th, Medium);
-	TimeBox = M.bTimeFixed ? FBox2D(ForceInit) : FBox2D(FVector2D(X, Y - 2.0f), FVector2D(X + Tw, Y + Th + 2.0f));
-	DrawText(TimeLine, M.bTimeFixed ? Dim : Paper, X, Y, Medium);
-	Y += 26.0f;
-	DrawText(M.bTimeFixed ? FString(TEXT("This mission plays at its own time.")) : FString(TEXT("T turns it: the light, the TV, the night march and the sky all follow the sun")),
-		Dim, X, Y, Small);
-	Y += 30.0f;
-	const float Bw = 160.0f;
-	const float Bh = 34.0f;
-	StartBox = FBox2D(FVector2D(X, Y), FVector2D(X + Bw, Y + Bh));
-	DrawRect(FLinearColor(1.0f, 0.78f, 0.35f, 0.85f), X, Y, Bw, Bh);
-	DrawText(TEXT("Start"), FLinearColor(0.05f, 0.05f, 0.04f, 1.0f), X + 52.0f, Y + 7.0f, Medium);
 
-	const float BoxW = FMath::Min(460.0f, W * 0.32f);
-	DrawCampaignBox(W - Margin - BoxW, H - Margin - 250.0f, BoxW);
-
-	DrawText(TEXT("Up / Down a mission    H the helper    T the time of day (, . the hour)    Enter choose who to play    1-4 a campaign, C continue (Shift: the air war's developer screen)    Q quit    (in a mission: Esc for the menu)"),
-		Dim, Margin, H - Margin, Small);
-
-	if (bChoosingCrew)
+	// Back, and the keys.
+	const float Fy = H - Margin - 34.0f;
+	if (Stack.Num() > 1)
 	{
-		DrawCrewChoice(W, H);
-	}
-}
-
-namespace
-{
-	const TCHAR* const CampaignFactions[] = {TEXT("rebels"), TEXT("neutral"), TEXT("warsaw_pact"), TEXT("nato")};
-}
-
-void ASimMissionMenuHUD::StartCampaign(int32 Index)
-{
-	USimAirCampaignSubsystem* AirWar = GetGameInstance() != nullptr ? GetGameInstance()->GetSubsystem<USimAirCampaignSubsystem>() : nullptr;
-	if (AirWar == nullptr || Index < 0 || Index >= 4)
-	{
-		return;
-	}
-	FString Error;
-	const int32 Seed = 1 + static_cast<int32>(FDateTime::Now().GetTicks() % 100000);
-	if (!AirWar->NewCampaign(CampaignFactions[Index], Seed, Error))
-	{
-		LoadError = TEXT("The campaign doesn't start: ") + Error;
-		return;
-	}
-	USimAirCampaignSubsystem::OpenCampaignScreen(this);
-}
-
-void ASimMissionMenuHUD::ContinueCampaign()
-{
-	USimAirCampaignSubsystem* AirWar = GetGameInstance() != nullptr ? GetGameInstance()->GetSubsystem<USimAirCampaignSubsystem>() : nullptr;
-	if (AirWar == nullptr)
-	{
-		return;
-	}
-	if (!AirWar->HasCampaign())
-	{
-		FString Error;
-		if (!AirWar->HasSavedCampaign() || !AirWar->LoadSavedCampaign(Error))
-		{
-			LoadError = Error.IsEmpty() ? FString(TEXT("No campaign to continue.")) : TEXT("The saved campaign does not load: ") + Error;
-			return;
-		}
-	}
-	USimAirCampaignSubsystem::OpenCampaignScreen(this);
-}
-
-void ASimMissionMenuHUD::NewCampaign(int32 Index)
-{
-	if (!CampaignChoices.IsValidIndex(Index))
-	{
-		return;
-	}
-	const FSimCampaignChoice& C = CampaignChoices[Index];
-	if (!C.bPlayable)
-	{
-		CampaignNote = FString::Printf(TEXT("%s: not yet, %s."), *C.Label, *C.NotYet);
-		return;
-	}
-	// The crew to choose from is the war's opening mission's (the battery's post and its people).
-	const FString MissionId = FPaths::GetBaseFilename(C.Mission);
-	int32 Found = INDEX_NONE;
-	for (int32 I = 0; I < Missions.Num(); ++I)
-	{
-		if (Missions[I].Id == MissionId)
-		{
-			Found = I;
-		}
-	}
-	if (Found == INDEX_NONE)
-	{
-		CampaignNote = FString::Printf(TEXT("The campaign's mission %s is not in the missions list."), *MissionId);
-		return;
-	}
-	Selected = Found;
-	StartIndex = DefaultStart(Missions[Selected]);
-	ResetTime();
-	CampaignWar = TEXT("new:") + C.Id;
-	CampaignLabel = FString::Printf(TEXT("A campaign against %s. %s"), *C.Label.ToLower(), *C.Line);
-	CampaignNote.Reset();
-	UE_LOG(LogSAM3D, Log, TEXT("Missions menu: a new campaign against %s: choosing who to play"), *C.Id);
-	OpenCrewChoice();
-}
-
-void ASimMissionMenuHUD::ContinueSavedCampaign()
-{
-	if (!bHasSavedCampaign)
-	{
-		CampaignNote = TEXT("No campaign is saved yet: 1 starts one.");
-		return;
-	}
-	FString Options = TEXT("SimWar=continue");
-	if (!SavedCampaignSeat.IsEmpty())
-	{
-		Options += FString::Printf(TEXT("?SimSeat=%s"), *SavedCampaignSeat);
-	}
-	UE_LOG(LogSAM3D, Log, TEXT("Missions menu: the saved campaign (%s, %s)"), *SavedCampaignLabel, *Options);
-	UGameplayStatics::OpenLevel(this, FName(*CampaignLevel(this)), true, Options);
-}
-
-void ASimMissionMenuHUD::DrawCampaignBox(float X, float Y, float Width)
-{
-	UFont* Medium = GEngine->GetMediumFont();
-	UFont* Small = GEngine->GetSmallFont();
-	DrawRect(FLinearColor(1.0f, 0.78f, 0.35f, 0.1f), X - 10.0f, Y - 6.0f, Width + 20.0f, 240.0f);
-	DrawText(TEXT("CAMPAIGN"), Amber, X, Y, Medium);
-	Y += 26.0f;
-	Y = DrawWrapped(TEXT("Battery 21's war against one enemy: its raids come when they come, and you know only what reaches you. Saved at each evening briefing."),
-		X, Y, Width, Small, Dim, 2.0f) + 6.0f;
-	CampaignBoxes.SetNum(5);
-	for (int32 I = 0; I < 4; ++I)
-	{
-		if (!CampaignChoices.IsValidIndex(I))
-		{
-			CampaignBoxes[I] = FBox2D(ForceInit);
-			continue;
-		}
-		const FSimCampaignChoice& C = CampaignChoices[I];
-		CampaignBoxes[I] = FBox2D(FVector2D(X - 4.0f, Y - 2.0f), FVector2D(X + Width, Y + 20.0f));
-		DrawText(FString::Printf(TEXT("%d  %s%s"), I + 1, *C.Label, C.bPlayable ? TEXT("") : TEXT("   (not yet)")), C.bPlayable ? Paper : Dim, X, Y, Small);
-		Y += 22.0f;
-	}
-	if (bHasSavedCampaign)
-	{
-		FString Against = SavedCampaignAdversary;
-		for (const FSimCampaignChoice& C : CampaignChoices)
-		{
-			if (C.Id == SavedCampaignAdversary)
-			{
-				Against = C.Label.ToLower();
-			}
-		}
-		CampaignBoxes[4] = FBox2D(FVector2D(X - 4.0f, Y - 2.0f), FVector2D(X + Width, Y + 20.0f));
-		DrawText(FString::Printf(TEXT("C  Continue: %s, against %s, as the %s"), *SavedCampaignLabel, *Against, *SavedCampaignSeat.Replace(TEXT("_"), TEXT(" "))),
-			Amber, X, Y, Small);
-		Y += 22.0f;
+		const float Bw = 120.0f;
+		const float Bh = 34.0f;
+		BackBox = FBox2D(FVector2D(Margin, Fy), FVector2D(Margin + Bw, Fy + Bh));
+		DrawRect(FLinearColor(0.3f, 0.3f, 0.28f, 0.85f), Margin, Fy, Bw, Bh);
+		DrawText(TEXT("Back"), Paper, Margin + 40.0f, Fy + 7.0f, Medium);
 	}
 	else
 	{
-		CampaignBoxes[4] = FBox2D(ForceInit);
+		BackBox = FBox2D(ForceInit);
 	}
-	if (!CampaignNote.IsEmpty())
+	const bool bAnySetting = Items.ContainsByPredicate([](const FItem& I) { return I.bSetting; });
+	FString Keys = TEXT("Up / Down choose    Enter select");
+	if (bAnySetting)
 	{
-		DrawWrapped(CampaignNote, X, Y + 4.0f, Width, Small, Bad, 2.0f);
+		Keys += TEXT("    Left / Right change");
+	}
+	Keys += Stack.Num() > 1 ? TEXT("    Esc back") : TEXT("    Q quit");
+	Keys += TEXT("    H helper    F faults");
+	DrawText(Keys, Dim, Margin + (Stack.Num() > 1 ? 140.0f : 0.0f), Fy + 9.0f, Small);
+	if (bMain)
+	{
+		const FString Dev = TEXT("Shift+1-4 / Shift+C: the air war's staff screen (developer)");
+		float Dw = 0.0f;
+		float Dh = 0.0f;
+		GetTextSize(Dev, Dw, Dh, Small);
+		DrawText(Dev, Faint, W - Margin - Dw, Fy + 9.0f, Small);
 	}
 }
+
+// ------------------------------------------------------------------ the scripted check
 
 void ASimMissionMenuHUD::RunScriptedCheck(float DeltaSeconds)
 {
@@ -919,43 +1365,65 @@ void ASimMissionMenuHUD::RunScriptedCheck(float DeltaSeconds)
 		{
 			Parts.Add(FString());
 		}
+		bool bFound = false;
+		Stack.SetNum(1);
 		if (Parts[0] == TEXT("campaign"))
 		{
-			// campaign:<adversary>:<seat> (track O, O1): a new campaign's crew choice, the seat picked in it.
-			for (int32 I = 0; I < CampaignChoices.Num(); ++I)
+			// campaign:<adversary>:<seat> (track O, O1), the seat osa:<station> in the Osa (O3): its crewman's page.
+			FString Seat = Parts[2];
+			for (int32 I = 3; I < Parts.Num(); ++I)
 			{
-				if (CampaignChoices[I].Id == Parts[1])
+				Seat += TEXT(":") + Parts[I];
+			}
+			for (int32 I = 0; I < Campaigns.Num(); ++I)
+			{
+				if (Campaigns[I].Id != Parts[1] || !Campaigns[I].bPlayable)
 				{
-					NewCampaign(I);
+					continue;
 				}
-			}
-			const TArray<FStartChoice> Choices = CampaignWar.IsEmpty() ? TArray<FStartChoice>() : StartChoices(Missions[Selected]);
-			bool bSeat = false;
-			for (int32 I = 0; I < Choices.Num(); ++I)
-			{
-				if (Choices[I].Seat == Parts[2])
+				CampaignIndex = I;
+				MissionVehicle.Reset();
+				CampaignVehicle = Seat.StartsWith(TEXT("osa:")) ? TEXT("osa") : TEXT("post");
+				Push(EPage::Enemy, I);
+				if (!Campaigns[I].OsaMission.IsEmpty())
 				{
-					StartIndex = I;
-					bSeat = true;
+					Push(EPage::Vehicle, CampaignVehicle == TEXT("osa") ? 1 : 0);
 				}
+				Push(EPage::Crew);
+				const FSimMissionVehicle* Crew = CampaignCrewVehicle(Campaigns[I], CampaignVehicle);
+				FString Station = Seat;
+				Station.RemoveFromStart(TEXT("osa:"));
+				for (int32 S = 0; Crew != nullptr && S < Crew->Seats.Num(); ++S)
+				{
+					if (Crew->Seats[S].Id == Station)
+					{
+						Highlight() = S;
+						bFound = true;
+					}
+				}
+				TestCampaignSeat = Seat;
 			}
-			UE_LOG(LogSAM3D, Log, TEXT("Missions menu check: pick %s -> %s"), *TestPick, bSeat ? TEXT("found") : TEXT("NOT FOUND"));
-			if (!bSeat)
-			{
-				FGenericPlatformMisc::RequestExit(false);
-				return;
-			}
-			TestStep = 2;
-			return;
 		}
-		const bool bFound = Select(Parts[0], Parts[1], Parts[2]);
+		else if (Select(Parts[0], Parts[1], Parts[2]))
+		{
+			bTrainingSection = IsTrainingGroup(Missions[Selected].GroupId);
+			GroupId = Missions[Selected].GroupId;
+			Push(EPage::Groups);
+			Push(EPage::Missions);
+			Push(EPage::Brief);
+			if (Missions[Selected].bLink && Missions[Selected].Vehicles.Num() > 1)
+			{
+				Push(EPage::Vehicle);
+			}
+			Push(EPage::Crew, MissionCrew().Find(StartIndex));
+			bFound = true;
+		}
 		UE_LOG(LogSAM3D, Log, TEXT("Missions menu check: pick %s -> %s"), *TestPick, bFound ? TEXT("found") : TEXT("NOT FOUND"));
 		if (!bFound)
 		{
 			FGenericPlatformMisc::RequestExit(false);
 			return;
 		}
-		OpenCrewChoice();  // the crew, as a player sees it after Start (photographed with the pick)
 		TestStep = 2;
 	}
 	else if (TestStep == 2 && TestClock >= 8.0f)
@@ -966,7 +1434,13 @@ void ASimMissionMenuHUD::RunScriptedCheck(float DeltaSeconds)
 	else if (TestStep == 3 && TestClock >= 10.0f)
 	{
 		TestStep = 4;
-		bChoosingCrew = false;
-		StartSelected();
+		if (!TestCampaignSeat.IsEmpty())
+		{
+			StartCampaignSeat(TestCampaignSeat);
+		}
+		else
+		{
+			StartSelected();
+		}
 	}
 }

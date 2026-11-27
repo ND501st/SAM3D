@@ -1775,7 +1775,12 @@ void ASimOsaVehicle::HandleMissionMenu(APlayerController* Pc)
 		}
 		else if (Pc->WasInputKeyJustPressed(EKeys::R))
 		{
-			const FString Options = FString::Printf(TEXT("SimWar=continue?SimSeat=%s"), *Sim->GetCampaignSeat());
+			// The seat in its vehicle: a campaign played in the Osa (O3) keeps its "osa:" (GetCampaignSeat is the station alone).
+			FString SavedLabel;
+			FString SavedAdversary;
+			FString SavedSeat;
+			const bool bInOsa = Sim->ReadCampaignSave(SavedLabel, SavedAdversary, SavedSeat) && SavedSeat.StartsWith(TEXT("osa:"));
+			const FString Options = FString::Printf(TEXT("SimWar=continue?SimSeat=%s%s"), bInOsa ? TEXT("osa:") : TEXT(""), *Sim->GetCampaignSeat());
 			UE_LOG(LogSAM3D, Log, TEXT("Mission menu: the campaign from its last save (%s)"), *Options);
 			UGameplayStatics::OpenLevel(this, Level, true, Options);
 		}

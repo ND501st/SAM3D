@@ -6,25 +6,24 @@
 #include "SimMissionMenuHUD.generated.h"
 
 /**
- * The missions menu (roadmap M2: a person plays a mission without touching the editor). Lists the missions of
- * data/scenarios/missions.json by group; the selected one shows its scenario's name and description and where the player
- * starts: the vehicle (a battery link) and the seat, the commander's being the game's "in command" half and any other
- * "in the crew". Starting reopens the level with ?SimMission=<id>[?SimVehicle=post][?SimSeat=<station>], which
- * ASimScenarioDirector plays.
+ * The game's menu (roadmap M2: a person plays without touching the editor), as menus and submenus (the owner, 27 Nov 2026):
  *
- * Keys: Up/Down (W/S) a mission, Left/Right (A/D) where to start, H the helper (off, hints, on: docs/crew/14_HELPER.md,
- * kept in GameUserSettings.ini for every mission), T (Shift+T back) the time of day and , . the hour in "An hour"
- * (roadmap R7: the mission's own, dawn, day, dusk, night or an hour, by the scenario's own sun; a mission whose entry
- * holds its time offers only its own: ?SimTime=<preset>[?SimHour=<h>]), Enter to choose who to play, Q to quit; a click
- * picks a mission, turns the helper or the time of day, or presses Start. Enter or Start opens the crew: every crewman of the mission's vehicles with his duties
- * (Up/Down or 1-9 one, Enter or a second click plays him, Esc back to the missions).
+ *   Main      Continue the campaign (when one is saved), Campaign, Missions, Training, Options, Quit
+ *   Campaign  the enemy (data/campaign/campaigns.json) > the vehicle (the PU-12M, or the Osa beside it: the campaign's
+ *             "osa_mission") > the crewman > ?SimWar=new:<id>?SimSeat=<station> (osa:<station> in the Osa)
+ *   Missions  the groups of data/scenarios/missions.json (Training: the tutorial and the drills) > a mission > its
+ *             briefing (start, the time of day) > the vehicle (a battery link) > the crewman >
+ *             ?SimMission=<id>[?SimVehicle=post][?SimSeat=<station>][?SimTime=...]; a lesson starts in its own seat
+ *   Options   the helper (docs/crew/14_HELPER.md) and the faults (docs/FAULTS.md), kept in GameUserSettings.ini
  *
- * The campaign (track O, O1; docs/campaign/12_ORDERS_MAPS_AND_THE_CAMPAIGN.md section 9): 1-4 a new campaign against
- * that enemy (data/campaign/campaigns.json), its mission's crew to choose from, then ?SimWar=new:<id>?SimSeat=<station>;
- * C the saved one (?SimWar=continue). Shift+1-4 and Shift+C open the air war's developer screen instead.
+ * Each page is a list on the left and a card on the right telling what the highlighted entry is. Keys: Up/Down (W/S) an
+ * entry, Enter (Space) choose it, Left/Right (A/D) turn a setting, Esc (Backspace) back, H the helper, F the faults, T the
+ * time of day on a briefing, Q quit from the main page; the mouse highlights and clicks. Shift+1-4 and Shift+C open the air
+ * war's developer screen.
  *
  * Scripted check: -SimMenuTest=<folder> photographs the menu (menu.png), then -SimMenuPick=<mission>:<vehicle>:<seat>
- * (or campaign:<adversary>:<seat>) picks and photographs (menu_pick.png) and starts it; without a pick it quits.
+ * (or campaign:<adversary>:<seat>, seat osa:<station> for the Osa) goes to that crewman's page, photographs it
+ * (menu_pick.png) and starts it; without a pick it quits.
  */
 UCLASS()
 class SAM3D_API ASimMissionMenuHUD : public AHUD
@@ -56,6 +55,36 @@ public:
 	const TArray<FSimMission>& GetMissions() const { return Missions; }
 
 private:
+	enum class EPage : uint8
+	{
+		Main,
+		Enemy,    // the campaign's enemy
+		Vehicle,  // the campaign's or a battery link mission's vehicle
+		Crew,     // who to play
+		Groups,   // the missions' or the training's groups
+		Missions, // a group's missions
+		Brief,    // a mission: start, the time of day
+		Options
+	};
+	struct FFrame
+	{
+		EPage Page = EPage::Main;
+		int32 Highlight = 0;
+	};
+	/** One entry of a page, and the card shown beside the list while it is highlighted. */
+	struct FItem
+	{
+		FString Label;
+		FString Value;
+		bool bEnabled = true;
+		bool bSetting = false;  // Left and Right turn it
+		FString Heading;
+		TArray<FString> Body;
+		TArray<FString> Bullets;
+		FString Note;
+		TFunction<void()> Choose;
+		TFunction<void(int32)> Turn;
+	};
 	struct FStartChoice
 	{
 		FString Vehicle;
@@ -65,66 +94,95 @@ private:
 		TArray<FString> Duties;
 		bool bCommands = false;
 	};
+	/** One enemy of the game's campaign (track O, O1) and the vehicles it may be played in. */
+	struct FCampaign
+	{
+		FString Id;
+		FString Label;
+		FString Line;
+		FString Mission;     // the PU-12M's mission id (its scenario's base name)
+		FString OsaMission;  // the Osa's beside it, "" none
+		bool bPlayable = false;
+		FString NotYet;
+	};
+
 	TArray<FStartChoice> StartChoices(const FSimMission& Mission) const;
 	int32 DefaultStart(const FSimMission& Mission) const;
-	void MoveSelection(int32 Step);
-	float DrawWrapped(const FString& Text, float X, float Y, float Width, UFont* Font, const FLinearColor& Colour, float LineGap = 2.0f);
-	void HandleInput();
-	/** The crew of the selected mission: choose who to play, then start. */
-	void OpenCrewChoice();
-	void HandleCrewChoiceInput(APlayerController* Pc);
-	void DrawCrewChoice(float W, float H);
-	bool bChoosingCrew = false;
-	TArray<FBox2D> CrewBoxes;
-	FBox2D CrewPlayBox = FBox2D(ForceInit);
-	FBox2D CrewBackBox = FBox2D(ForceInit);
-	/** The air war's developer screen (Shift+1-4): start a campaign against adversary 0-3 (rebels, neutral, Warsaw Pact,
-	 *  NATO) and open its screen. */
-	void StartCampaign(int32 Index);
-	/** The developer screen's Shift+C: continue the campaign under way, or the saved one. */
-	void ContinueCampaign();
-	/** The game's campaign (track O, O1; 1-4): a new one against CampaignChoices[Index], its mission's crew to choose
-	 *  from first, then ?SimWar=new:<id>. */
-	void NewCampaign(int32 Index);
-	/** C: the saved campaign, in its seat (?SimWar=continue). */
+
+	// The pages.
+	TArray<FItem> BuildItems();
+	void AddMainItems(TArray<FItem>& Out);
+	void AddEnemyItems(TArray<FItem>& Out);
+	void AddVehicleItems(TArray<FItem>& Out);
+	void AddCrewItems(TArray<FItem>& Out);
+	void AddGroupItems(TArray<FItem>& Out);
+	void AddMissionItems(TArray<FItem>& Out);
+	void AddBriefItems(TArray<FItem>& Out);
+	void AddOptionItems(TArray<FItem>& Out);
+	FString PageTitle(EPage Page) const;
+	FString PageQuestion(EPage Page) const;
+	void Push(EPage Page, int32 Highlight = 0);
+	void Back();
+	EPage CurrentPage() const { return Stack.Num() > 0 ? Stack.Last().Page : EPage::Main; }
+	int32& Highlight();
+
+	// What the pages chose.
+	bool bTrainingSection = false;
+	FString GroupId;
+	FString MissionVehicle;  // a battery link mission's vehicle ("" the mission's only one)
+	int32 CampaignIndex = INDEX_NONE;
+	FString CampaignVehicle;  // "post" or "osa"
+	/** The crew a campaign is played with: the PU-12M's (its mission's) or the Osa's. */
+	const FSimMissionVehicle* CampaignCrewVehicle(const FCampaign& C, const FString& Vehicle) const;
+	int32 MissionIndexOf(const FString& Id) const;
+	/** A mission's crewmen in the vehicle chosen (index into StartChoices). */
+	TArray<int32> MissionCrew() const;
+
+	// Starting.
+	void StartCampaignSeat(const FString& Seat);
 	void ContinueSavedCampaign();
-	void DrawCampaignBox(float X, float Y, float Width);
-	TArray<FSimCampaignChoice> CampaignChoices;
-	/** While the crew is chosen for a new campaign: its ?SimWar and the line shown over the crew. */
-	FString CampaignWar;
-	FString CampaignLabel;
-	/** Why a campaign key did nothing (not yet playable, nothing saved). */
-	FString CampaignNote;
+	/** The air war's developer screen (Shift+1-4): a campaign against adversary 0-3 and its screen; Shift+C continues. */
+	void StartAirWarScreen(int32 Index);
+	void ContinueAirWarScreen();
+
+	// Settings.
+	void CycleHelper();
+	void ToggleFaults();
+	void ResetTime();
+	void CycleTime(int32 Step);
+	bool HourChosen() const;
+	FString TimeLabel() const;
+
+	// Drawing and input.
+	void HandleInput();
+	float DrawWrapped(const FString& Text, float X, float Y, float Width, UFont* Font, const FLinearColor& Colour, float LineGap = 2.0f);
+	void DrawCard(const FItem& Item, float X, float Y, float W, float H);
+	FString SavedSeatLabel() const;
+	TArray<FBox2D> ItemBoxes;
+	FBox2D BackBox = FBox2D(ForceInit);
+	FVector2D LastMouse = FVector2D(-1.0f, -1.0f);
+	int32 Scroll = 0;
+
+	TArray<FFrame> Stack;
+	TArray<FSimMission> Missions;
+	TArray<FCampaign> Campaigns;
+	FString LoadError;
+	/** Why the last choice did nothing (not yet playable, nothing saved), shown under the list until the page changes. */
+	FString Note;
 	bool bHasSavedCampaign = false;
 	FString SavedCampaignLabel;
 	FString SavedCampaignAdversary;
 	FString SavedCampaignSeat;
-	void RunScriptedCheck(float DeltaSeconds);
 
-	TArray<FSimMission> Missions;
-	FString LoadError;
 	int32 Selected = 0;
 	int32 StartIndex = 0;
-	/** Where each mission's row and the Start button were drawn, for the mouse. */
-	TArray<FBox2D> RowBoxes;
-	FBox2D StartBox = FBox2D(ForceInit);
-	/** The helper's line (a click turns it). */
-	FBox2D HelperBox = FBox2D(ForceInit);
-	void CycleHelper();
-	FBox2D FaultsBox = FBox2D(ForceInit);
-	void ToggleFaults();
-	/** The time of day: the index into the mission's TimeOptions, the hour for "hour", and where its line was drawn. */
 	int32 TimeIndex = 0;
 	float TimeHour = 10.5f;
-	FBox2D TimeBox = FBox2D(ForceInit);
-	void ResetTime();
-	void CycleTime(int32 Step);
-	FString TimeLabel() const;
-	/** The air war box: the four adversaries and "continue". */
-	TArray<FBox2D> CampaignBoxes;
 
+	void RunScriptedCheck(float DeltaSeconds);
 	FString TestFolder;
 	FString TestPick;
 	float TestClock = 0.0f;
 	int32 TestStep = 0;
+	FString TestCampaignSeat;
 };
