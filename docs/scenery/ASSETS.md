@@ -50,7 +50,9 @@ Read by `simcore::scenery::AssetRegister` (`simcore/scenery/asset_register.hpp`)
 - **CC-BY names its author**, for the credits below.
 - `scale`, `yaw_deg`, `z_offset_m`: the fix from the model's frame into the part's (a unit cube for a building or a
   wood's mass, centred, x along its length; a tree one unit tall from its base, its crown one unit across). A house
-  modelled at full size, 10 m long, takes a scale of 0.1.
+  modelled at full size, 10 m long, takes a scale of 0.1. `z_offset_m` is in the part's frame too: for a tree, 1 is its
+  height (the oak's -0.07 puts its exposed roots into the ground; a pick's `z_offset_m` carries it through import).
+  A Fab pick's `"sink_m": "auto"` measures the root flare instead and lowers the mesh before the fit (A.3.27).
 - `parts` maps each part key (`MapMeshParts()`: `tree_oak`, `tree_poplar`, `tree_pine`, `tree_acacia`,
   `canopy_mass`, `house`, `barn`, `flats`, `industrial`) to an asset id or `null` (procedural); `variants` gives one
   per variant (for `flats` the variant is the floor count). An unknown key, or an id not registered, is refused.
@@ -66,6 +68,47 @@ In the game, a part whose asset is not on this machine is drawn procedurally, an
 (`Map assets: house#1's asset house_b is not on this machine ...`). Every machine therefore runs, with or without the
 third-party files.
 
+## Getting a model onto the map (roadmap T5-T8)
+
+`docs/scenery/T5_T8_PLAN.md` section 12: `tools/fetch_models.py` (Poly Haven), `tools/prepare_model.py` (Blender fits the part's
+frame), `tools/ue_import_model.py` (imports it and writes the register); the picks are in `data/scenery/model_picks.json`. The
+part keys now include the ground clutter's `clutter_grass`, `clutter_straw` and `clutter_reed`.
+
+## A Fab asset already in the project (A.3.25)
+
+A Megaplant (skeletal, from the Procedural Vegetation Editor) or a Megascans plant that Fab's window put in the project
+(`Content/Megaplant_Library/`, `Content/Fab/`, both ignored by git) is never exported. `tools/ue_fab_part.py` copies it in
+Unreal with Geometry Script, fits it to the part's frame and saves a Nanite static mesh under `/Game/ThirdParty/Fab/<id>/`,
+with the source's materials (a pick's `season` gives the foliage a child instance with the master's Seasons switch on).
+Its pick names the source by `unreal_source`. A Megaplant's wind (its bones) does not come across.
+
+A part may list **`alternates`**: other models of the same thing (a Megaplant's variants A-D), the first its `asset`. The
+map draws each tree with the alternate its place picks (`AssetRegister::AlternateAt`, a hash of the place: the same on every
+machine), so a row is not one tree repeated. `variants` stay a tree's ladder of thinner levels (`tools/ue_tree_lods.py`);
+a part drawn by a Fab model has none (Nanite is its level of detail).
+
+A part may also list **`near`** models (A.3.26): `{"alternates": [...], "within_m": 80}`. Drawn everywhere, a Megaplant
+cost 150-1340 ms a frame (A.3.25); so a tree within `within_m` of the camera is drawn by a near model (picked by its place,
+as alternates are) and beyond by the part's own (its cards), whose material (`M_SimFoliage`'s `NearHideM`) hides each
+instance whose pivot is within that distance. Both by distance on the GPU, no work per frame. If any near model is not on
+the machine, the part's own draws everywhere and hides nothing. `tools/ue_fab_part.py` registers its models as near models.
+
+## One copy on the machine, linked into every worktree
+
+The ignored folders (`Content/ThirdParty/` and the packs Fab installs at the Content root: `Fab/`,
+`GV_FreeShrubsPack/`, `Megaplant_Library/`) are kept once, in `C:\dev\SAM3D-art\Content\` (or `$env:SAM3D_ART`), and
+linked into a worktree's `unreal/SAM3D/Content/` as directory junctions by `tools/link_art.ps1` (no copy, no
+administrator rights). A new worktree has none of them, and draws the basic shapes and our own grass, until it is linked:
+
+```powershell
+.\tools\link_art.ps1 -Worktree C:\dev\SAM3D-wt\<name>   # or -All for every worktree; -Status shows what each is
+.\tools\link_art.ps1 -Collect                            # after importing new art here: move it into the store
+```
+
+Before deleting a worktree, `-Unlink` it (or use `git worktree remove`): Windows PowerShell's `Remove-Item -Recurse`
+follows a junction and deletes the store's files through it. The repository's `info/exclude` lists the folders too, so
+no branch commits them.
+
 ## Fetching the files on a machine
 
 1. Get the model from the `origin` recorded in the register, under the licence recorded there (a Fab asset: add it to
@@ -78,6 +121,24 @@ third-party files.
 
 The source files of redistributable models (CC0, CC-BY), if kept at all, go under `art/thirdparty/`, which is also
 ignored until a model's licence and size have been agreed for git.
+
+## Textures: `data/scenery/textures.json`
+
+The ground's textures (track T, `docs/scenery/TERRAIN_ROADMAP.md` section 4) have a register of their own, with the
+same rules: each entry gives its `site` (`polyhaven` or `ambientcg`), the site's `asset` id, `licence`, `author`,
+`origin`, `resolution`, the scan's real width `scan_m` and what it is `for`, and optionally `crop_u`, the part of the
+scan's width kept (and stretched back) where only its middle tiles along U. All ten are CC0. They are fetched per
+machine, never committed:
+
+```bash
+python tools/fetch_textures.py --sizes        # what would be downloaded, MB per texture (204 MB for all ten at 2k)
+python tools/fetch_textures.py                # albedo, normal (DirectX) and orm.png into art/thirdparty/textures/<id>/
+```
+
+The tool takes Poly Haven's files from its API (JPEG first) and ambientCG's 2K-JPG zips, keeps only the colour, the
+DirectX normal, the roughness and the occlusion, and packs `orm.png` (R occlusion, G roughness). `--record` writes
+each file's SHA-256 into the register. A texture is added like a model: with the owner's say-so, its licence checked on
+its page that day. Its test: `tools/tests/test_fetch_textures.py`.
 
 ## Aircraft and munitions from Sketchfab
 
@@ -114,8 +175,9 @@ still.
 ## Credits
 
 The game's credits list every registered CC-BY asset: its title (the `notes`), its author, the licence and the origin,
-as CC-BY 4.0 requires. CC0 and the owner's own models are credited as good practice. Each was modified (re-oriented,
-scaled, its gear or a launcher removed, decimated, materials merged), as the register's `notes` say.
+as CC-BY 4.0 requires. CC0 and the owner's own models are credited as good practice (the ground's textures: Poly Haven's
+authors and ambientCG, as `textures.json` names them). Each Sketchfab model was modified (re-oriented, scaled, its gear
+or a launcher removed, decimated, materials merged), as the register's `notes` say.
 
 | Draws | Author | Model | Licence |
 |---|---|---|---|

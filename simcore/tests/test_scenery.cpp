@@ -298,14 +298,20 @@ const char* kCc0Oak =
 
 }  // namespace
 
-SC_TEST("scenery: the asset register loads; its models and munitions are the libraries' own") {
+SC_TEST("scenery: the shipped asset register loads, lists every part, holds only redistributable or ignored art, and its models and munitions are the libraries' own") {
     AssetRegister reg;
     std::string e;
-    SC_EXPECT(reg.Load(kData + "/scenery/assets.json", &e));
+    SC_EXPECT(reg.Load(kData + "/scenery/assets.json", &e));  // Load applies every rule of the register
     if (!e.empty()) std::printf("    %s\n", e.c_str());
     for (const std::string& part : MapMeshParts()) {
         SC_EXPECT(reg.parts.count(part) == 1);  // every part listed, so the file says what it may hold
     }
+    // A part whose asset is named names one the register holds (Load checks it); the first variant's lookup agrees.
+    for (const auto& kv : reg.parts) {
+        const AssetEntry* a = reg.AssetFor(kv.first, 0);
+        SC_EXPECT(a == nullptr || !a->id.empty());
+    }
+    std::printf("    %zu registered asset(s)\n", reg.assets.size());
     // Every model the register draws by a real asset is a basic model, every munition a munition: a typo would leave
     // the asset never drawn and the basic shape in its place, silently.
     ModelLibrary models;
@@ -426,4 +432,64 @@ SC_TEST("scenery (F5.2): every ground equipment type of every adversary has a ba
     for (const std::string& t : ours) SC_EXPECT(groundwar::U2Model(t, groundwar::Side::Ours, "nato", ours) == t);
     std::printf("    %d enemy ground types with a model, %d of them a faction's variant of a type of ours\n", types, variants);
     SC_EXPECT(types >= 25 && variants == 3);
+}
+
+SC_TEST("scenery: a part's alternates are drawn instance by instance, the same model at the same place every time") {
+    const std::string oak_b =
+        R"({"id": "oak_b", "unreal_path": "/Game/SAM3D/Map/Trees/SM_OakB.SM_OakB", "origin": "own work", "licence": "Own", "redistributable": true, "fetched": "2026-11-08"})";
+    AssetRegister reg;
+    std::string e;
+    SC_EXPECT(reg.Load(Register(std::string(kCc0Oak) + ", " + oak_b, R"("tree_oak": {"asset": "oak_a", "alternates": ["oak_a", "oak_b"]})"), &e));
+    SC_EXPECT(reg.AlternateCount("tree_oak") == 2 && reg.AlternateCount("tree_pine") == 1);
+    SC_EXPECT(reg.AlternateFor("tree_oak", 0)->id == "oak_a" && reg.AlternateFor("tree_oak", 1)->id == "oak_b");
+    SC_EXPECT(reg.AlternateFor("tree_pine", 1) == nullptr);
+    // A place keeps its alternate; over many places each is drawn about as often as the other.
+    SC_EXPECT(AssetRegister::AlternateAt(1234.5, -987.6, 4) == AssetRegister::AlternateAt(1234.5, -987.6, 4));
+    SC_EXPECT(AssetRegister::AlternateAt(5.0, 5.0, 1) == 0);
+    int counts[4] = {0, 0, 0, 0};
+    for (int i = 0; i < 4000; ++i) ++counts[AssetRegister::AlternateAt(7.3 * i - 9000.0, 3.1 * (i % 97) + 0.4 * i, 4)];
+    for (int c : counts) SC_EXPECT(c > 800 && c < 1200);
+    // The first alternate is the part's asset; every alternate is registered.
+    AssetRegister bad;
+    SC_EXPECT(!bad.Load(Register(std::string(kCc0Oak) + ", " + oak_b, R"("tree_oak": {"asset": "oak_a", "alternates": ["oak_b", "oak_a"]})"), &e));
+    SC_EXPECT(e.find("first alternate") != std::string::npos);
+    SC_EXPECT(!bad.Load(Register(kCc0Oak, R"("tree_oak": {"asset": "oak_a", "alternates": ["oak_a", "oak_c"]})"), &e));
+    SC_EXPECT(e.find("not registered") != std::string::npos);
+}
+
+SC_TEST("scenery: a part's fallback stands in where its asset's files are absent (a clone without the Fab packs)") {
+    const std::string grass_fab =
+        R"({"id": "grass_fab", "unreal_path": "/Game/ThirdParty/Grass/SM_Grass.SM_Grass", "origin": "https://www.fab.com/", "licence": "Fab-Standard", "redistributable": false, "fetched": "2026-11-06"})";
+    AssetRegister reg;
+    std::string e;
+    SC_EXPECT(reg.Load(Register(std::string(kCc0Oak) + ", " + grass_fab, R"("clutter_grass": {"asset": "grass_fab", "fallback": "oak_a"})"), &e));
+    SC_EXPECT(reg.AssetFor("clutter_grass", 0)->id == "grass_fab");  // the asset is drawn where it loads
+    SC_EXPECT(reg.FallbackFor("clutter_grass") != nullptr && reg.FallbackFor("clutter_grass")->id == "oak_a");
+    SC_EXPECT(reg.FallbackFor("tree_oak") == nullptr && reg.FallbackFor("windmill") == nullptr);
+    // A fallback is registered, and stands in for an asset the part names.
+    AssetRegister bad;
+    SC_EXPECT(!bad.Load(Register(grass_fab, R"("clutter_grass": {"asset": "grass_fab", "fallback": "grass_own"})"), &e));
+    SC_EXPECT(e.find("not registered") != std::string::npos);
+    SC_EXPECT(!bad.Load(Register(kCc0Oak, R"("clutter_grass": {"asset": null, "fallback": "oak_a"})"), &e));
+    SC_EXPECT(e.find("stand in for") != std::string::npos);
+    SC_EXPECT(!bad.Load(Register(std::string(kCc0Oak) + ", " + grass_fab, R"("clutter_grass": {"asset": "grass_fab", "fallback": 3})"), &e));
+    SC_EXPECT(e.find("fallback") != std::string::npos);
+}
+
+SC_TEST("scenery: a part's near models are drawn within their distance, its own asset beyond") {
+    const std::string oak_b =
+        R"({"id": "oak_b", "unreal_path": "/Game/SAM3D/Map/Trees/SM_OakB.SM_OakB", "origin": "own work", "licence": "Own", "redistributable": true, "fetched": "2026-11-08"})";
+    AssetRegister reg;
+    std::string e;
+    SC_EXPECT(reg.Load(Register(std::string(kCc0Oak) + ", " + oak_b, R"("tree_oak": {"asset": "oak_a", "near": {"alternates": ["oak_b"], "within_m": 80}})"), &e));
+    SC_EXPECT(reg.NearCount("tree_oak") == 1 && reg.NearFor("tree_oak", 0)->id == "oak_b" && reg.NearFor("tree_oak", 1) == nullptr);
+    SC_EXPECT_NEAR(reg.NearM("tree_oak"), 80.0, 1e-12);
+    SC_EXPECT(reg.AssetFor("tree_oak", 0)->id == "oak_a");  // beyond, the part's own
+    SC_EXPECT(reg.NearCount("tree_pine") == 0 && reg.NearM("tree_pine") == 0.0);
+    // A near model is registered; it has a distance above 0.
+    AssetRegister bad;
+    SC_EXPECT(!bad.Load(Register(kCc0Oak, R"("tree_oak": {"asset": "oak_a", "near": {"alternates": ["oak_z"], "within_m": 80}})"), &e));
+    SC_EXPECT(e.find("not registered") != std::string::npos);
+    SC_EXPECT(!bad.Load(Register(std::string(kCc0Oak) + ", " + oak_b, R"("tree_oak": {"asset": "oak_a", "near": {"alternates": ["oak_b"]}})"), &e));
+    SC_EXPECT(e.find("within_m") != std::string::npos);
 }
