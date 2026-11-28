@@ -44,6 +44,9 @@ struct PlanStepDef {
 struct PlanSequence {
     std::vector<PlanStepDef> steps;
     double occupy_s = 600.0;  // from the head's arrival at the main position to «к бою готов»
+    // A reserve of time he keeps back before he shares out what is left (the occupation running long, the report up): he
+    // aims to be ready this much before the ready-by. 0: none (the data's is required).
+    double reserve_s = 0.0;
     const PlanStepDef* Find(const std::string& id) const {
         for (const PlanStepDef& s : steps) {
             if (s.id == id) return &s;
@@ -57,7 +60,7 @@ namespace detail {
 class PlanSequenceLoader : public simcore::detail::ConsoleLoader {
 public:
     bool Load(const json::Value& root, PlanSequence& out) {
-        if (!Keys(root, "", {"plan_id", "status", "source", "confidence", "notes", "steps", "occupy_s"}) || !Provenance(root, "")) return false;
+        if (!Keys(root, "", {"plan_id", "status", "source", "confidence", "notes", "steps", "occupy_s", "reserve_s"}) || !Provenance(root, "")) return false;
         const json::Value* arr = OptionalArray(root, "", "steps");
         if (arr == nullptr) return Fail("steps", "required: the commander's sequence");
         for (std::size_t i = 0; i < arr->items.size(); ++i) {
@@ -85,6 +88,12 @@ public:
         const json::Value* n = o->Find("value");
         if (n == nullptr || !n->Is(json::Type::Number) || !(n->number > 0.0)) return Fail("occupy_s.value", "a number > 0");
         out.occupy_s = n->number;
+        const json::Value* rs = root.Find("reserve_s");
+        if (rs == nullptr) return Fail("reserve_s", "required");
+        if (!Keys(*rs, "reserve_s", {"value", "source", "confidence", "notes"}) || !Provenance(*rs, "reserve_s")) return false;
+        const json::Value* rv = rs->Find("value");
+        if (rv == nullptr || !rv->Is(json::Type::Number) || rv->number < 0.0) return Fail("reserve_s.value", "a number >= 0");
+        out.reserve_s = rv->number;
         return true;
     }
 };
@@ -262,7 +271,7 @@ inline BatteryPlan PlanBatteryTask(const BatteryTask& task, const PlanSequence& 
         brief += s->short_s;
     }
     const bool march = in.march_s >= 0.0;
-    const double avail = plan.ready_by_s - in.received_s - (march ? in.march_s : 0.0) - seq.occupy_s;
+    const double avail = plan.ready_by_s - in.received_s - (march ? in.march_s : 0.0) - seq.occupy_s - seq.reserve_s;
     plan.scale = avail >= full ? 1.0 : avail <= brief || full <= brief ? 0.0 : (avail - brief) / (full - brief);
     double t = in.received_s;
     for (const PlanStepDef* s : serial) {

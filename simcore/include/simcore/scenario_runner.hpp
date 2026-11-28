@@ -935,6 +935,10 @@ public:
         task_held_now_ = false;
         // The session goes on to the new task's ready-by and a while past it, so that its readiness is seen.
         def_.time_limit_s = std::max(def_.time_limit_s, time_ + t.ready_in_s + kTaskWatchedS);
+        if (def_.has_task && !def_.task.report_via.empty()) {  // O7: the post it rested beside stays there
+            relay_place_ = def_.task.main;
+            relay_via_ = def_.task.report_via;
+        }
         def_.task = std::move(t);
         def_.has_task = true;
         def_.task_given_s = time_;
@@ -6061,8 +6065,13 @@ private:
         KeepOrderNetCurrent();
         // The regiment's orders to the battery commander, on the regiment's command net (his R-111 in the PU-12M).
         const RadioNetDef* rn = def_.radio_data.Find("regiment");
-        regiment_net_ = std::make_unique<command::BatteryOrderNet>(def_.battery_orders_def, "rgt_cp_duty",
-                                                                  rn != nullptr ? rn->main_call_sign : std::string("regiment"), hour_at_zero);
+        // Its runner is the regiment's despatch rider: a silence on the net makes the duty officer say it again, ring where
+        // a line reaches the battery (its rear's, at the rest there), then send him.
+        command::BatteryOrdersDef rgt = def_.battery_orders_def;
+        rgt.runner_mps = rgt.rider_mps;
+        rgt.runner_handling_s = rgt.rider_handling_s;
+        regiment_net_ = std::make_unique<command::BatteryOrderNet>(rgt, "rgt_cp_duty", rn != nullptr ? rn->main_call_sign : std::string("regiment"),
+                                                                  hour_at_zero);
         command::OrderVehicle bc;
         bc.vehicle = def_.battery_giver;
         bc.callsign = BatteryPostCall();
@@ -6579,13 +6588,32 @@ private:
         regiment_orders_[order] = p;
         log_.Record({time_, DebriefEntry::Kind::Scenario, "Regiment", "regiment net", "to the battery commander: " + words});
     }
+    // The battery commander as the regiment's net reaches him: his post's R-111 hearing the regiment now and reaching it
+    // (no sets in the scenario: always), the rear's line where he rests at it (ReportRelayHere), where he and the
+    // regiment's post stand (for its despatch rider).
+    void KeepRegimentNetCurrent() {
+        if (def_.post_regiment.has_position) regiment_net_->SetGiverAt(def_.post_regiment.position);
+        command::OrderVehicle* bc = regiment_net_->Vehicle(def_.battery_giver);
+        if (bc == nullptr) return;
+        if (const Battery::Vehicle* g = battery_ ? battery_->Find(def_.battery_giver) : nullptr) bc->at = g->position;
+        bc->on_net = !r111_ || r111_hears_regiment_;
+        bc->may_call = !r111_ || r111_reaches_regiment_;
+        bc->line = ReportRelayHere();
+    }
+    static std::string RegimentMeanWords(const std::string& mean) {
+        if (mean == "field_telephone") return "by telephone through the regiment's rear";
+        if (mean == "messenger") return "by the regiment's despatch rider";
+        if (mean == "in_person") return "in person";
+        return "by radio on the regiment's net";
+    }
     void RegimentStep() {
         if (!regiment_net_) return;
+        KeepRegimentNetCurrent();
         for (const command::OrderEvent& e : regiment_net_->Step(time_)) {
             log_.Record({e.t, DebriefEntry::Kind::Scenario, e.callsign, "regiment order", e.what + (e.mean.empty() ? std::string() : " by " + e.mean) + ": " + e.text});
             auto it = regiment_orders_.find(e.order);
             if (it != regiment_orders_.end() && e.what == "carrying out") it->second.acting_s = time_;
-            if (e.order == task_order_ && e.what == "carrying out") TaskReceived("by radio on the regiment's net");
+            if (e.order == task_order_ && e.what == "carrying out") TaskReceived(RegimentMeanWords(e.mean));
         }
         for (auto& kv : regiment_orders_) {
             RegimentOrder& p = kv.second;
@@ -7836,6 +7864,9 @@ private:
 
     // ---- The post's R-111 and R-407 worked as sets (radio_sets.hpp, docs/research/PU12_RADIOS_2026-10.md).
     std::unique_ptr<R111> r111_;
+    std::string relay_place_, relay_via_;  // O7: the last rest place with a post that relays (ReportRelayHere)
+    bool r111_hears_regiment_ = true;    // the post's R-111 hears the regiment's net now (UpdateRadios)
+    bool r111_reaches_regiment_ = true;  // and is heard on it
     std::unique_ptr<R407> r407_;
     struct MessageState {
         double next_s = 0.0;
@@ -7928,6 +7959,8 @@ private:
                                 def_.radio_data.Find("regiment") == nullptr;
             const bool hear = on_air && r111_->Hears(in, net, distance, plan.regiment_mast);
             const bool heard_back = on_air && r111_->Reaches(in, time_, net, distance, plan.regiment_mast);
+            r111_hears_regiment_ = hear && on_box;
+            r111_reaches_regiment_ = heard_back && talker;
             // The regiment's messages: heard when said, receipted when the post can answer, said again until it does.
             for (std::size_t i = 0; i < messages_.size(); ++i) {
                 MessageState& m = messages_[i];
@@ -8871,9 +8904,9 @@ private:
         if (relayed) {
             std::snprintf(text, sizeof(text), "Батарея %sк бою готова, пусковых %d, ракет %d.", arrived.c_str(), ready, missiles);
             last_refusal_.clear();
-            Event("regiment", "out of the R-111's reach: reported in person to " + def_.task.report_via + ", who passes it to the regiment by his line");
+            Event("regiment", "out of the R-111's reach: reported in person to " + RelayVia() + ", who passes it to the regiment by his line");
             log_.Record({time_, DebriefEntry::Kind::Scenario, SpeakerName(Cmdr()), "regiment",
-                         std::string(text) + " (in person to " + def_.task.report_via + ", on by his line)"});
+                         std::string(text) + " (in person to " + RelayVia() + ", on by his line)"});
         } else {
             Radio("regiment net", SpeakerName(talker), text, false, NetHearers("regiment"));
             Transmitted("regiment", SpeakerName(talker), 5.0);
@@ -8891,13 +8924,16 @@ private:
         regiment_reported_ = true;
         return true;
     }
-    // O7: the battery stands at its task's place (the rest at the regiment's rear) and the task names a post there that passes
-    // its report up (BatteryTask::report_via).
+    // O7: the battery stands at a place where a post passes its reports up and the regiment's orders down by its line (the
+    // rest at the regiment's rear: BatteryTask::report_via). The task held names it, else the last task that did: the
+    // battery still at the rear when the regiment's next task comes is still beside that post.
     static constexpr double kRelayNearM = 3000.0;  // sam3d: within the rear's area, a walk or a short drive to its post
+    const std::string& RelayVia() const { return def_.has_task && !def_.task.report_via.empty() ? def_.task.report_via : relay_via_; }
     bool ReportRelayHere() const {
-        if (!def_.has_task || def_.task.report_via.empty() || OnMarch()) return false;
+        const std::string& place = def_.has_task && !def_.task.report_via.empty() ? def_.task.main : relay_place_;
+        if (place.empty() || OnMarch()) return false;
         Vec3 point;
-        if (!TaskPlace(def_.task.main, point)) return false;
+        if (!TaskPlace(place, point)) return false;
         const Vec3 at = LaunchersCentre();
         return std::hypot(at.x - point.x, at.y - point.y) <= kRelayNearM;
     }

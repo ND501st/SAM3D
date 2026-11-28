@@ -336,7 +336,13 @@ the roads; before, the briefings had moved at once while the post stayed behind.
 arrival at the rear: the regiment's rear stays at Lazne, 119 km behind its forward post at the dam, out of the R-111's
 reach even on two masts. There the battery commander now reports in person to the regiment's deputy for the rear, who
 passes it on by his field telephone (`tasking.json`'s `report_via`, carried on the task and its save;
-`ScenarioRunner::ReportRelayHere`, within 3 km of the rest place). Left: the regiment's orders down to the battery go on
-an order net with no range, so only the report up knows the R-111's reach. The Pact's, NATO's and the neutral's opening tasks and missions had their Russian
+`ScenarioRunner::ReportRelayHere`, within 3 km of the rest place). The regiment's orders down now know the reach too: its
+order net reaches the battery commander on the radio only while his post's R-111 hears the regiment, and his answer
+goes back on it only while the set reaches it (`KeepRegimentNetCurrent`). A silence makes the regiment's duty officer
+say the order twice more, then ring where a line reaches the battery (the rear's, at the rest there), then send his
+despatch rider at 40 km/h (`signal_means.json`, `BatteryOrdersDef::rider_mps`); the task's receipt says which. The
+battery commander keeps 5 min of his time in reserve before sharing out the rest among his steps (`battery_plan.json`'s
+`reserve_s`, an estimate): NATO's move to the reserve position had been planned ready exactly at its ready-by and was
+reported up a minute late. The Pact's, NATO's and the neutral's opening tasks and missions had their Russian
 stored double-encoded (the relief's order read «Район — Ð½Ð¸Ð¶Ðµ…»): repaired, and `tools/test_data_encoding.py` checks
 every data file.

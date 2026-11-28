@@ -625,7 +625,8 @@ SC_TEST("redeploy (O7): at the rear beyond the R-111's reach the ready report go
     // The regiment's post gone forward, far out of the R-111's reach (60 km on two masts), and the battery sent to rest.
     const Vec3 rgt = r.Def().post_regiment.position;
     r.MoveRegiment(rgt.x + 150000.0, rgt.y);
-    const campaign::BatteryTask t = campaign::RestTask(r.Task(), *rule, [&r](const std::string& id) { return r.PlaceNameOf(id); }, "test");
+    const campaign::BatteryTask held = r.Task();
+    const campaign::BatteryTask t =campaign::RestTask(r.Task(), *rule, [&r](const std::string& id) { return r.PlaceNameOf(id); }, "test");
     SC_EXPECT(t.report_via == rule->report_via);
     std::string why;
     SC_EXPECT(r.GiveTask(t, "in_person", &why));
@@ -641,6 +642,17 @@ SC_TEST("redeploy (O7): at the rear beyond the R-111's reach the ready report go
     std::printf("    rest task given %.0f s, reported ready %.0f s later, in person %d, by radio %d\n", given, r.TaskReadyS() - given, in_person ? 1 : 0,
                 by_radio ? 1 : 0);
     SC_EXPECT(in_person && !by_radio);
+    // The regiment's next task on its net is not heard there either: said again, then rung through the rear's line.
+    SC_EXPECT(r.GiveTask(held, "radio", &why));
+    const double again = r.Time();
+    while (!r.Finished() && r.TaskReceivedS() < again && r.Time() < again + 1800.0) s.Step(0.5);
+    SC_EXPECT(r.TaskReceivedS() > again + 30.0);  // not at once on the radio
+    bool by_line = false;
+    for (const DebriefEntry& en : r.Log().Entries()) {
+        if (en.time_s >= again) by_line = by_line || en.detail.rfind("received by telephone through the regiment's rear", 0) == 0;
+    }
+    std::printf("    the next task by radio received %.0f s later through the rear's line %d\n", r.TaskReceivedS() - again, by_line ? 1 : 0);
+    SC_EXPECT(by_line);
 }
 
 SC_TEST("redeploy (O7): the player's Osa detached: told on the net, it drives on its own, its commander the senior man there") {

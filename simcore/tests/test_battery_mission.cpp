@@ -108,7 +108,9 @@ SC_TEST("battery mission (14.3): the commander's sequence timed to the ready-by:
     std::string error;
     SC_EXPECT(campaign::LoadPlanSequence(kData, "campaign/battery_plan.json", seq, &error));
     if (!error.empty()) std::printf("    %s\n", error.c_str());
-    seq.occupy_s = 600.0;  // a test figure, not the data's
+    SC_EXPECT(seq.reserve_s > 0.0);  // the data keeps one
+    seq.occupy_s = 600.0;  // test figures, not the data's
+    seq.reserve_s = 0.0;
     BatteryTactics tactics;
     campaign::BatteryTask t = BridgesTask();
     // Time enough: every step its full time (reconnaissance only for a new position), the march at the combat order's end.
@@ -135,6 +137,17 @@ SC_TEST("battery mission (14.3): the commander's sequence timed to the ready-by:
     SC_EXPECT_NEAR(p.scale, 510.0 / 1350.0, 1e-12);
     SC_EXPECT_NEAR(p.ready_s, 3000.0, 1e-9);
     SC_EXPECT(p.InTime());
+    // With a reserve of 5 min he shares out 300 s less and aims to be ready 5 min early.
+    seq.reserve_s = 300.0;
+    p = campaign::PlanBatteryTask(t, seq, tactics, Inputs(1200.0));
+    SC_EXPECT_NEAR(p.scale, 210.0 / 1350.0, 1e-12);
+    SC_EXPECT_NEAR(p.ready_s, 2700.0, 1e-9);
+    // Time enough for every step in full: the reserve takes nothing from them.
+    t.ready_in_s = 5400.0;
+    p = campaign::PlanBatteryTask(t, seq, tactics, Inputs(1200.0));
+    SC_EXPECT_NEAR(p.scale, 1.0, 1e-12);
+    SC_EXPECT_NEAR(p.ready_s, 3840.0, 1e-9);
+    seq.reserve_s = 0.0;
     // Too short even for the short times: late by what's left over.
     t.ready_in_s = 2000.0;
     p = campaign::PlanBatteryTask(t, seq, tactics, Inputs(1200.0));

@@ -49,6 +49,10 @@ struct BatteryOrdersDef {
     double write_s = 20.0;      // the giver's radiotelephonist writes a line in the journal (an NPC's)
     double runner_mps = 5.0 / 3.6;
     double runner_handling_s = 120.0;
+    // The regiment's runner to the battery is a despatch rider on a motorcycle (signal_means.json's despatch_rider): the
+    // regiment's order net takes these for its runner (ScenarioRunner::StartOrderNet).
+    double rider_mps = 40.0 / 3.6;
+    double rider_handling_s = 300.0;
     double road_factor = 1.3;   // the way on foot over the straight line
     // In person: a shout over the quiet of the countryside (crew_mobility.hpp's earshot).
     double earshot_m = EarshotRange(EarshotDef().shout_db, EarshotDef().quiet_db, EarshotDef().needed_snr_db);
@@ -582,11 +586,12 @@ inline bool LoadBatteryOrders(const std::string& data_dir, BatteryOrdersDef& out
     if (list != nullptr && list->Is(json::Type::Array)) {
         for (const json::Value& m : list->items) {
             const json::Value* id = m.Find("id");
-            if (id == nullptr || !id->Is(json::Type::String) || id->string != "messenger") continue;
+            if (id == nullptr || !id->Is(json::Type::String) || (id->string != "messenger" && id->string != "despatch_rider")) continue;
+            const bool rider = id->string == "despatch_rider";
             const json::Value* speed = m.Find("speed_kmh");
             const json::Value* handling = m.Find("handling_s");
-            if (speed != nullptr && speed->Is(json::Type::Number) && speed->number > 0.0) d.runner_mps = speed->number / 3.6;
-            if (handling != nullptr && handling->Is(json::Type::Number)) d.runner_handling_s = handling->number;
+            if (speed != nullptr && speed->Is(json::Type::Number) && speed->number > 0.0) (rider ? d.rider_mps : d.runner_mps) = speed->number / 3.6;
+            if (handling != nullptr && handling->Is(json::Type::Number)) (rider ? d.rider_handling_s : d.runner_handling_s) = handling->number;
         }
     }
     const json::Value* relay = means.Find("relay");
