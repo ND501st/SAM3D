@@ -4,8 +4,9 @@
 // The campaign is the game's main mode: one enemy, chosen at the start, and battery 21's war against it as one long
 // battery mission with the enemy's air war on its clock (mission_session.hpp). data/campaign/campaigns.json names, for
 // each adversary, the mission the war opens with, and for all of them the theatre, the regiment's tasking rules and the
-// war's length (a game value). The session takes a seam at the regiment's evening briefing (MissionSession::TakeSeam);
-// the game writes it here as the campaign's save, and Continue comes back there.
+// war's length (a game value). The session takes a seam at the regiment's evening briefing and at the start of a task
+// given outside it (MissionSession::TakeSeam, "kind" "briefing" or "task"); the game writes it here as the campaign's
+// save, and Continue comes back there.
 //
 //   {"campaign_save": 1, "kind": "briefing", "label": "Day 2, 19:00", "adversary": "rebels", "mission": "scenarios/...",
 //    "tasking": "campaign/tasking.json", "fronts": true, "u2_radius_m": 20000, "war_hours": 336, "seat": "battery_commander",
@@ -460,6 +461,10 @@ inline std::string CampaignSaveJson(const CampaignSave& s) {
     if (!b.crew_grades.empty()) Put(bj, "crew_grades", save_json::CrewGradesJson(b.crew_grades));
     if (!b.regiment_cp.empty()) Put(bj, "regiment_cp", Str(b.regiment_cp));
     if (b.regiment.present) Put(bj, "regiment", save_json::RegimentMemoryJson(b.regiment));
+    if (!b.relay_place.empty()) {  // O7: the rest place's post that relays
+        Put(bj, "relay_place", Str(b.relay_place));
+        Put(bj, "relay_via", Str(b.relay_via));
+    }
     Put(root, "battery", bj);
     Put(root, "standing", save_json::StandingJson(s.standing));
     json::Value war;
@@ -531,6 +536,8 @@ inline bool LoadCampaignSaveJson(const std::string& text, CampaignSave& out, std
     b.arrived_h = Num(*bj, "arrived_h", -1.0);
     if (const json::Value* g = bj->Find("crew_grades")) save_json::ReadCrewGrades(*g, b.crew_grades);
     b.regiment_cp = Str(*bj, "regiment_cp");
+    b.relay_place = Str(*bj, "relay_place");
+    b.relay_via = Str(*bj, "relay_via");
     if (const json::Value* rm = bj->Find("regiment")) {
         if (!save_json::ReadRegimentMemory(*rm, b.regiment, &e)) return fail("battery.regiment: " + e);
     }
@@ -615,6 +622,7 @@ inline CampaignSave SaveOfSeam(const CampaignSave& header, const MissionSession&
     char b[64];
     std::snprintf(b, sizeof(b), "Day %d, %02lld:%02lld", day, m / 60, m % 60);
     out.label = b;
+    if (seam.kind == "task") out.label += ", a new task";  // a task's start (the briefing's are the day's)
     return out;
 }
 

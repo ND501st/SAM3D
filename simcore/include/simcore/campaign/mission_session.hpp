@@ -92,7 +92,7 @@ struct MissionSessionDef {
     // read), the session's clock its hour. And the battery as it was (battery_state.hpp; null: the mission's own).
     std::string air_war_save;
     const BatteryState* battery = nullptr;
-    // The game's campaign: the session takes a seam at the regiment's evening briefing (TakeSeam).
+    // The game's campaign: the session takes a seam at the regiment's evening briefing and at a task's start (TakeSeam).
     bool seams = false;
     // Resumed at a briefing's seam: the briefing is held at the first decision (it was due when the save was taken, which
     // may have been after its hour, once the sky was clear).
@@ -172,6 +172,8 @@ public:
             osa_callsign_ = d.osa_callsign;
         }
         runner_ = std::make_unique<ScenarioRunner>(std::move(def), std::move(console));
+        if (d.battery != nullptr) runner_->SetRelayHeld(d.battery->relay_place, d.battery->relay_via);  // O7
+        task_seen_given_s_ = runner_->Def().task_given_s;  // the mission's own task, or one given again: no seam
         if (osa_) {
             runner_->SetExternalLauncher(osa_callsign_);
             osa_->ServeFrom(runner_->MutableBattery(), osa_callsign_);  // its TZM and fuel truck are the post's battery's
@@ -316,11 +318,13 @@ public:
             FillStanding(pic);
             FillO7(pic);
             RegimentDecides(pic, briefing);
+            if (briefing) task_seen_given_s_ = runner_->Def().task_given_s;  // decided again on a load of the briefing's
         }
         FollowReadyReports();
         StepRelief();
         TellDetachments();
         NoteReceived();
+        WatchTaskStart();
     }
 
     // The regiment decides on what reached it (in play: our intelligence's estimates in the campaign's journal) and
@@ -488,10 +492,11 @@ public:
     const std::vector<std::string>& Notes() const { return notes_; }
 
     // Track O, O1: the campaign's seams. A seam is taken at the regiment's evening briefing (MissionSessionDef::seams):
-    // the air war as its save text and the battery as it stands (BatteryNow), once a day. The game writes it to the
-    // campaign's save (campaign_save.hpp) and a load comes back there.
+    // the air war as its save text and the battery as it stands (BatteryNow), once a day; and at a task's start, a task
+    // given outside the briefing (WatchTaskStart). The game writes it to the campaign's save (campaign_save.hpp) and a
+    // load comes back there.
     struct Seam {
-        std::string kind;      // "briefing"
+        std::string kind;      // "briefing" or "task"
         double at_s = 0.0;     // the session second it was taken
         std::string air_war;   // air_war/save.hpp's text
         BatteryState battery;
@@ -550,6 +555,8 @@ public:
         s.arrived_h = arrived_h_ >= kNeverH ? -1.0 : arrived_h_;
         s.crew_grades = CrewGradesAll();  // O5: his marks for his crews, as his log has them
         s.regiment_cp = CpPlace();        // O6: a move it is on is made again from there
+        s.relay_place = r.RelayPlaceHeld();  // O7: the rest place's post that relays by its line
+        s.relay_via = r.RelayViaHeld();
         if (regiment_) {                  // O7: the regiment's redeployments under way
             regiment_->FillMemory(s.regiment);
             s.regiment.in_line_h = in_line_h_;
@@ -1618,8 +1625,38 @@ private:
         seam_.air_war = airwar::SaveCampaignJson(*campaign_, theatre_file_, faction_file_);
         seam_.battery = BatteryNow();
         seam_.standing = standing_;
+        // A task's start: the task is given again a minute into the session a load starts, so its time to ready (and its
+        // end) are what was left of them, and the ready-by stays where the regiment put it.
+        if (seam_.kind == "task" && seam_.battery.has_task && !seam_.battery.task_ready) {
+            const double gone = runner_->Time() - runner_->Def().task_given_s + kTaskGivenAgainS;
+            BatteryTask& t = seam_.battery.task;
+            t.ready_in_s = std::max(kTaskSeamFloorS, t.ready_in_s - gone);
+            if (t.lasts_s >= 0.0) t.lasts_s = std::max(t.ready_in_s, t.lasts_s - gone);
+        }
         seam_ready_ = true;
         ++seams_taken_;
+    }
+    // O1: a save at a task's start. A task given outside the evening briefing (the regiment's own decision, a relief's
+    // march to rest, one given in play) is a seam too, taken once the sky is clear of the enemy's packages, as the
+    // briefing's is, within kTaskSeamWaitS of the order; a task given at the briefing is decided again on its load.
+    static constexpr double kTaskSeamWaitS = 3600.0;
+    void WatchTaskStart() {
+        if (!seams_ || !campaign_) return;
+        const ScenarioRunner& r = *runner_;
+        if (r.HasTask() && r.Def().task_given_s != task_seen_given_s_) {
+            task_seen_given_s_ = r.Def().task_given_s;
+            task_seam_due_ = true;
+        }
+        if (!task_seam_due_) return;
+        if (live_ && live_->Active()) {
+            if (r.Time() - task_seen_given_s_ > kTaskSeamWaitS) {
+                task_seam_due_ = false;
+                Note("no save at the start of " + r.Task().id + ": the sky was not clear of the enemy's packages");
+            }
+            return;
+        }
+        task_seam_due_ = false;
+        MakeSeam("task");
     }
 
     // Where the battery stands in the session: the middle of its launchers (our vehicle without a battery).
@@ -1824,6 +1861,8 @@ private:
     bool briefing_due_ = false;     // the briefing's hour has come; held once the sky is clear
     Seam seam_;
     bool seam_ready_ = false;
+    double task_seen_given_s_ = -1.0;  // the task's given time the last seam watch saw (WatchTaskStart)
+    bool task_seam_due_ = false;
     // O5: the summing up.
     RegimentStanding standing_;
     std::vector<SummingUp> summings_;

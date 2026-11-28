@@ -7,6 +7,7 @@
 // and whether it had reported ready on it, and the hour. A resumed session is the campaign's mission with this applied
 // (ApplyBatteryState): a task it was ready on is held (ScenarioDef::task_held: nobody gives it again), a task not yet
 // carried out is given again a minute into the session and the battery commander plans it from where the battery stands.
+// The seams are the regiment's evening briefing and a task's start (MissionSession::TakeSeam).
 // Not carried (left): a vehicle on a run of its own or broken down (it is back in the battery), a launcher's own regime
 // inside the order's ceiling, the crews' needs and records (but O5's marks for them, from his log, are carried).
 #pragma once
@@ -73,10 +74,15 @@ struct BatteryState {
     // was on is made again from there (the task held names where it goes).
     std::string regiment_cp;
     RegimentMemory regiment;  // O7
+    // O7: the last rest place whose post relays by its line, and that post (ScenarioRunner::RelayPlaceHeld; "" none).
+    std::string relay_place, relay_via;
 };
 
 // A task not carried out at the save is given again this far into the resumed session (as the bridges mission's order).
 constexpr double kTaskGivenAgainS = 60.0;
+// A save at a task's start keeps the ready-by the regiment gave (the task is given again a minute in): its time to ready
+// is what was left of it then, never under this (a game value: time to hear the order and set off).
+constexpr double kTaskSeamFloorS = 600.0;
 
 // The campaign's mission with the battery as it was saved.
 inline void ApplyBatteryState(ScenarioDef& def, const BatteryState& s) {

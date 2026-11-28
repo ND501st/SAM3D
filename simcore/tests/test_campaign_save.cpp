@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "simcore/campaign/campaign_save.hpp"
@@ -147,4 +148,86 @@ SC_TEST("campaign save (O1): the rebels' campaign saved in the evening comes bac
     // And the war goes on from there, its next hour advanced in the session.
     while (b.Runner().Time() < 3600.0) b.Step(0.1);
     SC_EXPECT(b.Campaign()->Now() > a.Campaign()->Now() + 0.9);
+}
+
+SC_TEST("campaign save (O1): a task given in the day is a seam at its start; loaded, it is given again with its ready-by kept") {
+    campaign::CampaignsData cd;
+    std::string e;
+    SC_EXPECT(campaign::LoadCampaignsData(kData, "campaign/campaigns.json", cd, &e));
+    campaign::MissionSessionDef md;
+    campaign::CampaignSave header;
+    SC_EXPECT(campaign::NewCampaign(cd, "rebels", kData, "battery_commander", md, header, &e));
+    campaign::MissionSession a;
+    SC_EXPECT(a.Start(md, kData, &e));
+    if (a.Campaign() == nullptr) {
+        std::printf("    %s\n", e.c_str());
+        return;
+    }
+    campaign::MissionSession::Seam seam;
+    while (a.Runner().Time() < 2.5 * 3600.0) {
+        a.Step(0.1);
+        a.TakeSeam(seam);  // the briefing's, as the game takes it
+    }
+    SC_EXPECT(a.Runner().TaskReadyS() >= 0.0);
+    const int before = a.SeamsTaken();
+    // The regiment moves the battery to its reserve position (a task given in the day, here by the test).
+    campaign::BatteryTask t = a.Runner().Task();
+    SC_EXPECT(!t.reserve.empty());
+    if (t.reserve.empty()) return;
+    std::swap(t.main, t.reserve[0]);
+    t.id = "bty21_to_reserve_test";
+    t.ready_in_s = 5400.0;
+    t.lasts_s = -1.0;
+    const double given = a.Runner().Time();
+    SC_EXPECT(a.Runner().GiveTask(t, "radio", &e));
+    bool taken = false;
+    while (!taken && a.Runner().Time() < given + 3600.0) {
+        a.Step(0.1);
+        taken = a.TakeSeam(seam);
+    }
+    SC_EXPECT(taken && seam.kind == "task" && a.SeamsTaken() == before + 1);
+    if (!taken) return;
+    SC_EXPECT(seam.battery.has_task && seam.battery.task.id == t.id && !seam.battery.task_ready);
+    // Its time to ready is what was left of it, less the minute before it is given again.
+    const double gone = seam.at_s - given;
+    SC_EXPECT_NEAR(seam.battery.task.ready_in_s, 5400.0 - gone - campaign::kTaskGivenAgainS, 1e-6);
+    const campaign::CampaignSave saved = campaign::SaveOfSeam(header, a, seam);
+    SC_EXPECT(saved.kind == "task" && saved.label.find(", a new task") != std::string::npos);
+    campaign::CampaignSave loaded;
+    SC_EXPECT(campaign::LoadCampaignSaveJson(campaign::CampaignSaveJson(saved), loaded, &e));
+    SC_EXPECT(loaded.kind == "task" && loaded.battery.task.id == t.id);
+    // Loaded: no briefing held, the task given again a minute in, and ready by the hour the regiment set.
+    campaign::MissionSession b;
+    SC_EXPECT(b.Start(campaign::ResumeCampaign(loaded, kData), kData, &e));
+    if (b.Campaign() == nullptr) {
+        std::printf("    %s\n", e.c_str());
+        return;
+    }
+    while (b.Runner().TaskReceivedS() < 0.0 && b.Runner().Time() < 1800.0) b.Step(0.1);
+    SC_EXPECT(b.Runner().TaskReceivedS() >= campaign::kTaskGivenAgainS && b.Runner().Task().id == t.id);
+    const double ready_by_a_h = a.CampaignHourAtStart() + (given + 5400.0) / 3600.0;
+    const double ready_by_b_h = b.CampaignHourAtStart() + b.Runner().TaskPlan().ready_by_s / 3600.0;
+    SC_EXPECT_NEAR(ready_by_b_h, ready_by_a_h, 1.0 / 60.0);
+    // The loaded session's own start is no seam; the briefing's comes in the evening.
+    SC_EXPECT(b.SeamsTaken() == 0);
+}
+
+SC_TEST("campaign save (O7): the rest place's post that relays by its line is carried by the save") {
+    campaign::CampaignSave s;
+    s.kind = "task";
+    s.adversary = "rebels";
+    s.mission = "scenarios/pu12m_mission_cover.json";
+    s.air_war = "{}";
+    s.battery.present = true;
+    s.battery.relay_place = "lazne_rest";
+    s.battery.relay_via = "the regiment's deputy commander for the rear";
+    campaign::CampaignSave back;
+    std::string e;
+    SC_EXPECT(campaign::LoadCampaignSaveJson(campaign::CampaignSaveJson(s), back, &e));
+    SC_EXPECT(back.battery.relay_place == s.battery.relay_place && back.battery.relay_via == s.battery.relay_via);
+    campaign::BatteryState none;
+    none.present = true;
+    s.battery = none;
+    SC_EXPECT(campaign::LoadCampaignSaveJson(campaign::CampaignSaveJson(s), back, &e));
+    SC_EXPECT(back.battery.relay_place.empty() && back.battery.relay_via.empty());
 }

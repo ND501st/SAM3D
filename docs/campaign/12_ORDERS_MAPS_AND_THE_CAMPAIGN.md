@@ -208,8 +208,7 @@ view), `?SimWar=new:<id>|continue`, `USimWorldSubsystem::StartCampaign` owning t
 `Saved/Campaign/campaign.json`, the pause menu's W (a wait at `sam3d.WaitScale` until the director wakes the player's
 seat or the briefing's save) and R (back to the last save), the campaign's line at the top. Seen in the game by a scripted
 run (`-SimMenuTest -SimMenuPick=campaign:rebels:battery_commander`, and `?SimWar=continue`). Left: the Osa's seats in the
-campaign (a `BatteryLink` in the session, O3), U2's ground units round the battery (0 made against the rebels), a save
-at a task's start, the director following the player to another seat.
+campaign (a `BatteryLink` in the session, O3), U2's ground units round the battery (0 made against the rebels).
 
 **O2** (26 Nov 2026). `simcore/command/held_map.hpp`: `HeldMark`/`HeldMap` (side, shape, label, source, means, hour,
 certainty, copied or decided), `GridSquare`, contours by marching squares, `BatteryDecision` and `CheckDecision` (breaches
@@ -223,7 +222,11 @@ drafts on it and gives the order with Enter. `-SimHeldMapShot=<png>` looks once.
 (28 Nov 2026): each track as his post's board plotted it (`"raid"`, its marks joined with an arrow at the newest, the
 board's number, code and height), each launch his launchers reported at the launcher's place as he knows it (`"launch"`)
 and each kill they claimed on the track's last mark (`"kill"`), from the commander's log; kept `air_keep_s` (3 h, a game
-value). Left: a handwriting font, routes and launch zones, the regiment's tracing, map case O and the PU-12M's table.
+value). The march he planned (29 Nov 2026): its road to the end with an arrow, its start point, halts and points of
+regulation with the head's times (`"route"`, `"route_point"`), until the battery reports ready or `route_keep_s` (1 h, a game
+value) past the head's arrival; and each launcher's zone of fire round where he knows it stands, its detached place or its
+place in the formation, the Osa's far and near edges from the gameplay model (`"fire_zone"`); a launcher commander's map
+has his own. Left: a handwriting font, the regiment's tracing, map case O and the PU-12M's table.
 
 Try this: `?SimWar=new:rebels?SimSeat=battery_commander`, wait for the regiment's task (W), press M. Hover a mark for who
 told you and when. Press 1 and click 1.5 km from the order's main: the breach is listed, not refused. S, then two clicks,
@@ -345,4 +348,9 @@ battery commander keeps 5 min of his time in reserve before sharing out the rest
 `reserve_s`, an estimate): NATO's move to the reserve position had been planned ready exactly at its ready-by and was
 reported up a minute late. The Pact's, NATO's and the neutral's opening tasks and missions had their Russian
 stored double-encoded (the relief's order read «Район — Ð½Ð¸Ð¶Ðµ…»): repaired, and `tools/test_data_encoding.py` checks
-every data file.
+every data file. A task given in the day (the regiment's decision, a relief's march to rest) is a save too, "Day 2, 03:40,
+a new task", taken once the sky is clear of the enemy's packages as the briefing's is (`MissionSession::WatchTaskStart`,
+within an hour of the order). Loaded, the task is given again a minute in with what was left of its time, so its ready-by
+stays where the regiment put it; the rest place's post that relays by its line is in the save. The director follows
+the player to the seat he takes with T (`Director::FollowPlayer`): that seat's words and contacts wake him, what it
+already had when he sat down does not, and the save's seat is that one.

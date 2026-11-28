@@ -699,6 +699,7 @@ bool USimWorldSubsystem::StartCampaign(const FString& How, const FString& Seat, 
 		}
 	}
 	CampaignDirector = MakeUnique<simcore::campaign::Director>(ToStd(CampaignSeat));
+	CampaignDirector->FollowPlayer("Player");  // the seat the player takes with T (TakeCrewSeat)
 	CampaignSavedLabel = ToF(Saved.label);
 	Accumulator = 0.0;
 	DebriefEntriesSent = 0;
@@ -729,6 +730,15 @@ void USimWorldSubsystem::AfterCampaignStep()
 	if (CampaignDirector)
 	{
 		const std::vector<simcore::campaign::Wake> Wakes = CampaignDirector->Step(*Runner);
+		// O1: the director follows the player to the seat he takes, and the save's seat is that one.
+		const FString NowSeat = ToF(CampaignDirector->Seat());
+		if (NowSeat != CampaignSeat)
+		{
+			CampaignSeat = NowSeat;
+			const bool bInOsa = Session->Osa() != nullptr && Runner == Session->Osa();
+			CampaignHeader.seat = ToStd((bInOsa ? FString(TEXT("osa:")) : FString()) + CampaignSeat);
+			UE_LOG(LogSAM3D, Log, TEXT("Campaign: the director follows the player to the %s's seat"), *CampaignSeat);
+		}
 		if (!Wakes.empty())
 		{
 			CampaignWoken = ToF(Wakes.back().detail);
@@ -741,7 +751,7 @@ void USimWorldSubsystem::AfterCampaignStep()
 			}
 		}
 	}
-	// The seam at the regiment's evening briefing: the campaign's save, and a wait ends there.
+	// The seam at the regiment's evening briefing or at a new task's start: the campaign's save, and a wait ends there.
 	simcore::campaign::MissionSession::Seam Seam;
 	if (Session->TakeSeam(Seam))
 	{
@@ -762,7 +772,8 @@ void USimWorldSubsystem::AfterCampaignStep()
 		{
 			UE_LOG(LogSAM3D, Error, TEXT("Campaign: the save could not be written to %s"), *File);
 		}
-		CampaignWoken = FString::Printf(TEXT("the regiment's evening briefing (saved: %s)"), *CampaignSavedLabel);
+		CampaignWoken = Seam.kind == "task" ? FString::Printf(TEXT("the regiment's new task (saved: %s)"), *CampaignSavedLabel)
+											: FString::Printf(TEXT("the regiment's evening briefing (saved: %s)"), *CampaignSavedLabel);
 		CampaignWokenAtS = Runner->Time();
 		bCampaignWaiting = false;
 	}

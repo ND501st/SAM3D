@@ -890,6 +890,38 @@ void ASimCabinHUD::DrawHeldMap(USimWorldSubsystem* Sim, ASimOsaVehicle* Vehicle,
 			Label(M, S.ToScreen(M.points[M.points.size() / 2].x, M.points[M.points.size() / 2].y), Colour);
 			return;
 		}
+		// O2: the march he planned: its road in pencil to the end, an arrow there; its points are their own marks.
+		if (M.kind == "route" && M.points.size() >= 2)
+		{
+			for (size_t I = 0; I + 1 < M.points.size(); ++I)
+			{
+				const FVector2D A = S.ToScreen(M.points[I].x, M.points[I].y);
+				const FVector2D B = S.ToScreen(M.points[I + 1].x, M.points[I + 1].y);
+				Pencil(A, B, Colour, 1.8f, Seed + static_cast<uint32>(I));
+				NearSegment(M, A, B);
+			}
+			const FVector2D Head = S.ToScreen(M.points.back().x, M.points.back().y);
+			const simcore::Vec3& Pv = M.points[M.points.size() - 2];
+			const FVector2D U = (Head - S.ToScreen(Pv.x, Pv.y)).GetSafeNormal();
+			const FVector2D Nn(-U.Y, U.X);
+			Pencil(Head, Head - U * 12.0 + Nn * 6.0, Colour, 2.0f, Seed + 101u);
+			Pencil(Head, Head - U * 12.0 - Nn * 6.0, Colour, 2.0f, Seed + 102u);
+			const simcore::Vec3& Mv = M.points[M.points.size() / 2];
+			const FVector2D Mid = S.ToScreen(Mv.x, Mv.y);
+			if (Mid.X > Box.Min.X && Mid.X < Box.Max.X && Mid.Y > Box.Min.Y && Mid.Y < Box.Max.Y) Label(M, Mid, Colour);
+			return;
+		}
+		// O2: a launcher's zone of fire round where he knows it stands: the zone's far edge, its near edge dashed.
+		if (M.kind == "fire_zone")
+		{
+			const double Rpx = M.radius_m / S.MPerPx;
+			Circle(P0, Rpx, FLinearColor(Colour.R, Colour.G, Colour.B, 0.7f), 1.2f, false, Seed);
+			if (M.inner_m > 0.0) Circle(P0, M.inner_m / S.MPerPx, FLinearColor(Colour.R, Colour.G, Colour.B, 0.5f), 1.0f, true, Seed + 5u);
+			const FVector2D Lp = P0 + FVector2D(0.0, -Rpx);
+			if (Lp.X > Box.Min.X && Lp.X < Box.Max.X && Lp.Y > Box.Min.Y && Lp.Y < Box.Max.Y) Label(M, Lp, Colour);
+			Near(M, Lp);
+			return;
+		}
 		// O4: an area round a point (a launcher's spot's leeway, the leash round the covered unit as last known).
 		if (M.kind == "spot_area" || M.kind == "leash")
 		{
@@ -950,6 +982,12 @@ void ASimCabinHUD::DrawHeldMap(USimWorldSubsystem* Sim, ASimOsaVehicle* Vehicle,
 			// O2: a kill reported: a cross on the track's last mark.
 			Pencil(P0 + FVector2D(-7.0, -7.0), P0 + FVector2D(7.0, 7.0), Colour, Th, Seed);
 			Pencil(P0 + FVector2D(-7.0, 7.0), P0 + FVector2D(7.0, -7.0), Colour, Th, Seed + 1u);
+		}
+		else if (M.kind == "route_point")
+		{
+			// O2: the march's start point, a halt, a point of regulation, its end: a small ring on the road.
+			Circle(P0, 4.0, Colour, 1.4f, false, Seed);
+			if (M.id.find("halt") != std::string::npos) DrawRect(Colour, static_cast<float>(P0.X) - 1.5f, static_cast<float>(P0.Y) - 1.5f, 3.0f, 3.0f);
 		}
 		else if (M.kind == "axis")
 		{

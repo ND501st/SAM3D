@@ -908,6 +908,14 @@ public:
     double TaskReadyS() const { return task_ready_s_; }
     int TaskSectorsSet() const { return task_sectors_set_; }
     std::string TaskClock(double s) const { return DayClock(s); }
+    // O7: the last rest place whose post relays the battery's reports and the regiment's orders by its line, and that post
+    // ("" none), as a save carries them (ReportRelayHere).
+    const std::string& RelayPlaceHeld() const { return relay_place_; }
+    const std::string& RelayViaHeld() const { return relay_via_; }
+    void SetRelayHeld(const std::string& place, const std::string& via) {
+        relay_place_ = place;
+        relay_via_ = via;
+    }
     // The regiment's next task, given into the running session now (the battery's days go on in one session, roadmap
     // 15.2; the regiment's tasking gives it, 14.2): on its net to the battery commander ("radio") or in person, and he
     // plans it from where his battery stands. The task before it is over: its account stays in the debrief. False, with
@@ -1041,6 +1049,20 @@ public:
                     lim.as_of = DayClock(covered_known_.as_of_s);
                 }
                 command::AddLimitMarks(m, CommanderLimits(), lim);
+                AddCommanderRouteMarks(m);  // O2: the march he planned and his launchers' zones of fire
+                std::vector<std::string> all;
+                if (battery_) {
+                    for (const Battery::Vehicle& bv : battery_->Vehicles()) {
+                        if (bv.def.kind == BatteryVehicleKind::Launcher) all.push_back(bv.def.id);
+                    }
+                }
+                command::MarkSource plan;
+                plan.source = "your plan";
+                plan.means = "own decision";
+                plan.as_of_h = m.now_h;
+                plan.as_of = m.now;
+                plan.origin = command::MarkOrigin::Decision;
+                AddFireZones(m, all, plan);
             }
             AddCommanderAirMarks(m);  // O2: the board's tracks and the launchers' reports, as his post has them
             return m;
@@ -1069,9 +1091,58 @@ public:
                 lim.fire = vehicle == OwnCallsign() && !fire_mode_cmdr_.empty() ? fire_mode_cmdr_ : c.fire;
                 lim.emission = c.emission;
                 command::AddLimitMarks(m, lim, src);
+                AddFireZones(m, {vehicle}, src);  // O2: his own zone of fire round his place
             }
         }
         return m;
+    }
+    // O2: the march the battery commander planned (the last, G2.3), while the battery is not yet ready on its task or until
+    // route_keep_s past the head's arrival: its road and its points with the head's times.
+    void AddCommanderRouteMarks(command::HeldMap& m) const {
+        if (!has_march_plan_ || !march_plan_.found || march_plan_.route.path.size() < 2) return;
+        const double planned_s = march_plan_.request.move_off_s >= 0.0 ? march_plan_.request.move_off_s : march_plan_.request.start_s;
+        const bool ready = def_.has_task && task_ready_s_ >= 0.0 && task_ready_s_ >= planned_s;
+        if (ready || time_ > march_plan_.end_s + def_.held_map.route_keep_s) return;
+        command::HeldRoute r;
+        for (const MapPoint& p : march_plan_.route.path) {
+            const Vec3 at{p.east_m, p.north_m, 0.0};
+            if (!r.path.empty() && std::hypot(at.x - r.path.back().x, at.y - r.path.back().y) < 50.0) continue;
+            r.path.push_back(at);
+        }
+        const MapPoint& last = march_plan_.route.path.back();
+        if (std::hypot(last.east_m - r.path.back().x, last.north_m - r.path.back().y) > 1e-6) r.path.push_back(Vec3{last.east_m, last.north_m, 0.0});
+        r.to_name = march_plan_.request.to_name;
+        r.length_m = march_plan_.route.length_m;
+        for (const nav::MarchPoint& p : march_plan_.points) r.points.push_back({p.kind, p.name, Vec3{p.at.east_m, p.at.north_m, 0.0}, DayClock(p.head_s)});
+        command::MarkSource own;
+        own.source = "your march plan";
+        own.means = "own decision";
+        own.as_of_h = planned_s / 3600.0;
+        own.as_of = DayClock(planned_s);
+        own.origin = command::MarkOrigin::Decision;
+        command::AddRouteMarks(m, r, own);
+    }
+    // O2: each of these launchers' zones of fire round the place its holder knows it at (its detached place, else its place
+    // in the formation; none before either), the system's zone from the gameplay model.
+    void AddFireZones(command::HeldMap& m, const std::vector<std::string>& launchers, const command::MarkSource& src) const {
+        std::vector<command::HeldFireZone> zones;
+        for (const std::string& id : launchers) {
+            command::HeldFireZone z;
+            z.callsign = id;
+            const EngagementTuning& tuning = def_.has_launcher_tuning ? def_.launcher_tuning : def_.tuning;  // the post's: its launchers'
+            z.near_m = tuning.zone_min_range_m;
+            z.far_m = tuning.zone_max_range_m;
+            std::string place;
+            const nav::Anchor* a = nullptr;
+            if (LauncherDetached(id, &place) && nav_) a = nav_->GetAnchors().Find(place);
+            if (a != nullptr) {
+                z.at = Vec3{a->at.east_m, a->at.north_m, 0.0};
+            } else if (!FormationPlaceOf(id, z.at)) {
+                continue;
+            }
+            zones.push_back(z);
+        }
+        command::AddFireZoneMarks(m, zones, src);
     }
 
     // ---- Track O, O2: the air on the battery commander's map. The tracks his post's board has plotted (the board's marks,

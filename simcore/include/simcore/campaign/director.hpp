@@ -10,6 +10,8 @@
 //   - board: a new mark on the post's board, for a seat at the post (the board is in the cabin).
 // Each wake has its reason and what reached the seat. The quiet stretches between wakes are measured: the longest, and the
 // share of the session spent in stretches long enough to compress.
+// The director follows the player from seat to seat (FollowPlayer): the seat he holds now (ScenarioRunner::TakeSeat) is
+// the one woken; what that seat already has in its picture when he sits down wakes nobody.
 // Left: the player's own alarm and the scheduled activities (07 §5), a crew report by its kind (a fault, the TZM
 // arriving), the session's own coarse quiet step; the seat's own words wake it too (harmless in play: the player spoke them
 // awake, but headless runs count the NPC's).
@@ -62,10 +64,15 @@ class Director {
 public:
     explicit Director(std::string seat) : seat_(std::move(seat)) {}
     const std::string& Seat() const { return seat_; }
+    // Follow the player by this name (a seat's holder, ScenarioRunner::TakeSeat) to whichever seat he takes; out of every
+    // seat he stays woken at the last. "": the seat the director was made for, always.
+    void FollowPlayer(std::string player) { player_ = std::move(player); }
+    int SeatChanges() const { return seat_changes_; }
 
     // After every step of the runner: this step's wakes (none: the player may sleep on).
     std::vector<Wake> Step(const ScenarioRunner& r) {
         std::vector<Wake> now;
+        Follow(r);
         // The runner keeps only its last messages: those logged and dropped between two steps are lost to the director too.
         const std::vector<ScenarioRunner::RadioMessage>& radio = r.RadioLog();
         const std::size_t first = r.RadioTotal() - radio.size();
@@ -124,7 +131,24 @@ public:
     static constexpr double kCompressS = 600.0;  // sam3d: a stretch worth compressing
 
 private:
+    void Follow(const ScenarioRunner& r) {
+        if (player_.empty() || r.SeatHolder(seat_) == player_) return;
+        for (const ConsoleStation& st : r.Console().stations) {
+            if (st.id == seat_ || r.SeatHolder(st.id) != player_) continue;
+            seat_ = st.id;
+            ++seat_changes_;
+            // He sat down to what the seat already had: only what reaches it from now wakes him.
+            known_.clear();
+            if (const CrewPicture* p = r.PictureOf(seat_)) {
+                for (const KnownTarget& k : p->All()) known_.insert(k.target);
+            }
+            return;
+        }
+    }
+
     std::string seat_;
+    std::string player_;
+    int seat_changes_ = 0;
     std::size_t radio_seen_ = 0;  // of RadioTotal()
     std::set<std::string> known_;  // the targets in the seat's picture
     std::set<int> marks_;          // the board's numbers seen

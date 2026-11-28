@@ -15,6 +15,7 @@
     "leash_behind_m": { "value": 1500, "source": "voenizdat_osa_1991 pp. 232-239 (1.5-3 km behind the covered companies): the near figure, where the battery commander takes the battery when he follows", "confidence": "medium" },
     "covered_report_s": { "value": 600, "source": "game value: the covered unit says where it is on its net every this often (the period's reporting times not found)", "confidence": "estimate" },
     "leash_grace_s": { "value": 900, "source": "game value: off the leash this long with no move ordered, the records' check calls it a breach (time to hear, plan and give the march)", "confidence": "estimate" },
-    "air_keep_s": { "value": 10800, "source": "game value: the board's tracks and the launchers' reported launches and kills stay on the battery commander's map this long (track O, O2)", "confidence": "estimate" }
+    "air_keep_s": { "value": 10800, "source": "game value: the board's tracks and the launchers' reported launches and kills stay on the battery commander's map this long (track O, O2)", "confidence": "estimate" },
+    "route_keep_s": { "value": 3600, "source": "game value: the march the battery commander planned stays on his map until the battery reports ready, or this long past the head's arrival (track O, O2)", "confidence": "estimate" }
   }
 }

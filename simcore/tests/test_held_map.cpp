@@ -332,3 +332,46 @@ SC_TEST("held map O2: the board's tracks and the launchers' reported launches an
         if (k.kind == "kill") SC_EXPECT(k.side == command::MarkSide::Enemy && k.points.size() == 1);
     }
 }
+
+SC_TEST("held map O2: the march he planned and his launchers' zones of fire on the battery commander's map; a launcher commander's own zone") {
+    ScenarioDef def;
+    ConsoleData console;
+    std::string error;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_mission_cover.json", kData, def, console, &error));
+    if (!def.has_task) return;
+    ScenarioRunner r(std::move(def), std::move(console));
+    const std::string post = r.BatteryCommanderPost();
+    while (r.MarchPlanned() == nullptr && r.Time() < 3600.0) r.Step(0.05);
+    const nav::MarchPlan* march = r.MarchPlanned();
+    SC_EXPECT(march != nullptr && march->found);
+    if (march == nullptr) return;
+    command::HeldMap m = r.HeldMapOf(post);
+    const command::HeldMark* route = m.Find("route");
+    SC_EXPECT(route != nullptr && m.Count("route_point") == static_cast<int>(march->points.size()));
+    if (route != nullptr) {
+        std::printf("    %s (%zu points), %s, as of %s\n", route->label.c_str(), route->points.size(), route->source.c_str(), route->as_of.c_str());
+        SC_EXPECT(route->points.size() >= 2 && route->origin == command::MarkOrigin::Decision && route->label.find(march->request.to_name) != std::string::npos);
+        const MapPoint& end = march->route.path.back();
+        SC_EXPECT(std::hypot(route->points.back().x - end.east_m, route->points.back().y - end.north_m) < 1.0);
+        for (std::size_t i = 1; i < route->points.size(); ++i) {
+            SC_EXPECT(std::hypot(route->points[i].x - route->points[i - 1].x, route->points[i].y - route->points[i - 1].y) > 1e-6);
+        }
+    }
+    for (const command::HeldMark& k : m.marks) {
+        if (k.kind == "route_point" && k.id.find("start:") == 0) std::printf("    %s\n", k.label.c_str());
+    }
+    // At the position: each launcher's zone round its place in the formation, the Osa's zone's far and near edges.
+    while (r.TaskReadyS() < 0.0 && r.Time() < 4.0 * 3600.0) r.Step(0.05);
+    SC_EXPECT(r.TaskReadyS() > 0.0);
+    m = r.HeldMapOf(post);
+    SC_EXPECT(m.Find("route") == nullptr);  // ready: the march is over
+    SC_EXPECT(m.Count("fire_zone") == 4);
+    for (const command::HeldMark& z : m.marks) {
+        if (z.kind != "fire_zone") continue;
+        Vec3 slot;
+        SC_EXPECT(r.FormationPlaceOf(z.id, slot) && std::hypot(z.points[0].x - slot.x, z.points[0].y - slot.y) < 1.0);
+        SC_EXPECT(z.radius_m > 5000.0 && z.inner_m > 0.0 && z.inner_m < z.radius_m);
+    }
+    const command::HeldMap m22 = r.HeldMapOf("22:commander");
+    SC_EXPECT(m22.Count("fire_zone") == 1 && m22.Find("fire_zone", "22") != nullptr);
+}

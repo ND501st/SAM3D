@@ -58,6 +58,8 @@ struct HeldMapValues {
     double leash_grace_s = 900.0;
     // O2: how long the board's tracks and the reported launches and kills stay on the battery commander's map (a game value).
     double air_keep_s = 10800.0;
+    // O2: the march he planned stays on his map until the battery reports ready, or this long past the head's arrival.
+    double route_keep_s = 3600.0;
 };
 
 namespace detail {
@@ -73,9 +75,9 @@ public:
                                                         {"false_easting_km", &out.false_easting_km},   {"false_northing_km", &out.false_northing_km},
                                                         {"leash_m", &out.leash_m},                     {"leash_behind_m", &out.leash_behind_m},
                                                         {"covered_report_s", &out.covered_report_s},   {"leash_grace_s", &out.leash_grace_s},
-                                                        {"air_keep_s", &out.air_keep_s}};
+                                                        {"air_keep_s", &out.air_keep_s},               {"route_keep_s", &out.route_keep_s}};
         if (!Keys(*values, "values", {"decision_leeway_m", "coverage_step_deg", "line_range_m", "sector_drawn_m", "false_easting_km", "false_northing_km",
-                                      "leash_m", "leash_behind_m", "covered_report_s", "leash_grace_s", "air_keep_s"})) {
+                                      "leash_m", "leash_behind_m", "covered_report_s", "leash_grace_s", "air_keep_s", "route_keep_s"})) {
             return false;
         }
         for (const auto& e : each) {
@@ -143,6 +145,7 @@ struct HeldMark {
     double to_deg = 0.0;
     double radius_m = 0.0;
     double half_width_m = 0.0;   // a corridor's or zone's
+    double inner_m = 0.0;        // a ring's inner edge (a zone of fire's near edge; 0: a disc)
     std::string label;           // in the map's hand
     std::string source;          // who told the holder
     std::string means;           // by what (a MeanKindName, "own decision", "seen", "the plan")
@@ -686,6 +689,66 @@ struct HeldLimits {
     std::string fire;            // the fire mode ("" not limited)
     std::string emission;        // at most ("" not limited)
 };
+
+// Track O, O2: the march he planned, as he draws it: the road from where the column stood to the march's end, and its
+// points (the start point, halts, points of regulation, the end) with the head's time at each.
+struct HeldRoutePoint {
+    std::string kind;   // nav::MarchPoint's: "start", "halt", "regulation", "swim", "regulator", "end"
+    std::string name;
+    Vec3 at;
+    std::string head_at;  // the clock the head is due there
+};
+struct HeldRoute {
+    std::vector<Vec3> path;
+    std::string to_name;
+    double length_m = 0.0;
+    std::vector<HeldRoutePoint> points;
+};
+inline const char* RoutePointWords(const std::string& kind) {
+    if (kind == "start") return "start point";
+    if (kind == "halt") return "halt";
+    if (kind == "regulation" || kind == "regulator") return "point of regulation";
+    if (kind == "swim") return "crossing by water";
+    if (kind == "end") return "the march's end";
+    return "point";
+}
+inline void AddRouteMarks(HeldMap& out, const HeldRoute& r, const MarkSource& src) {
+    using namespace held_detail;
+    if (r.path.size() < 2) return;
+    HeldMark m = Stamped(src, "route", "march", MarkSide::Ours);
+    m.points = r.path;
+    m.label = "march to " + r.to_name + ", " + Km(r.length_m);
+    out.marks.push_back(m);
+    for (std::size_t i = 0; i < r.points.size(); ++i) {
+        const HeldRoutePoint& p = r.points[i];
+        HeldMark k = Stamped(src, "route_point", p.kind + ":" + std::to_string(i), MarkSide::Ours);
+        k.points = {Vec3{p.at.x, p.at.y, 0.0}};
+        k.label = std::string(RoutePointWords(p.kind)) + (p.name.empty() ? std::string() : " " + p.name) +
+                  (p.head_at.empty() ? std::string() : ", " + p.head_at);
+        out.marks.push_back(k);
+    }
+}
+
+// Track O, O2: a launcher's zone of fire as its commander draws it, round where he knows it stands: the far and near edges
+// of the system's zone (the gameplay model's, data/gameplay/osa_ak.json).
+struct HeldFireZone {
+    std::string callsign;
+    Vec3 at;
+    double near_m = 0.0;
+    double far_m = 0.0;
+};
+inline void AddFireZoneMarks(HeldMap& out, const std::vector<HeldFireZone>& zones, const MarkSource& src) {
+    using namespace held_detail;
+    for (const HeldFireZone& z : zones) {
+        if (!(z.far_m > 0.0)) continue;
+        HeldMark m = Stamped(src, "fire_zone", z.callsign, MarkSide::Ours);
+        m.points = {Vec3{z.at.x, z.at.y, 0.0}};
+        m.radius_m = z.far_m;
+        m.inner_m = std::max(0.0, std::min(z.near_m, z.far_m));
+        m.label = z.callsign + "'s zone of fire, " + Km(z.far_m);
+        out.marks.push_back(m);
+    }
+}
 
 inline void AddLimitMarks(HeldMap& out, const HeldLimits& l, const MarkSource& src) {
     using namespace held_detail;
