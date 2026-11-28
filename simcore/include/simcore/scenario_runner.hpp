@@ -1038,6 +1038,7 @@ public:
                 }
                 command::AddLimitMarks(m, CommanderLimits(), lim);
             }
+            AddCommanderAirMarks(m);  // O2: the board's tracks and the launchers' reports, as his post has them
             return m;
         }
         const std::string suffix = ":commander";
@@ -1069,6 +1070,74 @@ public:
         return m;
     }
 
+    // ---- Track O, O2: the air on the battery commander's map. The tracks his post's board has plotted (the board's marks,
+    // with its error) and the launches and kills his launchers reported as his log has them, for air_keep_s. A launch is
+    // drawn where he knows the launcher stands (its detached place, its place in the formation, else where it reported
+    // itself deployed); with none, in the margin.
+    void AddCommanderAirMarks(command::HeldMap& m) const {
+        if (!post_) return;
+        const double since = time_ - def_.held_map.air_keep_s;
+        std::map<int, command::HeldTrack> by_number;
+        for (const BoardMark& b : post_->Board().Marks()) {
+            if (b.number <= 0 || b.time_s < since || b.time_s > time_) continue;
+            command::HeldTrack& t = by_number[b.number];
+            t.number = b.number;
+            if (t.points.empty() || b.time_s >= t.last_s) {
+                t.code = b.Code();
+                t.height_hm = b.height_hm;
+                t.last_s = b.time_s;
+            }
+            t.points.push_back(b.position);
+        }
+        std::vector<command::HeldTrack> tracks;
+        for (auto& kv : by_number) tracks.push_back(kv.second);  // the board's marks are in plotting order already
+        std::vector<command::HeldShot> shots;
+        for (const campaign::LogEntry& e : commander_log_) {
+            if ((e.kind != "launch" && e.kind != "destroyed") || e.time_s < since) continue;
+            command::HeldShot s;
+            s.callsign = e.callsign;
+            s.number = e.number;
+            s.kill = e.kind == "destroyed";
+            s.time_s = e.time_s;
+            if (s.kill) {
+                const auto it = by_number.find(e.number);
+                if (it != by_number.end() && !it->second.points.empty()) {
+                    s.at = it->second.points.back();
+                    s.has_at = true;
+                }
+            } else {
+                std::string place;
+                const nav::Anchor* a = nullptr;
+                if (LauncherDetached(e.callsign, &place) && nav_) a = nav_->GetAnchors().Find(place);
+                if (a != nullptr) {
+                    s.at = Vec3{a->at.east_m, a->at.north_m, 0.0};
+                    s.has_at = true;
+                } else {
+                    s.has_at = FormationPlaceOf(e.callsign, s.at);
+                }
+                // Else where it reported itself deployed: its place in the layout the post designates from.
+                const auto rep = reported_deployed_.find(e.callsign);
+                if (!s.has_at && battery_fire_ && rep != reported_deployed_.end() && rep->second) {
+                    for (const BatteryFire::Shooter& sh : battery_fire_->Shooters()) {
+                        if (sh.callsign != e.callsign) continue;
+                        s.at = sh.position;
+                        s.has_at = true;
+                    }
+                }
+            }
+            shots.push_back(s);
+        }
+        if (tracks.empty() && shots.empty()) return;
+        command::MarkSource board;
+        board.source = "the post's plotting board";
+        board.means = "plotted";
+        board.certainty = command::MarkCertainty::Reported;
+        command::MarkSource reports;
+        reports.source = "the launchers' reports";
+        reports.means = "radio_voice";
+        reports.certainty = command::MarkCertainty::Reported;
+        command::AddAirMarks(m, tracks, shots, board, reports, [this](double s) { return DayClock(s); });
+    }
     // ---- Track O, O4: the order's limits (campaign/battery_task.hpp's OrderLimits; docs/campaign/12 sections 3 and 6).
     // Each limit is the order's as its holder was given it: the battery commander's in the regiment's task, a launcher
     // commander's on his sector card and by the battery net's orders since. NPCs keep them; a player may break them, and
@@ -1867,8 +1936,11 @@ public:
         if (order_id == "order_battery_spare" || order_id == "order_battery_duty" || order_id == "order_battery_simplex" ||
             order_id == "order_warn_covered" || order_id == "order_all_clear_covered" || order_id == "order_report_regiment" ||
             order_id == "order_battery_search_own" || order_id == "order_battery_by_designation" || order_id == "order_tzm_run" ||
-            order_id == "order_battery_follow") {
+            order_id == "order_battery_follow" || order_id == "order_battery_detach" || order_id == "order_battery_detach_back") {
             bool done = false;
+            if (order_id == "order_battery_detach" || order_id == "order_battery_detach_back") {
+                done = PostGivesOrders() && OrderDetachFromMenu(order_id == "order_battery_detach");
+            }
             if (order_id == "order_battery_follow") done = FollowCovered("Battery commander");
             if (order_id == "order_tzm_run") done = OrderTzmRun("Battery commander");
             if (order_id == "order_battery_search_own") done = OrderSearchOwn(true, "Battery commander");
@@ -1943,6 +2015,7 @@ public:
             if (order_id == "order_battery_spare" || order_id == "order_battery_duty" || order_id == "order_battery_simplex") return "battery";
             if (order_id == "order_battery_search_own" || order_id == "order_battery_by_designation") return "battery";
             if (order_id == "order_tzm_run") return "battery";
+            if (order_id == "order_battery_detach" || order_id == "order_battery_detach_back") return "battery";
             if (order_id == "order_warn_covered" || order_id == "order_all_clear_covered") return "covered";
             if (order_id == "order_report_regiment") return "regiment";
             if (order_id.rfind("order_battery_emission_", 0) == 0) return "battery";
@@ -1965,6 +2038,14 @@ public:
             if (!PostGivesOrders()) return refuse("приказы батарее отдаёт командир батареи на ПУ", "the battery's orders are given from its command post");
             if (!covered_known_.known) return refuse("место прикрываемых неизвестно", "the covered unit's place is not known");
             if (follow_pending_) return refuse("батарея уже выдвигается за прикрываемыми", "the battery is on its way after them already");
+        }
+        if (order_id == "order_battery_detach" || order_id == "order_battery_detach_back") {
+            if (!PostGivesOrders()) return refuse("приказы батарее отдаёт командир батареи на ПУ", "the battery's orders are given from its command post");
+            if (!order_net_) return refuse("пусковых на батарейной сети нет", "no launchers on the battery net");
+            if (order_id == "order_battery_detach" && DetachUnsent().empty()) {
+                return refuse("в боевом приказе отдельных пусковых нет или они уже высланы", "the task detaches no launcher not sent already");
+            }
+            if (order_id == "order_battery_detach_back" && DetachedOut().empty()) return refuse("отдельно действующих пусковых нет", "no launcher is detached");
         }
         if (order_id == "order_tzm_run") {
             if (tzm_id_.empty()) return refuse("ТЗМ на батарейной сети нет", "no TZM on the battery net to send");
@@ -6739,6 +6820,24 @@ private:
         return p.found ? std::max(0.0, p.end_s - time_) : -1.0;
     }
     static constexpr double kTaskInAreaM = 1000.0;  // sam3d: the battery stands in its area within this of the main position
+public:
+    // O7: the regiment's staff reckons a march it orders on the map: the battery's column, all of it where the regiment
+    // has the battery (`from`, its picture, never the vehicles' truth), by the roads to the place, from now. < 0: no route.
+    double StaffMarchS(const Vec3& from, const std::string& to_place) const {
+        if (!nav_ || !battery_ || nav_->GetAnchors().Find(to_place) == nullptr) return -1.0;
+        std::vector<nav::MarchVehicle> column;
+        for (const Battery::Vehicle& v : battery_->Vehicles()) {
+            nav::MarchVehicle m;
+            m.def = v.def;
+            m.def.start = Vec3{from.x, from.y, v.position.z};
+            column.push_back(m);
+        }
+        if (column.empty()) return -1.0;
+        std::string why;
+        const nav::MarchPlan p = nav_->PlanTo({from.x, from.y}, to_place, column, battery_->Tactics(), time_, &why, DarkAt(time_));
+        return p.found ? std::max(0.0, p.end_s - time_) : -1.0;
+    }
+private:
     // The task's words on the battery net: the preliminary order, or the oral combat order (the regime and each
     // launcher's sector go with it, then the move). False, with why, when there is nothing of the kind to give.
     bool GiveTaskOrder(const std::string& id, const std::string& who) {
@@ -8743,9 +8842,12 @@ private:
         for (const std::string& st : {Cmdr(), std::string("radio_operator")}) {
             if (talker.empty() && CanTalkOnNet(st, "regiment").empty() && (st == Cmdr() || NpcAt(st))) talker = st;
         }
+        // O7: out of the R-111's reach at a rest place with a post of the regiment's (its rear): in person to that post, who
+        // passes it on by his own line.
+        const bool relayed = talker.empty() && ReportRelayHere();
         if (talker.empty()) {
             last_refusal_ = CanTalkOnNet(Cmdr(), "regiment");
-            return false;
+            if (!relayed) return false;
         }
         int ready = 0, missiles = 0;
         for (const LauncherStatus& l : status_boards_) {
@@ -8766,9 +8868,17 @@ private:
             const Vec3 at = LaunchersCentre();
             LimitLog("position", "battery", grid, limited ? std::hypot(at.x - point.x, at.y - point.y) : -1.0, limited ? SpotLeewayM() : -1.0);
         }
-        Radio("regiment net", SpeakerName(talker), text, false, NetHearers("regiment"));
-        Transmitted("regiment", SpeakerName(talker), 5.0);
-        log_.Record({time_, DebriefEntry::Kind::Scenario, SpeakerName(talker), "regiment", text});
+        if (relayed) {
+            std::snprintf(text, sizeof(text), "Батарея %sк бою готова, пусковых %d, ракет %d.", arrived.c_str(), ready, missiles);
+            last_refusal_.clear();
+            Event("regiment", "out of the R-111's reach: reported in person to " + def_.task.report_via + ", who passes it to the regiment by his line");
+            log_.Record({time_, DebriefEntry::Kind::Scenario, SpeakerName(Cmdr()), "regiment",
+                         std::string(text) + " (in person to " + def_.task.report_via + ", on by his line)"});
+        } else {
+            Radio("regiment net", SpeakerName(talker), text, false, NetHearers("regiment"));
+            Transmitted("regiment", SpeakerName(talker), 5.0);
+            log_.Record({time_, DebriefEntry::Kind::Scenario, SpeakerName(talker), "regiment", text});
+        }
         if (moved_since_report_ || task_plan_.march_at_s < 0.0) TaskReadyReported(text);
         if (moved_since_report_ && regiment_net_) {  // the regiment's order to move is done now (RegimentStep)
             for (const auto& kv : regiment_orders_) {
@@ -8781,16 +8891,28 @@ private:
         regiment_reported_ = true;
         return true;
     }
-    // The NPC commander reports once the post's communications are ready and every launcher has reported ready.
+    // O7: the battery stands at its task's place (the rest at the regiment's rear) and the task names a post there that passes
+    // its report up (BatteryTask::report_via).
+    static constexpr double kRelayNearM = 3000.0;  // sam3d: within the rear's area, a walk or a short drive to its post
+    bool ReportRelayHere() const {
+        if (!def_.has_task || def_.task.report_via.empty() || OnMarch()) return false;
+        Vec3 point;
+        if (!TaskPlace(def_.task.main, point)) return false;
+        const Vec3 at = LaunchersCentre();
+        return std::hypot(at.x - point.x, at.y - point.y) <= kRelayNearM;
+    }
+    // The NPC commander reports once the post's communications are ready and every launcher has reported in, ready or
+    // empty (a battery relieved for want of missiles still reports its arrival: the report says how many launchers are
+    // ready and how many missiles it has).
     void UpdateRegimentReport() {
         if (regiment_reported_ || !post_ || def_.radio_data.Find("regiment") == nullptr || MarchRadioBan()) return;
         // O6: a long march's halt is not the end of it (the post deployed there is not the battery in its area).
         if (battery_ && battery_->CurrentMode() == Battery::Mode::Halted) return;
         if (!console_.equipment.IsReady("comms_ready") || status_boards_.empty()) return;
         for (const LauncherStatus& l : status_boards_) {
-            if (l.state != LauncherStatus::State::Ready) return;
+            if (l.state != LauncherStatus::State::Ready && l.state != LauncherStatus::State::Empty) return;
         }
-        if (NpcDoes(Cmdr(), SeatDuty::Order(Cmdr(), "order_report_regiment", "communications and every launcher ready"))) ReportToRegiment();
+        if (NpcDoes(Cmdr(), SeatDuty::Order(Cmdr(), "order_report_regiment", "communications and every launcher reported in"))) ReportToRegiment();
     }
 
     int last_report_missiles_ = -1;
@@ -11830,9 +11952,13 @@ private:
         for (const command::OrderVehicle& c : order_net_->Vehicles()) {
             if (c.vehicle == vehicle) call = c.callsign;
         }
-        const std::string words = place.empty() ? call + ", я " + BatteryPostCall() + ": вернуться в расположение батареи."
-                                                : call + ", я " + BatteryPostCall() + ": выдвинуться в район " + PlaceName(place) +
-                                                      ", прикрыть его, действовать самостоятельно.";
+        const CalloutDef* c = def_.has_crew_data ? def_.crew_data.FindCallout(place.empty() ? "order_battery_detach_back" : "order_battery_detach") : nullptr;
+        const std::map<std::string, std::string> f = {{"callsign", call}, {"post", BatteryPostCall()}, {"place", PlaceName(place)}};
+        const std::string words = c != nullptr ? FillCallout(c->ru, f)
+                                  : place.empty() ? call + ", я " + BatteryPostCall() + ": вернуться в расположение батареи."
+                                                  : call + ", я " + BatteryPostCall() + ": выдвинуться в район " + PlaceName(place) +
+                                                        ", прикрыть его, действовать самостоятельно.";
+        const std::string en = c != nullptr ? FillCallout(c->en, f) : words;
         DetachRun r;
         r.vehicle = vehicle;
         r.place = place;
@@ -11843,7 +11969,49 @@ private:
         detach_runs_.push_back(r);
         GiverJournal().Heard(time_, "battery net", "Battery commander", words);
         Radio("battery net", BatteryPostCall(), words);
-        log_.Record({time_, DebriefEntry::Kind::Scenario, "Battery commander", "battery net", words});
+        log_.Record({time_, DebriefEntry::Kind::Scenario, "Battery commander", "battery net", en});
+    }
+    // The launchers the task detaches and not yet sent there (the menu's order_battery_detach).
+    std::vector<const campaign::TaskDetach*> DetachUnsent() const {
+        std::vector<const campaign::TaskDetach*> out;
+        if (!def_.has_task) return out;
+        for (const campaign::TaskDetach& d : def_.task.detached) {
+            bool held = false;
+            for (const DetachRun& r : detach_runs_) held = held || (r.vehicle == d.vehicle && r.place == d.place && !r.failed);
+            if (!held) out.push_back(&d);
+        }
+        return out;
+    }
+    // The launchers out on a detachment (sent and not called back).
+    std::vector<std::string> DetachedOut() const {
+        std::vector<std::string> out;
+        for (const DetachRun& r : detach_runs_) {
+            if (!r.place.empty() && !r.failed) out.push_back(r.vehicle);
+        }
+        return out;
+    }
+    // The player battery commander's orders from the menu: send the task's detached launchers, or call every one back.
+    bool OrderDetachFromMenu(bool send) {
+        if (!order_net_) {
+            last_refusal_ = "no launchers on the battery net";
+            return false;
+        }
+        if (send) {
+            const std::vector<const campaign::TaskDetach*> unsent = DetachUnsent();
+            if (unsent.empty()) {
+                last_refusal_ = "the task detaches no launcher not sent already";
+                return false;
+            }
+            for (const campaign::TaskDetach* d : unsent) DetachOrder(d->vehicle, d->place);
+            return true;
+        }
+        const std::vector<std::string> out = DetachedOut();
+        if (out.empty()) {
+            last_refusal_ = "no launcher is detached";
+            return false;
+        }
+        for (const std::string& v : out) DetachOrder(v, std::string());
+        return true;
     }
     void UpdateDetachments() {
         if (detach_runs_.empty() || !battery_ || !nav_) return;

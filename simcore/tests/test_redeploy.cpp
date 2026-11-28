@@ -226,6 +226,29 @@ SC_TEST("redeploy (O7, situation 2): a battery long in line or short of missiles
     SC_EXPECT(tired.Decide(q, &holds, 0.0, true).give);  // three days in line
 }
 
+SC_TEST("redeploy (O7): the staff gives a relief far from the rear the time its march takes, a near one the rule's") {
+    const campaign::TaskingRules rules = Only("worn_relieved");
+    SC_EXPECT(rules.staff_march.present);
+    const campaign::BatteryTask holds = Bridges();
+    const double rule_s = RuleOf(rules, "worn_relieved") ? RuleOf(rules, "worn_relieved")->ready_in_s : 0.0;
+    SC_EXPECT(rule_s > 0.0);
+    campaign::RegimentTasking near_rgt = Regiment(rules);
+    campaign::RegimentPicture p = At(50.0, "nato");  // at the bridges, 20 km from the rear
+    p.ready_report_h = 10.0;
+    p.missiles_reported = 6;
+    const campaign::TaskingDecision d_near = near_rgt.Decide(p, &holds, 0.0, true);
+    SC_EXPECT(d_near.give && d_near.relief);
+    SC_EXPECT_NEAR(d_near.task.ready_in_s, rule_s, 1e-9);  // 20 km is inside the rule's time
+    campaign::RegimentTasking far_rgt = Regiment(rules);
+    p.battery_at = Vec3{-60000, 30000, 0};  // far out: 78 km from the rear in a straight line
+    const campaign::TaskingDecision d_far = far_rgt.Decide(p, &holds, 0.0, true);
+    SC_EXPECT(d_far.give && d_far.relief);
+    const double allow = rules.staff_march.Allow(std::hypot(60000.0, 50000.0));
+    SC_EXPECT(allow > rule_s);
+    SC_EXPECT_NEAR(d_far.task.ready_in_s, allow, 1e-6);
+    std::printf("    relief ready-by: near %.0f s, far %.0f s (rule %.0f s)\n", d_near.task.ready_in_s, d_far.task.ready_in_s, rule_s);
+}
+
 SC_TEST("redeploy (O7, situation 7): with all the regiment's radars off the air the battery fights alone, roving") {
     // What the regiment knows of its radars: their reports and the reports of them wrecked, never their state.
     campaign::RadarWord word;
@@ -486,7 +509,61 @@ SC_TEST("redeploy (O7): split singly, each launcher is told on the battery net, 
         at = d.find('\n', at);
         if (at == std::string::npos) break;
     }
-    SC_EXPECT(d.find("выдвинуться в район") != std::string::npos);
+    SC_EXPECT(d.find("cover it, act on your own") != std::string::npos);  // the crew data's line (order_battery_detach)
+    // The battery commander's menu: all four sent, so the detachment is greyed; called back, each launcher is told, and
+    // the task's detachments may be sent again.
+    SC_EXPECT(!r.CheckOrder("order_battery_detach").can);
+    SC_EXPECT(r.CheckOrder("order_battery_detach_back").can);
+    SC_EXPECT(r.GiveCrewOrder("order_battery_detach_back"));
+    SC_EXPECT(r.DetachRuns().size() == singles.detached.size());
+    for (const ScenarioRunner::DetachRun& run : r.DetachRuns()) SC_EXPECT(run.place.empty() && run.order >= 0);
+    SC_EXPECT(!r.CheckOrder("order_battery_detach_back").can);
+    SC_EXPECT(r.CheckOrder("order_battery_detach").can);
+    SC_EXPECT(r.Debrief().find("come back to the battery") != std::string::npos);
+}
+
+SC_TEST("redeploy (O6): with no road for the regiment's column its post goes across country and stands there at the reckoned time") {
+    campaign::MissionSessionDef md;
+    md.scenario = kData + "/scenarios/pu12m_mission_cover.json";
+    md.tasking = "campaign/tasking.json";
+    campaign::MissionSession s;
+    std::string e;
+    SC_EXPECT(s.Start(md, kData, &e));
+    ScenarioRunner& r = s.Runner();
+    const nav::SessionNav* nav = r.Nav();
+    const std::string from = s.RegimentCp();
+    const nav::Anchor* cp = nav != nullptr ? nav->GetAnchors().Find(from) : nullptr;
+    SC_EXPECT(cp != nullptr && r.Def().post_regiment.has_position);
+    if (cp == nullptr || !r.Def().post_regiment.has_position) return;
+    // The nearest of the district's places, so the crossing ends inside the scenario's time.
+    std::string place;
+    const nav::Anchor* to = nullptr;
+    for (const char* id : {"kesmark_station", "kesmark_sugar", "vrbice", "horka", "dubnik", "polany", "tech_battery", "div_hq", "vrbice_crossroads"}) {
+        const nav::Anchor* a = nav->GetAnchors().Find(id);
+        if (a == nullptr || id == from) continue;
+        if (to == nullptr || std::hypot(a->at.east_m - cp->at.east_m, a->at.north_m - cp->at.north_m) <
+                                 std::hypot(to->at.east_m - cp->at.east_m, to->at.north_m - cp->at.north_m)) {
+            to = a;
+            place = id;
+        }
+    }
+    SC_EXPECT(to != nullptr);
+    if (to == nullptr) return;
+    const Vec3 was = r.Def().post_regiment.position;
+    s.RegimentAcrossCountry(place);
+    SC_EXPECT(s.RegimentGoing() == place && s.RegimentOverlandS() > r.Time());
+    const double set_off = r.Time();
+    const double due = s.RegimentOverlandS();
+    SC_EXPECT(due < set_off + 2.0 * 3600.0);
+    while (!r.Finished() && r.Time() < due - 2.0) s.Step(0.5);
+    SC_EXPECT(s.RegimentCp() == from && s.RegimentGoing() == place);  // on the way: the post still where it was
+    const Vec3 mid = r.Def().post_regiment.position;
+    SC_EXPECT(std::hypot(mid.x - was.x, mid.y - was.y) < 1.0);
+    while (!r.Finished() && r.Time() < due + 5.0) s.Step(0.5);
+    SC_EXPECT(s.RegimentCp() == place && s.RegimentGoing().empty() && s.RegimentOverlandS() < 0.0);
+    const Vec3 now = r.Def().post_regiment.position;
+    SC_EXPECT(std::hypot(now.x - to->at.east_m, now.y - to->at.north_m) < 1.0);
+    std::printf("    across country to %s in %.0f min\n", r.PlaceNameOf(place).c_str(), (due - set_off) / 60.0);
 }
 
 SC_TEST("redeploy (O7): the reserve battery comes on the roads, takes over the position, and the worn battery marches to rest") {
@@ -525,6 +602,45 @@ SC_TEST("redeploy (O7): the reserve battery comes on the roads, takes over the p
     for (const BatteryFire::Shooter& sh : r.GetBatteryFire()->Shooters()) {
         if (!sh.external) SC_EXPECT(sh.missiles >= 6);
     }
+}
+
+SC_TEST("redeploy (O7): at the rear beyond the R-111's reach the ready report goes in person to the rear's deputy, on by his line") {
+    const campaign::TaskingRules rules = Rules();
+    const campaign::TaskingRule* rule = RuleOf(rules, "worn_relieved");
+    SC_EXPECT(rule != nullptr && !rule->report_via.empty());
+    if (rule == nullptr) return;
+    campaign::MissionSessionDef md;
+    md.scenario = kData + "/scenarios/pu12m_mission_cover.json";
+    md.tasking = "campaign/tasking.json";
+    campaign::MissionSession s;
+    std::string e;
+    SC_EXPECT(s.Start(md, kData, &e));
+    if (s.Regiment() == nullptr) {
+        std::printf("    %s\n", e.c_str());
+        return;
+    }
+    ScenarioRunner& r = s.Runner();
+    while (!r.Finished() && r.LastReportS() < 0.0) s.Step(0.2);
+    SC_EXPECT(r.LastReportS() >= 0.0);
+    // The regiment's post gone forward, far out of the R-111's reach (60 km on two masts), and the battery sent to rest.
+    const Vec3 rgt = r.Def().post_regiment.position;
+    r.MoveRegiment(rgt.x + 150000.0, rgt.y);
+    const campaign::BatteryTask t = campaign::RestTask(r.Task(), *rule, [&r](const std::string& id) { return r.PlaceNameOf(id); }, "test");
+    SC_EXPECT(t.report_via == rule->report_via);
+    std::string why;
+    SC_EXPECT(r.GiveTask(t, "in_person", &why));
+    const double given = r.Time();
+    while (!r.Finished() && r.TaskReadyS() < 0.0 && r.Time() < given + 5.0 * 3600.0) s.Step(0.5);
+    SC_EXPECT(r.TaskReadyS() > given);
+    bool in_person = false, by_radio = false;
+    for (const DebriefEntry& en : r.Log().Entries()) {
+        if (en.what != "regiment" || en.time_s <= given + 1.0) continue;  // the first report was said as the task came
+        in_person = in_person || en.detail.find("in person to " + rule->report_via) != std::string::npos;
+        by_radio = by_radio || en.detail.find("Приём") != std::string::npos;
+    }
+    std::printf("    rest task given %.0f s, reported ready %.0f s later, in person %d, by radio %d\n", given, r.TaskReadyS() - given, in_person ? 1 : 0,
+                by_radio ? 1 : 0);
+    SC_EXPECT(in_person && !by_radio);
 }
 
 SC_TEST("redeploy (O7): the player's Osa detached: told on the net, it drives on its own, its commander the senior man there") {

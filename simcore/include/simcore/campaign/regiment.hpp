@@ -100,6 +100,9 @@ struct TaskingRule {
     std::string reserve_unit;
     std::string reserve_from;
     double rest_h = 0.0;
+    // relief: who at the rest place passes the battery's ready report up when its radio cannot reach the regiment's post
+    // (the regiment's deputy for rear, in person and on by his line; "": the radio only)
+    std::string report_via;
 };
 
 // The regiment commander as an officer (O7): his traits (0-1, as our air defence commanders' in ad_strategy.json) and
@@ -118,10 +121,22 @@ struct TaskingOfficer {
     }
 };
 
+// The regiment's staff reckons a move it orders (O7): the straight line to the new place over the roads' winding, at a
+// column's pace, and the time to deploy there; a task that sends the battery elsewhere gives it no less than that.
+struct StaffMarch {
+    bool present = false;
+    double road_factor = 1.4;
+    double speed_mps = 25.0 / 3.6;
+    double deploy_s = 1800.0;
+    // The time the staff allows for a move of `straight_m` (the road's length reckoned from it, the deployment).
+    double Allow(double straight_m) const { return straight_m * road_factor / std::max(speed_mps, 0.1) + deploy_s; }
+};
+
 struct TaskingRules {
     double briefing_hour = 19.0;  // the regiment's evening briefing, local time
     std::vector<TaskingRule> rules;
     TaskingOfficer officer;
+    StaffMarch staff_march;
 };
 
 // O7: how strongly a rule speaks to the officer against this adversary (see TaskingRule::weights).
@@ -140,7 +155,8 @@ namespace detail {
 class TaskingLoader : public simcore::detail::ConsoleLoader {
 public:
     bool Load(const json::Value& root, TaskingRules& out) {
-        if (!Keys(root, "", {"tasking_id", "status", "briefing_hour", "rules", "officer", "source", "confidence", "notes"}) || !Provenance(root, "") ||
+        if (!Keys(root, "", {"tasking_id", "status", "briefing_hour", "rules", "officer", "staff_march", "source", "confidence", "notes"}) ||
+            !Provenance(root, "") ||
             !OptionalNumber(root, "", "briefing_hour", out.briefing_hour)) {
             return false;
         }
@@ -156,6 +172,18 @@ public:
                 if (v < 0.0 || v > 1.0) return Fail("officer", "traits and trait_shift are 0-1");
             }
         }
+        if (const json::Value* m = root.Find("staff_march")) {  // O7: the staff's reckoning of a move it orders
+            StaffMarch& s = out.staff_march;
+            double kmh = s.speed_mps * 3.6;
+            if (!Keys(*m, "staff_march", {"road_factor", "speed_kmh", "deploy_s", "source", "confidence", "notes"}) || !Provenance(*m, "staff_march") ||
+                !OptionalNumber(*m, "staff_march", "road_factor", s.road_factor) || !OptionalNumber(*m, "staff_march", "speed_kmh", kmh) ||
+                !OptionalNumber(*m, "staff_march", "deploy_s", s.deploy_s)) {
+                return false;
+            }
+            if (s.road_factor < 1.0 || kmh <= 0.0 || s.deploy_s < 0.0) return Fail("staff_march", "road_factor >= 1, speed_kmh > 0, deploy_s >= 0");
+            s.speed_mps = kmh / 3.6;
+            s.present = true;
+        }
         if (out.briefing_hour < 0.0 || out.briefing_hour >= 24.0) return Fail("briefing_hour", "a local hour, 0 to 24");
         const json::Value* rules = OptionalArray(root, "", "rules");
         if (rules == nullptr || rules->items.empty()) return Fail("rules", "required: at least one rule");
@@ -167,7 +195,7 @@ public:
                 !Keys(r, p, {"id", "when", "task", "task_file", "urgent", "ready_in_s", "reason", "positions", "back_m", "readiness", "readiness_text",
                              "emission", "work_s", "grade_at_least", "grade_at_most", "trust_at_least", "trust_below", "fire", "weights", "departure",
                              "threshold", "min_raids", "window_h", "ratio", "near_m", "days_in_line", "missiles_below", "forward_m", "lasts_h",
-                             "vehicle", "task_text", "short_ru", "reserve_unit", "reserve_from", "rest_h", "source", "confidence", "notes"}) ||
+                             "vehicle", "task_text", "short_ru", "reserve_unit", "reserve_from", "rest_h", "report_via", "source", "confidence", "notes"}) ||
                 !Provenance(r, p) || !RequireString(r, p, "id", t.id) || !RequireString(r, p, "when", t.when) ||
                 !RequireString(r, p, "task", t.task) || !OptionalString(r, p, "task_file", t.task_file) ||
                 !OptionalBool(r, p, "urgent", t.urgent) || !OptionalNumber(r, p, "ready_in_s", t.ready_in_s) ||
@@ -182,7 +210,8 @@ public:
                 !OptionalInt(r, p, "missiles_below", t.missiles_below) || !OptionalNumber(r, p, "forward_m", t.forward_m) ||
                 !OptionalNumber(r, p, "lasts_h", t.lasts_h) || !OptionalString(r, p, "vehicle", t.vehicle) || !OptionalString(r, p, "task_text", t.task_text) ||
                 !OptionalString(r, p, "short_ru", t.short_ru) || !OptionalString(r, p, "reserve_unit", t.reserve_unit) ||
-                !OptionalString(r, p, "reserve_from", t.reserve_from) || !OptionalNumber(r, p, "rest_h", t.rest_h)) {
+                !OptionalString(r, p, "reserve_from", t.reserve_from) || !OptionalNumber(r, p, "rest_h", t.rest_h) ||
+                !OptionalString(r, p, "report_via", t.report_via)) {
                 return false;
             }
             const auto any = [](const std::string&) { return std::string(); };
@@ -543,6 +572,8 @@ inline void FireModeTask(const BatteryTask& now, const TaskingRule& rule, const 
 // A place on the regiment's map in the session's frame (false: unknown), and its name.
 using PlaceAt = std::function<bool(const std::string& place, Vec3& at)>;
 using PlaceWords = std::function<std::string(const std::string& place)>;
+// O7: the staff's march on the map: seconds by the roads from `from` to the place (< 0: no route found).
+using MarchOnMap = std::function<double(const Vec3& from, const std::string& place)>;
 
 namespace detail {
 
@@ -692,6 +723,7 @@ inline BatteryTask RestTask(const BatteryTask& now, const TaskingRule& rule, con
     out.readiness_text = "no. 2: at rest, refitting";
     detail::FromRule(out, rule, fact);
     out.reconnoitre = false;
+    out.report_via = rule.report_via;
     return out;
 }
 
@@ -876,11 +908,28 @@ public:
             d.give = true;
             d.rule = r.id;
             if (!d.tell_sharing && pic.sharing_known && d.task.own_air.present) sharing_told_ = static_cast<int>(d.task.own_air.method);
+            StaffAllows(pic, holds, d.task);
             return d;
         }
         return d;
     }
     const TaskingRules& Rules() const { return rules_; }
+    // A task that sends the battery to another place: ready no sooner than the staff reckons the march there takes, from
+    // where the regiment last had the battery (its picture; never the truth).
+    void StaffAllows(const RegimentPicture& pic, const BatteryTask* holds, BatteryTask& task) const {
+        if (!rules_.staff_march.present || holds == nullptr || !pic.has_battery_at || !(task.ready_in_s > 0.0) || task.main.empty() ||
+            task.main == holds->main || !place_at_) {
+            return;
+        }
+        Vec3 to;
+        if (!place_at_(task.main, to)) return;
+        const double on_map_s = march_on_map_ ? march_on_map_(pic.battery_at, task.main) : -1.0;
+        const double allow = on_map_s >= 0.0 ? on_map_s + rules_.staff_march.deploy_s
+                                             : rules_.staff_march.Allow(std::hypot(to.x - pic.battery_at.x, to.y - pic.battery_at.y));
+        if (allow <= task.ready_in_s) return;
+        task.ready_in_s = allow;
+        if (task.lasts_s > 0.0) task.lasts_s = std::max(task.lasts_s, allow);
+    }
 
     // O7: the regiment's radars known all off the air since `out_h` (RadarWord::Fill's radars_out_h) when the session
     // starts or resumes: struck before it, in the situation the regiment's task to the battery was given on (its post
@@ -910,6 +959,9 @@ public:
         place_at_ = std::move(at);
         place_name_ = std::move(name);
     }
+    // O7: the staff measures a move it orders on the map's roads (the session's route service); without it, or with no
+    // route, the straight line's reckoning (staff_march).
+    void SetMarchOnMap(MarchOnMap march) { march_on_map_ = std::move(march); }
     // A temporary task the regiment gave (a loan, a detachment for some days): its id, until when (campaign hours), and the
     // task held before it, which the regiment gives back then (task_over). Empty: none.
     const std::string& TemporaryTask() const { return temp_id_; }
@@ -1125,6 +1177,7 @@ private:
     // O7
     PlaceAt place_at_;
     PlaceWords place_name_;
+    MarchOnMap march_on_map_;
     std::map<std::string, double> last_h_;  // by rule: the picture's hour it last gave a task on
     std::string temp_id_;
     double temp_until_h_ = 0.0;

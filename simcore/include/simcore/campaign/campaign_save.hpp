@@ -240,6 +240,7 @@ inline json::Value TaskJsonValue(const BatteryTask& t) {
         Put(o, "limits", l);
     }
     if (!t.regiment_cp.empty()) Put(o, "regiment_cp", Str(t.regiment_cp));  // O6
+    if (!t.report_via.empty()) Put(o, "report_via", Str(t.report_via));     // O7
     if (!t.detached.empty()) {  // O7
         json::Value det = Arr();
         for (const TaskDetach& d : t.detached) {

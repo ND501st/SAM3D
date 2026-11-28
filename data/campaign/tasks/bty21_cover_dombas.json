@@ -5,8 +5,8 @@
   "unit": "battery 21",
   "covered": "dombas_heliport",
   "task": "march with the division to the war plan's area and cover the Dombas helicopter base and the hub's depots from low-flying attack from the main position between the base and the Cegled junction",
-  "short_ru": "ÑÐ¾Ð²ÐµÑ€ÑˆÐ¸Ñ‚ÑŒ Ð¼Ð°Ñ€Ñˆ Ð² Ñ€Ð°Ð¹Ð¾Ð½ Ð¿Ð¾ Ð¿Ð»Ð°Ð½Ñƒ, Ð¿Ñ€Ð¸ÐºÑ€Ñ‹Ñ‚ÑŒ Ð²ÐµÑ€Ñ‚Ð¾Ð»Ñ‘Ñ‚Ð½ÑƒÑŽ Ð±Ð°Ð·Ñƒ Ð”Ð¾Ð¼Ð±Ð°Ñˆ Ð¾Ñ‚ ÑƒÐ´Ð°Ñ€Ð¾Ð² Ñ Ð¼Ð°Ð»Ñ‹Ñ… Ð²Ñ‹ÑÐ¾Ñ‚",
-  "area_ru": "Ð¼ÐµÐ¶Ð´Ñƒ Ð±Ð°Ð·Ð¾Ð¹ Ð¸ ÑƒÐ·Ð»Ð¾Ð¼ Ð¦ÐµÐ³Ð»ÐµÐ´",
+  "short_ru": "совершить марш в район по плану, прикрыть вертолётную базу Домбаш от ударов с малых высот",
+  "area_ru": "между базой и узлом Цеглед",
   "reasons": [
     "NATO's troops have crossed the western border: the 7th Motor Rifle Division leaves Kesmark tonight for its war plan's area by Novo Varosd, the army's second echelon, and the regiment marches with it.",
     "The Dombas hub holds the army's helicopters, its artillery's rear base and the materials depot by the Cegled junction: NATO's raids into the centre cross it.",
@@ -133,7 +133,7 @@
     "confidence": "estimate"
   },
   "reports": [
-    "Â«Ðº Ð±Ð¾ÑŽ Ð³Ð¾Ñ‚Ð¾Ð²Â» to the regiment's command post by radio on arrival",
+    "«к бою готов» to the regiment's command post by radio on arrival",
     "each control point passed on the march, by radio in short form",
     "each engagement as fought",
     "the day's report by wire"

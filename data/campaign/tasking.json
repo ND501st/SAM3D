@@ -5,6 +5,14 @@
   "source": "voenizdat_osa_1991 pp. 232-239 (a battery changes position only on the regiment commander's order; reserve positions within 2 km); docs/campaign/03_THE_BATTERY_MISSION.md section 1 (the rule table)",
   "confidence": "medium",
   "briefing_hour": 19,
+  "staff_march": {
+    "road_factor": 1.4,
+    "speed_kmh": 25,
+    "deploy_s": 2700,
+    "source": "sam3d estimate (the regiment's staff reckons a move it orders: the straight line over the roads' winding, a column's pace under the 30 km/h of data/command/battery_tactics.json for halts and the night, and three quarters of an hour for the order to reach the battery, its commander's planning, the column formed and the position occupied, with a reserve: the battery commander's own plan in data/campaign/battery_plan.json takes about half an hour of it)",
+    "confidence": "estimate",
+    "notes": "Track O, O7: a task that sends the battery to another place gives it no less than its march and deploy_s to be ready. The staff measures the march on the map's roads when the session has them (the route service, from where the regiment has the battery); road_factor and speed_kmh are the reckoning on the straight line otherwise. A relief's march to the rear from the dam is about 8 h, not the rule's 3."
+  },
   "officer": {
     "post": "rgt_commander",
     "boldness": 0.6,
@@ -171,9 +179,10 @@
       "reserve_unit": "the 25th Battery (the regiment's reserve)",
       "reserve_from": "kesmark_barracks",
       "rest_h": 12,
+      "report_via": "the regiment's deputy commander for the rear",
       "ready_in_s": 10800,
       "reason": "Your battery has been in line long enough and is short of missiles: the reserve battery relieves you.",
-      "source": "vr_1982_volny_ad_restoration pp. 52-59 (a weakened system restored by moving units from depth and from less important directions, missiles shifted, repairs by priority; but 'we usually form no SAM reserves', p. 54: both recorded, the regiment's reserve battery is sam3d's); sam3d estimate (days_in_line, missiles_below: half a battery's 16 ready; rest_h; ready_in_s: the handover and the march to the rear)",
+      "source": "vr_1982_volny_ad_restoration pp. 52-59 (a weakened system restored by moving units from depth and from less important directions, missiles shifted, repairs by priority; but 'we usually form no SAM reserves', p. 54: both recorded, the regiment's reserve battery is sam3d's); sam3d estimate (days_in_line, missiles_below: half a battery's 16 ready; rest_h; ready_in_s: the handover and the march to the rear; report_via: at the rear the battery is under the regiment's deputy for the rear, whose post there has the field telephone to the regiment, data/command/chain_pannonia.json's rgt_rear_deputy, when its R-111 cannot reach the regiment's forward post)",
       "confidence": "estimate",
       "notes": "Track O, O7 (situation 2, rotation): on the battery's own ready report (its missiles as it said them), once per report. The reserve's column goes on the roads to the battery; once it is there it fights beside it and the battery marches to the rear, rests rest_h and is repaired and loaded."
     },

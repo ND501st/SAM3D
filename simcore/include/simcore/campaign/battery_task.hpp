@@ -155,6 +155,9 @@ struct BatteryTask {
     // is). A task with the division's move names the new one: the regiment's column goes there, and its evening briefings
     // are held there once it has arrived (campaign/mission_session.hpp).
     std::string regiment_cp;
+    // Track O, O7: who at the main position passes the battery's ready report up when its radio cannot reach the regiment's
+    // post (a rest at the regiment's rear: its deputy for rear, in person and on by his line; "": the radio only).
+    std::string report_via;
     // Track O, O7: launchers detached to places of their own (none: the battery together).
     std::vector<TaskDetach> detached;
     const TaskDetach* DetachedOf(const std::string& vehicle) const {
@@ -195,7 +198,7 @@ public:
         if (!Keys(root, "", {"task_id", "kind", "given_by", "unit", "covered", "task", "short_ru", "area_ru", "reasons", "situation", "habits",
                              "area", "sectors", "readiness", "readiness_text", "emission", "on_turns", "off_turns", "reconnoitre",
                              "roving", "axis_deg", "width_m", "ready_in_s", "lasts_s", "coordination", "reports", "support",
-                             "own_air", "limits", "regiment_cp", "detached", "source", "confidence", "notes"}) ||
+                             "own_air", "limits", "regiment_cp", "report_via", "detached", "source", "confidence", "notes"}) ||
             !Provenance(root, "")) {
             return false;
         }
@@ -205,6 +208,7 @@ public:
             !OptionalString(root, "", "covered", t.covered) || !RequireString(root, "", "task", t.task_text) ||
             !RequireString(root, "", "short_ru", t.short_ru) || !OptionalString(root, "", "area_ru", t.area_ru) ||
             !OptionalString(root, "", "habits", t.habits) || !OptionalString(root, "", "regiment_cp", t.regiment_cp) ||
+            !OptionalString(root, "", "report_via", t.report_via) ||
             !OptionalString(root, "", "readiness_text", t.readiness_text) || !OptionalString(root, "", "emission", t.emission) ||
             !OptionalNumber(root, "", "on_turns", t.on_turns) || !OptionalNumber(root, "", "off_turns", t.off_turns) ||
             !OptionalBool(root, "", "reconnoitre", t.reconnoitre) || !OptionalBool(root, "", "roving", t.roving) ||

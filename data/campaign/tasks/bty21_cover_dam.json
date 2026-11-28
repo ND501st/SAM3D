@@ -5,8 +5,8 @@
   "unit": "battery 21",
   "covered": "rava_dam",
   "task": "march with the division to the war plan's area and cover the Rava dam from low-flying attack from the main position below it on the west bank",
-  "short_ru": "ÑÐ¾Ð²ÐµÑ€ÑˆÐ¸Ñ‚ÑŒ Ð¼Ð°Ñ€Ñˆ Ð² Ñ€Ð°Ð¹Ð¾Ð½ Ð¿Ð¾ Ð¿Ð»Ð°Ð½Ñƒ, Ð¿Ñ€Ð¸ÐºÑ€Ñ‹Ñ‚ÑŒ Ð¿Ð»Ð¾Ñ‚Ð¸Ð½Ñƒ Ð½Ð° Ð Ð°Ð²Ðµ Ð¾Ñ‚ ÑƒÐ´Ð°Ñ€Ð¾Ð² Ñ Ð¼Ð°Ð»Ñ‹Ñ… Ð²Ñ‹ÑÐ¾Ñ‚",
-  "area_ru": "Ð½Ð¸Ð¶Ðµ Ð¿Ð»Ð¾Ñ‚Ð¸Ð½Ñ‹, Ð·Ð°Ð¿Ð°Ð´Ð½Ñ‹Ð¹ Ð±ÐµÑ€ÐµÐ³",
+  "short_ru": "совершить марш в район по плану, прикрыть плотину на Раве от ударов с малых высот",
+  "area_ru": "ниже плотины, западный берег",
   "reasons": [
     "The Warsaw Pact's troops have crossed the north-eastern border: the 7th Motor Rifle Division leaves Kesmark tonight for its war plan's area on the Rava gorge and Dravec, and the regiment marches with it.",
     "The dam holds the reservoir above Dravec and carries the gorge road: its loss floods the valley the division is to defend.",
@@ -133,7 +133,7 @@
     "confidence": "estimate"
   },
   "reports": [
-    "Â«Ðº Ð±Ð¾ÑŽ Ð³Ð¾Ñ‚Ð¾Ð²Â» to the regiment's command post by radio on arrival",
+    "«к бою готов» to the regiment's command post by radio on arrival",
     "each control point passed on the march, by radio in short form",
     "each engagement as fought",
     "the day's report by wire"

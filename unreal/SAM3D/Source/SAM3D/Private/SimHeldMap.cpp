@@ -822,6 +822,33 @@ void ASimCabinHUD::DrawHeldMap(USimWorldSubsystem* Sim, ASimOsaVehicle* Vehicle,
 			}
 			return;
 		}
+		// O2: a track as the post's board plotted it: its marks joined, an arrow at the newest.
+		if (M.kind == "raid")
+		{
+			for (size_t I = 0; I + 1 < M.points.size(); ++I)
+			{
+				const FVector2D A = S.ToScreen(M.points[I].x, M.points[I].y);
+				const FVector2D B = S.ToScreen(M.points[I + 1].x, M.points[I + 1].y);
+				Pencil(A, B, Colour, 1.6f, Seed + static_cast<uint32>(I));
+				NearSegment(M, A, B);
+			}
+			const FVector2D Head = S.ToScreen(M.points.back().x, M.points.back().y);
+			if (M.points.size() >= 2)
+			{
+				const simcore::Vec3& Pv = M.points[M.points.size() - 2];
+				const FVector2D U = (Head - S.ToScreen(Pv.x, Pv.y)).GetSafeNormal();
+				const FVector2D Nn(-U.Y, U.X);
+				Pencil(Head, Head - U * 10.0 + Nn * 5.0, Colour, 1.8f, Seed + 101u);
+				Pencil(Head, Head - U * 10.0 - Nn * 5.0, Colour, 1.8f, Seed + 102u);
+			}
+			else
+			{
+				Circle(Head, 3.0, Colour, 1.4f, false, Seed);
+			}
+			if (Head.X > Box.Min.X && Head.X < Box.Max.X && Head.Y > Box.Min.Y && Head.Y < Box.Max.Y) Label(M, Head, Colour);
+			Near(M, Head);
+			return;
+		}
 		if (M.kind == "corridor" && M.points.size() >= 2)
 		{
 			for (size_t I = 0; I + 1 < M.points.size(); ++I)
@@ -910,6 +937,19 @@ void ASimCabinHUD::DrawHeldMap(USimWorldSubsystem* Sim, ASimOsaVehicle* Vehicle,
 		{
 			Circle(P0, 6.0, Colour, Th, false, Seed);
 			Pencil(P0 + FVector2D(0.0, 6.0), P0 + FVector2D(0.0, -12.0), Colour, Th, Seed + 1u);
+		}
+		else if (M.kind == "launch")
+		{
+			// O2: a launch reported: the missile's stroke up from the launcher's place.
+			Pencil(P0, P0 + FVector2D(0.0, -12.0), Colour, Th, Seed);
+			Pencil(P0 + FVector2D(0.0, -12.0), P0 + FVector2D(-4.0, -7.0), Colour, Th, Seed + 1u);
+			Pencil(P0 + FVector2D(0.0, -12.0), P0 + FVector2D(4.0, -7.0), Colour, Th, Seed + 2u);
+		}
+		else if (M.kind == "kill")
+		{
+			// O2: a kill reported: a cross on the track's last mark.
+			Pencil(P0 + FVector2D(-7.0, -7.0), P0 + FVector2D(7.0, 7.0), Colour, Th, Seed);
+			Pencil(P0 + FVector2D(-7.0, 7.0), P0 + FVector2D(7.0, -7.0), Colour, Th, Seed + 1u);
 		}
 		else if (M.kind == "axis")
 		{

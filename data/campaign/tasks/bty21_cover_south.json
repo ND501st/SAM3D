@@ -5,8 +5,8 @@
   "unit": "battery 21",
   "covered": "sw_depot",
   "task": "march with the 72nd Motor Rifle Regiment to the war plan's area and cover the south-western group's forward depot and the regiment's rear from low-flying attack from the main position north of the Lenta road",
-  "short_ru": "ÑÐ¾Ð²ÐµÑ€ÑˆÐ¸Ñ‚ÑŒ Ð¼Ð°Ñ€Ñˆ Ð² Ñ€Ð°Ð¹Ð¾Ð½ Ð¿Ð¾ Ð¿Ð»Ð°Ð½Ñƒ, Ð¿Ñ€Ð¸ÐºÑ€Ñ‹Ñ‚ÑŒ Ð¿ÐµÑ€ÐµÐ´Ð¾Ð²Ð¾Ð¹ ÑÐºÐ»Ð°Ð´ ÑŽÐ³Ð¾-Ð·Ð°Ð¿Ð°Ð´Ð½Ð¾Ð¹ Ð³Ñ€ÑƒÐ¿Ð¿Ñ‹ Ð¾Ñ‚ ÑƒÐ´Ð°Ñ€Ð¾Ð² Ñ Ð¼Ð°Ð»Ñ‹Ñ… Ð²Ñ‹ÑÐ¾Ñ‚",
-  "area_ru": "ÑÐµÐ²ÐµÑ€Ð½ÐµÐµ Ð´Ð¾Ñ€Ð¾Ð³Ð¸ Ð½Ð° Ð›ÐµÐ½Ñ‚Ñƒ",
+  "short_ru": "совершить марш в район по плану, прикрыть передовой склад юго-западной группы от ударов с малых высот",
+  "area_ru": "севернее дороги на Ленту",
   "reasons": [
     "The Noric Republic has opened a border war in the south-west: the division sends its 72nd Motor Rifle Regiment from Kesmark to the south-western group tonight, and battery 21 marches to cover it.",
     "The forward depot by the Lenta road feeds the south-western group and the 72nd; the neutral's small air force strikes supply first.",
@@ -127,7 +127,7 @@
     "confidence": "estimate"
   },
   "reports": [
-    "Â«Ðº Ð±Ð¾ÑŽ Ð³Ð¾Ñ‚Ð¾Ð²Â» to the regiment's command post by radio on arrival",
+    "«к бою готов» to the regiment's command post by radio on arrival",
     "each control point passed on the march, by radio in short form",
     "each engagement as fought",
     "the day's report by wire"

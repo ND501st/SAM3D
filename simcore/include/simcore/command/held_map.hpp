@@ -56,6 +56,8 @@ struct HeldMapValues {
     double leash_behind_m = 1500.0;
     double covered_report_s = 600.0;
     double leash_grace_s = 900.0;
+    // O2: how long the board's tracks and the reported launches and kills stay on the battery commander's map (a game value).
+    double air_keep_s = 10800.0;
 };
 
 namespace detail {
@@ -70,9 +72,10 @@ public:
                                                         {"line_range_m", &out.line_range_m},           {"sector_drawn_m", &out.sector_drawn_m},
                                                         {"false_easting_km", &out.false_easting_km},   {"false_northing_km", &out.false_northing_km},
                                                         {"leash_m", &out.leash_m},                     {"leash_behind_m", &out.leash_behind_m},
-                                                        {"covered_report_s", &out.covered_report_s},   {"leash_grace_s", &out.leash_grace_s}};
+                                                        {"covered_report_s", &out.covered_report_s},   {"leash_grace_s", &out.leash_grace_s},
+                                                        {"air_keep_s", &out.air_keep_s}};
         if (!Keys(*values, "values", {"decision_leeway_m", "coverage_step_deg", "line_range_m", "sector_drawn_m", "false_easting_km", "false_northing_km",
-                                      "leash_m", "leash_behind_m", "covered_report_s", "leash_grace_s"})) {
+                                      "leash_m", "leash_behind_m", "covered_report_s", "leash_grace_s", "air_keep_s"})) {
             return false;
         }
         for (const auto& e : each) {
@@ -602,6 +605,62 @@ inline void AddCardMarks(HeldMap& out, const SectorCard& c, const MarkSource& sr
     if (!out.has_centre) {
         out.has_centre = true;
         out.centre = c.point;
+    }
+}
+
+// ------------------------------------------------------------------------------------------------------------- the air (O2)
+
+// What the battery commander's map takes of the air as it reached him (track O, O2): each track on his post's plotting
+// board as plotted (its marks in order, with the board's own error, never the aircraft's truth), and each launch and kill
+// his launchers reported and his log has, a launch at the launcher's place as he knows it, a kill at the board's last
+// mark of that number. The caller keeps them for HeldMapValues::air_keep_s.
+struct HeldTrack {
+    int number = 0;
+    int code = 0;              // the board's code under the height (BoardMark::Code): its tens digit 1 a friend
+    int height_hm = 0;         // the last mark's
+    std::vector<Vec3> points;  // the session's frame, oldest first
+    double last_s = 0.0;
+};
+struct HeldShot {
+    std::string callsign;
+    int number = 0;
+    bool kill = false;         // false: a launch
+    double time_s = 0.0;
+    bool has_at = false;       // false: written in the margin
+    Vec3 at;
+};
+inline void AddAirMarks(HeldMap& out, const std::vector<HeldTrack>& tracks, const std::vector<HeldShot>& shots, const MarkSource& board,
+                        const MarkSource& reports, const std::function<std::string(double)>& clock) {
+    using namespace held_detail;
+    char buf[160];
+    for (const HeldTrack& t : tracks) {
+        if (t.points.empty()) continue;
+        MarkSource src = board;
+        src.as_of_h = t.last_s / 3600.0;
+        src.as_of = clock(t.last_s);
+        HeldMark m = Stamped(src, "raid", std::to_string(t.number), t.code / 10 == 1 ? MarkSide::Ours : MarkSide::Enemy);
+        m.points = t.points;
+        std::snprintf(buf, sizeof(buf), "%04d  %02d  %d", t.number, t.code, t.height_hm);
+        m.label = std::string(buf) + "  " + src.as_of;
+        out.marks.push_back(m);
+    }
+    for (const HeldShot& s : shots) {
+        MarkSource src = reports;
+        src.as_of_h = s.time_s / 3600.0;
+        src.as_of = clock(s.time_s);
+        HeldMark m = Stamped(src, s.kill ? "kill" : "launch", s.callsign + ":" + std::to_string(s.number), s.kill ? MarkSide::Enemy : MarkSide::Ours);
+        if (s.kill) {
+            std::snprintf(buf, sizeof(buf), "%04d destroyed (%s)", s.number, s.callsign.c_str());
+        } else {
+            std::snprintf(buf, sizeof(buf), "%s: launch at %04d", s.callsign.c_str(), s.number);
+        }
+        m.label = std::string(buf) + "  " + src.as_of;
+        if (s.has_at) {
+            m.points = {s.at};
+        } else {
+            m.kind = "note";
+        }
+        out.marks.push_back(m);
     }
 }
 

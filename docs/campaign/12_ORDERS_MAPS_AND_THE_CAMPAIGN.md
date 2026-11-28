@@ -219,8 +219,11 @@ its sender, means and hour stamped. The runner's `HeldMapOf` (the task from its 
 commander's card), `SetBatteryDecision` (the combat order marches to a "point" anchor at the decided main, the decided
 sectors given), sector cards as papers in each launcher commander's map case; `MissionSession::HeldMapFor` adds the
 situation. Unreal: M in the cabin HUD (`SimHeldMap.cpp`) draws only that map as a 1:50 000 sheet; the battery commander
-drafts on it and gives the order with Enter. `-SimHeldMapShot=<png>` looks once. Left: a handwriting font, reported raids
-and launches as marks, routes and launch zones, the regiment's tracing, map case O and the PU-12M's table.
+drafts on it and gives the order with Enter. `-SimHeldMapShot=<png>` looks once. The air on the battery commander's map
+(28 Nov 2026): each track as his post's board plotted it (`"raid"`, its marks joined with an arrow at the newest, the
+board's number, code and height), each launch his launchers reported at the launcher's place as he knows it (`"launch"`)
+and each kill they claimed on the track's last mark (`"kill"`), from the commander's log; kept `air_keep_s` (3 h, a game
+value). Left: a handwriting font, routes and launch zones, the regiment's tracing, map case O and the PU-12M's table.
 
 Try this: `?SimWar=new:rebels?SimSeat=battery_commander`, wait for the regiment's task (W), press M. Hover a mark for who
 told you and when. Press 1 and click 1.5 km from the order's main: the breach is listed, not refused. S, then two clicks,
@@ -317,4 +320,23 @@ the next halt: the column keeps its order. On the battery net one speaks at a
 time (`turn_gap_s`): the launchers' read-backs and reports come in turn, the battery commander waits while the net is
 busy before he calls anyone again, and the NPC radiotelephonist writes in the short form under load (`journal_brief_s`,
 rrs_1986 art. 154; air reports always in full), so every reply he hears is on the page. The roving battery's ready
-report was checked and holds (a test in `test_redeploy.cpp`).
+report was checked and holds (a test in `test_redeploy.cpp`). A task that sends the battery to another place is ready no
+sooner than the regiment's staff reckons the march there takes, plus three quarters of an hour to plan, set off and deploy with a reserve (`tasking.json`'s
+`staff_march`, an estimate). The staff measures the march on the map's roads from where the regiment has the battery
+(`ScenarioRunner::StaffMarchS`), else the straight line times 1.4 at 25 km/h. The relief from the dam to the rear had
+been given 3 h for an 8 h march. The detachment's orders are the PU-12M crew's lines (`order_battery_detach`,
+`order_battery_detach_back`, said in Russian on the net, logged in English). In the crew menu both are in the sector renamed
+Warning net and cover, beside following the covered troops: the detachment sends the launchers the task detaches
+and has not yet sent, the call-back every detached one; «search on your own» moved beside «on the designations» under the
+air picture.
+With no road for the regiment's column (O6) its post goes across country in a straight line at its cars' cross-country
+pace, and from the reckoned arrival the post, its radars and its briefings stand at the new place, as after a move by
+the roads; before, the briefings had moved at once while the post stayed behind. The battery commander reports
+«к бою готова» once every launcher has reported in, ready or empty. The relieved battery had never reported its
+arrival at the rear: the regiment's rear stays at Lazne, 119 km behind its forward post at the dam, out of the R-111's
+reach even on two masts. There the battery commander now reports in person to the regiment's deputy for the rear, who
+passes it on by his field telephone (`tasking.json`'s `report_via`, carried on the task and its save;
+`ScenarioRunner::ReportRelayHere`, within 3 km of the rest place). Left: the regiment's orders down to the battery go on
+an order net with no range, so only the report up knows the R-111's reach. The Pact's, NATO's and the neutral's opening tasks and missions had their Russian
+stored double-encoded (the relief's order read «Район — Ð½Ð¸Ð¶Ðµ…»): repaired, and `tools/test_data_encoding.py` checks
+every data file.

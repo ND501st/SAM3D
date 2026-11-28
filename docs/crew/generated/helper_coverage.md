@@ -704,7 +704,7 @@ Written by `simcore/build/helper_coverage data docs/crew/generated/helper_covera
 | drill (senior_operator): the least emission against ARMs: ВЫСОКОЕ off between bursts | 523 |
 | drill (senior_operator): the least emission against ARMs: ВЫСОКОЕ on for a two-turn burst | 508 |
 | order (battery_commander): a raid within reach of the covered troops | 5 |
-| order (battery_commander): communications and every launcher ready | 7 |
+| order (battery_commander): communications and every launcher reported in | 7 |
 | order (battery_commander): the battery marches: the post stows for it | 2800 |
 | order (battery_commander): the combat order: К маршу! now | 2 |
 | order (battery_commander): the drills the crew needs next | 2 |

@@ -295,3 +295,40 @@ SC_TEST("held map O2: the combat order uses the decided place and sectors; each 
     SC_EXPECT(mc.FindDecision("main") != nullptr && mc.Find("main") != nullptr && mc.FindDecision("sector", "23") != nullptr);
     SC_EXPECT(mc.Count("sector") == 4);  // the decided ones replace the order's
 }
+
+SC_TEST("held map O2: the board's tracks and the launchers' reported launches and kills on the battery commander's map") {
+    ScenarioDef def;
+    ConsoleData console;
+    std::string error;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_battery.json", kData, def, console, &error));
+    ScenarioRunner r(std::move(def), std::move(console));
+    SC_EXPECT(r.HeldMapOf("battery_commander").Count("raid") == 0);  // nothing plotted yet
+    while (!r.Finished() && r.Time() < 900.0) r.Step(0.1);
+    const command::HeldMap m = r.HeldMapOf("battery_commander");
+    int launches = 0, kills = 0;
+    for (const campaign::LogEntry& l : r.CommanderLog()) {
+        launches += l.kind == "launch" ? 1 : 0;
+        kills += l.kind == "destroyed" ? 1 : 0;
+    }
+    std::printf("    %d tracks, %d launches, %d kills on his map (log: %d launches, %d kills)\n", m.Count("raid"), m.Count("launch"),
+                m.Count("kill"), launches, kills);
+    SC_EXPECT(m.Count("raid") > 0 && launches > 0);
+    SC_EXPECT(m.Count("launch") == launches && m.Count("kill") == kills);
+    // Every point of a track is a mark the board has (its plotting, never the aircraft's truth).
+    const PlottingBoard* board = r.Board();
+    SC_EXPECT(board != nullptr);
+    if (board == nullptr) return;
+    for (const command::HeldMark& k : m.marks) {
+        if (k.kind != "raid") continue;
+        SC_EXPECT(k.source == "the post's plotting board" && k.certainty == command::MarkCertainty::Reported && !k.points.empty());
+        for (const Vec3& p : k.points) {
+            bool on_board = false;
+            for (const BoardMark& b : board->Marks()) on_board = on_board || (std::to_string(b.number) == k.id && b.position.x == p.x && b.position.y == p.y);
+            SC_EXPECT(on_board);
+        }
+    }
+    for (const command::HeldMark& k : m.marks) {
+        if (k.kind == "launch") SC_EXPECT(k.side == command::MarkSide::Ours && k.points.size() == 1 && k.source == "the launchers' reports");
+        if (k.kind == "kill") SC_EXPECT(k.side == command::MarkSide::Enemy && k.points.size() == 1);
+    }
+}

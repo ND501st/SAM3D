@@ -187,6 +187,7 @@ public:
                     return true;
                 },
                 [this](const std::string& id) { return runner_->PlaceNameOf(id); });
+            regiment_->SetMarchOnMap([this](const Vec3& from, const std::string& place) { return runner_->StaffMarchS(from, place); });
         }
         if (d.battery != nullptr && d.battery->regiment.present) {  // O7: the regiment's memory as saved
             in_line_h_ = d.battery->regiment.in_line_h;
@@ -404,6 +405,15 @@ public:
     // O6: the place of the regiment's command post (its briefings there) and where its column is going ("" not moving).
     const std::string& RegimentCp() const { return CpPlace(); }
     const std::string& RegimentGoing() const { return cp_going_; }
+    // O6: the column's way to `to` when the roads give none (FollowRegiment's fallback; a test drives it directly).
+    void RegimentAcrossCountry(const std::string& to) {
+        nav::SessionMoverDef col;
+        col.from = CpPlace();
+        col.to = to;
+        col.mobility = brief_.present ? brief_.regiment.car_mobility : std::string("truck");
+        CpAcrossCountry(col);
+    }
+    double RegimentOverlandS() const { return cp_overland_s_; }
     const airwar::AirCampaign* Campaign() const { return campaign_.get(); }
     const airwar::LivePackages* Packages() const { return live_.get(); }
     const RegimentTasking* Regiment() const { return regiment_.get(); }
@@ -1140,8 +1150,13 @@ private:
         nav::SessionNav* nav = r.MutableNav();
         if (nav == nullptr) return;
         if (!cp_going_.empty()) {
-            const nav::Mover* m = nav->GetMovers().Find(kRegimentColumnId);
-            if (m == nullptr || m->state != nav::MoverState::Arrived) return;
+            if (cp_overland_s_ >= 0.0) {  // across country, no road: there at the reckoned time
+                if (r.Time() < cp_overland_s_) return;
+                cp_overland_s_ = -1.0;
+            } else {
+                const nav::Mover* m = nav->GetMovers().Find(kRegimentColumnId);
+                if (m == nullptr || m->state != nav::MoverState::Arrived) return;
+            }
             const nav::Anchor* at = nav->GetAnchors().Find(cp_going_);
             cp_place_ = cp_going_;
             cp_going_.clear();
@@ -1173,8 +1188,8 @@ private:
             q.swim = false;
             const nav::Route route = nav->Graph().Find(q);
             if (!route.found) {
-                Note("the regiment's column: no way from " + col.from + " to " + col.to);
-                cp_place_ = col.to;  // it gets there its own way: the briefings are held there
+                Note("the regiment's column: no way by the roads from " + col.from + " to " + col.to);
+                CpAcrossCountry(col);
                 return;
             }
             old->route = route;
@@ -1188,12 +1203,30 @@ private:
             std::string why;
             if (!nav->AddMover(col, &why)) {
                 Note("the regiment's column: " + why);
-                cp_place_ = col.to;
+                CpAcrossCountry(col);
                 return;
             }
         }
         cp_going_ = col.to;
         Note("the regiment's command post leaves " + r.PlaceNameOf(col.from) + " for " + r.PlaceNameOf(col.to));
+    }
+    // O6: no road for the regiment's column: it goes across country in a straight line at its class's cross-country pace,
+    // and its post and radars stand at the new place from the reckoned arrival (as by the roads). Without a pace: at once.
+    void CpAcrossCountry(const nav::SessionMoverDef& col) {
+        ScenarioRunner& r = *runner_;
+        const nav::SessionNav* nav = r.Nav();
+        const nav::Anchor* a = nav != nullptr ? nav->GetAnchors().Find(col.from) : nullptr;
+        const nav::Anchor* b = nav != nullptr ? nav->GetAnchors().Find(col.to) : nullptr;
+        const nav::Mobility* mob = nav != nullptr ? nav->MobilityClasses().Find(col.mobility) : nullptr;
+        if (a == nullptr || b == nullptr || mob == nullptr || !(mob->cross_country_mps > 0.0)) {
+            cp_place_ = col.to;  // nothing to reckon with: the briefings, the post and its radars are there
+            if (b != nullptr) r.MoveRegiment(b->at.east_m, b->at.north_m);
+            return;
+        }
+        const double dist_m = std::hypot(b->at.east_m - a->at.east_m, b->at.north_m - a->at.north_m);
+        cp_going_ = col.to;
+        cp_overland_s_ = r.Time() + dist_m / mob->cross_country_mps;
+        Note("the regiment's command post leaves " + r.PlaceNameOf(col.from) + " for " + r.PlaceNameOf(col.to) + " across country");
     }
     // The briefing as a scene: its items in order, each said by its officer, heard by the battery commander there.
     void HoldBriefing() {
@@ -1829,6 +1862,7 @@ private:
     // O6: the regiment's command post (a place: its briefings there) and where its column is going ("" not moving).
     std::string cp_place_;
     std::string cp_going_;
+    double cp_overland_s_ = -1.0;  // O6: across country, the reckoned arrival (< 0: by the roads, or not moving)
     std::unique_ptr<airwar::LivePackages> live_;
     std::unique_ptr<RegimentTasking> regiment_;
     double h0_ = 0.0;
