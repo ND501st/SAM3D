@@ -9,6 +9,8 @@
 #include <vector>
 
 #include "simcore/command/held_map.hpp"
+#include "simcore/campaign/campaign_save.hpp"
+#include "simcore/campaign/mission_session.hpp"
 #include "simcore/command/held_situation.hpp"
 #include "simcore/scenario_runner.hpp"
 #include "test_framework.hpp"
@@ -374,4 +376,29 @@ SC_TEST("held map O2: the march he planned and his launchers' zones of fire on t
     }
     const command::HeldMap m22 = r.HeldMapOf("22:commander");
     SC_EXPECT(m22.Count("fire_zone") == 1 && m22.Find("fire_zone", "22") != nullptr);
+}
+
+SC_TEST("held map O2: the commander of the player's Osa has the march as his route card has it") {
+    campaign::CampaignsData cd;
+    std::string e;
+    SC_EXPECT(campaign::LoadCampaignsData(kData, "campaign/campaigns.json", cd, &e));
+    campaign::MissionSessionDef md;
+    campaign::CampaignSave header;
+    SC_EXPECT(campaign::NewCampaign(cd, "rebels", kData, "osa:commander", md, header, &e));
+    campaign::MissionSession s;
+    SC_EXPECT(s.Start(md, kData, &e));
+    ScenarioRunner* osa = s.Osa();
+    SC_EXPECT(osa != nullptr);
+    if (osa == nullptr) return;
+    while (osa->RouteCardHeld() == nullptr && osa->Time() < 2.0 * 3600.0) s.Step(0.1);
+    std::printf("    the Osa's route card: %s at %.0f s\n", osa->RouteCardHeld() != nullptr ? "yes" : "no", osa->Time());
+    SC_EXPECT(osa->RouteCardHeld() != nullptr && osa->MarchPlanned() == nullptr);  // the post's plan, not its own
+    if (osa->RouteCardHeld() == nullptr) return;
+    int cards = 0;
+    for (const HeldPaper& p : osa->MapCase("commander")) cards += p.title.find("Route card") != std::string::npos ? 1 : 0;
+    const command::HeldMap m = osa->HeldMapOf(s.OsaCallsign() + ":commander");
+    const command::HeldMark* route = m.Find("route");
+    std::printf("    route cards %d; %s\n", cards, route != nullptr ? route->label.c_str() : "no route on his map");
+    SC_EXPECT(cards >= 1 && route != nullptr);
+    if (route != nullptr) SC_EXPECT(route->source == "your route card" && route->origin == command::MarkOrigin::Copied);
 }

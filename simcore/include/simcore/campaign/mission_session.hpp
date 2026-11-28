@@ -1394,6 +1394,14 @@ private:
             heard.at_s = osa.Time();
             osa.AddSceneLine(heard);
         }
+        // O2: the battery's march the post planned: the Osa's route card from it.
+        if (const nav::MarchPlan* mp = post.MarchPlanned()) {
+            if (mp->move_off_s != osa_route_s_ || mp->end_s != osa_route_end_s_) {
+                osa_route_s_ = mp->move_off_s;
+                osa_route_end_s_ = mp->end_s;
+                osa.TakeRouteCard(*mp);
+            }
+        }
         const command::SectorCard* c = post.SectorCardOf(osa_callsign_);
         if (c != nullptr && c->given_s > osa_card_s_ + 1e-9) {
             osa_card_s_ = c->given_s;
@@ -1897,6 +1905,8 @@ private:
     int gathering_seen_ = 0;
     std::size_t scene_seen_ = 0;
     double osa_card_s_ = -1e18;
+    double osa_route_s_ = -1e18;      // O2: the post's march plan the Osa has its route card from
+    double osa_route_end_s_ = -1e18;
     int radio_orders_heard_ = 0;
     // O6: the regiment's command post (a place: its briefings there) and where its column is going ("" not moving).
     std::string cp_place_;

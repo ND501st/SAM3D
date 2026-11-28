@@ -819,6 +819,16 @@ public:
     nav::SessionNav* MutableNav() { return nav_.get(); }
     // The march planned to a place (G2.3), if one was.
     const nav::MarchPlan* MarchPlanned() const { return has_march_plan_ ? &march_plan_ : nullptr; }
+    // O2: the battery's march planned in the post beside this vehicle (the Osa beside the PU-12M, MissionSession::SyncOsa):
+    // this vehicle's route card from it, to its commander and its driver, and the march on the commander's map as the card
+    // has it. The plan stays the post's: nothing here moves the vehicle.
+    void TakeRouteCard(const nav::MarchPlan& plan) {
+        route_card_ = plan;
+        has_route_card_ = true;
+        const std::string own = battery_ && battery_->Own() != nullptr ? battery_->Own()->def.id : OwnCallsign();
+        HandInRouteCard(route_card_, own, OwnCallsign());
+    }
+    const nav::MarchPlan* RouteCardHeld() const { return has_route_card_ ? &route_card_ : nullptr; }
     // The world's movers inside the visual range (roadmap G11): each vehicle of another unit's column, a convoy, a carrier,
     // where the session has it, on the ground. Empty without the session's roads.
     struct WorldMover {
@@ -1049,7 +1059,7 @@ public:
                     lim.as_of = DayClock(covered_known_.as_of_s);
                 }
                 command::AddLimitMarks(m, CommanderLimits(), lim);
-                AddCommanderRouteMarks(m);  // O2: the march he planned and his launchers' zones of fire
+                AddCommanderRouteMarks(m, true);  // O2: the march he planned and his launchers' zones of fire
                 std::vector<std::string> all;
                 if (battery_) {
                     for (const Battery::Vehicle& bv : battery_->Vehicles()) {
@@ -1093,33 +1103,39 @@ public:
                 command::AddLimitMarks(m, lim, src);
                 AddFireZones(m, {vehicle}, src);  // O2: his own zone of fire round his place
             }
+            // O2: the march as his route card has it (his own vehicle's, from the battery commander's plan).
+            if (vehicle == OwnCallsign()) AddCommanderRouteMarks(m, false);
         }
         return m;
     }
     // O2: the march the battery commander planned (the last, G2.3), while the battery is not yet ready on its task or until
-    // route_keep_s past the head's arrival: its road and its points with the head's times.
-    void AddCommanderRouteMarks(command::HeldMap& m) const {
-        if (!has_march_plan_ || !march_plan_.found || march_plan_.route.path.size() < 2) return;
-        const double planned_s = march_plan_.request.move_off_s >= 0.0 ? march_plan_.request.move_off_s : march_plan_.request.start_s;
+    // route_keep_s past the head's arrival: its road and its points with the head's times. His own (`planner`), or a vehicle
+    // commander's copy from his route card.
+    void AddCommanderRouteMarks(command::HeldMap& m, bool planner) const {
+        // His own plan; a vehicle commander's from his own vehicle's plan, else from the route card the post's plan gave him.
+        const nav::MarchPlan* held = has_march_plan_ ? &march_plan_ : (!planner && has_route_card_ ? &route_card_ : nullptr);
+        if (held == nullptr || !held->found || held->route.path.size() < 2) return;
+        const nav::MarchPlan& plan = *held;
+        const double planned_s = plan.request.move_off_s >= 0.0 ? plan.request.move_off_s : plan.request.start_s;
         const bool ready = def_.has_task && task_ready_s_ >= 0.0 && task_ready_s_ >= planned_s;
-        if (ready || time_ > march_plan_.end_s + def_.held_map.route_keep_s) return;
+        if (ready || time_ > plan.end_s + def_.held_map.route_keep_s) return;
         command::HeldRoute r;
-        for (const MapPoint& p : march_plan_.route.path) {
+        for (const MapPoint& p : plan.route.path) {
             const Vec3 at{p.east_m, p.north_m, 0.0};
             if (!r.path.empty() && std::hypot(at.x - r.path.back().x, at.y - r.path.back().y) < 50.0) continue;
             r.path.push_back(at);
         }
-        const MapPoint& last = march_plan_.route.path.back();
+        const MapPoint& last = plan.route.path.back();
         if (std::hypot(last.east_m - r.path.back().x, last.north_m - r.path.back().y) > 1e-6) r.path.push_back(Vec3{last.east_m, last.north_m, 0.0});
-        r.to_name = march_plan_.request.to_name;
-        r.length_m = march_plan_.route.length_m;
-        for (const nav::MarchPoint& p : march_plan_.points) r.points.push_back({p.kind, p.name, Vec3{p.at.east_m, p.at.north_m, 0.0}, DayClock(p.head_s)});
+        r.to_name = plan.request.to_name;
+        r.length_m = plan.route.length_m;
+        for (const nav::MarchPoint& p : plan.points) r.points.push_back({p.kind, p.name, Vec3{p.at.east_m, p.at.north_m, 0.0}, DayClock(p.head_s)});
         command::MarkSource own;
-        own.source = "your march plan";
-        own.means = "own decision";
+        own.source = planner ? "your march plan" : "your route card";
+        own.means = planner ? "own decision" : "the battery commander's paper";
         own.as_of_h = planned_s / 3600.0;
         own.as_of = DayClock(planned_s);
-        own.origin = command::MarkOrigin::Decision;
+        own.origin = planner ? command::MarkOrigin::Decision : command::MarkOrigin::Copied;
         command::AddRouteMarks(m, r, own);
     }
     // O2: each of these launchers' zones of fire round the place its holder knows it at (its detached place, else its place
@@ -6257,27 +6273,7 @@ private:
     // with every vehicle's times to the battery commander when he is in the own vehicle (the PU-12M).
     void HandInMarchPapers() {
         if (!has_march_plan_ || !battery_ || battery_->Own() == nullptr) return;
-        const std::string own = battery_->Own()->def.id;
-        for (const nav::RouteCard& c : march_plan_.cards) {
-            if (c.vehicle != own) continue;
-            std::string text = "Vehicle " + c.callsign + ": place " + std::to_string(c.place) + " in the column of " +
-                               std::to_string(march_plan_.cards.size()) + ", to " + march_plan_.request.to_name + ".";
-            for (std::size_t i = 0; i < c.at_s.size() && i < march_plan_.points.size(); ++i) {
-                const nav::MarchPoint& p = march_plan_.points[i];
-                text += "\n" + SessionClock(c.at_s[i]) + "  " + p.kind + (p.name.empty() ? std::string() : ": " + p.name);
-                if (p.halt_s > 0.0) text += " (halt " + std::to_string(static_cast<int>(p.halt_s / 60.0)) + " min)";
-            }
-            for (const std::string& seat : {Cmdr(), std::string("driver")}) {
-                HeldPaper paper;
-                paper.id = "route_card:" + std::to_string(own_papers_.size());
-                paper.station = seat;
-                paper.time_s = time_;
-                paper.title = "Route card, vehicle " + c.callsign;
-                paper.text = text;
-                paper.from = "the battery commander";
-                own_papers_.push_back(paper);
-            }
-        }
+        HandInRouteCard(march_plan_, battery_->Own()->def.id, std::string());
         if (PostGivesOrders()) {
             std::string text = "To " + march_plan_.request.to_name + ", " + std::to_string(static_cast<int>(march_plan_.route.length_m / 1000.0 + 0.5)) +
                                " km; spacing " + std::to_string(static_cast<int>(march_plan_.spacing_m)) + " m.";
@@ -6293,6 +6289,30 @@ private:
             paper.text = text;
             paper.from = "your own planning";
             own_papers_.push_back(paper);
+        }
+    }
+    // The own vehicle's route card from a march plan (its vehicle `own`, or its callsign), to its commander and its driver.
+    void HandInRouteCard(const nav::MarchPlan& plan, const std::string& own, const std::string& callsign) {
+        for (const nav::RouteCard& c : plan.cards) {
+            if (c.vehicle != own && (callsign.empty() || c.callsign != callsign)) continue;
+            std::string text = "Vehicle " + c.callsign + ": place " + std::to_string(c.place) + " in the column of " +
+                               std::to_string(plan.cards.size()) + ", to " + plan.request.to_name + ".";
+            for (std::size_t i = 0; i < c.at_s.size() && i < plan.points.size(); ++i) {
+                const nav::MarchPoint& p = plan.points[i];
+                text += "\n" + SessionClock(c.at_s[i]) + "  " + p.kind + (p.name.empty() ? std::string() : ": " + p.name);
+                if (p.halt_s > 0.0) text += " (halt " + std::to_string(static_cast<int>(p.halt_s / 60.0)) + " min)";
+            }
+            for (const std::string& seat : {Cmdr(), std::string("driver")}) {
+                HeldPaper paper;
+                paper.id = "route_card:" + std::to_string(own_papers_.size());
+                paper.station = seat;
+                paper.time_s = time_;
+                paper.title = "Route card, vehicle " + c.callsign;
+                paper.text = text;
+                paper.from = "the battery commander";
+                own_papers_.push_back(paper);
+            }
+            return;
         }
     }
     // The battery commander's papers from the start (G8, G9.4), when he is in the own vehicle: his battery's staff list and
@@ -12299,6 +12319,8 @@ private:
         }
     }
     nav::MarchPlan march_plan_;                            // the march planned to a place (G2.3)
+    nav::MarchPlan route_card_;                            // O2: the post's plan as this vehicle's route card has it
+    bool has_route_card_ = false;
     bool has_march_plan_ = false;
     std::vector<HeldPaper> own_papers_;                    // the battery's papers in the map cases (G8, G9.4)
     int battery_order_ = -1;                               // the moving order in force, in the net's book

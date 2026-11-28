@@ -226,7 +226,8 @@ value). The march he planned (29 Nov 2026): its road to the end with an arrow, i
 regulation with the head's times (`"route"`, `"route_point"`), until the battery reports ready or `route_keep_s` (1 h, a game
 value) past the head's arrival; and each launcher's zone of fire round where he knows it stands, its detached place or its
 place in the formation, the Osa's far and near edges from the gameplay model (`"fire_zone"`); a launcher commander's map
-has his own. Left: a handwriting font, the regiment's tracing, map case O and the PU-12M's table.
+has his own. The player's Osa beside the post gets its route card from the post's plan (`ScenarioRunner::TakeRouteCard`,
+in its commander's and driver's map cases) and its commander's map the march as the card has it. Left: a handwriting font, the regiment's tracing, map case O and the PU-12M's table.
 
 Try this: `?SimWar=new:rebels?SimSeat=battery_commander`, wait for the regiment's task (W), press M. Hover a mark for who
 told you and when. Press 1 and click 1.5 km from the order's main: the breach is listed, not refused. S, then two clicks,
