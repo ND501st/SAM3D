@@ -152,6 +152,12 @@ int main(int argc, char** argv) {
                         rp.moves > 0 ? (", the last: " + rp.reason).c_str() : "");
         }
         if (const campaign::RegimentPost* c = posts->Control()) std::printf("  in control: the %s\n", posts->Abbr(c->post).c_str());
+        if (const campaign::RegimentPosts* div = s.DivisionPostsNow()) {
+            for (const campaign::RegimentPost& rp : div->Posts()) {
+                std::printf("  %s %s: %s, %d move(s)%s\n", div->Abbr(rp.post).c_str(), campaign::PostStageName(rp.stage), rp.name.c_str(), rp.moves,
+                            rp.moves > 0 ? (", the last: " + rp.reason).c_str() : "");
+            }
+        }
         std::printf("  the battery commander has it at: %s; found it gone from there %d time(s)\n",
                     r.BelievedRegimentCpName().empty() ? "(not told)" : r.BelievedRegimentCpName().c_str(), s.SentOnToPost());
     }

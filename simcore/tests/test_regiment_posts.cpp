@@ -305,3 +305,120 @@ SC_TEST("posts: a move waits for its column; the session's save carries the post
     SC_EXPECT(back.battery.believed_cp == "rgt_rear");
     SC_EXPECT_NEAR(back.battery.believed_cp_n_m, 20.0, 1e-9);
 }
+
+SC_TEST("posts: the division's rules load (its КП with the air defence control point, its ЗКП in defence); the regiment's КП names it") {
+    command::PostSitingData reg, div;
+    std::string error;
+    SC_EXPECT(command::LoadPostSiting(kData, "command/post_siting.json", reg, &error));
+    SC_EXPECT(!reg.superior.empty());
+    SC_EXPECT(command::LoadPostSiting(kData, reg.superior, div, &error));
+    SC_EXPECT(error.empty());
+    SC_EXPECT(div.kp == "division_kp" && div.alternate == "division_zkp" && div.unit == "mrd_7" && div.briefing_at == "division_kp");
+    const command::PostSitingRule* dkp = div.Find("division_kp");
+    const command::PostSitingRule* zkp = div.Find("division_zkp");
+    SC_EXPECT(dkp != nullptr && zkp != nullptr);
+    if (dkp == nullptr || zkp == nullptr) return;
+    SC_EXPECT(dkp->place == "div_hq" && dkp->also_places.size() == 1 && dkp->also_places[0] == "div_ad_cp");  // pl_rssp_1980 § 62
+    SC_EXPECT(zkp->apart_from == "division_kp" && zkp->apart_min_m >= 5000.0);  // not under one strike with the КП (§ 63)
+    const command::PostSitingRule* kp = reg.Find("regiment_kp");
+    SC_EXPECT(kp != nullptr && kp->near_post == "division_kp" && kp->near_min_m > 0.0 && kp->near_min_m < kp->near_max_m);
+    SC_EXPECT(reg.moves.reserve_min_m > 0.0 && reg.moves.reserve_max_m > reg.moves.reserve_min_m);  // § 71
+    SC_EXPECT(div.moves.reserve_min_m > 0.0 && div.moves.reserve_max_m > div.moves.reserve_min_m);
+}
+
+SC_TEST("posts: the КП near the division's where every battery stays in reach, else by its batteries; it moves when the division's does") {
+    command::PostSitingData d = TestData();
+    d.posts[0].near_post = "division_kp";
+    d.posts[0].near_min_m = 3000.0;
+    d.posts[0].near_max_m = 5000.0;
+    Vec3 div{0.0, -10000.0, 0.0};
+    const auto make = [](const std::string& post, const Vec3&, std::string& name) {
+        name = post;
+        return post;
+    };
+    campaign::RegimentPosts posts;
+    posts.Init(d, command::SitingGround{}, [](const Vec3&, const Vec3&) { return 600.0; }, make);
+    posts.SetSuperior([&div](const std::string& post, Vec3& at) {
+        if (post != "division_kp") return false;
+        at = div;
+        return true;
+    });
+    posts.NameSuperior("division_kp", "КП дивизии");
+    posts.SiteAll(OneBattery(Vec3{}), 0.0);
+    const campaign::RegimentPost* kp = posts.Find("regiment_kp");
+    SC_EXPECT(kp->near_used && Flat(kp->at, div) >= 3000.0 - 1e-6 && Flat(kp->at, div) <= 5000.0 + 1e-6);
+    SC_EXPECT(kp->reason.find("from the КП дивизии") != std::string::npos);
+    // The battery has not moved and neither has the division: nothing.
+    SC_EXPECT(posts.Decide(OneBattery(Vec3{}), 600.0, {}).empty());
+    // The division's КП ordered 6 km east: the regiment's moves at the same time (pl_rssp_1980 § 83).
+    div = Vec3{6000.0, -10000.0, 0.0};
+    const std::vector<campaign::PostEvent> ev = posts.Decide(OneBattery(Vec3{}), 1200.0, {});
+    SC_EXPECT(ev.size() == 1 && ev[0].post == "regiment_kp" && kp->why == campaign::PostMoveWhy::Superior);
+    SC_EXPECT(Flat(kp->to, div) >= 3000.0 - 1e-6 && Flat(kp->to, div) <= 5000.0 + 1e-6);
+    // A division 40 km off: near it the battery would be out of the КП's 20 km reach, so the КП stands by its battery,
+    // and the division's moves do not drag it.
+    Vec3 far_div{0.0, -40000.0, 0.0};
+    campaign::RegimentPosts own;
+    own.Init(d, command::SitingGround{}, [](const Vec3&, const Vec3&) { return 600.0; }, make);
+    own.SetSuperior([&far_div](const std::string&, Vec3& at) {
+        at = far_div;
+        return true;
+    });
+    own.SiteAll(OneBattery(Vec3{}), 0.0);
+    SC_EXPECT(!own.Find("regiment_kp")->near_used);
+    SC_EXPECT_NEAR(own.Find("regiment_kp")->at.y, -5000.0, 1e-6);
+    far_div = Vec3{8000.0, -40000.0, 0.0};
+    SC_EXPECT(own.Decide(OneBattery(Vec3{}), 600.0, {}).empty());
+}
+
+SC_TEST("posts: a reserve area chosen with every main one; a post a strike threatens goes to it, and a new one is chosen") {
+    command::PostSitingData d = TestData();
+    d.moves.reserve_min_m = 3000.0;
+    d.moves.reserve_max_m = 6000.0;
+    campaign::RegimentPosts posts;
+    posts.Init(d, command::SitingGround{}, [](const Vec3&, const Vec3&) { return 600.0; },
+               [](const std::string& post, const Vec3&, std::string& name) {
+                   name = post.empty() ? std::string("a reserve area") : post;
+                   return post;
+               });
+    posts.SiteAll(OneBattery(Vec3{}), 0.0);
+    for (const campaign::RegimentPost& p : posts.Posts()) {
+        SC_EXPECT(p.has_reserve);
+        SC_EXPECT(Flat(p.reserve_at, p.at) >= 3000.0 - 1e-6 && Flat(p.reserve_at, p.at) <= 6000.0 + 1e-6);
+    }
+    const campaign::RegimentPost* kp = posts.Find("regiment_kp");
+    // An attack 1 km from the КП, on the side away from its reserve area: it goes to the reserve area at once.
+    const Vec3 res = kp->reserve_at;
+    const Vec3 dir = (kp->at - res) * (1.0 / Flat(kp->at, res));
+    const Vec3 hit = kp->at + dir * 1000.0;
+    const std::vector<campaign::PostEvent> ev = posts.Decide(OneBattery(Vec3{}), 600.0, {hit}, false);
+    SC_EXPECT(ev.size() == 1 && ev[0].post == "regiment_kp" && kp->why == campaign::PostMoveWhy::Threat);
+    SC_EXPECT(Flat(kp->to, res) < 1e-6);
+    SC_EXPECT(ev[0].text.find("reserve area") != std::string::npos);
+    SC_EXPECT(kp->has_reserve && Flat(kp->reserve_at, kp->to) >= 3000.0 - 1e-6);  // the next reserve round the new place
+}
+
+SC_TEST("posts: the КП by the division's, away from the batteries' depth: the ТПУ is looked for round the КП at its distance") {
+    command::PostSitingData d = TestData();
+    d.posts[0].near_post = "division_kp";
+    d.posts[0].near_min_m = 3000.0;
+    d.posts[0].near_max_m = 5000.0;
+    campaign::RegimentPosts posts;
+    posts.Init(d, command::SitingGround{}, [](const Vec3&, const Vec3&) { return 600.0; },
+               [](const std::string& post, const Vec3&, std::string& name) {
+                   name = post;
+                   return post;
+               });
+    posts.SetSuperior([](const std::string&, Vec3& at) {
+        at = Vec3{14000.0, 0.0, 0.0};  // 14 km east of the battery, level with it
+        return true;
+    });
+    posts.SiteAll(OneBattery(Vec3{}), 0.0);
+    const campaign::RegimentPost* kp = posts.Find("regiment_kp");
+    const campaign::RegimentPost* rear = posts.Find("regiment_rear");
+    SC_EXPECT(kp->near_used);
+    // The ТПУ's own depth (9 km behind the battery) is over 10 km from the КП: found round the КП instead.
+    SC_EXPECT(rear->reach_ok);
+    SC_EXPECT(Flat(rear->at, kp->at) >= 3000.0 - 1e-6 && Flat(rear->at, kp->at) <= 6000.0 + 1e-6);
+    SC_EXPECT(rear->reason.find("round the КП") != std::string::npos);
+}

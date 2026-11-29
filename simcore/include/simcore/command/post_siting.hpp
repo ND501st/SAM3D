@@ -50,6 +50,13 @@ struct PostSitingRule {
     double search_m = 6000.0;         // how far round the wanted point the staff looks
     double step_m = 200.0;            // the grid the ground is looked at on
     double shift_min_m = 0.0;         // a move of the post goes at least this far from where it stood
+    // A superior's post it stands near and moves with (the SAM regiment's КП with the division's, pl_rssp_1980 § 83; ""
+    // none): between near_min_m (not both under one strike) and near_max_m of it, where that keeps the batteries in reach.
+    std::string near_post;
+    double near_min_m = 0.0;
+    double near_max_m = std::numeric_limits<double>::infinity();
+    // Other places of the chain that stand with it (the division's air defence control point at its КП, § 62).
+    std::vector<std::string> also_places;
 };
 
 // When the posts move, and how long a move takes (data/command/post_siting.json's "moves").
@@ -61,11 +68,20 @@ struct PostMoveRules {
     double open_up_s = 0.0;           // развёртывание
     double guide_s = 0.0;             // a guide left at the old place this long, to send on whoever comes there
     bool bounds = true;               // перекатом: another post holds control while the КП moves
+    // A reserve area chosen with every main one (pl_rssp_1980 § 71), this far from it: the post goes there when a strike
+    // threatens it (0: none chosen).
+    double reserve_min_m = 0.0;
+    double reserve_max_m = 0.0;
 };
 
 struct PostSitingData {
     std::vector<PostSitingRule> posts;
     PostMoveRules moves;
+    std::string kp = "regiment_kp";   // the command post among `posts` (the others hold control while it moves)
+    std::string who = "the regiment's commander";  // whose decision the moves are
+    // The superior's posts' rules (relative to the data folder; "" none): the division's, which a post's near_post names.
+    std::string superior;
+    std::string unit;   // the order of battle's unit whose troops its posts are sited against ("" the regiment's batteries)
     std::string briefing_at = "regiment_kp";  // where the regiment's evening briefing is held: the post its commander is at
     // The post that holds control while the КП moves (перекатом): in 1985 a SAM regiment has a КП and a ТПУ only, so its
     // rear post ("" none: the КП controls on the move).
@@ -102,6 +118,12 @@ struct SiteAsk {
     Vec3 was;
     std::vector<Vec3> avoid;     // places believed known to the enemy (old sites, an attack's point)
     double avoid_m = 2000.0;
+    // A ring it must stand in, looked for round its centre instead of the wanted depth: near a superior's post, or a
+    // reserve area round the main one.
+    bool has_ring = false;
+    Vec3 ring;
+    double ring_min_m = 0.0;
+    double ring_max_m = std::numeric_limits<double>::infinity();
     // The line of contact's distance ahead of a point (m), or < 0 where there is none (no front within reach).
     double (*front_m)(const void* ctx, const Vec3& p) = nullptr;
     const void* front_ctx = nullptr;
@@ -146,6 +168,63 @@ inline nav::Ground GroundAt(const SitingGround& g, double e, double n) {
     return nav::Ground::Open;
 }
 
+// The same ground read over one search's box: only the country's shapes that reach into it are tested (a search outside
+// the district's grid reads thousands of points, each against every forest of the country otherwise).
+class LocalGround {
+public:
+    LocalGround(const SitingGround& g, double e0, double n0, double e1, double n1) : g_(g) {
+        if (g.country == nullptr) return;
+        const auto keep = [&](const std::vector<MapPoint>& pts) {
+            double a = std::numeric_limits<double>::infinity(), b = a, c = -a, d = -a;
+            for (const MapPoint& p : pts) {
+                a = std::min(a, p.east_m);
+                b = std::min(b, p.north_m);
+                c = std::max(c, p.east_m);
+                d = std::max(d, p.north_m);
+            }
+            return !pts.empty() && c >= e0 && a <= e1 && d >= n0 && b <= n1;
+        };
+        for (const MapLakeDef& l : g.country->ground.lakes) {
+            if (keep(l.points)) lakes_.push_back(&l.points);
+        }
+        for (const MapPolygonDef& p : g.country->ground.marshes) {
+            if (keep(p.points)) marshes_.push_back(&p.points);
+        }
+        for (const MapPolygonDef& p : g.country->ground.forests) {
+            if (keep(p.points)) forests_.push_back(&p.points);
+        }
+        for (const CountrySettlementDef& s : g.country->settlements) {
+            if (s.centre.east_m + s.radius_m >= e0 && s.centre.east_m - s.radius_m <= e1 && s.centre.north_m + s.radius_m >= n0 &&
+                s.centre.north_m - s.radius_m <= n1) {
+                towns_.push_back(&s);
+            }
+        }
+    }
+    nav::Ground At(double e, double n) const {
+        const nav::GroundGrid* grid = g_.graph != nullptr ? g_.graph->GetGround() : nullptr;
+        if (grid != nullptr && grid->Covers({e, n})) return grid->At({e, n});
+        if (g_.country == nullptr) return nav::Ground::Open;
+        for (const std::vector<MapPoint>* p : lakes_) {
+            if (mapgeo::InPolygon(*p, e, n)) return nav::Ground::Water;
+        }
+        for (const std::vector<MapPoint>* p : marshes_) {
+            if (mapgeo::InPolygon(*p, e, n)) return nav::Ground::Marsh;
+        }
+        for (const CountrySettlementDef* s : towns_) {
+            if (std::hypot(e - s->centre.east_m, n - s->centre.north_m) < s->radius_m) return nav::Ground::BuiltUp;
+        }
+        for (const std::vector<MapPoint>* p : forests_) {
+            if (mapgeo::InPolygon(*p, e, n)) return nav::Ground::Woods;
+        }
+        return nav::Ground::Open;
+    }
+
+private:
+    const SitingGround& g_;
+    std::vector<const std::vector<MapPoint>*> lakes_, marshes_, forests_;
+    std::vector<const CountrySettlementDef*> towns_;
+};
+
 }  // namespace detail
 
 // The best place for `rule`'s post against `ask` on `ground`: the limits kept (every battery within reach, apart from its
@@ -155,8 +234,9 @@ inline nav::Ground GroundAt(const SitingGround& g, double e, double n) {
 inline Site ChooseSite(const PostSitingRule& rule, const SiteAsk& ask, const SitingGround& ground) {
     Site best;
     const double step = std::max(25.0, rule.step_m);
-    const Vec3 want{ask.centre.x + ask.away.x * rule.behind_m, ask.centre.y + ask.away.y * rule.behind_m, 0.0};
-    const double r = std::max(step, rule.search_m);
+    const Vec3 want = ask.has_ring ? Vec3{ask.ring.x, ask.ring.y, 0.0}
+                                   : Vec3{ask.centre.x + ask.away.x * rule.behind_m, ask.centre.y + ask.away.y * rule.behind_m, 0.0};
+    const double r = std::max(step, ask.has_ring && std::isfinite(ask.ring_max_m) ? std::max(rule.search_m, ask.ring_max_m) : rule.search_m);
     // The roads and junctions round the search, once.
     std::vector<std::pair<MapPoint, MapPoint>> edges;
     std::vector<MapPoint> junctions;
@@ -179,6 +259,7 @@ inline Site ChooseSite(const PostSitingRule& rule, const SiteAsk& ask, const Sit
             if (std::hypot(s.centre.east_m - want.x, s.centre.north_m - want.y) < r + s.radius_m + rule.settlement_clear_m + 1000.0) towns.push_back(&s);
         }
     }
+    const detail::LocalGround local(ground, want.x - r - 200.0, want.y - r - 200.0, want.x + r + 200.0, want.y + r + 200.0);
     const int n = static_cast<int>(std::ceil(r / step));
     double best_score = -std::numeric_limits<double>::infinity();
     int kept = 0, refused_reach = 0, refused_apart = 0, refused_ground = 0, refused_front = 0, refused_shift = 0;
@@ -201,6 +282,10 @@ inline Site ChooseSite(const PostSitingRule& rule, const SiteAsk& ask, const Sit
                     continue;
                 }
             }
+            if (ask.has_ring && (off < ask.ring_min_m || off > ask.ring_max_m)) {
+                ++refused_apart;
+                continue;
+            }
             if (ask.has_was && std::hypot(ask.was.x - e, ask.was.y - nn) < rule.shift_min_m) {
                 ++refused_shift;
                 continue;
@@ -212,7 +297,7 @@ inline Site ChooseSite(const PostSitingRule& rule, const SiteAsk& ask, const Sit
                     continue;
                 }
             }
-            const nav::Ground here = detail::GroundAt(ground, e, nn);
+            const nav::Ground here = local.At(e, nn);
             if (here == nav::Ground::Water || here == nav::Ground::Marsh || here == nav::Ground::BuiltUp) {
                 ++refused_ground;
                 continue;
@@ -222,7 +307,7 @@ inline Site ChooseSite(const PostSitingRule& rule, const SiteAsk& ask, const Sit
             int woods = here == nav::Ground::Woods ? 1 : 0;
             if (woods == 1) {
                 for (const auto& d : {std::pair<double, double>{150.0, 0.0}, {-150.0, 0.0}, {0.0, 150.0}, {0.0, -150.0}}) {
-                    woods += detail::GroundAt(ground, e + d.first, nn + d.second) == nav::Ground::Woods ? 1 : 0;
+                    woods += local.At(e + d.first, nn + d.second) == nav::Ground::Woods ? 1 : 0;
                 }
             }
             double road = std::numeric_limits<double>::infinity();
@@ -258,7 +343,7 @@ inline Site ChooseSite(const PostSitingRule& rule, const SiteAsk& ask, const Sit
     if (!best.found) {
         best.at = want;
         best.why = "no place kept the rule (" + std::to_string(kept) + " kept but none scored, " + std::to_string(refused_reach) + " out of the batteries' reach, " + std::to_string(refused_apart) +
-                   " too near or far from its pair, " + std::to_string(refused_shift) + " too near where it stood, " + std::to_string(refused_front) +
+                   " too near or far from its pair or ring, " + std::to_string(refused_shift) + " too near where it stood, " + std::to_string(refused_front) +
                    " too near the front, " + std::to_string(refused_ground) + " on water, marsh or in a village): the wanted point";
         return best;
     }
@@ -284,9 +369,14 @@ namespace detail {
 class PostSitingLoader : public simcore::detail::ConsoleLoader {
 public:
     bool Load(const json::Value& root, PostSitingData& out) {
-        if (!Keys(root, "", {"post_siting_id", "status", "notes", "source", "confidence", "briefing_at", "alternate", "batteries", "formation_m", "posts", "moves"}) || !Provenance(root, "")) {
+        if (!Keys(root, "", {"post_siting_id", "status", "notes", "source", "confidence", "briefing_at", "alternate", "batteries", "formation_m", "posts", "moves", "kp", "who", "superior", "unit"}) || !Provenance(root, "")) {
             return false;
         }
+        if (!OptionalString(root, "", "kp", out.kp) || !OptionalString(root, "", "who", out.who) || !OptionalString(root, "", "superior", out.superior) ||
+            !OptionalString(root, "", "unit", out.unit)) {
+            return false;
+        }
+        out.briefing_at = out.kp;
         if (!OptionalString(root, "", "briefing_at", out.briefing_at) || !OptionalString(root, "", "alternate", out.alternate)) return false;
         if (const json::Value* bs = root.Find("batteries")) {
             if (!bs->Is(json::Type::Array)) return Fail("batteries", "an array of theatre object ids");
@@ -303,43 +393,55 @@ public:
             const std::string p = "posts[" + std::to_string(i) + "]";
             PostSitingRule r;
             if (!Keys(v, p, {"post", "name", "name_ru", "abbr_ru", "place", "behind_m", "front_min_m", "reach_m", "apart_from", "apart_min_m", "apart_max_m",
-                             "settlement_clear_m", "junction_clear_m", "road_within_m", "cover", "search_m", "step_m", "shift_min_m", "notes"}) ||
+                             "settlement_clear_m", "junction_clear_m", "road_within_m", "cover", "search_m", "step_m", "shift_min_m", "notes",
+                             "near_post", "near_min_m", "near_max_m", "also_places"}) ||
                 !RequireString(v, p, "post", r.post) || !RequireString(v, p, "name", r.name) || !OptionalString(v, p, "name_ru", r.name_ru) ||
                 !OptionalString(v, p, "abbr_ru", r.abbr_ru) || !OptionalString(v, p, "apart_from", r.apart_from) ||
-                !OptionalString(v, p, "place", r.place)) {
+                !OptionalString(v, p, "place", r.place) || !OptionalString(v, p, "near_post", r.near_post)) {
                 return false;
+            }
+            if (const json::Value* ap = v.Find("also_places")) {
+                if (!ap->Is(json::Type::Array)) return Fail(Join(p, "also_places"), "an array of the chain's place ids");
+                for (const json::Value& a : ap->items) {
+                    if (!a.Is(json::Type::String) || a.string.empty()) return Fail(Join(p, "also_places"), "an array of the chain's place ids");
+                    r.also_places.push_back(a.string);
+                }
             }
             const std::pair<const char*, double*> each[] = {
                 {"behind_m", &r.behind_m},          {"front_min_m", &r.front_min_m},           {"reach_m", &r.reach_m},
                 {"apart_min_m", &r.apart_min_m},    {"apart_max_m", &r.apart_max_m},           {"settlement_clear_m", &r.settlement_clear_m},
                 {"junction_clear_m", &r.junction_clear_m}, {"road_within_m", &r.road_within_m}, {"search_m", &r.search_m},
-                {"step_m", &r.step_m},              {"shift_min_m", &r.shift_min_m}};
+                {"step_m", &r.step_m},              {"shift_min_m", &r.shift_min_m},           {"near_min_m", &r.near_min_m},
+                {"near_max_m", &r.near_max_m}};
             for (const auto& e : each) {
                 if (!SourcedNumber(v, Join(p, e.first), e.first, *e.second)) return false;
             }
             if (!OptionalBool(v, p, "cover", r.cover)) return false;
             if (!(r.step_m > 0.0) || !(r.search_m >= r.step_m)) return Fail(Join(p, "search_m"), "at least step_m, which is > 0");
             if (r.apart_max_m < r.apart_min_m) return Fail(Join(p, "apart_max_m"), "at least apart_min_m");
+            if (r.near_max_m < r.near_min_m) return Fail(Join(p, "near_max_m"), "at least near_min_m");
             if (out.Find(r.post) != nullptr) return Fail(Join(p, "post"), "'" + r.post + "' twice");
             out.posts.push_back(r);
         }
         for (const PostSitingRule& r : out.posts) {
             if (!r.apart_from.empty() && out.Find(r.apart_from) == nullptr) return Fail("posts", r.post + "'s apart_from '" + r.apart_from + "' is no post");
         }
-        if (out.Find("regiment_kp") == nullptr) return Fail("posts", "needs the regiment_kp");
+        if (out.Find(out.kp) == nullptr) return Fail("kp", "'" + out.kp + "' is no post");
         if (out.Find(out.briefing_at) == nullptr) return Fail("briefing_at", "'" + out.briefing_at + "' is no post");
-        if (!out.alternate.empty() && (out.alternate == "regiment_kp" || out.Find(out.alternate) == nullptr)) {
-            return Fail("alternate", "'" + out.alternate + "' is no post other than the regiment_kp");
+        if (!out.alternate.empty() && (out.alternate == out.kp || out.Find(out.alternate) == nullptr)) {
+            return Fail("alternate", "'" + out.alternate + "' is no post other than the " + out.kp);
         }
         const json::Value* m = root.Find("moves");
         if (m == nullptr) return Fail("moves", "required");
-        if (!Keys(*m, "moves", {"stay_h", "threat_m", "formation_moved_m", "close_down_s", "open_up_s", "guide_s", "bounds", "notes"})) return false;
+        if (!Keys(*m, "moves", {"stay_h", "threat_m", "formation_moved_m", "close_down_s", "open_up_s", "guide_s", "bounds", "notes", "reserve_min_m", "reserve_max_m"})) return false;
         PostMoveRules& mv = out.moves;
         const std::pair<const char*, double*> moves[] = {{"stay_h", &mv.stay_h},         {"threat_m", &mv.threat_m},   {"formation_moved_m", &mv.formation_moved_m},
-                                                         {"close_down_s", &mv.close_down_s}, {"open_up_s", &mv.open_up_s}, {"guide_s", &mv.guide_s}};
+                                                         {"close_down_s", &mv.close_down_s}, {"open_up_s", &mv.open_up_s}, {"guide_s", &mv.guide_s},
+                                                         {"reserve_min_m", &mv.reserve_min_m}, {"reserve_max_m", &mv.reserve_max_m}};
         for (const auto& e : moves) {
             if (!SourcedNumber(*m, Join("moves", e.first), e.first, *e.second)) return false;
         }
+        if (mv.reserve_max_m < mv.reserve_min_m) return Fail("moves.reserve_max_m", "at least reserve_min_m");
         return OptionalBool(*m, "moves", "bounds", mv.bounds);
     }
 

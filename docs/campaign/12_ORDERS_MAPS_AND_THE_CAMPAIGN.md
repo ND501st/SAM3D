@@ -387,8 +387,18 @@ column on the roads) and opens, a guide left at the old place. The КП's radars
 is, and its commander drives to where he believes it is (sent on by the guide if it has gone). His held map carries the
 post in control where he believes it stands (a staff and flag, «КП полка» or «ТПУ полка», with who told him, by what
 and when: his order's, the net's, or seen there). The save keeps both.
-On in the game's campaigns (`campaigns.json`'s `post_siting`); a task's `regiment_cp` is for sessions without it. Left:
-the division's posts (fixed; the regiment's КП would move with the division's, § 83), a reserve area per КП, dummy posts.
+On in the game's campaigns (`campaigns.json`'s `post_siting`); a task's `regiment_cp` is for sessions without it.
+The division's posts (30 Nov 2026, `data/command/post_siting_division.json`, the regiment's file's `superior`): the 7th
+Division's commander sites his КП, with his chief of air defence's control point at it (§ 62: the chain's `div_hq` and
+`div_ad_cp` move with it), and in defence his ЗКП 5-15 km from it (§§ 60, 63), against his first-echelon regiments where the
+ground war has them, 8-15 km from the forward edge, and moves them by the same rules and bounds (a reserve does not drag
+them back). The regiment's КП stands 3-5 km from the division's where that keeps every battery within its R-111's reach,
+and moves at the same time as it (§ 83); where it does not (a battery sent to cover an object far from the division, as in
+every war's opening), it stands by its batteries. Every КП, ЗКП and ТПУ has a reserve area 3-8 km from its main one,
+chosen with it (§ 71); a post a strike threatens goes there, and a new reserve area is chosen round it. The save keeps the
+division's posts with the regiment's. Left: dummy posts (ivanov_1977 p. 104; the enemy's air war picks its targets from the
+theatre's objects, which the posts are not, so a dummy would deceive nobody yet); the air war's object for the division's
+air defence command post stays at its place in the theatre.
 
 Try this: `mission_demo --campaign warsaw_pact data --hours 30`: "The regiment's posts" lists where each stands, its
 moves and why; the notes show the КП closing, the ТПУ taking control and the battery told.

@@ -183,6 +183,23 @@ SC_TEST("opening march (O6): the Pact's, NATO's and the neutral's campaigns star
         SC_EXPECT(posts != nullptr && posts->Find("regiment_kp") != nullptr);
         if (posts == nullptr || posts->Find("regiment_kp") == nullptr) continue;
         const Vec3 was = posts->Find("regiment_kp")->at;
+        // The division's posts, sited by its commander against its forward regiments in the ground war: the КП at the
+        // chain's division post with the air defence control point, the ЗКП apart from it (pl_rssp_1980 §§ 60-63).
+        const campaign::RegimentPosts* div = s.DivisionPostsNow();
+        SC_EXPECT(div != nullptr && div->Find("division_kp") != nullptr && div->Find("division_zkp") != nullptr);
+        if (div != nullptr && div->Find("division_kp") != nullptr && div->Find("division_zkp") != nullptr) {
+            const campaign::RegimentPost* dkp = div->Find("division_kp");
+            const nav::Anchor* hq = nav->GetAnchors().Find("div_hq");
+            const nav::Anchor* ad = nav->GetAnchors().Find("div_ad_cp");
+            SC_EXPECT(hq != nullptr && ad != nullptr);
+            if (hq != nullptr && ad != nullptr) {
+                SC_EXPECT(std::hypot(hq->at.east_m - dkp->at.x, hq->at.north_m - dkp->at.y) < 1.0);
+                SC_EXPECT(std::hypot(ad->at.east_m - dkp->at.x, ad->at.north_m - dkp->at.y) < 1.0);
+            }
+            const double apart = std::hypot(div->Find("division_zkp")->at.x - dkp->at.x, div->Find("division_zkp")->at.y - dkp->at.y);
+            SC_EXPECT(apart >= 5000.0 - 1.0 && apart <= 15000.0 + 1.0);
+            std::printf("    %s: the division's КП at %s, its ЗКП %.1f km from it\n", war, dkp->name.c_str(), apart / 1000.0);
+        }
         // His map has the regiment's КП where he knows it stands.
         {
             const command::HeldMap held = s.HeldMapFor(r.BatteryCommanderPost());

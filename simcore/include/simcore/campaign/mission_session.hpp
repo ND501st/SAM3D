@@ -205,6 +205,7 @@ public:
         }
         if (!d.post_siting.empty() && regiment_) {  // the regiment's posts, sited and moved by its commander
             if (!command::LoadPostSiting(data_dir, d.post_siting, posts_data_, &e)) return fail(e);
+            if (!posts_data_.superior.empty() && !command::LoadPostSiting(data_dir, posts_data_.superior, div_data_, &e)) return fail(e);
             posts_on_ = runner_->Nav() != nullptr;
             if (!posts_on_) Note("the regiment's posts: no roads in the session; its command post stands at its briefings' place");
         }
@@ -428,6 +429,8 @@ public:
     const std::string& RegimentGoing() const { return cp_going_; }
     // The regiment's posts as its commander has them (null: none in this session, MissionSessionDef::post_siting).
     const RegimentPosts* RegimentPostsNow() const { return posts_on_ ? &posts_ : nullptr; }
+    // The division's posts as its commander has them (null: they stand at their places).
+    const RegimentPosts* DivisionPostsNow() const { return posts_on_ && div_on_ ? &div_posts_ : nullptr; }
     // Times the battery commander drove to the post in control and found it gone from where he believed it.
     int SentOnToPost() const { return sent_on_; }
     // O6: the column's way to `to` when the roads give none (FollowRegiment's fallback; a test drives it directly).
@@ -576,8 +579,10 @@ public:
         s.arrived_h = arrived_h_ >= kNeverH ? -1.0 : arrived_h_;
         s.crew_grades = CrewGradesAll();  // O5: his marks for his crews, as his log has them
         s.regiment_cp = posts_on_ ? std::string() : CpPlace();  // O6: a move it is on is made again from there
-        if (posts_on_) {  // the regiment's posts, each open where it stands or is going to
-            for (const RegimentPost& p : posts_.Posts()) {
+        if (posts_on_) {  // the regiment's posts (and the division's), each open where it stands or is going to
+            std::vector<RegimentPost> all = posts_.Posts();
+            if (div_on_) all.insert(all.end(), div_posts_.Posts().begin(), div_posts_.Posts().end());
+            for (const RegimentPost& p : all) {
                 BatteryState::SavedPost sp;
                 const bool moving = p.stage == PostStage::Closing || p.stage == PostStage::Moving;
                 sp.post = p.post;
@@ -1315,6 +1320,17 @@ private:
                         return rule != nullptr && !rule->place.empty() ? rule->place : post;
                     });
         posts_.SetArrived([this](const RegimentPost& p) { return p.post != "regiment_kp" || ColumnThere(); });
+        SiteDivisionPosts(d, g);
+        if (div_on_) {
+            // The division's КП and its moves are told to the regiment (pl_rssp_1980 § 84): its commander sites his КП by it.
+            posts_.SetSuperior([this](const std::string& post, Vec3& at) {
+                const RegimentPost* q = div_posts_.Find(post);
+                if (q == nullptr) return false;
+                at = q->stage == PostStage::Open || q->stage == PostStage::Opening ? q->at : q->to;
+                return true;
+            });
+            for (const command::PostSitingRule& rule : div_data_.posts) posts_.NameSuperior(rule.post, rule.abbr_ru.empty() ? rule.post : rule.abbr_ru);
+        }
         // The direction away from the enemy where there is no line of contact: the mission's own, from the battery to the
         // regiment's command post its author put behind it.
         const Vec3 ours = OurBatteryAt();
@@ -1329,6 +1345,7 @@ private:
         if (resumed) {
             std::vector<RegimentPost> ps;
             for (const BatteryState::SavedPost& sp : d.battery->posts) {
+                if (posts_data_.Find(sp.post) == nullptr) continue;  // the division's (SiteDivisionPosts)
                 RegimentPost p;
                 p.post = sp.post;
                 p.anchor = sp.anchor;
@@ -1340,13 +1357,14 @@ private:
                 p.reason = "where the regiment's commander had it";
                 ps.push_back(p);
             }
-            posts_.Restore(ps);
+            posts_.Restore(ps, &f);
         } else {
             posts_.SiteAll(f, 0.0);
         }
         for (const RegimentPost& p : posts_.Posts()) {
             PlacePost(p);
-            Note("the regiment's " + posts_.Abbr(p.post) + (resumed ? " stands at " : " sited at ") + p.name + ": " + p.reason);
+            Note("the regiment's " + posts_.Abbr(p.post) + (resumed ? " stands at " : " sited at ") + p.name + ": " + p.reason +
+                 (p.has_reserve ? "; its reserve area " + p.reserve_name : std::string()));
         }
         if (resumed && !d.battery->believed_cp.empty()) {
             runner_->SetBelievedRegimentCp(d.battery->believed_cp, d.battery->believed_cp_name,
@@ -1378,6 +1396,10 @@ private:
         // Not in a decisive moment: a raid in the sky, or the battery commanders' briefing he is holding (or one coming to it).
         const bool briefing = brief_.present && (trip_ == Trip::AtCp || trip_ == Trip::Driving);
         const bool quiet = !(live_ && live_->Active()) && !briefing;
+        // The division's commander first: the regiment's КП moves at the same time as his (pl_rssp_1980 § 83).
+        if (div_on_ && div_posts_.Ready()) {
+            for (const PostEvent& ev : div_posts_.Decide(DivisionFormation(), runner_->Time(), attacks, quiet)) Note("the division's posts: " + ev.text);
+        }
         for (const PostEvent& ev : posts_.Decide(Formation(), runner_->Time(), attacks, quiet)) Note("the regiment's posts: " + ev.text);
     }
     // The moves carried out: the КП's column on the roads, the net worked from the ТПУ while it moves, the battery told
@@ -1389,6 +1411,13 @@ private:
         if (const Battery* b = r.GetBattery(); b != nullptr && r.HasTask()) {
             const Battery::Mode m = b->CurrentMode();
             if (m == Battery::Mode::Forming || m == Battery::Mode::Marching) posts_march_to_ = r.Task().main;
+        }
+        if (div_on_ && div_posts_.Ready()) {
+            for (const PostEvent& ev : div_posts_.Step(r.Time())) {
+                Note("the division's posts: " + ev.text);
+                const RegimentPost* p = div_posts_.Find(ev.post);
+                if (p != nullptr && ev.kind == PostEvent::Kind::Arrived) PlaceDivisionPost(*p);
+            }
         }
         for (const PostEvent& ev : posts_.Step(r.Time())) {
             const RegimentPost* p = posts_.Find(ev.post);
@@ -1429,6 +1458,103 @@ private:
         cp_going_.clear();
         cp_overland_s_ = -1.0;
         return true;
+    }
+    // The division's posts, sited and moved by its commander against his regiments where the ground war has them
+    // (post_siting.json's "superior"): only with the ground war on, else they stand at their places as before.
+    void SiteDivisionPosts(const MissionSessionDef& d, const command::SitingGround& g) {
+        div_on_ = false;
+        if (div_data_.posts.empty() || !campaign_ || campaign_->Ground() == nullptr || div_data_.unit.empty()) return;
+        if (DivisionFormation().batteries.empty()) {
+            Note("the division's posts: none of the " + div_data_.unit + "'s troops in the ground war; its posts stand at their places");
+            return;
+        }
+        div_on_ = true;
+        div_posts_.Init(div_data_, g, [this](const Vec3& a, const Vec3& b) { return PostDriveS(a, b); },
+                        [this](const std::string& post, const Vec3& at, std::string& name) {
+                            name = PlaceName(at);
+                            const command::PostSitingRule* rule = div_data_.Find(post);
+                            return rule != nullptr && !rule->place.empty() ? rule->place : "div_" + post;
+                        });
+        const PostFormation f = DivisionFormation();
+        std::vector<RegimentPost> ps;
+        if (d.battery != nullptr) {
+            for (const BatteryState::SavedPost& sp : d.battery->posts) {
+                if (div_data_.Find(sp.post) == nullptr) continue;
+                RegimentPost p;
+                p.post = sp.post;
+                p.anchor = sp.anchor;
+                p.name = sp.name;
+                p.at = Vec3{sp.east_m, sp.north_m, 0.0};
+                p.since_s = (sp.since_h - h0_) * 3600.0;
+                p.moves = sp.moves;
+                p.sited_for = f.Centre();
+                p.reason = "where the division's commander had it";
+                ps.push_back(p);
+            }
+        }
+        if (!ps.empty()) {
+            div_posts_.Restore(ps, &f);
+        } else {
+            div_posts_.SiteAll(f, 0.0);
+        }
+        Note("the division's commander has " + std::to_string(f.batteries.size()) + " of his regiments forward (the first echelon, or all where none is) round " + PlaceName(f.Centre()));
+        for (const RegimentPost& p : div_posts_.Posts()) {
+            PlaceDivisionPost(p);
+            Note("the division's " + div_posts_.Abbr(p.post) + (ps.empty() ? " sited at " : " stands at ") + p.name + ": " + p.reason +
+                 (p.has_reserve ? "; its reserve area " + p.reserve_name : std::string()));
+        }
+    }
+    // A division's post's place on the session's roads and in the pipeline, with the places that stand with it.
+    void PlaceDivisionPost(const RegimentPost& p) {
+        nav::SessionNav* nav = runner_->MutableNav();
+        const command::PostSitingRule* rule = div_data_.Find(p.post);
+        std::vector<std::string> places{p.anchor};
+        if (rule != nullptr) places.insert(places.end(), rule->also_places.begin(), rule->also_places.end());
+        for (const std::string& id : places) {
+            if (nav != nullptr) nav->MutableAnchors().Put(id, "place", MapPoint{p.at.x, p.at.y}, p.name);
+            if (net_ && campaign_) net_->MovePlace(id, campaign_->Now(), ToTheatre(p.at));
+        }
+    }
+    // The division's battle formation as its commander has it: his regiments where the ground war has them (a formation's
+    // regiments, or a formation that is itself one), the direction away from the enemy.
+    PostFormation DivisionFormation() const {
+        PostFormation f;
+        if (!campaign_ || campaign_->Ground() == nullptr) return f;
+        const groundwar::GroundWar& w = *campaign_->Ground();
+        const command::OrderOfBattle& oob = w.Data().ours.oob;
+        // The posts' depth is from the forward edge (fm_100_2_1_1984 p. 3-11): sited by the first-echelon regiments where
+        // there are any, not dragged back by a reserve; the artillery stands behind and is not counted.
+        std::vector<Vec3> line, all;
+        for (const groundwar::Formation& fm : w.Formations()) {
+            if (fm.unit.side != groundwar::Side::Ours || fm.spent || !oob.Under(fm.unit.id, div_data_.unit)) continue;
+            bool any = false;
+            for (int k = 0; k < fm.regiment_count; ++k) {
+                const groundwar::Regiment& rg = w.Regiments()[static_cast<std::size_t>(fm.first_regiment + k)];
+                if (rg.support) continue;
+                all.push_back(FromTheatre(rg.pos));
+                if (rg.first) line.push_back(all.back());
+                any = true;
+            }
+            if (any) continue;
+            all.push_back(FromTheatre(fm.pos));
+            if (fm.role == groundwar::DeployRole::FirstEchelon || fm.role == groundwar::DeployRole::FlankScreen) line.push_back(all.back());
+        }
+        f.batteries = line.empty() ? all : line;
+        f.away = posts_away_;
+        if (!f.batteries.empty() && !campaign_->FrontLine().Empty()) {
+            const Vec3 c = f.Centre();
+            const auto depth = [this](const Vec3& p) {
+                const airwar::FrontPlace pl = campaign_->FrontLine().Place(ToTheatre(p));
+                return pl.side * pl.distance_m;
+            };
+            const double gx = depth(c + Vec3{2000.0, 0.0, 0.0}) - depth(c - Vec3{2000.0, 0.0, 0.0});
+            const double gy = depth(c + Vec3{0.0, 2000.0, 0.0}) - depth(c - Vec3{0.0, 2000.0, 0.0});
+            const double n = std::hypot(gx, gy);
+            if (n > 100.0) f.away = Vec3{gx / n, gy / n, 0.0};
+            f.front_m = &FrontM;
+            f.front_ctx = this;
+        }
+        return f;
     }
     // The regiment's battle formation as its commander has it: the battery played (OurBatteryAt) and the regiment's
     // other batteries within reach of a post's sets, and the direction away from the enemy (the line of contact's).
@@ -2232,6 +2358,10 @@ private:
     command::PostSitingData posts_data_;
     RegimentPosts posts_;
     bool posts_on_ = false;
+    // The division's posts its commander sites and moves (post_siting.json's "superior"; div_on_ false: they stand still).
+    command::PostSitingData div_data_;
+    RegimentPosts div_posts_;
+    bool div_on_ = false;
     double posts_raids_h_ = -1e18;  // the latest report of a raid the commander has weighed (campaign hours)
     Vec3 posts_away_{0.0, -1.0, 0.0};
     bool drive_on_ = false;         // the battery commander sent on from where he believed the post was
