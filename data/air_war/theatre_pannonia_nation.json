@@ -359,6 +359,8 @@
     {"id": "kisvar", "name": "Kisvar", "kind": "city", "at": "kisvar", "value": 0.1, "prior_known": 1, "radius_km": 2.2 },
     {"id": "zlatno", "name": "Zlatno", "kind": "city", "at": "zlatno", "value": 0.1, "prior_known": 1, "radius_km": 1.6 },
     {"id": "belozem", "name": "Belozem", "kind": "city", "at": "belozem", "value": 0.1, "prior_known": 1, "radius_km": 1.6 },
-    {"id": "hollos", "name": "Hollos", "kind": "city", "at": "hollos", "value": 0.1, "prior_known": 1, "radius_km": 1.4 }
+    {"id": "hollos", "name": "Hollos", "kind": "city", "at": "hollos", "value": 0.1, "prior_known": 1, "radius_km": 1.4 },
+    {"id": "rgt_cp", "name": "15th SAM Regiment command post", "kind": "command_post", "at": "rgt_cp", "value": 0.5, "hardness": 0.4, "repair_h": 24, "prior_known": 0,
+      "notes": "The regiment's КП (roadmap 21.4). In a session its commander sites and moves it by data/command/post_siting.json and this object goes with it (AirCampaign::MoveOwnPost); struck, the ТПУ takes control. value, hardness and repair_h are game values set below the division's air defence command post's (0.7, 0.5, 36 h): a regiment's post in the woods, smaller. prior_known 0: a field post the enemy has not found before the war, learned of only from what its reconnaissance sees." }
   ]
 }

@@ -74,6 +74,7 @@ struct RegimentPost {
     double guide_until_s = -1.0;
     int moves = 0;
     bool reach_ok = true;        // its site kept every battery within reach (else a battery out of it moves it no more)
+    bool out = false;            // struck out of action (21.4): holds no control until repaired
     // Its reserve area (pl_rssp_1980 § 71), chosen with the main one; reconnoitred, taken when a strike threatens.
     bool has_reserve = false;
     Vec3 reserve_at;
@@ -166,10 +167,21 @@ public:
     // the КП (controlling on the move).
     const RegimentPost* Control() const {
         const RegimentPost* kp = Find(data_.kp);
-        if (kp != nullptr && kp->stage == PostStage::Open) return kp;
+        if (kp != nullptr && kp->stage == PostStage::Open && !kp->out) return kp;
         const RegimentPost* alt = data_.alternate.empty() ? nullptr : Find(data_.alternate);
-        if (alt != nullptr && alt->stage == PostStage::Open) return alt;
+        if (alt != nullptr && alt->stage == PostStage::Open && !alt->out) return alt;
         return kp;
+    }
+    // A post struck out of action (roadmap 21.4: its object in the air war at or below its function to stand), or back:
+    // while out it holds no control. False: no such post, or no change.
+    bool SetOut(const std::string& post, bool out) {
+        for (RegimentPost& p : posts_) {
+            if (p.post != post) continue;
+            if (p.out == out) return false;
+            p.out = out;
+            return true;
+        }
+        return false;
     }
 
     // The commander decides, each minute: a post whose reason to move has come starts closing down for its new place.

@@ -1255,6 +1255,8 @@ SC_TEST("air war on the nation's theatre: in a played raid the neighbours fire a
             const PackageOutcome o = bridge.Finish(runner);
             kills += bridge.NeighbourKills();
             for (const LossRecord& l : o.losses) credited += l.by != rs.manifest.own_object ? 1 : 0;
+            // A cruise missile a neighbour shot down is its kill too, though no crew is lost.
+            for (const std::string& by : o.missiles_downed) credited += by != rs.manifest.own_object ? 1 : 0;
             for (const RaidNeighbour& nb : rs.manifest.neighbours) {
                 fired += std::find(o.fired.begin(), o.fired.end(), nb.id) != o.fired.end() ? 1 : 0;
                 if (!runner.NeighbourFights(nb.id)) continue;

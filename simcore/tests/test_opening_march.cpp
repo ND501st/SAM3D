@@ -196,11 +196,16 @@ SC_TEST("opening march (O6): the Pact's, NATO's and the neutral's campaigns star
                 SC_EXPECT(std::hypot(hq->at.east_m - dkp->at.x, hq->at.north_m - dkp->at.y) < 1.0);
                 SC_EXPECT(std::hypot(ad->at.east_m - dkp->at.x, ad->at.north_m - dkp->at.y) < 1.0);
             }
-            // The air war's division air defence control point went with it: the enemy aims at what it saw of it.
+            // The air war's division air defence control point went with it, and the regiment's КП with its post (21.4): the
+            // enemy aims at what it saw of them.
             if (const airwar::AirCampaign* ac = s.Campaign()) {
-                bool moved = false;
-                for (const airwar::JournalEntry& j : ac->Journal()) moved = moved || (j.who == "div_ad_cp" && j.text.find("is open at its new place") != std::string::npos);
-                SC_EXPECT(moved);
+                bool moved = false, rgt = false;
+                for (const airwar::JournalEntry& j : ac->Journal()) {
+                    moved = moved || (j.who == "div_ad_cp" && j.text.find("is open at its new place") != std::string::npos);
+                    rgt = rgt || (j.who == "rgt_cp" && j.text.find("is open at its new place") != std::string::npos);
+                }
+                SC_EXPECT(moved && rgt);
+                SC_EXPECT(ac->Data().theatre.IndexOf("rgt_cp") >= 0);
             }
             const double apart = std::hypot(div->Find("division_zkp")->at.x - dkp->at.x, div->Find("division_zkp")->at.y - dkp->at.y);
             SC_EXPECT(apart >= 5000.0 - 1.0 && apart <= 15000.0 + 1.0);

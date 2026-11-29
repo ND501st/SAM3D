@@ -1409,6 +1409,7 @@ private:
             Note("the regiment's " + posts_.Abbr(p.post) + (resumed ? " stands at " : " sited at ") + p.name + ": " + p.reason +
                  (p.has_reserve ? "; its reserve area " + p.reserve_name : std::string()));
         }
+        FollowPostsStruck(true);
         if (resumed && !d.battery->believed_cp.empty()) {
             runner_->SetBelievedRegimentCp(d.battery->believed_cp, d.battery->believed_cp_name,
                                            Vec3{d.battery->believed_cp_e_m, d.battery->believed_cp_n_m, 0.0});
@@ -1419,6 +1420,7 @@ private:
     // A post's place on the session's roads at where it stands now: the КП's radars and the regiment's net with it, the
     // chain's place moved for the pipeline.
     void PlacePost(const RegimentPost& p) {
+        MoveTheatrePosts(p, posts_data_, "there");
         nav::SessionNav* nav = runner_->MutableNav();
         if (nav == nullptr) return;
         nav->MutableAnchors().Put(p.anchor, "place", MapPoint{p.at.x, p.at.y}, p.name);
@@ -1468,6 +1470,7 @@ private:
             if (p == nullptr) continue;
             Note("the regiment's posts: " + ev.text);
             const bool kp = ev.post == "regiment_kp";
+            if (ev.kind == PostEvent::Kind::Closed) MoveTheatrePosts(*p, posts_data_, "road");
             if (ev.kind == PostEvent::Kind::Closed && kp) {
                 if (nav::SessionNav* nav = r.MutableNav()) nav->MutableAnchors().Put(kKpNextId, "point", MapPoint{p->to.x, p->to.y}, p->to_name);
                 SendCpColumn(kKpNextId);
@@ -1479,10 +1482,42 @@ private:
                 }
             } else if (ev.kind == PostEvent::Kind::Arrived) {
                 PlacePost(*p);
-            } else if (ev.kind == PostEvent::Kind::Opened && kp) {
+            } else if (ev.kind == PostEvent::Kind::Opened && kp && !p->out) {
                 r.SetRegimentNetFrom(nullptr);
                 TellControl(*p, "Regiment to the battery: the " + posts_.Abbr("regiment_kp") + " is open at " + p->name + "; work the " +
                                     posts_.Abbr("regiment_kp") + ".");
+            }
+        }
+        FollowPostsStruck(false);
+    }
+    // 21.4: a post struck in the air war (an object of its own there at or below kStandsAbove) is out of action until
+    // repaired: the other post takes control and tells the battery on the regiment's net; back, the КП takes it again.
+    // `start`: as the session begins or resumes, said only in the notes.
+    void FollowPostsStruck(bool start) {
+        if (!posts_on_ || !posts_.Ready() || !campaign_) return;
+        const airwar::TheatreDef& th = campaign_->Data().theatre;
+        for (const RegimentPost& p : posts_.Posts()) {
+            const command::PostSitingRule* rule = posts_data_.Find(p.post);
+            std::vector<std::string> ids{p.anchor};
+            if (rule != nullptr) ids.insert(ids.end(), rule->also_places.begin(), rule->also_places.end());
+            bool any = false, out = false;
+            for (const std::string& id : ids) {
+                if (th.IndexOf(id) < 0) continue;
+                any = true;
+                out = out || Function(id) <= kStandsAbove;
+            }
+            if (!any || !posts_.SetOut(p.post, out)) continue;
+            const std::string abbr = posts_.Abbr(p.post);
+            Note("the regiment's posts: the " + abbr + (out ? " struck out of action" : " repaired"));
+            const RegimentPost* c = posts_.Control();
+            if (c == nullptr) continue;
+            if (out && c->post != p.post) {
+                runner_->SetRegimentNetFrom(&c->at);
+                if (!start) TellControl(*c, "Regiment to the battery: the " + abbr + " is out of action; control from the " + posts_.Abbr(c->post) + ", " +
+                                    c->name + ".");
+            } else if (!out && c->post == p.post) {
+                runner_->SetRegimentNetFrom(nullptr);
+                if (!start) TellControl(*c, "Regiment to the battery: the " + abbr + " is back in action at " + c->name + "; work the " + abbr + ".");
             }
         }
     }

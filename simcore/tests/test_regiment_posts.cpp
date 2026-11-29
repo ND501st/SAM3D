@@ -228,6 +228,24 @@ SC_TEST("posts: the commander moves the КП by bounds when the batteries move: 
     SC_EXPECT(posts.GuideAt(was, 2100.0 + 3600.0 + 1.0, 100.0) == nullptr);  // the guide gone after his time
 }
 
+SC_TEST("posts: a КП struck out of action holds no control: the ТПУ has it until the КП is repaired (21.4)") {
+    campaign::RegimentPosts posts;
+    posts.Init(TestData(), command::SitingGround{}, [](const Vec3& a, const Vec3& b) { return Flat(a, b) / 10.0; },
+               [](const std::string& post, const Vec3&, std::string& name) {
+                   name = post + " place";
+                   return post == "regiment_kp" ? std::string("rgt_cp") : std::string("rgt_rear");
+               });
+    posts.SiteAll(OneBattery(Vec3{}), 0.0);
+    const campaign::RegimentPost* kp = posts.Find("regiment_kp");
+    const campaign::RegimentPost* rear = posts.Find("regiment_rear");
+    SC_EXPECT(kp != nullptr && rear != nullptr && posts.Control() == kp);
+    SC_EXPECT(posts.SetOut("regiment_kp", true) && kp->out);
+    SC_EXPECT(!posts.SetOut("regiment_kp", true));  // no change
+    SC_EXPECT(posts.Control() == rear);
+    SC_EXPECT(posts.SetOut("regiment_kp", false) && posts.Control() == kp);
+    SC_EXPECT(!posts.SetOut("no_such_post", true));
+}
+
 SC_TEST("posts: not moved in a decisive moment, except where an attack threatens; moved after their time at one place") {
     campaign::RegimentPosts posts;
     posts.Init(TestData(), command::SitingGround{}, [](const Vec3&, const Vec3&) { return 600.0; },

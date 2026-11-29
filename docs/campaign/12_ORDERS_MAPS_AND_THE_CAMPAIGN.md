@@ -409,8 +409,10 @@ chosen with it (§ 71); a post a strike threatens goes there, and a new reserve 
 division's posts with the regiment's. The air war's object for the division's air defence command post (`div_ad_cp`) goes
 with the КП: on the road while it moves, at no place, and at its new place once it opens (`AirCampaign::MoveOwnPost`, a
 recorded action, `"own_post"` in the save). The enemy aims at what its intelligence last saw of it, so a strike on the old
-place finds it gone. Left: dummy posts (ivanov_1977 p. 104; the enemy's air war picks its targets from the theatre's
-objects, and the regiment's posts are not among them, so a dummy would deceive nobody yet).
+place finds it gone. The regiment's КП is one of the air war's objects too (`rgt_cp`, roadmap 21.4), moved the same way;
+struck out of action, the ТПУ takes control and tells the battery on the regiment's net, and the КП takes it back once
+repaired. Left: dummy posts (ivanov_1977 p. 104): the enemy's intelligence would have to see and believe them, which its
+picture of our objects does not yet model.
 
 Try this: `mission_demo --campaign warsaw_pact data --hours 30`: "The regiment's posts" lists where each stands, its
 moves and why; the notes show the КП closing, the ТПУ taking control and the battery told.
