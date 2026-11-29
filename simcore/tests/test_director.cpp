@@ -117,3 +117,44 @@ SC_TEST("director (15.4): the enemy's package enters the session unseen; the bat
     SC_EXPECT(kept_heard > 0);
     SC_EXPECT(woke_since >= kept_heard);
 }
+
+SC_TEST("director (O1): it follows the player to the seat he takes; what that seat already knew wakes nobody") {
+    ScenarioDef def;
+    ConsoleData console;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/osa_crew_practice.json", kData, def, console));
+    ScenarioRunner r(std::move(def), std::move(console));
+    campaign::Director d("commander");
+    d.FollowPlayer("Player");
+    // The NPC crew works the target up; the operator is told of it.
+    double told_s = -1.0;
+    while (!r.Finished() && r.Time() < 460.0 && told_s < 0.0) {
+        r.Step(0.1);
+        d.Step(r);
+        const CrewPicture* p = r.PictureOf("operator");
+        if (p != nullptr && p->Find("t1") != nullptr) told_s = r.Time();
+    }
+    SC_EXPECT(told_s > 0.0 && d.Seat() == "commander" && d.SeatChanges() == 0);
+    // He sits down at the operator's: followed there, and the target the operator already has wakes nobody.
+    int operator_contacts = 0;
+    for (const campaign::Wake& w : d.Wakes()) operator_contacts += w.why == "contact" ? 1 : 0;
+    SC_EXPECT(r.TakeSeat("operator", "Player"));
+    r.Step(0.1);
+    const std::vector<campaign::Wake> now = d.Step(r);
+    SC_EXPECT(d.Seat() == "operator" && d.SeatChanges() == 1);
+    for (const campaign::Wake& w : now) SC_EXPECT(w.why != "contact");
+    SC_EXPECT(d.Count("contact") == operator_contacts);
+    // He leaves the seat: still woken there.
+    r.LeaveSeat("operator");
+    r.Step(0.1);
+    d.Step(r);
+    SC_EXPECT(d.Seat() == "operator" && d.SeatChanges() == 1);
+    // At the commander's again: followed back.
+    SC_EXPECT(r.TakeSeat("commander", "Player"));
+    r.Step(0.1);
+    d.Step(r);
+    SC_EXPECT(d.Seat() == "commander" && d.SeatChanges() == 2);
+    // Not followed: the seat it was made for, whoever sits where.
+    campaign::Director fixed("operator");
+    fixed.Step(r);
+    SC_EXPECT(fixed.Seat() == "operator" && fixed.SeatChanges() == 0);
+}

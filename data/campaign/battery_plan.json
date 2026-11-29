@@ -28,5 +28,11 @@
     "source": "ru_pu12_text (the post's full deployment within 18 min: the longest of the battery's, so the battery is ready when its post is); voenizdat_osa_1991 p231 (the launchers into combat order in 35-50 s, deployed well inside it)",
     "confidence": "low",
     "notes": "From the head's arrival to the battery commander's «к бою готова» up to the regiment. The source describes the later PU-12 build; the PU-12M's own figure is not known. pu12m_mission_cover's run: the post ready about 17 min after its arrival, the R-111 tuned last."
+  },
+  "reserve_s": {
+    "value": 300,
+    "source": "sam3d estimate (a reserve of time kept back before the rest is shared out among the steps, so that a few minutes over on the occupation or the report up do not make the battery late; the textbook gives the sequence, voenizdat_osa_1991 pp. 240-245, not its times)",
+    "confidence": "estimate",
+    "notes": "Seen in play (28 Nov 2026): NATO's relocation to the reserve position planned to be ready exactly at its ready-by and reported up a minute after it."
   }
 }

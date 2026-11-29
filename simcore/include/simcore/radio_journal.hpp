@@ -86,12 +86,19 @@ public:
     bool Busy(double t) const { return t + 1e-9 < free_s_ || drafting_; }
 
     // An NPC writes the oldest message waiting; it is on the page `write_s` from now. `slip` >= 0: one digit written
-    // wrong (which, and how, from it). False while still writing or with nothing to write.
-    bool WriteNext(double t, double write_s, int slip = -1) {
+    // wrong (which, and how, from it). `brief`: the short form, its first group of digits and «кратко» (rrs_1986 art.
+    // 154), as a player's Finish(brief) writes it. False while still writing or with nothing to write.
+    bool WriteNext(double t, double write_s, int slip = -1, bool brief = false) {
         if (Busy(t) || waiting_.empty()) return false;
         RadioJournalEntry e = waiting_.front();
         waiting_.erase(waiting_.begin());
         if (slip >= 0) e.text = Slipped(e.text, slip);
+        if (brief) {
+            std::vector<std::string> words, groups;
+            Cut(e.text, words, groups);
+            e.text = groups.empty() ? std::string("— кратко") : groups[0] + " — кратко";
+            e.brief = true;
+        }
         e.number = e.said_number > 0 ? LeadingNumber(e.text) : 0;
         e.written_s = t + write_s;
         free_s_ = e.written_s;

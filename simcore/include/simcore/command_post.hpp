@@ -94,6 +94,8 @@ struct AspdDef {
     // heard and not written within `journal_remember_s` is lost.
     double journal_write_s = 5.0;
     double journal_remember_s = 30.0;
+    // Under load (another message waiting behind the one he writes) the short form: the number and the time only.
+    double journal_brief_s = 2.0;
 };
 
 namespace detail {
@@ -113,7 +115,8 @@ public:
                                "plot_mark_s", "oriented_az_error_deg", "oriented_position_error_m", "drift_fraction",
                                "unoriented_az_error_deg", "unoriented_position_error_m", "telecode_take_off_s", "telecode_step_m",
                                "air_net_report_s", "air_net_period_s", "air_net_range_m", "air_net_az_step_deg", "air_net_range_step_m",
-                               "air_net_grid_levels", "regiment_net_range_m", "journal_write_s", "journal_remember_s", "radar_cable_m"})) {
+                               "air_net_grid_levels", "regiment_net_range_m", "journal_write_s", "journal_remember_s", "journal_brief_s",
+                               "radar_cable_m"})) {
             return false;
         }
         // Optional: the telecode's sending post and the air-picture voice net (absent: off, or the defaults).
@@ -125,6 +128,7 @@ public:
                               std::make_pair("regiment_net_range_m", &d.regiment_net_range_m),
                               std::make_pair("journal_write_s", &d.journal_write_s),
                               std::make_pair("journal_remember_s", &d.journal_remember_s),
+                              std::make_pair("journal_brief_s", &d.journal_brief_s),
                               std::make_pair("radar_cable_m", &d.radar_cable_m)}) {
             if (a->Find(f.first) != nullptr && !Cited(*a, f.first, *f.second)) return false;
         }

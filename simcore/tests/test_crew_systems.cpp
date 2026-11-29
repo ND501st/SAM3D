@@ -198,14 +198,15 @@ SC_TEST("npc systems: the commander has the radios switched on when his set is o
     if (!r) return;
     r->Step(0.1);
     r->PlayerSet("radio.right.power", 0);  // someone switched the commander's set off
-    // He has gone out with the aiming circle from the halt (no Qc yet): his seat's work waits for his return.
+    // He has gone out with the aiming circle from the halt (no Qc yet): his seat's work waits for his return. The set
+    // is beside his seat (on ZCzZ1A nr 2, data/cabins/osa_ak.json since the holistic review H3): he may switch it on
+    // himself rather than order the crew. Either way it is on again.
     double back_s = -1.0;
     while (!r->Finished() && r->Time() < 290.0 && r->Console().panel.Get("radio.right.power") != 1) {
         r->Step(0.1);
         if (back_s < 0.0 && r->Engagement().QcKnown()) back_s = r->Time();
     }
     std::printf("    back with the Qc at %.0f s, the set on at %.0f s\n", back_s, r->Time());
-    SC_EXPECT(Said(*r, "order_radio_on", "commander"));
     SC_EXPECT(r->Console().panel.Get("radio.right.power") == 1);
 }
 
@@ -263,4 +264,30 @@ SC_TEST("npc systems: at the fuel reserve the commander asks for the fuel truck,
     }
     SC_EXPECT(Said(*r, "request_fuel", "commander"));
     SC_EXPECT(alongside);
+}
+
+SC_TEST("npc systems: the driver calls half the fuel once, not again each time a few litres lift the tank over half") {
+    // The owner's campaign (27 Nov 2026): a truck alongside that tops the tank up only a little, so the level hovers
+    // about half (the Osa's reserve too), had the driver call it every few seconds.
+    std::string t = BatteryFight("");
+    t = Replace(t, "\"heading_deg\": 35,", "\"heading_deg\": 35, \"fuel_fraction\": 0.5,");
+    t = Replace(t, "\"kind\": \"fuel\",", "\"kind\": \"fuel\", \"stock\": 6,");
+    std::unique_ptr<ScenarioRunner> r = Load(t);
+    SC_EXPECT(r != nullptr);
+    if (!r) return;
+    const FuelModel* fuel = r->Fuel();
+    SC_EXPECT(fuel != nullptr);
+    if (fuel == nullptr) return;
+    while (!r->Finished() && r->Time() < 900.0) r->Step(0.1);
+    int calls = 0;
+    for (const DebriefEntry& e : r->Log().Entries()) {
+        if (e.detail.find("Half the fuel left") != std::string::npos) ++calls;
+    }
+    std::printf("    the driver called half %d times (the tank at %.0f of %.0f l)\n", calls, fuel->LevelL(), fuel->TankL());
+    SC_EXPECT(calls == 1);
+    // The rule itself: a few litres over half (the truck's six, a TZM's top-ups) never re-arm the call; a refuel does.
+    SC_EXPECT(!ScenarioRunner::FuelHalfRearms(156.0, 300.0));
+    SC_EXPECT(!ScenarioRunner::FuelHalfRearms(170.0, 300.0));
+    SC_EXPECT(ScenarioRunner::FuelHalfRearms(180.0, 300.0));
+    SC_EXPECT(ScenarioRunner::FuelHalfRearms(300.0, 300.0));
 }

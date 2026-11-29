@@ -103,12 +103,47 @@ inline bool RunNow(const GroundWar& w, const Regiment& r, const airwar::LineOfCo
     return true;
 }
 
+// The weighted equipment types of `root`'s tree in the order of battle, each summed.
+inline std::vector<std::pair<std::string, int>> TreeTypes(const command::OrderOfBattle& oob, const std::string& root, const GroundTables& t) {
+    std::vector<std::pair<std::string, int>> types;
+    for (const command::OobUnit& u : oob.units) {
+        if (!oob.Under(u.id, root)) continue;
+        for (const std::pair<std::string, int>& e : u.equipment) {
+            bool known = false;
+            t.WeightOf(e.first, &known);
+            if (!known || e.second <= 0) continue;
+            bool merged = false;
+            for (std::pair<std::string, int>& have : types) {
+                if (have.first == e.first) {
+                    have.second += e.second;
+                    merged = true;
+                }
+            }
+            if (!merged) types.push_back(e);
+        }
+    }
+    return types;
+}
+
+// Its battalions: (type, the type's vehicles) once for each battalion of about kBattalionVehicles, at least kMinVehicles.
+inline std::vector<std::pair<std::string, int>> Battalions(const std::vector<std::pair<std::string, int>>& types) {
+    std::vector<std::pair<std::string, int>> units;
+    for (const std::pair<std::string, int>& e : types) {
+        if (e.second < kMinVehicles) continue;
+        const int n = std::max(1, static_cast<int>(std::lround(static_cast<double>(e.second) / kBattalionVehicles)));
+        for (int b = 0; b < n; ++b) units.push_back({e.first, e.second});
+    }
+    return units;
+}
+
 }  // namespace detail
 
-// The battalions and companies of every regiment at U1 within `radius_m` of `at` (the theatre's ENU): each weighted
+// The battalions and companies of every regiment at U1, and of every formation that is itself a regiment, within
+// `radius_m` of `at` (the theatre's ENU): each weighted
 // equipment type of the regiment's own tree, at least kMinVehicles of it, in battalions of about kBattalionVehicles, each
 // drawn with its vehicles now (its share times the regiment's strength fraction), spread across the regiment's run. Our
-// units first, then the enemy's, in the war's order of regiments. Nothing for a formation spent or not at U1.
+// units first, then the enemy's, in the war's order of regiments, each side's regiment-formations after. Nothing for a
+// formation spent, nor for a division's regiments while it is at U0.
 inline std::vector<U2Unit> U2Near(const GroundWar& w, const airwar::LineOfContact& line, const Vec3& at, double radius_m,
                                   const std::vector<std::string>& our_types) {
     std::vector<U2Unit> out;
@@ -130,30 +165,8 @@ inline std::vector<U2Unit> U2Near(const GroundWar& w, const airwar::LineOfContac
             const double mid = 0.5 * (r.from_m + r.to_m);
             const Vec3 where = run ? centre + line.InwardNormal(mid) * (std::max(base_m, sign > 0.0 ? line.Offset(mid) : base_m) + sign * back) : centre;
             if (std::hypot(where.x - at.x, where.y - at.y) > radius_m + 0.5 * detail::kSpreadM) continue;
-            // Its types: the regiment's own tree.
-            std::vector<std::pair<std::string, int>> types;
-            for (const command::OobUnit& u : oob.units) {
-                if (!oob.Under(u.id, r.id)) continue;
-                for (const std::pair<std::string, int>& e : u.equipment) {
-                    bool known = false;
-                    t.WeightOf(e.first, &known);
-                    if (!known || e.second <= 0) continue;
-                    bool merged = false;
-                    for (std::pair<std::string, int>& have : types) {
-                        if (have.first == e.first) {
-                            have.second += e.second;
-                            merged = true;
-                        }
-                    }
-                    if (!merged) types.push_back(e);
-                }
-            }
-            std::vector<std::pair<std::string, int>> units;  // (type, vehicles) for each battalion
-            for (const std::pair<std::string, int>& e : types) {
-                if (e.second < detail::kMinVehicles) continue;
-                const int n = std::max(1, static_cast<int>(std::lround(static_cast<double>(e.second) / detail::kBattalionVehicles)));
-                for (int b = 0; b < n; ++b) units.push_back({e.first, e.second});
-            }
+            // Its types: the regiment's own tree; (type, vehicles) for each battalion.
+            const std::vector<std::pair<std::string, int>> units = detail::Battalions(detail::TreeTypes(oob, r.id, t));
             if (units.empty()) continue;
             const double fraction = std::min(1.0, std::max(0.0, w.RegimentFraction(k)));
             const double width = run ? std::min(r.to_m - r.from_m, detail::kSpreadM) : detail::kSpreadM;
@@ -182,6 +195,39 @@ inline std::vector<U2Unit> U2Near(const GroundWar& w, const airwar::LineOfContac
                 } else {
                     u.place = r.pos + u.along * (along - along0);
                 }
+                u.place.z = 0.0;
+                if (std::hypot(u.place.x - at.x, u.place.y - at.y) <= radius_m) out.push_back(std::move(u));
+            }
+        }
+        // A formation that is itself a regiment (the rebels' war deploys the 7th Division's regiments each on its own,
+        // data/campaign/ground_defence.json), stepped at U0 whatever its level: its battalions round its own place, where
+        // its commanders' orders have it (a reserve held at its town until it is sent, its march's place on the way),
+        // across kSpreadM along the line of contact's direction there. reg is -1: it has no regiment above U0.
+        for (const Formation& f : w.Formations()) {
+            if (f.unit.side != side || f.spent || f.regiment_count != 0) continue;
+            if (f.pos.x == 0.0 && f.pos.y == 0.0) continue;  // never placed
+            if (std::hypot(f.pos.x - at.x, f.pos.y - at.y) > radius_m + 0.5 * detail::kSpreadM) continue;
+            const std::vector<std::pair<std::string, int>> units = detail::Battalions(detail::TreeTypes(oob, f.unit.id, t));
+            if (units.empty()) continue;
+            const double fraction = std::min(1.0, std::max(0.0, f.unit.Fraction()));
+            const Vec3 n = line.Empty() ? Vec3{0.0, 1.0, 0.0} : line.InwardNormal(line.Place(f.pos).along_m);
+            const Vec3 along{n.y, -n.x, 0.0};
+            int index_of_type = 0;
+            for (std::size_t b = 0; b < units.size(); ++b) {
+                index_of_type = b > 0 && units[b].first == units[b - 1].first ? index_of_type + 1 : 0;
+                int of_type = 0;
+                for (const std::pair<std::string, int>& u : units) of_type += u.first == units[b].first ? 1 : 0;
+                U2Unit u;
+                u.id = f.unit.id + "/" + units[b].first + "/" + std::to_string(index_of_type + 1);
+                u.regiment = f.unit.id;
+                u.side = side;
+                u.type = units[b].first;
+                u.model = U2Model(u.type, side, d.faction, our_types);
+                const double share = static_cast<double>(units[b].second) / static_cast<double>(of_type);
+                u.vehicles = std::max(1, static_cast<int>(std::lround(share * fraction)));
+                u.kind = static_cast<double>(u.vehicles) < detail::kCompanyBelow ? "company" : "battalion";
+                u.along = along;
+                u.place = f.pos + along * (((static_cast<double>(b) + 0.5) / static_cast<double>(units.size()) - 0.5) * detail::kSpreadM);
                 u.place.z = 0.0;
                 if (std::hypot(u.place.x - at.x, u.place.y - at.y) <= radius_m) out.push_back(std::move(u));
             }

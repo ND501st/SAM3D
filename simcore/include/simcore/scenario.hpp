@@ -32,15 +32,20 @@
 #include "simcore/c2_sources.hpp"
 #include "simcore/campaign/battery_plan.hpp"
 #include "simcore/campaign/battery_task.hpp"
+#include "simcore/campaign/briefings.hpp"
+#include "simcore/campaign/grading.hpp"
 #include "simcore/campaign/report.hpp"
 #include "simcore/campaign/stocks.hpp"
 #include "simcore/command/battery_orders.hpp"
+#include "simcore/command/held_map.hpp"
 #include "simcore/command/own_flights.hpp"
 
 #include "simcore/command_post.hpp"
 #include "simcore/console_data.hpp"
 #include "simcore/crew_data.hpp"
 #include "simcore/crew_mobility.hpp"
+#include "simcore/vehicle_systems.hpp"
+#include "simcore/faults.hpp"
 #include "simcore/crew_training.hpp"
 #include "simcore/em_link.hpp"
 #include "simcore/em/optical.hpp"
@@ -58,6 +63,7 @@
 #include "simcore/session_deliveries.hpp"
 #include "simcore/talk_tables.hpp"
 #include "simcore/target_behaviour.hpp"
+#include "simcore/scenery/standing_crops.hpp"
 #include "simcore/terrain_map.hpp"
 #include "simcore/weather_data.hpp"
 #include "simcore/geo.hpp"
@@ -298,6 +304,9 @@ struct ScenarioDef {
     // under the scenario, whatever its origin. ground_height_m is then the map's ground under the origin.
     std::string map_file;
     std::shared_ptr<const MapData> map;
+    // The map's crops standing on the scenario's date (scenery/standing_crops.hpp, roadmap L5): they block sight as the
+    // woods do. Null off a map or where nothing stands.
+    std::shared_ptr<const scenery::StandingCrops> crops;
     // "weather": a preset of data/weather/presets.json (by id, or the air war's clear/cloudy/poor): the winds, the
     // cloud and the air (weather.hpp). Without one, still standard air and no cloud.
     bool has_weather = false;
@@ -311,6 +320,15 @@ struct ScenarioDef {
     bool has_vehicle = false;
     VehicleDef vehicle;
     WalkingDef walking;
+    // The vehicle's own systems (data/vehicles/<system>_systems.json, vehicle_systems.hpp: the engine and drive, the
+    // network, lights, climate and fire), loaded when the system has the file (roadmap controls C1-C3, C7, C8).
+    bool has_vehicle_systems = false;
+    VehicleSystemsDef vehicle_systems;
+    // The faults that come about by themselves (data/gameplay/<system>_faults.json, faults.hpp, docs/FAULTS.md), loaded
+    // when the system has the file; the scenario's "faults": {"random", "maintenance", "since_check_h"}.
+    bool has_faults = false;
+    FaultCatalogue faults;
+    FaultOptions fault_options;
     bool has_skills = false;       // a crew member has a "skill": the tiers are loaded
     SkillTable skills;
     std::string tuning_file;       // gameplay tuning, e.g. "gameplay/osa_ak.json"; empty = no engagement model
@@ -373,6 +391,9 @@ struct ScenarioDef {
     // The after-action report from the post's records and the regiment's check of them (roadmap P9,
     // data/gameplay/after_action.json, read with any post).
     campaign::AfterActionValues after_action;
+    // Track O, O5: the summing up's rules, the regiment's and the battery commander's for his crews
+    // (data/campaign/grading.json, read with any post).
+    campaign::GradingRules grading;
     bool has_post_radar = false;
     RegimentRadar post_radar;
     // The cabled radar in the electromagnetic layer ("post.em"): its echoes, IFF replies and jamming strobes from the EM
@@ -416,7 +437,16 @@ struct ScenarioDef {
     campaign::BatteryTask task;
     double task_given_s = 0.0;
     std::string task_means = "radio";
+    // "held": true: the battery holds the task from before the session, in its area and reported ready (a campaign's
+    // session resumed from a save: track O, O1). Nobody gives it again: the battery commander has its paper, the
+    // launchers their sectors, and the regime is said once on the battery net as the watch begins.
+    bool task_held = false;
     campaign::PlanSequence plan_sequence;
+    // The maps people hold (track O, O2: data/gameplay/held_map.json): the decision's leeway and the sheet's drawing values.
+    command::HeldMapValues held_map;
+    // The orders as people give them (track O, O3: "briefings", campaign/briefings.hpp); absent: the order by radio, as before.
+    std::string briefings_file;
+    campaign::BriefingsData briefings;
     // "clock_start": "19:00": the time of day at the session's second 0, for the order's paper, the order books and the
     // debrief (< 0: none, the session's own clock).
     double clock_start_s = -1.0;
@@ -498,7 +528,7 @@ public:
                              "terrain", "command_post", "c2", "post", "battery", "own_unit", "crew", "crew_commander", "battery_commander",
                              "targets", "neighbours", "triggers", "end", "assistance", "environment", "doctrine", "weather", "radio_data",
                              "setting", "emission_orders", "deliveries", "nav", "task", "clock_start", "date", "utc_offset_h", "supply",
-                             "scenery", "waves", "flights", "packages", "air_radio", "damage", "air_fight", "own_air"})) {
+                             "scenery", "waves", "flights", "packages", "air_radio", "damage", "air_fight", "own_air", "briefings", "faults"})) {
 
             return false;
         }
@@ -548,9 +578,17 @@ public:
                 return Fail("assistance", "must be \"demonstrate\", \"guided\", \"hint\", \"unassisted\" or \"exam\"");
             }
         }
+        if (!LoadFaultOptions(root, out)) return false;
         if (!LoadEnvironment(root, out) || !LoadWeather(root, data_dir, out) || !LoadDoctrine(root, out)) return false;
         if (!LoadEmissionOrders(root, out)) return false;
         if (!LoadClockStart(root, out) || !LoadTask(root, data_dir, out)) return false;
+        // "briefings": "campaign/briefings.json" (track O, O3): how the battery's orders are given in person and by radio,
+        // and the crew's briefing at the vehicle (campaign/briefings.hpp).
+        if (!OptionalString(root, "", "briefings", out.briefings_file)) return false;
+        if (!out.briefings_file.empty()) {
+            std::string error;
+            if (!campaign::LoadBriefings(data_dir, out.briefings_file, out.briefings, &error)) return Fail("briefings", error);
+        }
         if (!LoadFlights(root, out) || !LoadTargets(root, out) || !CheckFlights(out) || !LoadAirRadio(root, data_dir, out)) return false;
         if (!LoadAirFight(root, data_dir, out) || !LoadOwnAir(root, data_dir, out)) return false;
 
@@ -846,6 +884,25 @@ private:
         return true;
     }
 
+    // "faults": {"random": false} turns off the faults that come by themselves (a lesson's, the trainer's: what they
+    // teach is set by the scenario); "maintenance": "kept" | "due" | "overdue"; "since_check_h": hours of work since the
+    // vehicle's last check (faults.hpp).
+    bool LoadFaultOptions(const json::Value& root, ScenarioDef& out) {
+        const json::Value* f = root.Find("faults");
+        if (f == nullptr) return true;
+        if (!out.has_faults) return Fail("faults", "the own unit's system has no faults (data/gameplay/<system>_faults.json)");
+        if (!Keys(*f, "faults", {"random", "maintenance", "since_check_h", "notes"}) ||
+            !OptionalBool(*f, "faults", "random", out.fault_options.random) ||
+            !OptionalString(*f, "faults", "maintenance", out.fault_options.maintenance) ||
+            !OptionalNumber(*f, "faults", "since_check_h", out.fault_options.since_check_h)) {
+            return false;
+        }
+        const std::string& m = out.fault_options.maintenance;
+        if (m != "kept" && m != "due" && m != "overdue") return Fail("faults.maintenance", "\"kept\", \"due\" or \"overdue\"");
+        if (f->Find("since_check_h") != nullptr && out.fault_options.since_check_h < 0.0) return Fail("faults.since_check_h", "must be >= 0");
+        return true;
+    }
+
     bool LoadOwnUnit(const json::Value& root, const std::string& data_dir, ScenarioDef& out, ConsoleData& console) {
         const json::Value* u = nullptr;
         if (!RequireObject(root, "", "own_unit", u) ||
@@ -874,6 +931,16 @@ private:
             if (!LoadVehicleFile(vehicle_file, console, out.vehicle, &error)) return Fail("own_unit", error);
             if (!LoadWalkingFile(data_dir + "/crew/walking.json", out.walking, &error)) return Fail("own_unit", error);
             out.has_vehicle = true;
+        }
+        const std::string systems_file = data_dir + "/vehicles/" + console.system_id + "_systems.json";
+        if (std::ifstream(systems_file).good()) {
+            if (!LoadVehicleSystemsFile(systems_file, out.vehicle_systems, &error)) return Fail("own_unit", error);
+            out.has_vehicle_systems = true;
+        }
+        const std::string faults_file = data_dir + "/gameplay/" + console.system_id + "_faults.json";
+        if (std::ifstream(faults_file).good()) {
+            if (!LoadFaultCatalogueFile(faults_file, console, out.faults, &error)) return Fail("own_unit", error);
+            out.has_faults = true;
         }
         if (!OptionalString(*u, "own_unit", "tuning", out.tuning_file)) return false;
         if (!out.tuning_file.empty()) {
@@ -2083,9 +2150,13 @@ private:
             std::string kind;
             if (!RequireString(a, p, "instructor", kind) || !RequireString(a, p, "target", out.instructor.target)) return false;
             if (!InstructorKindFrom(kind, out.instructor.kind)) {
-                return Fail(Join(p, "instructor"), "unknown order '" + kind + "' (take, release, turn, height, speed, evade, jam)");
+                return Fail(Join(p, "instructor"), "unknown order '" + kind + "' (take, release, turn, height, speed, evade, jam, fault)");
             }
             bool known = false;
+            if (out.instructor.kind == InstructorOrder::Kind::Fault) {  // a fault of the vehicle's catalogue
+                known = def.has_faults && def.faults.Find(out.instructor.target) != nullptr;
+                if (!known) return Fail(Join(p, "target"), "not a fault of the own unit's catalogue: '" + out.instructor.target + "'");
+            }
             for (const ScenarioTarget& t : def.targets) known = known || t.id == out.instructor.target;
             if (!known) return Fail(Join(p, "target"), "unknown target '" + out.instructor.target + "'");
             if (InstructorOrderHasValue(out.instructor.kind)) return RequireNumber(a, p, "to", out.instructor.value);
@@ -2341,6 +2412,7 @@ private:
         }
         if (!LoadPlottingBoardFile(data_dir + "/" + board_file, out.post_board, &error)) return Fail("post.board", error);
         if (!campaign::LoadAfterActionValues(data_dir, "gameplay/after_action.json", out.after_action, &error)) return Fail("post", error);
+        if (!campaign::LoadGradingRules(data_dir, "campaign/grading.json", out.grading, &error)) return Fail("post", error);
         if (!LoadAspdFile(data_dir + "/" + aspd_file, out.post_aspd, &error)) return Fail("post.aspd", error);
         if (!codes_file.empty() && !LoadAspdCodesFile(data_dir + "/" + codes_file, out.post_codes, &error)) return Fail("post.codes", error);
         RegimentRadarLibrary lib;
@@ -2834,6 +2906,11 @@ private:
         } else {
             c.start_local_h = !out.optics.daylight || out.battery_night ? 23.0 : 10.5;
         }
+        // The crops standing on the date (the menu moves the hour, never the day).
+        if (out.map) {
+            out.crops = scenery::LoadStandingCropsCached(data_dir, out.map_file, out.map, c.day_of_year, &error);
+            if (!out.crops && !error.empty()) return Fail("", error);
+        }
         return true;
     }
 
@@ -2861,8 +2938,9 @@ private:
         if (t == nullptr) return true;
         const std::string p = "task";
         std::string file, error;
-        if (!Keys(*t, p, {"file", "given_s", "means", "notes"}) || !RequireString(*t, p, "file", file) ||
-            !OptionalNumber(*t, p, "given_s", out.task_given_s) || !OptionalString(*t, p, "means", out.task_means)) {
+        if (!Keys(*t, p, {"file", "given_s", "means", "held", "notes"}) || !RequireString(*t, p, "file", file) ||
+            !OptionalNumber(*t, p, "given_s", out.task_given_s) || !OptionalString(*t, p, "means", out.task_means) ||
+            !OptionalBool(*t, p, "held", out.task_held)) {
             return false;
         }
         if (out.task_given_s < 0.0) return Fail(Join(p, "given_s"), "must be >= 0");
@@ -2882,6 +2960,7 @@ private:
             if (!found) return Fail(Join(p, "file"), file + ": a sector for '" + sec.vehicle + "', not a launcher of the battery");
         }
         if (!campaign::LoadPlanSequence(data_dir, "campaign/battery_plan.json", out.plan_sequence, &error)) return Fail(p, error);
+        if (!command::LoadHeldMapValues(data_dir, "gameplay/held_map.json", out.held_map, &error)) return Fail(p, error);
         out.has_task = true;
         return true;
     }

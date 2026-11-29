@@ -31,6 +31,11 @@
       "source": "SAM3D estimate (a vehicle commander seeing a signal and repeating it to the vehicle behind)",
       "confidence": "estimate"
     },
+    "turn_gap_s": {
+      "value": 1,
+      "source": "SAM3D estimate (one station transmits at a time on a voice net, the others answering in turn: rrs_1986; the pause between one speaker and the next)",
+      "confidence": "estimate"
+    },
     "say_s": {
       "value": 4,
       "source": "SAM3D estimate (a short order, a repeat-back or a report said: «Двадцать первый, к маршу!»)",

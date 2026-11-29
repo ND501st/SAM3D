@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "simcore/air_war.hpp"
+#include "simcore/campaign/campaign_save.hpp"
 #include "simcore/campaign/mission_session.hpp"
 #include "simcore/ground_war.hpp"
 #include "simcore/ground_war/session_units.hpp"
@@ -706,4 +707,31 @@ SC_TEST("ground levels (F5.2): a played mission with the fronts has the war's un
             SC_EXPECT(s.GroundUnits().Started() && gw > 0 && static_cast<std::size_t>(gw) == s.GroundUnits().Made());
         }
     }
+}
+
+SC_TEST("ground levels (F5.2, track O): against the rebels the 7th Division's tank regiment, held at Kesmark as its reserve, stands near the battery as its battalions") {
+    campaign::CampaignsData cd;
+    std::string e;
+    SC_EXPECT(campaign::LoadCampaignsData(kData, "campaign/campaigns.json", cd, &e));
+    campaign::MissionSessionDef md;
+    campaign::CampaignSave header;
+    SC_EXPECT(campaign::NewCampaign(cd, "rebels", kData, "battery_commander", md, header, &e));
+    campaign::MissionSession s;
+    SC_EXPECT(s.Start(md, kData, &e));
+    if (!e.empty()) std::printf("    %s\n", e.c_str());
+    for (int k = 0; k < 120; ++k) s.Step(0.5);
+    const nav::SessionNav* nav = s.Runner().Nav();
+    SC_EXPECT(nav != nullptr);
+    if (nav == nullptr) return;
+    int tanks = 0, ours = 0;
+    for (const nav::Mover& m : nav->GetMovers().All()) {
+        if (!m.ground_war) continue;
+        ours += m.enemy ? 0 : 1;
+        if (m.id.find("tr_73/t55/") == 0) {
+            ++tanks;
+            SC_EXPECT(!m.enemy);
+        }
+    }
+    std::printf("    %zu U2 units near the battery, %d of ours, %d of them tr_73's tank battalions\n", s.GroundUnits().Near(), ours, tanks);
+    SC_EXPECT(tanks >= 2 && s.GroundUnits().Near() >= static_cast<std::size_t>(tanks));
 }

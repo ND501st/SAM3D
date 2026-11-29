@@ -4,7 +4,9 @@
 
 #include "Camera/CameraComponent.h"
 #include "Components/SceneComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SkyLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
@@ -89,6 +91,43 @@ ASimOsaVehicle::ASimOsaVehicle()
 	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
 	Camera->SetupAttachment(CameraBoom);
 
+	// The outside lamps at the hull's corners (wwp_gecko g021, g009: a headlamp and a sidelight in each front corner's
+	// box, the tail clusters in the rear plate's upper corners); off until the console lights them.
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		const double Y = Side == 0 ? -110.0 : 110.0;
+		USpotLightComponent* Head = CreateDefaultSubobject<USpotLightComponent>(Side == 0 ? TEXT("HeadlightLeft") : TEXT("HeadlightRight"));
+		Head->SetupAttachment(Root);
+		Head->SetRelativeLocation(FVector(455.0, Y, 130.0));
+		Head->SetRelativeRotation(FRotator(-4.0, 0.0, 0.0));
+		Head->SetIntensityUnits(ELightUnits::Candelas);
+		Head->SetIntensity(20000.0f);
+		Head->SetAttenuationRadius(6000.0f);
+		Head->SetInnerConeAngle(8.0f);
+		Head->SetOuterConeAngle(22.0f);
+		Head->SetLightColor(FLinearColor(1.0f, 0.93f, 0.8f));
+		Head->SetVisibility(false);
+		Headlights.Add(Head);
+		UPointLightComponent* SideLamp = CreateDefaultSubobject<UPointLightComponent>(Side == 0 ? TEXT("SidelightLeft") : TEXT("SidelightRight"));
+		SideLamp->SetupAttachment(Root);
+		SideLamp->SetRelativeLocation(FVector(455.0, Y * 1.18, 150.0));
+		SideLamp->SetIntensityUnits(ELightUnits::Candelas);
+		SideLamp->SetIntensity(30.0f);
+		SideLamp->SetAttenuationRadius(400.0f);
+		SideLamp->SetLightColor(FLinearColor(1.0f, 0.95f, 0.85f));
+		SideLamp->SetVisibility(false);
+		Sidelights.Add(SideLamp);
+		UPointLightComponent* Tail = CreateDefaultSubobject<UPointLightComponent>(Side == 0 ? TEXT("TailLampLeft") : TEXT("TailLampRight"));
+		Tail->SetupAttachment(Root);
+		Tail->SetRelativeLocation(FVector(-457.0, Y * 1.18, 200.0));
+		Tail->SetIntensityUnits(ELightUnits::Candelas);
+		Tail->SetIntensity(15.0f);
+		Tail->SetAttenuationRadius(300.0f);
+		Tail->SetLightColor(FLinearColor(1.0f, 0.05f, 0.02f));
+		Tail->SetVisibility(false);
+		TailLamps.Add(Tail);
+	}
+
 	// The cabin's body frame has its origin at the root (ground under the hull centre), like the hull boxes.
 	Cabin = CreateDefaultSubobject<USimCabinComponent>(TEXT("Cabin"));
 	Cabin->SetupAttachment(Root);
@@ -107,6 +146,9 @@ ASimOsaVehicle::ASimOsaVehicle()
 	CabinCamera->PostProcessSettings.bOverride_AutoExposureMaxBrightness = true;
 	CabinCamera->PostProcessSettings.AutoExposureMinBrightness = CabinExposureBrightness;
 	CabinCamera->PostProcessSettings.AutoExposureMaxBrightness = CabinExposureBrightness;
+	// The engine's own compensation, which the brightness above was tuned with: the sky's outdoor bias is not the cabin's.
+	CabinCamera->PostProcessSettings.bOverride_AutoExposureBias = true;
+	CabinCamera->PostProcessSettings.AutoExposureBias = 1.0f;
 	CabinHUDClass = ASimCabinHUD::StaticClass();
 
 	CrewHotkeys = DefaultCrewHotkeys();
@@ -140,6 +182,29 @@ TArray<FSimCrewHotkey> ASimOsaVehicle::DefaultCrewHotkeys()
 	};
 }
 
+void ASimOsaVehicle::UpdateOutsideLamps(USimWorldSubsystem* Sim)
+{
+	const simcore::ScenarioRunner* R = Sim != nullptr ? Sim->GetScenarioRunner() : nullptr;
+	simcore::OutsideLamps Lamps;
+	if (R != nullptr && R->Def().has_vehicle_systems)
+	{
+		// From the console, which clients mirror: the lamps need no stepped systems.
+		Lamps = simcore::OutsideLampsOf(R->Def().vehicle_systems, R->Console());
+	}
+	for (USpotLightComponent* L : Headlights)
+	{
+		L->SetVisibility(Lamps.headlights);
+	}
+	for (UPointLightComponent* L : Sidelights)
+	{
+		L->SetVisibility(Lamps.sidelights);
+	}
+	for (UPointLightComponent* L : TailLamps)
+	{
+		L->SetVisibility(Lamps.rear);
+	}
+}
+
 void ASimOsaVehicle::BeginPlay()
 {
 	Super::BeginPlay();
@@ -168,7 +233,8 @@ void ASimOsaVehicle::Tick(float DeltaSeconds)
 	{
 		HandleJournal(Pc, Sim);
 	}
-	APlayerController* KeysPc = bWasAtJournal ? nullptr : Pc;
+	// The held map open (M) takes the keys and the mouse the same way.
+	APlayerController* KeysPc = bWasAtJournal || bHeldMapOpen ? nullptr : Pc;
 	// Esc: the mission's menu (unless the crew menu is open: Esc closes that). Nothing else moves while it is open.
 	if (KeysPc != nullptr && Sim != nullptr && Sim->IsScenarioRunning() && !bMenuOpen && !bTouring && Pc->WasInputKeyJustPressed(EKeys::Escape))
 	{
@@ -182,21 +248,22 @@ void ASimOsaVehicle::Tick(float DeltaSeconds)
 	// The camera views (F1-F12) and the time keys; the free camera's W A S D are its own, not the driver's.
 	if (!bTouring && ShotDelayLeft < 0.0f)
 	{
-		Views->UpdateViews(Pc, DeltaSeconds);
+		Views->UpdateViews(bHeldMapOpen ? nullptr : Pc, DeltaSeconds);
 	}
 	// W A S D are the walker's feet while he is up in the cabin or out of the vehicle, not the driver's. In a mission only
 	// the driver's seat drives the hull (the commander orders it); with no scenario running the hull is the player's.
 	const bool bDriverSeat = bInCabin && Body == EBodyMode::Seat && StationId == TEXT("driver");
 	const bool bMayDrive = bDriverSeat || (Sim == nullptr || !Sim->IsScenarioRunning());
-	Drive(DeltaSeconds, Views->IsFreeCamera() || IsWalking() || IsOutside() || !bMayDrive ? nullptr : Pc);
+	Drive(DeltaSeconds, Views->IsFreeCamera() || IsWalking() || IsOutside() || !bMayDrive ? nullptr : KeysPc);
 	if (bAutoBrake && SpeedMps == 0.0)
 	{
 		bAutoBrake = false;  // the lesson autoplay's halt is made
 	}
 	FollowGround();
+	UpdateOutsideLamps(Sim);
 	if (Sim != nullptr && Sim->IsScenarioRunning())
 	{
-		if (Pc != nullptr && !bMenuOpen && Sim->IsBatteryLink() && Pc->WasInputKeyJustPressed(SwitchVehicleKey))
+		if (KeysPc != nullptr && !bMenuOpen && Sim->IsBatteryLink() && Pc->WasInputKeyJustPressed(SwitchVehicleKey))
 		{
 			Sim->SwitchLinkedVehicle();
 		}
@@ -221,7 +288,7 @@ void ASimOsaVehicle::Tick(float DeltaSeconds)
 			PendingSeat.Reset();
 		}
 		UpdateSim(Sim);
-		if (Pc != nullptr && Pc->WasInputKeyJustPressed(EKeys::F9) && (bInstructorOpen || Sim->CanInstruct()))
+		if (KeysPc != nullptr && Pc->WasInputKeyJustPressed(EKeys::F9) && (bInstructorOpen || Sim->CanInstruct()))
 		{
 			SetInstructorOpen(!bInstructorOpen);
 		}
@@ -1225,6 +1292,28 @@ void ASimOsaVehicle::FollowGround()
 
 void ASimOsaVehicle::UpdateSim(USimWorldSubsystem* Sim)
 {
+	if (Sim->IsCampaign())
+	{
+		// The campaign moves the vehicle (the post's battery: its marches, its formation, the spot the commander chose):
+		// the hull follows the simulation's unit and never writes its own place back. Two writers made the Osa's place
+		// jump between the hull and the battery every frame, and the TZM beside it lose it and come alongside again and
+		// again (the owner's campaign, 27 Nov 2026).
+		const FVector At = Sim->GetUnitLocation();
+		const FVector Here = GetActorLocation();
+		const FVector2D Moved(At.X - Here.X, At.Y - Here.Y);
+		if (Moved.Size() > 10.0)  // more than 10 cm
+		{
+			if (Moved.Size() > 50.0 && Moved.Size() < 5000.0)
+			{
+				HeadingDeg = FMath::RadiansToDegrees(FMath::Atan2(Moved.Y, Moved.X));  // it drove there: it faces the way it went
+			}
+			SetActorLocation(FVector(At.X, At.Y, Here.Z));
+			FollowGround();
+		}
+		Sim->SetUnitHeading(Sim->YawToHeadingDeg(GetActorLocation(), HeadingDeg));
+		Sim->SetSimInput(StoppedInput, FMath::Abs(SpeedMps) < StoppedBelowMps);
+		return;
+	}
 	// The sim unit sits about 3 m above the ground, where the antennas are.
 	Sim->SetUnitLocation(GetActorLocation() + GetActorUpVector() * 300.0);
 	Sim->SetUnitHeading(Sim->YawToHeadingDeg(GetActorLocation(), HeadingDeg));  // HeadingDeg is the Unreal yaw
@@ -1663,6 +1752,10 @@ void ASimOsaVehicle::SetMissionMenuOpen(bool bOpen)
 	{
 		Sim->SetSimPaused(bOpen);  // a networked game runs on for the others
 	}
+	if (Sim != nullptr && bOpen)
+	{
+		Sim->SetCampaignWaiting(false);  // Esc stops the campaign's wait
+	}
 	DraggedWheel = INDEX_NONE;
 }
 
@@ -1692,6 +1785,33 @@ void ASimOsaVehicle::HandleMissionMenu(APlayerController* Pc)
 		return;
 	}
 	const FName Level(*UGameplayStatics::GetCurrentLevelName(this, true));
+	USimWorldSubsystem* Sim = GetWorld() != nullptr ? GetWorld()->GetSubsystem<USimWorldSubsystem>() : nullptr;
+	if (Sim != nullptr && Sim->IsCampaign())
+	{
+		// The campaign (track O, O1): W waits until something reaches you; R goes back to the last save (the evening
+		// briefing); M the menu (the campaign stays saved).
+		if (Pc->WasInputKeyJustPressed(EKeys::W) && !Sim->IsScenarioFinished())
+		{
+			SetMissionMenuOpen(false);
+			Sim->SetCampaignWaiting(true);
+		}
+		else if (Pc->WasInputKeyJustPressed(EKeys::R))
+		{
+			// The seat in its vehicle: a campaign played in the Osa (O3) keeps its "osa:" (GetCampaignSeat is the station alone).
+			FString SavedLabel;
+			FString SavedAdversary;
+			FString SavedSeat;
+			const bool bInOsa = Sim->ReadCampaignSave(SavedLabel, SavedAdversary, SavedSeat) && SavedSeat.StartsWith(TEXT("osa:"));
+			const FString Options = FString::Printf(TEXT("SimWar=continue?SimSeat=%s%s"), bInOsa ? TEXT("osa:") : TEXT(""), *Sim->GetCampaignSeat());
+			UE_LOG(LogSAM3D, Log, TEXT("Mission menu: the campaign from its last save (%s)"), *Options);
+			UGameplayStatics::OpenLevel(this, Level, true, Options);
+		}
+		else if (Pc->WasInputKeyJustPressed(EKeys::M))
+		{
+			UGameplayStatics::OpenLevel(this, Level, true, TEXT("SimMenu"));
+		}
+		return;
+	}
 	if (Pc->WasInputKeyJustPressed(EKeys::R))
 	{
 		// The same mission from the start: the level's own options again (or the command line's scenario).
@@ -1920,6 +2040,12 @@ void ASimOsaVehicle::HandleCabin(float DeltaSeconds, APlayerController* Pc)
 	{
 		ToggleWalking();
 	}
+	// A spring lever (ВЛЕВО — ВПРАВО) is held only while its mouse button is: let go, it springs back.
+	if (HeldLever != INDEX_NONE && (!AutoplayFolder.IsEmpty() || !Pc->IsInputKeyDown(HeldLeverKey)))
+	{
+		Cabin->LetGoItem(HeldLever);
+		HeldLever = INDEX_NONE;
+	}
 	if (!bMenuOpen && Pc->WasInputKeyJustPressed(ClimbKey) && BodySim != nullptr)
 	{
 		Body = bWalking ? EBodyMode::Cabin : EBodyMode::Seat;
@@ -2090,13 +2216,16 @@ void ASimOsaVehicle::HandleCabin(float DeltaSeconds, APlayerController* Pc)
 	{
 		Refuse();
 	}
-	else if (bLeft)
+	else if (bLeft || bRight)
 	{
-		ShowFeedback(ClickOrGoOut(HoveredItem, 1));
-	}
-	else if (bRight)
-	{
-		ShowFeedback(ClickOrGoOut(HoveredItem, -1));
+		const ESimPlayerActionResult Result = ClickOrGoOut(HoveredItem, bLeft ? 1 : -1);
+		ShowFeedback(Result);
+		if (Cabin->IsSpringLever(HoveredItem) && Result != ESimPlayerActionResult::Blocked &&
+			Result != ESimPlayerActionResult::NotYet && Result != ESimPlayerActionResult::Invalid)
+		{
+			HeldLever = HoveredItem;  // held while this button is down
+			HeldLeverKey = bLeft ? EKeys::LeftMouseButton : EKeys::RightMouseButton;
+		}
 	}
 }
 
