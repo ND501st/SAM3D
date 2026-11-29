@@ -227,7 +227,12 @@ regulation with the head's times (`"route"`, `"route_point"`), until the battery
 value) past the head's arrival; and each launcher's zone of fire round where he knows it stands, its detached place or its
 place in the formation, the Osa's far and near edges from the gameplay model (`"fire_zone"`); a launcher commander's map
 has his own. The player's Osa beside the post gets its route card from the post's plan (`ScenarioRunner::TakeRouteCard`,
-in its commander's and driver's map cases) and its commander's map the march as the card has it. Left: a handwriting font, the regiment's tracing, map case O and the PU-12M's table.
+in its commander's and driver's map cases) and its commander's map the march as the card has it. Round each zone of fire,
+the launch zone's far edge head-on by height from the crews' Table 7.1 (`voenizdat_osa_1991` p257, up to 300 m/s, the
+gameplay model's `launch_range_m`: the target's range at launch, 8 km at 25-50 m to 16 km from 200 m), the working map's
+"far edges for the likeliest heights" (pp. 240-245): the battery commander's map has the lowest and highest rows round each
+launcher, a launcher commander's every row round his own (`"launch_edge"`). Left: a handwriting font, the regiment's
+tracing, map case O, the PU-12M's table, and the search radar's detection limits by height (no sourced table yet).
 
 Try this: `?SimWar=new:rebels?SimSeat=battery_commander`, wait for the regiment's task (W), press M. Hover a mark for who
 told you and when. Press 1 and click 1.5 km from the order's main: the breach is listed, not refused. S, then two clicks,
@@ -276,7 +281,8 @@ the commander's log (O4), kills claimed against that log (`CheckClaims`). Each m
 summing-up item; the day's mark is the mean, held to one above the worst; marks and trust live in `RegimentStanding` and the
 save. Two tasking rules read them (`fire_mode`): a 5 with trust at least 0.85 puts the launchers on their own; a 2, or
 trust under 0.7, on designation. The battery commander grades each crew from his log 1.5 h before the briefing
-(`order_grade_crews` through `NpcDoes`; `SetCrewMark` for a player's own, no Unreal UI yet), into his log and the save. The
+(`order_grade_crews` through `NpcDoes`; a player's own by `SetCrewMark`: in the game the last sheet of his map case, O then
+PgDn, shows each crew's mark with its reasons from his log, Up/Down and Left/Right change one, and the order writes them), into his log and the save. The
 reveal (`campaign/reveal.hpp`) sets the records beside the ledgers and the enemy's journal. The late battery was two
 planning bugs, fixed: the cover task marched to the covered unit, not behind it; an in-person order left out the gathering.
 

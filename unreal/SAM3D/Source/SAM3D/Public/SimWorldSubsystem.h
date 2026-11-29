@@ -229,6 +229,19 @@ struct SAM3D_API FSimPaper
 	/** Who brought it (and from whom). */
 	UPROPERTY(BlueprintReadOnly, Category = "SAM3D|Command")
 	FString From;
+
+	/** The hour it was handed in, on the session's day clock ("21:40"). */
+	UPROPERTY(BlueprintReadOnly, Category = "SAM3D|Command")
+	FString Clock;
+};
+
+/** Track O, O5: a crew's mark for the day as the battery commander would write it now: from his log, or his own. */
+struct SAM3D_API FSimCrewMark
+{
+	FString Crew;
+	int32 Grade = 5;
+	FString Reasons;
+	bool bByPlayer = false;
 };
 
 /** A seat's voice paths as the man in it has them in front of him: his headset, his box and what it is on, its lamps. */
@@ -1747,6 +1760,13 @@ public:
 	/** The papers a seat's map case holds, in the order they came (the chain of command's, handed in at the hatch). */
 	UFUNCTION(BlueprintPure, Category = "SAM3D|Command")
 	TArray<FSimPaper> GetMapCase(const FString& Station) const;
+
+	/** Track O, O5: the day's marks for the battery's launcher crews as the battery commander would write them now (his
+	 *  log's reasons, or his own mark), at his seat in the post only; empty elsewhere. `OutGraded`: the hour he last
+	 *  wrote them (empty: not yet). */
+	TArray<FSimCrewMark> GetCrewMarks(const FString& Station, FString& OutGraded) const;
+	/** His own mark (2 to 5) for a crew, written into his log by his next order_grade_crews. */
+	bool SetCrewMark(const FString& Crew, int32 Grade);
 
 	/** The voice paths at a seat (docs/crew/12_COMMUNICATIONS.md): the HUD's comms strip. */
 	FSimSeatComms GetSeatComms(const FString& Station) const;

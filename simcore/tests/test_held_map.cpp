@@ -374,8 +374,23 @@ SC_TEST("held map O2: the march he planned and his launchers' zones of fire on t
         SC_EXPECT(r.FormationPlaceOf(z.id, slot) && std::hypot(z.points[0].x - slot.x, z.points[0].y - slot.y) < 1.0);
         SC_EXPECT(z.radius_m > 5000.0 && z.inner_m > 0.0 && z.inner_m < z.radius_m);
     }
+    // Table 7.1's launch edges (voenizdat_osa_1991 p257, up to 300 m/s): the battery commander's lowest and highest rows
+    // round each launcher, 8 km at 50 m and 16 km from 200 m; a launcher commander's every row round his own.
+    SC_EXPECT(m.Count("launch_edge") == 8);
+    const command::HeldMark* low = m.Find("launch_edge", "22:50");
+    const command::HeldMark* high = m.Find("launch_edge", "22:200");
+    SC_EXPECT(low != nullptr && high != nullptr && m.Find("launch_edge", "22:100") == nullptr);
+    if (low != nullptr && high != nullptr) {
+        std::printf("    %s; %s\n", low->label.c_str(), high->label.c_str());
+        SC_EXPECT_NEAR(low->radius_m, 8000.0, 1e-6);
+        SC_EXPECT_NEAR(high->radius_m, 16000.0, 1e-6);
+        SC_EXPECT(high->label.find("from 200 m") != std::string::npos && low->label.find("at 50 m") != std::string::npos);
+        const command::HeldMark* z22 = m.Find("fire_zone", "22");
+        SC_EXPECT(z22 != nullptr && std::hypot(low->points[0].x - z22->points[0].x, low->points[0].y - z22->points[0].y) < 1e-6);
+    }
     const command::HeldMap m22 = r.HeldMapOf("22:commander");
     SC_EXPECT(m22.Count("fire_zone") == 1 && m22.Find("fire_zone", "22") != nullptr);
+    SC_EXPECT(m22.Count("launch_edge") == 4 && m22.Find("launch_edge", "22:150") != nullptr);
 }
 
 SC_TEST("held map O2: the commander of the player's Osa has the march as his route card has it") {

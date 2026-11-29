@@ -922,6 +922,18 @@ void ASimCabinHUD::DrawHeldMap(USimWorldSubsystem* Sim, ASimOsaVehicle* Vehicle,
 			Near(M, Lp);
 			return;
 		}
+		// O2: Table 7.1's launch edge at a height round the same place, dashed and fainter, labelled on its own bearing
+		// (by the radius, so the rings' labels do not stack on the zone's).
+		if (M.kind == "launch_edge")
+		{
+			const double Rpx = M.radius_m / S.MPerPx;
+			Circle(P0, Rpx, FLinearColor(Colour.R, Colour.G, Colour.B, 0.4f), 0.9f, true, Seed);
+			const double A = FMath::DegreesToRadians(20.0 + FMath::Fmod(M.radius_m / 1000.0 * 23.0, 140.0));
+			const FVector2D Lp = P0 + FVector2D(FMath::Sin(A) * Rpx, -FMath::Cos(A) * Rpx);
+			if (Lp.X > Box.Min.X && Lp.X < Box.Max.X && Lp.Y > Box.Min.Y && Lp.Y < Box.Max.Y) Label(M, Lp, Colour);
+			Near(M, Lp);
+			return;
+		}
 		// O4: an area round a point (a launcher's spot's leeway, the leash round the covered unit as last known).
 		if (M.kind == "spot_area" || M.kind == "leash")
 		{

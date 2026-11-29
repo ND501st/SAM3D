@@ -3782,9 +3782,44 @@ TArray<FSimPaper> USimWorldSubsystem::GetMapCase(const FString& Station) const
 		Paper.Title = ToF(P.title);
 		Paper.Text = ToF(P.text);
 		Paper.From = ToF(P.from);
+		Paper.Clock = ToF(Runner->TaskClock(P.time_s));
 		Out.Add(Paper);
 	}
 	return Out;
+}
+
+TArray<FSimCrewMark> USimWorldSubsystem::GetCrewMarks(const FString& Station, FString& OutGraded) const
+{
+	TArray<FSimCrewMark> Out;
+	OutGraded.Reset();
+	if (!Runner || Runner->Post() == nullptr || Station != TEXT("battery_commander"))
+	{
+		return Out;
+	}
+	for (const simcore::campaign::CrewGrade& G : Runner->ProposedCrewGrades())
+	{
+		FSimCrewMark M;
+		M.Crew = ToF(G.crew);
+		M.Grade = G.grade;
+		FString Reasons;
+		for (const std::string& R : G.reasons)
+		{
+			Reasons += (Reasons.IsEmpty() ? FString() : FString(TEXT(" "))) + ToF(R);
+		}
+		M.Reasons = Reasons;
+		M.bByPlayer = G.by_player;
+		Out.Add(M);
+	}
+	if (!Runner->CrewMarks().empty())
+	{
+		OutGraded = ToF(Runner->TaskClock(Runner->CrewsGradedS()));
+	}
+	return Out;
+}
+
+bool USimWorldSubsystem::SetCrewMark(const FString& Crew, int32 Grade)
+{
+	return Runner && Runner->Post() != nullptr && Runner->SetCrewMark(ToStd(Crew), Grade);
 }
 
 FSimSeatComms USimWorldSubsystem::GetSeatComms(const FString& Station) const

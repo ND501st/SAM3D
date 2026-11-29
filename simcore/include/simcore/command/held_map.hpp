@@ -731,11 +731,21 @@ inline void AddRouteMarks(HeldMap& out, const HeldRoute& r, const MarkSource& sr
 
 // Track O, O2: a launcher's zone of fire as its commander draws it, round where he knows it stands: the far and near edges
 // of the system's zone (the gameplay model's, data/gameplay/osa_ak.json).
+// With it, the launch zone's far edge head-on at the heights he draws (voenizdat_osa_1991 p257, Table 7.1, the crews'
+// table up to 300 m/s, data/gameplay/osa_ak.json zones.launch_range_m): the target's range at launch, beyond the zone's
+// far edge because the target closes while the missile flies (the working map's "far edges for the likeliest heights",
+// pp. 240-245). `and_above`: the table's last row holds from its height up.
+struct HeldLaunchEdge {
+    double height_m = 0.0;
+    double range_m = 0.0;
+    bool and_above = false;
+};
 struct HeldFireZone {
     std::string callsign;
     Vec3 at;
     double near_m = 0.0;
     double far_m = 0.0;
+    std::vector<HeldLaunchEdge> launch_edges;
 };
 inline void AddFireZoneMarks(HeldMap& out, const std::vector<HeldFireZone>& zones, const MarkSource& src) {
     using namespace held_detail;
@@ -747,7 +757,27 @@ inline void AddFireZoneMarks(HeldMap& out, const std::vector<HeldFireZone>& zone
         m.inner_m = std::max(0.0, std::min(z.near_m, z.far_m));
         m.label = z.callsign + "'s zone of fire, " + Km(z.far_m);
         out.marks.push_back(m);
+        for (const HeldLaunchEdge& e : z.launch_edges) {
+            if (!(e.range_m > 0.0)) continue;
+            const int h = static_cast<int>(std::lround(e.height_m));
+            HeldMark k = Stamped(src, "launch_edge", z.callsign + ":" + std::to_string(h), MarkSide::Ours);
+            k.points = {Vec3{z.at.x, z.at.y, 0.0}};
+            k.radius_m = e.range_m;
+            k.label = "launch " + Km(e.range_m) + (e.and_above ? " from " : " at ") + std::to_string(h) + " m";
+            out.marks.push_back(k);
+        }
     }
+}
+// Table 7.1's rows as the edges drawn: every row (a launcher commander's own zone), or only the lowest and the highest
+// (the battery commander's, the low-level attack and the attack from height, so four launchers stay legible).
+inline std::vector<HeldLaunchEdge> LaunchEdgesOf(const std::vector<std::pair<double, double>>& table, bool every_row) {
+    std::vector<HeldLaunchEdge> out;
+    for (std::size_t i = 0; i < table.size(); ++i) {
+        const bool last = i + 1 == table.size();
+        if (!every_row && i != 0 && !last) continue;
+        out.push_back({table[i].first, table[i].second, last});
+    }
+    return out;
 }
 
 inline void AddLimitMarks(HeldMap& out, const HeldLimits& l, const MarkSource& src) {

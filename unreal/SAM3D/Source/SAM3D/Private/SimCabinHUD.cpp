@@ -49,6 +49,7 @@ void ASimCabinHUD::DrawHUD()
 	if (OwnerPc != nullptr && Vehicle != nullptr && !Vehicle->IsMissionMenuOpen() && OwnerPc->WasInputKeyJustPressed(EKeys::O))
 	{
 		bShowMapCase = !bShowMapCase;
+		MapCaseBack = 0;  // opened at the newest
 	}
 	// G: every key; N: the guide's next step.
 	if (OwnerPc != nullptr && Vehicle != nullptr && OwnerPc->WasInputKeyJustPressed(EKeys::G))
@@ -91,7 +92,7 @@ void ASimCabinHUD::DrawHUD()
 		}
 		if (Vehicle != nullptr && Sim->IsScenarioRunning())
 		{
-			DrawMapCase(Sim, SmallFont, Vehicle->GetStationId());
+			DrawMapCase(Sim, SmallFont, Vehicle->GetStationId(), Vehicle->IsMissionMenuOpen() ? nullptr : OwnerPc);
 		}
 	}
 	if (Vehicle != nullptr && Sim != nullptr && Canvas != nullptr && Sim->IsScenarioRunning())
@@ -886,7 +887,7 @@ void ASimCabinHUD::DrawKeys(const ASimOsaVehicle* Vehicle)
 				TEXT("U / I / P   «Есть!» / «Выполнено!» / «Повторите!»"),
 				TEXT("H   the helper: off, hints, on, watch the crewman"), TEXT("1-9   quick crew drills (outside the crew menu)"),
 				TEXT("B   the PU-12 board (in a launcher: the designations, and what you have heard)"), TEXT("V   the other vehicle (battery link)"),
-				TEXT("O   your map case: the papers handed in to you"),
+				TEXT("O   your map case: the papers handed in to you (PgDn/PgUp leaf through them)"),
 				TEXT("M   your map: what reached you, each mark's source on hover; the battery commander decides and orders on it")}},
 		{TEXT("Headset and radios"),
 			{TEXT("J   headset on / off: without it you hear only the cabin"), TEXT("K / Shift+K   turn your intercom box (ВС, РСТ-1..4)"),
@@ -1498,9 +1499,81 @@ void ASimCabinHUD::DrawRadio(USimWorldSubsystem* Sim, UFont* Font, float Bottom,
 	}
 }
 
-void ASimCabinHUD::DrawMapCase(USimWorldSubsystem* Sim, UFont* Font, const FString& Station)
+void ASimCabinHUD::DrawMapCase(USimWorldSubsystem* Sim, UFont* Font, const FString& Station, APlayerController* Pc)
 {
 	const TArray<FSimPaper> Papers = Sim->GetMapCase(Station);
+	FString Graded;
+	const TArray<FSimCrewMark> Marks = bShowMapCase ? Sim->GetCrewMarks(Station, Graded) : TArray<FSimCrewMark>();
+	// The pile from the top: the newest paper, then older ones, then (the battery commander's) the day's marks.
+	const int32 Sheets = Papers.Num() + (Marks.Num() > 0 ? 1 : 0);
+	if (bShowMapCase && Pc != nullptr)
+	{
+		if (Pc->WasInputKeyJustPressed(EKeys::PageDown))
+		{
+			++MapCaseBack;
+		}
+		if (Pc->WasInputKeyJustPressed(EKeys::PageUp))
+		{
+			--MapCaseBack;
+		}
+	}
+	MapCaseBack = FMath::Clamp(MapCaseBack, 0, FMath::Max(0, Sheets - 1));
+	if (bShowMapCase && Marks.Num() > 0 && MapCaseBack == Papers.Num())
+	{
+		// The day's marks: from his log, each changed by his own hand; written into the log by his order (the crew menu).
+		MarkRow = FMath::Clamp(MarkRow, 0, Marks.Num() - 1);
+		if (Pc != nullptr)
+		{
+			if (Pc->WasInputKeyJustPressed(EKeys::Down))
+			{
+				MarkRow = FMath::Min(MarkRow + 1, Marks.Num() - 1);
+			}
+			if (Pc->WasInputKeyJustPressed(EKeys::Up))
+			{
+				MarkRow = FMath::Max(MarkRow - 1, 0);
+			}
+			const int32 Step = (Pc->WasInputKeyJustPressed(EKeys::Right) ? 1 : 0) - (Pc->WasInputKeyJustPressed(EKeys::Left) ? 1 : 0);
+			if (Step != 0)
+			{
+				Sim->SetCrewMark(Marks[MarkRow].Crew, FMath::Clamp(Marks[MarkRow].Grade + Step, 2, 5));
+			}
+		}
+		const TArray<FSimCrewMark> Now = Sim->GetCrewMarks(Station, Graded);
+		const float X = 60.0f;
+		const float Y = 80.0f;
+		const float W = FMath::Min(640.0f, Canvas->ClipX - 2.0f * X);
+		const FLinearColor Ink(0.12f, 0.11f, 0.1f);
+		const FLinearColor Faint(0.35f, 0.32f, 0.28f);
+		const FLinearColor Pencil(0.55f, 0.12f, 0.1f);
+		TArray<TPair<FString, FLinearColor>> Lines;
+		Lines.Add({TEXT("The day's marks for the crews (from your log)"), Ink});
+		Lines.Add({Graded.IsEmpty() ? FString(TEXT("not yet written into your log")) : FString::Printf(TEXT("last written into your log at %s"), *Graded), Faint});
+		Lines.Add({FString(), Ink});
+		for (int32 I = 0; I < Now.Num(); ++I)
+		{
+			const FSimCrewMark& M = Now[I];
+			const FString Head = FString::Printf(TEXT("%s %s: %d%s"), I == MarkRow ? TEXT(">") : TEXT(" "), *M.Crew, M.Grade, M.bByPlayer ? TEXT(", your own mark") : TEXT(""));
+			Lines.Add({Head, M.bByPlayer ? Pencil : Ink});
+			for (const FString& L : Wrap(M.Reasons.IsEmpty() ? FString(TEXT("nothing against it in your log")) : M.Reasons, W - 48.0f, Font))
+			{
+				Lines.Add({TEXT("      ") + L, Faint});
+			}
+		}
+		Lines.Add({FString(), Ink});
+		Lines.Add({TEXT("Up/Down: a crew   Left/Right: your mark (2 to 5)"), Faint});
+		Lines.Add({TEXT("The crew menu's warning net sector, \"the day is summed up\": into your log"), Faint});
+		Lines.Add({TEXT("PgUp: the papers   O: close the map case"), Faint});
+		const float LineH = 17.0f;
+		DrawRect(FLinearColor(0.86f, 0.83f, 0.74f, 0.96f), X, Y, W, 20.0f + LineH * Lines.Num());
+		float Ly = Y + 10.0f;
+		for (const TPair<FString, FLinearColor>& L : Lines)
+		{
+			DrawText(L.Key, L.Value, X + 12.0f, Ly, Font);
+			Ly += LineH;
+		}
+		PapersRead = Papers.Num();
+		return;
+	}
 	if (!bShowMapCase)
 	{
 		if (Papers.Num() > PapersRead)
@@ -1528,10 +1601,10 @@ void ASimCabinHUD::DrawMapCase(USimWorldSubsystem* Sim, UFont* Font, const FStri
 	}
 	else
 	{
-		const FSimPaper& P = Papers.Last();
+		const int32 Open = Papers.Num() - 1 - FMath::Min(MapCaseBack, Papers.Num() - 1);
+		const FSimPaper& P = Papers[Open];
 		Lines.Add({P.Title, Ink});
-		Lines.Add({FString::Printf(TEXT("from %s, handed in at %d:%02d"), *P.From, static_cast<int32>(P.TimeSeconds) / 60,
-					   static_cast<int32>(P.TimeSeconds) % 60), Faint});
+		Lines.Add({FString::Printf(TEXT("from %s, handed in at %s"), *P.From, *P.Clock), Faint});
 		Lines.Add({FString(), Ink});
 		TArray<FString> Paragraphs;
 		P.Text.ParseIntoArray(Paragraphs, TEXT("\n"), false);
@@ -1542,19 +1615,26 @@ void ASimCabinHUD::DrawMapCase(USimWorldSubsystem* Sim, UFont* Font, const FStri
 				Lines.Add({L, Ink});
 			}
 		}
-		if (Papers.Num() > 1)
+		if (Sheets > 1)
 		{
+			// The pile round the open sheet, newest first: five either side, the open one marked.
 			Lines.Add({FString(), Ink});
-			Lines.Add({TEXT("Also in the case:"), Faint});
-			for (int32 I = Papers.Num() - 2; I >= 0 && I >= Papers.Num() - 6; --I)
+			Lines.Add({FString::Printf(TEXT("In the case (%d of %d):"), MapCaseBack + 1, Sheets), Faint});
+			for (int32 Back = FMath::Max(0, MapCaseBack - 5); Back < Sheets && Back <= MapCaseBack + 5; ++Back)
 			{
-				Lines.Add({FString::Printf(TEXT("  %s (%d:%02d)"), *Papers[I].Title, static_cast<int32>(Papers[I].TimeSeconds) / 60,
-							   static_cast<int32>(Papers[I].TimeSeconds) % 60), Faint});
+				const TCHAR* Here = Back == MapCaseBack ? TEXT(">") : TEXT(" ");
+				if (Back >= Papers.Num())
+				{
+					Lines.Add({FString::Printf(TEXT("%s the day's marks for the crews"), Here), Faint});
+					continue;
+				}
+				const FSimPaper& Q = Papers[Papers.Num() - 1 - Back];
+				Lines.Add({FString::Printf(TEXT("%s %s (%s)"), Here, *Q.Title, *Q.Clock), Faint});
 			}
 		}
 	}
 	Lines.Add({FString(), Ink});
-	Lines.Add({TEXT("O: close the map case"), Faint});
+	Lines.Add({Sheets > 1 ? TEXT("PgDn/PgUp: the next paper down, back up   O: close the map case") : TEXT("O: close the map case"), Faint});
 	const float LineH = 17.0f;
 	DrawRect(FLinearColor(0.86f, 0.83f, 0.74f, 0.96f), X, Y, W, 20.0f + LineH * Lines.Num());
 	float Ly = Y + 10.0f;

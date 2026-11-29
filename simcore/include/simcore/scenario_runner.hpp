@@ -1072,7 +1072,7 @@ public:
                 plan.as_of_h = m.now_h;
                 plan.as_of = m.now;
                 plan.origin = command::MarkOrigin::Decision;
-                AddFireZones(m, all, plan);
+                AddFireZones(m, all, plan, false);
             }
             AddCommanderAirMarks(m);  // O2: the board's tracks and the launchers' reports, as his post has them
             return m;
@@ -1101,7 +1101,7 @@ public:
                 lim.fire = vehicle == OwnCallsign() && !fire_mode_cmdr_.empty() ? fire_mode_cmdr_ : c.fire;
                 lim.emission = c.emission;
                 command::AddLimitMarks(m, lim, src);
-                AddFireZones(m, {vehicle}, src);  // O2: his own zone of fire round his place
+                AddFireZones(m, {vehicle}, src, true);  // O2: his own zone of fire round his place, launch edges by height
             }
             // O2: the march as his route card has it (his own vehicle's, from the battery commander's plan).
             if (vehicle == OwnCallsign()) AddCommanderRouteMarks(m, false);
@@ -1139,8 +1139,9 @@ public:
         command::AddRouteMarks(m, r, own);
     }
     // O2: each of these launchers' zones of fire round the place its holder knows it at (its detached place, else its place
-    // in the formation; none before either), the system's zone from the gameplay model.
-    void AddFireZones(command::HeldMap& m, const std::vector<std::string>& launchers, const command::MarkSource& src) const {
+    // in the formation; none before either), the system's zone from the gameplay model, with Table 7.1's launch edges at
+    // every height (`every_row`, his own zone) or the lowest and the highest (the battery commander's).
+    void AddFireZones(command::HeldMap& m, const std::vector<std::string>& launchers, const command::MarkSource& src, bool every_row) const {
         std::vector<command::HeldFireZone> zones;
         for (const std::string& id : launchers) {
             command::HeldFireZone z;
@@ -1148,6 +1149,7 @@ public:
             const EngagementTuning& tuning = def_.has_launcher_tuning ? def_.launcher_tuning : def_.tuning;  // the post's: its launchers'
             z.near_m = tuning.zone_min_range_m;
             z.far_m = tuning.zone_max_range_m;
+            if (tuning.has_launch_ranges) z.launch_edges = command::LaunchEdgesOf(tuning.launch_range_slow, every_row);
             std::string place;
             const nav::Anchor* a = nullptr;
             if (LauncherDetached(id, &place) && nav_) a = nav_->GetAnchors().Find(place);

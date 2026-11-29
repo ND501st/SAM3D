@@ -76,11 +76,16 @@ private:
 	/** The PU-12 board (B); in a launcher the designations heard, and beside them what the seat's crewman knows of the air
 	 *  (his own picture: what I've heard). */
 	void DrawBoard(class USimWorldSubsystem* Sim, class UFont* Font, const FString& Station);
-	/** The seat's map case (O): the newest paper on top, read in full; the others' titles under it. Closed, a line when a
-	 *  paper has come in since it was last opened. */
-	void DrawMapCase(class USimWorldSubsystem* Sim, class UFont* Font, const FString& Station);
+	/** The seat's map case (O): the newest paper on top, read in full; the others' titles under it, leafed through with
+	 *  PgUp/PgDn. At the battery commander's seat in the post the pile ends in the day's marks for his crews (track O,
+	 *  O5): Up/Down a crew, Left/Right his mark. Closed, a line when a paper has come in since it was last opened. */
+	void DrawMapCase(class USimWorldSubsystem* Sim, class UFont* Font, const FString& Station, class APlayerController* Pc);
 	/** Papers in the map case when it was last open (a new one is pointed out). */
 	int32 PapersRead = 0;
+	/** How many sheets down the pile the case is open at (0: the newest). */
+	int32 MapCaseBack = 0;
+	/** The crew picked on the marks sheet. */
+	int32 MarkRow = 0;
 	void DrawPost(class USimWorldSubsystem* Sim, const class ASimOsaVehicle* Vehicle, class UFont* Font);
 	/** The camera view's name, the view's last note and the time compression, at the top. */
 	void DrawView(class USimWorldSubsystem* Sim, const class ASimOsaVehicle* Vehicle);
