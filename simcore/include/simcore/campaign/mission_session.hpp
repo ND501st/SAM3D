@@ -676,6 +676,7 @@ public:
         const bool osa_post = osa_ && (post == osa_callsign_ + ":commander" ||
                                        (p >= 0 && net_->Data().positions[static_cast<std::size_t>(p)].seat == "osa:commander"));
         command::HeldMap m = osa_post ? osa_->HeldMapOf(osa_callsign_ + ":commander") : runner_->HeldMapOf(post);
+        if (m.tracing.present) AddTracingMarks(m);
         if (!net_ || !feed_ || !campaign_) return m;
         if (p < 0) return m;
         m.holder_label = net_->Data().positions[static_cast<std::size_t>(p)].Label();
@@ -690,6 +691,48 @@ public:
         f.clock = [start_hour](double h) { return command::FormatClock(h, start_hour); };
         command::AddSituationMarks(m, sm, *net_, p, f, &layout);
         return m;
+    }
+    // What the regiment's staff drew on its tracing beside the battery's own task (pl_rssp_1980's combat order: the
+    // neighbours and the regiment's posts), as they stood when the task was handed over: the regiment's other batteries
+    // within reach of its posts, its КП and ТПУ.
+    void AddTracingMarks(command::HeldMap& m) const {
+        const ScenarioRunner& r = *runner_;
+        if (tracing_key_s_ != r.TaskReceivedS()) {
+            tracing_key_s_ = r.TaskReceivedS();
+            tracing_.clear();
+            const auto stamp = [&](const std::string& kind, const std::string& id, const Vec3& at, const std::string& label) {
+                command::HeldMark k;
+                k.kind = kind;
+                k.id = "tracing:" + id;
+                k.side = command::MarkSide::Ours;
+                k.points = {Vec3{at.x, at.y, 0.0}};
+                k.label = label;
+                k.source = "the regiment's tracing";
+                k.means = "in_person";
+                k.as_of_h = m.tracing.as_of_h;
+                k.as_of = m.tracing.as_of;
+                k.on_tracing = true;
+                tracing_.push_back(k);
+            };
+            if (campaign_) {
+                const airwar::TheatreDef& th = campaign_->Data().theatre;
+                const Vec3 ours = OurBatteryAt();
+                for (const std::string& id : posts_data_.batteries) {
+                    for (std::size_t i = 0; i < th.objects.size(); ++i) {
+                        if (th.objects[i].id != id) continue;
+                        const Vec3 at = FromTheatre(campaign_->Truth()[i].pos);
+                        if (std::hypot(at.x - ours.x, at.y - ours.y) <= posts_data_.formation_m) stamp("sam_unit", id, at, th.objects[i].name);
+                    }
+                }
+            }
+            if (posts_on_) {
+                for (const RegimentPost& p : posts_.Posts()) {
+                    const bool moving = p.stage == PostStage::Closing || p.stage == PostStage::Moving;
+                    stamp("command_post", p.post, moving ? p.to : p.at, posts_.Abbr(p.post) + " полка");
+                }
+            }
+        }
+        m.marks.insert(m.marks.end(), tracing_.begin(), tracing_.end());
     }
     // The player's post in the campaign's pipeline ("" without it).
     std::string PlayerPost() const {
@@ -2362,6 +2405,9 @@ private:
     command::PostSitingData div_data_;
     RegimentPosts div_posts_;
     bool div_on_ = false;
+    // The regiment's tracing's own marks, drawn when the task was handed over (keyed by its hour).
+    mutable double tracing_key_s_ = -1e18;
+    mutable std::vector<command::HeldMark> tracing_;
     double posts_raids_h_ = -1e18;  // the latest report of a raid the commander has weighed (campaign hours)
     Vec3 posts_away_{0.0, -1.0, 0.0};
     bool drive_on_ = false;         // the battery commander sent on from where he believed the post was

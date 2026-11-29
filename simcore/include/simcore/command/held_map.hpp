@@ -155,6 +155,19 @@ struct HeldMark {
     MarkOrigin origin = MarkOrigin::Copied;
     std::string fact;            // the pipeline's fact it rests on ("" none)
     bool stale = false;
+    bool on_tracing = false;     // drawn on the regiment's tracing laid over the map, not on the sheet itself
+};
+
+// The regiment's tracing (калька) to its combat order: the order's marks on a sheet of tracing paper handed over with it in
+// person at the briefing (the owner's D2), laid over the holder's own map. A task given by radio comes with none: he
+// writes what he heard on his map himself.
+struct HeldTracing {
+    bool present = false;
+    std::string title;      // "the regiment's tracing to its combat order"
+    std::string title_ru;   // «Калька к боевому распоряжению командира 15 зрп»
+    std::string given_by;   // who handed it over
+    double as_of_h = -1.0;
+    std::string as_of;
 };
 
 struct HeldMap {
@@ -166,6 +179,7 @@ struct HeldMap {
     bool has_centre = false;     // where the sheet opens
     Vec3 centre;
     std::vector<HeldMark> marks;
+    HeldTracing tracing;
 
     const HeldMark* Find(const std::string& kind, const std::string& id = std::string()) const {
         for (const HeldMark& m : marks) {

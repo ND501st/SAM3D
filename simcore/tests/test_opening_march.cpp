@@ -206,6 +206,16 @@ SC_TEST("opening march (O6): the Pact's, NATO's and the neutral's campaigns star
             const command::HeldMark* cpm = held.Find("command_post");
             SC_EXPECT(cpm != nullptr && cpm->id == "rgt_cp" && cpm->points.size() == 1);
             if (cpm != nullptr && cpm->points.size() == 1) SC_EXPECT(std::hypot(cpm->points[0].x - was.x, cpm->points[0].y - was.y) < 1.0);
+            // The task handed over in person at the briefing: its marks on the regiment's tracing (D2), with the
+            // regiment's КП and ТПУ and its neighbouring batteries as the staff drew them.
+            SC_EXPECT(held.tracing.present && !held.tracing.as_of.empty());
+            const command::HeldMark* tm = held.Find("main");
+            SC_EXPECT(tm != nullptr && tm->on_tracing && tm->source == "the regiment's tracing");
+            const command::HeldMark* tkp = held.Find("command_post", "tracing:regiment_kp");
+            SC_EXPECT(tkp != nullptr && tkp->on_tracing && tkp->label == "КП полка" && held.Find("command_post", "tracing:regiment_rear") != nullptr);
+            int neighbours = 0;
+            for (const command::HeldMark& k : held.marks) neighbours += k.kind == "sam_unit" && k.on_tracing ? 1 : 0;
+            std::printf("    %s: the tracing as of %s, %d neighbouring batteries on it\n", war, held.tracing.as_of.c_str(), neighbours);
         }
         // He moves it once the battery has set off (the КП follows its batteries): within two hours of the plan.
         for (int i = 0; i < 72000 && posts->Find("regiment_kp")->moves == 0; ++i) s.Step(0.1);

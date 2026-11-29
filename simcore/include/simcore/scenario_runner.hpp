@@ -1039,7 +1039,21 @@ public:
                 src.means = def_.task_held ? "in_person" : (def_.task_means == "radio" ? "radio_voice" : "in_person");
                 src.as_of_h = task_received_s_ / 3600.0;
                 src.as_of = DayClock(task_received_s_);
+                // Handed over in person: the order's marks are on the regiment's tracing (калька), laid over his map. By
+                // radio: what he wrote on his map himself from what he heard.
+                const bool traced = src.means == "in_person";
+                if (traced) src.source = "the regiment's tracing";
+                const std::size_t before = m.marks.size();
                 command::AddTaskMarks(m, def_.task, where, src, v, name, !(has_decision_ && !decision_.sectors.empty()));
+                if (traced) {
+                    for (std::size_t i = before; i < m.marks.size(); ++i) m.marks[i].on_tracing = true;
+                    m.tracing.present = true;
+                    m.tracing.title = "the regiment's tracing to its combat order";
+                    m.tracing.title_ru = "Калька к боевому распоряжению командира полка";
+                    m.tracing.given_by = "the regiment's commander, at his briefing";
+                    m.tracing.as_of_h = src.as_of_h;
+                    m.tracing.as_of = src.as_of;
+                }
                 if (has_decision_) {
                     command::MarkSource own;
                     own.source = "your decision";

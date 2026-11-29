@@ -109,6 +109,7 @@ struct FSimHeldMapState
 	simcore::command::BatteryDecision Draft;
 	bool bDraftDirty = false;
 	int32 Tool = 0;  // 0 none, 1 main, 2 reserve, 3 dummy, 4 a sector's first edge, 5 its second, 6 a launcher's spot (O4)
+	bool bTracing = true;  // the regiment's tracing laid on the map (K takes it off and lays it on again)
 	int32 Launcher = -1;
 	double SectorFrom = 0.0;
 	std::vector<std::string> Launchers;
@@ -132,6 +133,17 @@ struct FSimHeldMapState
 
 void ASimCabinHUD::SetHeldMapOpen(APlayerController* Pc, ASimOsaVehicle* Vehicle, bool bOpen)
 {
+	// The map is kept in the map case (O2): taken out of an open case it goes back into it when folded.
+	if (bOpen)
+	{
+		bMapFromCase = bShowMapCase;
+		bShowMapCase = false;
+	}
+	else if (bShowHeldMap && bMapFromCase)
+	{
+		bShowMapCase = true;
+		bMapFromCase = false;
+	}
 	bShowHeldMap = bOpen;
 	if (Vehicle != nullptr)
 	{
@@ -374,6 +386,11 @@ void ASimCabinHUD::DrawHeldMap(USimWorldSubsystem* Sim, ASimOsaVehicle* Vehicle,
 		S.Draft = D;
 		S.Launchers.clear();
 		for (const simcore::campaign::TaskSector& T : R->Task().sectors) S.Launchers.push_back(T.vehicle);
+	}
+	if (Pressed(EKeys::K) && S.Map.tracing.present)
+	{
+		S.bTracing = !S.bTracing;
+		Say(S.bTracing ? TEXT("The regiment's tracing laid on the map") : TEXT("The regiment's tracing taken off"), 3.0);
 	}
 	if (bDecide)
 	{
@@ -1063,10 +1080,21 @@ void ASimCabinHUD::DrawHeldMap(USimWorldSubsystem* Sim, ASimOsaVehicle* Vehicle,
 		AddDecisionMarks(Draft, S.Draft, bOrderMain ? &OrderMain : nullptr, Own, Values);
 	}
 	uint32 Seed = 1;
+	// The regiment's tracing (калька): a sheet of tracing paper over the map with the order's marks on it, its title in
+	// its corner. K takes it off: then only his own marks and what reached him since are on the map.
+	const bool bTracingOn = S.Map.tracing.present && S.bTracing;
+	if (bTracingOn)
+	{
+		DrawRect(FLinearColor(0.90f, 0.93f, 0.97f, 0.30f), Box.Min.X + 6.0f, Box.Min.Y + 6.0f, Box.GetSize().X - 12.0f, Box.GetSize().Y - 12.0f);
+		const FString Title = FString::Printf(TEXT("%s   %s"), *HmF(S.Map.tracing.title_ru), *HmF(S.Map.tracing.as_of));
+		DrawText(Title, CInk, Box.Min.X + 14.0f, Box.Min.Y + 12.0f, Hand);
+		DrawText(HmF(S.Map.tracing.title), CInk, Box.Min.X + 14.0f, Box.Min.Y + 34.0f, Small);
+	}
 	for (const HeldMark& M : S.Map.marks)
 	{
 		++Seed;
 		if (M.kind == "note") continue;
+		if (M.on_tracing && !bTracingOn) continue;
 		if (bDecide && S.bDraftDirty && M.origin == MarkOrigin::Decision) continue;
 		if (bDecide && S.bDraftDirty && M.kind == "sector") continue;  // the draft's sectors replace the order's
 		DrawMark(M, Seed * 977u);
@@ -1135,6 +1163,11 @@ void ASimCabinHUD::DrawHeldMap(USimWorldSubsystem* Sim, ASimOsaVehicle* Vehicle,
 	Key(TEXT("our aviation's corridor, zone"), [this](float X, float Y) { DrawLine(X - 11.0f, Y - 4.0f, X - 2.0f, Y - 4.0f, CRed, 1.2f); DrawLine(X + 2.0f, Y + 4.0f, X + 11.0f, Y + 4.0f, CRed, 1.2f); });
 	Key(TEXT("forward edge (as reported)"), Stroke(CRed, 3.0f));
 	Key(TEXT("the regiment's post in control (КП, ТПУ)"), [this](float X, float Y) { DrawLine(X - 4.0f, Y + 7.0f, X - 4.0f, Y - 7.0f, CRed, 1.5f); DrawLine(X - 4.0f, Y - 7.0f, X + 5.0f, Y - 7.0f, CRed, 1.5f); DrawLine(X + 5.0f, Y - 7.0f, X + 5.0f, Y - 1.0f, CRed, 1.5f); DrawLine(X + 5.0f, Y - 1.0f, X - 4.0f, Y - 1.0f, CRed, 1.5f); });
+	if (S.Map.tracing.present)
+	{
+		Key(S.bTracing ? TEXT("the regiment's tracing (K takes it off)") : TEXT("the regiment's tracing, off (K lays it on)"),
+			Swatch(FLinearColor(0.80f, 0.85f, 0.93f, 1.0f)));
+	}
 	Key(TEXT("woods"), Swatch(CWood));
 	Key(TEXT("water"), Swatch(CWater));
 	Key(TEXT("main road / road / track"), [this](float X, float Y) { DrawLine(X - 11.0f, Y - 4.0f, X + 11.0f, Y - 4.0f, CMainRoad, 3.0f); DrawLine(X - 11.0f, Y + 3.0f, X + 11.0f, Y + 3.0f, CRoad, 2.5f); });
@@ -1252,6 +1285,7 @@ void ASimCabinHUD::DrawHeldMap(USimWorldSubsystem* Sim, ASimOsaVehicle* Vehicle,
 
 	// ---- the keys, and the last word
 	FString Keys = TEXT("M / Esc close   wheel zoom   drag move   hover a mark: who told you");
+	if (S.Map.tracing.present) Keys += TEXT("   K the regiment's tracing");
 	if (bDecide)
 	{
 		Keys += TEXT("   |   1 main  2 reserve  3 dummy (then click)   S next launcher, click its sector's edges   X clear   Enter: the combat order");

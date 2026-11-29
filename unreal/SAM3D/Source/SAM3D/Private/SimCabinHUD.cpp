@@ -1573,7 +1573,7 @@ void ASimCabinHUD::DrawMapCase(USimWorldSubsystem* Sim, UFont* Font, const FStri
 		Lines.Add({FString(), Ink});
 		Lines.Add({TEXT("Up/Down: a crew   Left/Right: your mark (2 to 5)"), Faint});
 		Lines.Add({TEXT("The crew menu's warning net sector, \"the day is summed up\": into your log"), Faint});
-		Lines.Add({TEXT("PgUp: the papers   O: close the map case"), Faint});
+		Lines.Add({TEXT("PgUp: the papers   M: your map out of the case   O: close the map case"), Faint});
 		const float LineH = 17.0f;
 		DrawRect(FLinearColor(0.86f, 0.83f, 0.74f, 0.96f), X, Y, W, 20.0f + LineH * Lines.Num());
 		float Ly = Y + 10.0f;
@@ -1645,7 +1645,8 @@ void ASimCabinHUD::DrawMapCase(USimWorldSubsystem* Sim, UFont* Font, const FStri
 		}
 	}
 	Lines.Add({FString(), Ink});
-	Lines.Add({Sheets > 1 ? TEXT("PgDn/PgUp: the next paper down, back up   O: close the map case") : TEXT("O: close the map case"), Faint});
+	Lines.Add({Sheets > 1 ? TEXT("PgDn/PgUp: the next paper down, back up   M: your map out of the case   O: close the map case")
+						  : TEXT("M: your map out of the case   O: close the map case"), Faint});
 	const float LineH = 17.0f;
 	DrawRect(FLinearColor(0.86f, 0.83f, 0.74f, 0.96f), X, Y, W, 20.0f + LineH * Lines.Num());
 	float Ly = Y + 10.0f;

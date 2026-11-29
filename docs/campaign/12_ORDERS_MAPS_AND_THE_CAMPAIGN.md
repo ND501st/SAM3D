@@ -207,8 +207,8 @@ resumes from a save. Unreal: the menu's Campaign box (1-4 new, C continue; Shift
 view), `?SimWar=new:<id>|continue`, `USimWorldSubsystem::StartCampaign` owning the session, the save in
 `Saved/Campaign/campaign.json`, the pause menu's W (a wait at `sam3d.WaitScale` until the director wakes the player's
 seat or the briefing's save) and R (back to the last save), the campaign's line at the top. Seen in the game by a scripted
-run (`-SimMenuTest -SimMenuPick=campaign:rebels:battery_commander`, and `?SimWar=continue`). Left: the Osa's seats in the
-campaign (a `BatteryLink` in the session, O3). U2's ground units round the battery: against the rebels the 7th
+run (`-SimMenuTest -SimMenuPick=campaign:rebels:battery_commander`, and `?SimWar=continue`). The Osa's seats are in the
+campaign (launcher 21, `campaigns.json`'s `osa_callsign`, a second runner in the session as `BatteryLink` has it). U2's ground units round the battery: against the rebels the 7th
 Division's regiments are deployed each as a formation of its own (`ground_defence.json`: the 71st at Ralje, the 72nd at
 Hollos, the 73rd Tank Regiment the reserve at Kesmark), which U2 never drew, since it took only a division's regiments at
 U1. Now a formation that is itself a regiment is drawn as its battalions round its own place, wherever its commanders'
@@ -241,13 +241,19 @@ which goes with him: while the battery commander is away at the regiment's brief
 (`ScenarioRunner::MapAtSeat`; M says so). The map's hand is Caveat (OFL-1.1, Impallari Type; `unreal/SAM3D/Fonts/Caveat/`,
 registered in `data/scenery/assets.json` with its licence text and hash, `tools/check_assets.py`), and the PU-12M's
 table carries the battery commander's working map (`data/cabins/pu12m.json`'s `working_map`, a click opens it, gone
-while he is away) (29 Nov 2026). Left: the regiment's tracing, map case O and the search radar's detection limits by
-height (no sourced table yet).
+while he is away) (29 Nov 2026). The regiment's order comes on a tracing (калька, the owner's D2 note) when it is handed
+over in person at the briefing: the task's marks, the regiment's КП and ТПУ where they stood and the regiment's other
+batteries within its formation's reach are drawn on a sheet of tracing paper laid over the battery commander's map, titled
+«Калька к боевому распоряжению командира полка» with its hour, each mark's source "the regiment's tracing"
+(`HeldMap::tracing`, `HeldMark::on_tracing`, `MissionSession::AddTracingMarks`); K takes the sheet off, leaving his own
+marks and what reached him since, and lays it on again. A task given by radio has none: he wrote what he heard on his
+map himself (30 Nov 2026). The map is kept in the map case: with the case open (O), M takes it out full screen and folded it
+goes back into the case. Left: the search radar's detection limits by height (no sourced table yet).
 
 Try this: `?SimWar=new:rebels?SimSeat=battery_commander`, wait for the regiment's task (W), press M. Hover a mark for who
 told you and when. Press 1 and click 1.5 km from the order's main: the breach is listed, not refused. S, then two clicks,
 draws launcher 21's sector; leave a gap and see it listed. Enter gives the combat order; the battery marches to your point.
-(A launcher commander's M shows his sector card once the Osa's seats are in the campaign, O3.)
+(A launcher commander's M shows his sector card: in the campaign, launcher 21's.)
 
 **O3** (26 Nov 2026). `data/campaign/briefings.json` and `simcore/campaign/briefings.hpp`: the regiment's evening
 briefing (seven items, each by a named officer of the chain, and three papers), the combat order's items, the crew's
@@ -309,7 +315,7 @@ The commander plans a night march: about 7 h to the Rava dam, 3 h to Dombas and 
 join the country's roads where they end on them (`RoadGraph::ForCountry`; the ground war's graph is unchanged). A task's
 `regiment_cp` moves the regiment's post as a column after the briefing. From its arrival, the post, its radars and the
 briefings stand there (`ScenarioRunner::MoveRegiment`; kept in the save). A halt on a long march is not its end: no «к
-бою готова» there. Unreal draws the scenario's own map. Left: the second echelon, cover-a-regiment and bounds rules (O7).
+бою готова» there. Unreal draws the scenario's own map. The second echelon, cover-a-regiment and bounds rules came with O7.
 
 Try this: `mission_demo --campaign warsaw_pact data --hours 30` (also `nato`, `neutral`; `rebels` unchanged). In the game,
 the menu's Campaign box (2 the neutral, 3 the Pact, 4 NATO) at the battery commander's seat: hear the task at the

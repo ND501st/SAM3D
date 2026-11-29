@@ -224,6 +224,8 @@ SC_TEST("held map O2: the regiment's task on the battery commander's map with it
     if (main == nullptr) return;
     std::printf("    %s: %s, %s, as of %s\n", main->label.c_str(), main->source.c_str(), main->means.c_str(), main->as_of.c_str());
     SC_EXPECT(main->source == "the regiment" && main->means == "radio_voice" && main->origin == command::MarkOrigin::Copied);
+    // By radio there is no tracing: he wrote what he heard on his map himself.
+    SC_EXPECT(!m.tracing.present && !main->on_tracing);
     SC_EXPECT_NEAR(main->as_of_h, r.TaskReceivedS() / 3600.0, 1e-9);
     const command::HeldMark* attack = m.Find("attack");
     SC_EXPECT(attack != nullptr && attack->side == command::MarkSide::Enemy && attack->has_arc && attack->certainty == command::MarkCertainty::Estimated);
