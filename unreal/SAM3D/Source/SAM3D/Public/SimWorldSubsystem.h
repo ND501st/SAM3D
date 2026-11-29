@@ -1761,6 +1761,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "SAM3D|Command")
 	TArray<FSimPaper> GetMapCase(const FString& Station) const;
 
+	/** Track O, O2: whether this seat may look at its commander's map; false while the battery commander has it with him
+	 *  away from the post (`OutWhere`: where he is). */
+	bool IsMapAtSeat(const FString& Station, FString& OutWhere) const;
+
 	/** Track O, O5: the day's marks for the battery's launcher crews as the battery commander would write them now (his
 	 *  log's reasons, or his own mark), at his seat in the post only; empty elsewhere. `OutGraded`: the hour he last
 	 *  wrote them (empty: not yet). */

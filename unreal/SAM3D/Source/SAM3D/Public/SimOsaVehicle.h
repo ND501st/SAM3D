@@ -230,6 +230,12 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "SAM3D|Cabin")
 	FString GetCabinFeedbackText() const { return FeedbackSecondsLeft > 0.0f ? FeedbackText : FString(); }
+	/** A line of the cabin's feedback for a few seconds (the HUD's: a map not at this seat, track O, O2). */
+	void ShowCabinNote(const FString& Text, float Seconds = 4.0f)
+	{
+		FeedbackText = Text;
+		FeedbackSecondsLeft = Seconds;
+	}
 
 	UFUNCTION(BlueprintPure, Category = "SAM3D|Cabin")
 	FString GetCabinStationLabel() const { return StationLabel; }

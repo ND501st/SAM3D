@@ -417,3 +417,22 @@ SC_TEST("held map O2: the commander of the player's Osa has the march as his rou
     SC_EXPECT(cards >= 1 && route != nullptr);
     if (route != nullptr) SC_EXPECT(route->source == "your route card" && route->origin == command::MarkOrigin::Copied);
 }
+
+SC_TEST("held map O2: the battery commander's map goes with him; at his briefing nobody at the post has it") {
+    campaign::CampaignsData cd;
+    std::string e;
+    SC_EXPECT(campaign::LoadCampaignsData(kData, "campaign/campaigns.json", cd, &e));
+    campaign::MissionSessionDef md;
+    campaign::CampaignSave header;
+    SC_EXPECT(campaign::NewCampaign(cd, "rebels", kData, "battery_commander", md, header, &e));
+    campaign::MissionSession s;
+    SC_EXPECT(s.Start(md, kData, &e));
+    const ScenarioRunner& r = s.Runner();
+    // Day 1 opens with him at the regiment's briefing (O3).
+    std::printf("    away: %s\n", r.CommanderAway().c_str());
+    SC_EXPECT(!r.CommanderAway().empty());
+    SC_EXPECT(r.MapAtSeat("battery_commander") && !r.MapAtSeat("radio_operator"));
+    while (!r.CommanderAway().empty() && r.Time() < 3.0 * 3600.0) s.Step(0.1);
+    std::printf("    back at %.0f s\n", r.Time());
+    SC_EXPECT(r.CommanderAway().empty() && r.MapAtSeat("radio_operator"));
+}

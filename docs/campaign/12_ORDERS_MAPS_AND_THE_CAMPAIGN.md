@@ -231,7 +231,9 @@ in its commander's and driver's map cases) and its commander's map the march as 
 the launch zone's far edge head-on by height from the crews' Table 7.1 (`voenizdat_osa_1991` p257, up to 300 m/s, the
 gameplay model's `launch_range_m`: the target's range at launch, 8 km at 25-50 m to 16 km from 200 m), the working map's
 "far edges for the likeliest heights" (pp. 240-245): the battery commander's map has the lowest and highest rows round each
-launcher, a launcher commander's every row round his own (`"launch_edge"`). Left: a handwriting font, the regiment's
+launcher, a launcher commander's every row round his own (`"launch_edge"`). A crewman looks at his commander's map,
+which goes with him: while the battery commander is away at the regiment's briefing nobody at the post has it
+(`ScenarioRunner::MapAtSeat`; M says so). Left: a handwriting font, the regiment's
 tracing, map case O, the PU-12M's table, and the search radar's detection limits by height (no sourced table yet).
 
 Try this: `?SimWar=new:rebels?SimSeat=battery_commander`, wait for the regiment's task (W), press M. Hover a mark for who

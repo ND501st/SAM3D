@@ -1446,6 +1446,10 @@ public:
         log_.Record({time_, DebriefEntry::Kind::Scenario, "Battery commander", "away", where.empty() ? std::string("back at his post") : where});
     }
     const std::string& CommanderAway() const { return commander_away_; }
+    // O2: the map a seat may look at. A crewman holds none: he looks at his commander's, which goes where his commander
+    // goes; while the battery commander is away from the post (on the road to the regiment, at its briefing) it is with
+    // him, and nobody else at the post has it.
+    bool MapAtSeat(const std::string& station) const { return station == Cmdr() || commander_away_.empty(); }
     // His leaving for the regiment's briefing: the NPC battery commander's when the session says it is time (through
     // NpcDoes: a player in his seat owes it), the player's from the order menu. TakeBriefingTrip: once, the session's to
     // drive him there.

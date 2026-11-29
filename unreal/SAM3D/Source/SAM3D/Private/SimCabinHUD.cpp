@@ -23,7 +23,16 @@ void ASimCabinHUD::DrawHUD()
 		!MapVehicle->IsAtJournal() && !MapVehicle->IsCrewMenuOpen() &&
 		(OwnerPc->WasInputKeyJustPressed(EKeys::M) || (bShowHeldMap && OwnerPc->WasInputKeyJustPressed(EKeys::Escape))))
 	{
-		SetHeldMapOpen(OwnerPc, MapVehicle, !bShowHeldMap);
+		FString Where;
+		if (!bShowHeldMap && !Sim->IsMapAtSeat(MapVehicle->GetStationId(), Where))
+		{
+			// O2: a crewman looks at his commander's map, and the battery commander has it with him.
+			MapVehicle->ShowCabinNote(FString::Printf(TEXT("No map here: the battery commander has it with him (%s)"), *Where));
+		}
+		else
+		{
+			SetHeldMapOpen(OwnerPc, MapVehicle, !bShowHeldMap);
+		}
 	}
 	if (bShowHeldMap)
 	{

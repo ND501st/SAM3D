@@ -3788,6 +3788,17 @@ TArray<FSimPaper> USimWorldSubsystem::GetMapCase(const FString& Station) const
 	return Out;
 }
 
+bool USimWorldSubsystem::IsMapAtSeat(const FString& Station, FString& OutWhere) const
+{
+	OutWhere.Reset();
+	if (!Runner || Runner->MapAtSeat(ToStd(Station)))
+	{
+		return true;
+	}
+	OutWhere = ToF(Runner->CommanderAway());
+	return false;
+}
+
 TArray<FSimCrewMark> USimWorldSubsystem::GetCrewMarks(const FString& Station, FString& OutGraded) const
 {
 	TArray<FSimCrewMark> Out;
