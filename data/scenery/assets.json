@@ -1502,5 +1502,19 @@
     "ofab250": "sketchfab_ofab250_4ikalka",
     "s8": "sketchfab_s8_xfortunax",
     "tow": "sketchfab_tow_yousef"
-  }
+  },
+  "fonts": [
+    {
+      "id": "caveat",
+      "file": "unreal/SAM3D/Fonts/Caveat/Caveat-Regular.ttf",
+      "licence_file": "unreal/SAM3D/Fonts/Caveat/OFL.txt",
+      "origin": "https://github.com/googlefonts/caveat (fonts/ttf/Caveat-Regular.ttf; Google Fonts' ofl/caveat METADATA.pb: licence OFL, Latin and Cyrillic subsets)",
+      "author": "Impallari Type (Copyright 2014 The Caveat Project Authors)",
+      "licence": "OFL-1.1",
+      "redistributable": true,
+      "fetched": "2026-11-29",
+      "sha256": "7af58d70e539c9195cc328617a68c9961ed804a4404b0b818989ba7c013e8776",
+      "notes": "The officers' pencil on the held map (track O, O2: the handwriting font): the marks' labels and hours, drawn as a runtime font from the file (SimHeldMap.cpp's HandFont), the engine's own font where the file is absent. The OFL lets it be bundled and redistributed with the game, its licence's text beside it; it may not be sold on its own."
+    }
+  ]
 }

@@ -76,6 +76,18 @@ struct BatteryState {
     RegimentMemory regiment;  // O7
     // O7: the last rest place whose post relays by its line, and that post (ScenarioRunner::RelayPlaceHeld; "" none).
     std::string relay_place, relay_via;
+    // The regiment's posts where its commander had them (campaign/regiment_posts.hpp; empty: sited afresh), each open at
+    // its place (a move under way at the save: at the place it was going to), and where the battery commander had the post
+    // in control (told on the regiment's net; "" not told).
+    struct SavedPost {
+        std::string post, anchor, name;
+        double east_m = 0.0, north_m = 0.0;
+        double since_h = 0.0;  // open there since (campaign hours)
+        int moves = 0;
+    };
+    std::vector<SavedPost> posts;
+    std::string believed_cp, believed_cp_name;
+    double believed_cp_e_m = 0.0, believed_cp_n_m = 0.0;
 };
 
 // A task not carried out at the save is given again this far into the resumed session (as the bridges mission's order).

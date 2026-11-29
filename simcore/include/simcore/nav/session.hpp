@@ -232,6 +232,7 @@ public:
     const VisualRangeValues& Range() const { return range_; }
     // The country's origin: the roads' frame, which a session's ENU must share.
     const GeoPoint& Origin() const { return country_.ground.origin; }
+    const CountryDef& Country() const { return country_; }
 
     // The battery commander's march to an anchor (G2.3): from where the column stands, on the roads for its slowest, the
     // order to move off given at `move_off_s` (the start point's time follows from it); `night`: a march in the dark (R7: the

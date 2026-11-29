@@ -461,6 +461,7 @@ def build():
     document(L, 'radio_data_panel', 'Radio data (радиоданные)', 'radio_operator', 'table51', (0.0, 0.05), 'radio_data',
              "The radio data on the radio operator's table: each net's frequencies by number, the call signs, the changes.")
     journal(L)
+    working_map(L)
     document(L, 'talk_tables_panel', 'Talk tables ПТ-1, ПТ-2', 'battery_commander', 'desk', (-0.10, -0.22), 'talk_tables',
              "The talk tables on the commander's desk, in front of his R-123M (FuG-2), clear of the ДИ block.")
     p = L.panel('vs27_panel', 'VS-27 rectifier', 'radio_operator', 'vs27', (0.25, 0.14))
@@ -842,6 +843,23 @@ def document(L, pid, label, station, iid, at, kind_of, notes):
                                  'rrs_1986 (radio data issued against signature, kept at the station); fsrbit_pt',
                        'confidence': 'medium',
                        'notes': "What the paper holds is the scenario's: placeholders in the period's form."})
+
+
+def working_map(L):
+    """The battery commander's working map folded on his desk between the talk tables and the ДТ-2 block: a click opens it
+    (the M view). It goes with him: away at the regiment's briefing, the desk is bare (ScenarioRunner::DocumentText)."""
+    p = L.panel('working_map_panel', "The battery commander's working map", 'battery_commander', 'desk', (0.15, 0.11),
+                at=(-0.10, -0.0885), face='top', color='ivory',
+                notes="The battery commander's working map folded on his desk between the talk tables and the ДТ-2 block, where he "
+                      "plans at the post's table (voenizdat_osa_1991 pp. 240-245: the commander decides on his working map; "
+                      "docs/campaign/12_ORDERS_MAPS_AND_THE_CAMPAIGN.md section 5, the PU-12M's table). It goes with him: away at "
+                      "the regiment's briefing, the desk is bare. Its place on the desk is SAM3D's.")
+    L.displays.append({'id': 'working_map', 'label': 'Working map (рабочая карта)', 'kind': 'document', 'document': 'working_map',
+                       'panel': p, 'at_m': [0.0, 0.0], 'size_m': [0.15, 0.11],
+                       'source': "voenizdat_osa_1991 pp. 240-245 (the battery commander's working map); pvo_bu_x_1984 (the posts keep coded maps)",
+                       'confidence': 'medium',
+                       'notes': "The sheet's cover as folded; a click opens the map itself (the M view, SimHeldMap.cpp). What it holds is "
+                                "the battery commander's held map (simcore/command/held_map.hpp)."})
 
 
 def journal(L):

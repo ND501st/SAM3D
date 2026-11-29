@@ -177,9 +177,32 @@ SC_TEST("opening march (O6): the Pact's, NATO's and the neutral's campaigns star
         SC_EXPECT(p.InTime());
         std::printf("    %s: «К маршу!» %s, there %s, ready %s, by %s\n", war, r.TaskClock(p.march_at_s).c_str(), r.TaskClock(p.arrive_s).c_str(),
                     r.TaskClock(p.ready_s).c_str(), r.TaskClock(p.ready_by_s).c_str());
-        // The regiment's command post sets out for the district once the battery commander has left its briefing.
-        for (int i = 0; i < 12000 && s.RegimentGoing().empty() && s.RegimentCp() != r.Task().regiment_cp; ++i) s.Step(0.1);
-        SC_EXPECT(s.RegimentGoing() == r.Task().regiment_cp);
+        // The regiment's commander moves his command post after the battery's new area (his posts, by bounds), once the
+        // battery commander has left the briefing: the task's own regiment_cp is for a session without the posts.
+        const campaign::RegimentPosts* posts = s.RegimentPostsNow();
+        SC_EXPECT(posts != nullptr && posts->Find("regiment_kp") != nullptr);
+        if (posts == nullptr || posts->Find("regiment_kp") == nullptr) continue;
+        const Vec3 was = posts->Find("regiment_kp")->at;
+        // His map has the regiment's КП where he knows it stands.
+        {
+            const command::HeldMap held = s.HeldMapFor(r.BatteryCommanderPost());
+            const command::HeldMark* cpm = held.Find("command_post");
+            SC_EXPECT(cpm != nullptr && cpm->id == "rgt_cp" && cpm->points.size() == 1);
+            if (cpm != nullptr && cpm->points.size() == 1) SC_EXPECT(std::hypot(cpm->points[0].x - was.x, cpm->points[0].y - was.y) < 1.0);
+        }
+        // He moves it once the battery has set off (the КП follows its batteries): within two hours of the plan.
+        for (int i = 0; i < 72000 && posts->Find("regiment_kp")->moves == 0; ++i) s.Step(0.1);
+        const campaign::RegimentPost* kp = posts->Find("regiment_kp");
+        SC_EXPECT(kp->moves == 1 && kp->why == campaign::PostMoveWhy::Formation);
+        SC_EXPECT(s.BriefingTrip() != campaign::MissionSession::Trip::AtCp && s.BriefingTrip() != campaign::MissionSession::Trip::Driving);
+        SC_EXPECT(std::hypot(kp->to.x - main->at.east_m, kp->to.y - main->at.north_m) < std::hypot(was.x - main->at.east_m, was.y - main->at.north_m));
+        std::printf("    %s: the regiment's КП to move %.0f km, to %s\n", war, std::hypot(kp->to.x - was.x, kp->to.y - was.y) / 1000.0, kp->to_name.c_str());
+        // Told on the net that the ТПУ has control while the КП moves, his map shows the ТПУ (by what and when).
+        for (int i = 0; i < 1200; ++i) s.Step(0.1);
+        const command::HeldMap held = s.HeldMapFor(r.BatteryCommanderPost());
+        const command::HeldMark* cpm = held.Find("command_post");
+        SC_EXPECT(cpm != nullptr);
+        if (cpm != nullptr) std::printf("    %s: on his map: %s (%s, %s, %s)\n", war, cpm->label.c_str(), cpm->source.c_str(), cpm->means.c_str(), cpm->as_of.c_str());
     }
 }
 

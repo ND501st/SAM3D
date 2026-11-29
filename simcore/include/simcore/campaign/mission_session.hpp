@@ -59,6 +59,8 @@
 #include "simcore/campaign/outcomes.hpp"
 #include "simcore/campaign/briefings.hpp"
 #include "simcore/campaign/regiment.hpp"
+#include "simcore/campaign/regiment_posts.hpp"
+#include "simcore/command/post_siting.hpp"
 #include "simcore/geo.hpp"
 #include "simcore/ground_war/session_units.hpp"
 #include "simcore/scenario.hpp"
@@ -110,6 +112,10 @@ struct MissionSessionDef {
     double start_hour = -1.0;
     // Track O, O5: the battery's standing with the regiment as a save carried it (grading.hpp; null: none yet).
     const RegimentStanding* standing = nullptr;
+    // The regiment's posts sited and moved by its commander (command/post_siting.hpp's rules, relative to the data folder;
+    // "" none: its command post stands at its briefings' place, moved only by a task that names another, O6). Needs the
+    // regiment's tasking and the session's roads.
+    std::string post_siting;
 };
 
 class MissionSession {
@@ -197,8 +203,13 @@ public:
         } else if (d.battery != nullptr && d.battery->arrived_h >= 0.0) {
             in_line_h_ = d.battery->arrived_h;  // in line since it came
         }
+        if (!d.post_siting.empty() && regiment_) {  // the regiment's posts, sited and moved by its commander
+            if (!command::LoadPostSiting(data_dir, d.post_siting, posts_data_, &e)) return fail(e);
+            posts_on_ = runner_->Nav() != nullptr;
+            if (!posts_on_) Note("the regiment's posts: no roads in the session; its command post stands at its briefings' place");
+        }
         // O6: resumed with the regiment's command post moved: it stands there (its briefings, its nets and its radars).
-        if (d.battery != nullptr && !d.battery->regiment_cp.empty() && d.battery->regiment_cp != brief_.regiment.place) {
+        if (!posts_on_ && d.battery != nullptr && !d.battery->regiment_cp.empty() && d.battery->regiment_cp != brief_.regiment.place) {
             cp_place_ = d.battery->regiment_cp;
             const nav::SessionNav* nav = runner_->Nav();
             if (const nav::Anchor* a = nav != nullptr ? nav->GetAnchors().Find(cp_place_) : nullptr) runner_->MoveRegiment(a->at.east_m, a->at.north_m);
@@ -212,7 +223,10 @@ public:
             if (d.standing->days.back().campaign_h >= d.battery->campaign_h - 0.5) summing_lines_ = d.standing->days.back().lines;
         }
         StartBriefings(d.briefing_due);
-        if (d.faction.empty()) return true;
+        if (d.faction.empty()) {
+            SitePosts(d);
+            return true;
+        }
         if (clock_start_s < 0.0) return fail(d.scenario + ": no \"clock_start\" to put the air war's day on");
         faction_file_ = "air_war/faction_" + d.faction + ".json";
         theatre_file_ = d.theatre;
@@ -280,6 +294,7 @@ public:
         seed_ = seed;
         u2_radius_m_ = d.u2_radius_m;
         StartGroundUnits();
+        SitePosts(d);
         return true;
     }
 
@@ -294,6 +309,7 @@ public:
         if (osa_) SyncOsa();
         StepBriefings();
         FollowRegiment();
+        StepPosts();
         StepGroundUnits(false);
         PumpFronts();
         CarryTheMove();
@@ -317,6 +333,7 @@ public:
             if (watch_.Bound()) watch_.Fill(pic, campaign_->Now());
             FillStanding(pic);
             FillO7(pic);
+            PostsDecide(pic);
             RegimentDecides(pic, briefing);
             if (briefing) task_seen_given_s_ = runner_->Def().task_given_s;  // decided again on a load of the briefing's
         }
@@ -409,6 +426,10 @@ public:
     // O6: the place of the regiment's command post (its briefings there) and where its column is going ("" not moving).
     const std::string& RegimentCp() const { return CpPlace(); }
     const std::string& RegimentGoing() const { return cp_going_; }
+    // The regiment's posts as its commander has them (null: none in this session, MissionSessionDef::post_siting).
+    const RegimentPosts* RegimentPostsNow() const { return posts_on_ ? &posts_ : nullptr; }
+    // Times the battery commander drove to the post in control and found it gone from where he believed it.
+    int SentOnToPost() const { return sent_on_; }
     // O6: the column's way to `to` when the roads give none (FollowRegiment's fallback; a test drives it directly).
     void RegimentAcrossCountry(const std::string& to) {
         nav::SessionMoverDef col;
@@ -554,7 +575,26 @@ public:
         s.at = at_;
         s.arrived_h = arrived_h_ >= kNeverH ? -1.0 : arrived_h_;
         s.crew_grades = CrewGradesAll();  // O5: his marks for his crews, as his log has them
-        s.regiment_cp = CpPlace();        // O6: a move it is on is made again from there
+        s.regiment_cp = posts_on_ ? std::string() : CpPlace();  // O6: a move it is on is made again from there
+        if (posts_on_) {  // the regiment's posts, each open where it stands or is going to
+            for (const RegimentPost& p : posts_.Posts()) {
+                BatteryState::SavedPost sp;
+                const bool moving = p.stage == PostStage::Closing || p.stage == PostStage::Moving;
+                sp.post = p.post;
+                sp.anchor = p.anchor;
+                sp.name = moving ? p.to_name : p.name;
+                const Vec3 at = moving ? p.to : p.at;
+                sp.east_m = at.x;
+                sp.north_m = at.y;
+                sp.since_h = h0_ + (moving ? r.Time() : p.since_s) / 3600.0;
+                sp.moves = p.moves;
+                s.posts.push_back(sp);
+            }
+            s.believed_cp = r.BelievedRegimentCp();
+            s.believed_cp_name = r.BelievedRegimentCpName();
+            s.believed_cp_e_m = r.BelievedRegimentCpAt().x;
+            s.believed_cp_n_m = r.BelievedRegimentCpAt().y;
+        }
         s.relay_place = r.RelayPlaceHeld();  // O7: the rest place's post that relays by its line
         s.relay_via = r.RelayViaHeld();
         if (regiment_) {                  // O7: the regiment's redeployments under way
@@ -1027,8 +1067,11 @@ private:
         const Battery* b = runner_->GetBattery();
         const Vec3 post = b != nullptr && b->Own() != nullptr ? b->Own()->position : runner_->UnitPosition();
         nav::RouteRequest q;
-        q.from = back ? cp->at : MapPoint{post.x, post.y};
-        q.to = back ? MapPoint{post.x, post.y} : cp->at;
+        // Out to where he believes the post in control stands (sent on from there if it is not); back from where it is.
+        const MapPoint there = back ? cp->at : DriveTo(cp->at);
+        q.from = back ? cp->at : drive_on_ ? drive_to_ : MapPoint{post.x, post.y};
+        q.to = back ? MapPoint{post.x, post.y} : there;
+        if (!back) drive_to_ = there;
         q.mobility = mob;
         q.swim = false;
         const nav::Route route = nav->Graph().Find(q);
@@ -1072,7 +1115,7 @@ private:
         const Vec3 post = b != nullptr && b->Own() != nullptr ? b->Own()->position : runner_->UnitPosition();
         nav::RouteRequest q;
         q.from = MapPoint{post.x, post.y};
-        q.to = cp->at;
+        q.to = DriveTo(cp->at);
         q.mobility = mob;
         q.swim = false;
         const nav::Route route = nav->Graph().Find(q);
@@ -1101,6 +1144,9 @@ private:
             }
             case Trip::Driving:
                 if (!CarArrived()) break;
+                if (posts_on_ && SendOn()) break;  // the post is not where he believed: sent on
+                if (posts_on_) KnowControlPost();
+                drive_on_ = false;
                 trip_ = Trip::AtCp;
                 r.SetCommanderAway(TripName(trip_));
                 if (now >= next_brief_s_ + rb.wait_s) {  // too late: the chief of staff went on without him
@@ -1147,12 +1193,18 @@ private:
     }
     // ---- Track O, O6: the regiment moves with the division ----
     // The place of the regiment's command post now: its briefings are held there.
-    const std::string& CpPlace() const { return cp_place_.empty() ? brief_.regiment.place : cp_place_; }
+    const std::string& CpPlace() const {
+        if (posts_on_) {  // the post in control: the КП, or the ТПУ while the КП moves
+            if (const RegimentPost* c = posts_.Control()) return c->anchor;
+        }
+        return cp_place_.empty() ? brief_.regiment.place : cp_place_;
+    }
     // A task that names another command post for the regiment (the division's move: the opening march): its column of
     // the command post leaves once the battery commander has left its briefing, goes there on the roads, and from its
     // arrival the regiment's post and its own radars stand there and its briefings are held there. The battery commander
     // knows where from the order; nobody is told the column's road.
     void FollowRegiment() {
+        if (posts_on_) return;  // its commander moves the posts (StepPosts)
         ScenarioRunner& r = *runner_;
         nav::SessionNav* nav = r.MutableNav();
         if (nav == nullptr) return;
@@ -1174,12 +1226,19 @@ private:
         }
         if (!r.HasTask() || r.Task().regiment_cp.empty() || r.Task().regiment_cp == CpPlace()) return;
         if (brief_.present && (trip_ == Trip::AtCp || trip_ == Trip::Driving)) return;  // after its briefing
+        SendCpColumn(r.Task().regiment_cp);
+    }
+    // The column of the regiment's command post sent from its place to `to` on the roads (across country without one).
+    void SendCpColumn(const std::string& to) {
+        ScenarioRunner& r = *runner_;
+        nav::SessionNav* nav = r.MutableNav();
+        if (nav == nullptr) return;
         nav::SessionMoverDef col;
         col.id = kRegimentColumnId;
         col.kind = "convoy";
         col.mobility = brief_.present ? brief_.regiment.car_mobility : std::string("truck");
-        col.from = CpPlace();
-        col.to = r.Task().regiment_cp;
+        col.from = posts_on_ ? std::string(kKpPlaceId) : CpPlace();
+        col.to = to;
         col.depart_s = r.Time();
         col.vehicles = kRegimentColumnVehicles;
         col.spacing_m = 50.0;
@@ -1226,6 +1285,7 @@ private:
         const nav::Anchor* b = nav != nullptr ? nav->GetAnchors().Find(col.to) : nullptr;
         const nav::Mobility* mob = nav != nullptr ? nav->MobilityClasses().Find(col.mobility) : nullptr;
         if (a == nullptr || b == nullptr || mob == nullptr || !(mob->cross_country_mps > 0.0)) {
+            if (posts_on_) return;  // the post's move ends at its reckoned time (RegimentPosts)
             cp_place_ = col.to;  // nothing to reckon with: the briefings, the post and its radars are there
             if (b != nullptr) r.MoveRegiment(b->at.east_m, b->at.north_m);
             return;
@@ -1235,6 +1295,260 @@ private:
         cp_overland_s_ = r.Time() + dist_m / mob->cross_country_mps;
         Note("the regiment's command post leaves " + r.PlaceNameOf(col.from) + " for " + r.PlaceNameOf(col.to) + " across country");
     }
+    // ---- The regiment's posts, sited and moved by its commander (command/post_siting.hpp, campaign/regiment_posts.hpp) ----
+    // At the start: each post sited against the regiment's battle formation (or where a save had it), its place on the
+    // roads moved there, the КП's radars and net with it, the battery commander knowing where it stands from his order.
+    void SitePosts(const MissionSessionDef& d) {
+        if (!posts_on_) return;
+        nav::SessionNav* nav = runner_->MutableNav();
+        if (nav == nullptr) {
+            posts_on_ = false;
+            return;
+        }
+        command::SitingGround g;
+        g.graph = &nav->Graph();
+        g.country = &nav->Country();
+        posts_.Init(posts_data_, g, [this](const Vec3& a, const Vec3& b) { return PostDriveS(a, b); },
+                    [this](const std::string& post, const Vec3& at, std::string& name) {
+                        name = PlaceName(at);
+                        const command::PostSitingRule* rule = posts_data_.Find(post);
+                        return rule != nullptr && !rule->place.empty() ? rule->place : post;
+                    });
+        posts_.SetArrived([this](const RegimentPost& p) { return p.post != "regiment_kp" || ColumnThere(); });
+        // The direction away from the enemy where there is no line of contact: the mission's own, from the battery to the
+        // regiment's command post its author put behind it.
+        const Vec3 ours = OurBatteryAt();
+        if (const nav::Anchor* a = nav->GetAnchors().Find(kKpPlaceId)) {
+            const Vec3 d2{a->at.east_m - ours.x, a->at.north_m - ours.y, 0.0};
+            const double n = std::hypot(d2.x, d2.y);
+            if (n > 100.0) posts_away_ = d2 * (1.0 / n);
+        }
+        posts_raids_h_ = campaign_ ? campaign_->Now() : -1e18;  // the raids before the session were weighed before it
+        const PostFormation f = Formation();
+        const bool resumed = d.battery != nullptr && !d.battery->posts.empty();
+        if (resumed) {
+            std::vector<RegimentPost> ps;
+            for (const BatteryState::SavedPost& sp : d.battery->posts) {
+                RegimentPost p;
+                p.post = sp.post;
+                p.anchor = sp.anchor;
+                p.name = sp.name;
+                p.at = Vec3{sp.east_m, sp.north_m, 0.0};
+                p.since_s = (sp.since_h - h0_) * 3600.0;
+                p.moves = sp.moves;
+                p.sited_for = f.Centre();
+                p.reason = "where the regiment's commander had it";
+                ps.push_back(p);
+            }
+            posts_.Restore(ps);
+        } else {
+            posts_.SiteAll(f, 0.0);
+        }
+        for (const RegimentPost& p : posts_.Posts()) {
+            PlacePost(p);
+            Note("the regiment's " + posts_.Abbr(p.post) + (resumed ? " stands at " : " sited at ") + p.name + ": " + p.reason);
+        }
+        if (resumed && !d.battery->believed_cp.empty()) {
+            runner_->SetBelievedRegimentCp(d.battery->believed_cp, d.battery->believed_cp_name,
+                                           Vec3{d.battery->believed_cp_e_m, d.battery->believed_cp_n_m, 0.0});
+        } else if (const RegimentPost* kp = posts_.Find("regiment_kp")) {
+            runner_->SetBelievedRegimentCp(kp->anchor, kp->name, kp->at);
+        }
+    }
+    // A post's place on the session's roads at where it stands now: the КП's radars and the regiment's net with it, the
+    // chain's place moved for the pipeline.
+    void PlacePost(const RegimentPost& p) {
+        nav::SessionNav* nav = runner_->MutableNav();
+        if (nav == nullptr) return;
+        nav->MutableAnchors().Put(p.anchor, "place", MapPoint{p.at.x, p.at.y}, p.name);
+        if (p.post == "regiment_kp") runner_->MoveRegiment(p.at.x, p.at.y);
+        if (net_ && campaign_) net_->MovePlace(p.anchor, campaign_->Now(), ToTheatre(p.at));
+        drive_s_ = -1.0;
+    }
+    // The commander decides on what reached him: the attacks reported since he last decided, the battery's new area.
+    void PostsDecide(const RegimentPicture& pic) {
+        if (!posts_on_ || !posts_.Ready()) return;
+        std::vector<Vec3> attacks;
+        double latest = posts_raids_h_;
+        for (const RegimentPicture::Raid& x : pic.raids) {
+            if (x.reached_h > posts_raids_h_ + 1e-9) attacks.push_back(x.at);
+            latest = std::max(latest, x.reached_h);
+        }
+        posts_raids_h_ = latest;
+        // Not in a decisive moment: a raid in the sky, or the battery commanders' briefing he is holding (or one coming to it).
+        const bool briefing = brief_.present && (trip_ == Trip::AtCp || trip_ == Trip::Driving);
+        const bool quiet = !(live_ && live_->Active()) && !briefing;
+        for (const PostEvent& ev : posts_.Decide(Formation(), runner_->Time(), attacks, quiet)) Note("the regiment's posts: " + ev.text);
+    }
+    // The moves carried out: the КП's column on the roads, the net worked from the ТПУ while it moves, the battery told
+    // on the regiment's net where the post in control is (pl_rssp_1980 § 84).
+    void StepPosts() {
+        if (!posts_on_ || !posts_.Ready()) return;
+        ScenarioRunner& r = *runner_;
+        // The battery has set off for its task's area: the regiment's commander has it there from now (OurBatteryAt).
+        if (const Battery* b = r.GetBattery(); b != nullptr && r.HasTask()) {
+            const Battery::Mode m = b->CurrentMode();
+            if (m == Battery::Mode::Forming || m == Battery::Mode::Marching) posts_march_to_ = r.Task().main;
+        }
+        for (const PostEvent& ev : posts_.Step(r.Time())) {
+            const RegimentPost* p = posts_.Find(ev.post);
+            if (p == nullptr) continue;
+            Note("the regiment's posts: " + ev.text);
+            const bool kp = ev.post == "regiment_kp";
+            if (ev.kind == PostEvent::Kind::Closed && kp) {
+                if (nav::SessionNav* nav = r.MutableNav()) nav->MutableAnchors().Put(kKpNextId, "point", MapPoint{p->to.x, p->to.y}, p->to_name);
+                SendCpColumn(kKpNextId);
+                const RegimentPost* c = posts_.Control();
+                if (c != nullptr && c != p) {
+                    r.SetRegimentNetFrom(&c->at);
+                    TellControl(*c, "Regiment to the battery: the " + posts_.Abbr("regiment_kp") + " is closing down to move; control from the " +
+                                        posts_.Abbr(c->post) + ", " + c->name + ".");
+                }
+            } else if (ev.kind == PostEvent::Kind::Arrived) {
+                PlacePost(*p);
+            } else if (ev.kind == PostEvent::Kind::Opened && kp) {
+                r.SetRegimentNetFrom(nullptr);
+                TellControl(*p, "Regiment to the battery: the " + posts_.Abbr("regiment_kp") + " is open at " + p->name + "; work the " +
+                                    posts_.Abbr("regiment_kp") + ".");
+            }
+        }
+    }
+    void TellControl(const RegimentPost& c, const std::string& text) {
+        if (!runner_->RegimentTellsControlPost(c.anchor, c.name, c.at, text, kRegimentTellsS)) Note("not told (no R-111 in the session): " + text);
+    }
+    // The КП's column there (or never sent: its move ends at the reckoned time).
+    bool ColumnThere() {
+        if (cp_going_.empty()) return true;
+        if (cp_overland_s_ >= 0.0) {
+            if (runner_->Time() < cp_overland_s_) return false;
+        } else {
+            const nav::SessionNav* nav = runner_->Nav();
+            const nav::Mover* m = nav != nullptr ? nav->GetMovers().Find(kRegimentColumnId) : nullptr;
+            if (m != nullptr && m->state != nav::MoverState::Arrived) return false;
+        }
+        cp_going_.clear();
+        cp_overland_s_ = -1.0;
+        return true;
+    }
+    // The regiment's battle formation as its commander has it: the battery played (OurBatteryAt) and the regiment's
+    // other batteries within reach of a post's sets, and the direction away from the enemy (the line of contact's).
+    PostFormation Formation() const {
+        PostFormation f;
+        const Vec3 ours = OurBatteryAt();
+        f.batteries.push_back(ours);
+        if (campaign_) {
+            const airwar::TheatreDef& th = campaign_->Data().theatre;
+            for (const std::string& id : posts_data_.batteries) {
+                for (std::size_t i = 0; i < th.objects.size(); ++i) {
+                    if (th.objects[i].id != id) continue;
+                    const Vec3 at = FromTheatre(campaign_->Truth()[i].pos);
+                    if (std::hypot(at.x - ours.x, at.y - ours.y) <= posts_data_.formation_m) f.batteries.push_back(at);
+                }
+            }
+        }
+        f.away = posts_away_;
+        if (campaign_ && !campaign_->FrontLine().Empty()) {
+            const Vec3 c = f.Centre();
+            const auto depth = [this](const Vec3& p) {
+                const airwar::FrontPlace pl = campaign_->FrontLine().Place(ToTheatre(p));
+                return pl.side * pl.distance_m;
+            };
+            const double gx = depth(c + Vec3{2000.0, 0.0, 0.0}) - depth(c - Vec3{2000.0, 0.0, 0.0});
+            const double gy = depth(c + Vec3{0.0, 2000.0, 0.0}) - depth(c - Vec3{0.0, 2000.0, 0.0});
+            const double n = std::hypot(gx, gy);
+            if (n > 100.0) f.away = Vec3{gx / n, gy / n, 0.0};
+            f.front_m = &FrontM;
+            f.front_ctx = this;
+        }
+        return f;
+    }
+    static double FrontM(const void* ctx, const Vec3& p) {
+        const MissionSession* s = static_cast<const MissionSession*>(ctx);
+        const airwar::FrontPlace pl = s->campaign_->FrontLine().Place(s->ToTheatre(p));
+        return pl.side > 0.0 ? pl.distance_m : 0.0;
+    }
+    // Where the regiment's commander has the battery played: where it stands, or once it is on the march to its task's
+    // area, that area (the КП follows its batteries, pl_rssp_1980 § 83: it is not sited at an area the battery has not
+    // been ordered to, nor dragged along the march's every bound).
+    Vec3 OurBatteryAt() const {
+        const ScenarioRunner& r = *runner_;
+        const nav::SessionNav* nav = r.Nav();
+        if (r.HasTask() && nav != nullptr && !posts_march_to_.empty() && posts_march_to_ == r.Task().main) {
+            if (const nav::Anchor* a = nav->GetAnchors().Find(r.Task().main)) return Vec3{a->at.east_m, a->at.north_m, 0.0};
+        }
+        const Vec3 c = BatteryCentre();
+        return Vec3{c.x, c.y, 0.0};
+    }
+    // A post's drive between two places on the roads (the staff's cars), else across country.
+    double PostDriveS(const Vec3& a, const Vec3& b) const {
+        const nav::SessionNav* nav = runner_->Nav();
+        const nav::Mobility* mob =
+            nav != nullptr ? nav->MobilityClasses().Find(brief_.present ? brief_.regiment.car_mobility : std::string("truck")) : nullptr;
+        const double straight = std::hypot(b.x - a.x, b.y - a.y);
+        if (mob == nullptr) return straight / kPostOverlandMps;
+        nav::RouteRequest q;
+        q.from = MapPoint{a.x, a.y};
+        q.to = MapPoint{b.x, b.y};
+        q.mobility = mob;
+        q.swim = false;
+        const nav::Route route = nav->Graph().Find(q);
+        if (route.found) return route.time_s;
+        return straight / (mob->cross_country_mps > 0.0 ? mob->cross_country_mps : kPostOverlandMps);
+    }
+    // A place as the staff writes it: "the woods 2.3 km north-east of Lazne".
+    std::string PlaceName(const Vec3& at) const {
+        const nav::SessionNav* nav = runner_->Nav();
+        if (nav == nullptr) return "a place";
+        command::SitingGround g;
+        g.graph = &nav->Graph();
+        g.country = &nav->Country();
+        const std::string ground = command::detail::GroundAt(g, at.x, at.y) == nav::Ground::Woods ? "the woods" : "open ground";
+        const CountrySettlementDef* best = nullptr;
+        double bd = 1e18;
+        for (const CountrySettlementDef& st : nav->Country().settlements) {
+            const double dd = std::hypot(at.x - st.centre.east_m, at.y - st.centre.north_m);
+            if (dd < bd) {
+                bd = dd;
+                best = &st;
+            }
+        }
+        if (best == nullptr) return ground;
+        static const char* const kPoints[8] = {"north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"};
+        double az = RadToDeg(std::atan2(at.x - best->centre.east_m, at.y - best->centre.north_m));
+        if (az < 0.0) az += 360.0;
+        const int k = static_cast<int>(std::lround(az / 45.0)) % 8;
+        char b[200];
+        std::snprintf(b, sizeof(b), "%s %.1f km %s of %s", ground.c_str(), bd / 1000.0, kPoints[k], best->name.c_str());
+        return b;
+    }
+    // Where the battery commander drives to for the briefing: where he believes the post in control is.
+    MapPoint DriveTo(const MapPoint& actual) const {
+        if (!posts_on_ || drive_on_ || runner_->BelievedRegimentCp().empty()) return actual;
+        const Vec3& b = runner_->BelievedRegimentCpAt();
+        return MapPoint{b.x, b.y};
+    }
+    // He came to where he believed the post was and it is not there: a guide left at its old place sends him on, else he
+    // asks the way on the regiment's net. True: on the road again.
+    bool SendOn() {
+        const nav::SessionNav* nav = runner_->Nav();
+        const nav::Anchor* cp = nav != nullptr ? nav->GetAnchors().Find(CpPlace()) : nullptr;
+        if (cp == nullptr || drive_on_) return false;
+        if (std::hypot(cp->at.east_m - drive_to_.east_m, cp->at.north_m - drive_to_.north_m) < kFoundPostM) return false;
+        const RegimentPost* guide = posts_.GuideAt(Vec3{drive_to_.east_m, drive_to_.north_m, 0.0}, runner_->Time(), kFoundPostM);
+        Note(std::string("the battery commander found the regiment's post gone from ") + runner_->BelievedRegimentCpName() +
+             (guide != nullptr ? ": the guide left there sends him on to " : ": nobody there; he asks the way on the regiment's net and drives on to ") +
+             cp->name);
+        ++sent_on_;
+        drive_on_ = true;
+        if (StartDrive(false)) return true;
+        drive_on_ = false;
+        return false;
+    }
+    // At the post in control: he knows where it stands now.
+    void KnowControlPost() {
+        if (const RegimentPost* c = posts_.Control()) runner_->SetBelievedRegimentCp(c->anchor, c->name, c->at, true);
+    }
+
     // The briefing as a scene: its items in order, each said by its officer, heard by the battery commander there.
     void HoldBriefing() {
         brief_held_ = true;
@@ -1911,6 +2225,20 @@ private:
     // O6: the regiment's command post (a place: its briefings there) and where its column is going ("" not moving).
     std::string cp_place_;
     std::string cp_going_;
+    // The regiment's posts (command/post_siting.hpp, campaign/regiment_posts.hpp; posts_on_ false: none).
+    static constexpr const char* kKpPlaceId = "rgt_cp";          // the chain's place the КП is
+    static constexpr const char* kKpNextId = "rgt15_kp_next";    // where the КП's column is going
+    static constexpr double kFoundPostM = 1000.0;                 // he finds the post when he comes this near it
+    command::PostSitingData posts_data_;
+    RegimentPosts posts_;
+    bool posts_on_ = false;
+    double posts_raids_h_ = -1e18;  // the latest report of a raid the commander has weighed (campaign hours)
+    Vec3 posts_away_{0.0, -1.0, 0.0};
+    bool drive_on_ = false;         // the battery commander sent on from where he believed the post was
+    MapPoint drive_to_;             // where his car is driving to for the briefing
+    int sent_on_ = 0;               // times he found the post gone from where he believed it
+    std::string posts_march_to_;    // the task's area the battery has set off for ("" not on its way to one)
+    static constexpr double kPostOverlandMps = 5.0;  // sam3d: a post's vehicles with no mobility class known
     double cp_overland_s_ = -1.0;  // O6: across country, the reckoned arrival (< 0: by the roads, or not moving)
     std::unique_ptr<airwar::LivePackages> live_;
     std::unique_ptr<RegimentTasking> regiment_;

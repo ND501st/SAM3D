@@ -19,9 +19,11 @@ void ASimCabinHUD::DrawHUD()
 	// M: the holder's map full screen (track O, O2); while it is open it has the keys and the mouse, and nothing else is drawn.
 	ASimOsaVehicle* MapVehicle = OwnerPc != nullptr ? Cast<ASimOsaVehicle>(OwnerPc->GetPawn()) : nullptr;
 	TickHeldMapShot(Sim, MapVehicle, OwnerPc);
+	// The PU-12M's table: a click on the working map on the commander's desk opens it as M does.
+	const bool bTableClicked = MapVehicle != nullptr && MapVehicle->TakeWorkingMapRequest() && !bShowHeldMap;
 	if (OwnerPc != nullptr && MapVehicle != nullptr && Sim != nullptr && Sim->IsScenarioRunning() && !MapVehicle->IsMissionMenuOpen() &&
 		!MapVehicle->IsAtJournal() && !MapVehicle->IsCrewMenuOpen() &&
-		(OwnerPc->WasInputKeyJustPressed(EKeys::M) || (bShowHeldMap && OwnerPc->WasInputKeyJustPressed(EKeys::Escape))))
+		(bTableClicked || OwnerPc->WasInputKeyJustPressed(EKeys::M) || (bShowHeldMap && OwnerPc->WasInputKeyJustPressed(EKeys::Escape))))
 	{
 		FString Where;
 		if (!bShowHeldMap && !Sim->IsMapAtSeat(MapVehicle->GetStationId(), Where))

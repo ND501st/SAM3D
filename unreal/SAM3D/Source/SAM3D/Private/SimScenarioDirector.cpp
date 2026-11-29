@@ -204,6 +204,7 @@ void ASimScenarioDirector::StartScenario(USimWorldSubsystem* Sim)
 	const bool bCampaign = !CampaignWar.IsEmpty();
 	if (bCampaign ? !Sim->StartCampaign(CampaignWar, StartSeat, Error) : !Sim->LoadScenario(ScenarioFile, Error))
 	{
+		UE_LOG(LogSAM3D, Warning, TEXT("%s failed to load: %s"), bCampaign ? TEXT("The campaign") : TEXT("Scenario"), *Error);
 		if (GEngine != nullptr)
 		{
 			GEngine->AddOnScreenDebugMessage(-1, 30.0f, FColor::Red,

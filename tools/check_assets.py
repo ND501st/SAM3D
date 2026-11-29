@@ -63,7 +63,38 @@ def problems(register, tracked, is_ignored, libraries=None):
             out.append(f"{aid}: {f} is tracked by git")
         if not is_ignored(f):
             out.append(f"{aid}: {f} is not ignored by git (.gitignore: unreal/**/Content/ThirdParty/)")
+    out.extend(font_problems(register, tracked))
     return out
+
+
+FONT_LICENCES = ("OFL-1.1",)
+
+
+def font_problems(register, tracked, file_hash=None):
+    """The register's fonts ("fonts"): each a file in the repository under a licence that lets it be redistributed
+    (the SIL Open Font License), with its author and its licence's text tracked beside it, and, given a function
+    hashing a file, the SHA-256 the register recorded."""
+    out = []
+    for font in register.get("fonts", []):
+        fid = font.get("id", "?")
+        if font.get("licence") not in FONT_LICENCES:
+            out.append(f"{fid}: font licence {font.get('licence')!r} is not one of {', '.join(FONT_LICENCES)}")
+        if not font.get("author"):
+            out.append(f"{fid}: a font needs its author, for the credits")
+        path = font.get("file", "")
+        if path not in tracked:
+            out.append(f"{fid}: {path} is not tracked by git")
+        licence_text = font.get("licence_file", "")
+        if licence_text not in tracked:
+            out.append(f"{fid}: its licence's text {licence_text or '(none named)'} is not tracked beside it (OFL 1.1, condition 2)")
+        if file_hash is not None and path in tracked and file_hash(path) != font.get("sha256"):
+            out.append(f"{fid}: {path} does not match the register's sha256")
+    return out
+
+
+def sha256_of(path):
+    import hashlib
+    return hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
 
 
 def git_tracked():
@@ -86,7 +117,9 @@ def library_ids():
 
 def main(argv=None):
     register = json.loads((ROOT / "data" / "scenery" / "assets.json").read_text(encoding="utf-8"))
-    found = problems(register, git_tracked(), git_ignored, library_ids())
+    tracked = git_tracked()
+    found = problems(register, tracked, git_ignored, library_ids())
+    found.extend(p for p in font_problems(register, tracked, sha256_of) if "sha256" in p)
     # The folders themselves must be ignored even while the register is empty.
     for d in THIRD_PARTY_DIRS:
         if not git_ignored(d + "probe.uasset"):

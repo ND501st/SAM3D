@@ -10,6 +10,7 @@
   "u2_radius_km": 20,
   "seed": 6,
   "briefings": "campaign/briefings.json",
+  "post_siting": "command/post_siting.json",
   "adversaries": [
     {
       "id": "rebels",

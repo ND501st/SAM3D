@@ -11,6 +11,8 @@
 
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
+#include "Engine/Font.h"
+#include "Fonts/CompositeFont.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/PlatformMisc.h"
@@ -50,6 +52,31 @@ const FLinearColor CTown(0.27f, 0.24f, 0.22f, 0.9f);
 const FLinearColor CRed(0.80f, 0.10f, 0.08f, 1.0f);
 const FLinearColor CBlue(0.08f, 0.22f, 0.78f, 1.0f);
 const FLinearColor CStamp(0.75f, 0.10f, 0.10f, 0.85f);
+
+// The officers' pencil: Caveat (OFL 1.1, Impallari Type; data/scenery/assets.json's "fonts", docs/scenery/ASSETS.md),
+// read at run time from unreal/SAM3D/Fonts/ as a runtime-cached font, so nothing is imported into the editor. Null
+// where the file is absent: the caller falls back to the engine's small font.
+UFont* HmHandFont()
+{
+	static TWeakObjectPtr<UFont> Cached;
+	static bool bTried = false;
+	if (Cached.IsValid()) return Cached.Get();
+	if (bTried) return nullptr;
+	bTried = true;
+	const FString Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Fonts/Caveat/Caveat-Regular.ttf"));
+	if (!FPaths::FileExists(Path))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("SAM3D: no handwriting font at %s; the map's pencil is the engine's font"), *Path);
+		return nullptr;
+	}
+	UFont* Font = NewObject<UFont>(GetTransientPackage(), TEXT("SimHandFont"));
+	Font->AddToRoot();
+	Font->FontCacheType = EFontCacheType::Runtime;
+	Font->LegacyFontSize = 15;
+	Font->GetMutableInternalCompositeFont().DefaultTypeface.Fonts.Add(FTypefaceEntry(TEXT("Regular"), Path, EFontHinting::Default, EFontLoadingPolicy::LazyLoad));
+	Cached = Font;
+	return Font;
+}
 
 uint32 HmHash(uint32 X)
 {
@@ -230,6 +257,8 @@ void ASimCabinHUD::DrawHeldMap(USimWorldSubsystem* Sim, ASimOsaVehicle* Vehicle,
 	FSimHeldMapState& S = *HeldMapState;
 	UFont* Small = GEngine != nullptr ? GEngine->GetSmallFont() : nullptr;
 	UFont* Medium = GEngine != nullptr ? GEngine->GetMediumFont() : nullptr;
+	UFont* Hand = HmHandFont();
+	if (Hand == nullptr) Hand = Small;
 	const double Now = GetWorld() != nullptr ? GetWorld()->GetRealTimeSeconds() : 0.0;
 	const FString Station = Vehicle->GetStationId();
 	const simcore::ScenarioRunner* R = Sim->GetScenarioRunner();
@@ -745,7 +774,7 @@ void ASimCabinHUD::DrawHeldMap(USimWorldSubsystem* Sim, ASimOsaVehicle* Vehicle,
 	auto Unclutter = [&](const FString& L, double X, double Y) -> double
 	{
 		float Tw = 0.0f, Tl = 0.0f;
-		GetTextSize(L, Tw, Tl, Small);
+		GetTextSize(L, Tw, Tl, Hand);
 		const double Step = FMath::Max(static_cast<double>(Tl), 10.0);
 		for (int32 Tries = 0; Tries < 8; ++Tries)
 		{
@@ -762,7 +791,7 @@ void ASimCabinHUD::DrawHeldMap(USimWorldSubsystem* Sim, ASimOsaVehicle* Vehicle,
 	{
 		FString L = HmF(M.label);
 		if (!M.as_of.empty() && M.origin == MarkOrigin::Copied && M.as_of != "the plan") L += TEXT(" ") + HmF(M.as_of);
-		Text(L, Colour, P.X + 7.0, Unclutter(L, P.X + 7.0, P.Y - 6.0), Small);
+		Text(L, Colour, P.X + 7.0, Unclutter(L, P.X + 7.0, P.Y - 6.0), Hand);
 	};
 	auto DrawMark = [&](const HeldMark& M, uint32 Seed)
 	{
@@ -817,7 +846,7 @@ void ASimCabinHUD::DrawHeldMap(USimWorldSubsystem* Sim, ASimOsaVehicle* Vehicle,
 			else
 			{
 				const FVector2D Lp = P0 + Toward(Mid) * Rpx * 0.85;
-				Text(HmF(M.label), Colour, Lp.X, Unclutter(HmF(M.label), Lp.X, Lp.Y), Small);
+				Text(HmF(M.label), Colour, Lp.X, Unclutter(HmF(M.label), Lp.X, Lp.Y), Hand);
 				NearSegment(M, P0, P0 + Toward(Mid) * Rpx);
 			}
 			return;
@@ -1001,6 +1030,14 @@ void ASimCabinHUD::DrawHeldMap(USimWorldSubsystem* Sim, ASimOsaVehicle* Vehicle,
 			Circle(P0, 4.0, Colour, 1.4f, false, Seed);
 			if (M.id.find("halt") != std::string::npos) DrawRect(Colour, static_cast<float>(P0.X) - 1.5f, static_cast<float>(P0.Y) - 1.5f, 3.0f, 3.0f);
 		}
+		else if (M.kind == "command_post")
+		{
+			// Track O: the regiment's post in control where he was told it stands: the staff and its flag.
+			Pencil(P0, P0 + FVector2D(0.0, -16.0), Colour, Th, Seed);
+			Pencil(P0 + FVector2D(0.0, -16.0), P0 + FVector2D(10.0, -16.0), Colour, Th, Seed + 1u);
+			Pencil(P0 + FVector2D(10.0, -16.0), P0 + FVector2D(10.0, -9.0), Colour, Th, Seed + 2u);
+			Pencil(P0 + FVector2D(10.0, -9.0), P0 + FVector2D(0.0, -9.0), Colour, Th, Seed + 3u);
+		}
 		else if (M.kind == "axis")
 		{
 			Pencil(P0 + FVector2D(-8.0, 0.0), P0 + FVector2D(8.0, 0.0), Colour, 2.4f, Seed);
@@ -1097,6 +1134,7 @@ void ASimCabinHUD::DrawHeldMap(USimWorldSubsystem* Sim, ASimOsaVehicle* Vehicle,
 	Key(TEXT("attack, helicopter, jammer line"), Stroke(CBlue, 2.4f));
 	Key(TEXT("our aviation's corridor, zone"), [this](float X, float Y) { DrawLine(X - 11.0f, Y - 4.0f, X - 2.0f, Y - 4.0f, CRed, 1.2f); DrawLine(X + 2.0f, Y + 4.0f, X + 11.0f, Y + 4.0f, CRed, 1.2f); });
 	Key(TEXT("forward edge (as reported)"), Stroke(CRed, 3.0f));
+	Key(TEXT("the regiment's post in control (КП, ТПУ)"), [this](float X, float Y) { DrawLine(X - 4.0f, Y + 7.0f, X - 4.0f, Y - 7.0f, CRed, 1.5f); DrawLine(X - 4.0f, Y - 7.0f, X + 5.0f, Y - 7.0f, CRed, 1.5f); DrawLine(X + 5.0f, Y - 7.0f, X + 5.0f, Y - 1.0f, CRed, 1.5f); DrawLine(X + 5.0f, Y - 1.0f, X - 4.0f, Y - 1.0f, CRed, 1.5f); });
 	Key(TEXT("woods"), Swatch(CWood));
 	Key(TEXT("water"), Swatch(CWater));
 	Key(TEXT("main road / road / track"), [this](float X, float Y) { DrawLine(X - 11.0f, Y - 4.0f, X + 11.0f, Y - 4.0f, CMainRoad, 3.0f); DrawLine(X - 11.0f, Y + 3.0f, X + 11.0f, Y + 3.0f, CRoad, 2.5f); });
@@ -1133,6 +1171,25 @@ void ASimCabinHUD::DrawHeldMap(USimWorldSubsystem* Sim, ASimOsaVehicle* Vehicle,
 		for (const FString& L : Wrap(FString::Printf(TEXT("%s (%s, %s)"), *HmF(M.label), *HmF(M.as_of), *HmWords(M.means)), Lw, Small))
 		{
 			DrawText(L, M.side == MarkSide::Ours ? CRed : CBlue, Lx, Ly, Small);
+			Ly += 14.0f;
+		}
+	}
+	// Where the regiment's post in control stands from his main position (often off this sheet: it may be 10-20 km back).
+	const HeldMark* Cp = S.Map.Find("command_post");
+	const HeldMark* MainMark = S.Map.Find("main");
+	if (Cp != nullptr && !Cp->points.empty() && Ly < Ch - 160.0f)
+	{
+		const simcore::Vec3 From = MainMark != nullptr && !MainMark->points.empty() ? MainMark->points[0] : S.Map.centre;
+		const double De = Cp->points[0].x - From.x;
+		const double Dn = Cp->points[0].y - From.y;
+		double Bearing = FMath::RadiansToDegrees(FMath::Atan2(De, Dn));
+		if (Bearing < 0.0) Bearing += 360.0;
+		const FString When = Cp->as_of.empty() ? FString(TEXT("the order")) : HmF(Cp->as_of);
+		const FString CpLine = FString::Printf(TEXT("%s: %.1f km at %03.0f° from the main position (%s, %s)"), *HmF(Cp->label),
+			FMath::Sqrt(De * De + Dn * Dn) / 1000.0, Bearing, *When, *HmWords(Cp->means));
+		for (const FString& L : Wrap(CpLine, Lw, Small))
+		{
+			DrawText(L, CRed, Lx, Ly, Small);
 			Ly += 14.0f;
 		}
 	}

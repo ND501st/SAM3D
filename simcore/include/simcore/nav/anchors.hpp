@@ -35,6 +35,17 @@ public:
         return nullptr;
     }
     const std::vector<Anchor>& All() const { return all_; }
+    // A place that moves (a command post its commander moved, campaign/regiment_posts.hpp): the id keeps, its point and
+    // name change, so a route asked by the id from now goes to the new place. Added if it is not there yet.
+    void Put(const std::string& id, const std::string& kind, const MapPoint& at, const std::string& name) {
+        for (Anchor& a : all_) {
+            if (a.id != id) continue;
+            a.at = at;
+            if (!name.empty()) a.name = name;
+            return;
+        }
+        Add(id, kind, at, name);
+    }
 
     // Our chain's places (data/command/places_pannonia.json).
     void AddChain(const command::ChainData& chain) {

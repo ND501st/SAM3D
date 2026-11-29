@@ -432,7 +432,10 @@ SC_TEST("held map O2: the battery commander's map goes with him; at his briefing
     std::printf("    away: %s\n", r.CommanderAway().c_str());
     SC_EXPECT(!r.CommanderAway().empty());
     SC_EXPECT(r.MapAtSeat("battery_commander") && !r.MapAtSeat("radio_operator"));
+    SC_EXPECT(r.DocumentText("working_map").empty());  // the PU-12M's table: the desk is bare
     while (!r.CommanderAway().empty() && r.Time() < 3.0 * 3600.0) s.Step(0.1);
     std::printf("    back at %.0f s\n", r.Time());
     SC_EXPECT(r.CommanderAway().empty() && r.MapAtSeat("radio_operator"));
+    const std::vector<std::string> cover = r.DocumentText("working_map");  // the map on his desk again
+    SC_EXPECT(!cover.empty() && cover.front() == "РАБОЧАЯ КАРТА");
 }

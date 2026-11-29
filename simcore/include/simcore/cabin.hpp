@@ -459,7 +459,8 @@ struct CabinDisplay {
     // aspd_scope: the grid glass over the tube, with the plotting board's marks on it
     bool glass = false;
     // document: a paper kept at the seat (the talk tables, the radio data: docs/crew/12_COMMUNICATIONS.md), drawn from
-    // the scenario's own (`talk_tables`, `radio_data`)
+    // the scenario's own (`talk_tables`, `radio_data`), the radio journal as written, and the battery commander's
+    // working map folded on his desk (`working_map`, its cover; the map itself is the held map, O2)
     std::string document;
     // a scope's picture knobs (ScopePictureOf)
     CabinPictureControls picture;
@@ -1602,8 +1603,9 @@ private:
             disp.kind = CabinDisplayKind::Document;
             allowed = {"document"};
             if (!OptionalString(d, path, "document", disp.document)) return false;
-            if (disp.document != "talk_tables" && disp.document != "radio_data" && disp.document != "radio_journal") {
-                return Fail(Join(path, "document"), "talk_tables, radio_data or radio_journal");
+            if (disp.document != "talk_tables" && disp.document != "radio_data" && disp.document != "radio_journal" &&
+                disp.document != "working_map") {
+                return Fail(Join(path, "document"), "talk_tables, radio_data, radio_journal or working_map");
             }
         } else {
             return Fail(Join(path, "kind"), "must be ppi, range_scope, elevation_scope, tv, dial, meter, counters, aspd_scope, "

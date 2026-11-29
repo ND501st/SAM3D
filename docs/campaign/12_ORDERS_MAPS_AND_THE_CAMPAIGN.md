@@ -238,8 +238,11 @@ gameplay model's `launch_range_m`: the target's range at launch, 8 km at 25-50 m
 "far edges for the likeliest heights" (pp. 240-245): the battery commander's map has the lowest and highest rows round each
 launcher, a launcher commander's every row round his own (`"launch_edge"`). A crewman looks at his commander's map,
 which goes with him: while the battery commander is away at the regiment's briefing nobody at the post has it
-(`ScenarioRunner::MapAtSeat`; M says so). Left: a handwriting font, the regiment's
-tracing, map case O, the PU-12M's table, and the search radar's detection limits by height (no sourced table yet).
+(`ScenarioRunner::MapAtSeat`; M says so). The map's hand is Caveat (OFL-1.1, Impallari Type; `unreal/SAM3D/Fonts/Caveat/`,
+registered in `data/scenery/assets.json` with its licence text and hash, `tools/check_assets.py`), and the PU-12M's
+table carries the battery commander's working map (`data/cabins/pu12m.json`'s `working_map`, a click opens it, gone
+while he is away) (29 Nov 2026). Left: the regiment's tracing, map case O and the search radar's detection limits by
+height (no sourced table yet).
 
 Try this: `?SimWar=new:rebels?SimSeat=battery_commander`, wait for the regiment's task (W), press M. Hover a mark for who
 told you and when. Press 1 and click 1.5 km from the order's main: the breach is listed, not refused. S, then two clicks,
@@ -368,3 +371,24 @@ within an hour of the order). Loaded, the task is given again a minute in with w
 stays where the regiment put it; the rest place's post that relays by its line is in the save. The director follows
 the player to the seat he takes with T (`Director::FollowPlayer`): that seat's words and contacts wake him, what it
 already had when he sat down does not, and the save's seat is that one.
+
+**The regiment's posts** (29 Nov 2026, the owner: posts laid out by the period's doctrine and moved with the battle).
+Research: `docs/research/COMMAND_POSTS_2026-11.md` (the Polish staff regulation of 1980, Ivanov 1977, FM 100-2-1; in 1985 a
+SAM regiment has a КП and a ТПУ, no ЗКП). `command/post_siting.hpp` sites a post on the ground by rule
+(`data/command/post_siting.json`: depth behind the batteries away from the line of contact, every battery within the
+R-111's reach, the ТПУ 5-10 km behind the КП, woods, a road near, clear of villages and junctions; the SAM regiment's own
+distances are labelled estimates), against the batteries where they stand: the battery played counts at its task's area
+only once it has set off for it, so on the first evening the КП is near Kesmark and follows the battery out to the war's
+district (§ 83). `campaign/regiment_posts.hpp` is the regiment commander: he moves a post when the
+batteries' area has moved 5 km, after 24 h at one place, or at once when an attack is reported within 3 km; never in a
+raid or during his briefing, except under that threat; by bounds, the ТПУ in control while the КП closes, drives (its
+column on the roads) and opens, a guide left at the old place. The КП's radars and net, the chain's `rgt_cp` and
+`rgt_rear` and the briefings move with the posts; the battery is told on the regiment's net where the post in control
+is, and its commander drives to where he believes it is (sent on by the guide if it has gone). His held map carries the
+post in control where he believes it stands (a staff and flag, «КП полка» or «ТПУ полка», with who told him, by what
+and when: his order's, the net's, or seen there). The save keeps both.
+On in the game's campaigns (`campaigns.json`'s `post_siting`); a task's `regiment_cp` is for sessions without it. Left:
+the division's posts (fixed; the regiment's КП would move with the division's, § 83), a reserve area per КП, dummy posts.
+
+Try this: `mission_demo --campaign warsaw_pact data --hours 30`: "The regiment's posts" lists where each stands, its
+moves and why; the notes show the КП closing, the ТПУ taking control and the battery told.

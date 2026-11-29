@@ -419,6 +419,14 @@ public:
 	/** The holder's map open full screen (M, track O, O2): it has the mouse and the keys; nothing in the cabin hears them. */
 	bool IsHeldMapOpen() const { return bHeldMapOpen; }
 	void SetHeldMapOpen(bool bOpen) { bHeldMapOpen = bOpen; }
+	/** The PU-12M's table (O2): a click on the working map folded on the commander's desk asks the HUD to open the map, as M
+	 * does; the HUD takes the request once. */
+	bool TakeWorkingMapRequest()
+	{
+		const bool bWas = bWorkingMapRequested;
+		bWorkingMapRequested = false;
+		return bWas;
+	}
 	bool IsWritingJournal() const { return bAtJournal && bJournalWriter; }
 	float GetLastPlotMissCm() const { return LastPlotMissCm; }
 	float GetLastPlotTime() const { return LastPlotTime; }
@@ -439,6 +447,8 @@ public:
 	void HandleBoard(class APlayerController* Pc, const FVector& Start, const FVector& Forward);
 	/** The radio journal's page under the cross: a click holds it before the eyes (OpenJournal). */
 	void HandleJournalPage(class APlayerController* Pc, const FVector& Start, const FVector& Forward);
+	/** The working map on the commander's desk under the cross: a click opens the map (TakeWorkingMapRequest). */
+	void HandleWorkingMap(class APlayerController* Pc, const FVector& Start, const FVector& Forward);
 	/** The page held up before the eyes (the HUD draws it): the keeper writes (dictation: digits into the line's boxes), the
 	 * others read. Esc or the right mouse button puts it down. */
 	bool OpenJournal();
@@ -678,6 +688,8 @@ private:
 	/** The cross is on the plotting board (HandleBoard): the HUD draws the picked number beside it. */
 	bool bOnBoard = false;
 	bool bOnJournal = false;
+	bool bOnWorkingMap = false;
+	bool bWorkingMapRequested = false;
 	bool bAtJournal = false;
 	bool bJournalWriter = false;
 	/** The last mark written by hand: how far the click was (cm), and when (world seconds), for a moment's feedback. */

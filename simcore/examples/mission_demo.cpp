@@ -6,7 +6,7 @@
 // (roadmap 14.2: data/campaign/tasking.json). The director (roadmap 15.4) counts what woke the battery commander and how
 // long the quiet between was.
 //
-// Usage: mission_demo [scenario.json] [data_dir] [--war faction [seed [day]]] [--hours h] [--theatre file] [--fronts [--u2-km km]] [--reveal]
+// Usage: mission_demo [scenario.json] [data_dir] [--war faction [seed [day]]] [--hours h] [--theatre file] [--fronts [--u2-km km]] [--posts] [--reveal]
 //        mission_demo --campaign <adversary> [data_dir] [--hours h] [--reveal]: the game's campaign as the menu starts it
 //   (data/campaign/campaigns.json: its mission, war, theatre, tasking and fronts; track O, O6), at the battery commander's seat
 //   defaults: data/scenarios/pu12m_mission_cover.json, data (run from the repo root); seed 1, the war's first day;
@@ -61,6 +61,10 @@ int main(int argc, char** argv) {
         }
         if (a == "--fronts") {
             md.fronts = true;
+            continue;
+        }
+        if (a == "--posts") {  // the regiment's posts sited and moved by its commander (the game's campaigns have them)
+            md.post_siting = "command/post_siting.json";
             continue;
         }
         if (a == "--u2-km" && i + 1 < argc) {
@@ -139,6 +143,17 @@ int main(int argc, char** argv) {
         }
         std::printf("  the regiment's command post: %s%s\n", r.PlaceNameOf(s.RegimentCp()).c_str(),
                     s.RegimentGoing().empty() ? "" : (", its column on the way to " + r.PlaceNameOf(s.RegimentGoing())).c_str());
+    }
+    // The regiment's posts as its commander sited and moved them, and where the battery commander has the post in control.
+    if (const campaign::RegimentPosts* posts = s.RegimentPostsNow()) {
+        std::printf("==== The regiment's posts\n");
+        for (const campaign::RegimentPost& rp : posts->Posts()) {
+            std::printf("  %s %s: %s, %d move(s)%s\n", posts->Abbr(rp.post).c_str(), campaign::PostStageName(rp.stage), rp.name.c_str(), rp.moves,
+                        rp.moves > 0 ? (", the last: " + rp.reason).c_str() : "");
+        }
+        if (const campaign::RegimentPost* c = posts->Control()) std::printf("  in control: the %s\n", posts->Abbr(c->post).c_str());
+        std::printf("  the battery commander has it at: %s; found it gone from there %d time(s)\n",
+                    r.BelievedRegimentCpName().empty() ? "(not told)" : r.BelievedRegimentCpName().c_str(), s.SentOnToPost());
     }
     bool war_ok = true;
     if (const airwar::LivePackages* live = s.Packages()) {

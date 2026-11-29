@@ -62,6 +62,7 @@ struct CampaignsData {
     double u2_radius_m = 20000.0;
     unsigned seed = 1;     // a new campaign's war
     std::string briefings; // O3: the orders as people give them ("" none)
+    std::string post_siting;  // the regiment's posts sited and moved by its commander ("" the briefings' fixed place)
     std::vector<CampaignAdversary> adversaries;
     const CampaignAdversary* Find(const std::string& id) const {
         for (const CampaignAdversary& a : adversaries) {
@@ -106,6 +107,7 @@ inline bool LoadCampaignsData(const std::string& data_dir, const std::string& re
     out.u2_radius_m = Num(root, "u2_radius_km", out.u2_radius_m / 1000.0) * 1000.0;
     out.seed = static_cast<unsigned>(Num(root, "seed", 1.0));
     out.briefings = Str(root, "briefings");
+    out.post_siting = Str(root, "post_siting");
     if (out.theatre.empty() || out.tasking.empty()) return fail("needs \"theatre\" and \"tasking\"");
     if (!(out.days > 0.0)) return fail("days: > 0");
     const json::Value* list = root.Find("adversaries");
@@ -273,6 +275,7 @@ struct CampaignSave {
     BatteryState battery;
     std::string air_war;    // air_war/save.hpp's text
     std::string briefings;     // O3 ("" none)
+    std::string post_siting;   // the regiment's posts ("" none)
     std::string osa_mission;   // O3: the Osa beside the post ("" none)
     std::string osa_callsign;
     RegimentStanding standing; // O5: the regiment's marks for the battery and its trust in its reports
@@ -428,6 +431,7 @@ inline std::string CampaignSaveJson(const CampaignSave& s) {
     Put(root, "war_hours", Num(s.war_hours));
     Put(root, "seat", Str(s.seat));
     if (!s.briefings.empty()) Put(root, "briefings", Str(s.briefings));
+    if (!s.post_siting.empty()) Put(root, "post_siting", Str(s.post_siting));
     if (!s.osa_mission.empty()) Put(root, "osa_mission", Str(s.osa_mission));
     if (!s.osa_callsign.empty()) Put(root, "osa_callsign", Str(s.osa_callsign));
     const BatteryState& b = s.battery;
@@ -465,6 +469,27 @@ inline std::string CampaignSaveJson(const CampaignSave& s) {
         Put(bj, "relay_place", Str(b.relay_place));
         Put(bj, "relay_via", Str(b.relay_via));
     }
+    if (!b.posts.empty()) {  // the regiment's posts
+        json::Value ps = Arr();
+        for (const BatteryState::SavedPost& p : b.posts) {
+            json::Value x = Obj();
+            Put(x, "post", Str(p.post));
+            Put(x, "anchor", Str(p.anchor));
+            Put(x, "name", Str(p.name));
+            Put(x, "east_m", Num(p.east_m));
+            Put(x, "north_m", Num(p.north_m));
+            Put(x, "since_h", Num(p.since_h));
+            Put(x, "moves", Num(p.moves));
+            Push(ps, x);
+        }
+        Put(bj, "posts", ps);
+    }
+    if (!b.believed_cp.empty()) {
+        Put(bj, "believed_cp", Str(b.believed_cp));
+        Put(bj, "believed_cp_name", Str(b.believed_cp_name));
+        Put(bj, "believed_cp_e_m", Num(b.believed_cp_e_m));
+        Put(bj, "believed_cp_n_m", Num(b.believed_cp_n_m));
+    }
     Put(root, "battery", bj);
     Put(root, "standing", save_json::StandingJson(s.standing));
     json::Value war;
@@ -495,6 +520,7 @@ inline bool LoadCampaignSaveJson(const std::string& text, CampaignSave& out, std
     out.war_hours = Num(root, "war_hours");
     out.seat = Str(root, "seat");
     out.briefings = Str(root, "briefings");
+    out.post_siting = Str(root, "post_siting");
     out.osa_mission = Str(root, "osa_mission");
     out.osa_callsign = Str(root, "osa_callsign");
     if (out.adversary.empty() || out.mission.empty()) return fail("no adversary or mission");
@@ -538,6 +564,24 @@ inline bool LoadCampaignSaveJson(const std::string& text, CampaignSave& out, std
     b.regiment_cp = Str(*bj, "regiment_cp");
     b.relay_place = Str(*bj, "relay_place");
     b.relay_via = Str(*bj, "relay_via");
+    if (const json::Value* ps = bj->Find("posts")) {
+        for (const json::Value& x : ps->items) {
+            BatteryState::SavedPost p;
+            p.post = Str(x, "post");
+            p.anchor = Str(x, "anchor");
+            p.name = Str(x, "name");
+            p.east_m = Num(x, "east_m");
+            p.north_m = Num(x, "north_m");
+            p.since_h = Num(x, "since_h");
+            p.moves = static_cast<int>(Num(x, "moves"));
+            if (p.post.empty() || p.anchor.empty()) return fail("battery.posts: a post without its id or place");
+            b.posts.push_back(p);
+        }
+    }
+    b.believed_cp = Str(*bj, "believed_cp");
+    b.believed_cp_name = Str(*bj, "believed_cp_name");
+    b.believed_cp_e_m = Num(*bj, "believed_cp_e_m");
+    b.believed_cp_n_m = Num(*bj, "believed_cp_n_m");
     if (const json::Value* rm = bj->Find("regiment")) {
         if (!save_json::ReadRegimentMemory(*rm, b.regiment, &e)) return fail("battery.regiment: " + e);
     }
@@ -569,6 +613,7 @@ inline bool NewCampaign(const CampaignsData& c, const std::string& adversary, co
     def.hours = c.days * 24.0;  // from the mission's start, the war's first evening
     def.seams = true;
     def.briefings = c.briefings;
+    def.post_siting = c.post_siting;
     if (!a->osa_mission.empty()) {
         def.osa_scenario = data_dir + "/" + a->osa_mission;
         def.osa_callsign = a->osa_callsign;
@@ -581,6 +626,7 @@ inline bool NewCampaign(const CampaignsData& c, const std::string& adversary, co
     header.u2_radius_m = c.u2_radius_m;
     header.seat = seat;
     header.briefings = c.briefings;
+    header.post_siting = c.post_siting;
     header.osa_mission = a->osa_mission;
     header.osa_callsign = a->osa_callsign;
     return true;
@@ -600,6 +646,7 @@ inline MissionSessionDef ResumeCampaign(const CampaignSave& save, const std::str
     def.seams = true;
     def.briefing_due = save.kind == "briefing";
     def.briefings = save.briefings;
+    def.post_siting = save.post_siting;
     def.standing = &save.standing;  // O5
     if (!save.osa_mission.empty()) {
         def.osa_scenario = data_dir + "/" + save.osa_mission;

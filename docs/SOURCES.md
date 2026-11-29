@@ -711,6 +711,22 @@ game values. Not opened: FM 100-2-1's chapter on air defence, the CIA's 1973 and
 | `nhandan_2025_tan_bn61_1966` | 2 (a veteran's account, published 2025) | Nguyễn Thanh Tân, «Chiến sĩ Tiểu đoàn 61 lập công ngay trên quê hương Bác Hồ», *Nhân Dân*, 18 May 2025, https://nhandan.vn/chien-si-tieu-doan-61-lap-cong-ngay-tren-que-huong-bac-ho-post880498.html | Battalion 61's march of 1966 kept secret, radio and radar only on order: an ambush's silence. Read: full. |
 | `sggp_2025_regt238_vinhlinh` | 4 | «Giữa hai tín hiệu tử thần», *Sài Gòn Giải Phóng*, 3 Aug 2025, https://www.sggp.org.vn/giua-hai-tin-hieu-tu-than-post806648.html | Regiment 238's march to Vinh Linh in 1966, its disguise, its radars against the Shrike. Read: full. |
 
+## Command posts sources (track O, 29 Nov 2026)
+
+Where our command posts stand and when they move (`data/command/post_siting.json`, `simcore/command/post_siting.hpp`,
+`simcore/campaign/regiment_posts.hpp`). Summary and what was not found: `docs/research/COMMAND_POSTS_2026-11.md`. Also
+used, already registered: `voenizdat_osa_1991`, `fm_100_2_1_1984` (now also its ch. 3, 5, 6 and 11: posts, attack and
+defence layouts, the AD regiment), `reznichenko_1984`, `wrk`, `utin_2018`, `r111_to`.
+
+| Id | Tier | Source | Used for |
+|---|---|---|---|
+| `pl_rssp_1980` | 1 | *Regulamin służby sztabów w polu*, Ministerstwo Obrony Narodowej, Sztab Generalny Wojska Polskiego, Wydawnictwo MON, Warszawa 1980; cover stamped JAWNE over the struck-out original grade; Akademia Sztuki Wojennej library scan no. 42488 ([PDF](https://pbio.akademia.mil.pl/wp-content/scans/usb1/PARTIA_6_I_EKSPORTOWA/03_PDF/42488.pdf)) | The posts by level (a regiment has a КП and a ТПУ, § 60), siting and camouflage (§§ 62-73, 82), moving by bounds with the superior's leave, at once under threat, not in a decisive moment (§ 83), reporting the move (§ 84), succession (§§ 229-233). Poland operated the Osa-AK. Read in those sections (noisy OCR) |
+| `pl_asgwp_1986` | 1 | S. Koziej, T. Bogusz, *Główne treści nowego regulaminu walki wojsk lądowych*, Akademia Sztabu Generalnego WP, Warszawa, luty 1986 ([PDF](https://pbio.akademia.mil.pl/wp-content/scans/usb1/PARTIA_6_I_EKSPORTOWA/03_PDF/60676.pdf)) | A division's defence 20-25 km deep, a regiment's up to 12 km. Skimmed |
+| `ivanov_1977` | 1 | D. A. Ivanov, V. P. Savel'yev, P. V. Shemanskiy, *Основы управления войсками в бою*, Voenizdat 1977; USAF translation *Fundamentals of Tactical Command and Control: A Soviet View* (1984), DTIC [ADA141119](https://archive.org/details/DTIC_ADA141119) | The posts' requirements and placing (woods, ravines), the two posts apart against one strike, moving often and fast with radios on receive, dummy posts, restoration (pp. 96-107) |
+| `meisner_1985` | 1 (for what NATO believed) | B. L. Meisner, *Vulnerability Analysis of Soviet Division-Level Troop Control*, SAMS monograph, US Army CGSC, 2 Dec 1985, DTIC [ADA167256](https://archive.org/details/DTIC_ADA167256) | Division posts' distances, the main КП moving 2-3 times a day, sequential moves. Whose view: US |
+| `mgimo_defence_rf` | 4 (later, Soviet lineage) | «т-08 Оборона РФ», unsigned methodical text for tactical training, studfile.net (MGIMO section), uploaded 19 Jul 2019 ([page](https://studfile.net/preview/8513131/page:3/)) | Defence distances of the КП, ЗКП, ТПУ and NP. Read one page |
+| `sfedu_signals_2010` | 4 (later, Soviet lineage) | Lecture plan no. 19, «Организация связи в частях и подразделениях Сухопутных войск», Southern Federal University military training centre, 2010 ([mirror](https://lektsia.com/4x1a9.html)) | A regiment КП's signal centre opens in 20 min by day, 25 by night; vehicles dispersed; radios away from the post; who permits a move |
+
 ## Validation scenarios (Osa)
 
 | Event | What to check | Sources |

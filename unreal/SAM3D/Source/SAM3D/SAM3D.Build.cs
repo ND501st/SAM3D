@@ -24,7 +24,8 @@ public class SAM3D : ModuleRules
 		{
 			"MeshDescription",
 			"StaticMeshDescription",
-			"AssetRegistry"  // texture arrays made by the editor scripts (USimEditorScripting::MakeTextureArray)
+			"AssetRegistry",  // texture arrays made by the editor scripts (USimEditorScripting::MakeTextureArray)
+			"SlateCore"       // the held map's handwriting font loaded at run time (FFontData, SimHeldMap.cpp)
 		});
 
 		// simcore is a header-only C++17 library that lives at the repo root (../../../../simcore).

@@ -224,6 +224,21 @@ or a launcher removed, decimated, materials merged), as the register's `notes` s
 | tow | yousef.hameed (yousef.abofara.pc) | [BGM-71 TOW](https://sketchfab.com/3d-models/bgm-71-tow-e886023693724445b3b00fea44025935) | CC-BY-4.0 |
 | mk82 | photon (that one larry) (Professor_E12) | [MK82](https://sketchfab.com/3d-models/mk82-dc32a37d20cf41849d7021120095e1e0) | CC-BY-4.0 |
 
+## Fonts
+
+The register's `"fonts"` lists the typefaces drawn in place of the engine's own. Unlike models, a font may be
+committed when its licence lets it be redistributed. The SIL Open Font License (OFL 1.1) does, if its text goes with
+the font and the font is not sold on its own. Each entry gives its `file` and its `licence_file` (both tracked),
+`origin`, `author`, `licence`, `fetched` and `sha256`. Unreal loads the file at run time as a runtime-cached font,
+with no import into the editor, and falls back to the engine's font where the file is absent.
+
+| Font | Author | Licence | Used for |
+|---|---|---|---|
+| [Caveat](https://github.com/googlefonts/caveat) Regular (`unreal/SAM3D/Fonts/Caveat/`) | Impallari Type | OFL-1.1 | the officers' pencil on the held map: the marks' labels and hours (Latin and Cyrillic) |
+
+A packaged build must stage `unreal/SAM3D/Fonts/` beside the game. Today the game is played from the editor
+(`tools/play.ps1`), which reads the file where it lies.
+
 ## Checks
 
 - `simcore/tests/test_scenery.cpp`: the register loads, its `models` and `munitions` keys are the libraries' own and
@@ -233,4 +248,4 @@ or a launcher removed, decimated, materials merged), as the register's `notes` s
 - `simcore/tests/test_map_meshes.cpp`: every procedural part, variant and LOD is a closed mesh wound outward with
   positive volume; buildings fill the unit cube with their top at the box's top; trees stand one unit tall.
 - `tools/check_assets.py` and its test: the repository against the register, and its `models` and `munitions` ids
-  against the libraries.
+  against the libraries; each font tracked with its licence's text, under the OFL, its file's hash the register's.
