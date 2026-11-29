@@ -1460,6 +1460,7 @@ private:
                 Note("the division's posts: " + ev.text);
                 const RegimentPost* p = div_posts_.Find(ev.post);
                 if (p != nullptr && ev.kind == PostEvent::Kind::Arrived) PlaceDivisionPost(*p);
+                if (p != nullptr && ev.kind == PostEvent::Kind::Closed) MoveTheatrePosts(*p, div_data_, "road");
             }
         }
         for (const PostEvent& ev : posts_.Step(r.Time())) {
@@ -1556,6 +1557,25 @@ private:
         for (const std::string& id : places) {
             if (nav != nullptr) nav->MutableAnchors().Put(id, "place", MapPoint{p.at.x, p.at.y}, p.name);
             if (net_ && campaign_) net_->MovePlace(id, campaign_->Now(), ToTheatre(p.at));
+        }
+        MoveTheatrePosts(p, div_data_, "there");
+    }
+    // The air war's objects that are this post (its place and the places that stand with it, by id: the division's air
+    // defence control point): where its commander has put it, or on the road. The enemy aims at what it last saw of them.
+    void MoveTheatrePosts(const RegimentPost& p, const command::PostSitingData& data, const std::string& stage) {
+        if (!campaign_) return;
+        const command::PostSitingRule* rule = data.Find(p.post);
+        std::vector<std::string> places{p.anchor};
+        if (rule != nullptr) places.insert(places.end(), rule->also_places.begin(), rule->also_places.end());
+        const airwar::TheatreDef& th = campaign_->Data().theatre;
+        for (const std::string& id : places) {
+            const int i = th.IndexOf(id);
+            if (i < 0) continue;
+            const airwar::ObjectState& st = campaign_->Truth()[static_cast<std::size_t>(i)];
+            const Vec3 to = ToTheatre(p.at);
+            // Already so (a load's replay put it there): nothing to record.
+            if (stage == "there" ? st.march == 0 && std::hypot(st.pos.x - to.x, st.pos.y - to.y) < 50.0 : st.march == 2) continue;
+            if (campaign_->MoveOwnPost(id, stage, to)) Note("the air war's " + th.objects[static_cast<std::size_t>(i)].name + (stage == "road" ? " on the road" : " moved with the post"));
         }
     }
     // The division's battle formation as its commander has it: his regiments where the ground war has them (a formation's

@@ -642,6 +642,41 @@ SC_TEST("c2 live (S2): a post struck is a recorded action: a save replays it; a 
     SC_EXPECT(o.Data().tuning.Get("c2.live_mode") == 0.0);
 }
 
+SC_TEST("own posts (track O): our command post moved by its commander: on the road at no place, then at its new place; recorded, a save replays it") {
+    const AirWarData d = LoadWar("warsaw_pact");
+    AirCampaign c;
+    SC_EXPECT(c.Init(d, 5));
+    const int idx = d.theatre.IndexOf("div_ad_cp");
+    SC_EXPECT(idx >= 0);
+    if (idx < 0) return;
+    const std::size_t k = static_cast<std::size_t>(idx);
+    const Vec3 was = c.Truth()[k].pos;
+    while (c.Now() < 6.0 - 1e-9) {
+        if (c.Advance(6.0)) c.SkipPlayerMission();
+    }
+    SC_EXPECT(c.MoveOwnPost("div_ad_cp", "road", Vec3{}));
+    SC_EXPECT(c.Truth()[k].march == 2 && Dist2d(c.Truth()[k].pos, was) < 1.0);  // at no place: a strike finds nothing
+    while (c.Now() < 8.0 - 1e-9) {
+        if (c.Advance(8.0)) c.SkipPlayerMission();
+    }
+    const Vec3 to = was + Vec3{4000.0, -3000.0, 0.0};
+    SC_EXPECT(c.MoveOwnPost("div_ad_cp", "there", to));
+    SC_EXPECT(c.Truth()[k].march == 0 && Dist2d(c.Truth()[k].pos, to) < 1.0);
+    SC_EXPECT(!c.MoveOwnPost("no_such_post", "there", to));
+    while (c.Now() < 12.0 - 1e-9) {
+        if (c.Advance(12.0)) c.SkipPlayerMission();
+    }
+    SC_EXPECT(c.Truth()[k].march == 0 && Dist2d(c.Truth()[k].pos, to) < 1.0);  // the campaign's own relocations leave it there
+    const std::string text = SaveCampaignJson(c, "air_war/theatre_pannonia.json", "air_war/faction_warsaw_pact.json");
+    SC_EXPECT(text.find("\"own_post\"") != std::string::npos);
+    AirCampaign l;
+    std::string e;
+    SC_EXPECT(LoadCampaignJson(text, kData, l, &e));
+    if (!e.empty()) std::printf("    %s\n", e.c_str());
+    SC_EXPECT(Dist2d(l.Truth()[k].pos, to) < 1.0 && l.Truth()[k].march == 0);
+    SC_EXPECT(l.Journal().size() == c.Journal().size());
+}
+
 SC_TEST("c2 live (S2): an on-call package the posts launch near the battery while a session flies a raid comes to that session, whatever the pacing") {
     int came = 0, came_old = 0, launched = 0;
     for (const double live : {1.0, 0.0}) {

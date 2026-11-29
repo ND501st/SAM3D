@@ -196,6 +196,12 @@ SC_TEST("opening march (O6): the Pact's, NATO's and the neutral's campaigns star
                 SC_EXPECT(std::hypot(hq->at.east_m - dkp->at.x, hq->at.north_m - dkp->at.y) < 1.0);
                 SC_EXPECT(std::hypot(ad->at.east_m - dkp->at.x, ad->at.north_m - dkp->at.y) < 1.0);
             }
+            // The air war's division air defence control point went with it: the enemy aims at what it saw of it.
+            if (const airwar::AirCampaign* ac = s.Campaign()) {
+                bool moved = false;
+                for (const airwar::JournalEntry& j : ac->Journal()) moved = moved || (j.who == "div_ad_cp" && j.text.find("is open at its new place") != std::string::npos);
+                SC_EXPECT(moved);
+            }
             const double apart = std::hypot(div->Find("division_zkp")->at.x - dkp->at.x, div->Find("division_zkp")->at.y - dkp->at.y);
             SC_EXPECT(apart >= 5000.0 - 1.0 && apart <= 15000.0 + 1.0);
             std::printf("    %s: the division's КП at %s, its ЗКП %.1f km from it\n", war, dkp->name.c_str(), apart / 1000.0);

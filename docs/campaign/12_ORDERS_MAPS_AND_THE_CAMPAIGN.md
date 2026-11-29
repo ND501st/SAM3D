@@ -402,9 +402,11 @@ them back). The regiment's КП stands 3-5 km from the division's where that kee
 and moves at the same time as it (§ 83); where it does not (a battery sent to cover an object far from the division, as in
 every war's opening), it stands by its batteries. Every КП, ЗКП and ТПУ has a reserve area 3-8 km from its main one,
 chosen with it (§ 71); a post a strike threatens goes there, and a new reserve area is chosen round it. The save keeps the
-division's posts with the regiment's. Left: dummy posts (ivanov_1977 p. 104; the enemy's air war picks its targets from the
-theatre's objects, which the posts are not, so a dummy would deceive nobody yet); the air war's object for the division's
-air defence command post stays at its place in the theatre.
+division's posts with the regiment's. The air war's object for the division's air defence command post (`div_ad_cp`) goes
+with the КП: on the road while it moves, at no place, and at its new place once it opens (`AirCampaign::MoveOwnPost`, a
+recorded action, `"own_post"` in the save). The enemy aims at what its intelligence last saw of it, so a strike on the old
+place finds it gone. Left: dummy posts (ivanov_1977 p. 104; the enemy's air war picks its targets from the theatre's
+objects, and the regiment's posts are not among them, so a dummy would deceive nobody yet).
 
 Try this: `mission_demo --campaign warsaw_pact data --hours 30`: "The regiment's posts" lists where each stands, its
 moves and why; the notes show the КП closing, the ТПУ taking control and the battery told.

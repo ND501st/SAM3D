@@ -106,7 +106,9 @@ struct CampaignAction {
     // FighterCover: our fighter regiment's duty by sector changed on its commander's priorities as its post held them
     // (track F, F4.3): `shares` the front's fighters by sector, `by` the order's key, `until_h` the hour, `observed_h` when
     // the post had it, `in_step` as UnitMove's (else the caller's, GiveFighterCover).
-    enum class Kind { Advance, Relocate, Skip, Complete, Transmit, Take, Report, PostAttack, UnitMove, FighterCover };
+    // OwnPost: one of our command posts moved by its commander in a session (track O: the division's КП with its air
+    // defence control point): `what` the object, `by` "road" (closed and on the road: at no place) or "there" (open at `to`).
+    enum class Kind { Advance, Relocate, Skip, Complete, Transmit, Take, Report, PostAttack, UnitMove, FighterCover, OwnPost };
     Kind kind = Kind::Advance;
     BatteryPosture posture;  // the battery's posture when it was done
     double until_h = 0.0;    // Advance
@@ -371,6 +373,36 @@ public:
         C2Context cx = C2Ctx();
         return c2_.StrikePost(post_id, now_h_, by, cx);
     }
+    // One of our command posts moved by its commander in a session (track O), not by the campaign's own relocations:
+    // "road" when it closes and goes (at no place, as a unit on a move: a strike finds nothing there), "there" when it opens
+    // at `to`. The enemy aims at what its intelligence last saw, so a strike on the old place finds it gone. Recorded.
+    // False: no such object, the player's battery, or overrun.
+    bool MoveOwnPost(const std::string& id, const std::string& stage, const Vec3& to) {
+        const int idx = data_.theatre.IndexOf(id);
+        if (idx < 0 || idx == player_) return false;
+        const std::size_t i = static_cast<std::size_t>(idx);
+        ObjectState& st = truth_[i];
+        if (st.overrun) return false;
+        CampaignAction& a = Record(CampaignAction::Kind::OwnPost);
+        a.what = id;
+        a.by = stage;
+        a.to = to;
+        const TheatreObject& o = data_.theatre.objects[i];
+        if (stage == "road") {
+            st.march = 2;
+            Log("own_intel", o.id, o.name + " has closed down and is on the road to its new place.", true);
+            return true;
+        }
+        const double km = Dist2d(st.pos, to) / 1000.0;
+        st.pos = Vec3{to.x, to.y, st.pos.z};
+        st.march = 0;
+        st.last_moved_h = now_h_;
+        if (i < move_anchor_.size()) move_anchor_[i] = st.pos;
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), " is open at its new place, %.0f km from the last.", km);
+        Log("own_intel", o.id, o.name + buf, true);
+        return true;
+    }
     // The posts' orders for the flights of packages a session is flying (roadmap S2), decided since the last call. Not
     // recorded: the campaign decides them again on a replay, and the session's flights' records keep what they did.
     std::vector<C2SessionOrder> TakeSessionOrders() { return c2_.TakeSessionOrders(); }
@@ -567,6 +599,7 @@ public:
                     NoteReport(a.package_id, a.flight, a.what, a.to, a.sigma_m, a.observed_h, a.from);
                     break;
                 case CampaignAction::Kind::PostAttack: StrikePost(a.what, a.by); break;
+                case CampaignAction::Kind::OwnPost: MoveOwnPost(a.what, a.by, a.to); break;
                 case CampaignAction::Kind::Complete:
                     if (a.package_id >= 0) {
                         if (!LiveMission(a.package_id)) {
