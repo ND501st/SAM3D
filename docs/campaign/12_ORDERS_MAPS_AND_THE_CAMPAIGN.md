@@ -208,7 +208,12 @@ view), `?SimWar=new:<id>|continue`, `USimWorldSubsystem::StartCampaign` owning t
 `Saved/Campaign/campaign.json`, the pause menu's W (a wait at `sam3d.WaitScale` until the director wakes the player's
 seat or the briefing's save) and R (back to the last save), the campaign's line at the top. Seen in the game by a scripted
 run (`-SimMenuTest -SimMenuPick=campaign:rebels:battery_commander`, and `?SimWar=continue`). Left: the Osa's seats in the
-campaign (a `BatteryLink` in the session, O3), U2's ground units round the battery (0 made against the rebels).
+campaign (a `BatteryLink` in the session, O3). U2's ground units round the battery: against the rebels the 7th
+Division's regiments are deployed each as a formation of its own (`ground_defence.json`: the 71st at Ralje, the 72nd at
+Hollos, the 73rd Tank Regiment the reserve at Kesmark), which U2 never drew, since it took only a division's regiments at
+U1. Now a formation that is itself a regiment is drawn as its battalions round its own place, wherever its commanders'
+orders have it (the 73rd held at Kesmark, 6 km from the battery, until the army commander sends it), with no change to
+the ground war (29 Nov 2026, `ground_war/session_units.hpp`).
 
 **O2** (26 Nov 2026). `simcore/command/held_map.hpp`: `HeldMark`/`HeldMap` (side, shape, label, source, means, hour,
 certainty, copied or decided), `GridSquare`, contours by marching squares, `BatteryDecision` and `CheckDecision` (breaches
