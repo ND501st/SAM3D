@@ -248,7 +248,11 @@ batteries within its formation's reach are drawn on a sheet of tracing paper lai
 (`HeldMap::tracing`, `HeldMark::on_tracing`, `MissionSession::AddTracingMarks`); K takes the sheet off, leaving his own
 marks and what reached him since, and lays it on again. A task given by radio has none: he wrote what he heard on his
 map himself (30 Nov 2026). The map is kept in the map case: with the case open (O), M takes it out full screen and folded it
-goes back into the case. Left: the search radar's detection limits by height (no sourced table yet).
+goes back into the case. Round each zone of fire, the search radar's detection limits at the lowest and highest heights
+of its reach (`osa_ak.json`'s `search.detection_m`, korovin_tiv_2010: 27 km at 50 m, 40 km at 5 km, the points the EM
+layer's SOC is calibrated on), traced over the map's ground, woods and buildings on 36 bearings from the launcher's place:
+where a target coming in at that height is first seen (`SearchDetectionRing`, the mark `detection_limit`). The battery
+commander's map has them round every launcher, a launcher commander's round his own.
 
 Try this: `?SimWar=new:rebels?SimSeat=battery_commander`, wait for the regiment's task (W), press M. Hover a mark for who
 told you and when. Press 1 and click 1.5 km from the order's main: the breach is listed, not refused. S, then two clicks,

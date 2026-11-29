@@ -83,6 +83,32 @@ inline double SearchAntennaAltitude(const Terrain& terrain, const LocalFrame& fr
     return antenna_height_m > 0.0 ? terrain.HeightAt(position.x, position.y) + antenna_height_m : frame.AltitudeOf(position);
 }
 
+// The search radar's detection limit at `agl_m` over the ground round `position`, as the crew draws it on the working
+// map (voenizdat_osa_1991 pp. 240-245, "the SOC's detection limits"): on each of `bearings` bearings from north, the
+// farthest range up to `reach_m`, stepping in by `step_m`, at which the antenna sees a target that high over the ground
+// there (over the ground, the woods and the buildings, radar.hpp HasLineOfSight): where a target coming in is first seen.
+// A bearing with nothing in sight within reach gives the antenna's own place.
+inline std::vector<Vec3> SearchDetectionRing(const Terrain& terrain, const LocalFrame& frame, const Vec3& position, double antenna_height_m,
+                                             double agl_m, double reach_m, int bearings = 36, double step_m = 500.0) {
+    std::vector<Vec3> ring;
+    if (bearings < 3 || !(reach_m > 0.0) || !(step_m > 0.0)) return ring;
+    const double from_alt = SearchAntennaAltitude(terrain, frame, position, antenna_height_m);
+    for (int b = 0; b < bearings; ++b) {
+        const double az = 6.283185307179586 * static_cast<double>(b) / static_cast<double>(bearings);
+        const double se = std::sin(az), ce = std::cos(az);
+        double found = 0.0;
+        for (double r = reach_m; r > 0.0; r -= step_m) {
+            const Vec3 at{position.x + se * r, position.y + ce * r, 0.0};
+            if (HasLineOfSight(terrain, position, from_alt, at, terrain.HeightAt(at.x, at.y) + agl_m, 200.0)) {
+                found = r;
+                break;
+            }
+        }
+        ring.push_back(Vec3{position.x + se * found, position.y + ce * found, 0.0});
+    }
+    return ring;
+}
+
 // Whether a search antenna there sees `target` over the ground, the woods and the buildings (radar.hpp HasLineOfSight,
 // sampled every 100 m, the footprints between the samples at their own spacing).
 inline bool SearchAntennaSees(const Terrain& terrain, const LocalFrame& frame, const Vec3& position, double antenna_height_m,
@@ -157,6 +183,9 @@ struct EngagementTuning {
     // Its antenna's height over the ground under the vehicle, for the line of sight (search.antenna_height_m, as
     // data/em/<system>.json gives the radar's). 0: from the vehicle's own point (a tuning built by hand).
     double search_antenna_height_m = 0.0;
+    // The search radar's reach by target height for the working map's detection limits (points of height AGL m, range m;
+    // linear between them, flat beyond; empty: none drawn). Not used for detection itself.
+    std::vector<std::pair<double, double>> search_detection_m;
     // Tracking.
     double az_tolerance_deg = 0.0;
     double range_gate_m = 0.0;
@@ -463,9 +492,10 @@ public:
             }
             t.has_arm_table = true;
         }
-        if (!Group(root, "search", {"clutter_altitude_m", "antenna_height_m"}, g) ||
+        if (!Group(root, "search", {"clutter_altitude_m", "antenna_height_m", "detection_m"}, g) ||
             !Num(*g, "search", "clutter_altitude_m", t.clutter_altitude_m, 0.0) ||
-            !OptionalNumber(*g, "search", "antenna_height_m", t.search_antenna_height_m)) {
+            !OptionalNumber(*g, "search", "antenna_height_m", t.search_antenna_height_m) ||
+            (g->Find("detection_m") != nullptr && !LoadPoints(*g, "search.detection_m", "detection_m", t.search_detection_m))) {
             return false;
         }
         if (t.search_antenna_height_m < 0.0) return Fail("search.antenna_height_m", "must be >= 0");

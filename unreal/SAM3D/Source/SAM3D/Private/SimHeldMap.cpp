@@ -957,6 +957,24 @@ void ASimCabinHUD::DrawHeldMap(USimWorldSubsystem* Sim, ASimOsaVehicle* Vehicle,
 			if (Mid.X > Box.Min.X && Mid.X < Box.Max.X && Mid.Y > Box.Min.Y && Mid.Y < Box.Max.Y) Label(M, Mid, Colour);
 			return;
 		}
+		// O2: the search radar's detection limit at a height round a launcher: a thin closed line traced over the ground,
+		// labelled at its northern point.
+		if (M.kind == "detection_limit" && M.points.size() >= 3)
+		{
+			const FLinearColor Faint(Colour.R, Colour.G, Colour.B, 0.45f);
+			for (size_t I = 0; I < M.points.size(); ++I)
+			{
+				const simcore::Vec3& Pa = M.points[I];
+				const simcore::Vec3& Pb = M.points[(I + 1) % M.points.size()];
+				const FVector2D A = S.ToScreen(Pa.x, Pa.y);
+				const FVector2D B = S.ToScreen(Pb.x, Pb.y);
+				Pencil(A, B, Faint, 0.9f, Seed + static_cast<uint32>(I));
+				NearSegment(M, A, B);
+			}
+			const FVector2D Lp = S.ToScreen(M.points[0].x, M.points[0].y);
+			if (Lp.X > Box.Min.X && Lp.X < Box.Max.X && Lp.Y > Box.Min.Y && Lp.Y < Box.Max.Y) Label(M, Lp, Colour);
+			return;
+		}
 		// O2: a launcher's zone of fire round where he knows it stands: the zone's far edge, its near edge dashed.
 		if (M.kind == "fire_zone")
 		{

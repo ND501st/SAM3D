@@ -511,6 +511,7 @@ public:
     // or the flat ground). The terrain must outlive the runner or be replaced first.
     void SetTerrain(const Terrain* terrain) {
         world_.SetTerrain(terrain != nullptr ? terrain : (map_ground_ ? static_cast<const Terrain*>(map_ground_.get()) : &ground_));
+        detection_rings_.clear();  // traced over the old ground
         if (em_link_) em_link_->SetTerrain(&world_.GetTerrain());
         if (air_radio_) air_radio_->World().SetTerrain(&world_.GetTerrain());
         if (battery_fire_) battery_fire_->SetGround(&world_.GetTerrain(), &world_.Frame());
@@ -1176,7 +1177,33 @@ public:
             zones.push_back(z);
         }
         command::AddFireZoneMarks(m, zones, src);
+        // The search radar's detection limits round the same places, at the lowest and the highest heights of its reach,
+        // traced over the session's ground (cached by the launcher's place: the trace is a few thousand sight lines).
+        const EngagementTuning& tuning = def_.has_launcher_tuning ? def_.launcher_tuning : def_.tuning;
+        const std::vector<std::pair<double, double>>& reach = tuning.search_detection_m;
+        if (reach.empty()) return;
+        std::vector<command::HeldDetectionLimit> limits;
+        for (const command::HeldFireZone& z : zones) {
+            for (std::size_t i = 0; i < reach.size(); ++i) {
+                if (i != 0 && i + 1 != reach.size()) continue;
+                command::HeldDetectionLimit l;
+                l.callsign = z.callsign;
+                l.height_m = reach[i].first;
+                l.reach_m = reach[i].second;
+                char key[96];
+                std::snprintf(key, sizeof(key), "%s:%.0f:%.0f:%.0f", z.callsign.c_str(), l.height_m, std::round(z.at.x), std::round(z.at.y));
+                auto hit = detection_rings_.find(key);
+                if (hit == detection_rings_.end()) {
+                    hit = detection_rings_.emplace(key, SearchDetectionRing(world_.GetTerrain(), world_.Frame(), z.at, tuning.search_antenna_height_m,
+                                                                           l.height_m, l.reach_m)).first;
+                }
+                l.ring = hit->second;
+                limits.push_back(l);
+            }
+        }
+        command::AddDetectionLimitMarks(m, limits, src);
     }
+    mutable std::map<std::string, std::vector<Vec3>> detection_rings_;
 
     // ---- Track O, O2: the air on the battery commander's map. The tracks his post's board has plotted (the board's marks,
     // with its error) and the launches and kills his launchers reported as his log has them, for air_keep_s. A launch is
