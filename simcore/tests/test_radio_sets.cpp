@@ -2,6 +2,7 @@
 // set hears and sends from its controls, its warm-up, the R-111's presets and tuning and its input protection, the R-407's
 // channel (АПЧ, duplex, spurious channels, interference), the meters, and the post's runner with both. Behaviour tests use
 // round placeholder numbers; one test loads the real data file.
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -405,4 +406,44 @@ SC_TEST("radio sets: a scenario's plan is checked: presets in the R-111's band, 
     if (!error.empty()) std::printf("    %s\n", error.c_str());
     SC_EXPECT(!load("noise", "31.5", error) && error.find("kind") != std::string::npos);
     SC_EXPECT(!load("off_air", "55.0", error) && error.find("band") != std::string::npos);
+}
+
+SC_TEST("radio sets (21.5): the regiment's net silent ten minutes, the radiotelephonist tells the commander and calls; contact back, the battery reports") {
+    ScenarioDef def;
+    ConsoleData console;
+    std::string error;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_battery.json", kData, def, console, &error));
+    if (!error.empty()) std::printf("    %s\n", error.c_str());
+    def.time_limit_s = 2400.0;
+    def.end_when_targets_gone = false;
+    C2Outage off;
+    off.from_s = 400.0;
+    off.to_s = 1500.0;
+    off.reason = "test: the regiment's posts silent";
+    def.post_regiment.outages.push_back(off);
+    ScenarioRunner r(std::move(def), std::move(console));
+    double lost_s = -1.0, heard_before_s = -1.0;
+    int calls = 0;
+    bool report = false, confirmed = false;
+    while (!r.Finished() && r.Time() < 1800.0) {
+        r.Step(0.1);
+        if (r.Time() < 400.0) heard_before_s = r.RegimentHeardS();
+        if (lost_s < 0.0 && r.RegimentLostS() >= 0.0) lost_s = r.RegimentLostS();
+        calls = std::max(calls, r.RegimentCalls());
+        for (const auto& m : r.RadioLog()) {
+            report = report || (m.net == "regiment net" && m.time_s >= 1500.0 && m.text.find("к бою готова") != std::string::npos);
+            confirmed = confirmed || (m.net == "regiment net" && m.text.find("received.") != std::string::npos);  // 21.6
+        }
+    }
+    std::printf("    heard the regiment to %.0f s, no contact from %.0f s, %d calls, reported on contact back: %s\n", heard_before_s, lost_s, calls,
+                report ? "yes" : "no");
+    SC_EXPECT(heard_before_s > 390.0);                  // in contact before the silence
+    SC_EXPECT(lost_s > 995.0 && lost_s < 1010.0);       // ten minutes of it
+    SC_EXPECT(calls >= 2 && calls <= 3);                // at 1000, 1180 and 1360 s
+    SC_EXPECT(r.RegimentLostS() < 0.0);                 // back
+    SC_EXPECT(report && confirmed);
+    bool written = false;
+    for (const RadioJournalEntry& e : r.Journal().Written()) written = written || e.said.find("Связи с КП полка нет") != std::string::npos;
+    for (const RadioJournalEntry& e : r.Journal().Waiting()) written = written || e.said.find("Связи с КП полка нет") != std::string::npos;
+    SC_EXPECT(written);
 }

@@ -5293,6 +5293,34 @@
    "word_error": 0.14,
    "phonemes": "sˌɜː, ɐn ˈɔːɹdɚ fɹʌmðə ɹˈɛdʒɪmənts pˈoʊst!"
   },
+  "radio_operator/regiment_no_contact": {
+   "seat": "radio_operator",
+   "id": "regiment_no_contact",
+   "crews": [
+    "pu12m_crew.json"
+   ],
+   "en": "Sir, no contact with the regiment's post!",
+   "spoken": "Sir, no contact with the regiment's post!",
+   "voice": "am_fenrir",
+   "settings": {
+    "spoken": "Sir, no contact with the regiment's post!",
+    "engine_text": "Sir, no contact with the regiment's post!",
+    "voice": "am_fenrir",
+    "speed": 1.0,
+    "accent": "en-us",
+    "model": "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5",
+    "voice_pack": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"
+   },
+   "phonemes": "sˌɜː, nˈoʊ kˈɑːntækt wɪððə ɹˈɛdʒɪmənts pˈoʊst!",
+   "duration_s": 2.2,
+   "speech_s": 1.95,
+   "slot_s": 2.85,
+   "rms_db": -19.4,
+   "peak_db": -1.0,
+   "flags": [],
+   "transcript": "Sir no contact with the Regiments post.",
+   "word_error": 0.0
+  },
   "radio_operator/say_again": {
    "seat": "radio_operator",
    "id": "say_again",

@@ -258,3 +258,16 @@ SC_TEST("outcomes (F6.2): in a running war the air front in the battery's sector
     // At air_front.mode 0 there is no air front to check.
     SC_EXPECT(campaign::CheckAirFront(c0, c0.Now()).sector == -1);
 }
+
+SC_TEST("outcomes (18.4): the regiment's word on the covered object: told when its state changes, and after a raid on it whatever it did") {
+    SC_EXPECT(campaign::CoveredBand(1.0) == 3 && campaign::CoveredBand(0.95) == 3 && campaign::CoveredBand(0.7) == 2);
+    SC_EXPECT(campaign::CoveredBand(0.45) == 1 && campaign::CoveredBand(0.3) == 0 && campaign::CoveredBand(0.0) == 0);
+    SC_EXPECT(campaign::CoveredWords("road bridge", 3, 3, false).empty());  // nothing new: nothing said
+    const std::string stood = campaign::CoveredWords("road bridge", 3, 3, true);
+    SC_EXPECT(stood == "Regiment to the battery: the road bridge: attacked, no damage.");
+    SC_EXPECT(campaign::CoveredWords("road bridge", 0, 2, true).find("destroyed in the raid") != std::string::npos);
+    SC_EXPECT(campaign::CoveredWords("road bridge", 1, 2, false).find("badly damaged") != std::string::npos);
+    SC_EXPECT(campaign::CoveredWords("The Kesmark bridges", 3, 0, false) == "Regiment to the battery: the Kesmark bridges: repaired.");
+    SC_EXPECT(campaign::CoveredWords("road bridge", 3, 0, false).find("repaired") != std::string::npos);
+    SC_EXPECT(campaign::CoveredWords("road bridge", 2, 0, false).find("partly repaired") != std::string::npos);
+}

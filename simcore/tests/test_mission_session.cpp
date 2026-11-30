@@ -154,6 +154,13 @@ SC_TEST("mission session (15.2): the bridges mission with the Pact's air war on 
     std::size_t back = 0;
     while (back < live.PlayedPackages().size() && live.PlayedPackages()[back].out_s >= 0.0) ++back;
     SC_EXPECT(o.Packages().size() == back);
+    // 18.4: after each package back from a raid on the bridge the regiment has a word on it for the battery.
+    int on_bridge = 0;
+    for (std::size_t i = 0; i < back; ++i) {
+        for (const airwar::Package& p : c.Packages()) on_bridge += p.id == live.PlayedPackages()[i].package_id && p.target_object == "kesmark_road_bridge" ? 1 : 0;
+    }
+    std::printf("    %d packages back from the bridge, %d words on it from the regiment\n", on_bridge, s.CoveredTold());
+    SC_EXPECT(s.CoveredTold() >= on_bridge);
     for (std::size_t i = 0; i < o.Packages().size() && i < back; ++i) {
         const campaign::PackageLedger& l = o.Packages()[i];
         SC_EXPECT(l.id == live.PlayedPackages()[i].package_id);

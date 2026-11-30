@@ -621,6 +621,7 @@ public:
     int BatteryMoves() const { return moves_; }  // the campaign had our battery move where the session's arrived
     bool BatteryMoved() const { return moves_ > 0; }
     const OutcomeLedger& Outcomes() const { return outcomes_; }
+    int CoveredTold() const { return covered_told_; }  // 18.4: the regiment's words on the covered object said
     // F5.2: the ground war's units at U2 in the session (none made without the ground war or the session's roads), and the
     // front's salvos heard and fires seen at the battery so far (the fx feed's DistantFire and FireGlow events pushed).
     const groundwar::SessionUnits& GroundUnits() const { return units_; }
@@ -1042,6 +1043,8 @@ private:
                 const nav::Anchor* a = r.Nav() != nullptr ? r.Nav()->GetAnchors().Find(covered_place_) : nullptr;
                 covered_object_ = a != nullptr ? a->theatre_object : std::string();
                 outcomes_.Cover(covered_place_, covered_object_, a != nullptr ? a->name : covered_place_, Function(covered_object_));
+                covered_name_ = a != nullptr ? a->name : covered_place_;
+                covered_band_ = CoveredBand(Function(covered_object_));  // as the task's order had it
             }
             if (r.TaskReadyS() >= 0.0) outcomes_.Covered(covered_place_, dt, Function(covered_object_));
         }
@@ -1049,6 +1052,7 @@ private:
         if (r.Time() + 1e-9 >= next_seen_s_) {  // the raids resolved off the scene count too
             next_seen_s_ = r.Time() + kDecideEveryS;
             for (const CoveredAsset& a : outcomes_.Assets()) outcomes_.Seen(a.place, Function(a.object));
+            TellCovered(false);
             // The enemy's air front in the battery's sector (F6.2): the hours the battery's entry held it, a check a minute.
             outcomes_.AirFront(CheckAirFront(*campaign_, campaign_->Now()), kDecideEveryS / 3600.0);
         }
@@ -1057,10 +1061,24 @@ private:
             for (const airwar::Package& p : campaign_->Packages()) {
                 if (p.id == played[ledgered_].package_id) {
                     outcomes_.Played(p, played[ledgered_].outcome, played[ledgered_].release_flights, OwnObject(*campaign_));
+                    if (!covered_object_.empty() && p.target_object == covered_object_) TellCovered(true);
                 }
             }
         }
     }
+    // 18.4: what became of the object the battery covers reaches it as the regiment's word, its keepers' report passed on
+    // (kObjectReportS later): when its state changes, and after a played raid on it whatever it did.
+    void TellCovered(bool raid) {
+        if (covered_object_.empty() || !campaign_ || covered_band_ < 0) return;
+        const int band = CoveredBand(Function(covered_object_));
+        const std::string text = CoveredWords(covered_name_, band, covered_band_, raid);
+        covered_band_ = band;
+        if (text.empty()) return;
+        Note("the covered object: " + text);
+        if (!runner_->RegimentSays(text, kObjectReportS)) Note("not told (no R-111 in the session): " + text);
+        ++covered_told_;
+    }
+    static constexpr double kObjectReportS = 1200.0;  // sam3d: its keepers report up, the regiment passes it on
     double Function(const std::string& object) const { return campaign_ && !object.empty() ? ObjectFunction(*campaign_, object) : 1.0; }
     static constexpr double kDecideEveryS = 60.0;
     static constexpr double kFrontsEveryS = 300.0;  // sam3d: the pipeline read every 5 min of the session (F4.4)
@@ -1496,6 +1514,7 @@ private:
     void FollowPostsStruck(bool start) {
         if (!posts_on_ || !posts_.Ready() || !campaign_) return;
         const airwar::TheatreDef& th = campaign_->Data().theatre;
+        bool changed = start;
         for (const RegimentPost& p : posts_.Posts()) {
             const command::PostSitingRule* rule = posts_data_.Find(p.post);
             std::vector<std::string> ids{p.anchor};
@@ -1507,6 +1526,7 @@ private:
                 out = out || Function(id) <= kStandsAbove;
             }
             if (!any || !posts_.SetOut(p.post, out)) continue;
+            changed = true;
             const std::string abbr = posts_.Abbr(p.post);
             Note("the regiment's posts: the " + abbr + (out ? " struck out of action" : " repaired"));
             const RegimentPost* c = posts_.Control();
@@ -1520,6 +1540,12 @@ private:
                 if (!start) TellControl(*c, "Regiment to the battery: the " + abbr + " is back in action at " + c->name + "; work the " + abbr + ".");
             }
         }
+        // 21.5: with every post out of action nobody sends on the regiment's command net: the battery hears nothing.
+        if (!changed) return;
+        const RegimentPost* c = posts_.Control();
+        const bool all_out = c == nullptr || c->out;
+        if (runner_->SetRegimentOffAir(all_out, all_out ? "the regiment's КП and ТПУ out of action" : "a post of the regiment's back in action"))
+            Note(std::string("the regiment's posts: the command net ") + (all_out ? "silent: every post out of action" : "on the air again"));
     }
     void TellControl(const RegimentPost& c, const std::string& text) {
         if (!runner_->RegimentTellsControlPost(c.anchor, c.name, c.at, text, kRegimentTellsS)) Note("not told (no R-111 in the session): " + text);
@@ -2510,6 +2536,9 @@ private:
     OutcomeLedger outcomes_;
     std::string covered_place_;     // the task's covered place the ledger has
     std::string covered_object_;    // its theatre object
+    std::string covered_name_;      // its name, as the regiment says it
+    int covered_band_ = -1;         // its state as the battery was last told (CoveredBand), -1 no covered object
+    int covered_told_ = 0;          // the regiment's words on it said this session
     std::size_t ledgered_ = 0;      // played packages in the ledger
     double next_seen_s_ = 0.0;
     command::InterceptData idata_;       // our radio intercept service (roadmap B9)

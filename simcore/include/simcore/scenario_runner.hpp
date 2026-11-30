@@ -280,6 +280,7 @@ public:
         clock_.Lap(StepProfile::Defences);
         UpdateC2();
         UpdateRadios();
+        UpdateRegimentContact();
         UpdatePost();
         UpdateRadioTuning(dt);
         UpdateCompass();
@@ -8820,6 +8821,76 @@ private:
             if (NpcDoes(Cmdr(), d)) OrderSearchOwn(false, "Battery commander");
         }
     }
+    // ---- 21.5: the battery's contact clock for the regiment (docs/campaign/08_COMMAND_DOCTRINE_AND_REACH.md section 3.2).
+    // The post on the regiment's command net hears the regiment's traffic to its batteries while the net works (the R-111
+    // hearing it, or the rear's line where the battery rests at it). Once in contact this session, nothing heard this long
+    // with the set on and the post not on the march, and the radiotelephonist tells the commander and calls the regiment's
+    // post at intervals, each call on the air (heard by the enemy's intercept too) and on his journal's page; the battery
+    // fights on its last order meanwhile (independent search on an empty board is UpdatePictureLost's). Contact back, the
+    // commander reports the battery's state to the regiment: act on the last order, report when contact returns.
+    void UpdateRegimentContact() {
+        const RadioNetDef* rn = def_.radio_data.Find("regiment");
+        if (!r111_ || !post_ || rn == nullptr) return;
+        const R111Inputs in = ReadR111(console_);
+        if (in.mode < kR111Duty || !in.supply || OnMarch()) {  // not working the net: nothing expected from it
+            regiment_heard_s_ = time_;
+            regiment_lost_s_ = -1.0;
+            return;
+        }
+        if (r111_hears_regiment_ || ReportRelayHere()) {
+            if (regiment_lost_s_ >= 0.0) {
+                char text[160];
+                std::snprintf(text, sizeof(text), "contact with the regiment's post back after %.0f min without it, %d calls made", (time_ - regiment_heard_s_) / 60.0,
+                              regiment_calls_);
+                Event("regiment net", text);
+                regiment_back_s_ = time_;
+                regiment_confirmed_ = false;
+            }
+            regiment_lost_s_ = -1.0;
+            regiment_calls_ = 0;
+            regiment_heard_s_ = time_;
+            regiment_contact_ = true;
+        }
+        if (regiment_reported_ && regiment_back_s_ >= 0.0 && last_report_s_ < regiment_back_s_ && time_ - regiment_back_s_ < kRegimentReportDueS) {
+            SeatDuty d = SeatDuty::Order(Cmdr(), "order_report_regiment", "contact with the regiment back: the battery reports its state");
+            d.keep_s = kRegimentReportDueS;
+            if (NpcDoes(Cmdr(), d)) ReportToRegiment();  // no talker yet: tried again next step
+        }
+        // 21.6: the battery's report after contact back heard, the regiment confirms the order it fights on.
+        if (regiment_back_s_ >= 0.0 && !regiment_confirmed_ && last_report_s_ >= regiment_back_s_) {
+            regiment_confirmed_ = true;
+            RegimentSays(def_.has_task ? "Regiment to the battery: received. Your task stands; carry on." : "Regiment to the battery: received. Carry on.", kRegimentConfirmS);
+        }
+        if (!regiment_contact_ || time_ - regiment_heard_s_ < kRegimentSilentS) return;
+        if (regiment_lost_s_ < 0.0) {
+            regiment_lost_s_ = time_;
+            regiment_call_s_ = time_;
+            Event("regiment net", "nothing from the regiment's post for 10 min: no contact");
+            if (!console_.post_journal_keeper.empty()) journal_.Heard(time_, "regiment net", rn->own_call_sign, "Связи с КП полка нет.");
+        }
+        if (time_ + 1e-9 < regiment_call_s_) return;
+        SeatDuty d = SeatDuty::Report("radio_operator", "regiment_no_contact", "nothing from the regiment's post: tell the commander, call it");
+        d.keep_s = kRegimentCallS;
+        if (!NpcDoes("radio_operator", d)) return;
+        if (regiment_calls_ == 0 && def_.crew_data.FindCallout("regiment_no_contact") != nullptr) Say("regiment_no_contact", "radio_operator");
+        if (CanTalkOnNet("radio_operator", "regiment").empty()) {
+            Radio("regiment net", rn->own_call_sign, rn->main_call_sign + ", я " + rn->own_call_sign + ", как слышите? Приём.");
+            Transmitted("regiment", "Radiotelephone operator", 3.0);
+        }
+        ++regiment_calls_;
+        regiment_call_s_ = time_ + kRegimentCallS;
+    }
+    static constexpr double kRegimentSilentS = 600.0;     // sam3d: a command net in war is not quiet for ten minutes
+    static constexpr double kRegimentCallS = 180.0;       // sam3d: the radiotelephonist calls again every three minutes
+    static constexpr double kRegimentReportDueS = 300.0;  // sam3d: the report owed within five minutes of contact back
+    double regiment_heard_s_ = 0.0;   // when the post last heard the regiment (or stopped expecting to)
+    double regiment_lost_s_ = -1.0;   // since when it has had no contact, -1 in contact
+    double regiment_back_s_ = -1.0;   // contact back then, -1 never lost
+    double regiment_call_s_ = 0.0;    // the radiotelephonist's next call
+    int regiment_calls_ = 0;
+    bool regiment_contact_ = false;   // in contact once this session (a net never set up is the drill's, not lost)
+    bool regiment_confirmed_ = false; // the regiment confirmed the battery's order after contact back
+    static constexpr double kRegimentConfirmS = 60.0;  // sam3d: the duty officer answers the report
     static constexpr double kNoPictureS = 240.0;  // sam3d: the warning's lead and the radar company's first report, with a margin
     static constexpr double kPictureBackS = 60.0; // sam3d: a mark plotted within the last minute
     static constexpr double kRaidWarningS = 1800.0;  // sam3d: a raid's warning stands for half an hour
@@ -9842,6 +9913,30 @@ public:
         g.has_position = true;
         Event("regiment", "the regiment's command post at its new place");
     }
+    // The regiment's command net off the air from now (21.4: its posts struck out of action, nobody left to send) or on it
+    // again: as a scenario's outage of the regiment's post, from now. False if already so.
+    bool SetRegimentOffAir(bool off, const std::string& reason) {
+        bool now = false;
+        for (const C2Outage& o : def_.post_regiment.outages) now = now || (!o.interference && o.from_s <= time_ + 1e-9 && time_ < o.to_s);
+        if (now == off) return false;
+        if (off) {
+            C2Outage o;
+            o.from_s = time_;
+            o.reason = reason;
+            def_.post_regiment.outages.push_back(o);
+        } else {
+            for (C2Outage& o : def_.post_regiment.outages) {
+                if (!o.interference && o.from_s <= time_ + 1e-9 && time_ < o.to_s) o.to_s = time_;
+            }
+        }
+        Event("regiment", std::string("the regiment's command net ") + (off ? "off the air: " : "on the air again: ") + reason);
+        return true;
+    }
+    // 21.5: the battery's contact with the regiment, as its post has it: since when nothing has come from the regiment
+    // (< 0: in contact), and the calls its radiotelephonist has made since.
+    double RegimentLostS() const { return regiment_lost_s_; }
+    double RegimentHeardS() const { return regiment_heard_s_; }
+    int RegimentCalls() const { return regiment_calls_; }
     // A radar of the regiment's off the air from now (struck) or back on it (repaired): its picture stops at the board, or
     // comes again. False for an unknown radar, or one already so.
     bool SetRegimentRadarDown(const std::string& id, bool down, const std::string& reason) {
