@@ -47,6 +47,7 @@ struct BatteryOrdersDef {
     double turn_gap_s = 1.0;    // on the battery net one speaks at a time: the pause before the next takes it
     double ring_s = 15.0;       // a field telephone on a direct line rung and answered
     double write_s = 20.0;      // the giver's radiotelephonist writes a line in the journal (an NPC's)
+    double launcher_radio_m = 12000.0;  // the battery net between the post and a launcher (mon_2112_80: radars on)
     double runner_mps = 5.0 / 3.6;
     double runner_handling_s = 120.0;
     // The regiment's runner to the battery is a despatch rider on a motorcycle (signal_means.json's despatch_rider): the
@@ -514,7 +515,7 @@ public:
                                                           {"flags_m", &d.flags_m},       {"lamps_m", &d.lamps_m},
                                                           {"pass_s", &d.pass_s},         {"say_s", &d.say_s},
                                                           {"ring_s", &d.ring_s},         {"write_s", &d.write_s},
-                                                          {"turn_gap_s", &d.turn_gap_s}};
+                                                          {"turn_gap_s", &d.turn_gap_s}, {"launcher_radio_m", &d.launcher_radio_m}};
         for (const auto& f : fields) {
             if (!Value(*b, Join("orders", f.first), f.first, *f.second)) return false;
         }

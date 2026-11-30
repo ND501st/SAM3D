@@ -51,6 +51,12 @@
       "source": "SAM3D estimate (the PU-12M's radiotelephonist writing a report into the journal: the time, the call sign and a few words, pvo_bu_x_1984 art. 24; the same game value as nav::ColumnMarch's)",
       "confidence": "estimate",
       "notes": "An NPC radiotelephonist's; a player keeping the post's journal writes at his own speed (radio_journal.hpp)."
+    },
+    "launcher_radio_m": {
+      "value": 12000,
+      "source": "mon_2112_80 (the R-123M reaches at least 12 km with the vehicle's radars on, 15 km with them off), as recorded in data/em/osa_ak.json and c2_sources.json; r123m_training gives the 4 m whip 20 km, 13 km with the noise suppressor on",
+      "confidence": "medium",
+      "notes": "Roadmap 21.5: a launcher farther than this from the PU-12M (a detached one, one driven off) is off the battery net: it searches and fires on its own, and the post's clock for it runs (ScenarioRunner::UpdateLauncherContact). The deployed launchers' radars are on, so the shorter figure."
     }
   },
   "chase": {

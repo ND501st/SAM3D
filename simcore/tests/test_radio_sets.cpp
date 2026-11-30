@@ -495,3 +495,83 @@ SC_TEST("radio sets (21.5): twenty minutes more without the regiment, the report
         }
     }
 }
+
+SC_TEST("radio sets (21.5): a launcher beyond the battery net's reach fights on its own; the post calls it, then a man in a vehicle finds it and brings back its state") {
+    ScenarioDef def;
+    ConsoleData console;
+    std::string error;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_battery.json", kData, def, console, &error));
+    def.time_limit_s = 6000.0;
+    def.end_when_targets_gone = false;
+    ScenarioRunner r(std::move(def), std::move(console));
+    bool moved = false, refused_early = false, own = false;
+    while (!r.Finished() && r.Time() < 5800.0) {
+        r.Step(0.1);
+        if (!moved && r.Time() >= 600.0) {  // 24 sent off 15 km on its own
+            moved = r.MutableBattery()->SetDetached("24", true, Vec3{15000.0, -1500.0, 3.0}, r.Time());
+            refused_early = !r.SendMessengerToLaunchers("test");  // not out of contact yet
+        }
+        if (const BatteryFire* bf = r.GetBatteryFire()) {
+            for (const BatteryFire::Shooter& s : bf->Shooters()) {
+                if (s.callsign == "24" && r.Time() > 700.0) own = own || s.on_own;
+            }
+        }
+    }
+    const ScenarioRunner::LauncherContact* c = r.ContactOf("24");
+    SC_EXPECT(moved && refused_early && own);
+    SC_EXPECT(c != nullptr);
+    if (c == nullptr) return;
+    std::printf("    24: off since %.0f s, %d calls, a man sent at %.0f s, there %.0f s (%s), back %.0f s: %s\n", c->off_s, c->calls, c->sent_s,
+                c->arrive_s, c->found ? "found" : "not found", c->back_s, c->answer.c_str());
+    SC_EXPECT(c->off_s > 590.0 && c->off_s < 700.0);
+    SC_EXPECT(c->calls >= 3);                                       // every 3 min from 5 min
+    SC_EXPECT(c->messengers == 1);                                  // once a loss
+    SC_EXPECT(c->sent_s > c->off_s + 890.0 && c->sent_s < c->off_s + 960.0);  // 5 min, then 10 more
+    SC_EXPECT(c->found && c->back);
+    // Its missiles as the man found them (it fights on its own meanwhile), and that the net does not reach it there.
+    SC_EXPECT(c->missiles > 0 && c->answer.find("ракет " + std::to_string(c->missiles)) != std::string::npos);
+    SC_EXPECT(c->answer.find("не достаём") != std::string::npos);
+    // The others stayed on the net; the board has 24's state as the man brought it.
+    const ScenarioRunner::LauncherContact* c21 = r.ContactOf("21");
+    SC_EXPECT(c21 != nullptr && c21->off_s < 0.0 && c21->messengers == 0);
+    bool board = false;
+    for (const LauncherStatus& s : r.StatusBoards()) board = board || (s.callsign == "24" && s.missiles == c->missiles && s.reported_s >= c->back_s - 1.0);
+    SC_EXPECT(board);
+    bool written = false;
+    for (const RadioJournalEntry& e : r.Journal().Written()) written = written || e.said.find("Связи с 24-м нет") != std::string::npos;
+    for (const RadioJournalEntry& e : r.Journal().Waiting()) written = written || e.said.find("Связи с 24-м нет") != std::string::npos;
+    SC_EXPECT(written);
+}
+
+SC_TEST("radio sets (21.5): the battery's post out of action, the first launcher's commander takes command; his report reaches the regiment; the post back, its commander takes it again") {
+    ScenarioDef def;
+    ConsoleData console;
+    std::string error;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_battery.json", kData, def, console, &error));
+    def.time_limit_s = 5000.0;
+    def.end_when_targets_gone = false;
+    ScenarioRunner r(std::move(def), std::move(console));
+    bool out = false, back = false, all_own = false;
+    double took_s = -1.0;
+    while (!r.Finished() && r.Time() < 3700.0) {
+        r.Step(0.1);
+        if (!out && r.Time() >= 600.0) out = r.SetPostOutOfAction(true, "test: the PU-12M struck");
+        if (took_s < 0.0 && !r.DeputyInCommand().empty()) {
+            took_s = r.Time();
+            r.Step(0.1);
+            all_own = true;
+            for (const BatteryFire::Shooter& s : r.GetBatteryFire()->Shooters()) all_own = all_own && s.on_own;
+        }
+        if (!back && r.Time() >= 3600.0) back = r.SetPostOutOfAction(false, "test: a spare PU-12M");
+    }
+    const auto& c = r.Carrier();
+    std::printf("    the deputy took command at %.0f s; his report sent %.0f s, at the regiment's post %.0f s (%s): %s\n", took_s, c.sent_s, c.arrive_s,
+                c.found ? "found" : "not found", c.answer.c_str());
+    SC_EXPECT(out && back);
+    SC_EXPECT(took_s > 899.0 && took_s < 905.0);   // five minutes of a silent net
+    SC_EXPECT(all_own);
+    SC_EXPECT(c.deputy == "21" && !c.from_post && c.found);
+    SC_EXPECT(r.RegimentKnowsDeputy() == "21");
+    SC_EXPECT(c.answer.find("21-му командовать батареей") != std::string::npos);
+    SC_EXPECT(r.DeputyInCommand().empty());  // the post back: its commander has the battery again
+}
