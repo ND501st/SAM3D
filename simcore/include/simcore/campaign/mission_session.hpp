@@ -1496,6 +1496,7 @@ private:
     void FollowPostsStruck(bool start) {
         if (!posts_on_ || !posts_.Ready() || !campaign_) return;
         const airwar::TheatreDef& th = campaign_->Data().theatre;
+        bool changed = start;
         for (const RegimentPost& p : posts_.Posts()) {
             const command::PostSitingRule* rule = posts_data_.Find(p.post);
             std::vector<std::string> ids{p.anchor};
@@ -1507,6 +1508,7 @@ private:
                 out = out || Function(id) <= kStandsAbove;
             }
             if (!any || !posts_.SetOut(p.post, out)) continue;
+            changed = true;
             const std::string abbr = posts_.Abbr(p.post);
             Note("the regiment's posts: the " + abbr + (out ? " struck out of action" : " repaired"));
             const RegimentPost* c = posts_.Control();
@@ -1520,6 +1522,12 @@ private:
                 if (!start) TellControl(*c, "Regiment to the battery: the " + abbr + " is back in action at " + c->name + "; work the " + abbr + ".");
             }
         }
+        // 21.5: with every post out of action nobody sends on the regiment's command net: the battery hears nothing.
+        if (!changed) return;
+        const RegimentPost* c = posts_.Control();
+        const bool all_out = c == nullptr || c->out;
+        if (runner_->SetRegimentOffAir(all_out, all_out ? "the regiment's КП and ТПУ out of action" : "a post of the regiment's back in action"))
+            Note(std::string("the regiment's posts: the command net ") + (all_out ? "silent: every post out of action" : "on the air again"));
     }
     void TellControl(const RegimentPost& c, const std::string& text) {
         if (!runner_->RegimentTellsControlPost(c.anchor, c.name, c.at, text, kRegimentTellsS)) Note("not told (no R-111 in the session): " + text);
