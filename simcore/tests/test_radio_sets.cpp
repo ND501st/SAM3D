@@ -447,3 +447,51 @@ SC_TEST("radio sets (21.5): the regiment's net silent ten minutes, the radiotele
     for (const RadioJournalEntry& e : r.Journal().Waiting()) written = written || e.said.find("Связи с КП полка нет") != std::string::npos;
     SC_EXPECT(written);
 }
+
+SC_TEST("radio sets (21.5): twenty minutes more without the regiment, the report goes by a man in a vehicle; the post there has it, struck out of action it is not found") {
+    for (const bool struck : {false, true}) {
+        ScenarioDef def;
+        ConsoleData console;
+        std::string error;
+        SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_battery.json", kData, def, console, &error));
+        def.time_limit_s = 5000.0;
+        def.end_when_targets_gone = false;
+        if (!struck) {
+            C2Outage off;
+            off.from_s = 400.0;
+            off.to_s = 5000.0;
+            off.reason = "test: the regiment's net silent";
+            def.post_regiment.outages.push_back(off);
+        }
+        ScenarioRunner r(std::move(def), std::move(console));
+        const double until_s = struck ? 3400.0 : 4500.0;
+        bool refused_in_contact = false, tried = false, off = false;
+        while (!r.Finished() && r.Time() < until_s) {
+            r.Step(0.1);
+            if (struck && !off && r.Time() >= 400.0) off = r.SetRegimentOffAir(true, "test: every post struck out of action");
+            if (!tried && r.Time() >= 300.0) {
+                tried = true;
+                refused_in_contact = !r.SendReportByVehicle("test");  // in contact: no
+            }
+        }
+        const auto& c = r.Carrier();
+        std::printf("    %s: sent at %.0f s, at the post %.0f s (%s), back %.0f s: %s\n", struck ? "struck" : "silent", c.sent_s, c.arrive_s,
+                    c.found ? "found" : "not found", c.back_s, c.answer.c_str());
+        SC_EXPECT(refused_in_contact);
+        SC_EXPECT(r.CarriersSent() == 1);                       // once a loss
+        SC_EXPECT(c.sent_s > 2190.0 && c.sent_s < 2230.0);      // lost at 1000 s, twenty minutes more
+        SC_EXPECT(c.arrive_s > c.sent_s + 900.0 && c.arrive_s < c.sent_s + 1300.0);  // 8 km by road and the handling
+        SC_EXPECT(c.arrived);
+        SC_EXPECT(c.found == !struck);
+        if (!struck) {
+            SC_EXPECT(c.back);
+            SC_EXPECT(r.LastReportS() >= c.arrive_s - 1.0);    // the regiment has the battery's state as written
+            bool written = false;
+            for (const RadioJournalEntry& e : r.Journal().Written()) written = written || e.said.find("донесение принято") != std::string::npos;
+            for (const RadioJournalEntry& e : r.Journal().Waiting()) written = written || e.said.find("донесение принято") != std::string::npos;
+            SC_EXPECT(written);
+        } else {
+            SC_EXPECT(c.answer.find("не обнаружен") != std::string::npos);
+        }
+    }
+}

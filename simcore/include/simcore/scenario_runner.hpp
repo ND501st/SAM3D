@@ -2076,8 +2076,10 @@ public:
         if (order_id == "order_battery_spare" || order_id == "order_battery_duty" || order_id == "order_battery_simplex" ||
             order_id == "order_warn_covered" || order_id == "order_all_clear_covered" || order_id == "order_report_regiment" ||
             order_id == "order_battery_search_own" || order_id == "order_battery_by_designation" || order_id == "order_tzm_run" ||
-            order_id == "order_battery_follow" || order_id == "order_battery_detach" || order_id == "order_battery_detach_back") {
+            order_id == "order_battery_follow" || order_id == "order_battery_detach" || order_id == "order_battery_detach_back" ||
+            order_id == "order_report_by_vehicle") {
             bool done = false;
+            if (order_id == "order_report_by_vehicle") done = SendReportByVehicle("Battery commander");
             if (order_id == "order_battery_detach" || order_id == "order_battery_detach_back") {
                 done = PostGivesOrders() && OrderDetachFromMenu(order_id == "order_battery_detach");
             }
@@ -2186,6 +2188,12 @@ public:
                 return refuse("в боевом приказе отдельных пусковых нет или они уже высланы", "the task detaches no launcher not sent already");
             }
             if (order_id == "order_battery_detach_back" && DetachedOut().empty()) return refuse("отдельно действующих пусковых нет", "no launcher is detached");
+        }
+        if (order_id == "order_report_by_vehicle") {
+            if (!post_) return refuse("донесение пишет командир батареи на ПУ", "the report is written at the battery's command post");
+            if (regiment_lost_s_ < 0.0) return refuse("связь с КП полка есть: доложить по радио", "in contact with the regiment's post: report on its net");
+            if (CarrierOut()) return refuse("посыльный с донесением уже в пути", "a man is on his way with the report already");
+            if (!CarrierPlace(nullptr)) return refuse("место КП полка неизвестно", "where the regiment's post stands is not known");
         }
         if (order_id == "order_tzm_run") {
             if (tzm_id_.empty()) return refuse("ТЗМ на батарейной сети нет", "no TZM on the battery net to send");
@@ -8831,6 +8839,7 @@ private:
     void UpdateRegimentContact() {
         const RadioNetDef* rn = def_.radio_data.Find("regiment");
         if (!r111_ || !post_ || rn == nullptr) return;
+        UpdateReportCarrier();
         const R111Inputs in = ReadR111(console_);
         if (in.mode < kR111Duty || !in.supply || OnMarch()) {  // not working the net: nothing expected from it
             regiment_heard_s_ = time_;
@@ -8868,6 +8877,12 @@ private:
             Event("regiment net", "nothing from the regiment's post for 10 min: no contact");
             if (!console_.post_journal_keeper.empty()) journal_.Heard(time_, "regiment net", rn->own_call_sign, "Связи с КП полка нет.");
         }
+        // The next means: the radio silent this long, the commander sends the report by a man in a vehicle (once a loss).
+        if (time_ - regiment_lost_s_ >= kCarrierAfterS && carrier_for_s_ != regiment_lost_s_ && !CarrierOut() && CarrierPlace(nullptr)) {
+            SeatDuty c = SeatDuty::Order(Cmdr(), "order_report_by_vehicle", "no contact with the regiment by radio: the report by a man in a vehicle");
+            c.keep_s = 600.0;
+            if (NpcDoes(Cmdr(), c)) SendReportByVehicle("Battery commander");
+        }
         if (time_ + 1e-9 < regiment_call_s_) return;
         SeatDuty d = SeatDuty::Report("radio_operator", "regiment_no_contact", "nothing from the regiment's post: tell the commander, call it");
         d.keep_s = kRegimentCallS;
@@ -8891,6 +8906,133 @@ private:
     bool regiment_contact_ = false;   // in contact once this session (a net never set up is the drill's, not lost)
     bool regiment_confirmed_ = false; // the regiment confirmed the battery's order after contact back
     static constexpr double kRegimentConfirmS = 60.0;  // sam3d: the duty officer answers the report
+
+    // ---- 21.5, the next means (docs/campaign/08_COMMAND_DOCTRINE_AND_REACH.md section 3.2, docs/command/03_MEANS.md): with
+    // no contact on the regiment's net this long, the commander writes the report and sends a man of the battery with it
+    // in a vehicle (signal_means.json's sent_by_vehicle: a truck on the roads he knows, half its handling at each end) to
+    // where he believes the regiment's post in control stands. If the post is there (within kCarrierFindsM, and not struck
+    // out of action), it has the battery's state as written and the man comes back with the regiment's word; if not, he
+    // comes back with that. Both reach the commander in person and go on the journal's page. Not drawn: the vehicle is a
+    // timed carrier, like the pipeline's.
+public:
+    struct ReportCarrier {
+        double sent_s = -1.0, arrive_s = -1.0, back_s = -1.0;
+        bool arrived = false, back = false, found = false;
+        int missiles = 0;
+        Vec3 to;
+        std::string text, answer;
+    };
+    // Where he would send him: his belief of the post in control, else his order's place for it.
+    bool CarrierPlace(Vec3* to) const {
+        if (has_believed_cp_) {
+            if (to != nullptr) *to = believed_cp_at_;
+            return true;
+        }
+        if (!def_.post_regiment.has_position) return false;
+        if (to != nullptr) *to = def_.post_regiment.position;
+        return true;
+    }
+    bool CarrierOut() const { return carrier_.sent_s >= 0.0 && !carrier_.back; }
+    Vec3 PostVehicleAt() const {
+        const Battery::Vehicle* g = battery_ ? battery_->Find(def_.battery_giver) : nullptr;
+        return g != nullptr ? g->position : Vec3{};
+    }
+    // The way a truck takes between two points on the roads the commander knows, else the straight line by the road factor.
+    double CarrierWayS(const Vec3& a, const Vec3& b) const {
+        const command::BatteryOrdersDef& o = def_.battery_orders_def;
+        if (nav_) {
+            if (const nav::Mobility* cls = nav_->MobilityClasses().Find("truck")) {
+                nav::RouteRequest q;
+                q.from = {a.x, a.y};
+                q.to = {b.x, b.y};
+                q.mobility = cls;
+                q.h = time_ / 3600.0;
+                q.night = light_.dark;
+                q.swim = false;
+                const nav::Route r = nav_->Graph().Find(q, roads_believed_);
+                if (r.found) return r.time_s;
+            }
+        }
+        return std::hypot(b.x - a.x, b.y - a.y) * o.road_factor / o.vehicle_mps;
+    }
+    // The order (the crew menu's, or the NPC commander's): refused (last_refusal_ why) in contact, with a man out already,
+    // or with nowhere to send him.
+    bool SendReportByVehicle(const std::string& by) {
+        auto refuse = [this](const std::string& why) {
+            last_refusal_ = why;
+            return false;
+        };
+        if (!post_) return refuse("no command post to write the report");
+        if (regiment_lost_s_ < 0.0) return refuse("in contact with the regiment's post: report on its net");
+        if (CarrierOut()) return refuse("a man is on his way with the report already");
+        Vec3 to;
+        if (!CarrierPlace(&to)) return refuse("where the regiment's post stands is not known");
+        int ready = 0, missiles = 0;
+        for (const LauncherStatus& l : status_boards_) {
+            if (l.state != LauncherStatus::State::Empty) ++ready;
+            missiles += l.missiles > 0 ? l.missiles : 0;
+        }
+        const command::BatteryOrdersDef& o = def_.battery_orders_def;
+        carrier_ = ReportCarrier();
+        carrier_.sent_s = time_;
+        carrier_.to = to;
+        carrier_.missiles = missiles;
+        carrier_.arrive_s = time_ + 0.5 * o.vehicle_handling_s + CarrierWayS(PostVehicleAt(), to);
+        char text[256];
+        std::snprintf(text, sizeof(text), "Донесение. Связи по радио нет. Батарея к бою готова, пусковых %d, ракет %d, %s.", ready, missiles,
+                      command::GridRef(LaunchersCentre(), def_.held_map).c_str());
+        carrier_.text = text;
+        carrier_for_s_ = regiment_lost_s_;
+        ++carriers_sent_;
+        if (def_.crew_data.FindCallout("order_report_by_vehicle") != nullptr) Say("order_report_by_vehicle", Cmdr());
+        if (!console_.post_journal_keeper.empty()) journal_.Heard(time_, "in person", by, "Донесение на КП полка выслано с посыльным на машине.");
+        char ev[160];
+        std::snprintf(ev, sizeof(ev), "no radio contact with the regiment: the written report sent by a man in a vehicle, there in about %.0f min",
+                      (carrier_.arrive_s - time_) / 60.0);
+        Event("regiment", ev);
+        log_.Record({time_, DebriefEntry::Kind::Scenario, by, "regiment", std::string("report sent by a man in a vehicle: ") + text});
+        return true;
+    }
+    void UpdateReportCarrier() {
+        ReportCarrier& c = carrier_;
+        if (c.sent_s < 0.0 || c.back) return;
+        const command::BatteryOrdersDef& o = def_.battery_orders_def;
+        if (!c.arrived && time_ + 1e-9 >= c.arrive_s) {
+            c.arrived = true;
+            const Vec3 at = RegimentNetFrom();
+            c.found = !regiment_posts_out_ && std::hypot(at.x - c.to.x, at.y - c.to.y) <= kCarrierFindsM;
+            if (c.found) {
+                last_report_s_ = time_;  // the regiment has the battery's state as written (its tasking reads it)
+                last_report_missiles_ = c.missiles;
+                log_.Record({time_, DebriefEntry::Kind::Scenario, "Regiment", "regiment", "the battery's written report, by its man in a vehicle: " + c.text});
+                c.answer = def_.has_task ? "КП полка: донесение принято. Задача прежняя, действовать по ней." : "КП полка: донесение принято.";
+                c.back_s = time_ + 0.5 * o.vehicle_handling_s + CarrierWayS(at, PostVehicleAt());
+            } else {
+                c.answer = "КП полка в указанном районе не обнаружен.";
+                c.back_s = time_ + kCarrierSearchS + CarrierWayS(c.to, PostVehicleAt());
+            }
+        }
+        if (!c.arrived || time_ + 1e-9 < c.back_s) return;
+        c.back = true;
+        if (!console_.post_journal_keeper.empty()) journal_.Heard(time_, "in person", "Messenger", c.answer);
+        log_.Record({time_, DebriefEntry::Kind::Scenario, "Messenger", "regiment", "back from the regiment's post: " + c.answer});
+        Event("regiment", c.found ? "the man with the report is back: the regiment has it, the task stands"
+                                  : "the man with the report is back: no regiment's post where it was believed");
+        if (c.found && has_believed_cp_) {  // the post is where he believed it, as of the man's visit
+            believed_cp_s_ = c.arrive_s;
+            believed_cp_means_ = "in_person";
+        }
+    }
+    const ReportCarrier& Carrier() const { return carrier_; }
+    int CarriersSent() const { return carriers_sent_; }
+private:
+    static constexpr double kCarrierAfterS = 1200.0;  // sam3d: twenty minutes of calls unanswered before a man is sent
+    static constexpr double kCarrierFindsM = 1500.0;  // sam3d: he finds a post within this of where he was sent
+    static constexpr double kCarrierSearchS = 1200.0; // sam3d: he looks round the place and asks before turning back
+    ReportCarrier carrier_;
+    double carrier_for_s_ = -2.0;   // the loss (regiment_lost_s_) a man was sent for
+    int carriers_sent_ = 0;
+    bool regiment_posts_out_ = false;  // every post of the regiment's struck out of action (SetRegimentOffAir)
     static constexpr double kNoPictureS = 240.0;  // sam3d: the warning's lead and the radar company's first report, with a margin
     static constexpr double kPictureBackS = 60.0; // sam3d: a mark plotted within the last minute
     static constexpr double kRaidWarningS = 1800.0;  // sam3d: a raid's warning stands for half an hour
@@ -9918,6 +10060,7 @@ public:
     bool SetRegimentOffAir(bool off, const std::string& reason) {
         bool now = false;
         for (const C2Outage& o : def_.post_regiment.outages) now = now || (!o.interference && o.from_s <= time_ + 1e-9 && time_ < o.to_s);
+        regiment_posts_out_ = off;
         if (now == off) return false;
         if (off) {
             C2Outage o;
