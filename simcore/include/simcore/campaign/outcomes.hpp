@@ -114,6 +114,28 @@ inline std::string OwnObject(const airwar::AirCampaign& c) {
                                                                                      : std::string();
 }
 
+// Roadmap 18.4: the regiment's word on the object a battery covers, as its keepers report it up. Its working share in
+// four bands (3 undamaged, 2 damaged and in use, 1 badly damaged, 0 out of use: at or below 0.3, where an object no longer
+// stands, as raid_scenario.hpp's); said when the band changes, and after a raid on it whatever it did. sam3d words and bands.
+inline int CoveredBand(double function) { return function >= 0.95 ? 3 : function >= 0.6 ? 2 : function > 0.3 ? 1 : 0; }
+inline std::string CoveredWords(const std::string& name, int band, int was, bool raid) {
+    if (band == was && !raid) return std::string();
+    std::string n = name;
+    if (n.compare(0, 4, "The ") == 0) n[0] = 't';
+    if (n.compare(0, 4, "the ") != 0) n = "the " + n;
+    const char* w = nullptr;
+    if (band == was) {
+        w = band == 3 ? "attacked, no damage" : band == 0 ? "attacked again, still out of use" : "attacked, no new damage";
+    } else if (band < was) {
+        w = band == 2 ? (raid ? "hit in the raid, damaged, still in use" : "damaged, still in use")
+          : band == 1 ? (raid ? "hit hard in the raid, barely in use" : "badly damaged, barely in use")
+                      : (raid ? "destroyed in the raid, out of use" : "out of use");
+    } else {
+        w = band == 3 ? "repaired" : "partly repaired, in use again";
+    }
+    return "Regiment to the battery: " + n + ": " + w + ".";
+}
+
 // A theatre object's working share now (1 if the theatre has no such object).
 inline double ObjectFunction(const airwar::AirCampaign& c, const std::string& object) {
     for (const airwar::ObjectState& s : c.Truth()) {
