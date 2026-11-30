@@ -424,13 +424,16 @@ SC_TEST("radio sets (21.5): the regiment's net silent ten minutes, the radiotele
     ScenarioRunner r(std::move(def), std::move(console));
     double lost_s = -1.0, heard_before_s = -1.0;
     int calls = 0;
-    bool report = false;
+    bool report = false, confirmed = false;
     while (!r.Finished() && r.Time() < 1800.0) {
         r.Step(0.1);
         if (r.Time() < 400.0) heard_before_s = r.RegimentHeardS();
         if (lost_s < 0.0 && r.RegimentLostS() >= 0.0) lost_s = r.RegimentLostS();
         calls = std::max(calls, r.RegimentCalls());
-        for (const auto& m : r.RadioLog()) report = report || (m.net == "regiment net" && m.time_s >= 1500.0 && m.text.find("к бою готова") != std::string::npos);
+        for (const auto& m : r.RadioLog()) {
+            report = report || (m.net == "regiment net" && m.time_s >= 1500.0 && m.text.find("к бою готова") != std::string::npos);
+            confirmed = confirmed || (m.net == "regiment net" && m.text.find("received.") != std::string::npos);  // 21.6
+        }
     }
     std::printf("    heard the regiment to %.0f s, no contact from %.0f s, %d calls, reported on contact back: %s\n", heard_before_s, lost_s, calls,
                 report ? "yes" : "no");
@@ -438,7 +441,7 @@ SC_TEST("radio sets (21.5): the regiment's net silent ten minutes, the radiotele
     SC_EXPECT(lost_s > 995.0 && lost_s < 1010.0);       // ten minutes of it
     SC_EXPECT(calls >= 2 && calls <= 3);                // at 1000, 1180 and 1360 s
     SC_EXPECT(r.RegimentLostS() < 0.0);                 // back
-    SC_EXPECT(report);
+    SC_EXPECT(report && confirmed);
     bool written = false;
     for (const RadioJournalEntry& e : r.Journal().Written()) written = written || e.said.find("Связи с КП полка нет") != std::string::npos;
     for (const RadioJournalEntry& e : r.Journal().Waiting()) written = written || e.said.find("Связи с КП полка нет") != std::string::npos;

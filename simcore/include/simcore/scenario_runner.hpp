@@ -8844,6 +8844,7 @@ private:
                               regiment_calls_);
                 Event("regiment net", text);
                 regiment_back_s_ = time_;
+                regiment_confirmed_ = false;
             }
             regiment_lost_s_ = -1.0;
             regiment_calls_ = 0;
@@ -8854,6 +8855,11 @@ private:
             SeatDuty d = SeatDuty::Order(Cmdr(), "order_report_regiment", "contact with the regiment back: the battery reports its state");
             d.keep_s = kRegimentReportDueS;
             if (NpcDoes(Cmdr(), d)) ReportToRegiment();  // no talker yet: tried again next step
+        }
+        // 21.6: the battery's report after contact back heard, the regiment confirms the order it fights on.
+        if (regiment_back_s_ >= 0.0 && !regiment_confirmed_ && last_report_s_ >= regiment_back_s_) {
+            regiment_confirmed_ = true;
+            RegimentSays(def_.has_task ? "Regiment to the battery: received. Your task stands; carry on." : "Regiment to the battery: received. Carry on.", kRegimentConfirmS);
         }
         if (!regiment_contact_ || time_ - regiment_heard_s_ < kRegimentSilentS) return;
         if (regiment_lost_s_ < 0.0) {
@@ -8883,6 +8889,8 @@ private:
     double regiment_call_s_ = 0.0;    // the radiotelephonist's next call
     int regiment_calls_ = 0;
     bool regiment_contact_ = false;   // in contact once this session (a net never set up is the drill's, not lost)
+    bool regiment_confirmed_ = false; // the regiment confirmed the battery's order after contact back
+    static constexpr double kRegimentConfirmS = 60.0;  // sam3d: the duty officer answers the report
     static constexpr double kNoPictureS = 240.0;  // sam3d: the warning's lead and the radar company's first report, with a margin
     static constexpr double kPictureBackS = 60.0; // sam3d: a mark plotted within the last minute
     static constexpr double kRaidWarningS = 1800.0;  // sam3d: a raid's warning stands for half an hour
