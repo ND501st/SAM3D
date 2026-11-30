@@ -155,6 +155,19 @@ struct HeldMark {
     MarkOrigin origin = MarkOrigin::Copied;
     std::string fact;            // the pipeline's fact it rests on ("" none)
     bool stale = false;
+    bool on_tracing = false;     // drawn on the regiment's tracing laid over the map, not on the sheet itself
+};
+
+// The regiment's tracing (калька) to its combat order: the order's marks on a sheet of tracing paper handed over with it in
+// person at the briefing (the owner's D2), laid over the holder's own map. A task given by radio comes with none: he
+// writes what he heard on his map himself.
+struct HeldTracing {
+    bool present = false;
+    std::string title;      // "the regiment's tracing to its combat order"
+    std::string title_ru;   // «Калька к боевому распоряжению командира 15 зрп»
+    std::string given_by;   // who handed it over
+    double as_of_h = -1.0;
+    std::string as_of;
 };
 
 struct HeldMap {
@@ -166,6 +179,7 @@ struct HeldMap {
     bool has_centre = false;     // where the sheet opens
     Vec3 centre;
     std::vector<HeldMark> marks;
+    HeldTracing tracing;
 
     const HeldMark* Find(const std::string& kind, const std::string& id = std::string()) const {
         for (const HeldMark& m : marks) {
@@ -768,6 +782,28 @@ inline void AddFireZoneMarks(HeldMap& out, const std::vector<HeldFireZone>& zone
         }
     }
 }
+// Track O, O2: the search radar's detection limit at a height round a launcher where he knows it stands (the working
+// map's "SOC detection limits", voenizdat_osa_1991 pp. 240-245): the ring engagement.hpp's SearchDetectionRing traces
+// over the ground from there, at the lowest and the highest heights of the radar's reach (search.detection_m).
+struct HeldDetectionLimit {
+    std::string callsign;
+    double height_m = 0.0;
+    double reach_m = 0.0;
+    std::vector<Vec3> ring;
+};
+inline void AddDetectionLimitMarks(HeldMap& out, const std::vector<HeldDetectionLimit>& limits, const MarkSource& src) {
+    using namespace held_detail;
+    for (const HeldDetectionLimit& l : limits) {
+        if (l.ring.size() < 3) continue;
+        const int h = static_cast<int>(std::lround(l.height_m));
+        HeldMark k = Stamped(src, "detection_limit", l.callsign + ":" + std::to_string(h), MarkSide::Ours);
+        k.points = l.ring;
+        k.radius_m = l.reach_m;
+        k.label = "detection at " + std::to_string(h) + " m, to " + Km(l.reach_m);
+        out.marks.push_back(k);
+    }
+}
+
 // Table 7.1's rows as the edges drawn: every row (a launcher commander's own zone), or only the lowest and the highest
 // (the battery commander's, the low-level attack and the attack from height, so four launchers stay legible).
 inline std::vector<HeldLaunchEdge> LaunchEdgesOf(const std::vector<std::pair<double, double>>& table, bool every_row) {

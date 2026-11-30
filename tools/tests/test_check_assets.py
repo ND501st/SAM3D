@@ -58,3 +58,18 @@ def test_models_and_munitions_name_library_ids_and_registered_assets():
 
 def test_the_repository_passes():
     assert check_assets.main() == 0
+
+
+CAVEAT = {"id": "caveat", "file": "unreal/SAM3D/Fonts/Caveat/Caveat-Regular.ttf", "licence": "OFL-1.1",
+          "author": "Impallari Type", "licence_file": "unreal/SAM3D/Fonts/Caveat/OFL.txt", "sha256": "ab"}
+
+
+def test_a_font_is_tracked_with_its_licence_text_and_its_hash():
+    tracked = {CAVEAT["file"], CAVEAT["licence_file"]}
+    assert check_assets.font_problems({"fonts": [CAVEAT]}, tracked, lambda p: "ab") == []
+    found = check_assets.font_problems({"fonts": [CAVEAT]}, {CAVEAT["file"]}, lambda p: "ab")
+    assert any("licence's text" in p for p in found)
+    found = check_assets.font_problems({"fonts": [dict(CAVEAT, licence="Fab-Standard")]}, tracked)
+    assert any("font licence" in p for p in found)
+    found = check_assets.font_problems({"fonts": [CAVEAT]}, tracked, lambda p: "cd")
+    assert any("sha256" in p for p in found)

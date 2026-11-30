@@ -533,10 +533,11 @@ public:
         }
     }
 
-    // Aircraft the neighbours have shot down so far.
+    // Aircraft and missiles the neighbours have shot down so far, as the outcome records them (a drone's loss is
+    // recorded nowhere, so none is counted here).
     int NeighbourKills() const {
         int n = 0;
-        for (const std::string& k : kill_by_) n += k.empty() ? 0 : 1;
+        for (std::size_t i = 0; i < kill_by_.size(); ++i) n += kill_by_[i].empty() || m_.aircraft[i].drone ? 0 : 1;
         return n;
     }
 

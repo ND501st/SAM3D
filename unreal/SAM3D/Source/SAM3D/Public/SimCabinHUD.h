@@ -31,6 +31,8 @@ public:
 	/** The seat's map case open (toggled with O): the papers the chain of command has handed in (roadmap P1). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SAM3D|Command")
 	bool bShowMapCase = false;
+	/** The map was taken out of the open map case: folded, it goes back into it. */
+	bool bMapFromCase = false;
 
 	/** The holder's map full screen (toggled with M; track O, O2): the sheet with what reached him, each mark's source on
 	 *  hover; at the battery commander's seat his decision drawn on it and the combat order given from it. */

@@ -177,9 +177,70 @@ SC_TEST("opening march (O6): the Pact's, NATO's and the neutral's campaigns star
         SC_EXPECT(p.InTime());
         std::printf("    %s: «К маршу!» %s, there %s, ready %s, by %s\n", war, r.TaskClock(p.march_at_s).c_str(), r.TaskClock(p.arrive_s).c_str(),
                     r.TaskClock(p.ready_s).c_str(), r.TaskClock(p.ready_by_s).c_str());
-        // The regiment's command post sets out for the district once the battery commander has left its briefing.
-        for (int i = 0; i < 12000 && s.RegimentGoing().empty() && s.RegimentCp() != r.Task().regiment_cp; ++i) s.Step(0.1);
-        SC_EXPECT(s.RegimentGoing() == r.Task().regiment_cp);
+        // The regiment's commander moves his command post after the battery's new area (his posts, by bounds), once the
+        // battery commander has left the briefing: the task's own regiment_cp is for a session without the posts.
+        const campaign::RegimentPosts* posts = s.RegimentPostsNow();
+        SC_EXPECT(posts != nullptr && posts->Find("regiment_kp") != nullptr);
+        if (posts == nullptr || posts->Find("regiment_kp") == nullptr) continue;
+        const Vec3 was = posts->Find("regiment_kp")->at;
+        // The division's posts, sited by its commander against its forward regiments in the ground war: the КП at the
+        // chain's division post with the air defence control point, the ЗКП apart from it (pl_rssp_1980 §§ 60-63).
+        const campaign::RegimentPosts* div = s.DivisionPostsNow();
+        SC_EXPECT(div != nullptr && div->Find("division_kp") != nullptr && div->Find("division_zkp") != nullptr);
+        if (div != nullptr && div->Find("division_kp") != nullptr && div->Find("division_zkp") != nullptr) {
+            const campaign::RegimentPost* dkp = div->Find("division_kp");
+            const nav::Anchor* hq = nav->GetAnchors().Find("div_hq");
+            const nav::Anchor* ad = nav->GetAnchors().Find("div_ad_cp");
+            SC_EXPECT(hq != nullptr && ad != nullptr);
+            if (hq != nullptr && ad != nullptr) {
+                SC_EXPECT(std::hypot(hq->at.east_m - dkp->at.x, hq->at.north_m - dkp->at.y) < 1.0);
+                SC_EXPECT(std::hypot(ad->at.east_m - dkp->at.x, ad->at.north_m - dkp->at.y) < 1.0);
+            }
+            // The air war's division air defence control point went with it, and the regiment's КП with its post (21.4): the
+            // enemy aims at what it saw of them.
+            if (const airwar::AirCampaign* ac = s.Campaign()) {
+                bool moved = false, rgt = false;
+                for (const airwar::JournalEntry& j : ac->Journal()) {
+                    moved = moved || (j.who == "div_ad_cp" && j.text.find("is open at its new place") != std::string::npos);
+                    rgt = rgt || (j.who == "rgt_cp" && j.text.find("is open at its new place") != std::string::npos);
+                }
+                SC_EXPECT(moved && rgt);
+                SC_EXPECT(ac->Data().theatre.IndexOf("rgt_cp") >= 0);
+            }
+            const double apart = std::hypot(div->Find("division_zkp")->at.x - dkp->at.x, div->Find("division_zkp")->at.y - dkp->at.y);
+            SC_EXPECT(apart >= 5000.0 - 1.0 && apart <= 15000.0 + 1.0);
+            std::printf("    %s: the division's КП at %s, its ЗКП %.1f km from it\n", war, dkp->name.c_str(), apart / 1000.0);
+        }
+        // His map has the regiment's КП where he knows it stands.
+        {
+            const command::HeldMap held = s.HeldMapFor(r.BatteryCommanderPost());
+            const command::HeldMark* cpm = held.Find("command_post");
+            SC_EXPECT(cpm != nullptr && cpm->id == "rgt_cp" && cpm->points.size() == 1);
+            if (cpm != nullptr && cpm->points.size() == 1) SC_EXPECT(std::hypot(cpm->points[0].x - was.x, cpm->points[0].y - was.y) < 1.0);
+            // The task handed over in person at the briefing: its marks on the regiment's tracing (D2), with the
+            // regiment's КП and ТПУ and its neighbouring batteries as the staff drew them.
+            SC_EXPECT(held.tracing.present && !held.tracing.as_of.empty());
+            const command::HeldMark* tm = held.Find("main");
+            SC_EXPECT(tm != nullptr && tm->on_tracing && tm->source == "the regiment's tracing");
+            const command::HeldMark* tkp = held.Find("command_post", "tracing:regiment_kp");
+            SC_EXPECT(tkp != nullptr && tkp->on_tracing && tkp->label == "КП полка" && held.Find("command_post", "tracing:regiment_rear") != nullptr);
+            int neighbours = 0;
+            for (const command::HeldMark& k : held.marks) neighbours += k.kind == "sam_unit" && k.on_tracing ? 1 : 0;
+            std::printf("    %s: the tracing as of %s, %d neighbouring batteries on it\n", war, held.tracing.as_of.c_str(), neighbours);
+        }
+        // He moves it once the battery has set off (the КП follows its batteries): within two hours of the plan.
+        for (int i = 0; i < 72000 && posts->Find("regiment_kp")->moves == 0; ++i) s.Step(0.1);
+        const campaign::RegimentPost* kp = posts->Find("regiment_kp");
+        SC_EXPECT(kp->moves == 1 && kp->why == campaign::PostMoveWhy::Formation);
+        SC_EXPECT(s.BriefingTrip() != campaign::MissionSession::Trip::AtCp && s.BriefingTrip() != campaign::MissionSession::Trip::Driving);
+        SC_EXPECT(std::hypot(kp->to.x - main->at.east_m, kp->to.y - main->at.north_m) < std::hypot(was.x - main->at.east_m, was.y - main->at.north_m));
+        std::printf("    %s: the regiment's КП to move %.0f km, to %s\n", war, std::hypot(kp->to.x - was.x, kp->to.y - was.y) / 1000.0, kp->to_name.c_str());
+        // Told on the net that the ТПУ has control while the КП moves, his map shows the ТПУ (by what and when).
+        for (int i = 0; i < 1200; ++i) s.Step(0.1);
+        const command::HeldMap held = s.HeldMapFor(r.BatteryCommanderPost());
+        const command::HeldMark* cpm = held.Find("command_post");
+        SC_EXPECT(cpm != nullptr);
+        if (cpm != nullptr) std::printf("    %s: on his map: %s (%s, %s, %s)\n", war, cpm->label.c_str(), cpm->source.c_str(), cpm->means.c_str(), cpm->as_of.c_str());
     }
 }
 

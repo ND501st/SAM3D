@@ -579,6 +579,13 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
                 Put(x, "post", Str(a.what));
                 Put(x, "by", Str(a.by));
                 break;
+            case CampaignAction::Kind::OwnPost:
+                Put(x, "kind", Str("own_post"));
+                Put(x, "post", Str(a.what));
+                Put(x, "stage", Str(a.by));
+                Put(x, "east_m", Num(a.to.x));
+                Put(x, "north_m", Num(a.to.y));
+                break;
             case CampaignAction::Kind::UnitMove:
                 Put(x, "kind", Str("unit_move"));
                 Put(x, "unit", Str(a.what));
@@ -697,6 +704,11 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
                 a.kind = CampaignAction::Kind::PostAttack;
                 a.what = r.String(x, "post");
                 a.by = r.String(x, "by");
+            } else if (kind == "own_post") {
+                a.kind = CampaignAction::Kind::OwnPost;
+                a.what = r.String(x, "post");
+                a.by = r.String(x, "stage");
+                a.to = Vec3{r.Number(x, "east_m"), r.Number(x, "north_m"), 0.0};
             } else if (kind == "unit_move") {
                 a.kind = CampaignAction::Kind::UnitMove;
                 a.what = r.String(x, "unit");

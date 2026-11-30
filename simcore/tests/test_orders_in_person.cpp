@@ -156,9 +156,11 @@ SC_TEST("mission session (O3): the briefing at the regiment's, the papers, the d
     SC_EXPECT(s.BriefingTrip() == Trip::Returning);
     const nav::Mover* car = post.Nav() != nullptr ? post.Nav()->GetMovers().Find(campaign::MissionSession::kCarId) : nullptr;
     SC_EXPECT(car != nullptr && car->route.found && car->route.length_m > 1000.0);
-    // The task came in person at the briefing: his map's task marks say so.
+    // The task came in person at the briefing: his map's task marks say so, on the regiment's tracing (D2).
     bool traced = false;
-    for (const command::HeldMark& k : post.HeldMapOf(post.BatteryCommanderPost()).marks) traced = traced || (k.source == "the regiment" && k.means == "in_person");
+    for (const command::HeldMark& k : post.HeldMapOf(post.BatteryCommanderPost()).marks) {
+        traced = traced || (k.source == "the regiment's tracing" && k.means == "in_person" && k.on_tracing);
+    }
     SC_EXPECT(traced);
     // Back at his post by the roads, then his combat order: not given while he was away.
     while (s.BriefingTrip() != Trip::AtPost && post.Time() < 3.0 * 3600.0 && !post.Finished()) s.Step(0.5);

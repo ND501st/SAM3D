@@ -511,6 +511,7 @@ public:
     // or the flat ground). The terrain must outlive the runner or be replaced first.
     void SetTerrain(const Terrain* terrain) {
         world_.SetTerrain(terrain != nullptr ? terrain : (map_ground_ ? static_cast<const Terrain*>(map_ground_.get()) : &ground_));
+        detection_rings_.clear();  // traced over the old ground
         if (em_link_) em_link_->SetTerrain(&world_.GetTerrain());
         if (air_radio_) air_radio_->World().SetTerrain(&world_.GetTerrain());
         if (battery_fire_) battery_fire_->SetGround(&world_.GetTerrain(), &world_.Frame());
@@ -1039,7 +1040,21 @@ public:
                 src.means = def_.task_held ? "in_person" : (def_.task_means == "radio" ? "radio_voice" : "in_person");
                 src.as_of_h = task_received_s_ / 3600.0;
                 src.as_of = DayClock(task_received_s_);
+                // Handed over in person: the order's marks are on the regiment's tracing (калька), laid over his map. By
+                // radio: what he wrote on his map himself from what he heard.
+                const bool traced = src.means == "in_person";
+                if (traced) src.source = "the regiment's tracing";
+                const std::size_t before = m.marks.size();
                 command::AddTaskMarks(m, def_.task, where, src, v, name, !(has_decision_ && !decision_.sectors.empty()));
+                if (traced) {
+                    for (std::size_t i = before; i < m.marks.size(); ++i) m.marks[i].on_tracing = true;
+                    m.tracing.present = true;
+                    m.tracing.title = "the regiment's tracing to its combat order";
+                    m.tracing.title_ru = "Калька к боевому распоряжению командира полка";
+                    m.tracing.given_by = "the regiment's commander, at his briefing";
+                    m.tracing.as_of_h = src.as_of_h;
+                    m.tracing.as_of = src.as_of;
+                }
                 if (has_decision_) {
                     command::MarkSource own;
                     own.source = "your decision";
@@ -1075,6 +1090,7 @@ public:
                 AddFireZones(m, all, plan, false);
             }
             AddCommanderAirMarks(m);  // O2: the board's tracks and the launchers' reports, as his post has them
+            AddRegimentPostMark(m);   // track O: the regiment's post in control where he was told it stands
             return m;
         }
         const std::string suffix = ":commander";
@@ -1161,7 +1177,33 @@ public:
             zones.push_back(z);
         }
         command::AddFireZoneMarks(m, zones, src);
+        // The search radar's detection limits round the same places, at the lowest and the highest heights of its reach,
+        // traced over the session's ground (cached by the launcher's place: the trace is a few thousand sight lines).
+        const EngagementTuning& tuning = def_.has_launcher_tuning ? def_.launcher_tuning : def_.tuning;
+        const std::vector<std::pair<double, double>>& reach = tuning.search_detection_m;
+        if (reach.empty()) return;
+        std::vector<command::HeldDetectionLimit> limits;
+        for (const command::HeldFireZone& z : zones) {
+            for (std::size_t i = 0; i < reach.size(); ++i) {
+                if (i != 0 && i + 1 != reach.size()) continue;
+                command::HeldDetectionLimit l;
+                l.callsign = z.callsign;
+                l.height_m = reach[i].first;
+                l.reach_m = reach[i].second;
+                char key[96];
+                std::snprintf(key, sizeof(key), "%s:%.0f:%.0f:%.0f", z.callsign.c_str(), l.height_m, std::round(z.at.x), std::round(z.at.y));
+                auto hit = detection_rings_.find(key);
+                if (hit == detection_rings_.end()) {
+                    hit = detection_rings_.emplace(key, SearchDetectionRing(world_.GetTerrain(), world_.Frame(), z.at, tuning.search_antenna_height_m,
+                                                                           l.height_m, l.reach_m)).first;
+                }
+                l.ring = hit->second;
+                limits.push_back(l);
+            }
+        }
+        command::AddDetectionLimitMarks(m, limits, src);
     }
+    mutable std::map<std::string, std::vector<Vec3>> detection_rings_;
 
     // ---- Track O, O2: the air on the battery commander's map. The tracks his post's board has plotted (the board's marks,
     // with its error) and the launches and kills his launchers reported as his log has them, for air_keep_s. A launch is
@@ -6689,7 +6731,7 @@ private:
     // (no sets in the scenario: always), the rear's line where he rests at it (ReportRelayHere), where he and the
     // regiment's post stand (for its despatch rider).
     void KeepRegimentNetCurrent() {
-        if (def_.post_regiment.has_position) regiment_net_->SetGiverAt(def_.post_regiment.position);
+        if (def_.post_regiment.has_position || has_net_from_) regiment_net_->SetGiverAt(RegimentNetFrom());
         command::OrderVehicle* bc = regiment_net_->Vehicle(def_.battery_giver);
         if (bc == nullptr) return;
         if (const Battery::Vehicle* g = battery_ ? battery_->Find(def_.battery_giver) : nullptr) bc->at = g->position;
@@ -7989,8 +8031,8 @@ private:
         if (!lock.empty() && was >= 0) console_.panel.Set(lock, was);
     }
     double RegimentDistanceM() const {
-        if (!def_.post_regiment.has_position) return 0.0;
-        const Vec3& r = def_.post_regiment.position;
+        if (!def_.post_regiment.has_position && !has_net_from_) return 0.0;
+        const Vec3& r = RegimentNetFrom();
         return (Vec3{r.x, r.y, 0.0} - Vec3{def_.unit_position.x, def_.unit_position.y, 0.0}).Length();
     }
     // The regiment's net now: nobody sending (an outage), or noise on it (an interference outage).
@@ -8070,6 +8112,7 @@ private:
                     if (!plan.messages[i].road_crossing.empty()) HeardRoad(plan.messages[i]);
                     if (plan.messages[i].own_air_notice > 0 && m.said == 1) HeardOwnAirNotice(plan.messages[i]);
                     if (plan.messages[i].sharing >= 0) HeardSharing(plan.messages[i]);
+                    if (!plan.messages[i].control_place.empty()) HeardControlPost(plan.messages[i]);
                     r111_call_until_ = time_ + r111_->Def().call_s;
 
                     if (heard_back && talker) {
@@ -9903,6 +9946,64 @@ public:
         m.sharing_split_m = split_m;
         return true;
     }
+    // Track O: the regiment tells the battery where its post in control now stands (its КП opened at a new place, or its
+    // ЗКП holding control while the КП moves). Heard, the battery commander has it so (BelievedRegimentCp). False without
+    // the R-111 worked as a set.
+    bool RegimentTellsControlPost(const std::string& place, const std::string& name, const Vec3& at, const std::string& text, double after_s) {
+        if (!RegimentSays(text, after_s)) return false;
+        RegimentMessage& m = def_.radio_plan.messages.back();
+        m.control_place = place;
+        m.control_name = name;
+        m.control_e_m = at.x;
+        m.control_n_m = at.y;
+        return true;
+    }
+    // Where the battery commander believes the regiment's post in control stands ("" not told since the session began:
+    // where his order and his map have it), when he heard it (< 0 never), and its name.
+    const std::string& BelievedRegimentCp() const { return believed_cp_; }
+    const std::string& BelievedRegimentCpName() const { return believed_cp_name_; }
+    double BelievedRegimentCpS() const { return believed_cp_s_; }
+    const Vec3& BelievedRegimentCpAt() const { return believed_cp_at_; }
+    // The battery commander has it so (the regiment's order at the start of a session, or a seam's save; `seen` he is
+    // there and sees it now).
+    void SetBelievedRegimentCp(const std::string& place, const std::string& name, const Vec3& at, bool seen = false) {
+        believed_cp_ = place;
+        believed_cp_name_ = name;
+        believed_cp_at_ = at;
+        has_believed_cp_ = !place.empty();
+        if (seen) {
+            believed_cp_s_ = time_;
+            believed_cp_means_ = "seen";
+        }
+    }
+    // The regiment's post in control on the battery commander's map: where his belief has it, with who told him and when
+    // (nothing when the session has no posts: his order's place is the task's own mark).
+    void AddRegimentPostMark(command::HeldMap& m) const {
+        if (!has_believed_cp_) return;
+        command::HeldMark k;
+        k.kind = "command_post";
+        k.id = believed_cp_;
+        k.points.push_back(believed_cp_at_);
+        k.label = (believed_cp_ == "rgt_rear" ? std::string("ТПУ полка") : std::string("КП полка"));
+        if (believed_cp_s_ >= 0.0) {
+            k.source = believed_cp_means_ == "seen" ? std::string("seen there") : std::string("the regiment");
+            k.means = believed_cp_means_;
+            k.as_of_h = believed_cp_s_ / 3600.0;
+            k.as_of = DayClock(believed_cp_s_);
+            k.certainty = believed_cp_means_ == "seen" ? command::MarkCertainty::Confirmed : command::MarkCertainty::Reported;
+        } else {
+            k.source = "the regiment's order";
+            k.means = "the plan";
+        }
+        m.marks.push_back(k);
+    }
+    // Track O: the regiment's net worked from another of its posts (its ЗКП while the КП moves; null: from its КП, the
+    // post_regiment's position): the R-111's reach is from there.
+    void SetRegimentNetFrom(const Vec3* at) {
+        has_net_from_ = at != nullptr;
+        if (at != nullptr) net_from_ = *at;
+    }
+    Vec3 RegimentNetFrom() const { return has_net_from_ ? net_from_ : def_.post_regiment.position; }
     // When the post last heard the regiment's word on the sky's sharing (< 0: never), and how many times it changed the plan.
     double SharingHeardS() const { return sharing_heard_s_; }
     int SharingChanges() const { return sharing_changes_; }
@@ -12296,7 +12397,25 @@ private:
     }
     // The regiment's word on the sky's sharing, heard (F4.4): the plan of cooperation the battery holds is shared that way.
     double sharing_heard_s_ = -1.0;
+    // Track O: the regiment's post in control as the battery commander has it, and the post its net is worked from.
+    std::string believed_cp_, believed_cp_name_;
+    Vec3 believed_cp_at_;
+    bool has_believed_cp_ = false;
+    double believed_cp_s_ = -1.0;
+    std::string believed_cp_means_;  // "radio_voice" told on the net, "seen" found there, "" his order's
+    Vec3 net_from_;
+    bool has_net_from_ = false;
     int sharing_changes_ = 0;
+    void HeardControlPost(const RegimentMessage& m) {
+        const bool changed = m.control_place != believed_cp_;
+        believed_cp_ = m.control_place;
+        believed_cp_name_ = m.control_name;
+        believed_cp_at_ = Vec3{m.control_e_m, m.control_n_m, 0.0};
+        has_believed_cp_ = true;
+        believed_cp_s_ = time_;
+        believed_cp_means_ = "radio_voice";
+        if (changed) Event("regiment net", "the regiment's post in control is now at " + m.control_name);
+    }
     void HeardSharing(const RegimentMessage& m) {
         const command::CooperationMethod method = m.sharing == 1 ? command::CooperationMethod::OneZone : command::CooperationMethod::ByZones;
         const int was = def_.task.own_air.version;
@@ -17266,6 +17385,16 @@ public:
     std::vector<std::string> DocumentText(const std::string& document) const {
         if (document == "radio_journal") return journal_.Page(time_, 12);
         std::vector<std::string> out;
+        // Track O, O2: the PU-12M's table: the battery commander's working map folded on his desk, its cover as marked. It
+        // goes with him, so while he is away (the regiment's briefing) the desk is bare.
+        if (document == "working_map") {
+            if (!post_ || !commander_away_.empty()) return out;
+            out.push_back("РАБОЧАЯ КАРТА");
+            out.push_back("командира батареи");
+            out.push_back("1:50 000");
+            out.push_back("секретно, экз. № 1");
+            return out;
+        }
         auto number = [](double v, int decimals) {
             char b[32];
             std::snprintf(b, sizeof(b), "%.*f", decimals, v);
@@ -17312,8 +17441,9 @@ public:
                 out.push_back("  смена: Ч+" + std::to_string(static_cast<int>(c.at_s / 60.0)) + " — на № " + std::to_string(c.to));
             }
             std::string mode = "  вид связи: телефония";
-            if (n.main == "regiment" && def_.post_regiment.has_position) {
-                const Vec3 d = def_.post_regiment.position - def_.unit_position;
+            if (n.main == "regiment" && (def_.post_regiment.has_position || has_believed_cp_)) {
+                // Where the battery commander has the regiment's post in control (told on its net), else the paper's.
+                const Vec3 d = (has_believed_cp_ ? believed_cp_at_ : def_.post_regiment.position) - def_.unit_position;
                 double az = RadToDeg(std::atan2(d.x, d.y));
                 if (az < 0.0) az += 360.0;
                 mode += "; азимут на КП полка " + std::to_string(static_cast<int>(std::lround(az)) % 360) + "°";

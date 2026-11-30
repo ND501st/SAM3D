@@ -270,6 +270,11 @@ struct RegimentMessage {
     // The sky's sharing in the battery's sector (track F, F4.4): heard, the battery's plan of cooperation is told it.
     int sharing = -1;           // 0 by zones, 1 one zone by height (command::CooperationMethod); -1 none
     double sharing_split_m = 0.0;  // one zone: the split height, when the plan has none
+    // The regiment's post in control has moved (track O, its posts sited and moved by its commander): heard, the battery
+    // commander knows where it now stands (the session's place, its name and where).
+    std::string control_place;
+    std::string control_name;
+    double control_e_m = 0.0, control_n_m = 0.0;
 };
 
 struct RadioPlan {

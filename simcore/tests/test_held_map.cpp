@@ -224,6 +224,8 @@ SC_TEST("held map O2: the regiment's task on the battery commander's map with it
     if (main == nullptr) return;
     std::printf("    %s: %s, %s, as of %s\n", main->label.c_str(), main->source.c_str(), main->means.c_str(), main->as_of.c_str());
     SC_EXPECT(main->source == "the regiment" && main->means == "radio_voice" && main->origin == command::MarkOrigin::Copied);
+    // By radio there is no tracing: he wrote what he heard on his map himself.
+    SC_EXPECT(!m.tracing.present && !main->on_tracing);
     SC_EXPECT_NEAR(main->as_of_h, r.TaskReceivedS() / 3600.0, 1e-9);
     const command::HeldMark* attack = m.Find("attack");
     SC_EXPECT(attack != nullptr && attack->side == command::MarkSide::Enemy && attack->has_arc && attack->certainty == command::MarkCertainty::Estimated);
@@ -388,9 +390,49 @@ SC_TEST("held map O2: the march he planned and his launchers' zones of fire on t
         const command::HeldMark* z22 = m.Find("fire_zone", "22");
         SC_EXPECT(z22 != nullptr && std::hypot(low->points[0].x - z22->points[0].x, low->points[0].y - z22->points[0].y) < 1e-6);
     }
+    // The search radar's detection limits round each launcher at the lowest and the highest heights of its reach
+    // (korovin_tiv_2010: 27 km at 50 m, 40 km at 5 km), traced over the map's ground: the low one never beyond its reach.
+    SC_EXPECT(m.Count("detection_limit") == 8);
+    const command::HeldMark* dlow = m.Find("detection_limit", "22:50");
+    const command::HeldMark* dhigh = m.Find("detection_limit", "22:5000");
+    const command::HeldMark* zc = m.Find("fire_zone", "22");
+    SC_EXPECT(dlow != nullptr && dhigh != nullptr && zc != nullptr);
+    if (dlow != nullptr && dhigh != nullptr && zc != nullptr) {
+        SC_EXPECT(dlow->points.size() == 36 && dhigh->points.size() == 36);
+        double low_sum = 0.0, high_sum = 0.0;
+        for (const Vec3& p : dlow->points) {
+            const double d = std::hypot(p.x - zc->points[0].x, p.y - zc->points[0].y);
+            SC_EXPECT(d <= 27000.0 + 1.0);
+            low_sum += d;
+        }
+        for (const Vec3& p : dhigh->points) high_sum += std::hypot(p.x - zc->points[0].x, p.y - zc->points[0].y);
+        std::printf("    %s: on average %.1f km; %s: %.1f km\n", dlow->label.c_str(), low_sum / 36000.0, dhigh->label.c_str(), high_sum / 36000.0);
+        SC_EXPECT(high_sum >= low_sum);
+    }
     const command::HeldMap m22 = r.HeldMapOf("22:commander");
     SC_EXPECT(m22.Count("fire_zone") == 1 && m22.Find("fire_zone", "22") != nullptr);
     SC_EXPECT(m22.Count("launch_edge") == 4 && m22.Find("launch_edge", "22:150") != nullptr);
+    SC_EXPECT(m22.Count("detection_limit") == 2 && m22.Find("detection_limit", "22:50") != nullptr);
+}
+
+SC_TEST("held map O2: the search radar's detection limit stops at a ridge for a low target and reaches its range in the open") {
+    // A ridge 300 m high across the north 10 km out; open ground elsewhere. The antenna 5 m up.
+    const RidgeTerrain ground(0.0, {TerrainRidge{-6000.0, 10000.0, 6000.0, 10000.0, 300.0, 1500.0}});
+    const LocalFrame frame(GeoPoint::FromDegrees(47.0, 20.0, 0.0));
+    const std::vector<Vec3> low = SearchDetectionRing(ground, frame, Vec3{}, 5.0, 50.0, 27000.0);
+    const std::vector<Vec3> high = SearchDetectionRing(ground, frame, Vec3{}, 5.0, 5000.0, 40000.0);
+    SC_EXPECT(low.size() == 36 && high.size() == 36);
+    if (low.size() != 36 || high.size() != 36) return;
+    // North (bearing 0): a target 50 m over the ground is first seen on the ridge itself, not beyond it.
+    const double north = std::hypot(low[0].x, low[0].y);
+    std::printf("    at 50 m: north %.1f km (the ridge at 10 km), south %.1f km; at 5 km: north %.1f km\n", north / 1000.0,
+                std::hypot(low[18].x, low[18].y) / 1000.0, std::hypot(high[0].x, high[0].y) / 1000.0);
+    SC_EXPECT(north >= 9000.0 && north <= 10500.0);
+    // South (bearing 180): open ground, inside the radar horizon (about 38 km for 5 m and 50 m): its whole reach.
+    SC_EXPECT_NEAR(std::hypot(low[18].x, low[18].y), 27000.0, 1.0);
+    SC_EXPECT(low[18].y < 0.0 && std::fabs(low[18].x) < 1.0);
+    // At 5 km the ridge hides nothing: the whole reach on every bearing.
+    for (const Vec3& p : high) SC_EXPECT_NEAR(std::hypot(p.x, p.y), 40000.0, 1.0);
 }
 
 SC_TEST("held map O2: the commander of the player's Osa has the march as his route card has it") {
@@ -432,7 +474,10 @@ SC_TEST("held map O2: the battery commander's map goes with him; at his briefing
     std::printf("    away: %s\n", r.CommanderAway().c_str());
     SC_EXPECT(!r.CommanderAway().empty());
     SC_EXPECT(r.MapAtSeat("battery_commander") && !r.MapAtSeat("radio_operator"));
+    SC_EXPECT(r.DocumentText("working_map").empty());  // the PU-12M's table: the desk is bare
     while (!r.CommanderAway().empty() && r.Time() < 3.0 * 3600.0) s.Step(0.1);
     std::printf("    back at %.0f s\n", r.Time());
     SC_EXPECT(r.CommanderAway().empty() && r.MapAtSeat("radio_operator"));
+    const std::vector<std::string> cover = r.DocumentText("working_map");  // the map on his desk again
+    SC_EXPECT(!cover.empty() && cover.front() == "РАБОЧАЯ КАРТА");
 }

@@ -1655,6 +1655,35 @@ void ASimOsaVehicle::HandleJournalPage(APlayerController* Pc, const FVector& Sta
 	}
 }
 
+void ASimOsaVehicle::HandleWorkingMap(APlayerController* Pc, const FVector& Start, const FVector& Forward)
+{
+	// The PU-12M's table (track O, O2): the battery commander's working map folded on his desk. Any seat at the post may look
+	// at it there; it goes with him, so while he is away the desk is bare (simcore's DocumentText gives nothing).
+	bOnWorkingMap = false;
+	double DistanceCm = 0.0;
+	if (Pc == nullptr || !bIsPost || Cabin == nullptr ||
+		!Cabin->TraceDocument(Start, Start + Forward * StandingReachCm, TEXT("working_map"), DistanceCm))
+	{
+		return;
+	}
+	const USimWorldSubsystem* Sim = GetWorld() != nullptr ? GetWorld()->GetSubsystem<USimWorldSubsystem>() : nullptr;
+	if (Sim == nullptr || Sim->GetDocumentLines(TEXT("working_map")).Num() == 0)
+	{
+		return;
+	}
+	if (HoveredItem != INDEX_NONE)
+	{
+		return;  // a control over the paper wins
+	}
+	bOnWorkingMap = true;
+	Cabin->SetHighlightedItem(INDEX_NONE);
+	HoverText = TEXT("Working map (рабочая карта): click to open");
+	if (Pc->WasInputKeyJustPressed(EKeys::LeftMouseButton))
+	{
+		bWorkingMapRequested = true;
+	}
+}
+
 bool ASimOsaVehicle::OpenJournal()
 {
 	// The page comes up before him (the HUD draws it, ASimCabinHUD::DrawJournal): the cabin's own copy is too small and too
@@ -2152,6 +2181,11 @@ void ASimOsaVehicle::HandleCabin(float DeltaSeconds, APlayerController* Pc)
 		}
 		HandleJournalPage(Pc, Start, Forward);
 		if (bOnJournal)
+		{
+			return;
+		}
+		HandleWorkingMap(Pc, Start, Forward);
+		if (bOnWorkingMap)
 		{
 			return;
 		}

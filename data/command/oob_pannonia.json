@@ -34,7 +34,7 @@
       "notes": "Five batteries, a headquarters battery with the PU-12M and the radars, a technical battery (flak11; decision 4)." },
     {"id": "sam_15_hq", "name": "15th SAM Regiment: headquarters battery", "service": "ground_forces", "kind": "battery", "parent": "sam_15",
       "posts": ["rgt_radar_p40"],
-      "objects": ["kesmark_p40", "ludas_p19"],
+      "objects": ["kesmark_p40", "ludas_p19", "rgt_cp"],
       "garrison": "rgt_cp",
       "equipment": {"p40": 1, "p19": 1, "ural_truck": 4, "uaz469": 2} },
     {"id": "sam_15_tech", "name": "15th SAM Regiment: technical battery", "service": "ground_forces", "kind": "battery", "parent": "sam_15",

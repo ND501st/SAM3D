@@ -561,6 +561,13 @@ SC_TEST("unit moves (F4.2): battalions in the main thrust's way ordered back in 
     std::printf("    the axis %s (sector %d), objective %.0f km; %zu battalions put 35 km behind the border across it\n", deepest->id.c_str(), deepest->sector,
                 deepest->objective_m / 1000.0, ids.size());
     const auto put = [ids, at](AirWarData& d) {
+        // The test is the ground's: on the theatre as its seed was chosen for, without the regiment's КП added since
+        // (21.4), whose draws would make it another war.
+        for (std::size_t k = 0; k < d.theatre.objects.size(); ++k) {
+            if (d.theatre.objects[k].id != "rgt_cp") continue;
+            d.theatre.objects.erase(d.theatre.objects.begin() + static_cast<std::ptrdiff_t>(k));
+            break;
+        }
         for (std::size_t k = 0; k < ids.size(); ++k) {
             const int i = d.theatre.IndexOf(ids[k]);
             if (i < 0) continue;
