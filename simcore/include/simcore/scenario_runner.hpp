@@ -952,6 +952,15 @@ public:
             const Battery::Vehicle* v = battery_->Find(sec.vehicle);
             if (v == nullptr || v->def.kind != BatteryVehicleKind::Launcher) return fail(t.id + ": a sector for '" + sec.vehicle + "', not a launcher of the battery");
         }
+        // 21.6: the battery cut off (its contact clock run out, or the regiment's posts out of action), a task for it by radio
+        // is held at the regiment: it is given when contact is back and the battery has reported, in place of confirming.
+        if (means == "radio" && post_ && def_.has_task && (regiment_lost_s_ >= 0.0 || regiment_posts_out_)) {
+            held_task_ = std::move(t);
+            has_held_task_ = true;
+            Event("regiment", "the battery out of contact: the regiment holds its new task " + held_task_.id + " until the battery reports");
+            log_.Record({time_, DebriefEntry::Kind::Scenario, "Regiment", "the task", "held until contact with the battery: " + held_task_.task_text});
+            return true;
+        }
         if (def_.has_task) tasks_before_.push_back(TaskBlock());
         if (def_.has_task && task_received_s_ >= 0.0) readiness_before_.push_back(CurrentReadiness());  // O5
         task_held_now_ = false;
@@ -2129,7 +2138,7 @@ public:
     }
     // The seat that commands the crew (the crew data's commander_seat: the Osa's commander, the PU-12M's squad leader).
     const std::string& Cmdr() const { return def_.crew_data.commander; }
-    bool NpcCommanderActive() const { return def_.npc_commander && SeatHolder(Cmdr()).empty(); }
+    bool NpcCommanderActive() const { return def_.npc_commander && SeatHolder(Cmdr()).empty() && !commander_fallen_; }
 
     // Whether an order can be carried out now, and if not why: the order menu's honest greying (roadmap 8.8,
     // docs/crew/07_COMMANDER_MODE.md §1.3). Greyed: an order whose task already holds; one whose drills wait on equipment
@@ -8890,7 +8899,21 @@ private:
         // 21.6: the battery's report after contact back heard, the regiment confirms the order it fights on.
         if (regiment_back_s_ >= 0.0 && !regiment_confirmed_ && last_report_s_ >= regiment_back_s_) {
             regiment_confirmed_ = true;
-            RegimentSays(def_.has_task ? "Regiment to the battery: received. Your task stands; carry on." : "Regiment to the battery: received. Carry on.", kRegimentConfirmS);
+            if (has_held_task_) {  // the order replaced: the task the regiment held for it, said once the answer is
+                has_held_task_ = false;
+                ++tasks_replaced_;
+                RegimentSays("Regiment to the battery: received. Your task is changed; the new task follows.", kRegimentConfirmS);
+                held_task_give_s_ = time_ + kRegimentConfirmS + kHeldTaskAfterS;
+            } else {
+                RegimentSays(def_.has_task ? "Regiment to the battery: received. Your task stands; carry on." : "Regiment to the battery: received. Carry on.",
+                             kRegimentConfirmS);
+            }
+        }
+        if (held_task_give_s_ >= 0.0 && time_ >= held_task_give_s_) {
+            held_task_give_s_ = -1.0;
+            campaign::BatteryTask t = std::move(held_task_);
+            std::string why;
+            if (!GiveTask(std::move(t), "radio", &why)) Event("regiment", "the held task not given: " + why);
         }
         if (!regiment_contact_ || time_ - regiment_heard_s_ < kRegimentSilentS) return;
         if (regiment_lost_s_ < 0.0) {
@@ -8927,7 +8950,12 @@ private:
     int regiment_calls_ = 0;
     bool regiment_contact_ = false;   // in contact once this session (a net never set up is the drill's, not lost)
     bool regiment_confirmed_ = false; // the regiment confirmed the battery's order after contact back
+    bool has_held_task_ = false;      // 21.6: a task the regiment holds for the battery until contact
+    campaign::BatteryTask held_task_;
+    int tasks_replaced_ = 0;
+    double held_task_give_s_ = -1.0;  // when the regiment, its answer said, gives the held task
     static constexpr double kRegimentConfirmS = 60.0;  // sam3d: the duty officer answers the report
+    static constexpr double kHeldTaskAfterS = 30.0;    // sam3d: and gives the held task once his answer is said
 
     // ---- 21.5, the next means (docs/campaign/08_COMMAND_DOCTRINE_AND_REACH.md section 3.2, docs/command/03_MEANS.md): with
     // no contact on the regiment's net this long, the commander writes the report and sends a man of the battery with it
@@ -9040,7 +9068,10 @@ public:
                 c.answer = !c.deputy.empty() ? "КП полка: донесение принято. " + c.deputy + "-му командовать батареей, задача прежняя."
                            : def_.has_task       ? "КП полка: донесение принято. Задача прежняя, действовать по ней."
                                                  : "КП полка: донесение принято.";
-                if (!c.deputy.empty()) regiment_knows_deputy_ = c.deputy;
+                if (!c.deputy.empty()) {
+                    regiment_knows_deputy_ = c.deputy;
+                    regiment_knew_deputy_s_ = time_;
+                }
                 c.back_s = time_ + 0.5 * o.vehicle_handling_s + CarrierWayS(at, home);
             } else {
                 c.answer = "КП полка в указанном районе не обнаружен.";
@@ -9266,6 +9297,35 @@ public:
         return true;
     }
     bool PostOutOfAction() const { return post_out_; }
+    // ---- 21.6, succession then replacements (docs/campaign/08_COMMAND_DOCTRINE_AND_REACH.md section 3.3). The battery
+    // commander killed or wounded (a bomb on the post, a shell: the caller's), his post's crew tells the first launcher's
+    // commander on the net and he takes command at once, the post's designations going on; the post reports it to the
+    // regiment on its net (or, cut off, the deputy's man in a vehicle does). The regiment sends a new commander, who
+    // takes command at the post on his arrival. A player in the commander's seat: refused (his character's fall is the
+    // career's, docs/campaign/06 section 6, left).
+    bool CommanderFalls(const std::string& why) {
+        if (!post_ || commander_fallen_ || !SeatHolder(Cmdr()).empty() || (why != "killed" && why != "wounded")) return false;
+        commander_fallen_ = true;
+        commander_fell_s_ = time_;
+        commander_fell_why_ = why;
+        replacement_due_s_ = -1.0;
+        Event("battery post", "the battery commander " + why);
+        log_.Record({time_, DebriefEntry::Kind::Scenario, "Battery", "battery post", "the battery commander " + why});
+        if (!console_.post_journal_keeper.empty()) {
+            journal_.Heard(time_, "in person", "Battery", std::string("Командир батареи ") + (why == "wounded" ? "ранен." : "убит."));
+        }
+        return true;
+    }
+    // Whom the regiment sends (the mission session's pick from the officer reserve; "" a new commander unnamed).
+    void SetReplacement(const std::string& rank_and_name) { replacement_ = rank_and_name; }
+    bool CommanderFallen() const { return commander_fallen_; }
+    double CommanderFellS() const { return commander_fell_s_; }
+    const std::string& CommanderFellWhy() const { return commander_fell_why_; }
+    double ReplacementDueS() const { return replacement_due_s_; }
+    double ReplacementArrivedS() const { return replacement_arrived_s_; }
+    double RegimentKnewDeputyS() const { return regiment_knew_deputy_s_; }
+    // The battery's command as the linked Osa hears it lost: the post out of action, or its commander fallen.
+    bool PostCommandLost() const { return post_out_ || commander_fallen_; }
     const std::string& DeputyInCommand() const { return deputy_; }
     // The battery's first launcher (its first vehicle of the kind in the battery's order): its commander is the deputy.
     std::string FirstLauncher() const {
@@ -9277,7 +9337,7 @@ public:
     }
     // The player's Osa, the first launcher, took command in its own runner (battery_link.hpp, the mission session).
     void ExternalTookCommand(const std::string& callsign) {
-        if (!post_out_ || !deputy_.empty()) return;
+        if (!PostCommandLost() || !deputy_.empty()) return;
         DeputyTakes(callsign, false);
     }
     // The post's side: a launcher's commander took command of the battery (for the linked Osa that is not the first).
@@ -9292,21 +9352,73 @@ private:
             UpdateTakeCommand();
             return;
         }
-        if (!post_out_ || !deputy_.empty() || !battery_fire_ || time_ - post_out_s_ < kPostSilentS) return;
+        UpdateReplacement();
+        const bool silent = post_out_ && time_ - post_out_s_ >= kPostSilentS;
+        const bool fallen = commander_fallen_ && time_ - commander_fell_s_ >= kFallenToldS;
+        if ((!silent && !fallen) || !deputy_.empty() || !battery_fire_) return;
         const std::string first = FirstLauncher();
         if (first.empty() || ExternalLauncher(first)) return;  // the player's Osa takes it in its own runner
         DeputyTakes(first, true);
+    }
+    // 21.6: once the regiment has the deputy's report, it sends the battery a new commander from its reserve (the mission
+    // session names him from the chain's officer reserve; none left, the deputy is confirmed in the post and moves to it).
+    // He arrives the battery orders' commander_replacement_s later and takes command on the net at the post.
+    void UpdateReplacement() {
+        if (!commander_fallen_) return;
+        if (replacement_due_s_ < 0.0 && regiment_knew_deputy_s_ >= commander_fell_s_ && !regiment_knows_deputy_.empty()) {
+            replacement_due_s_ = regiment_knew_deputy_s_ + def_.battery_orders_def.commander_replacement_s;
+            char ev[200];
+            std::snprintf(ev, sizeof(ev), "the regiment sends %s to command the battery: at the post in about %.1f h",
+                          replacement_.empty() ? "a new commander" : replacement_.c_str(), (replacement_due_s_ - time_) / 3600.0);
+            Event("regiment", ev);
+            log_.Record({time_, DebriefEntry::Kind::Scenario, "Regiment", "the battery's commander", ev});
+        }
+        if (replacement_due_s_ < 0.0 || time_ + 1e-9 < replacement_due_s_) return;
+        commander_fallen_ = false;
+        replacement_arrived_s_ = time_;
+        replacement_due_s_ = -1.0;
+        const std::string who = replacement_.empty() ? std::string("the new commander") : replacement_;
+        Event("Battery commander", who + " at the post: takes command of the battery");
+        log_.Record({time_, DebriefEntry::Kind::Scenario, "Battery commander", "battery", who + " arrives and takes command of the battery"});
+        if (!console_.post_journal_keeper.empty()) journal_.Heard(time_, "in person", "Battery commander", "Командование батареей принял " + who + ".");
+        if (!post_out_ && !deputy_.empty()) {
+            Radio("battery net", BatteryPostCall(), "Всем, я " + BatteryPostCall() + ": командование батареей принял. Работать по целеуказанию.", false,
+                  BatteryNetHearers());
+            deputy_.clear();
+        }
     }
     void DeputyTakes(const std::string& cs, bool say) {
         deputy_ = cs;
         command_taken_out_.push_back(cs);
         if (say) {
-            Radio("battery net", cs, "Всем, я " + cs + ": командование батареей принял. Поиск целей самостоятельно, в своих секторах.", false,
-                  BatteryNetHearers());
+            Radio("battery net", cs,
+                  "Всем, я " + cs + ": командование батареей принял. " +
+                      (post_out_ ? std::string("Поиск целей самостоятельно, в своих секторах.") : std::string("Работать по целеуказанию ПУ.")),
+                  false, BatteryNetHearers());
         }
-        Event(cs, "the battery's command post out of action: the first launcher's commander takes command of the battery; every launcher on its own in its sector");
-        log_.Record({time_, DebriefEntry::Kind::Scenario, cs, "battery net", "takes command of the battery (the command post out of action)"});
+        if (post_out_) {
+            Event(cs, "the battery's command post out of action: the first launcher's commander takes command of the battery; every launcher on its own in its sector");
+        } else {
+            Event(cs, "the battery commander " + commander_fell_why_ + ": the first launcher's commander takes command of the battery; the post's designations go on");
+        }
+        log_.Record({time_, DebriefEntry::Kind::Scenario, cs, "battery net",
+                     post_out_ ? "takes command of the battery (the command post out of action)" : "takes command of the battery (its commander " + commander_fell_why_ + ")"});
+        if (!post_out_ && r111_hears_regiment_) {  // the post works: its radiotelephonist reports on the regiment's net at once
+            DeputyReportByRadio(cs);
+            return;
+        }
         DeputyReport(cs);
+    }
+    void DeputyReportByRadio(const std::string& cs) {
+        const RadioNetDef* rn = def_.radio_data.Find("regiment");
+        const std::string call = rn != nullptr ? rn->own_call_sign : BatteryPostCall();
+        const std::string text = "Донесение. Командир батареи " + std::string(commander_fell_why_ == "wounded" ? "ранен" : "убит") +
+                                 ". Командование батареей принял " + cs + "-й.";
+        Radio("regiment net", call, text, false, {});
+        regiment_knows_deputy_ = cs;
+        regiment_knew_deputy_s_ = time_;
+        log_.Record({time_, DebriefEntry::Kind::Scenario, "Battery", "regiment net", "report: " + text});
+        if (!console_.post_journal_keeper.empty()) journal_.Heard(time_, "regiment net", call, text);
     }
     // The deputy's report to the regiment: by a man in a vehicle from his launcher to where the regiment's post is believed.
     void DeputyReport(const std::string& cs) {
@@ -9328,8 +9440,9 @@ private:
         carrier_.missiles = missiles;
         carrier_.arrive_s = time_ + 0.5 * o.vehicle_handling_s + CarrierWayS(carrier_.from, to);
         char text[256];
-        std::snprintf(text, sizeof(text), "Донесение. ПУ батареи выведен из строя. Командование батареей принял %s-й. Пусковых %d, ракет %d, %s.", cs.c_str(), ready,
-                      missiles, command::GridRef(LaunchersCentre(), def_.held_map).c_str());
+        std::snprintf(text, sizeof(text), "Донесение. %s. Командование батареей принял %s-й. Пусковых %d, ракет %d, %s.",
+                      post_out_ ? "ПУ батареи выведен из строя" : commander_fell_why_ == "wounded" ? "Командир батареи ранен" : "Командир батареи убит", cs.c_str(),
+                      ready, missiles, command::GridRef(LaunchersCentre(), def_.held_map).c_str());
         carrier_.text = text;
         carrier_for_s_ = -3.0;
         ++carriers_sent_;
@@ -9339,6 +9452,13 @@ private:
         log_.Record({time_, DebriefEntry::Kind::Scenario, cs, "regiment", std::string("report sent by a man in a vehicle: ") + text});
     }
     static constexpr double kPostSilentS = 300.0;  // sam3d: five minutes of a silent battery net before the deputy takes command
+    static constexpr double kFallenToldS = 60.0;   // sam3d: the post's crew tells him on the net
+    bool commander_fallen_ = false;
+    double commander_fell_s_ = -1.0;
+    std::string commander_fell_why_;
+    double replacement_due_s_ = -1.0;
+    double replacement_arrived_s_ = -1.0;
+    std::string replacement_;
     bool post_out_ = false;
     double post_out_s_ = -1.0;
     std::string deputy_;                           // the launcher whose commander has command of the battery ("" the post's commander)
@@ -9453,6 +9573,7 @@ private:
     double carrier_for_s_ = -2.0;   // the loss (regiment_lost_s_) a man was sent for
     int carriers_sent_ = 0;
     std::string regiment_knows_deputy_;
+    double regiment_knew_deputy_s_ = -1.0;
     bool regiment_posts_out_ = false;  // every post of the regiment's struck out of action (SetRegimentOffAir)
     static constexpr double kNoPictureS = 240.0;  // sam3d: the warning's lead and the radar company's first report, with a margin
     static constexpr double kPictureBackS = 60.0; // sam3d: a mark plotted within the last minute
@@ -10502,6 +10623,9 @@ public:
     double RegimentLostS() const { return regiment_lost_s_; }
     double RegimentHeardS() const { return regiment_heard_s_; }
     int RegimentCalls() const { return regiment_calls_; }
+    // 21.6: a task the regiment holds for the battery while it is out of contact, and how many were given on contact back.
+    bool TaskHeldAtRegiment() const { return has_held_task_ || held_task_give_s_ >= 0.0; }
+    int TasksReplaced() const { return tasks_replaced_; }
     // A radar of the regiment's off the air from now (struck) or back on it (repaired): its picture stops at the board, or
     // comes again. False for an unknown radar, or one already so.
     bool SetRegimentRadarDown(const std::string& id, bool down, const std::string& reason) {
@@ -13416,7 +13540,9 @@ private:
         return nullptr;
     }
     // A seat speaks for itself only when an NPC holds it (a player speaks with his own voice).
-    bool NpcAt(const std::string& station) { return MemberAt(station) != nullptr && SeatHolder(station).empty(); }
+    bool NpcAt(const std::string& station) {
+        return MemberAt(station) != nullptr && SeatHolder(station).empty() && !(commander_fallen_ && station == Cmdr());  // 21.6: fallen
+    }
     // How long the crewmate at a seat takes to notice and speak (skill), stressed or not.
     double SpeakDelayS(const std::string& station) {
         for (std::size_t i = 0; i < crew_.size() && i < def_.crew.size(); ++i) {

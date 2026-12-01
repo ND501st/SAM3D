@@ -152,6 +152,62 @@ inline int AddStaffNews(InfoNet& net, const PostChange& c, const std::string& or
     return net.AddFact(f);
 }
 
+// ---- Roadmap 21.6: succession then replacements on the chain (docs/campaign/08_COMMAND_DOCTRINE_AND_REACH.md section 3.3).
+// A post's holder fallen at hour h: the post vacant from then, its deputy acting for it (InfoNet::ActingFor), the news from
+// the deputy (the crew who saw it) to the unit's tree. True if recorded.
+inline bool RecordFall(InfoNet& net, const std::string& post, double h, const std::string& why) {
+    const Position* p = net.Data().FindPosition(post);
+    if (p == nullptr || net.VacantAt(net.Data().PositionIndex(post), h)) return false;
+    PostChange c;
+    c.position = post;
+    c.h = h;
+    c.vacant = true;
+    c.why = why;
+    if (!net.ChangeHands(c)) return false;
+    AddStaffNews(net, c, p->deputy.empty() ? post : p->deputy, p->superior.empty() ? post : p->superior);
+    return true;
+}
+// The officer of the regiment's reserve sent next: the first of the chain's officer_reserve who holds no post yet (""
+// name: none left).
+inline Holder NextReserveOfficer(const InfoNet& net) {
+    for (const Holder& o : net.Data().officer_reserve) {
+        bool sent = false;
+        for (const PostChange& c : net.Changes()) sent = sent || c.holder.name == o.name;
+        if (!sent) return o;
+    }
+    return Holder();
+}
+// The fallen holder's replacement at hour h: the next officer of the regiment's reserve; none left, the deputy is confirmed
+// in the post and his own falls vacant (its deputy acting). The news from the regiment's staff to the unit's tree.
+// Returns the new holder ("" name: not recorded).
+inline Holder RecordReplacement(InfoNet& net, const std::string& post, double h) {
+    const ChainData& d = net.Data();
+    const Position* p = d.FindPosition(post);
+    if (p == nullptr) return Holder();
+    PostChange c;
+    c.position = post;
+    c.h = h;
+    c.holder = NextReserveOfficer(net);
+    c.why = "replaced from the regiment's reserve";
+    if (c.holder.name.empty()) {
+        if (p->deputy.empty()) return Holder();
+        c.holder = net.HolderAt(d.PositionIndex(p->deputy), h);
+        if (c.holder.name.empty()) return Holder();
+        c.why = "the deputy confirmed in the post";
+        PostChange left;
+        left.position = p->deputy;
+        left.h = h;
+        left.vacant = true;
+        left.why = "took over " + p->title;
+        if (!net.ChangeHands(left)) return Holder();
+        const Position* dp = d.FindPosition(p->deputy);
+        AddStaffNews(net, left, d.unit_regiment, dp != nullptr && !dp->superior.empty() ? dp->superior : post);
+    }
+    if (!net.ChangeHands(c)) return Holder();
+    AddStaffNews(net, c, d.unit_regiment, p->superior.empty() ? post : p->superior);
+    return c.holder;
+}
+
 // The staff list corrected by what reached its holder by hour h: each post's news he has, its newest line.
 inline void CorrectStaffList(StaffList& s, const InfoNet& net, double h) {
     const int holder = net.Data().PositionIndex(s.holder);

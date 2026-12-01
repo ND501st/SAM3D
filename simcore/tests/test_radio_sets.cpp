@@ -575,3 +575,48 @@ SC_TEST("radio sets (21.5): the battery's post out of action, the first launcher
     SC_EXPECT(c.answer.find("21-му командовать батареей") != std::string::npos);
     SC_EXPECT(r.DeputyInCommand().empty());  // the post back: its commander has the battery again
 }
+
+SC_TEST("radio sets (21.6): the battery commander killed: the first launcher's commander takes command at once, the post's designations going on; the regiment has it on its net; his replacement takes command on arrival") {
+    ScenarioDef def;
+    ConsoleData console;
+    std::string error;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_battery.json", kData, def, console, &error));
+    def.time_limit_s = 4000.0;
+    def.end_when_targets_gone = false;
+    def.battery_orders_def.commander_replacement_s = 1800.0;  // the data's four hours, shortened for the test
+    ScenarioRunner r(std::move(def), std::move(console));
+    bool fell = false, refused = false;
+    while (!r.Finished() && r.Time() < 3600.0) {
+        r.Step(0.1);
+        if (!fell && r.Time() >= 600.0) {
+            refused = !r.CommanderFalls("asleep");
+            fell = r.CommanderFalls("killed");
+            refused = refused && !r.CommanderFalls("killed");  // fallen already
+            r.SetReplacement("Captain Benes");
+        }
+    }
+    SC_EXPECT(fell && refused);
+    double took_s = -1.0;
+    for (const DebriefEntry& e : r.Log().Entries()) {
+        if (took_s < 0.0 && e.detail.find("takes command of the battery (its commander killed)") != std::string::npos) took_s = e.time_s;
+    }
+    bool deputy_words = false, own_search = false, report = false, back = false;
+    for (const auto& m : r.RadioLog()) {
+        if (m.time_s < 600.0) continue;
+        deputy_words = deputy_words || (m.net == "battery net" && m.text.find("Работать по целеуказанию ПУ") != std::string::npos);
+        own_search = own_search || m.text.find("Поиск целей самостоятельно") != std::string::npos;
+        report = report || (m.net == "regiment net" && m.text.find("Командир батареи убит. Командование батареей принял 21-й") != std::string::npos);
+        back = back || (m.net == "battery net" && m.time_s >= r.ReplacementArrivedS() - 1.0 && m.text.find("командование батареей принял. Работать по целеуказанию.") != std::string::npos);
+    }
+    std::printf("    killed at 600 s, 21 took command at %.0f s, the regiment had it at %.0f s, Captain Benes at the post at %.0f s\n", took_s,
+                r.RegimentKnewDeputyS(), r.ReplacementArrivedS());
+    SC_EXPECT(took_s >= 659.0 && took_s < 700.0);  // the post's crew tells him at once
+    SC_EXPECT(deputy_words && !own_search);         // the post works: its designations go on
+    SC_EXPECT(report && r.RegimentKnowsDeputy() == "21" && r.RegimentKnewDeputyS() >= took_s && r.RegimentKnewDeputyS() < took_s + 5.0);
+    SC_EXPECT(std::fabs(r.ReplacementArrivedS() - (r.RegimentKnewDeputyS() + 1800.0)) < 0.5);
+    SC_EXPECT(back && !r.CommanderFallen() && r.DeputyInCommand().empty() && !r.PostCommandLost());
+    bool written = false;
+    for (const RadioJournalEntry& e : r.Journal().Written()) written = written || e.said.find("Командование батареей принял Captain Benes") != std::string::npos;
+    for (const RadioJournalEntry& e : r.Journal().Waiting()) written = written || e.said.find("Командование батареей принял Captain Benes") != std::string::npos;
+    SC_EXPECT(written);
+}

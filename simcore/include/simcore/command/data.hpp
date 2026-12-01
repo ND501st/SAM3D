@@ -223,6 +223,9 @@ struct ChainData {
     std::vector<Routine> routines;
     std::string unit_regiment;   // the regiment's commander: the subtree most facts are for
     std::string player_default;  // the post the player's character holds unless the game says otherwise
+    // The regiment's reserve of officers (roadmap 21.6): who is sent, in this order, to fill a battery commander's post whose
+    // holder has fallen. Names of the fictional nation; none left, the deputy who took the post over keeps it.
+    std::vector<Holder> officer_reserve;
 
     int PlaceIndex(const std::string& id) const {
         for (std::size_t i = 0; i < places.size(); ++i) {
@@ -392,11 +395,25 @@ public:
 
     bool LoadChain(const json::Value& root, ChainData& out, std::string& places_file, std::string& means_file) {
         if (!Keys(root, "", {"chain_id", "display_name", "status", "places", "means", "source", "confidence", "notes", "unit_regiment",
-                             "player_default", "positions", "routines"}) ||
+                             "player_default", "officer_reserve", "positions", "routines"}) ||
             !RequireString(root, "", "chain_id", out.chain_id) || !RequireString(root, "", "places", places_file) ||
             !RequireString(root, "", "means", means_file) || !RequireString(root, "", "unit_regiment", out.unit_regiment) ||
             !RequireString(root, "", "player_default", out.player_default)) {
             return false;
+        }
+        const json::Value* reserve = OptionalArray(root, "", "officer_reserve");
+        if (reserve == nullptr && !message_.empty()) return false;
+        if (reserve != nullptr) {
+            for (std::size_t i = 0; i < reserve->items.size(); ++i) {
+                const json::Value& v = reserve->items[i];
+                const std::string p = Index("officer_reserve", i);
+                Holder h;
+                if (!Keys(v, p, {"name", "rank", "skill"}) || !RequireString(v, p, "name", h.name) || !RequireString(v, p, "rank", h.rank) ||
+                    !OptionalString(v, p, "skill", h.skill)) {
+                    return false;
+                }
+                out.officer_reserve.push_back(h);
+            }
         }
         const json::Value* arr = OptionalArray(root, "", "positions");
         if (arr == nullptr || arr->items.empty()) return message_.empty() ? Fail("positions", "required, a non-empty list") : false;

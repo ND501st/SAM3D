@@ -8,6 +8,7 @@
 
 #include "simcore/campaign/battery_plan.hpp"
 #include "simcore/campaign/battery_task.hpp"
+#include "simcore/campaign/mission_session.hpp"
 #include "simcore/scenario_runner.hpp"
 #include "test_framework.hpp"
 
@@ -452,4 +453,76 @@ SC_TEST("battery mission (21.5): cut off from the regiment, the commander keeps 
     SC_EXPECT(b != nullptr && b->Own() != nullptr);
     if (b == nullptr || b->Own() == nullptr) return;
     SC_EXPECT(std::hypot(b->Own()->goal.x - res.x, b->Own()->goal.y - res.y) < 50.0);  // the post to the reserve position
+}
+
+SC_TEST("battery mission (21.6): a new task for a battery out of contact is held at the regiment, and given on contact back in place of confirming the old") {
+    ScenarioDef def;
+    ConsoleData console;
+    std::string error;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_mission_cover.json", kData, def, console, &error));
+    if (!def.has_task || !def.nav) return;
+    def.time_limit_s = 20000.0;
+    def.end_when_targets_gone = false;
+    ScenarioRunner r(std::move(def), std::move(console));
+    while (!r.Finished() && r.Time() < 6600.0 && r.TaskReadyS() < 0.0) r.Step(0.05);
+    SC_EXPECT(r.TaskReadyS() > 0.0);
+    SC_EXPECT(r.SetRegimentOffAir(true, "test: the regiment's posts struck"));
+    while (!r.Finished() && r.RegimentLostS() < 0.0 && r.Time() < 9000.0) r.Step(0.1);
+    SC_EXPECT(r.RegimentLostS() > 0.0);
+    // The regiment's new task: the same cover from the order's reserve position.
+    campaign::BatteryTask t = r.Task();
+    const std::string old_id = t.id;
+    SC_EXPECT(!t.reserve.empty());
+    if (t.reserve.empty()) return;
+    std::swap(t.main, t.reserve.front());
+    t.id = old_id + "_from_reserve";
+    std::string why;
+    SC_EXPECT(r.GiveTask(t, "radio", &why));
+    SC_EXPECT(r.TaskHeldAtRegiment() && r.Task().id == old_id);  // not on the air: the battery does not hear it
+    const double back_s = r.Time() + 120.0;
+    while (!r.Finished() && r.Time() < back_s) r.Step(0.1);
+    SC_EXPECT(r.SetRegimentOffAir(false, "test: the regiment's post back"));
+    while (!r.Finished() && r.Task().id == old_id && r.Time() < back_s + 1800.0) r.Step(0.1);
+    while (!r.Finished() && r.TaskReceivedS() < back_s && r.Time() < back_s + 3600.0) r.Step(0.1);
+    double changed_s = -1.0;
+    bool stands = false;
+    for (const auto& m : r.RadioLog()) {
+        if (m.time_s < back_s) continue;
+        if (changed_s < 0.0 && m.text.find("Your task is changed") != std::string::npos) changed_s = m.time_s;
+        stands = stands || m.text.find("Your task stands") != std::string::npos;
+    }
+    const bool changed = changed_s >= 0.0 && changed_s <= r.TaskReceivedS();  // said before the new task
+    std::printf("    cut off %.0f s, the task held, contact back %.0f s, the new task %s received %.0f s\n", r.RegimentLostS() < 0.0 ? 0.0 : r.RegimentLostS(),
+                back_s, r.Task().id.c_str(), r.TaskReceivedS());
+    SC_EXPECT(r.Task().id == t.id && !r.TaskHeldAtRegiment() && r.TasksReplaced() == 1);
+    SC_EXPECT(changed && !stands);
+    SC_EXPECT(r.TaskReceivedS() > back_s);
+}
+
+SC_TEST("battery mission (21.6): the battery commander killed in the session: his post vacant in the chain, the deputy acting, the regiment's reserve officer named to replace him") {
+    campaign::MissionSessionDef md;
+    md.scenario = kData + "/scenarios/pu12m_mission_cover.json";
+    md.tasking = "campaign/tasking.json";
+    campaign::MissionSession s;
+    std::string e;
+    SC_EXPECT(s.Start(md, kData, &e));
+    if (!e.empty()) std::printf("    %s\n", e.c_str());
+    SC_EXPECT(s.SetUpChain(kData, &e));
+    const command::InfoNet* net = s.Net();
+    SC_EXPECT(net != nullptr);
+    if (net == nullptr) return;
+    ScenarioRunner& r = s.Runner();
+    for (int i = 0; i < 5 * 300; ++i) s.Step(0.2);
+    SC_EXPECT(r.CommanderFalls("wounded"));
+    for (int i = 0; i < 5 * 120; ++i) s.Step(0.2);
+    const command::ChainData& d = net->Data();
+    const int bty = d.PositionIndex("bty21_commander");
+    const double h = net->Now();
+    bool named = false;
+    for (const std::string& n : s.Notes()) named = named || n.find("to replace him, " + d.officer_reserve[0].rank + " " + d.officer_reserve[0].name) != std::string::npos;
+    std::printf("    the chain at the fall: vacant %d, acting %s\n", net->VacantAt(bty, r.CommanderFellS() / 3600.0 + 1e9) ? 1 : 0,
+                net->ActingFor(bty, 1e9) >= 0 ? d.positions[static_cast<std::size_t>(net->ActingFor(bty, 1e9))].id.c_str() : "-");
+    (void)h;
+    SC_EXPECT(net->ActingFor(bty, 1e9) == d.PositionIndex("veh21_1_commander"));
+    SC_EXPECT(named && r.DeputyInCommand() == "21");
 }

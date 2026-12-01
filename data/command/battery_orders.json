@@ -52,6 +52,12 @@
       "confidence": "estimate",
       "notes": "An NPC radiotelephonist's; a player keeping the post's journal writes at his own speed (radio_journal.hpp)."
     },
+    "commander_replacement_s": {
+      "value": 14400,
+      "source": "sam3d (an officer of the regiment's reserve told, readied and driven out to the battery: the regiment's staff work and a march of the order of the staff's reckoning, tasking.json's staff_march)",
+      "confidence": "estimate",
+      "notes": "Roadmap 21.6: the battery commander a casualty, from when the regiment has the report the replacement arrives this long after (ScenarioRunner::CommanderFalls). Until then the deputy, the first vehicle's commander, commands."
+    },
     "launcher_radio_m": {
       "value": 12000,
       "source": "mon_2112_80 (the R-123M reaches at least 12 km with the vehicle's radars on, 15 km with them off), as recorded in data/em/osa_ak.json and c2_sources.json; r123m_training gives the 4 m whip 20 km, 13 km with the noise suppressor on",

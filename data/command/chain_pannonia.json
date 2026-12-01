@@ -9,6 +9,10 @@
   "notes": "Every person the information pipeline knows of. level: how far down a fact must reach to get to them (0 army and national, 1 division, 2 regiment and the town's offices, 3 battery commander, 4 vehicle commanders and the battery's specialists, 5 crews). superior: the person they answer to (the chain's tree). links: others they deal with directly outside the tree (the national sector and the division's air defence, the garrison commandant and the police). place: where they normally are (command/places_pannonia.json). means: the means of signal they can use (command/signal_means.json). player: the player's character may hold this post (the holder named here is then the player's character's own name only if the player keeps it). The routines are the scheduled contacts: briefings and visits put people at the same place at the same time; courier runs carry papers along their stops; broadcasts reach every post with a receiver.",
   "unit_regiment": "rgt_commander",
   "player_default": "bty21_commander",
+  "officer_reserve": [
+    { "name": "Tomas Benes", "rank": "Captain", "skill": "class2" },
+    { "name": "Istvan Molnar", "rank": "Senior Lieutenant", "skill": "class3" }
+  ],
   "positions": [
     { "id": "sector_cp_duty", "title": "Duty officer, national air defence sector command post", "unit": "Central air defence sector",
       "kind": "command", "level": 0, "place": "nv_sector_cp", "links": ["army_ad_chief", "div_ad_cp_duty", "fighter_rgt_duty"],
@@ -98,11 +102,11 @@
 
     { "id": "bty21_commander", "title": "Commander, battery 21", "unit": "Battery 21", "kind": "command", "level": 3, "player": true,
       "superior": "rgt_commander", "place": "bty21_cp", "seat": "post:battery_commander", "links": ["kesmark_commandant"],
-      "deputy": "veh21_2_commander", "alternate_place": "bty21_v2",
+      "deputy": "veh21_1_commander", "alternate_place": "bty21_v1",
       "holder": { "name": "Andrej Novak", "rank": "Captain", "skill": "class2" },
       "means": ["in_person", "field_telephone", "radio_voice", "messenger", "sent_by_vehicle"],
       "duties": "Commands the four vehicles from the PU-12M; covers the Kesmark bridges; goes to the regiment's evening briefing; tells the vehicle commanders at the morning orders.",
-      "notes": "Deputy and alternate place (roadmap P8): with him a casualty the senior vehicle commander (21-2's, a senior lieutenant) commands, and with the PU-12M lost the post works from his vehicle; SAM3D's assumption, the usual practice of a battery's senior officer standing in." },
+      "notes": "Deputy and alternate place (roadmap P8): the first vehicle's commander is the deputy battery commander (wrk; docs/campaign/08_COMMAND_DOCTRINE_AND_REACH.md section 3.2): with him a casualty 21-1's commander, a senior lieutenant, commands, and with the PU-12M lost the post works from his vehicle. Until 1 Dec 2026 this was 21-2's commander, SAM3D's own assumption; the written source was taken." },
     { "id": "bty21_starshina", "title": "Battery sergeant major", "unit": "Battery 21", "kind": "staff", "level": 4,
       "superior": "bty21_commander", "place": "bty21_cp",
       "holder": { "name": "Matej Kolar", "rank": "Staff Sergeant", "skill": "class2" },
@@ -119,11 +123,11 @@
       "duties": "Watches the sky and the village; the battery's eyes when its radars are silent (simcore/c2_sources.hpp, the observation post)." },
     { "id": "veh21_1_commander", "title": "Commander, vehicle 21-1", "unit": "Battery 21", "kind": "command", "level": 4, "player": true,
       "superior": "bty21_commander", "place": "bty21_v1", "seat": "osa:commander", "deputy": "veh21_1_deputy",
-      "holder": { "name": "Martin Sykora", "rank": "Lieutenant", "skill": "class2" },
+      "holder": { "name": "Martin Sykora", "rank": "Senior Lieutenant", "skill": "class2" },
       "means": ["in_person", "radio_voice", "messenger"] },
     { "id": "veh21_2_commander", "title": "Commander, vehicle 21-2", "unit": "Battery 21", "kind": "command", "level": 4, "player": true,
       "superior": "bty21_commander", "place": "bty21_v2",
-      "holder": { "name": "Lajos Varga", "rank": "Senior Lieutenant", "skill": "class1" },
+      "holder": { "name": "Lajos Varga", "rank": "Lieutenant", "skill": "class1" },
       "means": ["in_person", "radio_voice", "messenger"] },
     { "id": "veh21_3_commander", "title": "Commander, vehicle 21-3", "unit": "Battery 21", "kind": "command", "level": 4, "player": true,
       "superior": "bty21_commander", "place": "bty21_v3",

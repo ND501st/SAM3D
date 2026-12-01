@@ -95,7 +95,7 @@ private:
             pending_until_s_ = d.end_s + kPendingS;
         }
         osa_->SetPostNetUp(post_->PostBatteryNetUp());
-        osa_->HearPostOutOfAction(post_->PostOutOfAction());  // 21.5: the next senior
+        osa_->HearPostOutOfAction(post_->PostCommandLost());  // 21.5: the next senior
         for (const std::string& cs : osa_->TakeCommandTaken()) post_->ExternalTookCommand(cs);
         for (const std::string& cs : post_->TakeCommandTaken()) osa_->HearCommandTaken(cs);
         for (int to : post_->TakeBatteryNetOrders()) osa_->HearBatteryNetOrder(to);  // the spare frequency (or back)

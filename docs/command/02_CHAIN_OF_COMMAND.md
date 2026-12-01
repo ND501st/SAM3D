@@ -71,9 +71,11 @@ own events, improvisation and reconstitution (`docs/campaign/08_COMMAND_DOCTRINE
 ## 4. Posts change hands (built, roadmap P8, 29 Oct 2026)
 
 A post may name its **deputy** (`"deputy"`: the regiment's and the division's chiefs of staff, the battery
-commander's vehicle 21-2's commander, a vehicle commander his crew's deputy) and its **alternate place** (`"alternate_place"`:
-the battery commander works from vehicle 21-2's position when the PU-12M is lost; `utin_2018` §1 for the alternate
-command post, the choice of vehicle SAM3D's own). In the pipeline (`InfoNet`, `simcore/command/info_net.hpp`) a
+commander's the first vehicle's commander, who is the deputy battery commander (`wrk`; until 1 Dec 2026 vehicle 21-2's,
+SAM3D's own guess), a vehicle commander his crew's deputy) and its **alternate place** (`"alternate_place"`: the battery
+commander works from vehicle 21-1's position when the PU-12M is lost; `utin_2018` §1 for the alternate command post).
+The regiment's reserve of officers (`"officer_reserve"`) fills a battery commander's post in turn; none left, the deputy
+who took it over is confirmed in it (roadmap 21.6, `command/people.hpp`'s `RecordFall` and `RecordReplacement`). In the pipeline (`InfoNet`, `simcore/command/info_net.hpp`) a
 **post change** is a time-stamped input like a telling (`ChangeHands`): from its hour the post is held by someone else
 (a replacement, a promotion), by nobody (a casualty) or works from another place (`ToAlternate`).
 
