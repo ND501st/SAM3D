@@ -872,14 +872,15 @@ SC_TEST("command: posts change hands (P8): a casualty's deputy acts for him, a r
     const double start = StartHour();
     const double h0 = At(10.0, start);
     const int bty = d.PositionIndex("bty21_commander");
-    const int dep = d.PositionIndex("veh21_2_commander");
-    const int v1 = d.PositionIndex("veh21_1_commander");
+    const int dep = d.PositionIndex("veh21_1_commander");  // the first vehicle's commander is the deputy (wrk)
+    const int v1 = dep;
+    const int v2 = d.PositionIndex("veh21_2_commander");
     const int v1_operator = d.PositionIndex("veh21_1_operator");
     const int duty = d.PositionIndex("rgt_cp_duty");
-    SC_EXPECT(d.positions[static_cast<std::size_t>(bty)].deputy == "veh21_2_commander");
+    SC_EXPECT(d.positions[static_cast<std::size_t>(bty)].deputy == "veh21_1_commander");
 
-    // The battery commander killed before the raid: his deputy, vehicle 21-2's commander, has the warning from the
-    // regiment in his place and warns the vehicles; vehicle 21-1's commander his crew.
+    // The battery commander killed before the raid: his deputy, vehicle 21-1's commander, has the warning from the
+    // regiment in his place and warns the other vehicles and his own crew.
     InfoNet net;
     SC_EXPECT(net.Init(d, 1u, start));
     net.SetPlayer("veh21_1_operator");
@@ -890,14 +891,14 @@ SC_TEST("command: posts change hands (P8): a casualty's deputy acts for him, a r
     killed.why = "killed";
     SC_EXPECT(net.ChangeHands(killed));
     SC_EXPECT(net.VacantAt(bty, h0) && !net.VacantAt(bty, h0 - 1.5));
-    SC_EXPECT(net.ActingFor(bty, h0) == dep && net.ActingFor(bty, h0 - 1.5) == bty && net.ActingFor(v1, h0) == v1);
+    SC_EXPECT(net.ActingFor(bty, h0) == dep && net.ActingFor(bty, h0 - 1.5) == bty && net.ActingFor(v2, h0) == v2);
     const int fi = net.AddFact(Warning(h0));
     net.AdvanceTo(h0 + 0.5);
     SC_EXPECT(net.Known(bty, fi) == nullptr);
     const Delivery* acting = net.Known(dep, fi);
     SC_EXPECT(acting != nullptr && acting->from == duty);
     if (acting != nullptr) std::printf("    the deputy warned after %.1f min: %s\n", (acting->h - h0) * 60.0, net.Describe(*acting).c_str());
-    const Delivery* veh = net.Known(v1, fi);
+    const Delivery* veh = net.Known(v2, fi);
     SC_EXPECT(veh != nullptr && veh->from == dep);
     SC_EXPECT(net.Known(v1_operator, fi) != nullptr);
     std::string why;
@@ -975,7 +976,7 @@ SC_TEST("command: posts change hands (P8): a casualty's deputy acts for him, a r
     SC_EXPECT(keeps);
     // The telling he made from his old post still stands; from his new one he can tell what he knew.
     SC_EXPECT(career.Known(v1_operator, fc) != nullptr);
-    SC_EXPECT(career.Tell({career.Now(), bty, dep, fc, "radio_voice"}));
+    SC_EXPECT(career.Tell({career.Now(), bty, v2, fc, "radio_voice"}));
     // Saved with the campaign and put back: the same career, the same posts, the same tellings.
     InfoNet back;
     back.Init(d, 1u, start);
@@ -989,23 +990,63 @@ SC_TEST("command: posts change hands (P8): a casualty's deputy acts for him, a r
     SC_EXPECT(back.Tellings().size() == 2 && back.KnownByPlayer().size() == career.KnownByPlayer().size());
     SC_EXPECT(back.VacantAt(v1, back.Now()) && back.Known(v1_operator, fc) != nullptr);
 
-    // The alternate command post: the battery commander's post moves to vehicle 21-2's position.
+    // The alternate command post: the battery commander's post moves to vehicle 21-1's position, his deputy's.
     InfoNet alt;
     alt.Init(d, 1u, start);
     SC_EXPECT(!alt.ToAlternate("veh21_2_commander", h0, "moved", &why) && why == "it has no alternate command post");
     SC_EXPECT(alt.ToAlternate("bty21_commander", h0, "the PU-12M lost"));
     const int home = d.PlaceIndex("bty21_cp");
-    const int v2_place = d.PlaceIndex("bty21_v2");
+    const int v1_place = d.PlaceIndex("bty21_v1");
     InfoNet plain;
     plain.Init(d, 1u, start);
     int moved = 0;
     for (int hour = 0; hour < 24; ++hour) {
         const double h = h0 + hour;
         if (plain.PlaceOf(bty, h) != home) continue;  // at a briefing or a visit
-        SC_EXPECT(alt.PlaceOf(bty, h) == v2_place);
+        SC_EXPECT(alt.PlaceOf(bty, h) == v1_place);
         ++moved;
     }
     SC_EXPECT(moved > 0 && alt.PlaceOf(bty, h0 - 0.5) == plain.PlaceOf(bty, h0 - 0.5));
+}
+
+SC_TEST("command (21.6): succession then replacements: the fallen battery commander's deputy acts, the reserve's officers are sent in turn, then the deputy is confirmed") {
+    const ChainData d = LoadChain();
+    SC_EXPECT(d.officer_reserve.size() == 2);
+    const double start = StartHour();
+    const double h0 = At(10.0, start);
+    const int bty = d.PositionIndex("bty21_commander");
+    const int dep = d.PositionIndex("veh21_1_commander");
+    InfoNet net;
+    SC_EXPECT(net.Init(d, 1u, start));
+    const std::string first = d.positions[static_cast<std::size_t>(bty)].holder.name;
+    // He falls: the post vacant, the deputy acting, the news on its way to the battery's and the regiment's people.
+    SC_EXPECT(RecordFall(net, "bty21_commander", h0, "killed"));
+    SC_EXPECT(!RecordFall(net, "bty21_commander", h0 + 0.1, "killed"));  // vacant already
+    SC_EXPECT(net.VacantAt(bty, h0 + 0.1) && net.ActingFor(bty, h0 + 0.1) == dep);
+    SC_EXPECT(NextReserveOfficer(net).name == d.officer_reserve[0].name);
+    // The first of the reserve arrives four hours on and holds the post.
+    const Holder a = RecordReplacement(net, "bty21_commander", h0 + 4.0);
+    SC_EXPECT(a.name == d.officer_reserve[0].name && net.HolderAt(bty, h0 + 4.1).name == a.name && net.ActingFor(bty, h0 + 4.1) == bty);
+    SC_EXPECT(net.HolderAt(bty, h0 - 0.1).name == first);
+    // He falls too: the second is sent; then none is left and the deputy is confirmed, his own post falling to his deputy.
+    SC_EXPECT(RecordFall(net, "bty21_commander", h0 + 6.0, "wounded"));
+    SC_EXPECT(RecordReplacement(net, "bty21_commander", h0 + 10.0).name == d.officer_reserve[1].name);
+    SC_EXPECT(RecordFall(net, "bty21_commander", h0 + 12.0, "killed"));
+    SC_EXPECT(NextReserveOfficer(net).name.empty());
+    const std::string deputy = net.HolderAt(dep, h0 + 12.0).name;
+    const Holder c = RecordReplacement(net, "bty21_commander", h0 + 16.0);
+    SC_EXPECT(!c.name.empty() && c.name == deputy && net.HolderAt(bty, h0 + 16.1).name == deputy);
+    SC_EXPECT(net.VacantAt(dep, h0 + 16.1) && net.ActingFor(dep, h0 + 16.1) == d.PositionIndex("veh21_1_deputy"));
+    // Each change is news: the regiment's people have it in time, and so their staff list.
+    int news = 0;
+    for (const Fact& f : net.Facts()) news += f.key.compare(0, 6, "staff:") == 0 ? 1 : 0;
+    SC_EXPECT(news == 7);  // three falls, three posts filled, the deputy's own post left
+    net.AdvanceTo(h0 + 20.0);
+    StaffList list = IssueStaffList(net, "Battery 21", "rgt_commander", h0 - 1.0);
+    CorrectStaffList(list, net, h0 + 20.0);
+    const StaffLine* line = list.Line("bty21_commander");
+    std::printf("    the regiment's staff list, battery 21's commander: %s %s\n", line != nullptr ? line->rank.c_str() : "?", line != nullptr ? line->name.c_str() : "?");
+    SC_EXPECT(line != nullptr && line->name == deputy);
 }
 
 SC_TEST("command: a battery order as a record (G10.1): «К маршу!» on the battery net, 21-3's set off, said again, then a runner in his route's time; nobody acts on what he did not hear") {

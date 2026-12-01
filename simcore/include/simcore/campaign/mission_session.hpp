@@ -310,6 +310,7 @@ public:
         if (osa_) SyncOsa();
         StepBriefings();
         FollowRegiment();
+        FollowSuccession();
         StepPosts();
         StepGroundUnits(false);
         PumpFronts();
@@ -343,6 +344,43 @@ public:
         TellDetachments();
         NoteReceived();
         WatchTaskStart();
+    }
+
+    // 21.6: succession then replacements in the pipeline's chain (command/people.hpp). The battery commander fallen in the
+    // session, his post is vacant from then (his deputy acting) and the regiment picks his replacement from its officer
+    // reserve (none left: the deputy is confirmed); arrived, the new man holds the post. Each change is news to the
+    // battery and the regiment, and so a new line on their staff lists once it reaches them. Without the pipeline (the
+    // fronts off) the runner's commander is replaced unnamed.
+    void FollowSuccession() {
+        ScenarioRunner& r = *runner_;
+        if (!net_) return;
+        const std::string post = BatteryCommanderPost();
+        if (post.empty()) return;
+        if (r.CommanderFellS() >= 0.0 && fell_recorded_s_ != r.CommanderFellS()) {
+            fell_recorded_s_ = r.CommanderFellS();
+            command::RecordFall(*net_, post, h0_ + r.CommanderFellS() / 3600.0, r.CommanderFellWhy());
+            command::Holder next = command::NextReserveOfficer(*net_);
+            std::string who = next.rank + " " + next.name;
+            if (next.name.empty()) {
+                const command::Position* p = net_->Data().FindPosition(post);
+                next = p != nullptr ? net_->HolderAt(net_->Data().PositionIndex(p->deputy), h0_ + r.Time() / 3600.0) : command::Holder();
+                who = next.name.empty() ? std::string() : next.rank + " " + next.name + " (the deputy, confirmed)";
+            }
+            r.SetReplacement(who);
+            Note("the battery commander " + r.CommanderFellWhy() + (who.empty() ? std::string() : ": the regiment's choice to replace him, " + who));
+        }
+        if (r.ReplacementArrivedS() >= 0.0 && arrived_recorded_s_ != r.ReplacementArrivedS()) {
+            arrived_recorded_s_ = r.ReplacementArrivedS();
+            const command::Holder h = command::RecordReplacement(*net_, post, h0_ + r.ReplacementArrivedS() / 3600.0);
+            if (!h.name.empty()) Note("the battery's new commander, " + h.rank + " " + h.name + ", holds the post");
+        }
+    }
+    std::string BatteryCommanderPost() const {
+        if (!net_) return std::string();
+        for (const command::Position& p : net_->Data().positions) {
+            if (p.seat == "post:battery_commander") return p.id;
+        }
+        return std::string();
     }
 
     // The regiment decides on what reached it (in play: our intelligence's estimates in the campaign's journal) and
@@ -460,6 +498,18 @@ public:
     }
     // F4.4: the campaign's pipeline and what reached the regiment of it (null and unbound at the fronts' modes 0).
     const command::InfoNet* Net() const { return net_.get(); }
+    command::InfoNet* MutableNet() { return net_.get(); }  // a test's: the pipeline set up without the fronts
+    // A test's or a tool's: the pipeline on our chain for the session (as the fronts set it up), so succession is recorded.
+    bool SetUpChain(const std::string& data_dir, std::string* error = nullptr) {
+        command::ChainData chain;
+        std::string e;
+        if (!command::LoadChainData(data_dir, "command/chain_pannonia.json", chain, &e)) {
+            if (error != nullptr) *error = e;
+            return false;
+        }
+        net_ = std::make_unique<command::InfoNet>();
+        return net_->Init(chain, 1u, campaign_ ? campaign_->Data().theatre.start_hour : 0.0, error);
+    }
     const command::CampaignFeed* Feed() const { return feed_.get(); }
     const RegimentWatch& Watch() const { return watch_; }
     RegimentPicture RegimentHolds() const {
@@ -1912,7 +1962,7 @@ private:
             if (d.callsign == osa_callsign_) osa.RelayDesignation(d.mark, d.start_s, d.end_s);
         }
         osa.SetPostNetUp(post.PostBatteryNetUp());
-        osa.HearPostOutOfAction(post.PostOutOfAction());  // 21.5: the next senior
+        osa.HearPostOutOfAction(post.PostCommandLost());  // 21.5: the next senior
         for (const std::string& cs : osa.TakeCommandTaken()) post.ExternalTookCommand(cs);
         for (const std::string& cs : post.TakeCommandTaken()) osa.HearCommandTaken(cs);
         for (int to : post.TakeBatteryNetOrders()) osa.HearBatteryNetOrder(to);
@@ -2499,6 +2549,8 @@ private:
     int sent_on_ = 0;               // times he found the post gone from where he believed it
     std::string posts_march_to_;    // the task's area the battery has set off for ("" not on its way to one)
     static constexpr double kPostOverlandMps = 5.0;  // sam3d: a post's vehicles with no mobility class known
+    double fell_recorded_s_ = -1.0;     // 21.6: the runner's commander's fall recorded in the chain
+    double arrived_recorded_s_ = -1.0;  // and his replacement's arrival
     double cp_overland_s_ = -1.0;  // O6: across country, the reckoned arrival (< 0: by the roads, or not moving)
     std::unique_ptr<airwar::LivePackages> live_;
     std::unique_ptr<RegimentTasking> regiment_;
