@@ -183,6 +183,7 @@ public:
         if (osa_) {
             runner_->SetExternalLauncher(osa_callsign_);
             osa_->ServeFrom(runner_->MutableBattery(), osa_callsign_);  // its TZM and fuel truck are the post's battery's
+            osa_->LinkOrdersTo(runner_.get(), osa_callsign_);           // the battery's orders reach its crew
         }
         faction_ = d.faction;
         if (regiment_) {  // O7: the regiment's places are the session's anchors
@@ -1991,6 +1992,7 @@ private:
         for (const std::string& cs : osa.TakeCommandTaken()) post.ExternalTookCommand(cs);
         for (const std::string& cs : post.TakeCommandTaken()) osa.HearCommandTaken(cs);
         for (int to : post.TakeBatteryNetOrders()) osa.HearBatteryNetOrder(to);
+        osa.HearLinkedOrderEvents(post.TakeLinkedOrderEvents());  // «К маршу!» and the rest, to its commander
         for (const EmissionRegime& er : post.TakeBatteryEmissionOrders()) osa.HearBatteryEmissionOrder(er);
         for (const std::string& az : osa.TakeArmAttackReports()) post.HearArmAttackReport(osa_callsign_, az);
         for (int number : osa.TakeReadbacks()) post.HearReadback(osa_callsign_, number);
@@ -2011,6 +2013,13 @@ private:
             if (const Battery::Vehicle* v = b->Find(osa_callsign_)) {
                 const Vec3 d = v->position - osa.UnitPosition();
                 if (d.HorizontalLength() > 1.0) osa.SetUnitPosition(v->position);
+                // Its hull faces the way it drives, and moving it is not halted: the halt's Qc and orientation go with the
+                // move, and the crew chief surveys again at the next halt. Before, the march carried it with
+                // vehicle_stopped still set, the first halt's Qc 00-00 kept for ever, and the gyro set to it never agreed
+                // with the hull's new heading: «Ориентировать машину!» every two minutes (the owner's campaign, 2 Dec 2026).
+                if (v->speed_mps > 0.1) osa.SetUnitHeading(v->heading_deg);
+                ConsoleData& oc = osa.Console();
+                if (oc.equipment.HasInput("vehicle_stopped")) oc.equipment.SetInput("vehicle_stopped", v->speed_mps <= 0.1);
             }
         }
         // Track O, O4: the fire mode said on the net; the spot its commander chose (the post's battery drives it there), its

@@ -1306,20 +1306,19 @@ void ASimOsaVehicle::UpdateSim(USimWorldSubsystem* Sim)
 		// the hull follows the simulation's unit and never writes its own place back. Two writers made the Osa's place
 		// jump between the hull and the battery every frame, and the TZM beside it lose it and come alongside again and
 		// again (the owner's campaign, 27 Nov 2026).
+		// Its heading and whether it is halted are the simulation's too (MissionSession::SyncOsa, from the battery's
+		// vehicle): written from here, the hull's standing speed kept it "halted" all through a march, so the first
+		// halt's Qc was never cleared and the gyro never agreed with the new heading (the owner's campaign, 2 Dec 2026).
 		const FVector At = Sim->GetUnitLocation();
 		const FVector Here = GetActorLocation();
 		const FVector2D Moved(At.X - Here.X, At.Y - Here.Y);
-		if (Moved.Size() > 10.0)  // more than 10 cm
+		const double Yaw = Sim->HeadingToYawDeg(At, Sim->GetUnitHeading());
+		if (Moved.Size() > 10.0 || FMath::Abs(FMath::FindDeltaAngleDegrees(HeadingDeg, Yaw)) > 0.05)  // 10 cm, or turned
 		{
-			if (Moved.Size() > 50.0 && Moved.Size() < 5000.0)
-			{
-				HeadingDeg = FMath::RadiansToDegrees(FMath::Atan2(Moved.Y, Moved.X));  // it drove there: it faces the way it went
-			}
+			HeadingDeg = Yaw;
 			SetActorLocation(FVector(At.X, At.Y, Here.Z));
 			FollowGround();
 		}
-		Sim->SetUnitHeading(Sim->YawToHeadingDeg(GetActorLocation(), HeadingDeg));
-		Sim->SetSimInput(StoppedInput, FMath::Abs(SpeedMps) < StoppedBelowMps);
 		return;
 	}
 	// The sim unit sits about 3 m above the ground, where the antennas are.
@@ -2227,6 +2226,25 @@ void ASimOsaVehicle::HandleCabin(float DeltaSeconds, APlayerController* Pc)
 	}
 	if (Cabin->IsWheel(HoveredItem))
 	{
+		// A right click on a wheel works its lock (SAM Simulator's way, samsim_osa p22): the collar on АЗИМУТ's hub is
+		// small and sits in the wheel, so a click aimed at it found the wheel (the owner's campaign, 2 Dec 2026).
+		const int32 Lock = Cabin->GetItemGuard(HoveredItem);
+		if (Lock != INDEX_NONE && Pc->WasInputKeyJustPressed(EKeys::RightMouseButton))
+		{
+			const FString LockRefusal = LessonSim != nullptr ? LessonSim->GetTutorialRefusal(Cabin->GetItemControl(Lock)) : FString();
+			if (!LockRefusal.IsEmpty())
+			{
+				FeedbackText = LockRefusal;
+				FeedbackSecondsLeft = 3.0f;
+			}
+			else
+			{
+				const bool bLocked = LessonSim != nullptr && LessonSim->GetScenarioRunner() != nullptr &&
+									 LessonSim->GetScenarioRunner()->Console().panel.Get(TCHAR_TO_UTF8(*Cabin->GetItemControl(Lock))) < 1;
+				ShowFeedback(ClickOrGoOut(Lock, bLocked ? 1 : -1));
+			}
+			return;
+		}
 		if (Pc->WasInputKeyJustPressed(EKeys::LeftMouseButton))
 		{
 			if (Refusal.IsEmpty())

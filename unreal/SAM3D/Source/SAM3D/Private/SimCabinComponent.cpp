@@ -2192,6 +2192,17 @@ bool USimCabinComponent::GetHighlightTarget(const FString& Id, FVector& OutWorld
 	return false;
 }
 
+int32 USimCabinComponent::GetItemGuard(int32 Item) const
+{
+	const USimWorldSubsystem* Sim = GetSim();
+	if (!Items.IsValidIndex(Item) || Items[Item].ControlId.IsEmpty() || Sim == nullptr || Sim->GetScenarioRunner() == nullptr)
+	{
+		return INDEX_NONE;
+	}
+	const simcore::ControlDef* Def = Sim->GetScenarioRunner()->Console().panel.Find(ToStd(Items[Item].ControlId));
+	return Def != nullptr && !Def->guard_id.empty() ? FindItem(ToF(Def->guard_id)) : INDEX_NONE;
+}
+
 FString USimCabinComponent::DescribeItem(int32 Item) const
 {
 	const USimWorldSubsystem* Sim = GetSim();
@@ -2233,7 +2244,8 @@ FString USimCabinComponent::DescribeItem(int32 Item) const
 	if (!Def->guard_id.empty() && Console.panel.Get(Def->guard_id) < 1)
 	{
 		const simcore::ControlDef* GuardDef = Console.panel.Find(Def->guard_id);
-		Guard = FString::Printf(TEXT("  [closed: %s]"), GuardDef != nullptr ? *ToF(GuardDef->label) : *ToF(Def->guard_id));
+		Guard = FString::Printf(Def->kind == simcore::ControlKind::Continuous ? TEXT("  [closed: %s; right-click to release]") : TEXT("  [closed: %s]"),
+								GuardDef != nullptr ? *ToF(GuardDef->label) : *ToF(Def->guard_id));
 	}
 	return FString::Printf(TEXT("%s: %s%s"), *ToF(Def->label), *State, *Guard);
 }

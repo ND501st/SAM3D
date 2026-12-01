@@ -233,6 +233,8 @@ public:
         }
         Note(said_.back());
     }
+    // The order was given to him (he is one it went to).
+    bool Sent(int order, const std::string& vehicle) const { return Of(order, vehicle) != nullptr; }
     bool RepeatedBack(int order, const std::string& vehicle) const {
         const Track* tr = Of(order, vehicle);
         return tr != nullptr && tr->back_s >= 0.0;

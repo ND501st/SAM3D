@@ -292,3 +292,66 @@ SC_TEST("opening march (O6): a long march's halt is not its end: the battery com
     SC_EXPECT(std::hypot(at.x - main->at.east_m, at.y - main->at.north_m) < 2000.0);
     SC_EXPECT(r.TaskReadyS() >= r.TaskPlan().arrive_s - 600.0);
 }
+SC_TEST("opening march (O6): the Osa's crew hears «К маршу!» on the battery net, reads it back, joins the column with its commander aboard, turns with the road and orients once at the main position") {
+    // The owner's campaign (2 Dec 2026): from the Osa's seats the column left without the Osa, the vehicle never turned,
+    // and «Ориентировать машину!» was ordered again and again on a Qc of 00-00.
+    campaign::CampaignsData cd;
+    std::string e;
+    SC_EXPECT(campaign::LoadCampaignsData(kData, "campaign/campaigns.json", cd, &e));
+    campaign::MissionSessionDef md;
+    campaign::CampaignSave header;
+    SC_EXPECT(campaign::NewCampaign(cd, "nato", kData, "osa:commander", md, header, &e));
+    campaign::MissionSession s;
+    SC_EXPECT(s.Start(md, kData, &e));
+    ScenarioRunner* osa = s.Osa();
+    SC_EXPECT(osa != nullptr);
+    if (osa == nullptr) return;
+    const ScenarioRunner& post = s.Runner();
+    double first_move_s = -1.0, moved_s = 0.0, deployed_s = -1.0, heading0 = 0.0, turned = 0.0;
+    int moved_outside = 0, stopped_while_moving = 0;
+    while (osa->Time() < 8.0 * 3600.0) {
+        s.Step(0.2);
+        const Battery* b = post.GetBattery();
+        const Battery::Vehicle* v = b != nullptr ? b->Find(s.OsaCallsign()) : nullptr;
+        if (v == nullptr) break;
+        bool aboard = true;
+        for (const MoverView& mv : osa->CrewBodies()) aboard = aboard && (mv.station != "commander" || mv.inside);
+        if (v->speed_mps > 0.1) {
+            if (first_move_s < 0.0) {
+                first_move_s = osa->Time();
+                heading0 = osa->Engagement().UnitHeadingDeg();
+            }
+            moved_s += 0.2;
+            moved_outside += aboard ? 0 : 1;
+            stopped_while_moving += osa->Console().equipment.GetInput("vehicle_stopped") ? 1 : 0;
+            const double d = std::fabs(std::remainder(osa->Engagement().UnitHeadingDeg() - heading0, 360.0));
+            turned = d > turned ? d : turned;
+        }
+        if (moved_s > 600.0 && v->deployed && deployed_s < 0.0) deployed_s = osa->Time();
+        if (deployed_s > 0.0 && osa->Time() > deployed_s + 1200.0) break;
+    }
+    // Its commander read «К маршу!» back and reported ready to march before the Osa moved.
+    bool read_back = false, ready = false;
+    int orient = 0;
+    for (const ScenarioRunner* r : {static_cast<const ScenarioRunner*>(osa), &post}) {
+        for (const DebriefEntry& en : r->Log().Entries()) {
+            if (r == osa && first_move_s > 0.0 && en.time_s >= first_move_s && en.detail.find("Ориентировать машину") != std::string::npos) ++orient;
+            if (first_move_s > 0.0 && en.time_s > first_move_s) continue;
+            read_back = read_back || (en.detail.find("маршу, понял") != std::string::npos);
+            ready = ready || (en.detail.find("к маршу готов") != std::string::npos);
+        }
+    }
+    std::printf("    the Osa moved at %.0f s for %.0f s (moved with its commander outside %d, stopped while moving %d, turned %.0f deg); "
+                "deployed at %.0f s; read back %d, ready %d; orient ordered %d; oriented %d, Qc known %d\n",
+                first_move_s, moved_s, moved_outside, stopped_while_moving, turned, deployed_s, read_back ? 1 : 0, ready ? 1 : 0, orient,
+                osa->Oriented() ? 1 : 0, osa->Engagement().QcKnown() ? 1 : 0);
+    SC_EXPECT(first_move_s > 0.0 && moved_s > 600.0);
+    SC_EXPECT(read_back && ready);
+    SC_EXPECT(moved_outside == 0);
+    SC_EXPECT(stopped_while_moving <= 1);
+    SC_EXPECT(turned > 20.0);
+    SC_EXPECT(deployed_s > 0.0);
+    // At the main position: one «Ориентировать машину!» on the new Qc, the gyro on the vehicle's true heading, no loop.
+    SC_EXPECT(orient >= 1 && orient <= 2);
+    SC_EXPECT(osa->Oriented() && osa->OrientedAtHalt() && osa->Engagement().QcKnown());
+}

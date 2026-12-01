@@ -6186,6 +6186,8 @@ private:
             PostStowsForMarch();
             UpdateSupply();
             UpdateDetachments();
+        } else if (linked_post_ != nullptr && Orders() != nullptr) {
+            UpdateOwnOrder();  // track O: a linked Osa on its post's order net
         }
         UpdateBatteryFire();
         // The TZM or fuel truck alongside: the console's inputs (the launcher's crane and the fuel model act on them).
@@ -6347,6 +6349,7 @@ private:
             if (!own.empty() && mean == "radio_voice" && CmdrHearsBatteryNet()) {
                 order_net_->Reach(battery_order_, own, time_ + order_net_->Def().say_s, time_);
             }
+            if (mean == "radio_voice") TellLinked(battery_order_, BatteryOrderWords(o.kind));
         }
         battery_->Order(o, time_);
         if (o.kind == BatteryOrder::Kind::March || o.kind == BatteryOrder::Kind::Relocate) {
@@ -6492,6 +6495,9 @@ private:
             command::OrderVehicle* ov = order_net_->Vehicle(c.vehicle);
             if (bv == nullptr || ov == nullptr) continue;
             ov->at = bv->position;
+            // A linked Osa (track O) is modelled seat by seat in its own runner: what reaches it on the radio and what its
+            // commander says there are its seats' (LinkOrdersTo, TakeLinkedOrderEvents).
+            if (ExternalLauncher(c.callsign)) ov->seats = true;
             ov->may_call = NetMayCall(*bv);
             ov->on_net = (!nets_ || nets_->MemberOnNet("battery", c.callsign)) && LauncherInNetReach(c.vehicle);
             ov->jammed = jammed;
@@ -6511,8 +6517,11 @@ private:
             log_.Record({e.t, DebriefEntry::Kind::Scenario, e.callsign, "battery order",
                          e.what + (e.mean.empty() ? std::string() : " by " + e.mean) + ": " + e.text});
             const bool mine = !own.empty() && e.vehicle == own;
+            // A linked Osa's commander acts in his own runner: his vehicle joins the move once he has (UpdateOwnOrder there).
+            const bool linked = ExternalLauncher(e.callsign);
+            if (linked) linked_order_events_.push_back(e);
             const auto regime = regime_orders_.find(e.order);
-            if (e.what == "carrying out" && !mine && regime == regime_orders_.end() && notice_orders_.count(e.order) == 0) battery_->Join(e.vehicle, time_);
+            if (e.what == "carrying out" && !mine && !linked && regime == regime_orders_.end() && notice_orders_.count(e.order) == 0) battery_->Join(e.vehicle, time_);
             if (e.what == "heard" && mine && regime != regime_orders_.end()) CommanderHearsRegime(regime->second, "the battery net");
             if (e.what == "sent again" && e.mean == "radio_voice") {  // to him by his call sign: «23, я 10: К маршу!»
                 Radio("battery net", "Battery commander", e.callsign + ", я " + BatteryPostCall() + ": " + e.text);
@@ -6577,6 +6586,7 @@ private:
     std::map<std::string, std::string> OrderFields(const std::string& callsign) const { return OrderFieldsFor(callsign, battery_order_); }
     // ...of a given order on the net (a moving order, the emission regime: G10.7).
     std::map<std::string, std::string> OrderFieldsFor(const std::string& callsign, int order) const {
+        if (!order_net_ && linked_post_ != nullptr) return linked_post_->OrderFieldsFor(callsign, order);  // its words
         std::map<std::string, std::string> f{{"post", BatteryPostCall()}, {"callsign", callsign}};
         const auto it = order_words_.find(order);
         const std::pair<std::string, std::string> w = it != order_words_.end() ? it->second : KindWords(battery_order_kind_);
@@ -6790,7 +6800,19 @@ private:
         } else if (c2_ == nullptr || c2_->Hearing()) {
             CommanderHearsRegime(r, "the battery net");
         }
+        TellLinked(order, std::string());  // the Osa voices the regime itself (HearBatteryEmissionOrder)
     }
+    // Track O: an order said on the battery net to a linked Osa, for its runner (its commander hears it there, or not);
+    // no words: said there already.
+    void TellLinked(int order, const std::string& words) {
+        if (!order_net_ || order < 0) return;
+        for (const command::OrderVehicle& c : order_net_->Vehicles()) {
+            if (ExternalLauncher(c.callsign) && order_net_->Sent(order, c.vehicle)) {
+                linked_order_events_.push_back({time_, order, c.vehicle, c.callsign, "said", "radio_voice", words});
+            }
+        }
+    }
+    std::vector<command::OrderEvent> linked_order_events_;  // for a linked Osa (TakeLinkedOrderEvents)
 
     // ---- The regiment's orders down the same path (G10.7): the regiment's duty officer says the order on its command net
     // to the battery commander, who reads it back, and after his reaction and the time to pass it on (the emission
@@ -7759,6 +7781,7 @@ private:
         Radio("battery net", BatteryPostCall(), "Всем, я " + BatteryPostCall() + ": " + words);
         const std::string own = OwnOnOrderNet();
         if (!own.empty() && CmdrHearsBatteryNet()) order_net_->Reach(order, own, time_ + order_net_->Def().say_s, time_);
+        TellLinked(order, "Всем, я " + BatteryPostCall() + ": " + words);
         return order;
     }
     // His report up after the task's move is the task's readiness.
@@ -7822,14 +7845,36 @@ private:
     // says so and he reports «к маршу готов»; a deploying order moves it at once and his «к бою готов» is the report.
     // The own vehicle's id on the order net ("" : it is not on it).
     std::string OwnOnOrderNet() const {
-        if (!order_net_) return std::string();
-        const Battery::Vehicle* own = battery_->Own();
+        if (Orders() == nullptr) return std::string();
+        if (!order_net_) {  // a linked Osa: its vehicle on the post's net (track O; LinkOrdersTo)
+            for (const command::OrderVehicle& c : Orders()->Vehicles()) {
+                if (c.seats && c.vehicle == linked_id_) return c.vehicle;
+            }
+            return std::string();
+        }
+        const Battery::Vehicle* own = OrdersBattery()->Own();
         if (own == nullptr) return std::string();
-        for (const command::OrderVehicle& c : order_net_->Vehicles()) {
+        for (const command::OrderVehicle& c : Orders()->Vehicles()) {
             if (c.seats && c.vehicle == own->def.id) return c.vehicle;
         }
         return std::string();
     }
+    // The order net his vehicle is on, and its battery, its order in force and the kind of it: this runner's own, else
+    // (a linked Osa, track O) the post's that gives them (MissionSession::SyncOsa: LinkOrdersTo). Null: none.
+    command::BatteryOrderNet* Orders() const {
+        if (order_net_) return order_net_.get();
+        return linked_post_ != nullptr && linked_post_->order_net_ ? linked_post_->order_net_.get() : nullptr;
+    }
+    Battery* OrdersBattery() const { return order_net_ || linked_post_ == nullptr ? battery_.get() : linked_post_->battery_.get(); }
+    int CurOrder() const { return order_net_ || linked_post_ == nullptr ? battery_order_ : linked_post_->battery_order_; }
+    BatteryOrder::Kind CurOrderKind() const {
+        return order_net_ || linked_post_ == nullptr ? battery_order_kind_ : linked_post_->battery_order_kind_;
+    }
+    bool OrdersNetMayCall(const Battery::Vehicle& v) const {
+        return order_net_ || linked_post_ == nullptr ? NetMayCall(v) : linked_post_->NetMayCall(v);
+    }
+    ScenarioRunner* linked_post_ = nullptr;  // track O: the post whose order net this linked Osa is on
+    std::string linked_id_;                  // ...and its vehicle there
     bool CmdrHearsBatteryNet() const {
         if (!voice_) return c2_ == nullptr || c2_->Hearing();
         const std::vector<std::string> h = BatteryNetHearers();
@@ -7842,30 +7887,30 @@ private:
     // Waiting for the crew to stow for a march the battery ordered (the commander's think does nothing else meanwhile).
     bool OwnStowing() const {
         const std::string own = OwnOnOrderNet();
-        return !own.empty() && battery_order_ >= 0 && battery_order_kind_ == BatteryOrder::Kind::March && battery_->Absent(own) &&
-               order_net_->Heard(battery_order_, own);
+        return !own.empty() && CurOrder() >= 0 && CurOrderKind() == BatteryOrder::Kind::March && OrdersBattery()->Absent(own) &&
+               Orders()->Heard(CurOrder(), own);
     }
     // The first order on the net he has heard and not read back yet (-1: none): a moving order or the regime.
     int OwnReadbackOrder() const {
         const std::string own = OwnOnOrderNet();
         if (own.empty()) return -1;
-        const int n = static_cast<int>(order_net_->Book().Orders().size());
+        const int n = static_cast<int>(Orders()->Book().Orders().size());
         for (int i = 0; i < n; ++i) {
-            if (order_net_->Heard(i, own) && !order_net_->RepeatedBack(i, own)) return i;
+            if (Orders()->Heard(i, own) && !Orders()->RepeatedBack(i, own)) return i;
         }
         return -1;
     }
     // The order a line of his is about.
-    int OwnOwedOrder(const std::string& line) const { return line == "order_readback" ? OwnReadbackOrder() : battery_order_; }
+    int OwnOwedOrder(const std::string& line) const { return line == "order_readback" ? OwnReadbackOrder() : CurOrder(); }
     // What his seat owes on the net now: "order_readback", "report_ready_to_march", or "".
     std::string OwnOwesOnNet() const {
         const std::string own = OwnOnOrderNet();
         if (own.empty()) return std::string();
-        const Battery::Vehicle* bv = battery_->Find(own);
-        if (bv == nullptr || !NetMayCall(*bv)) return std::string();
+        const Battery::Vehicle* bv = OrdersBattery()->Find(own);
+        if (bv == nullptr || !OrdersNetMayCall(*bv)) return std::string();
         if (OwnReadbackOrder() >= 0) return "order_readback";
-        if (battery_order_ >= 0 && battery_order_kind_ == BatteryOrder::Kind::March && order_net_->IsDone(battery_order_, own) &&
-            !order_net_->Reported(battery_order_, own)) {
+        if (CurOrder() >= 0 && CurOrderKind() == BatteryOrder::Kind::March && Orders()->IsDone(CurOrder(), own) &&
+            !Orders()->Reported(CurOrder(), own)) {
             return "report_ready_to_march";
         }
         return std::string();
@@ -7873,7 +7918,7 @@ private:
     void UpdateOwnOrder() {
         const std::string own = OwnOnOrderNet();
         if (own.empty()) return;
-        const Battery::Vehicle* bv = battery_->Find(own);
+        const Battery::Vehicle* bv = OrdersBattery()->Find(own);
         if (bv == nullptr) return;
         // What he owes on the net: said once for its order (a line that could not go out is tried again).
         const std::string owes = OwnOwesOnNet();
@@ -7885,27 +7930,31 @@ private:
             d.keep_s = 1.0;  // owed again each step while it is due: gone once radio is not his to use
             if (NpcDoes(Cmdr(), d) && SayOnRadio(owes, d.fields, false)) own_said_[owes] = about;
         }
-        if (battery_order_ < 0 || !order_net_->Acting(battery_order_, own)) return;  // he acts on it after his reaction
-        const bool march = battery_order_kind_ == BatteryOrder::Kind::March;
+        if (CurOrder() < 0 || !Orders()->Acting(CurOrder(), own)) return;  // he acts on it after his reaction
+        const bool march = CurOrderKind() == BatteryOrder::Kind::March;
         if (bv->absent) {
+            // It moves off with its crew aboard: a man still out (the commander on his way back from the battery
+            // commander's map table, the crew chief at the aiming circle) is waited for. Before, a linked Osa drove off
+            // and left its commander walking after it down the road (the owner's campaign, 2 Dec 2026).
+            if (OthersOutside(std::string())) return;
             if (!march || OwnStowed()) {
-                battery_->Join(own, time_);
-            } else if (own_stow_ordered_ != battery_order_ &&
+                OrdersBattery()->Join(own, time_);
+            } else if (own_stow_ordered_ != CurOrder() &&
                        NpcDoes(Cmdr(), SeatDuty::Order(Cmdr(), "order_march", "the battery marches: the crew stows for it"))) {
-                if (GiveCrewOrder("order_march")) own_stow_ordered_ = battery_order_;
+                if (GiveCrewOrder("order_march")) own_stow_ordered_ = CurOrder();
             }
             return;
         }
-        if (march && !order_net_->IsDone(battery_order_, own) && OwnStowed() && time_ >= bv->hold_until_s) {
-            if (OwnSaidFor("ready_to_march") != battery_order_ &&
+        if (march && !Orders()->IsDone(CurOrder(), own) && OwnStowed() && time_ >= bv->hold_until_s) {
+            if (OwnSaidFor("ready_to_march") != CurOrder() &&
                 NpcDoes("driver", SeatDuty::Report("driver", "ready_to_march", "the crew is stowed for the battery's march"))) {
                 Say("ready_to_march", "driver");
-                own_said_["ready_to_march"] = battery_order_;
+                own_said_["ready_to_march"] = CurOrder();
             }
-            order_net_->Done(battery_order_, own, time_, NetWords("report_ready_to_march", OrderFields(OwnCallsign()), "К маршу готов!"));
+            Orders()->Done(CurOrder(), own, time_, NetWords("report_ready_to_march", OrderFieldsFor(OwnCallsign(), CurOrder()), "К маршу готов!"));
         }
-        if (DeploysBattery(battery_order_kind_) && bv->deployed) {
-            order_net_->Done(battery_order_, own, time_, NetWords("report_ready", RadioFields(), OwnCallsign() + " к бою готов!"));
+        if (DeploysBattery(CurOrderKind()) && bv->deployed) {
+            Orders()->Done(CurOrder(), own, time_, NetWords("report_ready", RadioFields(), OwnCallsign() + " к бою готов!"));
         }
     }
     // His words go out on the battery net, said by `at_s`: the order net has his repeat-back or report (a deploying
@@ -7913,12 +7962,12 @@ private:
     void OwnSaidOnNet(const std::string& callout_id, double at_s) {
         const std::string own = OwnOnOrderNet();
         if (own.empty()) return;
-        if (callout_id == "order_readback" && OwnReadbackOrder() >= 0) order_net_->SaidOnNet(OwnReadbackOrder(), own, at_s, true);
-        if (battery_order_ < 0) return;
-        if (callout_id == "report_ready_to_march") order_net_->SaidOnNet(battery_order_, own, at_s, false);
-        if (callout_id == "report_ready" && DeploysBattery(battery_order_kind_) && order_net_->Heard(battery_order_, own)) {
-            order_net_->Done(battery_order_, own, time_, NetWords("report_ready", RadioFields(), OwnCallsign() + " к бою готов!"));
-            order_net_->SaidOnNet(battery_order_, own, at_s, false);
+        if (callout_id == "order_readback" && OwnReadbackOrder() >= 0) Orders()->SaidOnNet(OwnReadbackOrder(), own, at_s, true);
+        if (CurOrder() < 0) return;
+        if (callout_id == "report_ready_to_march") Orders()->SaidOnNet(CurOrder(), own, at_s, false);
+        if (callout_id == "report_ready" && DeploysBattery(CurOrderKind()) && Orders()->Heard(CurOrder(), own)) {
+            Orders()->Done(CurOrder(), own, time_, NetWords("report_ready", RadioFields(), OwnCallsign() + " к бою готов!"));
+            Orders()->SaidOnNet(CurOrder(), own, at_s, false);
         }
     }
     // A launcher's «к бою готов» the order net carries (it has heard a deploying order): not said again by the battery's
@@ -10591,7 +10640,7 @@ private:
         }
         reports_made_.push_back({time_, station, callout_id});
         if (callout_id == "readback" && LinkedToPost()) own_readbacks_.push_back(designations_heard_.back().number);
-        if (order_net_) OwnSaidOnNet(callout_id, time_ + said_s);
+        if (Orders() != nullptr) OwnSaidOnNet(callout_id, time_ + said_s);
         return true;
     }
     // The blanks of the commander's words on the battery net: his call sign, the post's, the latest target given him, his
@@ -11889,7 +11938,7 @@ private:
         const double said_s = delay + callouts_->LineTimeS(id, Cmdr(), FillCallout(def->ru, fields));
         OnAir(said_s + 0.5);  // keyed a moment before the words and after
         if (by_player) player_words_until_s_ = time_ + said_s + 0.5;
-        if (order_net_) OwnSaidOnNet(id, time_ + said_s);
+        if (Orders() != nullptr) OwnSaidOnNet(id, time_ + said_s);
         return true;
     }
     double player_words_until_s_ = -1.0;  // a player's line on the air is out by then (his chest switch may come back)
@@ -13932,11 +13981,30 @@ private:
         }
         EndNoiseChecks(true);
     }
+    // The vehicle stands in the battery's column (formed or marching): a stop there is not a halt, nobody deploys or goes
+    // out with the aiming circle for it. Its own battery's (it drives this vehicle), else, for a linked Osa (track O), its
+    // vehicle in the post's battery once it has joined the move and until it stands deployed (the owner's campaign,
+    // 2 Dec 2026: stopped where the column formed, the crew deployed and the crew chief went out ahead, and the column left).
+    bool InColumn() const {
+        const Battery* b = battery_ && def_.battery_drive_own ? battery_.get() : linked_post_ != nullptr ? OrdersBattery() : nullptr;
+        if (b == nullptr) return false;
+        const Battery::Mode m = b->CurrentMode();
+        const bool moving = m == Battery::Mode::Forming || m == Battery::Mode::Marching;
+        if (b == battery_.get()) return moving;
+        const Battery::Vehicle* v = b->Find(linked_id_);
+        if (v == nullptr || v->deployed) return false;
+        // The march's own halts (checks, fuel, rest) are the column's too.
+        if (moving || m == Battery::Mode::Halted) return !v->absent;
+        // A deploying order (the column at its end and «К бою!», a short halt, an ambush, a river): it stands where it is
+        // until its commander has heard it, then drives to its place; there it deploys (on it within 2 m, or the battery
+        // has it deployed: it can stop a moment short of the place and creep on).
+        if (m == Battery::Mode::Waiting) return false;
+        return v->absent || std::hypot(v->goal.x - v->position.x, v->goal.y - v->position.y) > 2.0;
+    }
     void ThinkAsCommander() {
         npc_next_think_s_ = time_ + 1.0;
         // A stop while the battery forms its column or marches is not a halt: nobody deploys for it.
-        const bool column = battery_ && def_.battery_drive_own &&
-                            (battery_->CurrentMode() == Battery::Mode::Forming || battery_->CurrentMode() == Battery::Mode::Marching);
+        const bool column = InColumn();
         const bool halted = console_.equipment.GetInput("vehicle_stopped") && !column;
         const bool stowing = (npc_stow_ordered_ && !npc_resumed_) || (npc_arm_stow_ordered_ && !arm_relocated_) || OwnStowing();
         if (engagement_on_ && engagement_.Method() != npc_track_method_) {
@@ -15462,8 +15530,11 @@ private:
         const bool is_ready = ready != nullptr && console_.equipment.AllHold(ready->conditions, console_.panel);
         // Orientation (voenizdat_osa_1991 p246: the deputy orients the vehicle as part of К бою, the gyro half-compass
         // set to the course angle so that designations' azimuths agree): once ready at a halt with nothing hostile known,
-        // if it isn't oriented yet. It needs the deputy at the gyro panel, so not while a fight is on.
-        if (!hostile && is_ready && !Oriented() && NpcGive("order_orient", 120.0)) return true;
+        // if it isn't oriented yet. It needs the deputy at the gyro panel, so not while a fight is on. What he knows is
+        // whether the deputy has oriented at this halt (his «Выполнено!» on the halt's Qc), not the gyro's true error:
+        // asked of the truth, a Qc gone stale (or a gyro drifted past a degree) had him order it every two minutes, for ever
+        // (the owner's campaign, 2 Dec 2026).
+        if (!hostile && is_ready && !halt_oriented_ && NpcGive("order_orient", 120.0)) return true;
         // The function check belongs to the preliminary preparation from cold (flak11: 3.8 min switch-on, then 3.0 min check).
         if (!hostile && is_ready && !npc_checked_ && !npc_fought_ && started_cold_) {
             npc_checked_ = NpcGive("order_function_check", 600.0);
@@ -15599,9 +15670,7 @@ private:
             if (NpcCommanderActive() && npc_thought_s_ != time_) return;
             if (!SeatFree(Cmdr()) || (m != nullptr && !m->StaysAt().empty())) return;
         }
-        const bool column = battery_ && def_.battery_drive_own &&
-                            (battery_->CurrentMode() == Battery::Mode::Forming || battery_->CurrentMode() == Battery::Mode::Marching);
-        if (column) return;  // a stop in the column is not a halt
+        if (InColumn()) return;  // a stop in the column is not a halt
         // A player in command: his К бою carries the compass work (the crew data's order_k_boyu actions), so a separate
         // order is his only once К бою has been given and the Qc is still not known; as a drill out ahead, К бою given,
         // the aiming circle is his to set up.
@@ -16637,6 +16706,40 @@ public:
     void ServeFrom(Battery* battery, const std::string& id) {
         served_from_ = battery;
         served_id_ = id;
+    }
+    // Track O: the Osa (known to the post's battery as ServeFrom's id) hears the battery's orders on the post's order net
+    // as its own vehicle's, seat by seat: its commander's headset, his read-back and report, the crew's stowing; the post's
+    // battery moves it once he has acted on an order (UpdateOwnOrder). Before, the post's battery took the Osa along on
+    // its march as if it were one of its own, and the crew never heard «К маршу!» (the owner's campaign, 2 Dec 2026).
+    void LinkOrdersTo(ScenarioRunner* post, const std::string& id) {
+        linked_post_ = post;
+        linked_id_ = id;
+    }
+    // The post's side: what its order net did with the linked Osa since the last call ("said" by radio when given; the
+    // net's own events for it: heard, sent again, repeated back...).
+    std::vector<command::OrderEvent> TakeLinkedOrderEvents() {
+        std::vector<command::OrderEvent> out;
+        out.swap(linked_order_events_);
+        return out;
+    }
+    // The Osa's side: the battery commander's words on the net reach its commander where his headset is on it, and the
+    // signals its driver and commander see.
+    void HearLinkedOrderEvents(const std::vector<command::OrderEvent>& events) {
+        const std::string own = OwnOnOrderNet();
+        if (own.empty()) return;
+        command::BatteryOrderNet* net = Orders();
+        for (const command::OrderEvent& e : events) {
+            if (e.vehicle != own) continue;
+            const bool said = e.what == "said";
+            if (said || (e.what == "sent again" && e.mean == "radio_voice")) {
+                const std::string post = linked_post_ != nullptr ? linked_post_->BatteryPostCall() : BatteryPostCall();
+                const std::string words = said ? e.text : e.callsign + ", я " + post + ": " + e.text;
+                if (!words.empty()) Radio("battery net", "Battery commander", words);
+                if (CmdrHearsBatteryNet()) net->Reach(e.order, own, time_ + net->Def().say_s, e.t);
+            } else if (e.what == "heard" && (e.mean == "flags" || e.mean == "lamps")) {
+                Radio(e.mean == "lamps" ? "lamp signals" : "flag signals", "Battery commander", e.text, false, SignalSeers());
+            }
+        }
     }
     Battery* MutableBattery() { return battery_.get(); }
     bool ExternalLauncher(const std::string& callsign) const { return external_launchers_.count(callsign) != 0; }

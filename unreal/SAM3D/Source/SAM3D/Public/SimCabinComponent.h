@@ -229,6 +229,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "SAM3D|Cabin")
 	FString GetItemControl(int32 Item) const { return Items.IsValidIndex(Item) ? Items[Item].ControlId : FString(); }
 
+	/** The item of the guard or lock an item's control sits behind (a cover, a wheel's lock), INDEX_NONE if none. */
+	UFUNCTION(BlueprintPure, Category = "SAM3D|Cabin")
+	int32 GetItemGuard(int32 Item) const;
+
 	/** A station's console id (e.g. "senior_operator"); "" if there is no such station. */
 	UFUNCTION(BlueprintPure, Category = "SAM3D|Cabin")
 	FString GetStationId(int32 Station) const;
