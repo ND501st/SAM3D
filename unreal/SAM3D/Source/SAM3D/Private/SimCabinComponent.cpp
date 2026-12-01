@@ -2244,8 +2244,9 @@ FString USimCabinComponent::DescribeItem(int32 Item) const
 	if (!Def->guard_id.empty() && Console.panel.Get(Def->guard_id) < 1)
 	{
 		const simcore::ControlDef* GuardDef = Console.panel.Find(Def->guard_id);
-		Guard = FString::Printf(Def->kind == simcore::ControlKind::Continuous ? TEXT("  [closed: %s; right-click to release]") : TEXT("  [closed: %s]"),
-								GuardDef != nullptr ? *ToF(GuardDef->label) : *ToF(Def->guard_id));
+		const FString GuardName = GuardDef != nullptr ? ToF(GuardDef->label) : ToF(Def->guard_id);
+		Guard = Def->kind == simcore::ControlKind::Continuous ? FString::Printf(TEXT("  [closed: %s; right-click to release]"), *GuardName)
+															  : FString::Printf(TEXT("  [closed: %s]"), *GuardName);
 	}
 	return FString::Printf(TEXT("%s: %s%s"), *ToF(Def->label), *State, *Guard);
 }
