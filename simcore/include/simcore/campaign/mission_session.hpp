@@ -2026,7 +2026,7 @@ private:
         const double near_m = std::max(brief_.battery.gather_m, 1.0);
         if (g.id != gathering_seen_ && g.end_s >= 0.0) {
             gathering_seen_ = g.id;
-            osa.GoToGathering(g.at, "the combat order " + g.way);
+            osa.GoToGathering(g.at, "the combat order " + g.way, g.call_from, g.call);
         }
         const std::vector<SceneLine>& lines = post.SceneLines();
         for (; scene_seen_ < lines.size(); ++scene_seen_) {

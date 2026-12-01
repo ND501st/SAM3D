@@ -144,6 +144,35 @@ SC_TEST("fuel: the TZM refuels the vehicle at a halt, and the power can be start
     SC_EXPECT(eq.IsReady("power"));
 }
 
+SC_TEST("fuel: under the fuel's power cut «Включить ГТА!» is refused and the driver says why; refuelled, it is carried out") {
+    // The owner's campaign (1 Dec 2026): the order was answered «Есть!» and nothing more while the power was cut.
+    auto r = Load(Osa(R"("fuel_fraction": 0.4, )", ""));
+    SC_EXPECT(r != nullptr);
+    if (!r) return;
+    const Equipment& eq = r->Console().equipment;
+    r->Step(1.0);
+    SC_EXPECT(eq.GetInput("fuel_power_cut"));
+    const ScenarioRunner::OrderCheck c = r->CheckOrder("order_gta");
+    std::printf("    refused: %s / %s\n", c.reason_ru.c_str(), c.reason_en.c_str());
+    SC_EXPECT(!c.can && c.reason_en.find("kept for driving") != std::string::npos);
+    SC_EXPECT(!r->CheckOrder("order_k_boyu").can);  // К бою starts the turbine too
+    SC_EXPECT(!r->TryCrewOrder("order_gta"));
+    Run(*r, 8.0, 0.1);  // the order said, then his answer (the game's step: a 1 s step lets an acknowledgement go stale)
+    bool said = false;  // the driver answers why, on the crew's bus
+    SC_EXPECT(r->Callouts() != nullptr);
+    if (r->Callouts() != nullptr)
+        for (const SpokenCallout& sc : r->Callouts()->Log()) said = said || (sc.id == "cannot" && sc.from == "driver" && sc.ru.find("топливо на исходе") != std::string::npos);
+    if (!said && r->Callouts() != nullptr) {
+        for (const SpokenCallout& sc : r->Callouts()->Log()) std::printf("    said %s %s/%s: %s\n", sc.id.c_str(), sc.from.c_str(), sc.channel.c_str(), sc.ru.c_str());
+        std::printf("%s\n", r->Debrief().c_str());
+    }
+    SC_EXPECT(said);
+    // The TZM alongside: above the reserve the order goes.
+    r->Console().equipment.SetInput("tzm_alongside", true);
+    Run(*r, 60.0);
+    SC_EXPECT(!eq.GetInput("fuel_power_cut") && r->CheckOrder("order_gta").can);
+}
+
 SC_TEST("fuel: an external supply powers the equipment at a halt, burns no fuel and is cut when the vehicle moves") {
     // Deployed, the turbine running; the crew shuts both generators down and the external supply carries the load.
     auto r = Load(Osa("", R"({ "id": "plug", "when": {}, "do": [ { "set_input": "external_power", "value": true } ] })"));

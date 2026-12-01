@@ -10,6 +10,7 @@
 
 #include "simcore/command/held_map.hpp"
 #include "simcore/campaign/campaign_save.hpp"
+#include "simcore/campaign/director.hpp"
 #include "simcore/campaign/mission_session.hpp"
 #include "simcore/command/held_situation.hpp"
 #include "simcore/scenario_runner.hpp"
@@ -458,6 +459,50 @@ SC_TEST("held map O2: the commander of the player's Osa has the march as his rou
     std::printf("    route cards %d; %s\n", cards, route != nullptr ? route->label.c_str() : "no route on his map");
     SC_EXPECT(cards >= 1 && route != nullptr);
     if (route != nullptr) SC_EXPECT(route->source == "your route card" && route->origin == command::MarkOrigin::Copied);
+}
+
+SC_TEST("held map O3: a player waiting in the Osa commander's seat is woken by the battery commander's call to the combat order") {
+    // The owner's campaign (1 Dec 2026): the call was said only on the post's net, the wait went on, he missed the
+    // gathering and his map had no card's marks.
+    campaign::CampaignsData cd;
+    std::string e;
+    SC_EXPECT(campaign::LoadCampaignsData(kData, "campaign/campaigns.json", cd, &e));
+    campaign::MissionSessionDef md;
+    campaign::CampaignSave header;
+    SC_EXPECT(campaign::NewCampaign(cd, "warsaw_pact", kData, "osa:commander", md, header, &e));
+    campaign::MissionSession s;
+    SC_EXPECT(s.Start(md, kData, &e));
+    ScenarioRunner* osa = s.Osa();
+    SC_EXPECT(osa != nullptr);
+    if (osa == nullptr) return;
+    while (osa->Time() < 300.0) s.Step(0.1);  // the NPC crew chief's compass work done
+    SC_EXPECT(osa->TakeSeat("commander", "Player"));
+    campaign::Director dir("commander");
+    dir.FollowPlayer("Player");
+    const ScenarioRunner& post = s.Runner();
+    double called_s = -1.0, woken_s = -1.0;
+    while (woken_s < 0.0 && osa->Time() < 3.0 * 3600.0) {
+        s.Step(0.1);
+        if (called_s < 0.0 && post.CurrentGathering().id > 0) called_s = post.CurrentGathering().start_s;
+        for (const campaign::Wake& w : dir.Step(*osa)) {
+            if (w.detail.find("командирам машин") != std::string::npos) woken_s = w.t_s;
+        }
+    }
+    std::printf("    called at %.0f s, the waiting commander woken at %.0f s\n", called_s, woken_s);
+    SC_EXPECT(called_s > 0.0 && woken_s >= called_s && woken_s < called_s + 2.0);
+    // He goes (the crew menu's «Я к командиру батареи», led over the ground as the engine leads him) and takes his card:
+    // its marks are on his map.
+    ScenarioRunner::OrderCheck why;
+    SC_EXPECT(osa->TryCrewOrder("order_to_gathering", &why));
+    std::string way;
+    SC_EXPECT(osa->PlayerGoTo("commander", osa->PlaceGoal("gathering"), &way));
+    const double end_s = post.CurrentGathering().end_s;
+    while (osa->Time() < end_s + 60.0) s.Step(0.1);
+    const command::SectorCard* c = osa->SectorCardOf(s.OsaCallsign());
+    SC_EXPECT(c != nullptr && !c->written);
+    const command::HeldMap m = s.HeldMapFor(s.OsaCallsign() + ":commander");
+    std::printf("    his map: %zu marks, %d sectors\n", m.marks.size(), m.Count("sector"));
+    SC_EXPECT(m.Count("sector") >= 1 && m.Find("main") != nullptr);
 }
 
 SC_TEST("held map O2: the battery commander's map goes with him; at his briefing nobody at the post has it") {

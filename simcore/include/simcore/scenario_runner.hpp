@@ -1529,6 +1529,8 @@ public:
         double start_s = -1.0;
         double end_s = -1.0;
         std::string way;
+        std::string call_from;  // his call on the battery net: who said it, and the words
+        std::string call;
     };
     const Gathering& CurrentGathering() const { return gathering_; }
     // The combat orders said by radio in the short form since the last call (the session's for the enemy's intercept).
@@ -1565,10 +1567,15 @@ public:
         GivePaper(paper);
     }
     // The linked Osa's commander called to the battery commander (an NPC goes through NpcDoes; a player owes it), and
-    // back to his seat once it is over. CommanderNear: his body within r of a point.
-    bool GoToGathering(const Vec3& at, const std::string& why) {
+    // back to his seat once it is over. CommanderNear: his body within r of a point. `call`, the battery commander's words
+    // on the battery net, reaches whoever in the vehicle hears that net, as any message does (the campaign's director
+    // wakes a player waiting in the seat on it: the owner's campaign, 1 Dec 2026, slept through the call and missed his
+    // card).
+    bool GoToGathering(const Vec3& at, const std::string& why, const std::string& call_from = std::string(),
+                       const std::string& call = std::string()) {
         gathering_place_ = at;
         has_gathering_place_ = true;
+        if (!call.empty()) Radio("battery net", call_from, call, false, BatteryNetHearers());
         Event(Cmdr(), "called to the battery commander: " + why);
         if (def_.crew_data.FindOrder("order_to_gathering") == nullptr) return false;
         SeatDuty d = SeatDuty::Order(Cmdr(), "order_to_gathering", why);
@@ -2119,7 +2126,9 @@ public:
             if (!ProcedureWanted(s.procedure)) continue;
             CrewMember* m = MemberAt(s.station);
             const Procedure* p = console_.FindProcedure(s.procedure);
-            if (p != nullptr && halt_oriented_ && OrientsVehicle(*p)) continue;  // this halt's Qc is on the gyro already
+            // This halt's Qc is on the gyro already: К бою skips the drill; the commander's own «Ориентировать машину!»
+            // has it done again (the gyro drifts over a long halt).
+            if (p != nullptr && halt_oriented_ && order_id != "order_orient" && OrientsVehicle(*p)) continue;
             if (!s.queue && s.procedure != "function_check") BreakOffFunctionCheck(s.station);  // the order comes first
             if (routine_order_) routine_drills_.insert(s.station + "|" + s.procedure);
             if (m != nullptr && p != nullptr) GiveOrder(*m, *p, s.queue);
@@ -2282,6 +2291,7 @@ public:
                 if (launcher_ && launcher_->LoadedCount() == 0) return refuse("ракет нет", "no missiles left");
             }
         }
+        const std::vector<std::string> units = console_.equipment.UnitIds();
         for (const OrderStart& s : o->procedures) {
             const Procedure* p = console_.FindProcedure(s.procedure);
             if (p == nullptr || p->steps.empty() || !ProcedureWanted(s.procedure)) continue;
@@ -2302,6 +2312,29 @@ public:
                 if (f != nullptr && f->by_action && c.input_value) continue;  // a seat makes it true (the driver halts)
                 if (f != nullptr && !f->unmet_ru.empty()) return refuse(f->unmet_ru, f->unmet_en.empty() ? f->unmet_ru : f->unmet_en);
                 return refuse("нет: " + c.id, "waiting for " + c.id);
+            }
+            // A control the drill sets that starts a source held off by a world fact no seat makes so (the fuel's power
+            // cut stops the turbine: the owner's campaign, 1 Dec 2026, «Включить ГТА!» answered «Есть!» and nothing
+            // more). Only a fact with words for it.
+            for (const ProcedureStep& st : p->steps) {
+                for (const std::string& id : units) {
+                    const SubsystemDef* sd = console_.equipment.Def(id);
+                    if (sd == nullptr) continue;
+                    bool started = false;
+                    for (const Condition& c : sd->enable) {
+                        started = started || (c.kind == Condition::Kind::ControlEquals && c.id == st.control_id && c.position == st.value);
+                    }
+                    if (!started) continue;
+                    for (const Condition& c : sd->enable) {
+                        // Only a fact that holds the source off (it must be false): one still to come (the
+                        // regiment's picture) does not stop the drill from being started.
+                        if (c.kind != Condition::Kind::InputIs || c.input_value || console_.equipment.Holds(c, console_.panel)) continue;
+                        const CrewFact* f = def_.crew_data.FindFact(c.id);
+                        if (f != nullptr && !f->by_action && !f->unmet_ru.empty()) {
+                            return refuse(f->unmet_ru, f->unmet_en.empty() ? f->unmet_ru : f->unmet_en);
+                        }
+                    }
+                }
             }
         }
         return out;
@@ -7611,7 +7644,9 @@ private:
         gathering_.at = at;
         gathering_.start_s = time_;
         gathering_.way = campaign::OrderWayName(w);
-        Radio("battery net", BatteryPostCall(), "Всем, я " + BatteryPostCall() + ": командирам машин — ко мне.");
+        gathering_.call_from = BatteryPostCall();
+        gathering_.call = "Всем, я " + BatteryPostCall() + ": командирам машин — ко мне.";
+        Radio("battery net", gathering_.call_from, gathering_.call);
         log_.Record({time_, DebriefEntry::Kind::Scenario, who, "battery net", "the vehicle commanders called to him for the combat order"});
         double t = time_ + gather_s;
         for (const campaign::BriefingItem& it : def_.briefings.battery.items) {
@@ -11702,6 +11737,10 @@ private:
             survey_recalled_ = false;
         }
         was_stopped_ = stopped;
+        // The gyro's heading lost (no power: the fuel's power cut, the turbine stopped; or МК — ГПК — АК off ГПК): this
+        // halt's orientation goes with it, and the deputy orients again on the halt's Qc once the gyro is up (the owner's
+        // campaign, 1 Dec 2026: after the fuel's power cut «Ориентировать машину!» was skipped as done, again and again).
+        if (halt_oriented_ && !engagement_.Oriented()) halt_oriented_ = false;
         if (stopped && engagement_.QcKnown() && console_.equipment.GetInput(o.synced_input)) halt_oriented_ = true;
         const bool was_running = compass_.Running();
         bool read = compass_.Step(time_, stopped, def_.unit_heading_deg);

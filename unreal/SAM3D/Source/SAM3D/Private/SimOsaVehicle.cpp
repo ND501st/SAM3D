@@ -1203,6 +1203,14 @@ void ASimOsaVehicle::SayMenuEntry(int32 Entry, USimWorldSubsystem* Sim)
 	FeedbackText = FString::Printf(TEXT("%s %s%s"), E.bOrder ? TEXT("Order:") : TEXT("Report:"), *E.Ru, bOk ? TEXT("") : *NotNow);
 	FeedbackSecondsLeft = 3.0f;
 	bMenuOpen = false;
+	// Track O, O3: «Я к командиру батареи»: he goes himself, led over the ground to where the battery commander gathers
+	// his vehicle commanders (no teleport); there at the order's end, he gets his card.
+	const simcore::ScenarioRunner* R = Sim->GetScenarioRunner();
+	if (bOk && E.Id == TEXT("order_to_gathering") && R != nullptr && GoBody(Sim, R->PlaceGoal("gathering")))
+	{
+		FeedbackText = TEXT("Out to the battery commander for the combat order");
+		FeedbackSecondsLeft = 4.0f;
+	}
 }
 
 FString ASimOsaVehicle::AdvisedMenuLine(const USimWorldSubsystem* Sim) const
