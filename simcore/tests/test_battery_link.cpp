@@ -141,3 +141,23 @@ SC_TEST("battery link: the files must fit together") {
     SC_EXPECT(link != nullptr);
     SC_EXPECT(link && link->Osa().LinkedToPost() && !link->Post().LinkedToPost() && link->Post().ExternalLauncher("21"));
 }
+
+SC_TEST("battery link (21.5): the post out of action, the Osa 21 is the first launcher: its commander takes command of the battery, and the post's runner has it") {
+    std::unique_ptr<BatteryLink> link = LoadLink();
+    SC_EXPECT(link != nullptr);
+    if (!link) return;
+    bool out = false, refused_early = false;
+    while (!link->Finished() && link->Time() < 500.0) {  // its Osa's scenario ends at 900 s or with its targets
+        link->Step(0.1);
+        if (!out && link->Time() >= 30.0) {
+            out = link->Post().SetPostOutOfAction(true, "test: the PU-12M struck");
+            refused_early = !link->Osa().TakeBatteryCommand(false);  // not yet: the link tells the Osa on its next step
+        }
+    }
+    std::printf("    at %.0f s 21 took command: %s; the post's runner has %s in command\n", link->Time(), link->Osa().TookBatteryCommand() ? "yes" : "no",
+                link->Post().DeputyInCommand().c_str());
+    SC_EXPECT(out && refused_early);
+    SC_EXPECT(link->Osa().TookBatteryCommand());
+    SC_EXPECT(link->Post().DeputyInCommand() == "21");
+    SC_EXPECT(link->Post().Carrier().deputy == "21");  // his report to the regiment
+}

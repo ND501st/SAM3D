@@ -281,6 +281,8 @@ public:
         UpdateC2();
         UpdateRadios();
         UpdateRegimentContact();
+        UpdateNextSenior();
+        UpdateLastOrderIntent();
         UpdatePost();
         UpdateRadioTuning(dt);
         UpdateCompass();
@@ -2077,9 +2079,11 @@ public:
             order_id == "order_warn_covered" || order_id == "order_all_clear_covered" || order_id == "order_report_regiment" ||
             order_id == "order_battery_search_own" || order_id == "order_battery_by_designation" || order_id == "order_tzm_run" ||
             order_id == "order_battery_follow" || order_id == "order_battery_detach" || order_id == "order_battery_detach_back" ||
-            order_id == "order_report_by_vehicle") {
+            order_id == "order_report_by_vehicle" || order_id == "order_messenger_launcher" || order_id == "take_battery_command") {
             bool done = false;
+            if (order_id == "take_battery_command") done = TakeBatteryCommand(!SeatHolder(Cmdr()).empty());
             if (order_id == "order_report_by_vehicle") done = SendReportByVehicle("Battery commander");
+            if (order_id == "order_messenger_launcher") done = SendMessengerToLaunchers("Battery commander");
             if (order_id == "order_battery_detach" || order_id == "order_battery_detach_back") {
                 done = PostGivesOrders() && OrderDetachFromMenu(order_id == "order_battery_detach");
             }
@@ -2188,6 +2192,17 @@ public:
                 return refuse("в боевом приказе отдельных пусковых нет или они уже высланы", "the task detaches no launcher not sent already");
             }
             if (order_id == "order_battery_detach_back" && DetachedOut().empty()) return refuse("отдельно действующих пусковых нет", "no launcher is detached");
+        }
+        if (order_id == "take_battery_command") {
+            if (post_ || post_out_heard_s_ < 0.0) return refuse("ПУ батареи работает", "the battery's command post is in action");
+            if (OwnCallsign() != FirstLauncher()) return refuse("командование принимает командир первой машины", "the first launcher's commander is the deputy battery commander");
+            if (took_battery_ || !battery_senior_.empty()) return refuse("командование батареей уже принято", "command of the battery is taken already");
+        }
+        if (order_id == "order_messenger_launcher") {
+            if (!post_) return refuse("посыльного высылает командир батареи с ПУ", "the man is sent from the battery's command post");
+            bool any = false;
+            for (const std::string& cs : LaunchersOutOfContact()) any = any || !LauncherMessengerOut(cs);
+            if (!any) return refuse("со всеми пусковыми связь есть или посыльный уже в пути", "in contact with every launcher, or a man on his way already");
         }
         if (order_id == "order_report_by_vehicle") {
             if (!post_) return refuse("донесение пишет командир батареи на ПУ", "the report is written at the battery's command post");
@@ -6424,7 +6439,7 @@ private:
             if (bv == nullptr || ov == nullptr) continue;
             ov->at = bv->position;
             ov->may_call = NetMayCall(*bv);
-            ov->on_net = !nets_ || nets_->MemberOnNet("battery", c.callsign);
+            ov->on_net = (!nets_ || nets_->MemberOnNet("battery", c.callsign)) && LauncherInNetReach(c.vehicle);
             ov->jammed = jammed;
         }
     }
@@ -8761,8 +8776,10 @@ private:
                 Radio("battery net", s.callsign, n->own_call_sign + ", я " + s.callsign + ", слышу хорошо. Приём.", false, BatteryNetHearers());
                 Transmitted("battery", "Battery commander", 2.0);
             }
-            const bool off = !nets_->MemberOnNet("battery", s.callsign) || nets_->Jam("battery", time_) >= 2;
-            const bool told = SearchOwnHeard(s.callsign) || (battery_ && battery_->Detached(s.callsign));  // O7: detached, on its own
+            const bool off = !nets_->MemberOnNet("battery", s.callsign) || nets_->Jam("battery", time_) >= 2 || !LauncherInNetReach(s.callsign);
+            UpdateLauncherContact(s, off);
+            const bool told = SearchOwnHeard(s.callsign) || (battery_ && battery_->Detached(s.callsign)) ||  // O7: detached, on its own
+                              !deputy_.empty();  // 21.5: the post out of action, the deputy's order
             if ((off || told) != s.on_own) {
                 Event(s.callsign, off ? "off the battery net: searches and fires on its own"
                                       : (told ? "searches and fires on its own in its sector, by the battery commander's order"
@@ -8812,7 +8829,7 @@ private:
     // the nets' reach, jammed, the radar company gone): the launchers search on their own. A fresh mark on the board is
     // the picture back: they fire on the designations again.
     void UpdatePictureLost() {
-        if (!battery_) return;
+        if (!battery_ || post_out_) return;
         double fresh_s = -1e9;
         for (const BoardMark& m : post_->Board().Marks()) fresh_s = std::max(fresh_s, m.time_s);
         const double since = time_ - raid_warned_s_;
@@ -8840,6 +8857,11 @@ private:
         const RadioNetDef* rn = def_.radio_data.Find("regiment");
         if (!r111_ || !post_ || rn == nullptr) return;
         UpdateReportCarrier();
+        if (post_out_) {  // nobody at the post to work the net: the deputy's report goes by its own way
+            regiment_heard_s_ = time_;
+            regiment_lost_s_ = -1.0;
+            return;
+        }
         const R111Inputs in = ReadR111(console_);
         if (in.mode < kR111Duty || !in.supply || OnMarch()) {  // not working the net: nothing expected from it
             regiment_heard_s_ = time_;
@@ -8920,6 +8942,9 @@ public:
         bool arrived = false, back = false, found = false;
         int missiles = 0;
         Vec3 to;
+        Vec3 from;               // where he set off (the deputy's launcher), when not from the post
+        bool from_post = true;
+        std::string deputy;      // sent by the deputy in command of the battery ("" the post's commander)
         std::string text, answer;
     };
     // Where he would send him: his belief of the post in control, else his order's place for it.
@@ -8933,8 +8958,14 @@ public:
         return true;
     }
     bool CarrierOut() const { return carrier_.sent_s >= 0.0 && !carrier_.back; }
+    // The battery's command post vehicle: the orders' giver, else (no orders by a means) the post runner's own vehicle.
+    const Battery::Vehicle* PostVehicle() const {
+        if (!battery_) return nullptr;
+        const Battery::Vehicle* g = def_.battery_giver.empty() ? nullptr : battery_->Find(def_.battery_giver);
+        return g != nullptr ? g : (post_ ? battery_->Own() : nullptr);
+    }
     Vec3 PostVehicleAt() const {
-        const Battery::Vehicle* g = battery_ ? battery_->Find(def_.battery_giver) : nullptr;
+        const Battery::Vehicle* g = PostVehicle();
         return g != nullptr ? g->position : Vec3{};
     }
     // The way a truck takes between two points on the roads the commander knows, else the straight line by the road factor.
@@ -8997,6 +9028,7 @@ public:
         ReportCarrier& c = carrier_;
         if (c.sent_s < 0.0 || c.back) return;
         const command::BatteryOrdersDef& o = def_.battery_orders_def;
+        const Vec3 home = c.from_post ? PostVehicleAt() : c.from;
         if (!c.arrived && time_ + 1e-9 >= c.arrive_s) {
             c.arrived = true;
             const Vec3 at = RegimentNetFrom();
@@ -9005,16 +9037,19 @@ public:
                 last_report_s_ = time_;  // the regiment has the battery's state as written (its tasking reads it)
                 last_report_missiles_ = c.missiles;
                 log_.Record({time_, DebriefEntry::Kind::Scenario, "Regiment", "regiment", "the battery's written report, by its man in a vehicle: " + c.text});
-                c.answer = def_.has_task ? "КП полка: донесение принято. Задача прежняя, действовать по ней." : "КП полка: донесение принято.";
-                c.back_s = time_ + 0.5 * o.vehicle_handling_s + CarrierWayS(at, PostVehicleAt());
+                c.answer = !c.deputy.empty() ? "КП полка: донесение принято. " + c.deputy + "-му командовать батареей, задача прежняя."
+                           : def_.has_task       ? "КП полка: донесение принято. Задача прежняя, действовать по ней."
+                                                 : "КП полка: донесение принято.";
+                if (!c.deputy.empty()) regiment_knows_deputy_ = c.deputy;
+                c.back_s = time_ + 0.5 * o.vehicle_handling_s + CarrierWayS(at, home);
             } else {
                 c.answer = "КП полка в указанном районе не обнаружен.";
-                c.back_s = time_ + kCarrierSearchS + CarrierWayS(c.to, PostVehicleAt());
+                c.back_s = time_ + kCarrierSearchS + CarrierWayS(c.to, home);
             }
         }
         if (!c.arrived || time_ + 1e-9 < c.back_s) return;
         c.back = true;
-        if (!console_.post_journal_keeper.empty()) journal_.Heard(time_, "in person", "Messenger", c.answer);
+        if (!console_.post_journal_keeper.empty() && c.from_post && !post_out_) journal_.Heard(time_, "in person", "Messenger", c.answer);
         log_.Record({time_, DebriefEntry::Kind::Scenario, "Messenger", "regiment", "back from the regiment's post: " + c.answer});
         Event("regiment", c.found ? "the man with the report is back: the regiment has it, the task stands"
                                   : "the man with the report is back: no regiment's post where it was believed");
@@ -9024,14 +9059,400 @@ public:
         }
     }
     const ReportCarrier& Carrier() const { return carrier_; }
+    // The deputy the regiment knows has command of the battery (its report reached it), "" none.
+    const std::string& RegimentKnowsDeputy() const { return regiment_knows_deputy_; }
     int CarriersSent() const { return carriers_sent_; }
+
+    // ---- 21.5: the battery's clock for its launchers (docs/campaign/08_COMMAND_DOCTRINE_AND_REACH.md sections 3.2, 3.4: a
+    // subordinate silent, send a runner). A launcher the post's battery net does not reach (beyond the R-123M's reach,
+    // battery_orders.json launcher_radio_m; tuned elsewhere; jammed out) fights on its own (UpdateBatteryMembers). With the
+    // post's set up and the battery not on the march, nothing from it this long and the radiotelephonist tells the
+    // commander and calls it at intervals on the net; the calls unanswered this long more, the commander sends a man in a
+    // vehicle to where the post last had it. Found there (within kCarrierFindsM), the man gives it the net's frequency now
+    // and brings back its state (its missiles go on the board); not found, he comes back with that. The times are sam3d.
+    struct LauncherContact {
+        double off_s = -1.0;   // off the net since, -1 on it
+        double call_s = 0.0;   // the radiotelephonist's next call
+        int calls = 0;
+        Vec3 last_at;          // where the post last had it on the net
+        bool has_last = false;
+        Vec3 to;               // where the man goes: the place the post sent it (detached), else where it last had it
+        double sent_s = -1.0, arrive_s = -1.0, back_s = -1.0, for_off_s = -2.0;
+        bool arrived = false, back = true, found = false;
+        int messengers = 0;
+        int missiles = -1;     // its state as the man found it
+        std::string answer;
+    };
+    // The R-123M's reach between the post and a launcher (deployed: its radars on).
+    bool LauncherInNetReach(const std::string& id) const {
+        if (!battery_ || !battery_fire_) return true;
+        const Battery::Vehicle* g = PostVehicle();
+        const Battery::Vehicle* v = battery_->Find(id);
+        if (g == nullptr || v == nullptr || g == v) return true;
+        bool launcher = false;
+        for (const BatteryFire::Shooter& s : battery_fire_->Shooters()) launcher = launcher || s.callsign == id;
+        return !launcher || std::hypot(v->position.x - g->position.x, v->position.y - g->position.y) <= def_.battery_orders_def.launcher_radio_m;
+    }
+    const LauncherContact* ContactOf(const std::string& callsign) const {
+        const auto it = launcher_contact_.find(callsign);
+        return it != launcher_contact_.end() ? &it->second : nullptr;
+    }
+    bool LauncherMessengerOut(const std::string& callsign) const {
+        const LauncherContact* c = ContactOf(callsign);
+        return c != nullptr && c->sent_s >= 0.0 && !c->back;
+    }
+    // The launchers the post has had no contact with this long (for the menu's order and the helper).
+    std::vector<std::string> LaunchersOutOfContact() const {
+        std::vector<std::string> out;
+        for (const auto& kv : launcher_contact_) {
+            if (kv.second.off_s >= 0.0 && time_ - kv.second.off_s >= kLauncherSilentS) out.push_back(kv.first);
+        }
+        return out;
+    }
+    // The order (the crew menu's: to every launcher out of contact with no man on his way to it; the NPC commander's: to
+    // one): refused with none such.
+    bool SendMessengerToLaunchers(const std::string& by, const std::string& only = std::string()) {
+        if (!post_) {
+            last_refusal_ = "no command post to send from";
+            return false;
+        }
+        bool sent = false;
+        for (const std::string& cs : LaunchersOutOfContact()) {
+            if ((!only.empty() && cs != only) || LauncherMessengerOut(cs)) continue;
+            LauncherContact& c = launcher_contact_[cs];
+            if (!c.has_last) continue;  // never had on the net: nowhere to send him
+            const command::BatteryOrdersDef& o = def_.battery_orders_def;
+            c.sent_s = time_;
+            c.arrived = false;
+            c.found = false;
+            c.back = false;
+            c.answer.clear();
+            c.for_off_s = c.off_s;
+            const Battery::Vehicle* v = battery_ ? battery_->Find(cs) : nullptr;
+            c.to = v != nullptr && v->detached ? v->goal : c.last_at;
+            c.arrive_s = time_ + 0.5 * o.vehicle_handling_s + CarrierWayS(PostVehicleAt(), c.to);
+            ++c.messengers;
+            if (def_.crew_data.FindCallout("order_messenger_launcher") != nullptr) Say("order_messenger_launcher", Cmdr(), {{"callsign", cs}});
+            if (!console_.post_journal_keeper.empty()) journal_.Heard(time_, "in person", by, "К " + cs + "-му выслан посыльный на машине.");
+            char ev[160];
+            std::snprintf(ev, sizeof(ev), "no contact with it on the battery net: a man sent to it in a vehicle, there in about %.0f min",
+                          (c.arrive_s - time_) / 60.0);
+            Event(cs, ev);
+            log_.Record({time_, DebriefEntry::Kind::Scenario, by, "battery", "a man sent in a vehicle to " + cs + ", out of contact on the battery net"});
+            sent = true;
+        }
+        if (!sent) last_refusal_ = "no launcher out of contact without a man on his way to it";
+        return sent;
+    }
+    int LauncherMessengersSent() const {
+        int n = 0;
+        for (const auto& kv : launcher_contact_) n += kv.second.messengers;
+        return n;
+    }
+    // Each step, for each launcher the post runs on its battery net: `off` whether the net misses it now.
+    void UpdateLauncherContact(const BatteryFire::Shooter& s, bool off) {
+        LauncherContact& c = launcher_contact_[s.callsign];
+        const Battery::Vehicle* v = battery_ ? battery_->Find(s.callsign) : nullptr;
+        const Vec3 at = v != nullptr ? v->position : s.position;
+        StepLauncherMessenger(s.callsign, c, at);
+        const RadioNetDef* n = def_.radio_data.Find("battery");
+        if (!off) {
+            if (c.off_s >= 0.0 && time_ - c.off_s >= kLauncherSilentS) {
+                char text[120];
+                std::snprintf(text, sizeof(text), "back on the battery net after %.0f min out of contact", (time_ - c.off_s) / 60.0);
+                Event(s.callsign, text);
+                if (!console_.post_journal_keeper.empty() && n != nullptr) journal_.Heard(time_, "battery net", s.callsign, "Связь с " + s.callsign + "-м восстановлена.");
+            }
+            c.off_s = -1.0;
+            c.calls = 0;
+            c.last_at = at;
+            c.has_last = true;
+            return;
+        }
+        if (!BatteryNetUp() || MarchRadioBan() || n == nullptr || !c.has_last) {  // nothing expected of it now
+            c.off_s = -1.0;
+            c.calls = 0;
+            return;
+        }
+        if (c.off_s < 0.0) {
+            c.off_s = time_;
+            c.call_s = time_ + kLauncherSilentS;
+        }
+        if (time_ - c.off_s < kLauncherSilentS) return;
+        // The next means: the calls unanswered this long, a man in a vehicle (once a loss).
+        if (time_ - c.off_s >= kLauncherSilentS + kLauncherMessengerAfterS && c.for_off_s != c.off_s && !LauncherMessengerOut(s.callsign)) {
+            SeatDuty m = SeatDuty::Order(Cmdr(), "order_messenger_launcher", "no contact with " + s.callsign + " on the battery net: a man to it in a vehicle");
+            m.keep_s = 600.0;
+            if (NpcDoes(Cmdr(), m)) SendMessengerToLaunchers("Battery commander", s.callsign);
+        }
+        if (c.back && c.found && c.for_off_s == c.off_s) return;  // the man found it beyond the net: no more calls
+        if (time_ + 1e-9 < c.call_s) return;
+        SeatDuty d = SeatDuty::Report("radio_operator", "launcher_no_contact", "nothing from " + s.callsign + ": tell the commander, call it");
+        d.keep_s = kRegimentCallS;
+        if (!NpcDoes("radio_operator", d)) return;
+        if (c.calls == 0) {
+            if (def_.crew_data.FindCallout("launcher_no_contact") != nullptr) Say("launcher_no_contact", "radio_operator", {{"callsign", s.callsign}});
+            if (!console_.post_journal_keeper.empty()) journal_.Heard(time_, "battery net", n->own_call_sign, "Связи с " + s.callsign + "-м нет.");
+            Event(s.callsign, "nothing from it on the battery net: no contact");
+        }
+        if (CanTalkOnNet("radio_operator", "battery").empty()) {
+            Radio("battery net", n->own_call_sign, s.callsign + ", я " + n->own_call_sign + ", как слышите? Приём.", false, BatteryNetHearers());
+            Transmitted("battery", "Radiotelephone operator", 3.0);
+        }
+        ++c.calls;
+        c.call_s = time_ + kRegimentCallS;
+    }
+    void StepLauncherMessenger(const std::string& cs, LauncherContact& c, const Vec3& at) {
+        if (c.sent_s < 0.0 || c.back) return;
+        const command::BatteryOrdersDef& o = def_.battery_orders_def;
+        if (!c.arrived && time_ + 1e-9 >= c.arrive_s) {
+            c.arrived = true;
+            c.found = std::hypot(at.x - c.to.x, at.y - c.to.y) <= kCarrierFindsM;
+            if (c.found) {
+                // He gives it the net's frequency now; its commander gives him his state for the commander.
+                if (nets_) {
+                    RadioNets::Member& m = nets_->MemberOf("battery", cs);
+                    if (m.on != nets_->Current("battery")) {
+                        m.on = nets_->Current("battery");
+                        m.waiting = false;
+                        m.lost_s = -1.0;
+                        m.reported_loss = false;
+                    }
+                }
+                c.missiles = -1;
+                for (const BatteryFire::Shooter& s : battery_fire_->Shooters()) {
+                    if (s.callsign == cs) c.missiles = s.missiles;
+                }
+                char text[200];
+                std::snprintf(text, sizeof(text), "%s-й: %s, ракет %d.%s", cs.c_str(), c.missiles > 0 ? "к бою готов" : "ракет нет", std::max(c.missiles, 0),
+                              LauncherInNetReach(cs) ? "" : " По радио не достаём: действую самостоятельно.");
+                c.answer = text;
+                c.back_s = time_ + 0.5 * o.vehicle_handling_s + CarrierWayS(at, PostVehicleAt());
+                c.last_at = at;
+            } else {
+                c.answer = cs + "-й в указанном районе не обнаружен.";
+                c.back_s = time_ + kCarrierSearchS + CarrierWayS(c.to, PostVehicleAt());
+            }
+        }
+        if (!c.arrived || time_ + 1e-9 < c.back_s) return;
+        c.back = true;
+        if (c.found) Status(cs, c.missiles > 0 ? LauncherStatus::State::Ready : LauncherStatus::State::Empty, c.missiles, 0);
+        if (!console_.post_journal_keeper.empty()) journal_.Heard(time_, "in person", "Messenger", c.answer);
+        log_.Record({time_, DebriefEntry::Kind::Scenario, "Messenger", "battery", "back from " + cs + ": " + c.answer});
+        Event(cs, c.found ? "the man sent to it is back with its state" : "the man sent to it is back: not where the post last had it");
+    }
+
+    // ---- 21.5, the next senior (docs/campaign/08_COMMAND_DOCTRINE_AND_REACH.md section 3.2; wrk: the first vehicle's
+    // commander is the deputy battery commander). The battery's command post out of action (SetPostOutOfAction: struck,
+    // its radios out), its battery net is silent: no designations, no orders. This long after, the first launcher's
+    // commander takes command of the battery on the net: every launcher searches and fires on its own in its sector, and he
+    // sends the battery's report to the regiment by a man in a vehicle from his launcher. A first launcher that is the
+    // player's Osa (external) takes command in its own runner, and the link tells this one (ExternalTookCommand). The post
+    // back in action, its commander takes command again on the net.
+    bool SetPostOutOfAction(bool out, const std::string& reason) {
+        if (!post_ || out == post_out_) return false;
+        post_out_ = out;
+        post_out_s_ = out ? time_ : -1.0;
+        Event("battery post", (out ? "out of action: " : "back in action: ") + reason);
+        log_.Record({time_, DebriefEntry::Kind::Scenario, "Battery", "battery post",
+                     std::string(out ? "the command post out of action (" : "the command post back in action (") + reason + ")"});
+        if (!out && !deputy_.empty()) {
+            Radio("battery net", BatteryPostCall(), "Всем, я " + BatteryPostCall() + ": командование батареей принял. Работать по целеуказанию.", false,
+                  BatteryNetHearers());
+            log_.Record({time_, DebriefEntry::Kind::Scenario, "Battery commander", "battery net", "takes command of the battery back from " + deputy_});
+            Event("Battery commander", "takes command of the battery back from " + deputy_ + ": the launchers on the post's designations");
+            deputy_.clear();
+        }
+        return true;
+    }
+    bool PostOutOfAction() const { return post_out_; }
+    const std::string& DeputyInCommand() const { return deputy_; }
+    // The battery's first launcher (its first vehicle of the kind in the battery's order): its commander is the deputy.
+    std::string FirstLauncher() const {
+        if (!battery_) return std::string();
+        for (const Battery::Vehicle& v : battery_->Vehicles()) {
+            if (v.def.kind == BatteryVehicleKind::Launcher) return v.def.id;
+        }
+        return std::string();
+    }
+    // The player's Osa, the first launcher, took command in its own runner (battery_link.hpp, the mission session).
+    void ExternalTookCommand(const std::string& callsign) {
+        if (!post_out_ || !deputy_.empty()) return;
+        DeputyTakes(callsign, false);
+    }
+    // The post's side: a launcher's commander took command of the battery (for the linked Osa that is not the first).
+    std::vector<std::string> TakeCommandTaken() {
+        std::vector<std::string> out;
+        out.swap(command_taken_out_);
+        return out;
+    }
 private:
+    void UpdateNextSenior() {
+        if (!post_) {
+            UpdateTakeCommand();
+            return;
+        }
+        if (!post_out_ || !deputy_.empty() || !battery_fire_ || time_ - post_out_s_ < kPostSilentS) return;
+        const std::string first = FirstLauncher();
+        if (first.empty() || ExternalLauncher(first)) return;  // the player's Osa takes it in its own runner
+        DeputyTakes(first, true);
+    }
+    void DeputyTakes(const std::string& cs, bool say) {
+        deputy_ = cs;
+        command_taken_out_.push_back(cs);
+        if (say) {
+            Radio("battery net", cs, "Всем, я " + cs + ": командование батареей принял. Поиск целей самостоятельно, в своих секторах.", false,
+                  BatteryNetHearers());
+        }
+        Event(cs, "the battery's command post out of action: the first launcher's commander takes command of the battery; every launcher on its own in its sector");
+        log_.Record({time_, DebriefEntry::Kind::Scenario, cs, "battery net", "takes command of the battery (the command post out of action)"});
+        DeputyReport(cs);
+    }
+    // The deputy's report to the regiment: by a man in a vehicle from his launcher to where the regiment's post is believed.
+    void DeputyReport(const std::string& cs) {
+        Vec3 to;
+        if (CarrierOut() || !CarrierPlace(&to) || !battery_fire_) return;
+        const Battery::Vehicle* v = battery_ ? battery_->Find(cs) : nullptr;
+        int ready = 0, missiles = 0;
+        for (const BatteryFire::Shooter& s : battery_fire_->Shooters()) {
+            if (s.missiles > 0) ++ready;
+            missiles += std::max(s.missiles, 0);
+        }
+        const command::BatteryOrdersDef& o = def_.battery_orders_def;
+        carrier_ = ReportCarrier();
+        carrier_.sent_s = time_;
+        carrier_.to = to;
+        carrier_.from = v != nullptr ? v->position : LaunchersCentre();
+        carrier_.from_post = false;
+        carrier_.deputy = cs;
+        carrier_.missiles = missiles;
+        carrier_.arrive_s = time_ + 0.5 * o.vehicle_handling_s + CarrierWayS(carrier_.from, to);
+        char text[256];
+        std::snprintf(text, sizeof(text), "Донесение. ПУ батареи выведен из строя. Командование батареей принял %s-й. Пусковых %d, ракет %d, %s.", cs.c_str(), ready,
+                      missiles, command::GridRef(LaunchersCentre(), def_.held_map).c_str());
+        carrier_.text = text;
+        carrier_for_s_ = -3.0;
+        ++carriers_sent_;
+        char ev[160];
+        std::snprintf(ev, sizeof(ev), "the deputy sends the battery's report to the regiment by a man in a vehicle, there in about %.0f min", (carrier_.arrive_s - time_) / 60.0);
+        Event("regiment", ev);
+        log_.Record({time_, DebriefEntry::Kind::Scenario, cs, "regiment", std::string("report sent by a man in a vehicle: ") + text});
+    }
+    static constexpr double kPostSilentS = 300.0;  // sam3d: five minutes of a silent battery net before the deputy takes command
+    bool post_out_ = false;
+    double post_out_s_ = -1.0;
+    std::string deputy_;                           // the launcher whose commander has command of the battery ("" the post's commander)
+    std::vector<std::string> command_taken_out_;
+
+    // ---- 21.5, the last order and its intent (docs/campaign/08 section 3.2: act on the last order and its intent, report
+    // when contact returns). Cut off from the regiment (its contact clock run out), the battery commander:
+    //  - keeps his task past its time: the order stands until another reaches him (the task's purpose, the covered object,
+    //    is still there to cover); he writes it down and reports it with the battery's state when contact returns;
+    //  - having heard a launcher's report of an ARM attack (the position found), and the attack over, takes the reserve
+    //    position his order named on his own decision: a change of position is the regiment commander's to order
+    //    (voenizdat_osa_1991 p238), but he cannot ask, and the reserve position is in the order for that. With the
+    //    regiment's standing order to change position after an ARM attack it is the same move, ordered.
+    void UpdateLastOrderIntent() {
+        if (!post_ || !def_.has_task || post_out_) return;
+        const bool cut_off = regiment_lost_s_ >= 0.0;
+        if (cut_off && !intent_past_time_ && def_.task.lasts_s > 0.0 && time_ - def_.task_given_s >= def_.task.lasts_s) {
+            intent_past_time_ = true;
+            if (!console_.post_journal_keeper.empty()) journal_.Heard(time_, "in person", "Battery commander", "Срок задачи истёк. Связи с КП полка нет: задачу выполняю до получения новой.");
+            Event("Battery commander", "the task's time is up with no contact with the regiment: the battery keeps its task until a new order reaches it");
+            log_.Record({time_, DebriefEntry::Kind::Scenario, "Battery commander", "battery", "the task's time up, no contact with the regiment: the task kept"});
+        }
+        if (arm_any_report_s_ < 0.0 || intent_relocated_for_s_ == arm_any_report_s_ || def_.doctrine.relocate_after_arm) return;
+        if (!cut_off || !battery_ || battery_->CurrentMode() != Battery::Mode::Formation || time_ - arm_any_report_s_ < kIntentAfterArmS) return;
+        Vec3 to;
+        if (has_decision_ && !decision_.reserve.empty()) {
+            to = decision_.reserve.front();
+        } else if (def_.task.reserve.empty() || !TaskPlace(def_.task.reserve.front(), to)) {
+            return;
+        }
+        intent_relocated_for_s_ = arm_any_report_s_;
+        ++intent_relocations_;
+        BatteryOrder o;
+        o.kind = BatteryOrder::Kind::Relocate;
+        o.at_s = time_;
+        o.covered = to;
+        if (!console_.post_journal_keeper.empty()) journal_.Heard(time_, "in person", "Battery commander", "Позиция вскрыта, связи с КП полка нет: смена позиции на запасную.");
+        Event("Battery commander", "the position found by an ARM attack and no contact with the regiment: the battery to the reserve position of its order");
+        log_.Record({time_, DebriefEntry::Kind::Scenario, "Battery commander", "battery", "to the reserve position on his own decision (ARM attack, no contact with the regiment)"});
+        if (PostGivesOrders()) {
+            post_planned_.push_back(o);  // his to give from the menu, an NPC's at once (PostOwesOrders)
+        } else {
+            BatteryTakes(o);
+        }
+    }
+    static constexpr double kIntentAfterArmS = 120.0;  // sam3d: two minutes after the last report of the attack
+    bool intent_past_time_ = false;
+    double arm_any_report_s_ = -1.0;        // the last launcher's report of an ARM attack the post heard while cut off
+    double intent_relocated_for_s_ = -2.0;  // the report the battery changed position for
+    int intent_relocations_ = 0;
+public:
+    bool KeptTaskPastTime() const { return intent_past_time_; }
+    int IntentRelocations() const { return intent_relocations_; }
+
+    // ---- 21.5, the next senior on the Osa's side: the battery's command post out of action (the link tells it), this long
+    // after, the commander of the battery's first launcher (the deputy battery commander, wrk) takes command of the
+    // battery on its net, every launcher on its own in its sector; a player there owes it through the helper. The other
+    // launchers hear him (HearCommandTaken). The link carries his word to the post's runner (TakeCommandTaken).
+    void HearPostOutOfAction(bool out) {
+        if (out && post_out_heard_s_ < 0.0) post_out_heard_s_ = time_;
+        if (!out && post_out_heard_s_ >= 0.0) {
+            post_out_heard_s_ = -1.0;
+            took_battery_ = false;
+            battery_senior_.clear();
+        }
+    }
+    void HearCommandTaken(const std::string& callsign) {
+        if (callsign == OwnCallsign() || battery_senior_ == callsign) return;
+        battery_senior_ = callsign;
+        log_.Record({time_, DebriefEntry::Kind::Scenario, callsign, "battery net", "takes command of the battery (the command post out of action)"});
+        Event(callsign, "has command of the battery: search and fire on our own, in our sector");
+    }
+    bool TookBatteryCommand() const { return took_battery_; }
+    const std::string& BatterySenior() const { return battery_senior_; }
+    // The order (the crew menu's, or the NPC commander's): refused while the post is in action, by any but the first
+    // launcher's commander, or once taken.
+    bool TakeBatteryCommand(bool by_player) {
+        auto refuse = [this](const std::string& why) {
+            last_refusal_ = why;
+            return false;
+        };
+        if (post_ || post_out_heard_s_ < 0.0) return refuse("the battery's command post is in action");
+        if (OwnCallsign() != FirstLauncher()) return refuse("the first launcher's commander is the deputy battery commander");
+        if (took_battery_ || !battery_senior_.empty()) return refuse("command of the battery is taken already");
+        const std::map<std::string, std::string> f{{"callsign", OwnCallsign()}};
+        if (def_.crew_data.FindCallout("take_battery_command") != nullptr && !SayOnRadio("take_battery_command", f, by_player)) return false;
+        took_battery_ = true;
+        battery_senior_ = OwnCallsign();
+        command_taken_out_.push_back(OwnCallsign());
+        log_.Record({time_, DebriefEntry::Kind::Scenario, "Commander", "battery net", "takes command of the battery (the command post out of action)"});
+        Event(OwnCallsign(), "the battery's command post out of action: its commander takes command of the battery as the deputy");
+        return true;
+    }
+private:
+    void UpdateTakeCommand() {
+        if (post_ || post_out_heard_s_ < 0.0 || took_battery_ || !battery_senior_.empty() || time_ - post_out_heard_s_ < kPostSilentS) return;
+        if (OwnCallsign() != FirstLauncher() || !def_.has_crew_data || def_.crew_data.FindOrder("take_battery_command") == nullptr) return;
+        SeatDuty d = SeatDuty::Order(Cmdr(), "take_battery_command", "the battery's command post out of action: the deputy takes command of the battery");
+        d.keep_s = 120.0;
+        if (NpcDoes(Cmdr(), d)) TakeBatteryCommand(false);
+    }
+    double post_out_heard_s_ = -1.0;  // the Osa: the link told it the post is out of action then
+    bool took_battery_ = false;
+    std::string battery_senior_;      // who has command of the battery in the post's place ("" its commander)
+    static constexpr double kLauncherSilentS = 300.0;          // sam3d: a launcher heard nothing from for five minutes
+    static constexpr double kLauncherMessengerAfterS = 600.0;  // sam3d: ten minutes more of calls before a man is sent
+    std::map<std::string, LauncherContact> launcher_contact_;
     static constexpr double kCarrierAfterS = 1200.0;  // sam3d: twenty minutes of calls unanswered before a man is sent
     static constexpr double kCarrierFindsM = 1500.0;  // sam3d: he finds a post within this of where he was sent
     static constexpr double kCarrierSearchS = 1200.0; // sam3d: he looks round the place and asks before turning back
     ReportCarrier carrier_;
     double carrier_for_s_ = -2.0;   // the loss (regiment_lost_s_) a man was sent for
     int carriers_sent_ = 0;
+    std::string regiment_knows_deputy_;
     bool regiment_posts_out_ = false;  // every post of the regiment's struck out of action (SetRegimentOffAir)
     static constexpr double kNoPictureS = 240.0;  // sam3d: the warning's lead and the radar company's first report, with a margin
     static constexpr double kPictureBackS = 60.0; // sam3d: a mark plotted within the last minute
@@ -9987,6 +10408,7 @@ public:
         Radio("battery net", callsign, callsign + ": пуск ПРР, азимут " + azimuth + "!", false, BatteryNetHearers());
         log_.Record({time_, DebriefEntry::Kind::Scenario, callsign, "battery net", "reports an ARM attack, azimuth " + azimuth});
         if (arm_report_heard_s_ < 0.0) arm_report_heard_s_ = time_;
+        if (regiment_lost_s_ >= 0.0) arm_any_report_s_ = time_;  // 21.5: the position found while cut off (UpdateLastOrderIntent)
     }
     // The Osa's side: its commander's reports of an ARM attack on the battery net since the last call (the azimuths).
     std::vector<std::string> TakeArmAttackReports() {
@@ -16638,6 +17060,7 @@ private:
     std::map<std::string, bool> reported_deployed_;
 
     bool BatteryNetUp() const {
+        if (post_out_) return false;  // 21.5: the post out of action
         if (post_ && voice_ && !SetOfNet("battery").empty()) return CanTalkOnNet(Cmdr(), "battery").empty();
         return post_ && (console_.post_battery_net.empty() || console_.equipment.IsReady(console_.post_battery_net));
     }

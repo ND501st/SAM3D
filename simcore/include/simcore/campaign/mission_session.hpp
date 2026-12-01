@@ -1912,6 +1912,9 @@ private:
             if (d.callsign == osa_callsign_) osa.RelayDesignation(d.mark, d.start_s, d.end_s);
         }
         osa.SetPostNetUp(post.PostBatteryNetUp());
+        osa.HearPostOutOfAction(post.PostOutOfAction());  // 21.5: the next senior
+        for (const std::string& cs : osa.TakeCommandTaken()) post.ExternalTookCommand(cs);
+        for (const std::string& cs : post.TakeCommandTaken()) osa.HearCommandTaken(cs);
         for (int to : post.TakeBatteryNetOrders()) osa.HearBatteryNetOrder(to);
         for (const EmissionRegime& er : post.TakeBatteryEmissionOrders()) osa.HearBatteryEmissionOrder(er);
         for (const std::string& az : osa.TakeArmAttackReports()) post.HearArmAttackReport(osa_callsign_, az);

@@ -414,3 +414,42 @@ SC_TEST("battery mission S1: the task's plan of cooperation with our fighters is
     const std::string text = campaign::PlanText(p, Clock19);
     SC_EXPECT(text.find("On the working map:") != std::string::npos && text.find("our fighters' corridor 2 at 2000-6000 m, 0600-2000, 6.0 km from the main position") != std::string::npos);
 }
+
+SC_TEST("battery mission (21.5): cut off from the regiment, the commander keeps his task past its time, and after an ARM attack takes the order's reserve position on his own") {
+    ScenarioDef def;
+    ConsoleData console;
+    std::string error;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_mission_cover.json", kData, def, console, &error));
+    if (!def.has_task || !def.nav) return;
+    SC_EXPECT(!def.doctrine.relocate_after_arm);  // no standing order: the move is his own decision
+    const nav::Anchor* reserve = def.nav->GetAnchors().Find("bty21_bridges_reserve");
+    SC_EXPECT(reserve != nullptr);
+    if (reserve == nullptr) return;
+    const Vec3 res{reserve->at.east_m, reserve->at.north_m, 0.0};
+    def.task.lasts_s = 6000.0;  // a short task: its time runs out while the battery is cut off
+    def.time_limit_s = 12000.0;
+    def.end_when_targets_gone = false;
+    ScenarioRunner r(std::move(def), std::move(console));
+    while (!r.Finished() && r.Time() < 6600.0 && r.TaskReadyS() < 0.0) r.Step(0.05);
+    SC_EXPECT(r.TaskReadyS() > 0.0);
+    // Before he is cut off, an ARM attack moves nobody: the change of position is the regiment's to order.
+    r.HearArmAttackReport("21", "045");
+    for (int i = 0; i < 10 * 200; ++i) r.Step(0.1);
+    SC_EXPECT(r.IntentRelocations() == 0);
+    SC_EXPECT(r.SetRegimentOffAir(true, "test: the regiment's posts struck"));
+    while (!r.Finished() && r.RegimentLostS() < 0.0 && r.Time() < 9000.0) r.Step(0.1);
+    SC_EXPECT(r.RegimentLostS() > 0.0);
+    while (!r.Finished() && !r.KeptTaskPastTime() && r.Time() < 9000.0) r.Step(0.1);
+    SC_EXPECT(r.KeptTaskPastTime());
+    const double attack_s = r.Time();
+    r.HearArmAttackReport("21", "045");
+    while (!r.Finished() && r.IntentRelocations() == 0 && r.Time() < attack_s + 400.0) r.Step(0.1);
+    for (int i = 0; i < 10 * 30; ++i) r.Step(0.1);
+    std::printf("    ready %.0f s, cut off %.0f s, the task kept past its time, the ARM report at %.0f s: %d change(s) of position\n", r.TaskReadyS(),
+                r.RegimentLostS(), attack_s, r.IntentRelocations());
+    SC_EXPECT(r.IntentRelocations() == 1);
+    const Battery* b = r.GetBattery();
+    SC_EXPECT(b != nullptr && b->Own() != nullptr);
+    if (b == nullptr || b->Own() == nullptr) return;
+    SC_EXPECT(std::hypot(b->Own()->goal.x - res.x, b->Own()->goal.y - res.y) < 50.0);  // the post to the reserve position
+}
