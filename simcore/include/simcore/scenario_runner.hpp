@@ -902,6 +902,7 @@ public:
 
     // The battery around the player's vehicle (null: the scenario has none).
     const Battery* GetBattery() const { return battery_.get(); }
+    const BatteryFire* NeighbourFire() const { return neighbour_fire_.get(); }  // the regiment's fighting neighbours' launchers
     bool OrderBattery(const BatteryOrder& o) {
         if (!battery_) return false;
         BatteryTakes(o);
@@ -4617,6 +4618,17 @@ private:
     std::unique_ptr<AirRadioThreats> threat_radio_;
     const airwar::AirRadio* threat_radio_of_ = nullptr;
     static constexpr unsigned kDamageSeed = 0xDA3Au;
+    // 21.6: a keyed draw in [0, 1) for a strike on a battery's vehicle (the same on every compiler).
+    double StrikeDraw(const std::string& id, std::uint64_t k) const {
+        std::uint64_t x = static_cast<std::uint64_t>(kDamageSeed) * 0x9E3779B97F4A7C15ull + k * 0xD1B54A32D192ED03ull +
+                          static_cast<std::uint64_t>(std::llround(time_ * 10.0));
+        for (char c : id) x = (x ^ static_cast<unsigned char>(c)) * 0x100000001B3ull;
+        x += 0x9E3779B97F4A7C15ull;
+        x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
+        x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
+        x ^= x >> 31;
+        return static_cast<double>(x >> 11) * (1.0 / 9007199254740992.0);
+    }
     std::mt19937 damage_rng_{kDamageSeed};
     std::vector<std::pair<std::size_t, int>> hit_heavy_;  // our missile's hits that left their aircraft flying, heavily damaged
     std::set<std::string> survived_hits_;
@@ -9028,6 +9040,7 @@ public:
         if (!CarrierPlace(&to)) return refuse("where the regiment's post stands is not known");
         int ready = 0, missiles = 0;
         for (const LauncherStatus& l : status_boards_) {
+            if (l.out_of_action) continue;  // 21.6: reported struck
             if (l.state != LauncherStatus::State::Empty) ++ready;
             missiles += l.missiles > 0 ? l.missiles : 0;
         }
@@ -9297,6 +9310,121 @@ public:
         return true;
     }
     bool PostOutOfAction() const { return post_out_; }
+
+    // ---- 21.6, the enemy's weapons on the battery (the casualty's cause from the war). A bomb or a pass that hits one of
+    // the battery's vehicles (the mission bridge's Blast and PassFired) puts it out of action for the session
+    // (Battery::Strike): it never moves or fires again. A launcher's crew reports it on the battery net, «машина
+    // поражена, к бою не готов», and the post, hearing it, marks its row out of action (the ТЕХ. СОСТОЯНИЕ lamp): it is
+    // counted no more in the battery's reports. The command post struck (a battery whose post is not the own vehicle) is
+    // out of action, and its commander a casualty by battery_orders.json's chance. `id`: the battery's vehicle id ("PU-12":
+    // the command post). False for no such vehicle, or one out of action already.
+    bool StrikeBatteryVehicle(const std::string& id, const std::string& by, const std::string& how) {
+        if (!battery_) return false;
+        std::string vid, call;
+        BatteryVehicleKind kind = BatteryVehicleKind::Launcher;
+        for (const Battery::Vehicle& c : battery_->Vehicles()) {
+            if ((c.def.id == id || (id == "PU-12" && c.def.kind == BatteryVehicleKind::CommandPost)) && !c.destroyed) {
+                vid = c.def.id;
+                call = c.def.callsign.empty() ? c.def.id : c.def.callsign;
+                kind = c.def.kind;
+            }
+        }
+        if (vid.empty() || !battery_->Strike(vid, time_, how)) return false;
+        ++vehicles_struck_;
+        Event(by, "puts the battery's vehicle " + call + " out of action (" + how + ")");
+        log_.Record({time_, DebriefEntry::Kind::Scenario, call, "struck", how + ": out of action"});
+        const command::BatteryOrdersDef& o = def_.battery_orders_def;
+        if (kind == BatteryVehicleKind::CommandPost) {
+            SetPostOutOfAction(true, "struck: " + how);
+            if (StrikeDraw(vid, 1) < o.post_struck_commander_falls) CommanderFalls(StrikeDraw(vid, 2) < o.struck_killed_share ? "killed" : "wounded");
+            return true;
+        }
+        if (kind != BatteryVehicleKind::Launcher) return true;
+        const std::string words = BatteryPostCall() + ", я " + call + ": машина поражена, к бою не готов.";
+        Radio("battery net", call, words);
+        if (post_ && NetHears()) {
+            LauncherStatus& row = Status(call, LauncherStatus::State::Empty, -1, 0);
+            row.out_of_action = true;
+            if (!console_.post_journal_keeper.empty()) journal_.Heard(time_, "battery net", call, words);
+        }
+        return true;
+    }
+    int VehiclesStruck() const { return vehicles_struck_; }
+    bool VehicleOutOfAction(const std::string& id) const {
+        const Battery::Vehicle* v = battery_ ? battery_->Find(id) : nullptr;
+        return v != nullptr && v->destroyed;
+    }
+    // The launchers fit the battery last reported to the regiment (< 0: no report yet): what the regiment knows.
+    int ReportedLaunchers() const { return last_report_launchers_; }
+
+    // ---- 21.6, units merged (docs/campaign/08_COMMAND_DOCTRINE_AND_REACH.md section 3.3, 4). The regiment merges a
+    // weak neighbour into this battery, whose post works: on the regiment's net it tells the battery, and the neighbour's
+    // launchers leave its fire and drive here on the roads from where they stood, each the battery's vehicle from then
+    // (Battery::AddVehicle, a commander on the battery net), numbered after the battery's last, joining it on arrival
+    // like a detached launcher called back (UpdateDetachments). False without a battery on the roads and a battery net,
+    // for no such fighting neighbour, or one merged already.
+    bool MergeNeighbour(const std::string& neighbour, const std::string& why) {
+        if (!battery_ || !nav_ || !order_net_ || def_.battery_crews.empty()) return false;
+        if (std::find(merged_.begin(), merged_.end(), neighbour) != merged_.end()) return false;
+        ScenarioNeighbour* nb = nullptr;
+        for (ScenarioNeighbour& n : def_.neighbours) {
+            if (n.id == neighbour) nb = &n;
+        }
+        if (nb == nullptr || !nb->fights || nb->launchers <= 0 || !neighbour_fire_) return false;
+        BatteryVehicleDef tmpl;
+        bool have = false;
+        int last = 0;
+        for (const Battery::Vehicle& v : battery_->Vehicles()) {
+            if (v.def.kind != BatteryVehicleKind::Launcher) continue;
+            if (!have) tmpl = v.def;
+            have = true;
+            last = std::max(last, std::atoi(v.def.callsign.empty() ? v.def.id.c_str() : v.def.callsign.c_str()));
+        }
+        if (!have) return false;
+        merged_.push_back(neighbour);
+        const std::string name = nb->name;
+        std::vector<std::string> calls;
+        for (const BatteryFire::Shooter& sh0 : std::vector<BatteryFire::Shooter>(neighbour_fire_->Shooters())) {
+            if (sh0.callsign.compare(0, neighbour.size() + 1, neighbour + "/") != 0 || !sh0.deployed) continue;
+            BatteryVehicleDef d = tmpl;
+            d.own = false;
+            d.id = d.callsign = std::to_string(++last);
+            d.start = sh0.position;
+            d.missiles = std::max(0, sh0.missiles);
+            d.has_sector = false;
+            if (!battery_->AddVehicle(d, sh0.position, time_)) continue;
+            def_.battery_vehicles.push_back(d);
+            command::OrderVehicle c = def_.battery_crews.front();
+            c.vehicle = d.id;
+            c.callsign = d.callsign;
+            c.post.clear();
+            c.commander.clear();
+            c.at = sh0.position;
+            order_net_->Add(c);
+            def_.battery_crews.push_back(c);
+            neighbour_fire_->Withdraw(sh0.callsign);
+            const std::string words = d.callsign + ", я " + BatteryPostCall() + ": прибыть в расположение батареи.";
+            DetachRun r;
+            r.vehicle = d.id;
+            r.order = order_net_->Give("detach_back", words, "radio_voice", time_, {d.id});
+            order_words_[r.order] = std::make_pair(std::string("в расположение батареи"), std::string("to the battery"));
+            notice_orders_.insert(r.order);
+            const Battery::Vehicle* bv = battery_->Find(d.id);
+            if (bv != nullptr) StartDetachRun(r, *bv);
+            detach_runs_.push_back(r);
+            calls.push_back(d.callsign);
+        }
+        nb->launchers = 0;
+        std::string list;
+        for (const std::string& c : calls) list += (list.empty() ? "" : ", ") + c;
+        if (const RadioNetDef* rn = def_.radio_data.Find("regiment")) {
+            RegimentSays(rn->own_call_sign + ", я " + rn->main_call_sign + ": " + name + " влить в вашу батарею. Пусковые " + list + " идут к вам. Приём.", 0.0);
+        }
+        Event("regiment", "merges " + name + " into the battery (" + why + "): its launchers " + list + " on their way");
+        log_.Record({time_, DebriefEntry::Kind::Scenario, "Regiment", "regiment net", "merges " + name + " into the battery: launchers " + list});
+        return true;
+    }
+    const std::vector<std::string>& Merged() const { return merged_; }
     // ---- 21.6, succession then replacements (docs/campaign/08_COMMAND_DOCTRINE_AND_REACH.md section 3.3). The battery
     // commander killed or wounded (a bomb on the post, a shell: the caller's), his post's crew tells the first launcher's
     // commander on the net and he takes command at once, the post's designations going on; the post reports it to the
@@ -9779,10 +9907,12 @@ private:
         }
         int ready = 0, missiles = 0;
         for (const LauncherStatus& l : status_boards_) {
+            if (l.out_of_action) continue;  // 21.6: reported struck
             if (l.state != LauncherStatus::State::Empty) ++ready;
             missiles += l.missiles > 0 ? l.missiles : 0;
         }
         last_report_missiles_ = missiles;  // O7: what the regiment was told (its tasking reads the report, not the truth)
+        last_report_launchers_ = ready;    // 21.6: and its launchers fit (the regiment's merge reads it)
         last_report_s_ = time_;
         // O4: arrived, the battery's place as a grid reference (the launchers' middle as he reads it off his map).
         const std::string grid = command::GridRef(LaunchersCentre(), def_.held_map);
@@ -9847,6 +9977,9 @@ private:
     }
 
     int last_report_missiles_ = -1;
+    int last_report_launchers_ = -1;  // 21.6
+    int vehicles_struck_ = 0;         // 21.6: the battery's vehicles put out of action by the enemy
+    std::vector<std::string> merged_; // 21.6: the neighbours merged into the battery
     double last_report_s_ = -1.0;
 
 public:
@@ -17470,6 +17603,12 @@ private:
             }
         }
     }
+    bool BoardOutOfAction(const std::string& callsign) const {
+        for (const LauncherStatus& e : status_boards_) {
+            if (e.callsign == callsign) return e.out_of_action;
+        }
+        return false;
+    }
     LauncherStatus& Status(const std::string& callsign, LauncherStatus::State state, int missiles, int target_number) {
         LauncherStatus* s = nullptr;
         for (LauncherStatus& e : status_boards_) {
@@ -17495,6 +17634,7 @@ private:
         const bool hears = NetHears();
         for (const BatteryFire::Shooter& s : battery_fire_->Shooters()) {
             if (s.external) continue;  // a linked Osa reports for itself
+            if (BoardOutOfAction(s.callsign)) continue;  // 21.6: reported struck
             bool& reported = reported_deployed_[s.callsign];
             if (s.deployed && !reported && hears) {
                 reported = true;

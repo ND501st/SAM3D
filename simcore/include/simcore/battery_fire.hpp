@@ -164,6 +164,20 @@ public:
         return s;
     }
 
+    // A shooter that leaves this fire (a neighbour's launcher merged into the battery, roadmap 21.6): it fires no more
+    // here. False for none.
+    bool Withdraw(const std::string& callsign) {
+        for (Shooter& s : shooters_) {
+            if (s.callsign != callsign) continue;
+            s.deployed = false;
+            s.missiles = 0;
+            s.target.clear();
+            s.phase = Phase::Idle;
+            return true;
+        }
+        return false;
+    }
+
     // Every shooter's crew at one tier: its times are the chart's times this much longer (1 = the reference crew).
     void SetCrewTimeScale(double scale) {
         time_scale_ = scale > 0.1 ? scale : 0.1;

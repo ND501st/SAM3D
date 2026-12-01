@@ -311,6 +311,7 @@ public:
         StepBriefings();
         FollowRegiment();
         FollowSuccession();
+        FollowMerge();
         StepPosts();
         StepGroundUnits(false);
         PumpFronts();
@@ -375,6 +376,30 @@ public:
             if (!h.name.empty()) Note("the battery's new commander, " + h.rank + " " + h.name + ", holds the post");
         }
     }
+    // 21.6, units merged (08 section 3.3, 4): the regiment reads the battery's last report, not the truth. A battery that
+    // reported battery_orders.json's merge_at_most_launchers fit or fewer is merged with the weakest of the regiment's
+    // fighting neighbours as weak (its launchers by the war's damage), so long as the two make no more than a battery's
+    // four. The battery whose post works is the one kept: here, ours. Once a report; a neighbour once.
+    void FollowMerge() {
+        ScenarioRunner& r = *runner_;
+        const int fit = r.ReportedLaunchers();
+        if (fit < 0 || r.LastReportS() <= merge_read_s_) return;
+        merge_read_s_ = r.LastReportS();
+        const double at_most = r.Def().battery_orders_def.merge_at_most_launchers;
+        if (static_cast<double>(fit) > at_most || r.PostCommandLost()) return;
+        const ScenarioNeighbour* best = nullptr;
+        for (const ScenarioNeighbour& nb : r.Neighbours()) {
+            if (!nb.fights || nb.launchers <= 0 || static_cast<double>(nb.launchers) > at_most || fit + nb.launchers > kBatteryLaunchers) continue;
+            if (best == nullptr || nb.launchers < best->launchers) best = &nb;
+        }
+        if (best == nullptr) return;
+        const std::string id = best->id, name = best->name;
+        const int theirs = best->launchers;
+        char why[160];
+        std::snprintf(why, sizeof(why), "the battery reported %d launchers fit, %s has %d", fit, name.c_str(), theirs);
+        if (r.MergeNeighbour(id, why)) Note("the regiment merges " + name + " into the battery: " + why);
+    }
+    static constexpr int kBatteryLaunchers = 4;  // an Osa battery's four launchers (wrk)
     std::string BatteryCommanderPost() const {
         if (!net_) return std::string();
         for (const command::Position& p : net_->Data().positions) {
@@ -2549,6 +2574,7 @@ private:
     int sent_on_ = 0;               // times he found the post gone from where he believed it
     std::string posts_march_to_;    // the task's area the battery has set off for ("" not on its way to one)
     static constexpr double kPostOverlandMps = 5.0;  // sam3d: a post's vehicles with no mobility class known
+    double merge_read_s_ = -1.0;        // 21.6: the battery's report the regiment last read for a merge
     double fell_recorded_s_ = -1.0;     // 21.6: the runner's commander's fall recorded in the chain
     double arrived_recorded_s_ = -1.0;  // and his replacement's arrival
     double cp_overland_s_ = -1.0;  // O6: across country, the reckoned arrival (< 0: by the roads, or not moving)

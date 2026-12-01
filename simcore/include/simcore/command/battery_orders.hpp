@@ -49,6 +49,9 @@ struct BatteryOrdersDef {
     double write_s = 20.0;      // the giver's radiotelephonist writes a line in the journal (an NPC's)
     double launcher_radio_m = 12000.0;  // the battery net between the post and a launcher (mon_2112_80: radars on)
     double commander_replacement_s = 14400.0;  // 21.6: a fallen battery commander's replacement, from the regiment's report (sam3d)
+    double post_struck_commander_falls = 0.6;  // 21.6: the post struck out of action, the chance its commander is a casualty (sam3d)
+    double struck_killed_share = 0.25;         // and of those, killed (sam3d)
+    double merge_at_most_launchers = 2.0;      // 21.6: a battery this weak or weaker is merged with a weak neighbour (sam3d)
     double runner_mps = 5.0 / 3.6;
     double runner_handling_s = 120.0;
     // The regiment's runner to the battery is a despatch rider on a motorcycle (signal_means.json's despatch_rider): the
@@ -517,7 +520,10 @@ public:
                                                           {"pass_s", &d.pass_s},         {"say_s", &d.say_s},
                                                           {"ring_s", &d.ring_s},         {"write_s", &d.write_s},
                                                           {"turn_gap_s", &d.turn_gap_s}, {"launcher_radio_m", &d.launcher_radio_m},
-                                                          {"commander_replacement_s", &d.commander_replacement_s}};
+                                                          {"commander_replacement_s", &d.commander_replacement_s},
+                                                          {"post_struck_commander_falls", &d.post_struck_commander_falls},
+                                                          {"struck_killed_share", &d.struck_killed_share},
+                                                          {"merge_at_most_launchers", &d.merge_at_most_launchers}};
         for (const auto& f : fields) {
             if (!Value(*b, Join("orders", f.first), f.first, *f.second)) return false;
         }

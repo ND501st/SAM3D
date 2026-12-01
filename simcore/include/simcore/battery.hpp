@@ -316,6 +316,9 @@ public:
         // launchers split singly over villages): it takes no part in the battery's moves and formations, and deploys
         // where it stands once its run on the roads (as `away`, a mover of the session) has brought it there.
         bool detached = false;
+        // Roadmap 21.6: struck out of action by the enemy (a bomb, a pass: Strike). It never moves, fires or is repaired in
+        // the session; it stays where it was hit (`broken` too, so every move and service passes it by).
+        bool destroyed = false;
     };
 
     struct Event {
@@ -469,7 +472,7 @@ public:
     // fuel truck loaded full again.
     void RestAndRepair(double t) {
         for (Vehicle& v : vehicles_) {
-            if (v.broken) {
+            if (v.broken && !v.destroyed) {  // a vehicle struck out of action is no fault to mend
                 v.broken = false;
                 v.broken_why.clear();
                 v.repair_at_s = -1.0;
@@ -551,6 +554,42 @@ public:
         return false;
     }
 
+    // Roadmap 21.6: a vehicle struck out of action where it stands (`why`: the weapon). False for none, or one already.
+    bool Strike(const std::string& id, double t, const std::string& why) {
+        for (Vehicle& v : vehicles_) {
+            if (v.def.id != id || v.destroyed) continue;
+            v.destroyed = true;
+            v.broken = true;
+            v.broken_why = "out of action (" + why + ")";
+            v.repair_at_s = -1.0;
+            v.helping.clear();
+            v.catching = false;
+            v.deployed = false;
+            v.deploy_done_s = -1.0;
+            v.speed_mps = 0.0;
+            v.goal = v.position;
+            v.stock = v.def.kind == BatteryVehicleKind::Reload || v.def.kind == BatteryVehicleKind::Fuel ? 0.0 : v.stock;
+            events_.push_back({t, v.def.callsign, "struck: " + why + ", out of action"});
+            return true;
+        }
+        return false;
+    }
+    // Roadmap 21.6, units merged: a vehicle of another battery made one of this one's, standing at `at`, away on its run
+    // here (it joins on arrival: SetAway, Join). Last in the column. False for an id the battery has already.
+    bool AddVehicle(const BatteryVehicleDef& d, const Vec3& at, double t) {
+        if (Find(d.id) != nullptr) return false;
+        Vehicle v;
+        v.def = d;
+        v.position = at;
+        v.goal = at;
+        v.away = true;
+        v.absent = true;
+        v.dug_in = false;
+        rank_.push_back(vehicles_.size());
+        vehicles_.push_back(v);
+        events_.push_back({t, d.callsign, "joins the battery from another: on its way"});
+        return true;
+    }
     // A vehicle breaks down where it stands: it stops, and the column goes on without it.
     void Breakdown(const std::string& id, double t, const std::string& why) {
         for (Vehicle& v : vehicles_) {
