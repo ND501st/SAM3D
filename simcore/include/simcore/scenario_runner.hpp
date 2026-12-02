@@ -758,9 +758,9 @@ public:
         for (std::size_t i = from; i < radio_.size(); ++i) {
             x.radio.push_back({radio_[i].time_s, radio_[i].net, radio_[i].from, radio_[i].text, radio_[i].callout, radio_[i].routed, radio_[i].heard_by});
         }
-        if (battery_) {
-            for (const Battery::Vehicle& v : battery_->Vehicles()) {
-                if (v.def.own || v.away) continue;  // away on a run: drawn as its mover on the roads (MoversInView)
+        if (const Battery* b = ShownBattery()) {
+            for (const Battery::Vehicle& v : b->Vehicles()) {
+                if (ShownSelf(v) || v.away) continue;  // away on a run: drawn as its mover on the roads (MoversInView)
                 x.battery.push_back({v.def.callsign, BatteryVehicleKindName(v.def.kind), v.position, v.heading_deg, v.deployed,
                                      GroundEnu(v.position.x, v.position.y)});
             }
@@ -787,8 +787,8 @@ public:
             bool here = true;
             if (w.vehicle == "own") {
                 here = (def_.unit_position - w.position).HorizontalLength() <= 15.0;
-            } else if (!w.vehicle.empty() && battery_) {
-                for (const Battery::Vehicle& v : battery_->Vehicles()) {
+            } else if (const Battery* b = !w.vehicle.empty() ? ShownBattery() : nullptr) {
+                for (const Battery::Vehicle& v : b->Vehicles()) {
                     if (v.def.callsign == w.vehicle) here = (v.position - w.position).HorizontalLength() <= 15.0;
                 }
             }
@@ -1226,7 +1226,9 @@ public:
         if (!post_) return;
         const double since = time_ - def_.held_map.air_keep_s;
         std::map<int, command::HeldTrack> by_number;
-        for (const BoardMark& b : post_->Board().Marks()) {
+        const std::vector<BoardMark>& marks = post_->Board().Marks();
+        for (std::size_t i = post_->Board().FirstSince(since); i < marks.size(); ++i) {
+            const BoardMark& b = marks[i];
             if (b.number <= 0 || b.time_s < since || b.time_s > time_) continue;
             command::HeldTrack& t = by_number[b.number];
             t.number = b.number;
@@ -1633,10 +1635,15 @@ public:
         for (const std::string& t : c->code_changes) codes += (codes.empty() ? "" : ", ") + t;
         f["code_changes"] = codes;
         f["reserve"] = c->has_reserve ? c->reserve_name : std::string();
+        // Where we stand, or, with the order given before the march, where we go: told «We stand at» the position below
+        // the dam in the park, the crew of the owner's campaign heard its Osa claim a place it had not driven to (2 Dec 2026).
+        constexpr double kAtPointM = 1000.0;  // game value: a battery's position spreads over about a kilometre
+        const bool at_point = std::hypot(def_.unit_position.x - c->point.x, def_.unit_position.y - c->point.y) <= kAtPointM;
         double t = time_ + kBriefFirstLineS;
         for (const campaign::BriefingItem& it : def_.briefings.crew.items) {
             if (it.id == "codes" && codes.empty()) continue;  // not on his notes: never by radio (D5)
             if (it.id == "reserve" && !c->has_reserve) continue;
+            if ((it.id == "position" && !at_point) || (it.id == "position_march" && at_point)) continue;
             AddSceneLine({"crew_briefing", t, who, it.id, campaign::FillLine(it.en, f)}, true);
             t += def_.briefings.crew.line_s;
         }
@@ -2883,6 +2890,11 @@ private:
         TargetPilot route_pilot;
         AircraftDamage damage;  // what the testbed's defences did to it (damage.hpp, roadmap R1)
         Vec3 last_position;     // where the world had it before this step (a weapon's impact between the two)
+        // Flown on past its last waypoint, then out of the world (LeaveLongGone): when it went, when the sensors were
+        // let drop it, and whether it has left.
+        double gone_at_s = -1.0;
+        double dropped_at_s = -1.0;
+        bool left = false;
     };
     // A target added once the session runs (the instructor's, a package's): its state beside the scenario's own.
     void EnterTarget(ScenarioTarget t) {
@@ -3131,10 +3143,47 @@ private:
                 flights_->Gone(static_cast<int>(i));
             }
         }
+        LeaveLongGone();
         for (const Flights::Note& n : flights_->After(time_)) Event(n.who, n.what);
         clock_.Lap(StepProfile::Pilots);
         if (air_radio_) air_radio_->Step(time_, dt, air);  // the calls on the air; what our intercept posts heard of them
         clock_.Lap(StepProfile::Radio);
+    }
+
+    // The long gone leave the world (the waves' rule, UpdateWaves, for every other target): an aircraft flown on past its
+    // last waypoint, a minute gone and far from the unit, is first let drop off the sensors and five seconds later taken
+    // out. Left in, a campaign's packages flew on out of the scenario's circle for the rest of the war, each held over the
+    // ground every step in both runners, and the wait after the first raid ran six times slower (the owner's campaign,
+    // 2 Dec 2026). Not a loss: kills are counted from their events (the debrief, mission_bridge.hpp), and its flight's
+    // slot went when it passed its last waypoint (Flights::Gone). One brought down stays where it fell.
+    void LeaveLongGone() {
+        constexpr double kAfterS = 60.0;      // game value: a wave's default (test_waves_data.hpp)
+        constexpr double kBeyondM = 45000.0;  // game value: past the battery's own radars (the scenario's circle is 70 km)
+        for (std::size_t i = 0; i < targets_.size(); ++i) {
+            TargetState& s = targets_[i];
+            if (!s.spawned || !s.gone || s.left || def_.targets[i].weapon) continue;
+            if (wave_index_.count(def_.targets[i].id) != 0) continue;  // a wave's: its own rule
+            Aircraft* a = world_.FindAircraft(s.world_id);
+            if (a == nullptr) {
+                s.left = true;
+                continue;
+            }
+            if (s.dropped_at_s >= 0.0) {
+                if (time_ - s.dropped_at_s >= 5.0) {
+                    s.last_position = a->position;
+                    world_.RemoveAircraft(s.world_id);
+                    s.left = true;
+                }
+                continue;
+            }
+            if (!a->alive) continue;
+            if (s.gone_at_s < 0.0) s.gone_at_s = time_;
+            if (time_ - s.gone_at_s < kAfterS ||
+                std::hypot(a->position.x - def_.unit_position.x, a->position.y - def_.unit_position.y) < kBeyondM)
+                continue;
+            a->alive = false;  // let the sensors drop it
+            s.dropped_at_s = time_;
+        }
     }
 
     // ---- The levels of detail (roadmap B12, air_levels.hpp, docs/air_battle/02_FLIGHTS_AND_PILOTS.md 5.4). Each flight
@@ -6651,17 +6700,25 @@ private:
     void GiverJournalStep() {
         if (!GiverIsOwn() && !giver_journal_.Busy(time_)) giver_journal_.WriteNext(time_, def_.battery_orders_def.write_s);
         if (giver_to_log_.empty()) return;
-        const std::vector<RadioJournalEntry> page = GiverJournal().Legible(time_);
+        const RadioJournal& journal = GiverJournal();
+        const std::vector<RadioJournalEntry>& page = journal.Written();
         for (std::size_t i = 0; i < giver_to_log_.size();) {
             const command::OrderEvent& o = giver_to_log_[i];
-            bool found = false;
-            for (const RadioJournalEntry& e : page) {
-                if (e.from != o.callsign || std::fabs(e.heard_s - o.t) > 1e-6 || e.said != o.text) continue;
+            auto same = [&o](const RadioJournalEntry& e) { return e.from == o.callsign && std::fabs(e.heard_s - o.t) <= 1e-6 && e.said == o.text; };
+            bool found = false, on_page = false;
+            for (std::size_t k = journal.FirstHeardSince(o.t - 1e-5); k < page.size(); ++k) {  // none before was heard by then
+                const RadioJournalEntry& e = page[k];
+                if (!same(e)) continue;
+                on_page = true;
+                if (e.written_s > time_ + 1e-9) continue;  // still being written
                 order_net_->Logged(o.order, o.vehicle, e.written_s);
                 found = true;
                 break;
             }
-            if (found) {
+            // Not on the page, not waiting and not under his pencil: he forgot it (RadioJournal::Forget). It never will be.
+            bool gone = !found && !on_page && (journal.Draft() == nullptr || !same(journal.Draft()->message));
+            for (const RadioJournalEntry& w : journal.Waiting()) gone = gone && !same(w);
+            if (found || gone) {
                 giver_to_log_.erase(giver_to_log_.begin() + static_cast<std::ptrdiff_t>(i));
             } else {
                 ++i;
@@ -8022,6 +8079,11 @@ private:
             }
         }
     }
+    // The battery whose vehicles the crew sees around it: a linked Osa's is the post's, which marches and deploys (its
+    // own scenario's copy never moves: drawn from it, the battery stood in the park all night while the Osa drove off with
+    // the real one, the owner's campaign, 2 Dec 2026); else its own. And whether a vehicle of it is the crew's own.
+    const Battery* ShownBattery() const { return served_from_ != nullptr ? served_from_ : battery_.get(); }
+    bool ShownSelf(const Battery::Vehicle& v) const { return served_from_ != nullptr ? v.def.id == served_id_ : v.def.own; }
     // Track O, O3: a linked Osa is served by the post's battery, where its TZM and fuel truck are (the Osa's own
     // scenario's battery is only a copy the post's moves; its service vehicles may stand far off). Null: its own.
     Battery* served_from_ = nullptr;
@@ -8935,8 +8997,7 @@ private:
     // the picture back: they fire on the designations again.
     void UpdatePictureLost() {
         if (!battery_ || post_out_) return;
-        double fresh_s = -1e9;
-        for (const BoardMark& m : post_->Board().Marks()) fresh_s = std::max(fresh_s, m.time_s);
+        const double fresh_s = post_->Board().LatestTime();
         const double since = time_ - raid_warned_s_;
         const bool no_picture = raid_warned_s_ >= 0.0 && since >= kNoPictureS && since < kRaidWarningS && time_ - fresh_s >= kNoPictureS;
         const bool picture = time_ - fresh_s < kPictureBackS;
@@ -10327,8 +10388,9 @@ private:
     // A mark of this board number on the board since `since_s`?
     bool OnBoardSince(int number, double since_s) const {
         if (!post_) return false;
-        for (const BoardMark& m : post_->Board().Marks()) {
-            if (m.number == number && m.time_s + 1e-9 >= since_s) return true;
+        const std::vector<BoardMark>& marks = post_->Board().Marks();
+        for (std::size_t i = post_->Board().FirstSince(since_s - 1e-6); i < marks.size(); ++i) {
+            if (marks[i].number == number && marks[i].time_s + 1e-9 >= since_s) return true;
         }
         return false;
     }
@@ -10385,7 +10447,11 @@ private:
         if (!post_ || console_.post_journal_keeper.empty() || !SeatHolder(console_.post_plotter).empty() || !post_->Heard().empty()) return;
         const CrewMember* plotter = MemberAt(console_.post_plotter);
         if (plotter == nullptr || plotter->IsBusy()) return;
-        for (const RadioJournalEntry& e : journal_.Legible(time_)) {
+        // Only a report heard within the air net's period can still be taken (JournalReport): he reads from there on.
+        const std::vector<RadioJournalEntry>& page = journal_.Written();
+        for (std::size_t i = journal_.FirstHeardSince(time_ - post_->Def().air_net_period_s - 1.0); i < page.size(); ++i) {
+            const RadioJournalEntry& e = page[i];
+            if (e.written_s > time_ + 1e-9) continue;  // not on the page yet
             CommandPost::AirReport r;
             if (!JournalReport(e, r) || OnBoardSince(e.said_number, e.heard_s) || OnBoardSince(e.number, e.heard_s)) continue;
             bool missed = false;
@@ -10437,6 +10503,13 @@ private:
     };
     std::vector<PlotterEvent> plotter_events_;        // a player plotter's, not yet said
     std::set<std::string> plot_new_seen_, plot_lost_said_;
+    // The board as the plotter has read it (each mark once, as it is written): each target's latest mark and all its marks
+    // (indices into the board's marks), and the targets whose marks may still bring a report (not called lost, or marked
+    // again since).
+    std::size_t plot_marks_read_ = 0;
+    std::map<std::string, std::size_t> plot_latest_;
+    std::map<std::string, std::vector<std::size_t>> plot_marks_of_;
+    std::set<std::string> plot_live_;
     std::map<std::string, double> plot_course_deg_;   // each target's course as last reported (or first seen)
     std::map<std::string, double> board_known_s_;     // when the commander was told of each board target
     int plot_reports_due_ = 0, plot_reports_made_ = 0, plot_reports_missed_ = 0;
@@ -10482,28 +10555,48 @@ private:
     void UpdatePlotterReports() {
         const std::string& plotter = console_.post_plotter;
         if (!post_ || plotter.empty() || !callouts_ || def_.crew_data.FindCallout("plot_new") == nullptr) return;
-        // each target's latest mark on the board
-        std::map<std::string, const BoardMark*> latest;
-        for (const BoardMark& m : post_->Board().Marks()) {
-            const BoardMark*& l = latest[m.target_id];
-            if (l == nullptr || m.time_s >= l->time_s) l = &m;
+        // the board read as it grows, each mark once: each target's latest mark and its marks
+        const std::vector<BoardMark>& marks = post_->Board().Marks();
+        if (marks.size() < plot_marks_read_) {  // a board begun again: read it afresh
+            plot_marks_read_ = 0;
+            plot_latest_.clear();
+            plot_marks_of_.clear();
+            plot_live_.clear();
+        }
+        for (; plot_marks_read_ < marks.size(); ++plot_marks_read_) {
+            const BoardMark& m = marks[plot_marks_read_];
+            const auto l = plot_latest_.find(m.target_id);
+            if (l == plot_latest_.end()) {
+                plot_latest_[m.target_id] = plot_marks_read_;
+            } else if (m.time_s >= marks[l->second].time_s) {
+                l->second = plot_marks_read_;
+            }
+            plot_marks_of_[m.target_id].push_back(plot_marks_read_);
+            plot_live_.insert(m.target_id);
         }
         std::vector<PlotterEvent> events;
-        for (const auto& kv : latest) {
-            const BoardMark& m = *kv.second;
-            if (reported_kills_.count(m.target_id) != 0) continue;
+        for (auto live = plot_live_.begin(); live != plot_live_.end();) {
+            const BoardMark& m = marks[plot_latest_[*live]];
+            if (reported_kills_.count(m.target_id) != 0) {
+                ++live;
+                continue;
+            }
             if (plot_new_seen_.insert(m.target_id).second) {
                 events.push_back({"plot_new", m.target_id, time_, PlotFields(m)});
+                ++live;
                 continue;
             }
             if (time_ - m.time_s >= Tuning().plot_lost_s) {
                 if (plot_lost_said_.insert(m.target_id).second) events.push_back({"plot_lost", m.target_id, time_, PlotFields(m)});
+                live = plot_live_.erase(live);  // called lost: nothing more of it until it is marked again
                 continue;
             }
+            ++live;
             // its course: from its latest mark at least 3 km back along its track (clear of the plotting error)
             const BoardMark* back = nullptr;
-            for (const BoardMark& o : post_->Board().Marks()) {
-                if (o.target_id != m.target_id || o.time_s >= m.time_s || (m.position - o.position).HorizontalLength() < 3000.0) continue;
+            for (const std::size_t k : plot_marks_of_[m.target_id]) {
+                const BoardMark& o = marks[k];
+                if (o.time_s >= m.time_s || (m.position - o.position).HorizontalLength() < 3000.0) continue;
                 if (back == nullptr || o.time_s > back->time_s) back = &o;
             }
             if (back == nullptr) continue;
@@ -11132,6 +11225,7 @@ private:
     // ---- The player's vehicle is the command post (docs/PU12_DEVELOPMENT.md P3, command_post.hpp).
     std::unique_ptr<CommandPost> post_;
     std::map<std::string, double> post_first_mark_;  // first mark of each target on the post's board (the log)
+    std::size_t first_marks_read_ = 0;               // the board's marks looked at for it so far
 
     // ---- The regiment's commands (proposal 5 of docs/research/PLOTTING_BOARD_2026-10.md): by telecode on the R-407 as a
     // two-digit code on the tube, and by voice on the regiment's command net (the R-111). Each is taken by whichever is up
@@ -11372,10 +11466,12 @@ private:
         SetRadioInput(console_.equipment.HasInput("air_report_waiting") ? std::string("air_report_waiting") : std::string(), written_held);
         SetRadioInput(console_.equipment.HasInput("journal_waiting") ? std::string("journal_waiting") : std::string(),
                       !journal_.Waiting().empty() || journal_.Draft() != nullptr);
-        bool by_hand = false;
-        for (const RadioJournalEntry& e : journal_.Written()) by_hand = by_hand || e.by_hand;
-        SetRadioInput(console_.equipment.HasInput("journal_written_by_hand") ? std::string("journal_written_by_hand") : std::string(), by_hand);
-        for (const BoardMark& m : post_->Board().Marks()) {
+        SetRadioInput(console_.equipment.HasInput("journal_written_by_hand") ? std::string("journal_written_by_hand") : std::string(),
+                      journal_.AnyByHand());
+        const std::vector<BoardMark>& marks = post_->Board().Marks();
+        if (marks.size() < first_marks_read_) first_marks_read_ = 0;
+        for (; first_marks_read_ < marks.size(); ++first_marks_read_) {  // each mark looked at once, as it is written
+            const BoardMark& m = marks[first_marks_read_];
             if (post_first_mark_.count(m.target_id) != 0) continue;
             post_first_mark_[m.target_id] = m.time_s;
             Event(m.target_id, "on the post's board: " + post_->Board().Describe(m));
@@ -13498,7 +13594,9 @@ private:
         std::vector<BoardFix> fixes;
         const PlottingBoard* b = post_ ? &post_->Board() : Board();
         const std::vector<BoardMark> heard = (b == nullptr && c2_) ? c2_->Known(time_) : std::vector<BoardMark>();
-        for (const BoardMark& m : b != nullptr ? b->Marks() : heard) {
+        const std::vector<BoardMark>& marks = b != nullptr ? b->Marks() : heard;
+        for (std::size_t i = b != nullptr ? b->FirstSince(time_ - 180.0 - 1e-6) : 0; i < marks.size(); ++i) {  // the last 3 min
+            const BoardMark& m = marks[i];
             if (time_ - m.time_s > 180.0 || reported_kills_.count(m.target_id) != 0) continue;
             fixes.push_back({m.target_id, m.number, m.position, m.time_s});
         }
@@ -16829,7 +16927,7 @@ public:
         for (std::size_t i = 0; i < def_.targets.size(); ++i) {
             if (def_.targets[i].id != id || !targets_[i].spawned) continue;
             const Aircraft* a = world_.FindAircraft(targets_[i].world_id);
-            return a != nullptr ? a->position : Vec3{};
+            return a != nullptr ? a->position : targets_[i].last_position;  // out of the world: where it left
         }
         return Vec3{};
     }
@@ -16838,9 +16936,9 @@ public:
         const Aircraft* a = AircraftOf(id);
         return a != nullptr ? a->velocity : Vec3{};
     }
-    int TargetWorldId(const std::string& id) const {
-        const Aircraft* a = AircraftOf(id);
-        return a != nullptr ? a->id : -1;
+    int TargetWorldId(const std::string& id) const {  // kept once it has left the world (LeaveLongGone): the feed has it
+        const std::size_t i = TargetIndexOf(id);
+        return i < def_.targets.size() && targets_[i].spawned ? targets_[i].world_id : -1;
     }
     // Is the target in the sky now (appeared, not destroyed, not past its last waypoint)?
     bool TargetAlive(const std::string& id) const {
@@ -17547,7 +17645,9 @@ private:
     std::vector<BoardMark> PostMarks() const {
         std::vector<BoardMark> out;
         if (!post_) return out;
-        for (const BoardMark& m : post_->Board().Marks()) {
+        const std::vector<BoardMark>& marks = post_->Board().Marks();
+        for (std::size_t i = post_->Board().FirstSince(time_ - kMarkReadS - 1e-6); i < marks.size(); ++i) {
+            const BoardMark& m = marks[i];
             if (time_ - m.time_s > kMarkReadS || reported_kills_.count(m.target_id) != 0) continue;
             bool replaced = false;
             for (BoardMark& o : out) {

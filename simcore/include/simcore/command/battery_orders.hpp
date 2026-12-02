@@ -125,7 +125,11 @@ struct OrderEvent {
 class BatteryOrderNet {
 public:
     BatteryOrderNet(BatteryOrdersDef def, std::string giver_post, std::string giver_callsign, double hour_at_zero)
-        : def_(std::move(def)), giver_post_(std::move(giver_post)), giver_callsign_(std::move(giver_callsign)), hour_at_zero_(hour_at_zero) {}
+        : def_(std::move(def)), giver_post_(std::move(giver_post)), giver_callsign_(std::move(giver_callsign)), hour_at_zero_(hour_at_zero) {
+        chase_no_line_ = def_.chase;  // to a vehicle with no line laid the telephone is no next means
+        chase_no_line_.next_means.erase(std::remove(chase_no_line_.next_means.begin(), chase_no_line_.next_means.end(), std::string("field_telephone")),
+                                        chase_no_line_.next_means.end());
+    }
 
     void Add(const OrderVehicle& v) { vehicles_.push_back(v); }
     OrderVehicle* Vehicle(const std::string& id) {
@@ -326,13 +330,14 @@ public:
         // answers: his may be waiting its turn (the giver hears them going on, and waits for the net to fall quiet).
         const bool net_busy = t < net_free_s_ + def_.say_s;
         for (Track& tr : tracks_) {
-            if (tr.back_s >= 0.0 || tr.cannot_reported_s >= 0.0) continue;
+            if (tr.back_s >= 0.0 || tr.cannot_reported_s >= 0.0 || tr.chase_over) continue;
             if (net_busy) break;
             const OrderVehicle& v = vehicles_[tr.v];
-            ChaseRule rule = def_.chase;
-            rule.next_means.erase(std::remove_if(rule.next_means.begin(), rule.next_means.end(),
-                                                 [&](const std::string& m) { return m == "field_telephone" && !v.line; }),
-                                  rule.next_means.end());
+            if (ChaseOver(tr)) {  // every means tried: nothing left to send him, now or later
+                tr.chase_over = true;
+                continue;
+            }
+            const ChaseRule& rule = v.line ? def_.chase : chase_no_line_;
             for (const Chase& c : book_.Due(tr.order, Hour(t), rule)) {
                 if (c.post != v.post) continue;
                 book_.Resend(tr.order, v.post, c.h, c.mean);
@@ -374,6 +379,7 @@ private:
         std::string cannot_why;
         std::string cannot_text;
         double cannot_reported_s = -1.0;
+        bool chase_over = false;  // every means tried (ChaseOver): never chased again
     };
 
     double Hour(double t) const { return hour_at_zero_ + t / 3600.0; }
@@ -392,15 +398,29 @@ private:
         const int k = Index(id);
         return k < 0 ? nullptr : &vehicles_[static_cast<std::size_t>(k)];
     }
+    // The tracks are added order by order (Give), so an order's are together: found by its number, not by reading all.
     Track* Of(int order, const std::string& vehicle) {
-        for (Track& tr : tracks_)
-            if (tr.order == order && vehicles_[tr.v].vehicle == vehicle) return &tr;
+        auto it = std::lower_bound(tracks_.begin(), tracks_.end(), order, [](const Track& tr, int o) { return tr.order < o; });
+        for (; it != tracks_.end() && it->order == order; ++it)
+            if (vehicles_[it->v].vehicle == vehicle) return &*it;
         return nullptr;
     }
     const Track* Of(int order, const std::string& vehicle) const {
-        for (const Track& tr : tracks_)
-            if (tr.order == order && vehicles_[tr.v].vehicle == vehicle) return &tr;
+        auto it = std::lower_bound(tracks_.begin(), tracks_.end(), order, [](const Track& tr, int o) { return tr.order < o; });
+        for (; it != tracks_.end() && it->order == order; ++it)
+            if (vehicles_[it->v].vehicle == vehicle) return &*it;
         return nullptr;
+    }
+    // Nothing left to chase him with, by any rule: each of his legs of the order answered, or sent by every means the
+    // full rule has (a leg's tries only grow, so this stays so).
+    bool ChaseOver(const Track& tr) const {
+        if (tr.order < 0 || static_cast<std::size_t>(tr.order) >= book_.Orders().size()) return true;
+        const std::string& post = vehicles_[tr.v].post;
+        for (const OrderLeg& l : book_.Orders()[static_cast<std::size_t>(tr.order)].to) {
+            if (l.post != post || l.Has(OrderStep::RepeatedBack) || l.cannot_h >= 0.0) continue;
+            if (l.tries <= def_.chase.repeats || l.tries - def_.chase.repeats - 1 < static_cast<int>(def_.chase.next_means.size())) return false;
+        }
+        return true;
     }
 
     bool Receives(const OrderVehicle& v, double t) const {
@@ -504,6 +524,7 @@ private:
     bool night_ = false;
     std::vector<OrderVehicle> vehicles_;
     std::vector<Track> tracks_;
+    ChaseRule chase_no_line_;  // def_.chase without the telephone
     OrderBook book_;
     std::vector<OrderEvent> said_;  // a seat's words on the net since the last step
     std::map<std::string, Word> last_;

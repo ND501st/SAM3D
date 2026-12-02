@@ -204,6 +204,9 @@ TAutoConsoleVariable<float> CVarSimTimeScale(TEXT("sam3d.TimeScale"), 1.0f,
 TAutoConsoleVariable<float> CVarSimWaitScale(TEXT("sam3d.WaitScale"), 360.0f,
 	TEXT("The campaign's wait (the pause menu's W, track O): how fast sim time runs until something reaches the player, 1 to 600 (360: the owner, 27 Nov 2026, three times the first 120)."),
 	ECVF_Default);
+TAutoConsoleVariable<float> CVarSimStepBudgetMs(TEXT("sam3d.StepBudgetMs"), 30.0f,
+	TEXT("The most wall time one frame spends stepping the simulation, in ms (8 to 250): past it the frame's remaining sim time is let go, so the campaign's wait and time compression run as fast as the machine allows and the game keeps drawing and answering keys."),
+	ECVF_Default);
 
 constexpr float MinTimeScale = 0.25f;
 constexpr float MaxTimeScale = 32.0f;
@@ -288,9 +291,19 @@ void USimWorldSubsystem::Tick(float DeltaTime)
 
 	if (Runner)
 	{
+		// The frame's steps are held to a wall-clock budget: the wait at 360x asked for 1800 steps in a frame (a quarter
+		// second's worth), and once a step cost more (the air war's first raid made it six times dearer) every frame took
+		// seconds, which made the frames longer and asked for more steps: the game all but froze while it waited (the owner's
+		// campaign, 2 Dec 2026). Past the budget the rest of the frame's sim time is let go, not carried.
+		const double StepsUntil = FPlatformTime::Seconds() + 0.001 * FMath::Clamp(CVarSimStepBudgetMs.GetValueOnGameThread(), 8.0f, 250.0f);
 		int32 Steps = 0;
 		while (Accumulator >= ScenarioStepSeconds && Steps < 20 * ScaleSteps && !(Link ? Link->Finished() : Runner->Finished()))
 		{
+			if (Steps > 0 && (Steps & 7) == 0 && FPlatformTime::Seconds() >= StepsUntil)
+			{
+				Accumulator = 0.0;
+				break;
+			}
 			if (Link)
 			{
 				Link->Step(ScenarioStepSeconds);  // both vehicles of the battery

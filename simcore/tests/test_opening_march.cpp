@@ -292,7 +292,7 @@ SC_TEST("opening march (O6): a long march's halt is not its end: the battery com
     SC_EXPECT(std::hypot(at.x - main->at.east_m, at.y - main->at.north_m) < 2000.0);
     SC_EXPECT(r.TaskReadyS() >= r.TaskPlan().arrive_s - 600.0);
 }
-SC_TEST("opening march (O6): the Osa's crew hears «К маршу!» on the battery net, reads it back, joins the column with its commander aboard, turns with the road and orients once at the main position") {
+SC_TEST("opening march (O6): the Osa's crew hears «К маршу!» on the battery net, reads it back, joins the column with its commander aboard, turns with the road, sees the battery march with it and orients once at the main position") {
     // The owner's campaign (2 Dec 2026): from the Osa's seats the column left without the Osa, the vehicle never turned,
     // and «Ориентировать машину!» was ordered again and again on a Qc of 00-00; then, at the game's 0.05 s step, the Osa
     // went stop-and-go behind the vehicle ahead and its driver said «Стою!» every ten seconds of the march.
@@ -310,12 +310,25 @@ SC_TEST("opening march (O6): the Osa's crew hears «К маршу!» on the batt
     const ScenarioRunner& post = s.Runner();
     double first_move_s = -1.0, moved_s = 0.0, deployed_s = -1.0, heading0 = 0.0, turned = 0.0;
     int moved_outside = 0, stopped_while_moving = 0, stalls = 0;
-    double was_mps = 0.0;
+    int seen_checks = 0, seen_where = 0, seen_self = 0;
+    double was_mps = 0.0, next_seen_s = 0.0;
     while (osa->Time() < 8.0 * 3600.0) {
         s.Step(0.05);  // the game's step
         const Battery* b = post.GetBattery();
         const Battery::Vehicle* v = b != nullptr ? b->Find(s.OsaCallsign()) : nullptr;
         if (v == nullptr) break;
+        // What the game draws round the Osa is the battery that marches (the post's), never its own scenario's copy, which
+        // stayed in the park (the owner's campaign, 2 Dec 2026); the Osa itself is the player's hull, not one of them.
+        if (osa->Time() >= next_seen_s && b->CurrentMode() == Battery::Mode::Marching) {
+            next_seen_s = osa->Time() + 300.0;
+            const em::ViewExtras x = osa->ViewExtrasNow(0);
+            for (const Battery::Vehicle& bv : b->Vehicles()) {
+                if (bv.def.id == s.OsaCallsign() || bv.away) continue;
+                ++seen_checks;
+                for (const em::ViewVehicle& vv : x.battery) seen_where += vv.id == bv.def.callsign && (vv.position - bv.position).HorizontalLength() < 1.0 ? 1 : 0;
+            }
+            for (const em::ViewVehicle& vv : x.battery) seen_self += vv.id == s.OsaCallsign() ? 1 : 0;
+        }
         bool aboard = true;
         for (const MoverView& mv : osa->CrewBodies()) aboard = aboard && (mv.station != "commander" || mv.inside);
         if (b->CurrentMode() == Battery::Mode::Marching && was_mps > 0.1 && v->speed_mps <= 0.1) ++stalls;  // stopped in a moving column
@@ -354,6 +367,9 @@ SC_TEST("opening march (O6): the Osa's crew hears «К маршу!» on the batt
                 first_move_s, moved_s, moved_outside, stopped_while_moving, turned, deployed_s, read_back ? 1 : 0, ready ? 1 : 0, orient,
                 osa->Oriented() ? 1 : 0, osa->Engagement().QcKnown() ? 1 : 0);
     SC_EXPECT(first_move_s > 0.0 && moved_s > 600.0);
+    std::printf("    the battery seen from the Osa on the march: %d of %d vehicles where the post's battery has them; itself among them %d\n",
+                seen_where, seen_checks, seen_self);
+    SC_EXPECT(seen_checks > 0 && seen_where == seen_checks && seen_self == 0);
     SC_EXPECT(read_back && ready);
     SC_EXPECT(moved_outside == 0);
     SC_EXPECT(stopped_while_moving <= 1);
@@ -362,4 +378,32 @@ SC_TEST("opening march (O6): the Osa's crew hears «К маршу!» on the batt
     // At the main position: one «Ориентировать машину!» on the new Qc, the gyro on the vehicle's true heading, no loop.
     SC_EXPECT(orient >= 1 && orient <= 2);
     SC_EXPECT(osa->Oriented() && osa->OrientedAtHalt() && osa->Engagement().QcKnown());
+}
+
+SC_TEST("opening march (O6): the Osa's commander, briefing his crew in the park before the march, says where they go, not that they stand there") {
+    // The owner's campaign (2 Dec 2026): «Crew, listen. We stand at Battery 21's position below the Rava dam» was said in the
+    // park at Kesmark, and the Osa seemed to think it had moved when it had not.
+    campaign::CampaignsData cd;
+    std::string e;
+    SC_EXPECT(campaign::LoadCampaignsData(kData, "campaign/campaigns.json", cd, &e));
+    campaign::MissionSessionDef md;
+    campaign::CampaignSave header;
+    SC_EXPECT(campaign::NewCampaign(cd, "warsaw_pact", kData, "osa:deputy_commander", md, header, &e));
+    campaign::MissionSession s;
+    SC_EXPECT(s.Start(md, kData, &e));
+    ScenarioRunner* osa = s.Osa();
+    SC_EXPECT(osa != nullptr);
+    if (osa == nullptr) return;
+    osa->TakeSeat("deputy_commander", "Player");
+    std::string said;
+    Vec3 where;
+    while (osa->Time() < 2.0 * 3600.0 && said.empty()) {
+        s.Step(0.05);
+        for (const campaign::SceneLine& l : osa->SceneLines()) {
+            if (l.scene == "crew_briefing" && (l.item == "position" || l.item == "position_march")) said = l.text, where = osa->UnitPosition();
+        }
+    }
+    std::printf("    at (%.0f, %.0f): %s\n", where.x, where.y, said.c_str());
+    SC_EXPECT(said.find("We march to") != std::string::npos);
+    SC_EXPECT(said.find("We stand at") == std::string::npos);
 }

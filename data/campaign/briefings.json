@@ -49,7 +49,9 @@
     "line_s": { "value": 5, "source": "game value: a line's time at the vehicle", "confidence": "estimate" },
     "notes": "docs/campaign/12 section 4: at the vehicle on arrival, then the clutter card and the landmark card (voenizdat_osa_1991 pp. 246-258). Each line said on the intercom is known by whoever heard it.",
     "items": [
-      { "id": "position", "en": "Crew, listen. We stand at {point}: {task}.", "source": "docs/campaign/12 section 4 (where we stand and why); voenizdat_osa_1991 pp. 246-258", "confidence": "estimate" },
+      { "id": "position", "en": "Crew, listen. We stand at {point}: {task}.", "source": "docs/campaign/12 section 4 (where we stand and why); voenizdat_osa_1991 pp. 246-258", "confidence": "estimate",
+        "notes": "Said at the point; away from it (the order given before the march) the commander says position_march instead." },
+      { "id": "position_march", "en": "Crew, listen. We march to {point}: {task}.", "source": "docs/campaign/12 section 4 (where we stand and why), the order given before the march", "confidence": "estimate" },
       { "id": "sector", "en": "Our sector: {sector}. Landmarks: {landmarks}.", "source": "docs/campaign/12 section 4; voenizdat_osa_1991 pp. 246-258 (the landmark card)", "confidence": "estimate" },
       { "id": "readiness", "en": "Readiness: {readiness}. Emission: {regime}.", "source": "docs/campaign/12 section 4", "confidence": "estimate" },
       { "id": "designation", "en": "Targets from the battery commander on the net; search on our own only when he orders it.", "source": "docs/campaign/12 section 6 (fire control: on the battery commander's designation, by permission, independent search)", "confidence": "estimate" },
