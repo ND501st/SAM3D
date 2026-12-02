@@ -240,7 +240,7 @@ Written by `simcore/build/helper_coverage data docs/crew/generated/helper_covera
 | NPC crew | 900 time | 3 | 276 | 290 | 1 | 4 | 0 | 0 | 0 | 19 | 0 | 0 | - | 0 |
 | commander | 900 time | 3 | 277 | 291 | 1 | 4 | 0 | 0 | 0 | 27 | 0 | 0 | duty 33 | 0 |
 | deputy_commander | 900 time | 3 | 276 | 290 | 1 | 4 | 0 | 0 | 7 | 19 | 0 | 0 | drill 12, duty 7 | 0 |
-| senior_operator | 900 time | 3 | 264 | 278 | 1 | 4 | 0 | 0 | 24 | 19 | 6 | 0 | drill 27, duty 133, wheel 465 | 0 |
+| senior_operator | 900 time | 3 | 264 | 278 | 1 | 4 | 0 | 0 | 24 | 20 | 6 | 0 | drill 27, duty 133, wheel 465 | 0 |
 | operator | 900 time | 3 | 275 | 289 | 1 | 4 | 0 | 0 | 7 | 19 | 0 | 0 | drill 14, duty 7, wheel 127 | 0 |
 | driver | 900 time | 3 | 276 | 290 | 1 | 4 | 0 | 0 | 2 | 19 | 0 | 0 | drill 1, duty 6 | 0 |
 

@@ -294,7 +294,8 @@ SC_TEST("opening march (O6): a long march's halt is not its end: the battery com
 }
 SC_TEST("opening march (O6): the Osa's crew hears «К маршу!» on the battery net, reads it back, joins the column with its commander aboard, turns with the road and orients once at the main position") {
     // The owner's campaign (2 Dec 2026): from the Osa's seats the column left without the Osa, the vehicle never turned,
-    // and «Ориентировать машину!» was ordered again and again on a Qc of 00-00.
+    // and «Ориентировать машину!» was ordered again and again on a Qc of 00-00; then, at the game's 0.05 s step, the Osa
+    // went stop-and-go behind the vehicle ahead and its driver said «Стою!» every ten seconds of the march.
     campaign::CampaignsData cd;
     std::string e;
     SC_EXPECT(campaign::LoadCampaignsData(kData, "campaign/campaigns.json", cd, &e));
@@ -308,20 +309,23 @@ SC_TEST("opening march (O6): the Osa's crew hears «К маршу!» on the batt
     if (osa == nullptr) return;
     const ScenarioRunner& post = s.Runner();
     double first_move_s = -1.0, moved_s = 0.0, deployed_s = -1.0, heading0 = 0.0, turned = 0.0;
-    int moved_outside = 0, stopped_while_moving = 0;
+    int moved_outside = 0, stopped_while_moving = 0, stalls = 0;
+    double was_mps = 0.0;
     while (osa->Time() < 8.0 * 3600.0) {
-        s.Step(0.2);
+        s.Step(0.05);  // the game's step
         const Battery* b = post.GetBattery();
         const Battery::Vehicle* v = b != nullptr ? b->Find(s.OsaCallsign()) : nullptr;
         if (v == nullptr) break;
         bool aboard = true;
         for (const MoverView& mv : osa->CrewBodies()) aboard = aboard && (mv.station != "commander" || mv.inside);
+        if (b->CurrentMode() == Battery::Mode::Marching && was_mps > 0.1 && v->speed_mps <= 0.1) ++stalls;  // stopped in a moving column
+        was_mps = v->speed_mps;
         if (v->speed_mps > 0.1) {
             if (first_move_s < 0.0) {
                 first_move_s = osa->Time();
                 heading0 = osa->Engagement().UnitHeadingDeg();
             }
-            moved_s += 0.2;
+            moved_s += 0.05;
             moved_outside += aboard ? 0 : 1;
             stopped_while_moving += osa->Console().equipment.GetInput("vehicle_stopped") ? 1 : 0;
             const double d = std::fabs(std::remainder(osa->Engagement().UnitHeadingDeg() - heading0, 360.0));
@@ -341,6 +345,10 @@ SC_TEST("opening march (O6): the Osa's crew hears «К маршу!» on the batt
             ready = ready || (en.detail.find("к маршу готов") != std::string::npos);
         }
     }
+    int halted_said = 0;
+    for (const DebriefEntry& en : osa->Log().Entries()) halted_said += en.detail.find("Стою!") != std::string::npos ? 1 : 0;
+    std::printf("    stopped in the moving column %d times; «Стою!» said %d times\n", stalls, halted_said);
+    SC_EXPECT(stalls <= 20 && halted_said <= 20);
     std::printf("    the Osa moved at %.0f s for %.0f s (moved with its commander outside %d, stopped while moving %d, turned %.0f deg); "
                 "deployed at %.0f s; read back %d, ready %d; orient ordered %d; oriented %d, Qc known %d\n",
                 first_move_s, moved_s, moved_outside, stopped_while_moving, turned, deployed_s, read_back ? 1 : 0, ready ? 1 : 0, orient,

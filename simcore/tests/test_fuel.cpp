@@ -78,7 +78,12 @@ SC_TEST("fuel: the Osa's fuel block loads; bad ones are refused with paths") {
         if (ok || e.find(expect) == std::string::npos) std::printf("    expected \"%s\", got \"%s\"\n", expect.c_str(), e.c_str());
         return !ok && e.find(expect) != std::string::npos;
     };
-    SC_EXPECT(bad("\"reserve_fraction\": 0.5", "\"reserve_fraction\": 1.5", "fuel.reserve_fraction"));
+    SC_EXPECT(bad("\"reserve_fraction\": 0.33", "\"reserve_fraction\": 1.5", "fuel.reserve_fraction"));
+    SC_EXPECT(bad("\"request_fraction\": 0.5", "\"request_fraction\": 0.2", "fuel.request_fraction"));  // below the reserve
+    ConsoleData c2;
+    SC_EXPECT(LoadConsoleFile(kData + "/procedures/osa_ak.json", c2, &error));
+    SC_EXPECT_NEAR(c2.fuel.request_fraction, 0.5, 1e-12);  // the crew asks at half (samsim_thread)
+    SC_EXPECT(c2.fuel.reserve_fraction < c2.fuel.request_fraction);
     SC_EXPECT(bad("\"subsystem\": \"gta\", \"stationary_lph\"", "\"subsystem\": \"nothing\", \"stationary_lph\"", "fuel.sources[0].subsystem"));
     SC_EXPECT(bad("\"tank_l\": 300", "\"tank_l\": 0", "fuel.tank_l: must be > 0"));
 }
@@ -99,7 +104,9 @@ SC_TEST("fuel: the turbine burns 75 l/h at a halt and 100 l/h on the move, the t
     SC_EXPECT_NEAR(m->Fuel()->BurnedL(), 100.0, 1.0);  // the generator drops out when the vehicle moves
 }
 
-SC_TEST("fuel: at half the tank the crew asks for fuel and the power is cut, keeping the rest for driving") {
+SC_TEST("fuel: at half the tank the crew asks for fuel with the power on; at the reserve the power is cut, keeping the rest for driving") {
+    // The owner's campaign (2 Dec 2026): the power went off the moment the crew asked, every two hours at a position, and
+    // the vehicle had to be powered and oriented again each time, though the TZM came within a quarter of an hour.
     auto r = Load(Osa("", ""));
     SC_EXPECT(r != nullptr);
     if (!r) return;
@@ -107,13 +114,17 @@ SC_TEST("fuel: at half the tank the crew asks for fuel and the power is cut, kee
     SC_EXPECT(eq.IsReady("power"));
     Run(*r, 3600.0);
     SC_EXPECT(r->Fuel()->LevelL() > 150.0 && eq.IsReady("power"));
-    Run(*r, 3600.0);  // 150 l at 100 l/h: the reserve is reached after 1.5 h
+    Run(*r, 1800.0);  // 150 l at 100 l/h: half the tank after 1.5 h
     SC_EXPECT_NEAR(r->Fuel()->LevelL(), 150.0, 3.0);
+    SC_EXPECT(r->Fuel()->Requested() && !r->Fuel()->PowerCut() && !eq.GetInput("fuel_power_cut") && eq.IsReady("power"));
+    SC_EXPECT(r->Debrief().find("Commander        event      fuel  asks for fuel: 150 l left (the power is cut at 99 l") != std::string::npos);
+    Run(*r, 1860.0);  // down to the reserve, 99 l, half an hour later
+    SC_EXPECT_NEAR(r->Fuel()->LevelL(), 99.0, 3.0);
     SC_EXPECT(r->Fuel()->PowerCut() && eq.GetInput("fuel_power_cut"));
     Run(*r, 120.0);
     SC_EXPECT(!eq.IsReady("power") && !eq.IsReady("gta") && !eq.IsReady("pto_generator"));
     const std::string d = r->Debrief();
-    SC_EXPECT(d.find("Commander        event      fuel  asks for fuel: 150 l left") != std::string::npos);
+    SC_EXPECT(d.find("power cut: 99 l left, kept for driving") != std::string::npos);
     // The request is made once, and nothing more is burned.
     const double level = r->Fuel()->LevelL();
     Run(*r, 600.0);
@@ -124,7 +135,7 @@ SC_TEST("fuel: at half the tank the crew asks for fuel and the power is cut, kee
 }
 
 SC_TEST("fuel: the TZM refuels the vehicle at a halt, and the power can be started again") {
-    auto r = Load(Osa(R"("fuel_fraction": 0.4, )", ""));
+    auto r = Load(Osa(R"("fuel_fraction": 0.3, )", ""));
     SC_EXPECT(r != nullptr);
     if (!r) return;
     const Equipment& eq = r->Console().equipment;
@@ -132,9 +143,9 @@ SC_TEST("fuel: the TZM refuels the vehicle at a halt, and the power can be start
     SC_EXPECT(eq.GetInput("fuel_power_cut") && !eq.IsReady("power"));  // started below the reserve: no power
     r->Console().equipment.SetInput("tzm_alongside", true);
     Run(*r, 60.0);
-    SC_EXPECT_NEAR(r->Fuel()->LevelL(), 120.0 + 60.0, 1.5);  // 60 l/min
+    SC_EXPECT_NEAR(r->Fuel()->LevelL(), 90.0 + 60.0, 1.5);  // 60 l/min
     SC_EXPECT(!eq.GetInput("fuel_power_cut"));                // above the reserve again
-    // Above the reserve the turbine and generator run again, burning a little while the TZM pumps: a bit over 3 min.
+    // Above the reserve the turbine and generator run again, burning a little while the TZM pumps: some 3.5 min.
     for (int i = 0; i < 400 && r->Fuel()->LevelL() < 300.0 - 1e-6; ++i) r->Step(1.0);
     SC_EXPECT_NEAR(r->Fuel()->LevelL(), 300.0, 1e-6);
     SC_EXPECT(r->Time() > 60.0 + 120.0 && r->Time() < 60.0 + 200.0);
@@ -146,7 +157,7 @@ SC_TEST("fuel: the TZM refuels the vehicle at a halt, and the power can be start
 
 SC_TEST("fuel: under the fuel's power cut «Включить ГТА!» is refused and the driver says why; refuelled, it is carried out") {
     // The owner's campaign (1 Dec 2026): the order was answered «Есть!» and nothing more while the power was cut.
-    auto r = Load(Osa(R"("fuel_fraction": 0.4, )", ""));
+    auto r = Load(Osa(R"("fuel_fraction": 0.3, )", ""));
     SC_EXPECT(r != nullptr);
     if (!r) return;
     const Equipment& eq = r->Console().equipment;

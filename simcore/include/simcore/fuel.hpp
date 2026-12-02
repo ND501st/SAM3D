@@ -2,9 +2,9 @@
 //
 // One tank feeds the gas-turbine power unit, the engine's take-off generator and the drive. The console's "fuel" block
 // gives the tank and how fast each power source burns it, stationary and moving (ePap: about 300 l; turbine 75 l/h
-// stationary and 100 l/h moving; take-off generator 25 l/h). Half the tank is kept for driving: when the level falls to
-// the reserve the crew asks for fuel, and the power sources are shut down (their enable conditions include the
-// power-cut input) so the rest stays in the tank. The TZM refuels the vehicle at a halt.
+// stationary and 100 l/h moving; take-off generator 25 l/h). The crew asks for fuel at its request level (half the tank)
+// and the TZM comes to it at a halt; if it has not come by the reserve, the power sources are shut down (their enable
+// conditions include the power-cut input) so the rest stays in the tank for driving.
 #pragma once
 
 #include <algorithm>
@@ -19,7 +19,8 @@ namespace simcore {
 class FuelModel {
 public:
     struct Events {
-        bool requested = false;  // the level has just fallen to the reserve: the crew asks for fuel
+        bool requested = false;  // the level has just fallen to the request level: the crew asks for fuel
+        bool cut = false;        // the level has just fallen to the reserve: the power sources are cut
         bool refuelled = false;  // the tank has just been filled
     };
 
@@ -46,12 +47,15 @@ public:
             level_l_ = std::min(def_.tank_l, level_l_ + def_.refuel_lpm * dt / 60.0);
             if (before < def_.tank_l && level_l_ >= def_.tank_l - 1e-9) ev.refuelled = true;
         }
-        const bool low = level_l_ <= Reserve() + 1e-9;
-        if (low && !requested_) {
+        const bool ask = level_l_ <= RequestLevel() + 1e-9;
+        if (ask && !requested_) {
             requested_ = true;
             ev.requested = true;
         }
-        if (!low && level_l_ > Reserve() + def_.refuel_hysteresis_l) requested_ = false;  // asks again after a refuel
+        if (!ask && level_l_ > RequestLevel() + def_.refuel_hysteresis_l) requested_ = false;  // asks again after a refuel
+        const bool low = PowerCut();
+        ev.cut = low && !cut_;
+        cut_ = low;
         if (!def_.power_cut_input.empty()) eq.SetInput(def_.power_cut_input, low);
         return ev;
     }
@@ -59,6 +63,7 @@ public:
     double LevelL() const { return level_l_; }
     double Fraction() const { return def_.tank_l > 0.0 ? level_l_ / def_.tank_l : 0.0; }
     double Reserve() const { return def_.tank_l * def_.reserve_fraction; }
+    double RequestLevel() const { return def_.request_fraction >= 0.0 ? def_.tank_l * def_.request_fraction : Reserve(); }
     double BurnedL() const { return burned_l_; }
     bool PowerCut() const { return level_l_ <= Reserve() + 1e-9; }
 
@@ -67,6 +72,7 @@ private:
     double level_l_ = 0.0;
     double burned_l_ = 0.0;
     bool requested_ = false;
+    bool cut_ = false;
 };
 
 }  // namespace simcore

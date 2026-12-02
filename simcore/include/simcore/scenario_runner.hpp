@@ -12163,8 +12163,16 @@ private:
         const FuelModel::Events ev = fuel_->Step(dt, console_);
         char detail[128];
         if (ev.requested) {
-            std::snprintf(detail, sizeof(detail), "asks for fuel: %.0f l left, the rest is kept for driving (power cut)", fuel_->LevelL());
+            if (fuel_->PowerCut()) {
+                std::snprintf(detail, sizeof(detail), "asks for fuel: %.0f l left, the rest is kept for driving (power cut)", fuel_->LevelL());
+            } else {
+                std::snprintf(detail, sizeof(detail), "asks for fuel: %.0f l left (the power is cut at %.0f l, kept for driving)", fuel_->LevelL(), fuel_->Reserve());
+            }
             log_.Record({time_, DebriefEntry::Kind::Scenario, "Commander", "fuel", detail});
+        }
+        if (ev.cut && !ev.requested) {
+            std::snprintf(detail, sizeof(detail), "power cut: %.0f l left, kept for driving", fuel_->LevelL());
+            log_.Record({time_, DebriefEntry::Kind::Scenario, "Driver", "fuel", detail});
         }
         if (ev.refuelled) log_.Record({time_, DebriefEntry::Kind::Scenario, "Driver", "fuel", "tank full"});
     }
@@ -15707,8 +15715,8 @@ private:
                 tzm_asked_ = SayOnRadio("request_tzm", {{"callsign", battery_ ? OwnCallsign() : std::string("21")}}, false);
             }
         }
-        if (fuel_ && battery_ && fuel_->Requested() && !fuel_asked_ &&  // the fuel model asks at its reserve
-            NpcDoes(Cmdr(), SeatDuty::Report(Cmdr(), "request_fuel", "the fuel at its reserve: ask the battery for the fuel truck")) &&
+        if (fuel_ && battery_ && fuel_->Requested() && !fuel_asked_ &&  // the fuel model asks at its request level (half)
+            NpcDoes(Cmdr(), SeatDuty::Report(Cmdr(), "request_fuel", "the fuel at half: ask the battery for the fuel truck")) &&
             RequestOnAir("the fuel truck")) {
             fuel_asked_ = SayOnRadio("request_fuel", {{"callsign", OwnCallsign()}}, false);
         }

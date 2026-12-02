@@ -1316,7 +1316,19 @@ private:
         d.z = 0.0;
         const double dist = d.Length();
         if (dist < 0.5) {
-            v.speed_mps = 0.0;
+            // Close enough: onto the goal (on the road never backwards). A goal that moves (the slot behind the vehicle
+            // ahead in a column) is followed at its own speed, never stop-and-go: with a stop here, a step shorter than half
+            // a metre over the column's speed (the game's 0.05 s) stopped the vehicle every other step, and its driver
+            // reported «Стою!» all through the march (the owner's campaign, 2 Dec 2026).
+            const double hd = DegToRad(v.heading_deg);
+            const bool behind = on_road && dist > 1.0e-3 && Dot(Vec3{std::sin(hd), std::cos(hd), 0.0}, d / dist) < 0.0;
+            if (behind || dt <= 0.0) {
+                v.speed_mps = 0.0;
+                return;
+            }
+            v.position.x = v.goal.x;
+            v.position.y = v.goal.y;
+            v.speed_mps = dist > 0.02 ? dist / dt : 0.0;  // a goal's last centimetres are no move
             return;
         }
         v.wanted_mps = speed;
