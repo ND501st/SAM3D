@@ -2718,6 +2718,11 @@ void ASimOsaVehicle::SetOutsideLook(bool bOutside)
 	}
 	Cabin->SetCabinHidden(bIsPost && bOutside);
 	SetDaylightShut(bIsPost && !bOutside);
+	// Out of the vehicle his eyes adapt as the outside views' do (the world's exposure, the night's floor: roadmap R8,
+	// docs/LIGHT.md section 8); the cabin's fixed exposure is for the closed compartment only.
+	CabinCamera->PostProcessSettings.bOverride_AutoExposureMinBrightness = !bOutside;
+	CabinCamera->PostProcessSettings.bOverride_AutoExposureMaxBrightness = !bOutside;
+	CabinCamera->PostProcessSettings.bOverride_AutoExposureBias = !bOutside;
 }
 
 bool ASimOsaVehicle::GoBody(USimWorldSubsystem* Sim, const simcore::MoveGoal& Goal)
