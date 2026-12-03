@@ -57,11 +57,20 @@ struct SkyClock {
     }
     // The moon at a session second, in the date's own year (the next one past its last day, the one before its first).
     MoonPosition MoonAtSession(double t_s) const {
+        return MoonAt(lat_deg, lon_deg, YearAt(t_s), DayOfYearAt(t_s), LocalHourAt(t_s) - utc_offset_h);
+    }
+    // The date's year at a session second: the next one past its last day, the one before its first.
+    int YearAt(double t_s) const {
         const int days = static_cast<int>(std::floor((start_local_h + t_s / 3600.0) / 24.0));
         const int doy = DayOfYearAt(t_s);
-        const int y = year + (days > 0 && doy < day_of_year ? 1 : 0) - (days < 0 && doy > day_of_year ? 1 : 0);
-        return MoonAt(lat_deg, lon_deg, y, doy, LocalHourAt(t_s) - utc_offset_h);
+        return year + (days > 0 && doy < day_of_year ? 1 : 0) - (days < 0 && doy > day_of_year ? 1 : 0);
     }
+    // The Julian day (UT) at a session second, in the date's own year (the moon's and the stars' clock).
+    double JulianDayAtSession(double t_s) const {
+        return JulianDay(YearAt(t_s), DayOfYearAt(t_s), LocalHourAt(t_s) - utc_offset_h);
+    }
+    // The local sidereal time in degrees at a session second (roadmap R8: the stars turn by it).
+    double LocalSiderealDegAtSession(double t_s) const { return LocalSiderealDeg(JulianDayAtSession(t_s), lon_deg); }
 };
 
 // ---------------------------------------------------------------------------------------------- light on the ground (S8)

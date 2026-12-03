@@ -11,6 +11,7 @@ class UPointLightComponent;
 class USpotLightComponent;
 class USimCabinComponent;
 class USimCrewBodiesComponent;
+class USimCrewTorchComponent;
 class USimCrewVoiceComponent;
 class USimPu12MastComponent;
 class USimViewComponent;
@@ -499,6 +500,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "SAM3D")
 	TObjectPtr<USimCrewBodiesComponent> CrewBodies;
 
+	/** The crew's hand torches at night (roadmap R8): L lights the player's own out of the vehicle, Shift+L its filter. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "SAM3D")
+	TObjectPtr<USimCrewTorchComponent> CrewTorch;
+
 	/** The crew's voices: their callouts on the intercom and the battery net (roadmap 8.10). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "SAM3D")
 	TObjectPtr<USimCrewVoiceComponent> CrewVoice;
@@ -545,6 +550,13 @@ private:
 	float BodyReportClock = 0.0f;
 
 	void HandleOutside(float DeltaSeconds, class APlayerController* Pc, USimWorldSubsystem* Sim);
+	/** -SimNightShots=<folder> (roadmap R8, docs/LIGHT.md section 8): after -SimShotDelay= seconds the player's crewman
+	 *  climbs down by a wheel, and the moon, the ground by his torch (blue, then white) and the vehicle are photographed;
+	 *  then the game quits. Start in a seat (?SimSeat=) at night (-SimTime=night or -SimHour=) with -SimTorch. */
+	void RunNightShots(USimWorldSubsystem* Sim, float DeltaSeconds);
+	FString NightShotFolder;
+	int32 NightShotStep = -1;  // -1 not asked yet, -2 not asked for
+	float NightShotClock = 0.0f;
 	/** F: the next climb where he stands. */
 	void Climb(USimWorldSubsystem* Sim);
 	/** Walked along simcore's legs to a goal; false (FeedbackText says why) if there is no way. */

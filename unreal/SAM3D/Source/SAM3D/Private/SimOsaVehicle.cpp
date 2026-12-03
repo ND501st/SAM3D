@@ -18,6 +18,7 @@
 #include "SimCabinComponent.h"
 #include "SimCabinHUD.h"
 #include "SimCrewBodiesComponent.h"
+#include "SimCrewTorchComponent.h"
 #include "SimCrewVoiceComponent.h"
 #include "SimPu12MastComponent.h"
 #include "SimViewComponent.h"
@@ -133,6 +134,8 @@ ASimOsaVehicle::ASimOsaVehicle()
 	Cabin->SetupAttachment(Root);
 	CrewBodies = CreateDefaultSubobject<USimCrewBodiesComponent>(TEXT("CrewBodies"));
 	CrewBodies->SetupAttachment(Cabin);
+	CrewTorch = CreateDefaultSubobject<USimCrewTorchComponent>(TEXT("CrewTorch"));
+	CrewTorch->SetupAttachment(Root);
 	CrewVoice = CreateDefaultSubobject<USimCrewVoiceComponent>(TEXT("CrewVoice"));
 	Views = CreateDefaultSubobject<USimViewComponent>(TEXT("Views"));
 	CrewAudio = CreateDefaultSubobject<USimCrewAudioComponent>(TEXT("CrewAudio"));
@@ -335,6 +338,162 @@ void ASimOsaVehicle::Tick(float DeltaSeconds)
 	// Not on a hand wheel: following a target is the player's own continuous work, and a hand on it looks like taking over.
 	const bool bHand = Top != nullptr && Top->Kind == TEXT("control") && (Help.bHesitating || Help.Level == TEXT("demonstrate"));
 	CrewBodies->SetGhostHand(StationId, bLesson ? LessonHand : (bHand ? Top->Control : FString()));
+	// The crew's torches (roadmap R8): the player's from his hand where he looks. L lights it (out of the vehicle, in
+	// the dark: inside the cabin's lamps serve), Shift+L changes its filter (white, blue, red, green). In a lesson L is the
+	// lesson's (the head onto the step's control).
+	CrewTorch->SetPlayer(bHoldingSeat ? StationId : FString(), CabinCamera->GetComponentLocation(), CabinCamera->GetComponentRotation());
+	if (KeysPc != nullptr && !bMenuOpen && !bLesson && KeysPc->WasInputKeyJustPressed(EKeys::L))
+	{
+		if (KeysPc->IsInputKeyDown(EKeys::LeftShift) || KeysPc->IsInputKeyDown(EKeys::RightShift))
+		{
+			FeedbackText = TEXT("Torch filter: ") + CrewTorch->CyclePlayerFilter();
+		}
+		else if (CrewTorch->TogglePlayerTorch())
+		{
+			FeedbackText = IsOutside() ? TEXT("Torch on") : TEXT("Torch: lit once you are out of the vehicle");
+		}
+		else
+		{
+			FeedbackText = TEXT("Torch off");
+		}
+		FeedbackSecondsLeft = 2.5f;
+	}
+	RunNightShots(Sim, DeltaSeconds);
+}
+
+void ASimOsaVehicle::RunNightShots(USimWorldSubsystem* Sim, float DeltaSeconds)
+{
+	if (NightShotStep == -1)
+	{
+		NightShotStep = -2;
+		if (FParse::Value(FCommandLine::Get(), TEXT("SimNightShots="), NightShotFolder) && !NightShotFolder.IsEmpty())
+		{
+			float Delay = 20.0f;
+			FParse::Value(FCommandLine::Get(), TEXT("SimShotDelay="), Delay);
+			NightShotStep = 0;
+			NightShotClock = -Delay;
+			UE_LOG(LogSAM3D, Log, TEXT("Night shots: into %s after %.0f s"), *NightShotFolder, Delay);
+		}
+	}
+	const simcore::ScenarioRunner* R = Sim != nullptr ? Sim->GetScenarioRunner() : nullptr;
+	if (NightShotStep < 0 || R == nullptr)
+	{
+		return;
+	}
+	NightShotClock += DeltaSeconds;
+	const simcore::SunLight& L = R->LightNow();
+	auto Quit = [this](const FString& Why)
+	{
+		UE_LOG(LogSAM3D, Log, TEXT("Night shots: %s"), *Why);
+		NightShotStep = -2;
+		FGenericPlatformMisc::RequestExit(false);
+	};
+	auto Shot = [this, &L](const TCHAR* Name)
+	{
+		const FString File = FPaths::Combine(NightShotFolder, Name);
+		FScreenshotRequest::RequestScreenshot(File, false, false);
+		UE_LOG(LogSAM3D, Log, TEXT("Night shot: %s (sun %.1f deg, moon %.1f deg up at %.0f deg, %.0f %% lit; the player's torch %s, %s)"), *File,
+			L.sun_elevation_deg, L.moon_elevation_deg, L.moon_azimuth_deg, L.moon_illuminated * 100.0,
+			CrewTorch->IsPlayerTorchLit() ? TEXT("lit") : TEXT("out"), UTF8_TO_TCHAR(CrewTorch->GetTorches().PlayerFilter().c_str()));
+		NightShotClock = 0.0f;
+		++NightShotStep;
+	};
+	// The moon's bearing in the vehicle's frame (Unreal's yaw is the azimuth: X north, Y east).
+	const double MoonYaw = FRotator::NormalizeAxis(L.moon_azimuth_deg - GetActorRotation().Yaw);
+	switch (NightShotStep)
+	{
+	case 0:
+	{
+		// Out by the nearest way down off the road's traffic side, his torch wanted.
+		if (NightShotClock < 0.0f)
+		{
+			return;
+		}
+		const simcore::VehicleDef* V = R->Vehicle();
+		if (V == nullptr || V->ways.empty() || !bHoldingSeat)
+		{
+			Quit(TEXT("no seat or no way down: start in a seat (?SimSeat=)"));
+			return;
+		}
+		const simcore::VehicleWayDown* Way = &V->ways.front();
+		for (const simcore::VehicleWayDown& W : V->ways)
+		{
+			if (!simcore::WayOnSide(W, R->TrafficSide()))
+			{
+				Way = &W;
+				break;
+			}
+		}
+		if (!CrewTorch->GetTorches().PlayerWants())
+		{
+			CrewTorch->TogglePlayerTorch();
+		}
+		if (!GoBody(Sim, simcore::MoveGoal::OnGround(R->Pose().ToEnu(Way->bottom_m))))
+		{
+			Quit(TEXT("could not go out: ") + FeedbackText);
+			return;
+		}
+		NightShotStep = 1;
+		NightShotClock = 0.0f;
+		return;
+	}
+	case 1:
+		if (Body == EBodyMode::Ground)
+		{
+			NightShotStep = 2;
+			NightShotClock = 0.0f;
+		}
+		else if (NightShotClock > 240.0f)
+		{
+			Quit(TEXT("never reached the ground"));
+		}
+		return;
+	case 2:
+		// The moon (or, with none up, the sky to the south), well up in the frame with the horizon below it.
+		BodyYawDeg = L.moon_elevation_deg > 0.0 ? MoonYaw : FRotator::NormalizeAxis(180.0 - GetActorRotation().Yaw);
+		BodyPitchDeg = L.moon_elevation_deg > 0.0 ? FMath::Clamp(L.moon_elevation_deg - 12.0, 8.0, 60.0) : 25.0;
+		if (NightShotClock > 5.0f)
+		{
+			Shot(TEXT("01_sky_moon.png"));
+		}
+		return;
+	case 3:
+		// The ground a few steps ahead, by his torch through its blue filter and by the moon.
+		BodyYawDeg = MoonYaw + 150.0;
+		BodyPitchDeg = -22.0;
+		if (NightShotClock > 3.0f)
+		{
+			Shot(TEXT("02_ground_torch_blue.png"));
+			for (int32 I = 0; I < 4 && CrewTorch->GetTorches().PlayerFilter() != "white"; ++I)
+			{
+				CrewTorch->CyclePlayerFilter();
+			}
+		}
+		return;
+	case 4:
+		if (NightShotClock > 3.0f)
+		{
+			Shot(TEXT("03_ground_torch_white.png"));
+		}
+		return;
+	case 5:
+	{
+		// Back at the vehicle, the horizon and the sky over it.
+		BodyYawDeg = FMath::RadiansToDegrees(FMath::Atan2(-OutFeet.Y, -OutFeet.X));
+		BodyPitchDeg = 4.0;
+		if (NightShotClock > 3.0f)
+		{
+			Shot(TEXT("04_vehicle.png"));
+		}
+		return;
+	}
+	default:
+		if (NightShotClock > 2.0f)
+		{
+			Quit(TEXT("done"));
+		}
+		return;
+	}
 }
 
 const FSimHelpStep* ASimOsaVehicle::HelpTop() const

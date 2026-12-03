@@ -143,6 +143,7 @@ add_executable(simcore_tests
   tests/test_scenery.cpp
   tests/test_world_map.cpp
   tests/test_light.cpp
+  tests/test_night.cpp
   tests/test_country_map.cpp
   tests/test_ground_data.cpp
   tests/test_ground_combat.cpp

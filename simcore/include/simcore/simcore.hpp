@@ -49,6 +49,7 @@
 #include "simcore/console_sync.hpp"
 #include "simcore/crew_body.hpp"
 #include "simcore/crew_mobility.hpp"
+#include "simcore/crew_torch.hpp"
 #include "simcore/crew_voice.hpp"
 #include "simcore/missions.hpp"
 #include "simcore/tutorial.hpp"

@@ -152,15 +152,33 @@ struct MoonPosition {
     double illuminated = 0.0;      // the lit share of the disc, 0 new to 1 full
 };
 
-// Where the moon stands and how much of it is lit, for a place, a year's day and a UTC hour. The Astronomical Almanac's
-// low-precision lunar formulas (ecliptic longitude to about 0.3 deg, latitude 0.2 deg, the horizontal parallax), the
-// sidereal time and the illuminated fraction of Meeus 1998 (ch. 12, 48), the phase angle taken as 180 deg less the
-// elongation (good to a few tenths of a degree). Unlike the sun's (the year taken as 2001), the moon's place depends on
-// the year: a raid's phase of the moon is its date's.
-inline MoonPosition MoonAt(double lat_deg, double lon_deg, int year, int day_of_year, double utc_hours) {
-    const double jd = JulianDay(year, day_of_year, utc_hours);
+// The Greenwich mean sidereal time in degrees 0-360 at a Julian day (UT), Meeus 1998 eq. 12.4.
+inline double GreenwichSiderealDeg(double jd) {
     const double d = jd - 2451545.0;
     const double t = d / 36525.0;
+    double g = std::fmod(280.46061837 + 360.98564736629 * d + 0.000387933 * t * t - t * t * t / 38710000.0, 360.0);
+    return g < 0.0 ? g + 360.0 : g;
+}
+
+// The local mean sidereal time in degrees 0-360: the right ascension on the meridian (longitude east positive).
+inline double LocalSiderealDeg(double jd, double lon_deg) {
+    double l = std::fmod(GreenwichSiderealDeg(jd) + lon_deg, 360.0);
+    return l < 0.0 ? l + 360.0 : l;
+}
+
+// The moon's geocentric place at a Julian day (UT taken for TD: a minute's difference, a hundredth of a degree): the
+// Astronomical Almanac's low-precision lunar formulas (ecliptic longitude to about 0.3 deg, latitude 0.2 deg, the
+// horizontal parallax), equatorial with the obliquity of J2000 (the Almanac's 0.9175 and 0.3978).
+struct MoonEquatorial {
+    double ra_rad = 0.0;          // right ascension 0-2pi
+    double dec_rad = 0.0;
+    double ecl_lon_deg = 0.0;     // ecliptic longitude and latitude, of date
+    double ecl_lat_deg = 0.0;
+    double parallax_deg = 0.95;   // horizontal parallax
+};
+
+inline MoonEquatorial MoonEquatorialAt(double jd) {
+    const double t = (jd - 2451545.0) / 36525.0;
     const auto sind = [](double deg) { return std::sin(DegToRad(deg)); };
     const auto cosd = [](double deg) { return std::cos(DegToRad(deg)); };
     const double lambda = 218.32 + 481267.881 * t + 6.29 * sind(135.0 + 477198.87 * t) - 1.27 * sind(259.3 - 413335.36 * t) +
@@ -168,22 +186,61 @@ inline MoonPosition MoonAt(double lat_deg, double lon_deg, int year, int day_of_
                           0.11 * sind(186.5 + 966404.03 * t);
     const double beta = 5.13 * sind(93.3 + 483202.02 * t) + 0.28 * sind(228.2 + 960400.89 * t) - 0.28 * sind(318.3 + 6003.15 * t) -
                         0.17 * sind(217.6 - 407332.21 * t);
-    const double parallax = 0.9508 + 0.0518 * cosd(135.0 + 477198.87 * t) + 0.0095 * cosd(259.3 - 413335.36 * t) +
-                            0.0078 * cosd(235.7 + 890534.22 * t) + 0.0028 * cosd(269.9 + 954397.74 * t);
-    // Equatorial: the direction cosines with the obliquity of J2000 (the Almanac's 0.9175 and 0.3978).
+    MoonEquatorial q;
+    q.parallax_deg = 0.9508 + 0.0518 * cosd(135.0 + 477198.87 * t) + 0.0095 * cosd(259.3 - 413335.36 * t) +
+                     0.0078 * cosd(235.7 + 890534.22 * t) + 0.0028 * cosd(269.9 + 954397.74 * t);
     const double l = cosd(beta) * cosd(lambda);
     const double m = 0.9175 * cosd(beta) * sind(lambda) - 0.3978 * sind(beta);
     const double n = 0.3978 * cosd(beta) * sind(lambda) + 0.9175 * sind(beta);
-    const double ra = std::atan2(m, l);
-    const double dec = std::asin(Clamp(n, -1.0, 1.0));
+    q.ra_rad = std::atan2(m, l);
+    if (q.ra_rad < 0.0) q.ra_rad += kTwoPi;
+    q.dec_rad = std::asin(Clamp(n, -1.0, 1.0));
+    q.ecl_lon_deg = std::fmod(lambda, 360.0);
+    if (q.ecl_lon_deg < 0.0) q.ecl_lon_deg += 360.0;
+    q.ecl_lat_deg = beta;
+    return q;
+}
+
+// The rotation from the horizon frame to the equatorial one (roadmap R8, the night sky): a direction given as its north,
+// east and up parts at latitude `lat_deg` under the local sidereal time `lst_deg` becomes x towards right ascension 0
+// on the equator, y towards right ascension 6 h, z towards the north celestial pole. Rows of the matrix, each taking
+// (north, east, up). Its transpose takes a star's equatorial direction back to the horizon.
+struct HorizonToEquatorial {
+    Vec3 row_x, row_y, row_z;
+    Vec3 ToEquatorial(const Vec3& neu) const { return {Dot(row_x, neu), Dot(row_y, neu), Dot(row_z, neu)}; }
+    Vec3 ToHorizon(const Vec3& eq) const { return row_x * eq.x + row_y * eq.y + row_z * eq.z; }
+};
+
+inline HorizonToEquatorial HorizonToEquatorialAt(double lat_deg, double lst_deg) {
+    const double sp = std::sin(DegToRad(lat_deg)), cp = std::cos(DegToRad(lat_deg));
+    const double st = std::sin(DegToRad(lst_deg)), ct = std::cos(DegToRad(lst_deg));
+    // The hour angle H = LST - RA: cos(dec) cos(H) = cp up - sp north, cos(dec) sin(H) = -east, sin(dec) = sp up + cp north.
+    HorizonToEquatorial m;
+    m.row_x = {-sp * ct, -st, cp * ct};
+    m.row_y = {-sp * st, ct, cp * st};
+    m.row_z = {cp, 0.0, sp};
+    return m;
+}
+
+// Where the moon stands and how much of it is lit, for a place, a year's day and a UTC hour. The Astronomical Almanac's
+// low-precision lunar formulas (MoonEquatorialAt), the sidereal time and the illuminated fraction of Meeus 1998 (ch. 12,
+// 48), the phase angle taken as 180 deg less the elongation (good to a few tenths of a degree). Unlike the sun's (the
+// year taken as 2001), the moon's place depends on the year: a raid's phase of the moon is its date's.
+inline MoonPosition MoonAt(double lat_deg, double lon_deg, int year, int day_of_year, double utc_hours) {
+    const double jd = JulianDay(year, day_of_year, utc_hours);
+    const double d = jd - 2451545.0;
+    const auto sind = [](double deg) { return std::sin(DegToRad(deg)); };
+    const auto cosd = [](double deg) { return std::cos(DegToRad(deg)); };
+    const MoonEquatorial q = MoonEquatorialAt(jd);
+    const double ra = q.ra_rad;
+    const double dec = q.dec_rad;
     // The local sidereal time (Meeus 12.4) and the hour angle.
-    const double gmst_deg = std::fmod(280.46061837 + 360.98564736629 * d + 0.000387933 * t * t, 360.0);
-    const double hour_angle = DegToRad(gmst_deg + lon_deg) - ra;
+    const double hour_angle = DegToRad(LocalSiderealDeg(jd, lon_deg)) - ra;
     const double lat = DegToRad(lat_deg);
     const double sin_el = std::sin(lat) * std::sin(dec) + std::cos(lat) * std::cos(dec) * std::cos(hour_angle);
     MoonPosition p;
     const double geo_el = std::asin(Clamp(sin_el, -1.0, 1.0));
-    p.elevation_rad = geo_el - DegToRad(parallax) * std::cos(geo_el);
+    p.elevation_rad = geo_el - DegToRad(q.parallax_deg) * std::cos(geo_el);
     const double east = -std::cos(dec) * std::sin(hour_angle);
     const double north = std::sin(dec) * std::cos(lat) - std::cos(dec) * std::sin(lat) * std::cos(hour_angle);
     p.azimuth_rad = std::atan2(east, north);
@@ -191,7 +248,7 @@ inline MoonPosition MoonAt(double lat_deg, double lon_deg, int year, int day_of_
     // The sun's ecliptic longitude that day (the Almanac's, this time in the real year) and the elongation.
     const double g = 357.528 + 0.9856003 * d;
     const double sun_lambda = 280.460 + 0.9856474 * d + 1.915 * sind(g) + 0.020 * sind(2.0 * g);
-    const double cos_elong = Clamp(cosd(beta) * cosd(lambda - sun_lambda), -1.0, 1.0);
+    const double cos_elong = Clamp(cosd(q.ecl_lat_deg) * cosd(q.ecl_lon_deg - sun_lambda), -1.0, 1.0);
     p.phase_angle_rad = kPi - std::acos(cos_elong);
     p.illuminated = 0.5 * (1.0 + std::cos(p.phase_angle_rad));
     return p;

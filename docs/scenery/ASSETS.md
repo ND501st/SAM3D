@@ -20,6 +20,10 @@ or licence: `9k31-strela-1-sa-9-gaskin.zip`, `bmp-1p.zip`, `btr-70.zip`, `mt-lbm
 The map's ground and ribbon textures (`art/map/textures/`, S9) are not third-party art: `tools/map_textures.py` draws
 them from seeded noise, so they are the project's own and need no entry.
 
+The night sky's star texture (`art/sky/T_SkyStars.png`, roadmap R8, `docs/LIGHT.md` section 8) is the same:
+`tools/sky_textures.py` draws it from `data/scenery/night_sky.json` (catalogue places and a seeded scatter), so
+it needs no entry. The moon's disc is drawn in the sky material's code, from no texture.
+
 ## The register: `data/scenery/assets.json`
 
 Read by `simcore::scenery::AssetRegister` (`simcore/scenery/asset_register.hpp`), in Unreal by `FSimMapAssets`.

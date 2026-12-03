@@ -176,7 +176,12 @@ server or alone, the local runner's clock is the sky's. A new scenario forgets t
   needs the mission's clock moved into the sun's dusk, and its tests' times with it. Three air-war tests written on
   the buckets' hours (`test_c2.cpp`'s alert pools and on-call package, `test_c2_live.cpp`'s nomination) pin the tuned
   theatre undated the same way (`Buckets`).
-- The moon is in simcore only: Unreal draws no moon and its night light is not raised by it.
+- The night sky (section 8) is drawn only by `ASimSkyWeatherActor`: a level with its own sun (OsaPractice's
+  CesiumSunSky) gets no stars, moon or night floor. Planets are not drawn; precession from J2000 to 1985 (about
+  0.4 degree) is ignored; the bright stars' places are as remembered, not checked line by line against the
+  catalogue; the moon's disc has no libration or position angle.
+- The crew's torches are seen by nobody yet: `PerceptionFeed::Torch` is built and tested, but the runner does not
+  call it (a few lines in `UpdatePerception`, once the track-O merge is in). See `docs/crew/17_TORCH.md`.
 - The Unreal side (S8's `ClientReceiveSky`) is compiled but not yet looked at in a session with a client.
 - `brown_1952`'s twilight illuminance table is from memory, not a fetched copy; its values should be checked against
   the text (`docs/SOURCES.md`).
@@ -184,3 +189,54 @@ server or alone, the local runner's clock is the sky's. A new scenario forgets t
   9Ш33's camera.
 - The Pact's massed-strike sample carries no ARM (no Pact strike package in the seeds searched had one); the ARM drill is
   shown by the Pact's DEAD sample. The rebels' dusk raid runs on into the dark by its end, as its planner's clock had it.
+
+## 8. The night sky in Unreal (roadmap R8, 2 December 2026)
+
+Before R8 the game went pitch black at night: the real night is 18 to 26 stops below the day, past the auto-exposure's
+floor, and nothing lit it (no moon light, a black sky light, a haze glowing with the day's colour). Now the night is
+drawn from the same sky clock as the simulation's light.
+
+**In simcore** (`simcore/solar.hpp`, `light.hpp`; tested in `tests/test_night.cpp`):
+
+- `GreenwichSiderealDeg(jd)` and `LocalSiderealDeg` (`meeus_1998` eq. 12.4), checked against Meeus's examples 12.a and
+  12.b to a hundred-thousandth of a degree.
+- `MoonEquatorialAt(jd)`: the Almanac's lunar formulas `MoonAt` already used, now giving the moon's right ascension,
+  declination, ecliptic place and parallax; checked against Meeus's example 47.a (the low-precision series is good to
+  about 0.3 degree).
+- `HorizonToEquatorialAt(lat, lst)`: the rotation from the horizon (north, east, up; Unreal's X, Y, Z) to the equator
+  of date, which the sky dome turns the stars by.
+- `SkyClock::JulianDayAtSession`, `LocalSiderealDegAtSession`, `YearAt` (the session may run into a new year).
+
+**In Unreal** (`ASimSkyWeatherActor`, `SimNightLook.h`):
+
+- *The look.* The night's light is mapped, not shown at its real value: the exposure stops at a floor
+  (`NightFloorEv100`, -4), and the light below it is shown by a power law between a moonless night (0.001 lux, shown
+  `MoonlessStops` -5.5 below the floor's mid grey) and a full moon high (0.25 lux, `FullMoonStops` -2). So a moonless
+  night is dark but the horizon and a vehicle near you can be made out, a full moon lets you read the ground, and
+  neither looks like day. `FSimNightLook` holds the mapping for every light drawn at night (the moon, the torches).
+- *The twilight.* Below the horizon the sun lights only the atmosphere; its intensity is raised by a gain so the glow
+  it gives is the mapped twilight, coming in over the last three degrees and gone in the full night.
+- *The moon's light.* A second atmosphere directional light (index 1) at the moon's place, its intensity the moon's
+  share of the mapped night (`SunLight::moon_lux`, `krisciunas_schaefer_1991`), a little blue (the night eye's colour,
+  Purkinje). Its own disc in the atmosphere is turned off: the dome draws it.
+- *The sky dome* (`M_SkyNight`, made by `tools/ue_make_sky_assets.py`): an IsSky material on the engine's sky sphere,
+  scaled to 1,000 km. Its emissive is the sky atmosphere's own luminance plus a Custom node that draws:
+  - the stars and the Milky Way from `art/sky/T_SkyStars.png` (RA, Dec), turned by the sidereal time, dimmed by the
+    air mass (Kasten and Young's formula, `ExtinctionMagPerAirmass` 0.2) and faded in as the sun goes down;
+  - the airglow, the moonless sky's own light, brighter towards the horizon (van Rhijn), set so that the dome, caught by
+    the sky light, gives the moonless night's mapped light;
+  - the moon's disc at its place, lit from the sun's side (so its phase is the true one), with darker maria, a little
+    earthshine on its dark part and a faint halo.
+- *The haze* glows by the light there is, so the fog no longer shines at night.
+- Command-line switches to tune by eye: `-SimNoNightSky` (the old black), `-SimNightFloorEv=`, `-SimMoonlessStops=`,
+  `-SimFullMoonStops=`, `-SimStarGain=`, `-SimMilkyWayGain=`, `-SimMoonDiscGain=`. The actor logs the night's numbers
+  every ten minutes of the session's clock ("Sky: night light: ...").
+
+**The star texture** (`tools/sky_textures.py`, `data/scenery/night_sky.json`): procedural, no third-party art. 84
+named bright stars at their catalogue places, magnitudes and colours (`bsc5`), 9,000 fainter ones scattered at random
+down to magnitude 6.5 (seed 1985: the right count, not the right places), and the Milky Way as a band along the
+galactic equator (`iau_galactic_1958`'s pole and centre) with its bulge towards Sagittarius, the Cygnus star clouds and
+the Great Rift (game values for their widths). RGB is the stars (sRGB), alpha the Milky Way (linear). Regenerate with
+`python tools/sky_textures.py` (about two minutes), then re-import with the asset script.
+
+The crew's torches at night are `docs/crew/17_TORCH.md`.
