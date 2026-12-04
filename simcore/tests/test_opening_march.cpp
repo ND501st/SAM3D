@@ -10,6 +10,7 @@
 
 #include "simcore/campaign/campaign_save.hpp"
 #include "simcore/campaign/mission_session.hpp"
+#include "simcore/helper.hpp"
 #include "simcore/nav/session.hpp"
 #include "test_framework.hpp"
 
@@ -378,6 +379,203 @@ SC_TEST("opening march (O6): the Osa's crew hears «К маршу!» on the batt
     // At the main position: one «Ориентировать машину!» on the new Qc, the gyro on the vehicle's true heading, no loop.
     SC_EXPECT(orient >= 1 && orient <= 2);
     SC_EXPECT(osa->Oriented() && osa->OrientedAtHalt() && osa->Engagement().QcKnown());
+}
+
+SC_TEST("opening march (O6): a player commander following the helper gives «К маршу!» once; his crew stows and the Osa leaves with the battery") {
+    // The owner's campaign (4 Dec 2026): the helper owed «К маршу!» again every step while the crew stowed, the player gave
+    // it again each time, every stowing drill began afresh, and the Osa left an hour behind its battery.
+    campaign::CampaignsData cd;
+    std::string e;
+    SC_EXPECT(campaign::LoadCampaignsData(kData, "campaign/campaigns.json", cd, &e));
+    campaign::MissionSessionDef md;
+    campaign::CampaignSave header;
+    SC_EXPECT(campaign::NewCampaign(cd, "nato", kData, "osa:commander", md, header, &e));
+    campaign::MissionSession s;
+    SC_EXPECT(s.Start(md, kData, &e));
+    ScenarioRunner* osa = s.Osa();
+    SC_EXPECT(osa != nullptr);
+    if (osa == nullptr) return;
+    SC_EXPECT(osa->TakeSeat("commander", "Player"));
+    osa->SetHelper(true);
+    HelpFollower f("commander");  // he does what the helper shows
+    const ScenarioRunner& post = s.Runner();
+    // He has his crew deploy in the park first (as the helper had him do in the owner's save): the march needs a stow.
+    for (int i = 0; i < 40; ++i) s.Step(0.05);
+    SC_EXPECT(osa->GiveCrewOrder("order_k_boyu"));
+    // Once he has heard «К маршу!» the aiming circle out ahead is no longer his to set up (the owner's campaign, 4 Dec
+    // 2026: it stayed above the order, and the game's N, which cannot do a job outside, gave nothing).
+    const std::string survey = osa->Console().orientation.survey_control;
+    int survey_after = 0, heard_samples = 0;
+    double others_s = -1.0, own_s = -1.0;
+    for (long long i = 0; osa->Time() < 8.0 * 3600.0; ++i) {
+        s.Step(0.05);
+        f.Update(*osa);
+        const Battery* b = post.GetBattery();
+        const Battery::Vehicle* v = b != nullptr ? b->Find(s.OsaCallsign()) : nullptr;
+        if (v == nullptr) break;
+        const command::BatteryOrderNet* net = post.GetBatteryOrders();
+        if (i % 20 == 0 && net != nullptr && v->absent && v->speed_mps <= 0.1) {
+            const std::vector<command::BatteryOrderRecord>& book = net->Book().Orders();
+            for (int k = static_cast<int>(book.size()) - 1; k >= 0; --k) {
+                if (book[static_cast<std::size_t>(k)].kind != "march") continue;
+                if (net->Heard(k, s.OsaCallsign())) {
+                    ++heard_samples;
+                    for (const HelpStep& h : HelpMoves(*osa, "commander")) survey_after += h.control == survey ? 1 : 0;
+                }
+                break;
+            }
+        }
+        for (const Battery::Vehicle& bv : b->Vehicles()) {
+            if (others_s < 0.0 && bv.def.id != s.OsaCallsign() && !bv.away && bv.speed_mps > 0.1) others_s = osa->Time();
+        }
+        if (v->speed_mps > 0.1) {
+            own_s = osa->Time();
+            break;
+        }
+    }
+    int marches = 0, restarted = 0, stowed = 0;
+    for (const ScenarioRunner::GivenOrder& o : osa->OrdersGiven()) marches += o.order == "order_march" ? 1 : 0;
+    for (const DebriefEntry& en : osa->Log().Entries()) {
+        if (en.what.rfind("stow", 0) != 0) continue;
+        restarted += en.detail == "superseded" ? 1 : 0;
+        stowed += en.detail.empty() ? 1 : 0;
+    }
+    std::printf("    the battery moved off at %.0f s, the Osa at %.0f s; «К маршу!» given %d times, stowing drills begun %d times, "
+                "afresh %d times; the follower made %d moves; the aiming circle shown %d times in %d s after he heard the march\n",
+                others_s, own_s, marches, stowed, restarted, f.Moves(), survey_after, heard_samples);
+    SC_EXPECT(others_s > 0.0 && own_s > 0.0);
+    SC_EXPECT(heard_samples > 0 && survey_after == 0);
+    SC_EXPECT(stowed >= 1);  // the crew had something to stow
+    SC_EXPECT(marches >= 1 && marches <= 2);
+    SC_EXPECT(restarted == 0);
+    SC_EXPECT(own_s - others_s < 600.0);
+}
+
+namespace {
+
+// The player commands the Osa with the helper on: his crew deploys where it stands without the vehicle's Qc (the aiming
+// circle his to set up), then the battery commander's order takes the vehicle off: «К бою!» at a place 5 km off, or a
+// march 5 km along. From some seconds after he has heard it he does what the helper shows; in those seconds he looks at
+// what it shows (in the game the aiming circle stayed there, above «К маршу!»).
+struct MoveOffRun {
+    bool started = false;
+    bool deployed = false;      // not stowed when the order came
+    int survey_before = 0;      // seconds the aiming circle was shown before the order
+    int survey_after = 0;       // and after he heard it, before the vehicle moved
+    int marches = 0;            // «К маршу!» given
+    double moved_s = -1.0;      // the vehicle off
+    int moved_unlocked = 0;     // steps it moved with the launcher-antenna unit unlocked
+    double goal_m = 0.0;        // its place from where it stood
+};
+
+MoveOffRun DeployedThenMovedOff(BatteryOrder::Kind kind) {
+    MoveOffRun out;
+    campaign::CampaignsData cd;
+    std::string e;
+    if (!campaign::LoadCampaignsData(kData, "campaign/campaigns.json", cd, &e)) return out;
+    campaign::MissionSessionDef md;
+    campaign::CampaignSave header;
+    if (!campaign::NewCampaign(cd, "nato", kData, "osa:commander", md, header, &e)) return out;
+    campaign::MissionSession s;
+    if (!s.Start(md, kData, &e)) return out;
+    ScenarioRunner* osa = s.Osa();
+    if (osa == nullptr || !osa->TakeSeat("commander", "Player")) return out;
+    osa->SetHelper(true);
+    ScenarioRunner& post = s.Runner();
+    const CrewTask* stowed_task = osa->Def().crew_data.FindTask("stowed");
+    // On the way the launcher-antenna unit stays locked; the search radar may search on the move («Поиск в движении!»).
+    std::vector<Condition> locked;
+    if (stowed_task != nullptr) {
+        for (const Condition& c : stowed_task->conditions) {
+            if (c.kind == Condition::Kind::SubsystemIs && c.id == "apu_free") locked.push_back(c);
+        }
+    }
+    if (locked.empty()) return out;
+    auto apu_locked = [&]() { return osa->Console().equipment.AllHold(locked, osa->Console().panel); };
+    const std::string survey = osa->Console().orientation.survey_control;
+    auto survey_shown = [&]() {
+        for (const HelpStep& h : HelpMoves(*osa, "commander")) {
+            if (h.kind == HelpStep::Kind::Control && h.control == survey) return true;
+        }
+        return false;
+    };
+    // He has his crew deploy where they stand, as the helper shows him, and the aiming circle is his to set up.
+    for (int i = 0; i < 40; ++i) s.Step(0.05);
+    if (!osa->GiveCrewOrder("order_k_boyu")) return out;
+    for (int i = 0; i < 20 * 60; ++i) {
+        s.Step(0.05);
+        if (i % 20 == 0) out.survey_before += survey_shown() ? 1 : 0;
+    }
+    out.deployed = stowed_task != nullptr && !osa->Console().equipment.AllHold(stowed_task->conditions, osa->Console().panel);
+    const Battery::Vehicle* v = post.GetBattery() != nullptr ? post.GetBattery()->Find(s.OsaCallsign()) : nullptr;
+    if (v == nullptr) return out;
+    const Vec3 from = v->position;
+    BatteryOrder o;
+    o.kind = kind;
+    if (kind == BatteryOrder::Kind::March) {
+        o.route = {from, Vec3{from.x + 5000.0, from.y, from.z}};
+    } else {
+        o.covered = Vec3{from.x + 5000.0, from.y, 0.0};
+        o.axis_deg = 90.0;
+    }
+    if (!post.OrderBattery(o)) return out;
+    const command::BatteryOrderNet* net = post.GetBatteryOrders();
+    if (net == nullptr || net->Book().Orders().empty()) return out;
+    const int order = static_cast<int>(net->Book().Orders().size()) - 1;
+    out.started = true;
+    HelpFollower f("commander");
+    double heard_s = -1.0;
+    const double until_s = osa->Time() + 2.0 * 3600.0;
+    for (long long i = 0; osa->Time() < until_s; ++i) {
+        s.Step(0.05);
+        if (heard_s < 0.0 && net->Heard(order, s.OsaCallsign())) heard_s = osa->Time();
+        if (heard_s >= 0.0 && osa->Time() >= heard_s + 5.0) f.Update(*osa);
+        v = post.GetBattery()->Find(s.OsaCallsign());
+        if (v == nullptr) break;
+        out.goal_m = std::hypot(v->goal.x - from.x, v->goal.y - from.y);
+        if (v->speed_mps > 0.1) {
+            if (out.moved_s < 0.0) out.moved_s = osa->Time();
+            out.moved_unlocked += apu_locked() ? 0 : 1;
+            if (std::hypot(v->position.x - from.x, v->position.y - from.y) > 300.0) break;
+        } else if (out.moved_s < 0.0 && i % 20 == 0 && heard_s >= 0.0) {
+            out.survey_after += survey_shown() ? 1 : 0;
+        }
+    }
+    for (const ScenarioRunner::GivenOrder& g : osa->OrdersGiven()) out.marches += g.order == "order_march" ? 1 : 0;
+    return out;
+}
+
+void PrintMoveOff(const MoveOffRun& r) {
+    std::printf("    the aiming circle shown %d s before the order, %d s after he heard it; «К маршу!» given %d times; the Osa moved at "
+                "%.0f s, the launcher-antenna unit unlocked %d steps of it; its goal %.0f m off\n",
+                r.survey_before, r.survey_after, r.marches, r.moved_s, r.moved_unlocked, r.goal_m);
+}
+
+}  // namespace
+
+SC_TEST("opening march (O6): a launcher deployed kilometres from its place in the battery's «К бою!»: its crew stows, then it drives there") {
+    // The owner's save (4 Dec 2026): the Osa deployed in the old position, «К бою!» reached it by a messenger at the new one
+    // 3 km off, and it drove there with the radar up and the launcher unlocked.
+    const MoveOffRun r = DeployedThenMovedOff(BatteryOrder::Kind::CombatFormation);
+    PrintMoveOff(r);
+    SC_EXPECT(r.started && r.deployed && r.survey_before > 0);
+    SC_EXPECT(r.goal_m > 1000.0);  // out of the area: a drive
+    SC_EXPECT(r.survey_after == 0);
+    SC_EXPECT(r.marches >= 1);
+    SC_EXPECT(r.moved_s > 0.0);
+    SC_EXPECT(r.moved_unlocked == 0);
+}
+
+SC_TEST("opening march (O6): a player commander deployed without his Qc hears «К маршу!»: the aiming circle is no longer shown above it") {
+    // The owner's campaign (4 Dec 2026): all through the battery's march order its player commander was shown the aiming
+    // circle to set up out ahead, a job the helper's N cannot do, above «К маршу!» itself; N gave nothing and the Osa stayed.
+    const MoveOffRun r = DeployedThenMovedOff(BatteryOrder::Kind::March);
+    PrintMoveOff(r);
+    SC_EXPECT(r.started && r.deployed && r.survey_before > 0);
+    SC_EXPECT(r.survey_after <= 1);  // a duty owed each step goes a second after it is not (its keep_s); before, 6 s and on
+    SC_EXPECT(r.marches >= 1);
+    SC_EXPECT(r.moved_s > 0.0);
+    SC_EXPECT(r.moved_unlocked == 0);
 }
 
 SC_TEST("opening march (O6): the Osa's commander, briefing his crew in the park before the march, says where they go, not that they stand there") {

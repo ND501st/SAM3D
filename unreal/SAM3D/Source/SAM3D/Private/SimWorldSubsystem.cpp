@@ -1951,6 +1951,11 @@ bool USimWorldSubsystem::DoHelpMove(const FString& Station, FString& OutWhy)
 		OutWhy = TEXT("no scenario");
 		return false;
 	}
+	// The first move it can make, as the helper's follower in the tests does (simcore/helper.hpp, HelpFollower): one it
+	// cannot do from here (a job outside: the aiming circle out ahead) is passed over for the next, and named. Before, N
+	// tried only the first, said "That is done outside" every time, and «К маршу!» below it was never given (the owner's
+	// campaign, 4 Dec 2026).
+	FString Refused;
 	for (const simcore::HelpStep& S : simcore::HelpMoves(*Runner, ToStd(Station)))
 	{
 		if (S.kind == simcore::HelpStep::Kind::Wait || S.kind == simcore::HelpStep::Kind::Halt || !S.blocked.empty())
@@ -1958,12 +1963,19 @@ bool USimWorldSubsystem::DoHelpMove(const FString& Station, FString& OutWhy)
 			continue;  // a wait has nothing to do; the halt is the driver's brake (his keys)
 		}
 		std::string Why;
-		const bool bDone = simcore::HelpDo(*Runner, S, &Why);
-		OutWhy = bDone ? ToF(S.text) : ToF(S.text + ": " + Why);
-		BroadcastNewDebriefEntries();
-		return bDone;
+		if (simcore::HelpDo(*Runner, S, &Why))
+		{
+			OutWhy = Refused.IsEmpty() ? ToF(S.text) : ToF(S.text) + TEXT("   (passed over: ") + Refused + TEXT(")");
+			BroadcastNewDebriefEntries();
+			return true;
+		}
+		if (Refused.IsEmpty())
+		{
+			Refused = ToF(S.text + ": " + Why);
+		}
 	}
-	OutWhy = TEXT("nothing to do now");
+	OutWhy = Refused.IsEmpty() ? FString(TEXT("nothing to do now")) : Refused;
+	BroadcastNewDebriefEntries();
 	return false;
 }
 

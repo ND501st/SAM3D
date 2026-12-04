@@ -1762,13 +1762,16 @@ private:
         PostFormation f;
         const Vec3 ours = OurBatteryAt();
         f.batteries.push_back(ours);
+        if (!OursAtRest()) f.positions.push_back(ours);
         if (campaign_) {
             const airwar::TheatreDef& th = campaign_->Data().theatre;
             for (const std::string& id : posts_data_.batteries) {
                 for (std::size_t i = 0; i < th.objects.size(); ++i) {
                     if (th.objects[i].id != id) continue;
                     const Vec3 at = FromTheatre(campaign_->Truth()[i].pos);
-                    if (std::hypot(at.x - ours.x, at.y - ours.y) <= posts_data_.formation_m) f.batteries.push_back(at);
+                    if (std::hypot(at.x - ours.x, at.y - ours.y) > posts_data_.formation_m) continue;
+                    f.batteries.push_back(at);
+                    f.positions.push_back(at);
                 }
             }
         }
@@ -1804,6 +1807,14 @@ private:
         }
         const Vec3 c = BatteryCentre();
         return Vec3{c.x, c.y, 0.0};
+    }
+    // The battery relieved and gone to rest at the regiment's rear (on its way there, resting, or rested and not yet given
+    // another task): not a firing position the posts keep clear of, for it rests by the ТПУ. Before it sets off it stands
+    // at its firing position still.
+    bool OursAtRest() const {
+        const ScenarioRunner& r = *runner_;
+        if (!r.HasTask() || relief_d_.task.id.empty() || r.Task().id != relief_d_.task.id) return false;
+        return relief_state_ == Relief::None || rest_until_s_ >= 0.0 || posts_march_to_ == r.Task().main;
     }
     // A post's drive between two places on the roads (the staff's cars), else across country.
     double PostDriveS(const Vec3& a, const Vec3& b) const {
@@ -2037,6 +2048,8 @@ private:
             gathering_seen_ = g.id;
             osa.GoToGathering(g.at, "the combat order " + g.way, g.call_from, g.call);
         }
+        // He is seen coming: the battery commander waits for him (capped) before he begins.
+        post.ComingToGathering(osa_callsign_, g.end_s >= 0.0 && osa.CommanderGoingToGathering() && !osa.CommanderNear(g.at, near_m));
         const std::vector<SceneLine>& lines = post.SceneLines();
         for (; scene_seen_ < lines.size(); ++scene_seen_) {
             const SceneLine& sl = lines[scene_seen_];

@@ -172,6 +172,38 @@ SC_TEST("battery mission (14.3): the commander's sequence timed to the ready-by:
     SC_EXPECT_NEAR(p.ready_s, 2040.0 + 600.0, 1e-9);
 }
 
+// The owner's campaign, 4 Dec 2026: the battery resting at the regiment's rear, its launchers round the place and its post
+// 1.2 km from it, was marched out and back to where it stood when the resumed session gave it its task again.
+SC_TEST("battery mission (14.3): a task at the place the launchers stand round, the post over a kilometre from it: no march") {
+    ScenarioDef def;
+    ConsoleData console;
+    std::string error;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_mission_cover.json", kData, def, console, &error));
+    if (!def.has_task || !def.nav) return;
+    ScenarioRunner r(std::move(def), std::move(console));
+    r.Step(0.05);
+    const Battery* b = r.GetBattery();
+    SC_EXPECT(r.TaskReceivedS() < 0.0 && b != nullptr && b->Own() != nullptr && r.MutableNav() != nullptr);
+    if (b == nullptr || b->Own() == nullptr || r.MutableNav() == nullptr) return;
+    // Before the regiment's order reaches him, its main position moved to beyond the launchers' middle from his post, so
+    // that the post stands 1.2 km from it and the launchers' middle in its area.
+    const Vec3 c = r.LaunchersCentre();
+    const Vec3 post = b->Own()->position;
+    const double d = std::hypot(c.x - post.x, c.y - post.y);
+    SC_EXPECT(d > 300.0);
+    if (!(d > 300.0)) return;
+    const double s = 1200.0 - d > 0.0 ? 1200.0 - d : 0.0;
+    const Vec3 at{c.x + (c.x - post.x) / d * s, c.y + (c.y - post.y) / d * s, 0.0};
+    r.MutableNav()->MutableAnchors().Put(r.Task().main, "place", {at.x, at.y}, "where the launchers stand");
+    SC_EXPECT(std::hypot(at.x - post.x, at.y - post.y) > 1000.0 && std::hypot(at.x - c.x, at.y - c.y) < 1000.0);
+    while (!r.Finished() && r.TaskReceivedS() < 0.0 && r.Time() < 1800.0) r.Step(0.05);
+    std::printf("    the post %.0f m from the launchers' middle, %.0f m from the main position; the task received %.0f s, «К маршу!» %s\n",
+                d, std::hypot(at.x - post.x, at.y - post.y), r.TaskReceivedS(),
+                r.TaskPlan().march_at_s < 0.0 ? "none" : r.TaskClock(r.TaskPlan().march_at_s).c_str());
+    SC_EXPECT(r.TaskReceivedS() > 0.0);
+    SC_EXPECT(r.TaskPlan().planned && r.TaskPlan().march_at_s < 0.0);
+}
+
 SC_TEST("battery mission (14.5): what the order ends in, by the mission's kind") {
     campaign::PlanSequence seq;
     SC_EXPECT(campaign::LoadPlanSequence(kData, "campaign/battery_plan.json", seq));

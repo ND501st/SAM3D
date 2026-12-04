@@ -551,6 +551,8 @@ private:
 	bool GoBody(USimWorldSubsystem* Sim, const simcore::MoveGoal& Goal);
 	/** The led walk's camera, and what he becomes when it ends. */
 	void FollowGuide(USimWorldSubsystem* Sim, float DeltaSeconds);
+	/** X while led: he stops where he stands on the ground and walks on himself; false (FeedbackText says why) mid-climb. */
+	bool StopGuided(USimWorldSubsystem* Sim);
 	/** The body's place and feet to simcore (and the server). */
 	void ReportBody(USimWorldSubsystem* Sim);
 	void SetOutsideLook(bool bOutside);

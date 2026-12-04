@@ -2006,6 +2006,41 @@ int32 USimCabinComponent::TraceItem(const FVector& WorldStart, const FVector& Wo
 			}
 		}
 	}
+	if (Best != INDEX_NONE)
+	{
+		return Best;
+	}
+	// Missed by a hair: a small control is hard to put the cross on exactly (the chest switch's lever is a few millimetres
+	// across at arm's length: the owner's campaign, 3 Dec 2026, could not click it). The small part whose centre the line
+	// passes nearest, within its own size and about a degree, is taken; the hover names it before the click.
+	const FVector Line = WorldEnd - WorldStart;
+	const double Length = Line.Size();
+	const FVector Dir = Length > 0.0 ? Line / Length : FVector::ForwardVector;
+	double BestScore = 1.0;
+	for (int32 I = 0; I < Items.Num(); ++I)
+	{
+		for (UStaticMeshComponent* Part : {Items[I].Base.Get(), Items[I].Moving.Get(), Items[I].Pointer.Get()})
+		{
+			if (Part == nullptr || !Part->IsVisible() || Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision ||
+				Part->Bounds.SphereRadius > SmallPartCm)
+			{
+				continue;
+			}
+			const FVector ToCentre = Part->Bounds.Origin - WorldStart;
+			const double Along = FVector::DotProduct(ToCentre, Dir);
+			if (Along <= 0.0 || Along > Length)
+			{
+				continue;
+			}
+			const double Off = (ToCentre - Dir * Along).Size();
+			const double Score = Off / (Part->Bounds.SphereRadius + Along * PickSlackRad);
+			if (Score < BestScore)
+			{
+				BestScore = Score;
+				Best = I;
+			}
+		}
+	}
 	return Best;
 }
 

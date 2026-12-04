@@ -1533,8 +1533,18 @@ public:
         std::string way;
         std::string call_from;  // his call on the battery net: who said it, and the words
         std::string call;
+        double held_s = 0.0;  // how long he has waited for a commander on his way over
     };
     const Gathering& CurrentGathering() const { return gathering_; }
+    // A vehicle commander on his way over to the order in person (the session's linked Osa, its commander walking to
+    // him): he waits for him before he begins, at most the data's wait_s; then he goes on without him.
+    void ComingToGathering(const std::string& vehicle, bool coming) {
+        if (coming) {
+            gathering_coming_.insert(vehicle);
+        } else {
+            gathering_coming_.erase(vehicle);
+        }
+    }
     // The combat orders said by radio in the short form since the last call (the session's for the enemy's intercept).
     int TakeRadioOrders() {
         const int n = radio_orders_;
@@ -1595,6 +1605,11 @@ public:
         Vec3 where = def_.unit_position;
         if (const CrewMover* m = Mover(Cmdr())) where = Pose().ToEnu(m->View(Pose()).feet_m);
         return std::hypot(where.x - at.x, where.y - at.y) <= r;
+    }
+    // On his way over to the battery commander's (the call answered, not there yet): the order waits a little for him.
+    bool CommanderGoingToGathering() const {
+        const CrewMover* m = Mover(Cmdr());
+        return has_gathering_place_ && m != nullptr && m->Moving() && m->At() == "gathering";
     }
     // The identification code table's end (D5: each evening's briefing hands out the next day's): past it, without the
     // next, the crews stay on its last code.
@@ -2127,6 +2142,10 @@ public:
         orders_given_.push_back({time_, order_id});
         SpeakOrder(order_id);
         EmconOrderTells(order_id);
+        // «К маршу!» for the battery's march, by a player commander as by the NPC: given for this order, so it is not owed
+        // again while the crew stows (a player following the helper gave it again every step and each time the stowing
+        // began afresh: the Osa left an hour behind its battery, the owner's campaign, 4 Dec 2026).
+        if (order_id == "order_march" && OwnOrderStows()) own_stow_ordered_ = CurOrder();
         if (order_id == "order_drop_target") drop_at_s_ = time_ + SpeakDelayS("operator") + 1.5;  // the wheels off the target
         quiet_orders_ = true;  // the order's own words were spoken: its drills don't each speak an order
         for (const OrderStart& s : o->procedures) {
@@ -7000,7 +7019,8 @@ private:
         }
         if (task_received_s_ < 0.0 || !task_plan_.planned) return;
         for (const campaign::PlannedStep& st : task_plan_.steps) {
-            if (time_ + 1e-9 < (st.order.empty() ? st.end_s : CombatOrderDueS(st)) || task_steps_done_.count(st.id) != 0) continue;
+            // Done steps first: CombatOrderDueS walks the foot ways, not to be asked again while the battery marches.
+            if (task_steps_done_.count(st.id) != 0 || time_ + 1e-9 < (st.order.empty() ? st.end_s : CombatOrderDueS(st))) continue;
             if (st.order.empty()) {  // a step of his own planning: done when its time is up
                 task_steps_done_.insert(st.id);
                 log_.Record({time_, DebriefEntry::Kind::Scenario, "Battery commander", "the task", st.en});
@@ -7125,12 +7145,18 @@ private:
     }
     int task_behind_ = 0;
     // The head's time by the roads to the march's end (< 0: the battery stands in the area of the main position, or no
-    // road there).
+    // road there). In the area: his own vehicle there, or his launchers standing round it, for the post may stand a
+    // kilometre and more behind its pairs (the owner's campaign, 4 Dec 2026: a battery resting at the regiment's rear was
+    // marched out and back to the place it stood at, its post 1.2 km from it and its launchers round it).
     double TaskMarchS(const std::string& to_place) const {
         const Battery::Vehicle* head = battery_->Own() != nullptr ? battery_->Own() : battery_->Find(def_.battery_giver);
         const nav::Anchor* a = nav_ ? nav_->GetAnchors().Find(def_.task.main) : nullptr;
         if (head == nullptr || a == nullptr || nav_->GetAnchors().Find(to_place) == nullptr) return -1.0;
-        if (std::hypot(head->position.x - a->at.east_m, head->position.y - a->at.north_m) < kTaskInAreaM) return -1.0;
+        const Vec3 launchers = LaunchersCentre();
+        if (std::hypot(head->position.x - a->at.east_m, head->position.y - a->at.north_m) < kTaskInAreaM ||
+            std::hypot(launchers.x - a->at.east_m, launchers.y - a->at.north_m) < kTaskInAreaM) {
+            return -1.0;
+        }
         std::vector<nav::MarchVehicle> column;
         for (const Battery::Vehicle& v : battery_->Vehicles()) {
             nav::MarchVehicle m;
@@ -7642,6 +7668,13 @@ private:
     campaign::OrderWay requested_way_ = campaign::OrderWay::Default;
     campaign::OrderWay given_way_ = campaign::OrderWay::Default;
     Gathering gathering_;
+    std::set<std::string> gathering_coming_;  // vehicles whose commander is on his way over (ComingToGathering)
+    struct GatherWalk {
+        Vec3 from;
+        Vec3 to;
+        double s = -1.0;
+    };
+    mutable std::map<std::string, GatherWalk> gather_walks_;  // GatherWalkS's, while neither end moves
     double combat_due_s_ = -1.0;  // the order in person: its last line, when the cards are handed
     std::string combat_words_;
     int radio_orders_ = 0;
@@ -7651,6 +7684,7 @@ private:
     Vec3 gathering_place_;
     static constexpr double kGatherWalkMps = 1.2;  // sam3d: a vehicle commander's walk over to the battery commander
     static constexpr double kGatherReadyS = 120.0;  // sam3d: and his getting out and going
+    static constexpr double kGatherFootWayM = 150.0;  // CrewMover's foot route's least distance (SetFootRoute)
 
     const command::SectorCard* OwnCard() const {
         if (!battery_ || battery_->Own() == nullptr) return nullptr;
@@ -7725,6 +7759,8 @@ private:
         gathering_.way = campaign::OrderWayName(w);
         gathering_.call_from = BatteryPostCall();
         gathering_.call = "Всем, я " + BatteryPostCall() + ": командирам машин — ко мне.";
+        gathering_.held_s = 0.0;
+        gathering_coming_.clear();
         Radio("battery net", gathering_.call_from, gathering_.call);
         log_.Record({time_, DebriefEntry::Kind::Scenario, who, "battery net", "the vehicle commanders called to him for the combat order"});
         double t = time_ + gather_s;
@@ -7752,8 +7788,12 @@ private:
     // O5: also by radio when calling the vehicle commanders now would leave the battery late: their walk over and the
     // order's items, then the march and the occupation as his plan has them, past the ready-by (he knows where his
     // vehicles stand).
+    // Also by radio when the farthest commander's walk over is longer than the data's walk_max_s: a battery spread over
+    // kilometres is not called together on foot (the owner's campaign, 3 Dec 2026: called 1.9 km, the order half an hour
+    // later, the march waiting for it).
     campaign::OrderWay NpcOrderWay() const {
         if (!commander_away_.empty() || task_plan_.ready_by_s - time_ < def_.briefings.battery.urgent_s) return campaign::OrderWay::Radio;
+        if (GatheringS() - kGatherReadyS > def_.briefings.battery.walk_max_s + 1e-6) return campaign::OrderWay::Radio;
         const double rest_s = task_plan_.planned ? std::max(0.0, task_plan_.ready_s - task_plan_.order_s) : 0.0;
         if (time_ + GatheringS() + CombatOrderItemsS() + rest_s > task_plan_.ready_by_s + 1e-6) return campaign::OrderWay::Radio;
         return task_plan_.march_at_s >= 0.0 ? campaign::OrderWay::MapTable : campaign::OrderWay::Ground;
@@ -7764,8 +7804,53 @@ private:
         if (!order_net_) return 0.0;
         const Vec3 at = GatheringPlace();
         double gather_s = 0.0;
-        for (const command::OrderVehicle& v : order_net_->Vehicles()) gather_s = std::max(gather_s, std::hypot(v.at.x - at.x, v.at.y - at.y) / kGatherWalkMps);
+        for (const command::OrderVehicle& v : order_net_->Vehicles()) gather_s = std::max(gather_s, GatherWalkS(v.vehicle, v.at, at));
         return gather_s + kGatherReadyS;
+    }
+    // A vehicle commander's walk from `from` to `at`: the way he walks it (the district's foot ways round water and woods,
+    // as his CrewMover's foot route takes him) where the session has them and it is far, else straight. Before, the
+    // straight line: the Osa's commander, led round the woods, came after the order was over.
+    double GatherWalkS(const std::string& id, const Vec3& from, const Vec3& at) const {
+        GatherWalk& w = gather_walks_[id];
+        if (w.s >= 0.0 && std::hypot(w.from.x - from.x, w.from.y - from.y) < 25.0 && std::hypot(w.to.x - at.x, w.to.y - at.y) < 25.0) return w.s;
+        double m = std::hypot(at.x - from.x, at.y - from.y);
+        if (def_.nav && m > kGatherFootWayM) {
+            const std::vector<MapPoint> way = def_.nav->FootWay({from.x, from.y}, {at.x, at.y});
+            if (!way.empty()) {
+                double len = std::hypot(way.front().east_m - from.x, way.front().north_m - from.y) +
+                             std::hypot(at.x - way.back().east_m, at.y - way.back().north_m);
+                for (std::size_t i = 1; i < way.size(); ++i) len += std::hypot(way[i].east_m - way[i - 1].east_m, way[i].north_m - way[i - 1].north_m);
+                m = std::max(m, len);
+            }
+        }
+        w.from = from;
+        w.to = at;
+        w.s = m / kGatherWalkMps;
+        return w.s;
+    }
+    // Waiting for a commander on his way (ComingToGathering): the order's first line not said while he walks, at most
+    // the data's wait_s; its lines and the cards' handing move on with it.
+    void HoldGatheringForComing() {
+        if (combat_due_s_ < 0.0 || gathering_coming_.empty()) return;
+        const double left_s = def_.briefings.battery.wait_s - gathering_.held_s;
+        if (left_s <= 1e-9) return;
+        double first = 1e18;
+        for (const PendingLine& p : pending_lines_) {
+            if (p.line.scene == "battery_order") first = std::min(first, p.line.at_s);
+        }
+        if (first > time_ + 1e-9) return;  // not yet his time to begin, or begun
+        const double shift = std::min(time_ - first + 1.0, left_s);
+        for (PendingLine& p : pending_lines_) {
+            if (p.line.scene == "battery_order") p.line.at_s += shift;
+        }
+        if (gathering_.held_s <= 0.0) {
+            std::string who;
+            for (const std::string& v : gathering_coming_) who += (who.empty() ? "" : ", ") + v;
+            log_.Record({time_, DebriefEntry::Kind::Scenario, "Battery commander", "the combat order", "waits for the commander of " + who + ", on his way over"});
+        }
+        combat_due_s_ += shift;
+        gathering_.end_s += shift;
+        gathering_.held_s += shift;
     }
     double CombatOrderItemsS() const { return static_cast<double>(def_.briefings.battery.items.size()) * def_.briefings.battery.line_s; }
     // O5: the NPC's combat order in person is called early, so that the commanders are there by his plan's time for it
@@ -7780,6 +7865,7 @@ private:
     // who then knows its item); the combat order in person at its end; the NPC commander's crew briefing.
     void UpdateOrdersInPerson() {
         if (pending_lines_.empty() && combat_due_s_ < 0.0 && !def_.briefings.present) return;
+        HoldGatheringForComing();
         for (std::size_t i = 0; i < pending_lines_.size();) {
             if (pending_lines_[i].line.at_s > time_ + 1e-9) {
                 ++i;
@@ -7941,11 +8027,27 @@ private:
         const CrewTask* stowed = def_.crew_data.FindTask("stowed");
         return stowed == nullptr || console_.equipment.AllHold(stowed->conditions, console_.panel);
     }
-    // Waiting for the crew to stow for a march the battery ordered (the commander's think does nothing else meanwhile).
+    // Fit to drive: stowed, but the search radar may be searching on the move (the crew data's searching_on_march, which
+    // «Поиск в движении!» gives: the SOC works on the move, the rest must not). A column at its march's end, searching,
+    // drives on to its places for «К бою!» as it is.
+    bool OwnFitToDrive() const {
+        const CrewTask* stowed = def_.crew_data.FindTask("stowed");
+        if (stowed == nullptr) return true;
+        const CrewTask* moving = def_.crew_data.FindTask("searching_on_march");
+        for (const Condition& c : stowed->conditions) {
+            bool on_move = false;
+            for (std::size_t i = 0; moving != nullptr && i < moving->conditions.size() && !on_move; ++i) {
+                on_move = moving->conditions[i].kind == c.kind && moving->conditions[i].id == c.id;
+            }
+            if (!on_move && !console_.equipment.Holds(c, console_.panel)) return false;
+        }
+        return true;
+    }
+    // Waiting for the crew to stow for the battery's order that takes the vehicle off (a march, or a place out of the area;
+    // the commander's think does nothing else meanwhile).
     bool OwnStowing() const {
         const std::string own = OwnOnOrderNet();
-        return !own.empty() && CurOrder() >= 0 && CurOrderKind() == BatteryOrder::Kind::March && OrdersBattery()->Absent(own) &&
-               Orders()->Heard(CurOrder(), own);
+        return !own.empty() && CurOrder() >= 0 && OwnOrderStows() && OrdersBattery()->Absent(own) && Orders()->Heard(CurOrder(), own);
     }
     // The first order on the net he has heard and not read back yet (-1: none): a moving order or the regime.
     int OwnReadbackOrder() const {
@@ -7994,10 +8096,11 @@ private:
             // commander's map table, the crew chief at the aiming circle) is waited for. Before, a linked Osa drove off
             // and left its commander walking after it down the road (the owner's campaign, 2 Dec 2026).
             if (OthersOutside(std::string())) return;
-            if (!march || OwnStowed()) {
+            if (!OwnOrderStows() || (march ? OwnStowed() : OwnFitToDrive())) {
                 OrdersBattery()->Join(own, time_);
             } else if (own_stow_ordered_ != CurOrder() &&
-                       NpcDoes(Cmdr(), SeatDuty::Order(Cmdr(), "order_march", "the battery marches: the crew stows for it"))) {
+                       NpcDoes(Cmdr(), SeatDuty::Order(Cmdr(), "order_march", march ? "the battery marches: the crew stows for it"
+                                                                                    : "his place is out of the area: the crew stows to drive there"))) {
                 if (GiveCrewOrder("order_march")) own_stow_ordered_ = CurOrder();
             }
             return;
@@ -8035,6 +8138,23 @@ private:
             if (c.callsign == callsign && !c.seats) return order_net_->Heard(battery_order_, c.vehicle);
         }
         return false;
+    }
+    // The battery's order in force moves his vehicle only once his crew has stowed: a march, or a place out of the area
+    // (kTaskInAreaM), as for a launcher left behind that has «К бою!» by a messenger at a position kilometres off. Before,
+    // that Osa drove 3 km to its place with the radar up and the launcher unlocked (the owner's save, 4 Dec 2026).
+    bool OwnOrderStows() const {
+        const std::string own = OwnOnOrderNet();
+        if (own.empty() || CurOrder() < 0) return false;
+        if (CurOrderKind() == BatteryOrder::Kind::March) return true;
+        const Battery::Vehicle* bv = OrdersBattery() != nullptr ? OrdersBattery()->Find(own) : nullptr;
+        return bv != nullptr && MovesBattery(CurOrderKind()) && std::hypot(bv->goal.x - bv->position.x, bv->goal.y - bv->position.y) > kTaskInAreaM;
+    }
+    // He has heard the battery's order that takes his vehicle off, and it has not joined the move yet.
+    bool OwnMovesOff() const {
+        const std::string own = OwnOnOrderNet();
+        if (own.empty() || CurOrder() < 0 || OrdersBattery() == nullptr || Orders() == nullptr) return false;
+        const Battery::Vehicle* bv = OrdersBattery()->Find(own);
+        return bv != nullptr && bv->absent && Orders()->Heard(CurOrder(), own) && OwnOrderStows();
     }
     std::map<std::string, int> own_said_;  // each line of his on the net: the order it was last said for
     int OwnSaidFor(const std::string& line) const {
@@ -15766,6 +15886,10 @@ private:
         // Signalled back, he stays at his post while the crew still has the target.
         if (survey_recalled_ && !Outside(Cmdr()) && CrewKnowsHostile().empty()) survey_recalled_ = false;
         if (hostile || survey_recalled_ || !console_.equipment.GetInput("vehicle_stopped")) return;
+        // Not once the battery's order takes the vehicle off (its crew stows for it). Before, a player in command was shown
+        // the aiming circle to set up out ahead above «К маршу!» all through the march order; the helper's N cannot do a
+        // job outside, so N gave nothing and the Osa stayed while its battery marched (the owner's campaign, 4 Dec 2026).
+        if (OwnMovesOff()) return;
         const OrientationDef& o = console_.orientation;
         const std::string place = JobPlace(o.survey_control);
         if (!place.empty() && Mover(Cmdr()) != nullptr && Mover(Cmdr())->Inside() && WaySeconds(Cmdr(), std::string(), place) <= 0.0) return;
@@ -15782,7 +15906,11 @@ private:
         // the aiming circle is his to set up.
         if (!SeatHolder(Cmdr()).empty() && !PlayerGave("order_k_boyu", 1e9)) return;
         if (!SeatHolder(Cmdr()).empty() && !o.survey_procedure.empty()) {
-            NpcDoes(Cmdr(), SeatDuty::Control(Cmdr(), o.survey_control, o.survey_up_position, "a halt without the vehicle's Qc: the aiming circle out ahead"));
+            // Owed again each step while it is due, so it goes as soon as it is not (an order heard that moves the
+            // vehicle off): kept the default 30 s, it stayed on the helper's list above «К маршу!».
+            SeatDuty d = SeatDuty::Control(Cmdr(), o.survey_control, o.survey_up_position, "a halt without the vehicle's Qc: the aiming circle out ahead");
+            d.keep_s = 1.0;
+            NpcDoes(Cmdr(), d);
             return;
         }
         if (NpcDoes(Cmdr(), SeatDuty::Order(Cmdr(), "order_compass", "a halt without the vehicle's Qc: the compass work"))) StartCompassSurvey();

@@ -2542,7 +2542,7 @@ FString ASimOsaVehicle::GetBodyText() const
 	switch (Body)
 	{
 	case EBodyMode::Cabin: return TEXT("On your feet inside");
-	case EBodyMode::Guided: return TEXT("On your way");
+	case EBodyMode::Guided: return TEXT("On your way (X stop, F back)");
 	case EBodyMode::Hull: return TEXT("On the roof");
 	case EBodyMode::Ground: return TEXT("On the ground");
 	default: return FString();
@@ -2740,6 +2740,33 @@ void ASimOsaVehicle::Climb(USimWorldSubsystem* Sim)
 	}
 }
 
+bool ASimOsaVehicle::StopGuided(USimWorldSubsystem* Sim)
+{
+	const simcore::ScenarioRunner* R = Sim != nullptr ? Sim->GetScenarioRunner() : nullptr;
+	const simcore::CrewMover* M = R != nullptr ? R->Mover(ToStdS(StationId)) : nullptr;
+	if (M == nullptr)
+	{
+		return false;
+	}
+	const simcore::MoverView V = M->View(R->Pose());
+	// Only on his feet on the ground: a climb out or in, a way down by the wheels, ends first.
+	if (V.place != simcore::BodyPlace::Ground || (V.leg_active && V.leg != simcore::LegKind::GroundWalk))
+	{
+		FeedbackText = TEXT("Not now: you stop once you are on the ground (F turns you back)");
+		FeedbackSecondsLeft = 3.0f;
+		return false;
+	}
+	Body = EBodyMode::Ground;
+	OutFeet = FromBodyM(V.feet_m);
+	OutFeet.Z = GroundZ(OutFeet);
+	BodyYawDeg = FRotator::NormalizeAxis(FMath::RadiansToDegrees(V.yaw_m) + BodyYawDeg);
+	HoverText.Reset();
+	ReportBody(Sim);  // he stands here: the way he was led is dropped
+	FeedbackText = TEXT("You stopped: W A S D to walk, F by a wheel climbs up");
+	FeedbackSecondsLeft = 3.0f;
+	return true;
+}
+
 void ASimOsaVehicle::FollowGuide(USimWorldSubsystem* Sim, float DeltaSeconds)
 {
 	const simcore::ScenarioRunner* R = Sim != nullptr ? Sim->GetScenarioRunner() : nullptr;
@@ -2771,7 +2798,7 @@ void ASimOsaVehicle::FollowGuide(USimWorldSubsystem* Sim, float DeltaSeconds)
 		Eye.Z += Stand;
 	}
 	CabinCamera->SetRelativeLocationAndRotation(Eye, FRotator(BodyPitchDeg, FMath::RadiansToDegrees(V.yaw_m) + BodyYawDeg, 0.0));
-	HoverText = FString::Printf(TEXT("%s"), *ToFS(simcore::ToString(V.leg)));
+	HoverText = FString::Printf(TEXT("%s   (X stop here, F back to your seat)"), *ToFS(simcore::ToString(V.leg)));
 	if (M->Moving())
 	{
 		return;
@@ -2948,6 +2975,20 @@ void ASimOsaVehicle::HandleOutside(float DeltaSeconds, APlayerController* Pc, US
 		TakeMenuMouse(Dx, Dy);
 		BodyYawDeg = FMath::Clamp(BodyYawDeg + Dx * CabinLookDegPerMouseUnit, -120.0, 120.0);
 		BodyPitchDeg = FMath::Clamp(BodyPitchDeg + Dy * CabinLookDegPerMouseUnit, -70.0, 60.0);
+		// Led along a way he can still change his mind: X stops him where he is, F turns him back to his seat (the
+		// owner's campaign, 3 Dec 2026: led off to the battery commander's for half an hour with no way back).
+		if (!bMenuOpen && Pc->WasInputKeyJustPressed(StandKey) && StopGuided(Sim))
+		{
+			return;
+		}
+		if (!bMenuOpen && Pc->WasInputKeyJustPressed(ClimbKey) && Sim != nullptr)
+		{
+			if (GoBody(Sim, simcore::MoveGoal::Seat()))
+			{
+				FeedbackText = TEXT("Back to your seat");
+				FeedbackSecondsLeft = 3.0f;
+			}
+		}
 		FollowGuide(Sim, DeltaSeconds);
 		return;
 	}
