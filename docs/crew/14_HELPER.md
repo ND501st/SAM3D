@@ -82,7 +82,10 @@ comes first.
   scenarios, both vehicles of a battery link. `?SimHelper=<level>` overrides it for one start. An exam keeps it off.
 - **The pause menu (Esc)**: H turns it the same way.
 - **In the cabin**: H off, hints, on, watch the crewman (the NPC at an untaken seat: what he moves next); N lets the
-  helper make its move for you (outside a lesson, where N is the lesson's skip).
+  helper make its move for you (outside a lesson, where N is the lesson's skip): the first it can make from where you
+  are, as the tests' `HelpFollower` does. A job outside (the aiming circle out ahead) is passed over for the next and
+  named; you walk out to it yourself. Before (4 Dec 2026), N tried only the top move, said "That is done outside" every
+  time, and «К маршу!» below it was never given.
 - **What it shows**, like a lesson's step without its card: the control pulses green in the cabin (a waiting one too,
   so it is found ahead); the crew menu's line is green for an order or a report; at the post the target's number is
   starred on the board's list and the launcher on the IT list; one line says what (and the next two moves dimmer), and

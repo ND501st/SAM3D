@@ -70,7 +70,9 @@ where the enemy has seen it.
 The textbook's sequence for the battery commander (pp. 240-245):
 
 1. **Understand the task**: what is covered, from what, by when, with whom.
-2. **Work out the time**: ready-by, march time, the position's preparation.
+2. **Work out the time**: ready-by, march time, the position's preparation. No march when the battery stands in the
+   area already: his own vehicle, or his launchers' middle, within a kilometre of the main position (sam3d; the post may
+   stand a kilometre and more behind its pairs).
 3. **Preliminary orders** to the vehicle commanders: prepare to march; the TZM to the siding.
 4. **Assess the situation** on the working map.
 5. **Decide**: which positions, the sectors, the emission regime, where the dummies go.

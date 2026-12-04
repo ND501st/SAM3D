@@ -2006,6 +2006,41 @@ int32 USimCabinComponent::TraceItem(const FVector& WorldStart, const FVector& Wo
 			}
 		}
 	}
+	if (Best != INDEX_NONE)
+	{
+		return Best;
+	}
+	// Missed by a hair: a small control is hard to put the cross on exactly (the chest switch's lever is a few millimetres
+	// across at arm's length: the owner's campaign, 3 Dec 2026, could not click it). The small part whose centre the line
+	// passes nearest, within its own size and about a degree, is taken; the hover names it before the click.
+	const FVector Line = WorldEnd - WorldStart;
+	const double Length = Line.Size();
+	const FVector Dir = Length > 0.0 ? Line / Length : FVector::ForwardVector;
+	double BestScore = 1.0;
+	for (int32 I = 0; I < Items.Num(); ++I)
+	{
+		for (UStaticMeshComponent* Part : {Items[I].Base.Get(), Items[I].Moving.Get(), Items[I].Pointer.Get()})
+		{
+			if (Part == nullptr || !Part->IsVisible() || Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision ||
+				Part->Bounds.SphereRadius > SmallPartCm)
+			{
+				continue;
+			}
+			const FVector ToCentre = Part->Bounds.Origin - WorldStart;
+			const double Along = FVector::DotProduct(ToCentre, Dir);
+			if (Along <= 0.0 || Along > Length)
+			{
+				continue;
+			}
+			const double Off = (ToCentre - Dir * Along).Size();
+			const double Score = Off / (Part->Bounds.SphereRadius + Along * PickSlackRad);
+			if (Score < BestScore)
+			{
+				BestScore = Score;
+				Best = I;
+			}
+		}
+	}
 	return Best;
 }
 
@@ -2192,6 +2227,17 @@ bool USimCabinComponent::GetHighlightTarget(const FString& Id, FVector& OutWorld
 	return false;
 }
 
+int32 USimCabinComponent::GetItemGuard(int32 Item) const
+{
+	const USimWorldSubsystem* Sim = GetSim();
+	if (!Items.IsValidIndex(Item) || Items[Item].ControlId.IsEmpty() || Sim == nullptr || Sim->GetScenarioRunner() == nullptr)
+	{
+		return INDEX_NONE;
+	}
+	const simcore::ControlDef* Def = Sim->GetScenarioRunner()->Console().panel.Find(ToStd(Items[Item].ControlId));
+	return Def != nullptr && !Def->guard_id.empty() ? FindItem(ToF(Def->guard_id)) : INDEX_NONE;
+}
+
 FString USimCabinComponent::DescribeItem(int32 Item) const
 {
 	const USimWorldSubsystem* Sim = GetSim();
@@ -2233,7 +2279,9 @@ FString USimCabinComponent::DescribeItem(int32 Item) const
 	if (!Def->guard_id.empty() && Console.panel.Get(Def->guard_id) < 1)
 	{
 		const simcore::ControlDef* GuardDef = Console.panel.Find(Def->guard_id);
-		Guard = FString::Printf(TEXT("  [closed: %s]"), GuardDef != nullptr ? *ToF(GuardDef->label) : *ToF(Def->guard_id));
+		const FString GuardName = GuardDef != nullptr ? ToF(GuardDef->label) : ToF(Def->guard_id);
+		Guard = Def->kind == simcore::ControlKind::Continuous ? FString::Printf(TEXT("  [closed: %s; right-click to release]"), *GuardName)
+															  : FString::Printf(TEXT("  [closed: %s]"), *GuardName);
 	}
 	return FString::Printf(TEXT("%s: %s%s"), *ToF(Def->label), *State, *Guard);
 }

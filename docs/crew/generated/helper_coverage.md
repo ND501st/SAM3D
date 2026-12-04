@@ -237,23 +237,23 @@ Written by `simcore/build/helper_coverage data docs/crew/generated/helper_covera
 
 | Seat | End | Ready | Captured | Launched | Launches | Kills | Designations | Plots | Reports | Orders | Out of order | Faults | Helper moves | Refused |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| NPC crew | 900 time | 3 | 276 | 290 | 1 | 4 | 0 | 0 | 0 | 18 | 0 | 0 | - | 0 |
+| NPC crew | 900 time | 3 | 276 | 290 | 1 | 4 | 0 | 0 | 0 | 19 | 0 | 0 | - | 0 |
 | commander | 900 time | 3 | 277 | 291 | 1 | 4 | 0 | 0 | 0 | 27 | 0 | 0 | duty 33 | 0 |
-| deputy_commander | 900 time | 3 | 276 | 290 | 1 | 4 | 0 | 0 | 7 | 18 | 0 | 0 | drill 12, duty 7 | 0 |
-| senior_operator | 900 time | 3 | 264 | 278 | 1 | 4 | 0 | 0 | 24 | 18 | 6 | 0 | drill 27, duty 133, wheel 465 | 0 |
-| operator | 900 time | 3 | 275 | 289 | 1 | 4 | 0 | 0 | 7 | 18 | 0 | 0 | drill 14, duty 7, wheel 127 | 0 |
-| driver | 900 time | 3 | 276 | 290 | 1 | 4 | 0 | 0 | 2 | 18 | 0 | 0 | drill 1, duty 6 | 0 |
+| deputy_commander | 900 time | 3 | 276 | 290 | 1 | 4 | 0 | 0 | 7 | 19 | 0 | 0 | drill 12, duty 7 | 0 |
+| senior_operator | 900 time | 3 | 264 | 278 | 1 | 4 | 0 | 0 | 24 | 20 | 6 | 0 | drill 27, duty 133, wheel 465 | 0 |
+| operator | 900 time | 3 | 275 | 289 | 1 | 4 | 0 | 0 | 7 | 19 | 0 | 0 | drill 14, duty 7, wheel 127 | 0 |
+| driver | 900 time | 3 | 276 | 290 | 1 | 4 | 0 | 0 | 2 | 19 | 0 | 0 | drill 1, duty 6 | 0 |
 
 ## osa_arm_drill_shrike: Osa: Shrike drill, beaten by going silent
 
 | Seat | End | Ready | Captured | Launched | Launches | Kills | Designations | Plots | Reports | Orders | Out of order | Faults | Helper moves | Refused |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| NPC crew | 900 time | 3 | 266 | 280 | 1 | 4 | 0 | 0 | 0 | 18 | 0 | 0 | - | 0 |
+| NPC crew | 900 time | 3 | 266 | 280 | 1 | 4 | 0 | 0 | 0 | 19 | 0 | 0 | - | 0 |
 | commander | 900 time | 3 | 267 | 281 | 1 | 4 | 0 | 0 | 0 | 34 | 0 | 0 | duty 40 | 0 |
-| deputy_commander | 900 time | 3 | 265 | 279 | 1 | 4 | 0 | 0 | 7 | 18 | 0 | 0 | drill 11, duty 7 | 0 |
-| senior_operator | 900 time | 3 | 263 | 277 | 1 | 4 | 0 | 0 | 23 | 21 | 5 | 0 | drill 28, duty 133, wheel 869 | 0 |
-| operator | 900 time | 3 | 264 | 278 | 1 | 4 | 0 | 0 | 7 | 18 | 0 | 0 | drill 14, duty 7, wheel 176 | 0 |
-| driver | 900 time | 3 | 266 | 280 | 1 | 4 | 0 | 0 | 2 | 18 | 0 | 0 | drill 1, duty 6 | 0 |
+| deputy_commander | 900 time | 3 | 265 | 279 | 1 | 4 | 0 | 0 | 7 | 19 | 0 | 0 | drill 11, duty 7 | 0 |
+| senior_operator | 900 time | 3 | 263 | 277 | 1 | 4 | 0 | 0 | 23 | 22 | 5 | 0 | drill 28, duty 133, wheel 869 | 0 |
+| operator | 900 time | 3 | 264 | 278 | 1 | 4 | 0 | 0 | 7 | 19 | 0 | 0 | drill 14, duty 7, wheel 176 | 0 |
+| driver | 900 time | 3 | 266 | 280 | 1 | 4 | 0 | 0 | 2 | 19 | 0 | 0 | drill 1, duty 6 | 0 |
 
 ## osa_emission_orders: Osa: the emission regime, passed down before a SEAD pair
 
@@ -300,6 +300,17 @@ Written by `simcore/build/helper_coverage data docs/crew/generated/helper_covera
 | driver | 900 time | 0 | - | - | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 0 | drill 3 | 0 |
 
 ## pu12m_mission_cover: PU-12M: the regiment's order: cover the Kesmark bridges by its ready-by
+
+| Seat | End | Ready | Captured | Launched | Launches | Kills | Designations | Plots | Reports | Orders | Out of order | Faults | Helper moves | Refused |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| NPC crew | 900 time | 0 | - | - | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | - | 0 |
+| battery_commander | 900 time | 0 | - | - | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 0 | duty 2 | 10 |
+| squad_leader | 900 time | 0 | - | - | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | - | 0 |
+| operator | 900 time | 0 | - | - | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | - | 0 |
+| radio_operator | 900 time | 0 | - | - | 0 | 0 | 0 | 0 | 3 | 1 | 0 | 0 | duty 54 | 0 |
+| driver | 900 time | 0 | - | - | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | - | 0 |
+
+## pu12m_cover_company: PU-12M: cover the company on its move, within the leash
 
 | Seat | End | Ready | Captured | Launched | Launches | Kills | Designations | Plots | Reports | Orders | Out of order | Faults | Helper moves | Refused |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -612,22 +623,22 @@ Written by `simcore/build/helper_coverage data docs/crew/generated/helper_covera
 | Seat | End | Ready | Captured | Launched | Launches | Kills | Designations | Plots | Reports | Orders | Out of order | Faults | Helper moves | Refused |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | NPC crew | 900 time | 253 | 814 | - | 0 | 1 | 0 | 0 | 0 | 4 | 0 | 0 | - | 0 |
-| commander | 900 time | 253 | 814 | 848 | 1 | 1 | 0 | 0 | 17 | 10 | 0 | 0 | duty 64 | 6 |
-| deputy_commander | 900 time | 253 | 813 | - | 0 | 1 | 0 | 0 | 6 | 4 | 0 | 0 | drill 4, duty 6 | 0 |
-| senior_operator | 900 time | 253 | 853 | - | 0 | 1 | 0 | 0 | 36 | 4 | 0 | 0 | drill 11, duty 40, wheel 1463 | 0 |
-| operator | 900 time | 253 | - | - | 0 | 1 | 0 | 0 | 2 | 3 | 0 | 0 | drill 7, duty 2, wheel 310 | 0 |
-| driver | 900 time | 252 | - | - | 0 | 1 | 0 | 0 | 1 | 2 | 0 | 0 | drill 2, duty 1 | 0 |
+| commander | 900 time | 253 | 804 | 847 | 1 | 1 | 0 | 0 | 17 | 10 | 0 | 0 | duty 64 | 9 |
+| deputy_commander | 900 time | 253 | 814 | - | 0 | 1 | 0 | 0 | 4 | 4 | 0 | 0 | drill 4, duty 4 | 0 |
+| senior_operator | 900 time | 253 | 854 | - | 0 | 1 | 0 | 0 | 36 | 4 | 0 | 0 | drill 11, duty 39, wheel 1427 | 0 |
+| operator | 900 time | 253 | - | - | 0 | 1 | 0 | 0 | 2 | 3 | 0 | 0 | drill 7, duty 2, wheel 302 | 0 |
+| driver | 900 time | 252 | - | - | 0 | 1 | 0 | 0 | 1 | 3 | 0 | 0 | drill 2, duty 1 | 0 |
 
 ## dynamic_campaign_test: Dynamic campaign test: the capital's air defences under endless waves (F12 visits every asset)
 
 | Seat | End | Ready | Captured | Launched | Launches | Kills | Designations | Plots | Reports | Orders | Out of order | Faults | Helper moves | Refused |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| NPC crew | 900 time | 4 | 53 | 134 | 4 | 29 | 0 | 0 | 0 | 60 | 1 | 0 | - | 0 |
-| commander | 900 time | 4 | 53 | 134 | 2 | 24 | 0 | 0 | 67 | 39 | 2 | 0 | duty 250 | 32 |
-| deputy_commander | 900 time | 4 | 54 | 134 | 2 | 27 | 0 | 0 | 28 | 26 | 1 | 0 | drill 11, duty 28 | 0 |
-| senior_operator | 900 time | 2 | 49 | - | 0 | 20 | 0 | 0 | 146 | 40 | 24 | 0 | drill 54, duty 219, wheel 304 | 0 |
-| operator | 900 time | 4 | 52 | 134 | 2 | 28 | 0 | 0 | 18 | 76 | 2 | 0 | drill 6, duty 18, wheel 849 | 0 |
-| driver | 900 time | 4 | 53 | 134 | 4 | 29 | 0 | 0 | 0 | 60 | 1 | 0 | - | 0 |
+| NPC crew | 900 time | 4 | 53 | 134 | 2 | 25 | 0 | 0 | 0 | 68 | 2 | 0 | - | 0 |
+| commander | 900 time | 4 | 53 | 134 | 2 | 27 | 0 | 0 | 67 | 35 | 2 | 0 | duty 246 | 32 |
+| deputy_commander | 900 time | 4 | 54 | 134 | 2 | 25 | 0 | 0 | 29 | 30 | 2 | 0 | drill 11, duty 29 | 0 |
+| senior_operator | 900 time | 2 | 49 | 882 | 1 | 21 | 0 | 0 | 123 | 51 | 17 | 0 | drill 62, duty 181, wheel 273 | 0 |
+| operator | 900 time | 4 | 52 | 134 | 6 | 20 | 0 | 0 | 22 | 85 | 2 | 0 | drill 10, duty 22, wheel 529 | 0 |
+| driver | 900 time | 4 | 53 | 134 | 2 | 25 | 0 | 0 | 0 | 68 | 2 | 0 | - | 0 |
 
 ## air_battle_shots: Air battle check: F-4Es under the Osa's fire, an F-15C met by our MiG-21s (what -SimAirShots photographs)
 
@@ -651,7 +662,7 @@ Written by `simcore/build/helper_coverage data docs/crew/generated/helper_covera
 | operator | 600 time limit | - | - | - | 0 | 13 | 0 | 0 | 0 | 0 | 0 | 0 | - | 0 |
 | driver | 600 time limit | - | - | - | 0 | 13 | 0 | 0 | 0 | 0 | 0 | 0 | - | 0 |
 
-## Gaps (30)
+## Gaps (28)
 
 - **battery_link_practice (osa), commander**: launched never reached; no launch. Last refused: Order: Пуск разрешаю!: nothing tracked
 - **osa_mission_march, commander**: ready_halted never reached; captured never reached; launched never reached; no launch
@@ -679,10 +690,8 @@ Written by `simcore/build/helper_coverage data docs/crew/generated/helper_covera
 - **air_war_nato_dead, senior_operator**: captured a minute or more later
 - **kesmark_range_test, operator**: captured never reached
 - **kesmark_range_test, driver**: captured never reached
-- **dynamic_campaign_test, commander**: fewer kills (24 vs 29). Last refused: Order: Пуск разрешаю!: nothing tracked
-- **dynamic_campaign_test, deputy_commander**: fewer kills (27 vs 29)
-- **dynamic_campaign_test, senior_operator**: launched never reached; fewer kills (20 vs 29); no launch
-- **dynamic_campaign_test, operator**: fewer kills (28 vs 29)
+- **dynamic_campaign_test, senior_operator**: launched a minute or more later; fewer kills (21 vs 25)
+- **dynamic_campaign_test, operator**: fewer kills (20 vs 25)
 
 ## The NPC rules the helper passed on
 
@@ -696,19 +705,19 @@ Written by `simcore/build/helper_coverage data docs/crew/generated/helper_covera
 | control (driver): halted: the handbrake on | 5 |
 | control (driver): moving off: the handbrake off | 5 |
 | control (driver): the gear for the column's speed | 8 |
-| control (radio_operator): a message heard: write it in the journal | 8 |
+| control (radio_operator): a message heard: write it in the journal | 9 |
 | designate (battery_commander): the nearest ready launcher whose sector covers it | 18 |
-| drill (senior_operator): a new echo in the interrogator's reach: ЗАПРОС | 136 |
-| drill (senior_operator): a target ordered taken: ВЫСОКОЕ on until the tracking radar has it | 20 |
+| drill (senior_operator): a new echo in the interrogator's reach: ЗАПРОС | 124 |
+| drill (senior_operator): a target ordered taken: ВЫСОКОЕ on until the tracking radar has it | 19 |
 | drill (senior_operator): the least emission against ARMs: both low beams in each burst | 36 |
-| drill (senior_operator): the least emission against ARMs: ВЫСОКОЕ off between bursts | 523 |
-| drill (senior_operator): the least emission against ARMs: ВЫСОКОЕ on for a two-turn burst | 508 |
+| drill (senior_operator): the least emission against ARMs: ВЫСОКОЕ off between bursts | 519 |
+| drill (senior_operator): the least emission against ARMs: ВЫСОКОЕ on for a two-turn burst | 506 |
 | order (battery_commander): a raid within reach of the covered troops | 5 |
-| order (battery_commander): communications and every launcher reported in | 7 |
+| order (battery_commander): communications and every launcher reported in | 8 |
 | order (battery_commander): the battery marches: the post stows for it | 2800 |
 | order (battery_commander): the combat order: К маршу! now | 2 |
 | order (battery_commander): the drills the crew needs next | 2 |
-| order (battery_commander): the plan for the regiment's task: he gives the preliminary order: the vehicles to prepare for the march | 1 |
+| order (battery_commander): the plan for the regiment's task: he gives the preliminary order: the vehicles to prepare for the march | 2 |
 | order (battery_commander): the raid has gone: the all clear | 2 |
 | order (commander): a hostile far out after a quiet spell: the radar seats reminded of the regime | 22 |
 | order (commander): the battery's emission regime, told to the crew | 12 |
@@ -717,13 +726,13 @@ Written by `simcore/build/helper_coverage data docs/crew/generated/helper_covera
 | order (commander): the least emission: the operator told the tracking transmitter's rule | 8 |
 | order (commander): the limited regime: ВЫСОКОЕ off between bursts | 54 |
 | order (commander): the limited regime: ВЫСОКОЕ on for a burst | 54 |
-| order (commander): the search transmitter on longer than the regime's burst | 94 |
+| order (commander): the search transmitter on longer than the regime's burst | 90 |
 | plot (operator): a report heard: write it on the board | 107 |
 | report (commander): a battery order heard on the net: read it back | 1 |
 | report (commander): a target destroyed: report it on the battery net | 8 |
 | report (commander): a target given on the battery net: read it back | 285 |
 | report (commander): an ARM launch: reported to the battery commander | 22 |
-| report (deputy_commander): a report the crew makes when its lamp or input comes on | 194 |
+| report (deputy_commander): a report the crew makes when its lamp or input comes on | 191 |
 | report (deputy_commander): a sign of the shot on his instrument: fire and break-up on the TV | 13 |
 | report (deputy_commander): a sign of the shot on his instrument: the burst at the meeting, the missile's reply gone | 1 |
 | report (deputy_commander): a sign of the shot on his instrument: the missile's reply still there after the meeting | 1 |
@@ -739,23 +748,23 @@ Written by `simcore/build/helper_coverage data docs/crew/generated/helper_covera
 | report (driver): stowed after the ARM attack: ready to march | 3 |
 | report (driver): the crew is stowed for the battery's march | 1 |
 | report (operator): a mark new, turned or lost on the board: tell the commander | 22 |
-| report (operator): a report the crew makes when its lamp or input comes on | 107 |
+| report (operator): a report the crew makes when its lamp or input comes on | 109 |
 | report (operator): a sign of the shot on his instrument: its jamming gone | 2 |
 | report (operator): a sign of the shot on his instrument: the burst at the meeting, the missile's reply gone | 22 |
 | report (operator): a sign of the shot on his instrument: the missile's reply still there after the meeting | 6 |
 | report (operator): a sign of the shot on his instrument: the target flying on unchanged | 6 |
 | report (operator): a sign of the shot on his instrument: the target's mark gone | 16 |
 | report (operator): an instrument shows a fault (ОБРЫВ ФАЗЫ ГОН lit): report it | 1 |
-| report (operator): the track was lost | 30 |
+| report (operator): the track was lost | 32 |
 | report (operator): К бою: the intercom checked | 39 |
-| report (radio_operator): a report the crew makes when its lamp or input comes on | 28 |
-| report (senior_operator): a new echo on his scope | 186 |
-| report (senior_operator): a reply mark beside the echo | 28 |
+| report (radio_operator): a report the crew makes when its lamp or input comes on | 31 |
+| report (senior_operator): a new echo on his scope | 169 |
+| report (senior_operator): a reply mark beside the echo | 27 |
 | report (senior_operator): a report the crew makes when its lamp or input comes on | 60 |
-| report (senior_operator): a small fast mark coming straight at the vehicle: an ARM | 7 |
-| report (senior_operator): a target dropping chaff on his scope | 14 |
-| report (senior_operator): a target that came at the battery turns away | 14 |
-| report (senior_operator): no reply mark beside the echo | 80 |
+| report (senior_operator): a small fast mark coming straight at the vehicle: an ARM | 8 |
+| report (senior_operator): a target dropping chaff on his scope | 11 |
+| report (senior_operator): a target that came at the battery turns away | 13 |
+| report (senior_operator): no reply mark beside the echo | 82 |
 | report (senior_operator): the bursts read back | 12 |
 | report (senior_operator): the nearest echo, every 15 s until a track | 225 |
 | report (senior_operator): К бою: the intercom checked | 39 |
@@ -769,4 +778,4 @@ A player in command can't give these from his menu (the shadow commander would):
 
 - radio_operator: R-111 (FuG-3): РЕЖ. РАБОТЫ МОЩНОСТЬ 1 % (radio.fug3.mode) (2 runs)
 
-354 runs.
+360 runs.

@@ -65,9 +65,10 @@ enemy (for now only the rebels; the others come with their districts), then who 
 continues the saved one. The war is one long battery mission from the regiment's evening briefing on its first day,
 with the enemy's air war on the same clock: its raids come when its officers send them, and you learn only what reaches
 your seat. It is saved at each evening briefing (19:00, once the sky is clear), in `Saved/Campaign/campaign.json`.
-In the pause menu (Esc), W waits: time runs at `sam3d.WaitScale` (120 times by default, 1 to 600) until something
+In the pause menu (Esc), W waits: time runs at `sam3d.WaitScale` (360 times by default, 1 to 600) until something
 reaches you (a word heard at your seat, a new contact, a new mark on the board) or the next briefing's save; Esc stops
-it. R goes back to the last save, M to the menu. Shift+1-4 and Shift+C open the air war's old campaign screen, now the
+it. A frame steps the simulation for at most `sam3d.StepBudgetMs` (30 ms): on a slower machine the wait runs as fast as
+it can and the game keeps drawing and answering keys. R goes back to the last save, M to the menu. Shift+1-4 and Shift+C open the air war's old campaign screen, now the
 developer's view. The Osa's seats are not in the campaign yet.
 
 ## The helper

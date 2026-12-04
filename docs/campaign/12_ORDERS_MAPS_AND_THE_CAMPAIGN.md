@@ -266,10 +266,12 @@ back as a nav mover (his UAZ on the truck class's roads; the NPC leaves through 
 Day 1 opens with him there and the task given in person. The lines are subtitled scene lines (`ScenarioRunner::SceneLines`).
 The code table, the plan of cooperation and the call-sign table go into his map case. A missed briefing goes into the notes
 and the record, with no papers. The runner's combat order goes one of three ways. At the map table or on the ground, the
-commanders are called, the items are spoken, and the cards are handed at the end. By radio in short form (`order_battery_combat_order_radio`, or the NPC when away and the ready-by is near), each
+commanders are called, the items are spoken, and the cards are handed at the end. The NPC times the call by the farthest
+commander's walk over by the district's foot ways, and waits up to `wait_s` for a commander on his way. By radio in short form (`order_battery_combat_order_radio`, or the NPC when away, when the ready-by is near, or when that walk is longer than `walk_max_s` in `briefings.json`), each
 commander writes his own notes: no landmarks, no reserve, no codes (D5), and the enemy's intercept hears it as an extra
 transmission. The session's Osa (`osa_mission_cover.json`, `osa_mission` in campaigns.json): one sky, its commander walks
 to the gathering and gets his card only if he is there; `order_crew_briefing` on the intercom tells each listener (`CrewKnows`).
+A player led there can stop (X) or turn back to his seat (F) on the way.
 Unreal: `?SimSeat=osa:commander` plays the Osa, M shows its card, and the campaign line shows the subtitles. R0 was not
 carried out (the research agent was stopped); its items are labelled game values.
 
@@ -382,6 +384,20 @@ stays where the regiment put it; the rest place's post that relays by its line i
 the player to the seat he takes with T (`Director::FollowPlayer`): that seat's words and contacts wake him, what it
 already had when he sat down does not, and the save's seat is that one.
 
+**From play** (4 Dec 2026, the owner's day-2 save, replayed at the Osa commander's seat). The Osa stayed while its
+battery marched. Three things together: the helper's N tried only its top move, the aiming circle out ahead, which is a
+job outside, so «К маршу!» below it was never given; the commander was shown that survey all through the march order;
+and a launcher left behind that heard «К бою!» for a place kilometres off joined at once and drove there with the radar
+up and the launcher unlocked. Now N passes over a move it cannot make for the next (`docs/crew/14_HELPER.md`); once the
+commander has heard an order that takes his vehicle off, the survey is no longer shown (`ScenarioRunner::OwnMovesOff`;
+the duty is owed each step and kept a second, not the default 30 s);
+and the linked Osa joins a move only once its crew has stowed, its commander ordering «К маршу!» once for a march or for
+a place out of the area (`OwnOrderStows`, beyond `kTaskInAreaM`). For a place out of the area the crew need only be fit
+to drive (`OwnFitToDrive`: the search radar may go on searching on the move, as the crew data's `searching_on_march`
+has it), so a column searching at its march's end drives on to its places for «К бою!». Played through: the read-back at 21:47, «К маршу!», the
+crew stowed and briefed, «к маршу готов», and the Osa off with the battery at 21:48, at its slot by 22:31. In the game
+the wait is Esc then W.
+
 **The regiment's posts** (29 Nov 2026, the owner: posts laid out by the period's doctrine and moved with the battle).
 Research: `docs/research/COMMAND_POSTS_2026-11.md` (the Polish staff regulation of 1980, Ivanov 1977, FM 100-2-1; in 1985 a
 SAM regiment has a КП and a ТПУ, no ЗКП). `command/post_siting.hpp` sites a post on the ground by rule
@@ -389,8 +405,12 @@ SAM regiment has a КП and a ТПУ, no ЗКП). `command/post_siting.hpp` site
 R-111's reach, the ТПУ 5-10 km behind the КП, woods, a road near, clear of villages and junctions; the SAM regiment's own
 distances are labelled estimates), against the batteries where they stand: the battery played counts at its task's area
 only once it has set off for it, so on the first evening the КП is near Kesmark and follows the battery out to the war's
-district (§ 83). `campaign/regiment_posts.hpp` is the regiment commander: he moves a post when the
-batteries' area has moved 5 km, after 24 h at one place, or at once when an attack is reported within 3 km; never in a
+district (§ 83). No post stands within an attack's threat (`moves.threat_m`, 3 km) of a battery's firing position, where
+a strike on the battery would be on the post too (4 Dec 2026, the owner's campaign: the ТПУ sited 190 m from the battery
+below the dam made its march to rest a loop back to where it stood); a battery resting at the regiment's rear is no
+firing position, and a save's post by one is sited again as the session resumes. `campaign/regiment_posts.hpp` is the
+regiment commander: he moves a post when the batteries' area has moved 5 km or a battery takes a position by it, after
+24 h at one place, or at once when an attack is reported within 3 km; never in a
 raid or during his briefing, except under that threat; by bounds, the ТПУ in control while the КП closes, drives (its
 column on the roads) and opens, a guide left at the old place. The КП's radars and net, the chain's `rgt_cp` and
 `rgt_rear` and the briefings move with the posts; the battery is told on the regiment's net where the post in control

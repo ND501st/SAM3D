@@ -172,6 +172,38 @@ SC_TEST("battery mission (14.3): the commander's sequence timed to the ready-by:
     SC_EXPECT_NEAR(p.ready_s, 2040.0 + 600.0, 1e-9);
 }
 
+// The owner's campaign, 4 Dec 2026: the battery resting at the regiment's rear, its launchers round the place and its post
+// 1.2 km from it, was marched out and back to where it stood when the resumed session gave it its task again.
+SC_TEST("battery mission (14.3): a task at the place the launchers stand round, the post over a kilometre from it: no march") {
+    ScenarioDef def;
+    ConsoleData console;
+    std::string error;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_mission_cover.json", kData, def, console, &error));
+    if (!def.has_task || !def.nav) return;
+    ScenarioRunner r(std::move(def), std::move(console));
+    r.Step(0.05);
+    const Battery* b = r.GetBattery();
+    SC_EXPECT(r.TaskReceivedS() < 0.0 && b != nullptr && b->Own() != nullptr && r.MutableNav() != nullptr);
+    if (b == nullptr || b->Own() == nullptr || r.MutableNav() == nullptr) return;
+    // Before the regiment's order reaches him, its main position moved to beyond the launchers' middle from his post, so
+    // that the post stands 1.2 km from it and the launchers' middle in its area.
+    const Vec3 c = r.LaunchersCentre();
+    const Vec3 post = b->Own()->position;
+    const double d = std::hypot(c.x - post.x, c.y - post.y);
+    SC_EXPECT(d > 300.0);
+    if (!(d > 300.0)) return;
+    const double s = 1200.0 - d > 0.0 ? 1200.0 - d : 0.0;
+    const Vec3 at{c.x + (c.x - post.x) / d * s, c.y + (c.y - post.y) / d * s, 0.0};
+    r.MutableNav()->MutableAnchors().Put(r.Task().main, "place", {at.x, at.y}, "where the launchers stand");
+    SC_EXPECT(std::hypot(at.x - post.x, at.y - post.y) > 1000.0 && std::hypot(at.x - c.x, at.y - c.y) < 1000.0);
+    while (!r.Finished() && r.TaskReceivedS() < 0.0 && r.Time() < 1800.0) r.Step(0.05);
+    std::printf("    the post %.0f m from the launchers' middle, %.0f m from the main position; the task received %.0f s, «К маршу!» %s\n",
+                d, std::hypot(at.x - post.x, at.y - post.y), r.TaskReceivedS(),
+                r.TaskPlan().march_at_s < 0.0 ? "none" : r.TaskClock(r.TaskPlan().march_at_s).c_str());
+    SC_EXPECT(r.TaskReceivedS() > 0.0);
+    SC_EXPECT(r.TaskPlan().planned && r.TaskPlan().march_at_s < 0.0);
+}
+
 SC_TEST("battery mission (14.5): what the order ends in, by the mission's kind") {
     campaign::PlanSequence seq;
     SC_EXPECT(campaign::LoadPlanSequence(kData, "campaign/battery_plan.json", seq));
@@ -525,4 +557,47 @@ SC_TEST("battery mission (21.6): the battery commander killed in the session: hi
     (void)h;
     SC_EXPECT(net->ActingFor(bty, 1e9) == d.PositionIndex("veh21_1_commander"));
     SC_EXPECT(named && r.DeputyInCommand() == "21");
+}
+
+SC_TEST("battery mission (21.6): bombs put two launchers out of action; on the battery's report the regiment merges a weak neighbour into it, and its launchers drive over and join") {
+    campaign::MissionSessionDef md;
+    md.scenario = kData + "/scenarios/pu12m_mission_cover.json";
+    md.tasking = "campaign/tasking.json";
+    campaign::MissionSession s;
+    std::string e;
+    SC_EXPECT(s.Start(md, kData, &e));
+    if (!e.empty()) std::printf("    %s\n", e.c_str());
+    ScenarioRunner& r = s.Runner();
+    if (!r.Def().has_task || !r.Def().nav) return;
+    ScenarioNeighbour nb;
+    nb.id = "bty22";
+    nb.name = "the 22nd battery";
+    nb.system = "osa";
+    nb.position = r.UnitPosition() + Vec3{3000.0, 2000.0, 0.0};
+    nb.radius_m = 10000.0;
+    nb.fights = true;
+    nb.launchers = 2;
+    nb.missiles = 9;
+    SC_EXPECT(r.AddFightingNeighbour(nb));
+    for (int i = 0; i < 5 * 60; ++i) s.Step(0.2);
+    SC_EXPECT(r.StrikeBatteryVehicle("23", "test", "bombs") && r.StrikeBatteryVehicle("24", "test", "bombs"));
+    while (!r.Finished() && r.Merged().empty() && r.Time() < 9000.0) s.Step(0.2);
+    SC_EXPECT(r.Merged().size() == 1 && r.ReportedLaunchers() == 2);
+    const double merged_s = r.Time();
+    const Battery* b = r.GetBattery();
+    SC_EXPECT(b != nullptr && b->Find("25") != nullptr && b->Find("26") != nullptr);
+    if (b == nullptr || b->Find("25") == nullptr) return;
+    while (!r.Finished() && (b->Find("25")->away || b->Find("25")->absent) && r.Time() < merged_s + 3.0 * 3600.0) s.Step(0.2);
+    bool told = false, arrived = false;
+    for (const auto& m : r.RadioLog()) told = told || m.text.find("влить в вашу батарею") != std::string::npos;
+    for (const DebriefEntry& d : r.Log().Entries()) arrived = arrived || (d.who == "25" && d.detail == "back with the battery");
+    bool withdrawn = true;
+    for (const BatteryFire::Shooter& sh : r.NeighbourFire()->Shooters()) {
+        if (sh.callsign.compare(0, 6, "bty22/") == 0) withdrawn = withdrawn && !sh.deployed;
+    }
+    bool noted = false;
+    for (const std::string& n : s.Notes()) noted = noted || n.find("merges the 22nd battery") != std::string::npos;
+    std::printf("    merged at %.0f s, 25 with the battery at %.0f s: told %d, arrived %d\n", merged_s, r.Time(), told ? 1 : 0, arrived ? 1 : 0);
+    SC_EXPECT(told && arrived && withdrawn && noted);
+    SC_EXPECT(!b->Find("25")->away && !b->Find("25")->absent);
 }

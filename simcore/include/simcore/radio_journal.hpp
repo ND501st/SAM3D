@@ -12,6 +12,7 @@
 // he himself finds a missed message only by reading it (the cabin's document "radio_journal"), never on a screen.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -102,7 +103,7 @@ public:
         e.number = e.said_number > 0 ? LeadingNumber(e.text) : 0;
         e.written_s = t + write_s;
         free_s_ = e.written_s;
-        written_.push_back(e);
+        Append(e);
         return true;
     }
 
@@ -161,13 +162,20 @@ public:
         }
         e.number = e.said_number > 0 ? LeadingNumber(e.text) : 0;
         e.written_s = t;
-        written_.push_back(e);
+        Append(e);
         drafting_ = false;
         return true;
     }
 
     // Every entry written, the newest last; Legible() only those finished by `t`.
     const std::vector<RadioJournalEntry>& Written() const { return written_; }
+    // The first entry of Written() from which on one may have been heard at `since_s` or later: every entry before it
+    // was heard earlier. A reader of the recent page starts here, so the whole war's page is not read every step.
+    std::size_t FirstHeardSince(double since_s) const {
+        return static_cast<std::size_t>(std::lower_bound(heard_max_.begin(), heard_max_.end(), since_s) - heard_max_.begin());
+    }
+    // Any line on the page written by a player's hand.
+    bool AnyByHand() const { return by_hand_; }
     std::vector<RadioJournalEntry> Legible(double t) const {
         std::vector<RadioJournalEntry> out;
         for (const RadioJournalEntry& e : written_) {
@@ -177,8 +185,10 @@ public:
     }
     // The newest legible entry of the air report said under this board number, heard no earlier than `since_s`.
     const RadioJournalEntry* AirReport(int said_number, double since_s, double t) const {
-        for (auto it = written_.rbegin(); it != written_.rend(); ++it) {
-            if (it->said_number == said_number && it->written_s <= t + 1e-9 && it->heard_s + 1e-9 >= since_s) return &*it;
+        const std::size_t first = FirstHeardSince(since_s - 1e-6);  // none before it was heard since
+        for (std::size_t i = written_.size(); i > first; --i) {
+            const RadioJournalEntry& e = written_[i - 1];
+            if (e.said_number == said_number && e.written_s <= t + 1e-9 && e.heard_s + 1e-9 >= since_s) return &e;
         }
         return nullptr;
     }
@@ -190,12 +200,18 @@ public:
         std::vector<std::string> out;
         out.push_back("ЖУРНАЛ РАДИОСВЯЗИ (радиотелефонист)");
         out.push_back("Время     Сеть        От кого: содержание");
-        const std::vector<RadioJournalEntry> legible = Legible(t);
         const std::size_t keep = drafting_ && rows > 0 ? rows - 1 : rows;
-        const std::size_t first = legible.size() > keep ? legible.size() - keep : 0;
-        for (std::size_t i = first; i < legible.size(); ++i) out.push_back(Stamp(legible[i]) + legible[i].text);
+        std::vector<const RadioJournalEntry*> legible;  // the newest `keep` finished by t, newest first
+        bool any = false;
+        for (auto it = written_.rbegin(); it != written_.rend(); ++it) {
+            if (it->written_s > t + 1e-9) continue;
+            any = true;
+            if (legible.size() >= keep) break;
+            legible.push_back(&*it);
+        }
+        for (auto it = legible.rbegin(); it != legible.rend(); ++it) out.push_back(Stamp(**it) + (*it)->text);
         if (drafting_) out.push_back(Stamp(draft_.message) + draft_.Line(true));
-        if (legible.empty() && !drafting_) out.push_back("(пусто)");
+        if (!any && !drafting_) out.push_back("(пусто)");
         return out;
     }
 
@@ -250,8 +266,16 @@ private:
         return net;
     }
 
+    void Append(const RadioJournalEntry& e) {
+        heard_max_.push_back(heard_max_.empty() ? e.heard_s : std::max(heard_max_.back(), e.heard_s));
+        by_hand_ = by_hand_ || e.by_hand;
+        written_.push_back(e);
+    }
+
     std::vector<RadioJournalEntry> waiting_;
     std::vector<RadioJournalEntry> written_;
+    std::vector<double> heard_max_;  // the latest heard_s among written_[0..i]
+    bool by_hand_ = false;
     JournalDraft draft_;
     bool drafting_ = false;
     double free_s_ = 0.0;

@@ -440,3 +440,64 @@ SC_TEST("posts: the КП by the division's, away from the batteries' depth: the 
     SC_EXPECT(Flat(rear->at, kp->at) >= 3000.0 - 1e-6 && Flat(rear->at, kp->at) <= 6000.0 + 1e-6);
     SC_EXPECT(rear->reason.find("round the КП") != std::string::npos);
 }
+
+// The owner's campaign, 4 Dec 2026: the ТПУ was sited 190 m from the battery's position below the dam, so the march to rest
+// at the regiment's rear went out and back to where the battery stood.
+SC_TEST("posts: kept clear of the batteries' firing positions by an attack's threat: not sited there, moved off one, a save's sited again; a battery resting by the ТПУ is none") {
+    // The wanted point on a battery's position: the staff takes a place an attack's threat from it.
+    command::PostSitingRule r = TestRule("regiment_rear");
+    r.behind_m = 0.0;
+    command::SiteAsk ask;
+    ask.batteries = {Vec3{}};
+    ask.centre = Vec3{};
+    command::Site s = command::ChooseSite(r, ask, command::SitingGround{});
+    SC_EXPECT(s.found && Flat(s.at, Vec3{}) < 1e-6);
+    ask.keep_off = {Vec3{}};
+    ask.keep_off_m = 3000.0;
+    s = command::ChooseSite(r, ask, command::SitingGround{});
+    SC_EXPECT(s.found && Flat(s.at, Vec3{}) >= 3000.0 - 1e-6);
+    // Sited on bare ground: the КП 5 km and the ТПУ 9 km behind the battery.
+    const auto make = [](const std::string& post, const Vec3&, std::string& name) {
+        name = post + " place";
+        return post == "regiment_kp" ? std::string("rgt_cp") : std::string("rgt_rear");
+    };
+    campaign::RegimentPosts posts;
+    posts.Init(TestData(), command::SitingGround{}, [](const Vec3& a, const Vec3& b) { return Flat(a, b) / 10.0; }, make);
+    campaign::PostFormation f = OneBattery(Vec3{});
+    f.positions = f.batteries;
+    posts.SiteAll(f, 0.0);
+    const campaign::RegimentPost* rear = posts.Find("regiment_rear");
+    SC_EXPECT(rear != nullptr);
+    if (rear == nullptr) return;
+    SC_EXPECT_NEAR(rear->at.y, -9000.0, 1e-6);
+    // Another battery resting 1 km from the ТПУ (no firing position): the posts stay.
+    const Vec3 by_rear{rear->at.x + 1000.0, rear->at.y, 0.0};
+    campaign::PostFormation g = f;
+    g.batteries.push_back(by_rear);
+    SC_EXPECT(posts.Decide(g, 600.0, {}).empty());
+    // The same battery taking a position there: the ТПУ moves an attack's threat away from it.
+    g.positions.push_back(by_rear);
+    std::vector<campaign::PostEvent> ev = posts.Decide(g, 1200.0, {});
+    SC_EXPECT(ev.size() == 1 && ev[0].post == "regiment_rear" && rear->why == campaign::PostMoveWhy::Formation);
+    SC_EXPECT(rear->reach_ok && Flat(rear->to, by_rear) >= 3000.0 - 1e-6);
+    SC_EXPECT(ev.size() == 1 && ev[0].text.find("a battery has taken a position by it") != std::string::npos);
+    // A save's ТПУ standing 200 m from the battery's position (sited before the rule): sited again as the session resumes.
+    std::vector<campaign::RegimentPost> saved = posts.Posts();
+    for (campaign::RegimentPost& p : saved) {
+        p.stage = campaign::PostStage::Open;
+        if (p.post == "regiment_rear") p.at = Vec3{200.0, 0.0, 0.0};
+    }
+    campaign::RegimentPosts resumed;
+    resumed.Init(TestData(), command::SitingGround{}, [](const Vec3& a, const Vec3& b) { return Flat(a, b) / 10.0; }, make);
+    resumed.Restore(saved, &f);
+    const campaign::RegimentPost* again = resumed.Find("regiment_rear");
+    SC_EXPECT(again != nullptr && Flat(again->at, Vec3{}) >= 3000.0 - 1e-6 && again->anchor == "rgt_rear");
+    SC_EXPECT(again != nullptr && again->reason.find("clear of the batteries' positions") != std::string::npos);
+    // Restored with no firing position by it (the battery resting there): it stands where the save had it.
+    campaign::PostFormation resting = f;
+    resting.positions.clear();
+    campaign::RegimentPosts kept;
+    kept.Init(TestData(), command::SitingGround{}, [](const Vec3& a, const Vec3& b) { return Flat(a, b) / 10.0; }, make);
+    kept.Restore(saved, &resting);
+    SC_EXPECT(kept.Find("regiment_rear") != nullptr && Flat(kept.Find("regiment_rear")->at, Vec3{200.0, 0.0, 0.0}) < 1e-6);
+}

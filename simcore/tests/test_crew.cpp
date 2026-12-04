@@ -317,6 +317,26 @@ SC_TEST("drill master: from a state halfway through, it plans only what is left"
     SC_EXPECT(!HasAction(tl, "driver", "pwr.gta") && HasAction(tl, "senior_operator", "soc.hv"));
 }
 
+SC_TEST("drill master: a drill's step whose switch is already there is no move: with the АПУ unlocked, the drives come next") {
+    // The owner's campaign (2 Dec 2026): the best move stayed «Расстопорить АПУ» after the operator had unlocked it.
+    Osa o;
+    ConsoleData& c = o.console;
+    c.equipment.SetInput("vehicle_stopped", true);
+    for (const auto& m : std::vector<std::pair<std::string, int>>{{"pwr.gta", 1}, {"gyro.arrest", 1}, {"pwr.equipment", 1}, {"stab.power", 1},
+                                                                  {"soc.rotation_lock", 1}, {"tov.supply", 1}, {"apu.lock", 1}}) {
+        c.panel.Set(m.first, m.second);
+    }
+    for (const std::string& s : c.equipment.UnitIds()) {
+        c.equipment.Warm(s, c.panel);
+        c.equipment.Update(0.0, c.panel);
+    }
+    const DrillMaster dm(c, &o.crew);
+    const DrillAdvice op = dm.NextFor("operator", TaskOf(o, "ready_halted"), c);
+    std::printf("    operator next: %s -> %d\n", op.control.c_str(), op.position);
+    SC_EXPECT(op.control == "drv.az" && op.position == 1);
+    SC_EXPECT(!HasAction(dm.Ideal(TaskOf(o, "ready_halted"), c), "operator", "apu.lock"));
+}
+
 SC_TEST("drill master: a mode latched off is undone the cheaper way: after ОТКЛ. НАГР. the driver presses ГТА") {
     Osa o;
     ConsoleData& c = o.console;

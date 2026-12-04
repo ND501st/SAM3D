@@ -58,6 +58,24 @@
       "confidence": "estimate",
       "notes": "Roadmap 21.6: the battery commander a casualty, from when the regiment has the report the replacement arrives this long after (ScenarioRunner::CommanderFalls). Until then the deputy, the first vehicle's commander, commands."
     },
+    "post_struck_commander_falls": {
+      "value": 0.6,
+      "source": "sam3d (the battery commander works inside the PU-12M's cabin; a vehicle struck out of action by a bomb or a pass is one whose crew compartment was hit)",
+      "confidence": "estimate",
+      "notes": "Roadmap 21.6: the chance the battery commander is a casualty when the enemy's bombs or a pass put his command post out of action (ScenarioRunner::StrikeBatteryVehicle)."
+    },
+    "struck_killed_share": {
+      "value": 0.25,
+      "source": "sam3d (killed to wounded of the order of one to three, the usual proportion in the period's combat casualties)",
+      "confidence": "estimate",
+      "notes": "Roadmap 21.6: of the battery commander's falls by the enemy's weapons, the share killed; the rest are wounded."
+    },
+    "merge_at_most_launchers": {
+      "value": 2,
+      "source": "sam3d (docs/campaign/08_COMMAND_DOCTRINE_AND_REACH.md section 3.3: two damaged batteries become one; half of the battery's four launchers or fewer is damaged)",
+      "confidence": "estimate",
+      "notes": "Roadmap 21.6: the regiment merges a battery that reported this many fit launchers or fewer with a neighbour of the regiment's as weak; the merged battery is the one whose command post works, the other's launchers going to it (MissionSession::FollowMerge)."
+    },
     "launcher_radio_m": {
       "value": 12000,
       "source": "mon_2112_80 (the R-123M reaches at least 12 km with the vehicle's radars on, 15 km with them off), as recorded in data/em/osa_ak.json and c2_sources.json; r123m_training gives the 4 m whip 20 km, 13 km with the noise suppressor on",
