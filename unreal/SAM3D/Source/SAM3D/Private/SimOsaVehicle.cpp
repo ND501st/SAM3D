@@ -449,6 +449,23 @@ void ASimOsaVehicle::RunNightShots(USimWorldSubsystem* Sim, float DeltaSeconds)
 		}
 		return;
 	case 2:
+		// Off the hull at the drill's walk (1.4 m/s): twelve metres out to the side he came down, so the vehicle no longer
+		// fills the view.
+		if (NightShotClock < 12.0f / 1.4f)
+		{
+			const double Side = OutFeet.Y >= 0.0 ? 1.0 : -1.0;
+			BodyYawDeg = 90.0 * Side;
+			BodyPitchDeg = 0.0;
+			OutFeet.Y += Side * 140.0 * DeltaSeconds;
+			OutFeet.Z = GroundZ(OutFeet);
+		}
+		else
+		{
+			NightShotStep = 3;
+			NightShotClock = 0.0f;
+		}
+		return;
+	case 3:
 		// The moon (or, with none up, the sky to the south), well up in the frame with the horizon below it.
 		BodyYawDeg = L.moon_elevation_deg > 0.0 ? MoonYaw : FRotator::NormalizeAxis(180.0 - GetActorRotation().Yaw);
 		BodyPitchDeg = L.moon_elevation_deg > 0.0 ? FMath::Clamp(L.moon_elevation_deg - 12.0, 8.0, 60.0) : 25.0;
@@ -457,26 +474,27 @@ void ASimOsaVehicle::RunNightShots(USimWorldSubsystem* Sim, float DeltaSeconds)
 			Shot(TEXT("01_sky_moon.png"));
 		}
 		return;
-	case 3:
+	case 4:
 		// The ground a few steps ahead, by his torch through its blue filter and by the moon.
 		BodyYawDeg = MoonYaw + 150.0;
 		BodyPitchDeg = -22.0;
 		if (NightShotClock > 3.0f)
 		{
 			Shot(TEXT("02_ground_torch_blue.png"));
-			for (int32 I = 0; I < 4 && CrewTorch->GetTorches().PlayerFilter() != "white"; ++I)
-			{
-				CrewTorch->CyclePlayerFilter();
-			}
 		}
 		return;
-	case 4:
+	case 5:
+		// The white filter from here on (not in the blue picture's own frame: the screenshot is of the next frame drawn).
+		for (int32 I = 0; I < 4 && CrewTorch->GetTorches().PlayerFilter() != "white"; ++I)
+		{
+			CrewTorch->CyclePlayerFilter();
+		}
 		if (NightShotClock > 3.0f)
 		{
 			Shot(TEXT("03_ground_torch_white.png"));
 		}
 		return;
-	case 5:
+	case 6:
 	{
 		// Back at the vehicle, the horizon and the sky over it.
 		BodyYawDeg = FMath::RadiansToDegrees(FMath::Atan2(-OutFeet.Y, -OutFeet.X));
