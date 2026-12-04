@@ -1,0 +1,26 @@
+{
+  "torch_id": "ksf1",
+  "status": "first pass (roadmap R8, docs/crew/17_TORCH.md)",
+  "notes": "The crewman's hand torch at night (simcore/crew_torch.hpp): the army's flat signal torch KSF-1 (armeyskiy karmanniy signalniy fonar), a black metal case on the flat 4.5 V battery 3336 with sliding coloured filters, worn on a tunic button or the belt. Lit only out of the vehicle in the battery's dark, by the man who walks or works there; under light discipline through its coloured filter and pointed at the ground ahead. Sources disagree on the filters: the sellers' pages give red and green (and white); the Tyumen museum's text gives a standard model with blue, red and green sliders, and the Soviet light discipline lit hand torches blue (ru_wiki_svetomaskirovka, citing the 1988 manual on light discipline). The museum's three filters are used, the discipline's blue the one lit at night. How far the enemy's eye sees it is Allard's law (the intensity seen over the square of the range, through the air's extinction) at the ICAO night threshold, its white intensity derived from the Soviet books' 1.5 to 2 km for a pocket torch at night.",
+  "source": "kapterka_ksf1, culture_ru_tyumen_torch, ru_wiki_svetomaskirovka, voenizdat_night_1970, voenizdat_night_1984, icao_9328, nbs_4449; the rest estimates (sam3d)",
+  "confidence": "estimate",
+  "model": "КСФ-1",
+  "battery": { "value": "3336L", "source": "ru_wiki_3r12: the flat 4.5 V battery 3336 (3R12), 62 x 67 x 22 mm, about 0.5 A h (the summer type 3336L)", "confidence": "medium" },
+  "values": {
+    "lamp_lumens": { "value": 7.6, "source": "chipdip_mn35: the pocket torch's bulb MN 3.5-0.26, 3.5 V 0.26 A, 7.6 lm (the KSF-1's own bulb unrecorded; this one the usual for the 3336's torches)", "confidence": "medium" },
+    "axial_cd": { "value": 200, "source": "estimate (sam3d): 7.6 lm into a small stamped reflector about 35 mm across, 100 to 500 cd on the axis", "confidence": "estimate" },
+    "beam_half_angle_deg": { "value": 14, "source": "estimate (sam3d): the spot of a small reflector torch, about 1 m across at 4 m", "confidence": "estimate" },
+    "spill_half_angle_deg": { "value": 45, "source": "estimate (sam3d): the reflector's rim lets the bare bulb's light out to the side", "confidence": "estimate" },
+    "aim_down_deg": { "value": 35, "source": "estimate (sam3d): under light discipline the torch is held low and pointed at the ground a few steps ahead (voenizdat_vdv_1983: the torches' light limited and masked)", "confidence": "estimate" },
+    "seen_white_cd": { "value": 4.7, "source": "derived (docs/crew/17_TORCH.md): the intensity a watcher off the beam sees of the white torch held low, from voenizdat_night_1970 and voenizdat_night_1984 (pocket torches seen at night at 1.5 to 2 km) by Allard's law at icao_9328's threshold through 20 km visibility: 8e-7 lx x (2000 m)^2 / exp(-3.912 x 2 / 20) = 4.7 cd", "confidence": "estimate" },
+    "night_threshold_lux": { "value": 8e-7, "source": "icao_9328 table 6-4: the eye's threshold illuminance for a point light at night (background 50 cd/m2 or less)", "confidence": "high" },
+    "run_time_h": { "value": 2.0, "source": "derived: the 3336L's 0.5 A h over the bulb's 0.26 A (ru_wiki_3r12, chipdip_mn35)", "confidence": "estimate" }
+  },
+  "filters": [
+    { "id": "white", "transmittance": 1.0, "rgb": [1.0, 0.86, 0.68], "source": "the bulb's own light, about 2700 K (estimate, sam3d)", "confidence": "estimate" },
+    { "id": "blue", "transmittance": 0.06, "rgb": [0.25, 0.45, 1.0], "source": "estimate (sam3d): a blue glass or plastic filter passes 3 to 10 % of an incandescent lamp's light (no sourced value found)", "confidence": "estimate" },
+    { "id": "red", "transmittance": 0.20, "rgb": [1.0, 0.12, 0.05], "source": "estimate (sam3d): a red filter passes 15 to 25 % of an incandescent lamp's light (no sourced value found)", "confidence": "estimate" },
+    { "id": "green", "transmittance": 0.20, "rgb": [0.25, 1.0, 0.35], "source": "nbs_4449 table II: an aviation-green filter passes about 20 % of an incandescent lamp's light at 2854 K", "confidence": "high" }
+  ],
+  "discipline_filter": { "value": "blue", "source": "ru_wiki_svetomaskirovka: the masking light of hand torches and headlights usually blue (citing the 1988 manual on light discipline); culture_ru_tyumen_torch: a standard model with a blue slider", "confidence": "medium" }
+}

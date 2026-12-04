@@ -46,7 +46,7 @@
 namespace simcore {
 namespace airwar {
 
-enum class SightKind { Aircraft, Trail, LaunchSign, Burst, Tracer, GroundObject, Fire, Contrail, Emitter };
+enum class SightKind { Aircraft, Trail, LaunchSign, Burst, Tracer, GroundObject, Fire, Contrail, Emitter, Light };
 enum class SightBy { Eye, Rwr, Radar, Irst, Pod, Voice };
 enum class RwrState { None, Search, Lock, Launch };
 enum class Pattern { Small, Medium, Large };
@@ -64,6 +64,7 @@ inline const char* ToString(SightKind k) {
         case SightKind::Fire: return "fire";
         case SightKind::Contrail: return "contrail";
         case SightKind::Emitter: return "emitter";
+        case SightKind::Light: return "light";
     }
     return "?";
 }
@@ -1313,6 +1314,7 @@ private:
             case SightKind::Tracer: return d_.memory.tracer_s;
             case SightKind::GroundObject: return d_.memory.ground_object_s;
             case SightKind::Fire: return d_.memory.fire_s;
+            case SightKind::Light: return d_.memory.tracer_s;  // a light on the ground at night, gone when it goes out (roadmap R8)
             case SightKind::Contrail: return d_.memory.contrail_s;
             case SightKind::Emitter: return d_.memory.rwr_s;
         }

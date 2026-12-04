@@ -506,7 +506,23 @@ bool USimWorldSubsystem::LoadScenario(const FString& ScenarioFile, FString& OutE
 			}
 		}
 	}
-	const auto ApplyTime = [TimeChoice, TimeHour](simcore::ScenarioDef& Def) { simcore::ApplyTimeChoice(Def, TimeChoice, TimeHour); };
+	// -SimDate=YYYY-MM-DD: a developer's override of the sky clock's date (the moon's phase and place, the sun's hours;
+	// roadmap R8's night shots). The ground's crops keep the scenario's own date.
+	FString DateOption;
+	FParse::Value(FCommandLine::Get(), TEXT("SimDate="), DateOption);
+	const std::string DateStd = ToStd(DateOption);
+	const auto ApplyTime = [TimeChoice, TimeHour, DateStd](simcore::ScenarioDef& Def)
+	{
+		int Year = 0;
+		int Day = 0;
+		if (!DateStd.empty() && simcore::ParseIsoDate(DateStd, Year, Day))
+		{
+			Def.year = Year;
+			Def.clock.day_of_year = Day;
+			Def.clock.year = Year;
+		}
+		simcore::ApplyTimeChoice(Def, TimeChoice, TimeHour);
+	};
 	if (bLink)
 	{
 		std::unique_ptr<simcore::BatteryLink> Loaded = simcore::LoadBatteryLinkFile(ToStd(Path), ToStd(DataDir), &Error, nullptr, ApplyTime);

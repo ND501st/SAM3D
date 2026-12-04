@@ -142,6 +142,30 @@ public:
         hub.AddEvent(e);
     }
 
+    // A crewman's torch lit at night (roadmap R8, simcore/crew_torch.hpp): a point light on the ground, seen by night only
+    // and only within `seen_range_m` (Allard's law at the eye's night threshold, TorchSeenRangeM), recorded at most once
+    // a second a torch. By day it has no contrast. Its area is a tracer's: like a tracer it is a light, so the night's
+    // range, not its size, decides whether the eye finds it.
+    void Torch(const std::string& key, const Vec3& pos, double now_s, double seen_range_m) {
+        if (seen_range_m <= 0.0) return;
+        double& last = torch_last_[key];
+        if (now_s - last < 1.0 && last > 0.0) return;
+        last = now_s;
+        const PerceptionData& d = hub.Data();
+        VisibleEvent e;
+        e.kind = SightKind::Light;
+        e.what = "light";
+        e.owner = key;
+        e.pos = pos;
+        e.start_s = now_s;
+        e.until_s = now_s + 1.5;
+        e.area_m2 = d.tracer.area_m2;
+        e.contrast_pct = 0.0;
+        e.shows_at_night = true;
+        e.night_range_m = seen_range_m;
+        hub.AddEvent(e);
+    }
+
     // The 9M33's motor burns 15 s (a 2 s boost and 13 s sustain: data/scenery/munitions.json), and its smoke hangs 40 s.
     static constexpr double kBurnS = 15.0;
     static constexpr double kTrailHangS = 40.0;
@@ -165,6 +189,7 @@ private:
     std::map<std::string, Flown> flown_;
     std::vector<Synth> synth_;
     std::map<std::string, double> tracer_last_;
+    std::map<std::string, double> torch_last_;
 };
 
 }  // namespace airwar
