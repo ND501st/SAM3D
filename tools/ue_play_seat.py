@@ -5,7 +5,7 @@ W) until the director wakes the seat; until the session's clock reaches a game h
 asked for. Prints what it did, and the woken lines, as it goes. The game must be running with Python remote execution
 on (tools/ue_remote.py); start it with tools/play.ps1 or by hand, a campaign at the seat.
 
-    python tools/ue_play_seat.py <seat> [--until-h 2] [--scale 16] [--idle 3] [--shots F10,F7] [--out out/ue_play]
+    python tools/ue_play_seat.py <seat> [--until-h 2] [--scale 16] [--idle 3] [--shots F10,F7] [--unlit] [--out out/ue_play]
 
 <seat> is the helper's station: a post seat (battery_commander, squad_leader, operator, radio_operator, driver) or an
 Osa seat without its vehicle (commander, deputy_commander, senior_operator, operator, driver).
@@ -32,10 +32,10 @@ def tick_code(seat, move):
     act = ""
     if move:
         act = f"""
+    # Unreal's Python gives a bool return with out-parameters as a success flag: None when false, else the out string.
     r = s.do_help_move({seat!r})
-    parts = r if isinstance(r, tuple) else (r,)
-    out['moved'] = any(x is True for x in parts)
-    out['why'] = next((str(x) for x in parts if isinstance(x, str)), '')"""
+    out['moved'] = r is not None
+    out['why'] = str(r) if r is not None else ''"""
     return SIM + f"""
 out = {{'t': s.get_sim_time_seconds(), 'status': s.get_campaign_status(), 'waiting': s.is_campaign_waiting()}}
 if not out['waiting']:{act or chr(10) + '    pass'}
@@ -66,6 +66,7 @@ def main(argv):
     ap.add_argument("--idle", type=int, default=3, help="ticks with no move before the wait")
     ap.add_argument("--shots", default="", help="views to shoot at the end, e.g. F10,F7")
     ap.add_argument("--out", default="out/ue_play")
+    ap.add_argument("--unlit", action="store_true", help="shoot in the unlit view mode (at night)")
     a = ap.parse_args(argv)
 
     moves = waits = woken = 0
@@ -101,6 +102,8 @@ def main(argv):
             time.sleep(1.0)
         print(f"at {hms(st['t'])}: {moves} moves, {waits} waits, {woken} status lines", flush=True)
         if a.shots:
+            if a.unlit:
+                run(ue, SIM + "unreal.SystemLibrary.execute_console_command(w, 'viewmode unlit')\nprint('TICK {}')")
             os.makedirs(a.out, exist_ok=True)
             out_dir = os.path.abspath(a.out).replace("\\", "/")
             for view in a.shots.split(","):

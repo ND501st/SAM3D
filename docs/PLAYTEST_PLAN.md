@@ -177,7 +177,7 @@ See section 8's rows L1-L3.
 
 | Check | Result |
 |---|---|
-| S1 the suite | PENDING |
+| S1 the suite | PASS at `a6afb7c`: 1 719 tests, 0 failed (60 min; before the session's fixes 1 711, 0 failed). At `0dd9114` the areas it touches (`test_command_post`, `test_director`, `test_battery_mission`, `test_fuel`, `test_mission_session`, `test_orders_in_person`: 93 tests) pass; the whole suite there: PENDING |
 | S2 the helper's coverage | PASS: 360 runs, 28 gaps; no player row worse than HEAD's. The battery commander's improve: in the post's two march missions 1 401 orders fall to 3-4 (8.3, 1), and in its two deploy missions the 51 СЪЁМ presses out of order go (8.3, 7); the deploy's refusals (125, HEAD 115) are all one gap that was already there, «Воздух» to the covered with no way on the net. `docs/crew/generated/helper_coverage.md` regenerated |
 | S3 a day of war | PASS on readiness: each war's first day (seed 1, 24 h) runs to its end with no session error, the battery ready 7 min before its ready-by (NATO's second task 9 min before). The Pact's packages enter live (2); the rebels', the neutral's and NATO's seed-1 first day sends none at the battery, the same at the branch's base (`aa44196`), so `mission_demo` exits 1 on its "a package played" check there |
 | S4 nothing under the map | PASS: 0 of 16 scenarios with anything under the ground |
@@ -263,7 +263,7 @@ on «К маршу!» and «К бою!», the column, the places and the mission
 ### 8.5 The game window
 
 The play copy at `a6afb7c`, the rebels' war, the battery commander's seat, played by `tools/ue_play_seat.py` at x16 to
-2:00 (72 helper moves, 14 waits; the owner's save read-only for the run, unchanged after it):
+2:00 (the owner's save read-only for the run, unchanged after it):
 
 | Check | Result |
 |---|---|
@@ -271,7 +271,8 @@ The play copy at `a6afb7c`, the rebels' war, the battery commander's seat, playe
 | Waits wake on duties | PASS: woken at 19:09 for the preliminary order and 19:35 for the oral combat order (`duty`), at 20:28 for «К бою!», at 20:42 for the commander's radios' drill (`drill`) |
 | The battery at its position | PASS: «К бою!» at 1:28:12, 20-24 deployed 1:37:50-1:43:58, «в назначенный район прибыла ... к бою готова» to the regiment at 1:44:15; the PU-12M drawn at its new position with its mast up and the AB-1 set out (F7, unlit) |
 | Ready by the ready-by | FAIL, fixed: 13 min late because of 8.3 (7); headless at 1-s N it was in time |
-| After 8.3 (7) | PENDING: the same run on the play copy at the fix |
+| After 8.3 (7) | PASS: the play copy at `144d905`, the same war and seat: 14 helper moves, 21 waits, no СЪЁМ; «К маршу!» at 0:35:53, the column formed at 0:45:55 (headless 0:44:08), «К бою!» at 1:12:17, 20-24 deployed 1:21:51-1:24:45, «в назначенный район прибыла ... к бою готова» to the regiment at 1:28:36, ready-by 1:31:00 (headless 1:26:33); the TZM refuelled 21 and set up by 1:33:22. F7 (unlit): the PU-12M at its new position, mast up, the AB-1 set out. The owner's save unchanged |
+| The waits alone | PASS: a run between them misread the helper's result and asked for the wait after every three seconds even with a move to make; the director's wakes alone still carried the seat through the march, ready at 1:30:31 (`ue_play_seat.py` reads Unreal's Python's success flag since) |
 
 ### 8.6 Leads from the owner's play (section 7)
 
