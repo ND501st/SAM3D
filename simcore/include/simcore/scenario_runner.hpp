@@ -11576,7 +11576,10 @@ private:
         in.take_off_new = SeatHolder(Cmdr()).empty();
         in.send = !console_.post_sending.empty() && console_.equipment.IsReady(console_.post_sending);
         post_->Update(time_, CommandPost::RegimentSees(def_.post_regiment, truth, time_), radar, in);
-        if (in.primary || in.imitation) OweTakeOff();
+        // A player owes the picture's new echoes, not the ФР block's imitated one: КОНТРОЛЬ is its self-check, and the
+        // stow drill passes through it on the way off (11 Dec 2026: at «Свернуть!» the helper showed a player battery
+        // commander СЪЁМ on it until the duty lapsed, 16 game minutes at the game's x16, and the march waited for his post).
+        if (in.primary && !in.imitation) OweTakeOff();
         if (in.send && post_->LastSentS() == time_) {
             if (!post_sending_) Event("telecode", "the post sends its picture on: " + std::to_string(post_->Sent().size()) + " targets");
             post_sending_ = true;
@@ -11653,6 +11656,7 @@ private:
                     char text[48];
                     std::snprintf(text, sizeof(text), "echo taken off as %02d", n);
                     Event("IT-45", text);
+                    SettleTakeOff();
                 }
             }
         }
@@ -11783,6 +11787,18 @@ private:
         if (NpcDoes(Cmdr(), SeatDuty::Wheel(Cmdr(), console_.post_marker_azimuth, az, az_tol, true, why))) return;
         NpcDoes(Cmdr(), SeatDuty::Wheel(Cmdr(), console_.post_marker_range, r, 0.7 * kMarkerCaptureFraction, false, why));
         if (!console_.post_marker_take_off.empty()) NpcDoes(Cmdr(), SeatDuty::Control(Cmdr(), console_.post_marker_take_off, 1, why));
+    }
+    // An echo taken off settles what the player owed for it: СЪЁМ is a button that springs back, so its duty never reads
+    // as done and was shown for its 30 s after the echo was off. A next new echo is owed again in the next step.
+    void SettleTakeOff() {
+        const ConsoleData& c = console_;
+        const std::string seat = Cmdr();
+        owed_.erase(std::remove_if(owed_.begin(), owed_.end(),
+                                   [&](const SeatDuty& d) {
+                                       return d.seat == seat && (d.id == c.post_marker_take_off || d.id == c.post_marker_azimuth ||
+                                                                 d.id == c.post_marker_range);
+                                   }),
+                    owed_.end());
     }
     // When a target on the IT-45 reaches the post at its closing speed (s), or -1 if it isn't closing.
     double ArrivalS(int aspd_number) const {
