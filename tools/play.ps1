@@ -76,4 +76,17 @@ $arguments += '-log'
 Write-Host "==> SAM3D: $what" -ForegroundColor Cyan
 Write-Host '    Enter continues a lesson, L looks at its control, F1-F11 views, G every key, Esc the menu.'
 Write-Host '    The log: unreal\SAM3D\Saved\Logs\SAM3D.log'
-Start-Process -FilePath $editor -ArgumentList $arguments
+# Started through WMI, the game is no child of this shell: a terminal that closes, or the app it runs in restarting (the
+# Claude desktop app's own update killed the owner's game with its terminal's processes, 11 Dec 2026), leaves it running.
+$line = "`"$editor`" " + ($arguments -join ' ')
+$made = $null
+try {
+    $made = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $line; CurrentDirectory = $root } -ErrorAction Stop
+} catch {
+    $made = $null
+}
+if ($made -and $made.ReturnValue -eq 0) {
+    Write-Host "    Started apart from this terminal (process $($made.ProcessId))"
+} else {
+    Start-Process -FilePath $editor -ArgumentList $arguments
+}

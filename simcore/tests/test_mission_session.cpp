@@ -562,6 +562,42 @@ SC_TEST("supply in the session (17.4): the siding short: the TZM back with what 
     SC_EXPECT(said && orders == 1);
 }
 
+SC_TEST("supply in the session (17.4): the TZM short of fuel for the launchers goes to the technical battery for it and comes back full") {
+    // The owner's campaign (11 Dec 2026): the TZM's fuel for the launchers went into the player's Osa in the first ten
+    // hours, its runs were for missiles only, and only a relief three days on filled it again: the day-2 save had it dry,
+    // and the Osa's power stayed cut.
+    ScenarioDef def;
+    ConsoleData console;
+    SC_EXPECT(QuietSupplyMission(3.0, def, console));
+    for (BatteryVehicleDef& v : def.battery_vehicles) {
+        if (v.kind != BatteryVehicleKind::Reload) continue;
+        v.stock = 12.0;   // its missiles full: no run for them
+        v.fuel_l = 40.0;  // its fuel for the launchers all but gone
+    }
+    ScenarioRunner r(std::move(def), std::move(console));
+    const double full_l = r.GetBattery()->Tactics().tzm_fuel_l;
+    SC_EXPECT_NEAR(r.TzmFuelReckoned(), 40.0, 1e-9);  // he knows what it started with
+    while (!r.Finished() && (r.GetTzmRun() == nullptr || !r.GetTzmRun()->Finished())) r.Step(0.5);
+    const campaign::TzmRun* run = r.GetTzmRun();
+    SC_EXPECT(run != nullptr);
+    if (run == nullptr) return;
+    while (!r.Finished() && r.TzmFuelReckoned() < full_l - 1e-6 && r.Time() < run->BackS() + 120.0) r.Step(0.5);  // the chief's report
+    const Battery::Vehicle* tzm = r.GetBattery()->Find("TZM");
+    SC_EXPECT(tzm != nullptr);
+    if (tzm == nullptr) return;
+    std::printf("    sent at %.0f s, back at %.0f s with %.0f missiles and %.0f l (full %.0f l); reckoned %.0f l\n", run->LeftS(), run->BackS(),
+                tzm->stock, tzm->fuel_l, full_l, r.TzmFuelReckoned());
+    SC_EXPECT_NEAR(tzm->fuel_l, full_l, 1e-6);
+    SC_EXPECT_NEAR(tzm->stock, 12.0, 1e-9);
+    SC_EXPECT_NEAR(r.TzmFuelReckoned(), full_l, 1e-6);
+    // The order said what it was for.
+    bool for_fuel = false;
+    for (const ScenarioRunner::RadioMessage& x : r.RadioLog()) for_fuel = for_fuel || (x.net == "battery net" && x.text.find("за горючим") != std::string::npos);
+    SC_EXPECT(for_fuel);
+    // Full of both by what its chief reported: no second run.
+    SC_EXPECT(!r.OrderTzmRun("Battery commander"));
+}
+
 SC_TEST("supply in the session (17.4): the battery's march while the TZM is away is not its march: no order to it, no «к маршу готов» from the roads") {
     ScenarioDef def;
     ConsoleData console;

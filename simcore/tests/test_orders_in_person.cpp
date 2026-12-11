@@ -10,6 +10,7 @@
 #include "simcore/campaign/briefings.hpp"
 #include "simcore/campaign/mission_session.hpp"
 #include "simcore/command/own_air.hpp"
+#include "simcore/helper.hpp"
 #include "test_framework.hpp"
 
 using namespace simcore;
@@ -123,6 +124,32 @@ SC_TEST("combat order (O3): a battery spread farther than the data's walk is giv
     for (int i = 0; i < 4; ++i) r->Step(0.5);
     const command::SectorCard* c = r->SectorCardOf("21");
     SC_EXPECT(c != nullptr && c->written);
+}
+
+SC_TEST("combat order (O3): a player battery commander is shown the order the way his NPC would give it: by radio to a spread battery") {
+    // The owner's campaign played headless at the battery commander's seat (11 Dec 2026): the helper showed the plain
+    // combat order, which a player gives at the map table, though the NPC gives it by radio to a battery this spread; the
+    // Osa's commander walked over and back and his launcher left an hour after the rest.
+    std::unique_ptr<ScenarioRunner> r;
+    if (!LoadRunner("scenarios/pu12m_mission_cover.json", r, true)) {
+        SC_EXPECT(false);
+        return;
+    }
+    r->TakeSeat("battery_commander", "Player");
+    r->SetHelper(true);
+    HelpFollower f("battery_commander", 1.0);
+    std::string owed;
+    while (r->CombatOrderWay() == campaign::OrderWay::Default && r->Time() < 3.0 * 3600.0 && !r->Finished()) {
+        r->Step(0.05);
+        for (const SeatDuty& d : r->OwedDuties("battery_commander")) {
+            if (owed.empty() && d.id.rfind("order_battery_combat_order", 0) == 0) owed = d.id;
+        }
+        f.Update(*r);
+    }
+    std::printf("    owed %s; given %s\n", owed.c_str(), campaign::OrderWayName(r->CombatOrderWay()));
+    SC_EXPECT(owed == "order_battery_combat_order_radio");
+    SC_EXPECT(r->CombatOrderWay() == campaign::OrderWay::Radio);
+    SC_EXPECT(r->CurrentGathering().id == 0);  // nobody called over
 }
 
 SC_TEST("combat order (O3): in person he waits for a commander on his way over, at most the data's wait, then begins") {
