@@ -132,6 +132,12 @@ with the NPC crew too).
 One game at a time on this PC; launch from PowerShell (Git Bash mangles `/Game` paths); never close a game you did not
 start. The game is launched outside the Claude app's process tree (6.5).
 
+`tools/ue_play_seat.py <seat> [--until-h 2] [--scale 16] [--shots F10,F7]` plays the seat in the running window as
+`playtest` does headless (the helper's move each second, Esc W when it has none, until a game hour), through Python remote
+execution, and takes the screenshots at the end; `tools/playtest_log.py` then reads the game's log. A new campaign
+saves at its first task: make the play copy's `Saved/Campaign/campaign.json` read-only for the run (the game logs that
+it could not save and goes on) and check it against its backup afterwards. At night the views need `viewmode unlit`.
+
 ### 6.1 The Osa's seats in a campaign
 
 `UnrealEditor.exe <uproject> "/Game/Maps/KesmarkRange?SimWar=new:${War}?SimSeat=osa:${Seat}" -game -windowed -ResX=1280 -ResY=720 -log`
@@ -165,6 +171,112 @@ ran it, so an app update or a closed terminal no longer takes the game down.
 
 See section 8's rows L1-L3.
 
-## 8. Results
+## 8. Results (11 Dec 2026, branch `claude/playtest-plan-6b275c`)
 
-(Filled in as the runs are made.)
+### 8.1 simcore
+
+| Check | Result |
+|---|---|
+| S1 the suite | PENDING |
+| S2 the helper's coverage | PASS: 360 runs, 28 gaps; no player row worse than HEAD's. The battery commander's improve: in the post's two march missions 1 401 orders fall to 3-4 (8.3, 1), and in its two deploy missions the 51 СЪЁМ presses out of order go (8.3, 7); the deploy's refusals (125, HEAD 115) are all one gap that was already there, «Воздух» to the covered with no way on the net. `docs/crew/generated/helper_coverage.md` regenerated |
+| S3 a day of war | PASS on readiness: each war's first day (seed 1, 24 h) runs to its end with no session error, the battery ready 7 min before its ready-by (NATO's second task 9 min before). The Pact's packages enter live (2); the rebels', the neutral's and NATO's seed-1 first day sends none at the battery, the same at the branch's base (`aa44196`), so `mission_demo` exits 1 on its "a package played" check there |
+| S4 nothing under the map | PASS: 0 of 16 scenarios with anything under the ground |
+| S5 the roads | PASS: 200 of 200 routes, 0.019 ms each; 263 anchors more than 3 km off a road, none cut off |
+| S6 `playtest` | the table below |
+
+### 8.2 `playtest`, every seat (12 game hours from a new campaign; the final build)
+
+| Run | M1-M5 | T1 | Z1 | W1 | F1 |
+|---|---|---|---|---|---|
+| Pact, the Osa's five seats | PASS | PASS | PASS | PASS | FAIL (8.4) |
+| Rebels, the post's five seats | PASS | PASS | PASS | PASS | PASS |
+| Pact's driver, NATO's squad leader, the neutral's radio operator (16 h) | PASS | PASS | PASS | PASS | FAIL (8.4) |
+| The battery commander in all four wars, after 8.3 (7) | PASS | PASS | PASS | PASS | PASS (rebels, neutral), FAIL (Pact, NATO: 8.4) |
+| Neutral, the Osa's commander and the battery commander | PASS | PASS (ready-by 15:01, after the 12 h) | PASS | PASS | PASS |
+| NATO, the Osa's commander and driver, the battery commander | PASS | PASS (two tasks, the relocation at 5:00) | PASS | PASS | FAIL (8.4) |
+| Rebels, the Osa's commander | PASS | PASS | PASS | PASS | PASS |
+| Pact, the battery commander | PASS | PASS | PASS | PASS | FAIL (8.4) |
+| D2: the owner's day-2 save, the Osa's commander and the battery commander | PASS | PASS | PASS (the TZM's run round the wrecked bridges: 6:51 each way) | PASS | FAIL (8.4) |
+| D2: `--resave`, 30 h (NATO battery commander, neutral senior operator) | PASS | PASS (NATO: three tasks, the relocation and O7's help elsewhere) | PASS | PASS | FAIL (8.4) |
+| R1: `--relief`, 30 h (rebels battery commander, Pact Osa commander) | PASS (the relief march and back) | PASS | PASS | PASS | PASS (rebels), FAIL (Pact: 8.4) |
+
+Before the fixes (the same runs, the first build): the battery commander's seat failed M1 or T1 in every war (8.3, 1),
+the post's radio operator and driver failed T1 (8.3, 2), the Osa's driver said «Топлива половина!» 9 500-13 500 times
+a run (8.3, 4), and NATO's relocation and the rebels' relief left 21 an hour behind its battery from the battery
+commander's seat (8.3, 5). The Osa's seats passed M1-M5 and T1 from the start: the battery's and the launchers' moves
+on «К маршу!» and «К бою!», the column, the places and the mission changes held from every Osa seat in every war.
+
+### 8.3 What was fixed (each with a test)
+
+1. **The post's march never left with a player battery commander.** After «К маршу!» his «Пункт управления
+   свернуть!» was owed again every step; following the helper he gave it 28 000-36 000 times, each began the stowing
+   afresh, and the column stood forming for ten hours. A player's «Свернуть!» counts as given now
+   (`ScenarioRunner::GiveCrewOrder`). Test: `battery mission (14.3): a player battery commander's march leaves` (without
+   the fix: «Свернуть!» 4 635 times, the column never off).
+2. **Waits slept through what the seat owed.** The director woke a waiting player only on words heard, contacts and
+   board marks: the battery commander slept through his own plan's times (the march 1 h 20 min late), the post's radio
+   operator through «Свернуть!» (an order on the intercom is a crew callout, so not "heard"), the post's driver through
+   «К бою!» and then through his drill's next step. It now wakes on a duty newly owed (`duty`), a drill handed to the
+   seat and its next step coming within reach (`drill`), and the vehicle's power cut at the fuel's reserve (`power`;
+   lead L2: the owner's senior operator waited through it). Tests: `director: ...` (four).
+3. **The TZM never fetched fuel.** Its runs to the technical battery were for missiles only and only a relief refilled
+   its 600 l, so from the first day's evening the player's Osa asked for fuel and nobody came (the owner's day-2 save
+   had the TZM's fuel at 0). The battery commander now reckons its fuel from what its chief says and sends it «за
+   горючим» below `tzm_fuel_low_l` (150 l, `data/command/battery_tactics.json`); the technical battery fills it on the
+   run. Test: `supply in the session (17.4): the TZM short of fuel for the launchers goes to the technical battery`.
+4. **A player driver's «Топлива половина!» was owed again the step after he said it.** Test: `fuel: a player driver
+   calls «Топлива половина!» once`.
+5. **The helper showed a player battery commander the combat order at the map table where his NPC gives it by radio**
+   (a spread battery, or the ready-by near). The Osa's commander walked 24 min to the post and back and his launcher
+   left the relocation (NATO) and the relief march (rebels) an hour after the rest. The duty now names the way the NPC
+   would take (`order_battery_combat_order_radio` or `_ground`). Test: `combat order (O3): a player battery commander
+   is shown the order the way his NPC would give it`.
+6. **The game killed by the Claude app (lead L1).** `tools/play.ps1` starts the game outside the terminal's process
+   tree (6.5).
+7. **Found in the game window: the battery commander pressed СЪЁМ for 16 game minutes while his post stowed.** The stow
+   drill puts the ФР block at КОНТРОЛЬ before the ASPD-U goes off; the block's imitated echo came on the tube and a player
+   owed its take-off. СЪЁМ is a button that springs back, so its duty never read as done, and the helper showed it until
+   the duty lapsed: 30 s headless at N each game second, 16 game minutes at the game's x16. The ASPD-U went off late,
+   the column formed at 1:01:45 (headless 0:44:40) and the battery reported ready 13 min after its ready-by. The same
+   lingering duty sat ahead of the next echo's marker duties, so a player following the helper never took off a second
+   echo of a cabled radar. A player now owes only the picture's echoes, and an echo taken off settles its duties.
+   Test: `command post scenario: a player battery commander stowing is not owed the imitated echo; an echo taken off
+   settles its СЪЁМ` (without the fix: the ASPD-U off after 31.4 s and 51 presses; the second echo never taken off).
+
+### 8.4 Still open
+
+- **F1, fuel at a position: the battery has no ATZ.** Every Osa at a position runs its GTA at 75 l/h and asks for fuel
+  every two hours; the one TZM carries 600 l, about two hours of the battery's four launchers, and its run to the
+  technical battery takes 2 h 40 min (NATO) to 6-7 h (the Pact's and the day-2 save's, round the wrecked Rava bridges)
+  each way. So the player's Osa still goes dark for an hour or more on the first evening in the Pact's and NATO's wars.
+  The campaign docs give the battery an ATZ (`docs/campaign/10_BRIEFING_FORCES_AND_NATION.md` Osa battery: "an ATZ
+  (modelled)"; `12_ORDERS_MAPS_AND_THE_CAMPAIGN.md`: the session's Osa "served by the post's battery's TZM and fuel truck"), but the four campaign batteries
+  (`pu12m_mission_cover`, `_neutral`, `_pact`, `_nato`) have none, and the roadmap's 17.4 leaves "the ATZ and fuel
+  from the rear's stocks". A follow-up: the ATZ in the campaign batteries, its runs to the depots, and old saves without it.
+- **Searching on the move drains the tank on a long march.** The Osa searching on the move burns 100 l/h; from about
+  225 l at «К маршу!» its power is cut 70-90 min into a march, before the first halt (12 600 s, sourced), and it drives
+  on the reserve without its scopes for up to 2.5 h (every war's opening march). Whether the crew keeps the search on
+  for the whole march, or the commander orders it off to save fuel, is a doctrine question for `docs/campaign/`.
+- **The game window (section 6)**: 8.5.
+- **The cabin (lead L3)**: left to the starting session, as asked.
+
+### 8.5 The game window
+
+The play copy at `a6afb7c`, the rebels' war, the battery commander's seat, played by `tools/ue_play_seat.py` at x16 to
+2:00 (72 helper moves, 14 waits; the owner's save read-only for the run, unchanged after it):
+
+| Check | Result |
+|---|---|
+| The march leaves once | PASS: «Пункт управления свернуть!» given once; «К маршу!» at 0:35:44, read back by 21-24 and the TZM, each in its place in the column by 0:45:00 |
+| Waits wake on duties | PASS: woken at 19:09 for the preliminary order and 19:35 for the oral combat order (`duty`), at 20:28 for «К бою!», at 20:42 for the commander's radios' drill (`drill`) |
+| The battery at its position | PASS: «К бою!» at 1:28:12, 20-24 deployed 1:37:50-1:43:58, «в назначенный район прибыла ... к бою готова» to the regiment at 1:44:15; the PU-12M drawn at its new position with its mast up and the AB-1 set out (F7, unlit) |
+| Ready by the ready-by | FAIL, fixed: 13 min late because of 8.3 (7); headless at 1-s N it was in time |
+| After 8.3 (7) | PENDING: the same run on the play copy at the fix |
+
+### 8.6 Leads from the owner's play (section 7)
+
+| Lead | Finding |
+|---|---|
+| L1 the game died at 04:22:15 UTC | not a crash: the Claude app's update killed the session's terminal and the game with it; fixed in `tools/play.ps1` (6.5) |
+| L2 the wait's clock jumped 3 676 → 8 144 s; fuel asked at 150 l, power cut at 99 l | the jump is the wait doing its work (nothing reached the seat); the power cut during it now wakes the seat; the fuel: 8.3 (3), 8.4 |
+| L3 the cabin's controls | not touched (the starting session's) |
