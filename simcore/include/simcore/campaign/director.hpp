@@ -16,7 +16,9 @@
 //     times are his own). The same campaign played headless at the post's seats: the battery commander waited through his
 //     plan's march, the radio operator through «Свернуть!», the driver through «К бою!», and the post stood hours on them;
 //   - drill: an order's drill handed to the seat a player holds (ScenarioRunner::Hand: the order spoken to him on the
-//     intercom, a crew callout, so not a "heard" wake), each time a new one begins.
+//     intercom, a crew callout, so not a "heard" wake), each time a new one begins; and its next step come within his
+//     reach while he waited (its equipment ready, its wait over): the post's driver slept three and a half hours on the
+//     AB-1's start, which waits on the set placed, and the post was never on its own power.
 // Each wake has its reason and what reached the seat. The quiet stretches between wakes are measured: the longest, and the
 // share of the session spent in stretches long enough to compress.
 // The director follows the player from seat to seat (FollowPlayer): the seat he holds now (ScenarioRunner::TakeSeat) is
@@ -126,12 +128,20 @@ public:
         if (const ProcedureTracker* t = r.SeatTracker(seat_)) {
             const Procedure& p = t->GetProcedure();
             const bool open = !p.id.empty() && !t->IsComplete();
-            if (open && (p.id != drill_ || !drill_open_ || t->NextIndex() < drill_next_)) {
-                now.push_back({r.Time(), "drill", p.name.empty() ? p.id : p.name});
+            const bool begun = open && (p.id != drill_ || !drill_open_ || t->NextIndex() < drill_next_);
+            if (begun) now.push_back({r.Time(), "drill", p.name.empty() ? p.id : p.name});
+            bool ready = false;
+            if (open) {
+                const ProcedureStep& st = p.steps[t->NextIndex()];
+                ready = t->ElapsedSinceStep() + 1e-9 >= st.min_wait_s && r.Console().equipment.AllHold(st.wait_for, r.Console().panel);
+                if (ready && !begun && !drill_ready_ && t->NextIndex() == drill_next_) {
+                    now.push_back({r.Time(), "drill", (p.name.empty() ? p.id : p.name) + ": the next step ready"});
+                }
             }
             drill_ = p.id;
             drill_open_ = open;
             drill_next_ = t->NextIndex();
+            drill_ready_ = ready;
         }
         wakes_.insert(wakes_.end(), now.begin(), now.end());
         return now;
@@ -179,6 +189,7 @@ private:
             drill_ = t != nullptr ? t->GetProcedure().id : std::string();
             drill_open_ = t != nullptr && !drill_.empty() && !t->IsComplete();
             drill_next_ = t != nullptr ? t->NextIndex() : 0;
+            drill_ready_ = true;  // what the seat had ready already wakes nobody
             return;
         }
     }
@@ -194,6 +205,7 @@ private:
     std::string drill_;            // the seat's drill at the last step, open or not, and its next step
     bool drill_open_ = false;
     std::size_t drill_next_ = 0;
+    bool drill_ready_ = false;     // its next step within reach at the last step
     std::vector<Wake> wakes_;
 };
 
