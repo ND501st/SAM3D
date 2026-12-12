@@ -14760,7 +14760,7 @@ private:
         npc_burst_off_ = burst_off;
         // The radios: the commander's set off with a command net to hear (a scenario that starts them off).
         if (c2_ && console_.panel.Get("radio.right.power") == 0) NpcGive("order_radio_on", 120.0);
-        const char* on_move = OwnSearchesOnMarch() ? "searching_on_march" : "cold";
+        const char* on_move = OwnSearchesOnMarch() ? "searching_on_march" : "cold_on_march";
         const CrewTask* task = def_.crew_data.FindTask(halted ? (silent || burst_off ? "ready_silent" : "ready_halted") : on_move);
         if (task != nullptr && !stowing) {
             const DrillPlan plan = drill_->Plan(drill_->GoalFor(*task), console_.panel, console_.equipment);

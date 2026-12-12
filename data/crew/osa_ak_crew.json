@@ -294,6 +294,10 @@
       "notes": "The last step (ПУСК) is the deputy's; the task is the armed circuit." },
     { "id": "silent", "name": "Radars silent", "conditions": [ { "subsystem": "soc_transmitter", "is": "off" }, { "subsystem": "ssc_transmitter", "is": "off" } ], "source": "sam3d", "confidence": "estimate" },
     { "id": "stowed", "name": "Stowed for the march", "conditions": [ { "subsystem": "apu_free", "is": "off" }, { "subsystem": "ssc_transmitter", "is": "off" }, { "subsystem": "soc_transmitter", "is": "off" }, { "subsystem": "tov_camera", "is": "off" } ], "source": "sam3d", "confidence": "estimate" },
+    { "id": "cold_on_march", "name": "Out of its turn on the march: the search off and the turbine shut down",
+      "conditions": [ { "subsystem": "soc_transmitter", "is": "off" }, { "subsystem": "gta", "is": "off" } ],
+      "source": "voenizdat_osa_1991 p233 (part of the crews search on the march, in turns); p17 (the turbine's 2 h in a 250 km march); mon_2112_80 p20 (the GTA the only supply on the move)", "confidence": "medium",
+      "notes": "Not 'cold': its power off is met by shedding the loads with the turbine still burning fuel (the playtest's 8.4)." },
     { "id": "cold", "name": "Everything off", "conditions": [ { "subsystem": "power", "is": "off" }, { "subsystem": "hv_ready", "is": "off" } ], "source": "sam3d", "confidence": "estimate" }
   ],
 
