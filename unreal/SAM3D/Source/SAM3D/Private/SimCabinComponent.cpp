@@ -297,7 +297,7 @@ void USimCabinComponent::DestroyParts()
 				Part->DestroyComponent();
 			}
 		}
-		for (const TArray<TObjectPtr<UStaticMeshComponent>>* Parts : {&Item.FlapParts, &Item.FlapFixed})
+		for (const TArray<TObjectPtr<UStaticMeshComponent>>* Parts : {&Item.FlapParts, &Item.FlapFixed, &Item.Hits})
 		{
 			for (UStaticMeshComponent* Part : *Parts)
 			{
@@ -544,7 +544,7 @@ void USimCabinComponent::BuildControl(const USimWorldSubsystem* Sim, int32 Layou
 	Item.ControlId = ToF(Control.control_id);
 	Item.LayoutIndex = LayoutIndex;
 	Item.Style = static_cast<uint8>(Control.style);
-	Item.Location = BodyPoint(Panel.PointAt(Control.u_m, Control.v_m));
+	Item.Location = BodyPoint(Layout.PositionOf(Control));  // on its panel, out of the face by its look's lift
 	Item.Normal = BodyDir(Panel.Normal());
 	Item.Right = BodyDir(Panel.Right());
 	Item.Up = BodyDir(Panel.Up());
@@ -556,6 +556,7 @@ void USimCabinComponent::BuildControl(const USimWorldSubsystem* Sim, int32 Layou
 	Item.LookKind = static_cast<uint8>(Control.look.kind);
 	Item.LookWidthM = Control.look.width_m;
 	Item.LookHeightM = Control.look.height_m;
+	Item.LeverM = Control.look.lever_m;
 	switch (Control.style)
 	{
 	case simcore::CabinStyle::Toggle:
@@ -811,17 +812,53 @@ void USimCabinComponent::BuildControl(const USimWorldSubsystem* Sim, int32 Layou
 	}
 	if (bInMesh)
 	{
-		// The shell's mesh has this control's part (the 0096's pairs of ВКЛ. and ОТКЛ. buttons): what was built stays only
-		// as the hit area (hidden parts still block the cabin's traces).
-		for (UStaticMeshComponent* Hidden : {Item.Moving.Get(), Item.Base.Get(), Item.Pointer.Get()})
+		// The shell's mesh has this control's part (the 0096's pairs of ВКЛ. and ОТКЛ. buttons): nothing is drawn for it.
+		// What the style built goes (a hidden lever would only catch its neighbours' rays); unseen hit areas stand in, below.
+		for (UStaticMeshComponent* Part : {Item.Moving.Get(), Item.Base.Get(), Item.Pointer.Get()})
 		{
-			if (Hidden != nullptr)
+			if (Part != nullptr)
 			{
-				Hidden->SetVisibility(false);
+				Part->DestroyComponent();
 			}
 		}
+		Item.Base = nullptr;
+		Item.Moving = nullptr;
+		Item.Pointer = nullptr;
+		Item.bHitOnly = true;
+	}
+	if (!Control.buttons.empty())
+	{
+		// One hit at each of its own buttons, setting that button's position (a pair of ВКЛ. and ОТКЛ., the five ЛУЧ).
+		for (const simcore::CabinButton& B : Control.buttons)
+		{
+			if (FMath::Abs(B.u_m - Control.u_m) < 0.001 && FMath::Abs(B.v_m - Control.v_m) < 0.001)
+			{
+				Item.DrawnPosition = B.position;  // the drawn cap is this button: pressed in while the control is at its position
+			}
+			const double W = B.width_m > 0.0 ? B.width_m : (Control.look.width_m > 0.0 ? Control.look.width_m : 0.02);
+			AddHit(Item, BodyPoint(Layout.PositionOf(Control, B)), W, W, B.position);
+		}
+	}
+	else if (bInMesh)
+	{
+		const double W = Control.look.width_m > 0.0 ? Control.look.width_m : 0.02;
+		AddHit(Item, Item.Location, W, Control.look.height_m > 0.0 ? Control.look.height_m : W, INDEX_NONE);
 	}
 	Items.Add(Item);
+}
+
+void USimCabinComponent::AddHit(FSimCabinItem& Item, const FVector& At, double WidthM, double HeightM, int32 Position)
+{
+	// As deep as a button stands, from the face it stands on: enough to catch a ray at a cap's side, not so deep that it
+	// reaches its neighbours' (SAM3D's figure).
+	const double Depth = FMath::Clamp(0.6 * FMath::Min(WidthM, HeightM), 0.006, 0.02);
+	const bool bBox = !FMath::IsNearlyEqual(WidthM, HeightM);
+	UStaticMeshComponent* Hit = AddMesh(bBox ? CubeMesh : CylinderMesh, FLinearColor::Black);
+	Place(Hit, At + Item.Normal * (50.0 * Depth), FRotationMatrix::MakeFromZX(Item.Normal, Item.Right).Rotator(),
+		FVector(WidthM, HeightM, Depth));
+	Hit->SetVisibility(false);  // still in the cabin's traces (TracePick looks for an item's hits, drawn or not)
+	Item.Hits.Add(Hit);
+	Item.HitPositions.Add(Position);
 }
 
 void USimCabinComponent::BuildLamp(const USimWorldSubsystem* Sim, int32 LayoutIndex)
@@ -833,7 +870,7 @@ void USimCabinComponent::BuildLamp(const USimWorldSubsystem* Sim, int32 LayoutIn
 	FSimCabinItem Item;
 	Item.LampId = ToF(Lamp.id);
 	Item.LayoutIndex = LayoutIndex;
-	Item.Location = BodyPoint(Panel.PointAt(Lamp.u_m, Lamp.v_m));
+	Item.Location = BodyPoint(Layout.PositionOf(Lamp));  // out of the face by its look's lift
 	Item.Normal = BodyDir(Panel.Normal());
 	Item.Right = BodyDir(Panel.Right());
 	Item.Up = BodyDir(Panel.Up());
@@ -1398,7 +1435,7 @@ void USimCabinComponent::BuildFixture(const simcore::CabinLayout& Layout, const 
 		break;
 	}
 	case CabinLookKind::Lamp:
-		bDone = PartMesh(TEXT("SM_LampLens")) != nullptr && Part(TEXT("SM_LampBezel"), 1.4 * W, ChromeColor) &&
+		bDone = PartMesh(TEXT("SM_LampLens")) != nullptr && Part(TEXT("SM_LampBezel"), 1.4 * W, LookColor(Look.ring, ChromeColor)) &&
 				Part(TEXT("SM_LampLens"), 1.4 * W, Color * 0.5f);
 		break;
 	case CabinLookKind::Signal:
@@ -1736,6 +1773,10 @@ void USimCabinComponent::Animate(const USimWorldSubsystem* Sim, float DeltaTime)
 
 void USimCabinComponent::AnimateControl(const USimWorldSubsystem* Sim, FSimCabinItem& Item)
 {
+	if (Item.bHitOnly)
+	{
+		return;  // the shell's mesh draws it; its hits stand still
+	}
 	const simcore::CabinLayout& Layout = *Sim->GetCabinLayout();
 	const simcore::CabinControl& Control = Layout.controls[Item.LayoutIndex];
 	const simcore::ControlPanel& Panel = Sim->GetScenarioRunner()->Console().panel;
@@ -1829,7 +1870,7 @@ void USimCabinComponent::AnimateControl(const USimWorldSubsystem* Sim, FSimCabin
 	}
 	case simcore::CabinStyle::Button:
 	{
-		const bool bPressed = Position == 1 || Item.PressedFor > 0.0f;
+		const bool bPressed = Position == Item.DrawnPosition || Item.PressedFor > 0.0f;
 		const double D = Item.LookWidthM > 0.0 ? 0.65 * Item.LookWidthM : 0.025;
 		Place(Item.Moving, L + N * (bPressed ? 1.0 : 1.6), FRotationMatrix::MakeFromZ(N).Rotator(), FVector(D, D, 0.012));
 		break;
@@ -1844,12 +1885,16 @@ void USimCabinComponent::AnimateControl(const USimWorldSubsystem* Sim, FSimCabin
 	}
 	case simcore::CabinStyle::Cover:
 	{
-		// A flap hinged along its top edge, 4.5 cm out from the panel; it swings up 110 degrees when open.
+		// A flap hinged along its top edge, out from the panel by 1.2 times its width (4.5 cm when it has no size of its own,
+		// 50 x 70 mm); it swings up 110 degrees when open. Sized to what it guards (PlaceGuards), it hides only that.
+		const double W = Item.LookWidthM > 0.0 ? Item.LookWidthM : 0.05;
+		const double H = Item.LookHeightM > 0.0 ? Item.LookHeightM : (Item.LookWidthM > 0.0 ? W : 0.07);
+		const double Out = Item.LookWidthM > 0.0 ? 120.0 * W : 4.5;
 		const double Phi = FMath::DegreesToRadians(Position >= 1 ? 110.0 : 0.0);
-		const FVector Hinge = L + Item.Up * 3.5 + N * 4.5;
+		const FVector Hinge = L + Item.Up * (50.0 * H) + N * Out;
 		const FVector Down = -Item.Up * FMath::Cos(Phi) + N * FMath::Sin(Phi);
 		const FVector FlapNormal = N * FMath::Cos(Phi) + Item.Up * FMath::Sin(Phi);
-		Place(Item.Moving, Hinge + Down * 3.5, FRotationMatrix::MakeFromZX(FlapNormal, Item.Right).Rotator(), FVector(0.05, 0.07, 0.004));
+		Place(Item.Moving, Hinge + Down * (50.0 * H), FRotationMatrix::MakeFromZX(FlapNormal, Item.Right).Rotator(), FVector(W, H, 0.004));
 		break;
 	}
 	}
@@ -1875,19 +1920,21 @@ bool USimCabinComponent::AnimatePart(const simcore::ControlPanel& Panel, const s
 		}
 		if (!bCap)
 		{
-			// The lever from the bushing's top, thrown 35 degrees up the face for "on", down for "off"; 3 cm long.
+			// The lever from the bushing's top, thrown 35 degrees up the face for "on", down for "off"; 3 cm long unless
+			// its look says (lever_m).
 			const double Face = simcore::CabinLayout::ControlAngleDeg(Control, Def.positions, Position);
 			const double A = FMath::DegreesToRadians(Face < 90.0 ? 35.0 : -35.0);
 			const FVector Lever = N * FMath::Cos(A) + Item.Up * FMath::Sin(A);
 			const double Bushing = 100.0 * 0.42 * (Item.LookWidthM > 0.0 ? Item.LookWidthM : 0.016);
-			Place(Item.Moving, L + N * Bushing, FRotationMatrix::MakeFromZX(Lever, Item.Right).Rotator(), FVector(0.03));
+			Place(Item.Moving, L + N * Bushing, FRotationMatrix::MakeFromZX(Lever, Item.Right).Rotator(),
+				FVector(Item.LeverM > 0.0 ? Item.LeverM : 0.03));
 			return true;
 		}
 		[[fallthrough]];
 	case simcore::CabinStyle::Button:
 	{
-		// The cap in its ring, pushed in while pressed (or, for a switch drawn as a button, while on).
-		const bool bPressed = Position == 1 || Item.PressedFor > 0.0f;
+		// The cap in its ring, pushed in while pressed (or, for a switch drawn as a button, while at the drawn button's position).
+		const bool bPressed = Position == Item.DrawnPosition || Item.PressedFor > 0.0f;
 		const double W = Item.LookWidthM > 0.0 ? Item.LookWidthM : 0.03;
 		Place(Item.Moving, L - N * (bPressed ? 10.0 * W : 0.0), PartRotation(N, Item.Up), FVector(W));
 		return true;
@@ -1990,58 +2037,171 @@ bool USimCabinComponent::GetDisplayView(int32 Display, int32& OutStation, FVecto
 
 int32 USimCabinComponent::TraceItem(const FVector& WorldStart, const FVector& WorldEnd) const
 {
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(SimCabinTrace), false);
-	double BestDistance = TNumericLimits<double>::Max();
-	int32 Best = INDEX_NONE;
-	for (int32 I = 0; I < Items.Num(); ++I)
+	int32 Position = INDEX_NONE;
+	const int32 Direct = TracePick(WorldStart, WorldEnd, false, Position);
+	return Direct != INDEX_NONE ? Direct : TracePick(WorldStart, WorldEnd, true, Position);
+}
+
+namespace
+{
+	/** The parts of an item the cabin's traces look at, with the position each sets (INDEX_NONE a plain click): its hits
+	 *  if it has any (drawn by nothing; none while the whole cabin is hidden), else what is drawn of it. */
+	struct FTracedPart
 	{
-		for (UStaticMeshComponent* Part : {Items[I].Base.Get(), Items[I].Moving.Get(), Items[I].Pointer.Get()})
+		UStaticMeshComponent* Part = nullptr;  // LineTraceComponent isn't const
+		int32 Position = INDEX_NONE;
+	};
+
+	void TracedParts(const FSimCabinItem& It, bool bCabinHidden, TArray<FTracedPart, TInlineAllocator<8>>& Out)
+	{
+		Out.Reset();
+		if (It.Hits.Num() > 0)
 		{
-			FHitResult Hit;
-			if (Part != nullptr && Part->IsVisible() && Part->LineTraceComponent(Hit, WorldStart, WorldEnd, Params) &&
-				Hit.Distance < BestDistance)
+			for (int32 K = 0; K < It.Hits.Num() && !bCabinHidden; ++K)
 			{
-				BestDistance = Hit.Distance;
-				Best = I;
+				if (It.Hits[K] != nullptr)
+				{
+					Out.Add({It.Hits[K].Get(), It.HitPositions.IsValidIndex(K) ? It.HitPositions[K] : INDEX_NONE});
+				}
+			}
+			return;
+		}
+		for (UStaticMeshComponent* Part : {It.Base.Get(), It.Moving.Get(), It.Pointer.Get()})
+		{
+			if (Part != nullptr && Part->IsVisible())
+			{
+				Out.Add({Part, INDEX_NONE});
 			}
 		}
 	}
-	if (Best != INDEX_NONE)
+}
+
+bool USimCabinComponent::HasButton(int32 Item, int32 Position) const
+{
+	return Position != INDEX_NONE && Items.IsValidIndex(Item) && Items[Item].HitPositions.Contains(Position);
+}
+
+int32 USimCabinComponent::TracePick(const FVector& WorldStart, const FVector& WorldEnd, bool bNearMiss, int32& OutPosition) const
+{
+	OutPosition = INDEX_NONE;
+	TArray<FTracedPart, TInlineAllocator<8>> Parts;
+	if (!bNearMiss)
 	{
-		return Best;
+		// The nearest hit. A lamp's lens on a control's button, or standing just in front of it, gives way to the control:
+		// a click is for what can be worked (СЭП АВАР. ОТКЛ. is pressed on its lamp).
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(SimCabinTrace), false);
+		double ControlDistance = TNumericLimits<double>::Max();
+		double LampDistance = TNumericLimits<double>::Max();
+		int32 Control = INDEX_NONE;
+		int32 ControlPosition = INDEX_NONE;
+		const UStaticMeshComponent* ControlPart = nullptr;
+		int32 Lamp = INDEX_NONE;
+		for (int32 I = 0; I < Items.Num(); ++I)
+		{
+			const bool bLamp = !Items[I].LampId.IsEmpty();
+			TracedParts(Items[I], bHidden, Parts);
+			for (const FTracedPart& P : Parts)
+			{
+				FHitResult Hit;
+				if (!P.Part->LineTraceComponent(Hit, WorldStart, WorldEnd, Params))
+				{
+					continue;
+				}
+				if (bLamp && Hit.Distance < LampDistance)
+				{
+					LampDistance = Hit.Distance;
+					Lamp = I;
+				}
+				else if (!bLamp && Hit.Distance < ControlDistance)
+				{
+					ControlDistance = Hit.Distance;
+					Control = I;
+					ControlPosition = P.Position;
+					ControlPart = P.Part;
+				}
+			}
+		}
+		if (Control != INDEX_NONE && (Lamp == INDEX_NONE || ControlDistance <= LampDistance + LampGiveWayCm))
+		{
+			const int32 Guard = ShutGuardOver(Control, ControlPart);
+			if (Guard != INDEX_NONE)
+			{
+				return Guard;
+			}
+			OutPosition = ControlPosition;
+			return Control;
+		}
+		return Lamp;
 	}
 	// Missed by a hair: a small control is hard to put the cross on exactly (the chest switch's lever is a few millimetres
 	// across at arm's length: the owner's campaign, 3 Dec 2026, could not click it). The small part whose centre the line
-	// passes nearest, within its own size and about a degree, is taken; the hover names it before the click.
+	// passes nearest, within its own size and about a degree, is taken; the hover names it before the click. Lamps are
+	// not: a lamp near the cross would take a click meant for the switch beside it.
 	const FVector Line = WorldEnd - WorldStart;
 	const double Length = Line.Size();
 	const FVector Dir = Length > 0.0 ? Line / Length : FVector::ForwardVector;
 	double BestScore = 1.0;
+	int32 Best = INDEX_NONE;
+	const UStaticMeshComponent* BestPart = nullptr;
 	for (int32 I = 0; I < Items.Num(); ++I)
 	{
-		for (UStaticMeshComponent* Part : {Items[I].Base.Get(), Items[I].Moving.Get(), Items[I].Pointer.Get()})
+		if (!Items[I].LampId.IsEmpty())
 		{
-			if (Part == nullptr || !Part->IsVisible() || Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision ||
-				Part->Bounds.SphereRadius > SmallPartCm)
+			continue;
+		}
+		TracedParts(Items[I], bHidden, Parts);
+		for (const FTracedPart& P : Parts)
+		{
+			if (P.Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision || P.Part->Bounds.SphereRadius > SmallPartCm)
 			{
 				continue;
 			}
-			const FVector ToCentre = Part->Bounds.Origin - WorldStart;
+			const FVector ToCentre = P.Part->Bounds.Origin - WorldStart;
 			const double Along = FVector::DotProduct(ToCentre, Dir);
 			if (Along <= 0.0 || Along > Length)
 			{
 				continue;
 			}
 			const double Off = (ToCentre - Dir * Along).Size();
-			const double Score = Off / (Part->Bounds.SphereRadius + Along * PickSlackRad);
+			const double Score = Off / (P.Part->Bounds.SphereRadius + Along * PickSlackRad);
 			if (Score < BestScore)
 			{
 				BestScore = Score;
 				Best = I;
+				BestPart = P.Part;
+				OutPosition = P.Position;
 			}
 		}
 	}
+	const int32 Guard = ShutGuardOver(Best, BestPart);
+	if (Guard != INDEX_NONE)
+	{
+		OutPosition = INDEX_NONE;
+		return Guard;
+	}
 	return Best;
+}
+
+int32 USimCabinComponent::ShutGuardOver(int32 Item, const UStaticMeshComponent* Hit) const
+{
+	// A shut guard over the button the line found takes the click: the hand meets the cover (ПЕРЕДАТЧИК ВКЛ. under its
+	// teardrop), and a button's unseen hit stands proud of the face, in front of the cover's own part. Only for a hit
+	// (placed in the cabin's frame); a drawn control's shut cover stands in front of it and is found by the line itself.
+	const USimWorldSubsystem* Sim = GetSim();
+	if (Hit == nullptr || !Items.IsValidIndex(Item) || Items[Item].Hits.Num() == 0 || Sim == nullptr ||
+		Sim->GetScenarioRunner() == nullptr)
+	{
+		return INDEX_NONE;
+	}
+	const int32 Guard = GetItemGuard(Item);
+	if (Guard == INDEX_NONE || Sim->GetScenarioRunner()->Console().panel.Get(ToStd(Items[Guard].ControlId)) >= 1)
+	{
+		return INDEX_NONE;  // none, or open
+	}
+	// Over this button: the cover's place within the button's half-width, across the panel (the ОТКЛ. beside it is free).
+	const FVector Off = Items[Guard].Location - Hit->GetRelativeLocation();
+	const FVector Across = Off - Items[Item].Normal * FVector::DotProduct(Off, Items[Item].Normal);
+	return Across.Size() <= 50.0 * Hit->GetRelativeScale3D().X ? Guard : INDEX_NONE;
 }
 
 bool USimCabinComponent::TraceBoard(const FVector& WorldStart, const FVector& WorldEnd, FVector2D& OutUvM, double& OutDistanceCm,
@@ -2191,6 +2351,32 @@ bool USimCabinComponent::GetHighlightTarget(const FString& Id, FVector& OutWorld
 				Drawn += Part->Bounds.GetBox();
 			}
 		}
+		// A control worked by its own buttons is shown by the one to press: the advised position's, else the first that
+		// would change it (an in_mesh control without buttons by its hit).
+		if (It.Hits.Num() > 0)
+		{
+			auto* Runner = Sim->GetScenarioRunner();
+			const int32 Now = Runner != nullptr ? Runner->Console().panel.Get(ToStd(It.ControlId)) : INDEX_NONE;
+			int32 Pick = INDEX_NONE;
+			for (int32 K = 0; K < It.Hits.Num() && Pick == INDEX_NONE; ++K)
+			{
+				if (Id == AdvisedControl && AdvisedPosition != INDEX_NONE && It.HitPositions[K] == AdvisedPosition)
+				{
+					Pick = K;
+				}
+			}
+			for (int32 K = 0; K < It.Hits.Num() && Pick == INDEX_NONE; ++K)
+			{
+				if (It.HitPositions[K] == INDEX_NONE || It.HitPositions[K] != Now)
+				{
+					Pick = K;
+				}
+			}
+			if (Pick != INDEX_NONE && It.Hits[Pick] != nullptr)
+			{
+				Drawn = It.Hits[Pick]->Bounds.GetBox();
+			}
+		}
 		OutWorld = Drawn.IsValid ? Drawn.GetCenter() : T.TransformPosition(It.Location);
 		OutFacing = T.TransformVectorNoScale(It.Normal);
 		const simcore::ControlDef* Def = !It.ControlId.IsEmpty() && Sim->GetScenarioRunner() != nullptr
@@ -2286,7 +2472,26 @@ FString USimCabinComponent::DescribeItem(int32 Item) const
 	return FString::Printf(TEXT("%s: %s%s"), *ToF(Def->label), *State, *Guard);
 }
 
+FString USimCabinComponent::DescribeItemAt(int32 Item, int32 Position) const
+{
+	const FString Text = DescribeItem(Item);
+	const USimWorldSubsystem* Sim = GetSim();
+	const simcore::CabinLayout* Layout = Sim != nullptr ? Sim->GetCabinLayout() : nullptr;
+	if (!HasButton(Item, Position) || Layout == nullptr || Items[Item].LayoutIndex < 0 ||
+		Items[Item].LayoutIndex >= static_cast<int32>(Layout->controls.size()))
+	{
+		return Text;
+	}
+	const simcore::CabinButton* B = Layout->controls[Items[Item].LayoutIndex].ButtonFor(Position);
+	return B != nullptr ? FString::Printf(TEXT("%s  [%s button]"), *Text, *ToF(B->label)) : Text;
+}
+
 ESimPlayerActionResult USimCabinComponent::ClickItem(int32 Item, int32 Direction)
+{
+	return ClickItemAt(Item, Direction, INDEX_NONE);
+}
+
+ESimPlayerActionResult USimCabinComponent::ClickItemAt(int32 Item, int32 Direction, int32 Position)
 {
 	USimWorldSubsystem* Sim = GetSim();
 	if (!Items.IsValidIndex(Item) || Items[Item].ControlId.IsEmpty() || IsWheel(Item) || Sim == nullptr ||
@@ -2301,7 +2506,12 @@ ESimPlayerActionResult USimCabinComponent::ClickItem(int32 Item, int32 Direction
 	{
 		return ESimPlayerActionResult::Invalid;
 	}
-	const int32 Target = simcore::CabinClickTarget(*Def, Panel.Get(Def->id), Direction);
+	const int32 Asked = HasButton(Item, Position) ? Position : INDEX_NONE;
+	if (Asked != INDEX_NONE && Panel.Get(Def->id) == Asked)
+	{
+		return ESimPlayerActionResult::Moved;  // ВКЛ. pressed again with it on: nothing changes, nothing to judge
+	}
+	const int32 Target = simcore::CabinClickTarget(*Def, Panel.Get(Def->id), Direction, Asked);
 	const ESimPlayerActionResult Result = Sim->PlayerSetControl(It.ControlId, Target);
 	if (Def->kind == simcore::ControlKind::Momentary && Result != ESimPlayerActionResult::Blocked &&
 		Result != ESimPlayerActionResult::NotYet && Result != ESimPlayerActionResult::Invalid)

@@ -64,7 +64,15 @@ reference picture kept in `reference/`).
 - `fixtures`: items drawn but not operated, `{ "panel", "at_m", "kind", "size_m", "color", "ring", "label" }`.
 - A panel's optional `color` (a look colour) paints a panel without blocks, e.g. the PU-12M's `bluegrey` ASPD-U blocks
   and `lightgrey` IT-45; without it the panel is the consoles' cream, darkened.
-- `look` on a control or lamp placement: `{ "kind", "size_m", "color", "ring", "label" }`, all optional.
+- `look` on a control or lamp placement: `{ "kind", "size_m", "color", "ring", "label", "lift_m", "lever_m" }`, all
+  optional. `lift_m` stands it off its panel's face (negative: into it), within 5 cm: a part seated on a mesh's own (a
+  capsule's top, a holder's lip) where the panel's plane is not the mesh's face. `lever_m` is a `toggle` look's lever
+  length (3 cm by default).
+- `buttons` on a switch or selector set by a click: one entry per button that sets its own position,
+  `{ "position", "at_m", "size_m", "lift_m", "label" }` (a pair of ВКЛ. and ОТКЛ., the five ЛУЧ). A click on a button asks
+  for its position instead of stepping the control; the hover names the button. `label` defaults to the position's.
+  An `in_mesh` control (its part is the shell mesh's own; nothing is drawn) is clicked on unseen hit areas: one at each
+  of its buttons, or one `size_m` across at its place.
 
 `kind`: `knob`, `pointer_knob`, `trim`, `toggle`, `lever`, `lamp`, `lamp_button` (cap `color` in a `ring`), `button`,
 `jack`, `socket`, `latch`, `nameplate` (needs `label`), `bezel`, `window`, `diagram`, `oval`, `legend` (a

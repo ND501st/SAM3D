@@ -209,8 +209,10 @@ for _id, _x, _y in (('stab', 210.6, 165.2), ('soc_ant', 354.8, 165.2), ('svr1', 
                     ('k457a', 457.5, 275.2), ('phase_break', 407.1, 309.2), ('k457b', 457.5, 309.2), ('k300', 300.0, 447.5), ('compressor', 120.4, 510.8), ('k229', 228.8, 511.0),
                     ('gok', 213.0, 580.0), ('meas1', 512.5, 472.0), ('meas2', 512.0, 507.0), ('meas3', 512.5, 541.0), ('meas4', 510.5, 577.0)):
     _add('knob', _x, _y, id=_id, d=21.0)
-_add('knob_green', 576.7, 75.8, id='unlocked_1', d=24.8)
-_add('knob_green', 612.7, 75.8, id='unlocked_beta', d=24.8)
+# A part marked `game` is drawn by the cabin, not the model: the layout's control or lamp of that id (data/cabins/osa_ak.json),
+# standing on what the model keeps of it (a capsule's white ring, a holder; tools/tests/test_face_game_items.py).
+_add('knob_green', 576.7, 75.8, id='unlocked_1', d=24.8, game='apu_unlocked_el')
+_add('knob_green', 612.7, 75.8, id='unlocked_beta', d=24.8, game='apu_unlocked')
 _add('lamp_ring', 537.3, 69.0, 3.0, d=16.0, nub=fix(548.0, 68.5, 3.0))
 _add('adjust', 489.0, 48.0, 0.5, d=14.0)
 
@@ -234,10 +236,12 @@ for _id, _r in CAPSULES.items():
 
 for _id, _x, _y in (('stab_on', 211.0, 207.7), ('stab_off', 254.0, 207.7), ('el_on', 210.6, 295.4), ('el_off', 254.0, 295.4), ('az_on', 310.8, 295.4), ('az_off', 353.8, 295.4),
                     ('phase_a', 454.6, 228.0), ('phase_b', 497.0, 228.5), ('normal_item', 456.7, 368.0)):
-    _add('cap_button', _x, _y, id=_id, d=13.0)
+    _add('cap_button', _x, _y, id=_id, d=13.0, **({'game': 'press.standard'} if _id == 'normal_item' else {}))
+CAP_TOGGLE_GAME = {'relay_heat': 'pwr.relay_heat', 'summer_winter': 'vent.season', 'dr': 'apu.lock', 'soc_lock': 'soc.rotation_lock',
+                   'emergency': 'press.emergency'}
 for _id, _x, _y in (('relay_heat', 135.4, 229.4), ('summer_winter', 128.3, 295.8), ('dr', 311.0, 207.7), ('soc_lock', 353.8, 207.0), ('emergency', 456.7, 405.8)):
-    _add('cap_toggle', _x, _y, id=_id, d=12.0)
-_add('tov', 407.0, 226.5, id='tov', d=22.0, tip=fix(405.0, 243.0, 15.0))
+    _add('cap_toggle', _x, _y, id=_id, d=12.0, game=CAP_TOGGLE_GAME[_id])
+_add('tov', 407.0, 226.5, id='tov', d=22.0, tip=fix(405.0, 243.0, 15.0), game='tov.supply')
 
 # fuse holders: the disc read at its own height; the bulb 20 mm below it
 FUSE_DISC_R, FUSE_BULB_R, FUSE_BULB_DY = 10.8, 12.5, 20.0   # (m)
@@ -344,6 +348,13 @@ def panel_frame():
     x0, y0, x1, y1 = DOOR
     a, b = to_local(x0, y0), to_local(x1, y1)
     return ((a[0] + b[0]) / 2, (a[2] + b[2]) / 2), (SCALE * abs(a[0] - b[0]), SCALE * abs(a[2] - b[2]))
+
+
+def to_m(x, y, h=0.0):
+    """A point on the door (trace mm, as fixed) as an at_m on the panel; its height does not move it across the face."""
+    (cx, cz), _ = panel_frame()
+    p = to_local(x, y, h)
+    return (-SCALE * (p[0] - cx), SCALE * (p[2] - cz))
 
 
 def panel_at(name):
