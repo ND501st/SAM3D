@@ -697,6 +697,22 @@ SC_TEST("battery life (13.4): the technical battery struck: its station tests at
     SC_EXPECT(said && tr.stop_s < 0.0);
 }
 
+SC_TEST("battery life (18.4): the rear's train held short of a bridge down brings nothing; given a way round, it comes in at its new time") {
+    LogisticsValues v;
+    std::string e;
+    SC_EXPECT(LoadLogisticsValues(kData, "campaign/logistics.json", v, &e));
+    SC_EXPECT_NEAR(v.train_when_below, 24.0, 1e-9);
+    TechnicalBattery tb;
+    tb.Init(v, 0, 0);
+    tb.TrainDue(0.0, 3600.0);
+    SC_EXPECT(tb.Reschedule(0, TechnicalBattery::kHeld) && !tb.Reschedule(1, 100.0));
+    SC_EXPECT(tb.Step(7200.0) == 0 && tb.Untested() == 0 && tb.TrainsDue() == 1);
+    SC_EXPECT(tb.Reschedule(0, 9000.0));
+    SC_EXPECT(tb.Step(8999.0) == 0 && tb.Step(9000.0) == 1 && tb.Untested() + tb.Tested() == static_cast<int>(v.train_missiles));
+    SC_EXPECT(!tb.Reschedule(0, 10000.0) && tb.TrainsDue() == 0);  // in: nothing to move
+    SC_EXPECT(tb.Destroy(0.5) == static_cast<int>(v.train_missiles) / 2);
+}
+
 SC_TEST("battery life (17.4): no way back: he waits short of the bridge he found and goes home once he sees it open again; an empty siding sends him back with what it had") {
     const NavWorld& w = TheWorld();
     LogisticsValues v;

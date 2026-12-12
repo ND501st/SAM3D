@@ -141,6 +141,13 @@ public:
         if (rail_s < 0.0) return;
         trains_.push_back(depart_s + rail_s);
     }
+    // A train on its way given a new time in (a way round, or held with kHeld); false if it is in already or no such train.
+    bool Reschedule(std::size_t i, double arrive_s) {
+        if (i >= trains_.size() || trains_[i] < 0.0) return false;
+        trains_[i] = arrive_s;
+        return true;
+    }
+    static constexpr double kHeld = 1e18;  // a train held short of a bridge down, with no way round yet
     // To time t: the trains in (how many came this step), then the station tests what it has at its rate.
     int Step(double t) {
         const double dt = std::max(0.0, t - last_s_);

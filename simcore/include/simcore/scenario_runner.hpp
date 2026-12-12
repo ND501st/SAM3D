@@ -11232,11 +11232,13 @@ public:
     int SidingStock() const { return siding_.Tested() + siding_.Untested(); }
     int SidingTrainsDue() const { return siding_.TrainsDue(); }
     int SidingTrainsIn() const { return static_cast<int>(siding_.TrainsIn().size()); }
-    bool SidingTrainDue(double depart_s, double rail_s) {
-        if (!def_.has_supply || rail_s < 0.0) return false;
+    // The train's index for SidingTrainReschedule, or -1.
+    int SidingTrainDue(double depart_s, double rail_s) {
+        if (!def_.has_supply || rail_s < 0.0) return -1;
         siding_.TrainDue(depart_s, rail_s);
-        return true;
+        return siding_trains_++;
     }
+    bool SidingTrainReschedule(int train, double arrive_s) { return train >= 0 && siding_.Reschedule(static_cast<std::size_t>(train), arrive_s); }
     bool SidingEmptyHeard() const { return siding_empty_heard_; }
     // A strike on the technical battery: that share of its missiles destroyed (13.4, the session's war). Returns how many.
     int SidingDestroyed(double share) {
@@ -13467,6 +13469,7 @@ private:
     std::string atz_depot_;                      // the depot he was sent to
     std::set<std::string> depots_down_;          // the fuel depots destroyed, in the truth (13.4)
     double siding_working_ = 1.0;                // the technical battery's working share, in the truth (13.4)
+    int siding_trains_ = 0;                      // the rear's trains given to it (18.4)
     bool siding_down_heard_ = false;             // the commander has it out of action
     std::set<std::string> depots_believed_down_; // ... as the battery commander has them
     Vec3 atz_home_;                              // where it left the battery

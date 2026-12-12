@@ -750,6 +750,11 @@ public:
         double length_m = 0.0;
         std::vector<std::string> crossings;  // the rail bridges it crosses
         bool told = false;                   // the regiment's word to the battery that it is in
+        int index = -1;                      // the runner's
+        std::vector<MapPoint> path;          // its way on the railways, from where it last set off
+        double set_off_s = 0.0;              // when it set off on that way
+        double held_s = -1.0;                // since when held short of a bridge down (< 0: running)
+        int rerouted = 0;                    // ways round taken under way
     };
     const std::vector<RearTrain>& RearTrains() const { return trains_; }
     const std::string& RearObject() const { return rear_object_; }
@@ -2522,8 +2527,87 @@ private:
         FollowOurDepots(true);
     }
     // The rear's trains (18.4): their arrivals told the battery by the regiment, and the next ordered when the stock is low.
+    CountryRoute RailRoute(const MapPoint& from) const {
+        const airwar::AirWarData& d = campaign_->Data();
+        const Vec3 to = campaign_->Truth()[static_cast<std::size_t>(d.theatre.IndexOf(siding_object_))].pos;
+        return d.country->Network(CountryNet::Rail).Route(from, MapPoint{to.x, to.y}, campaign_->Supply().Cut(), d.tuning.Get("logistics.snap_m"));
+    }
+    // Where a train is s_m along its way (theatre ENU), and how far along its way a point is (m).
+    static MapPoint AlongPath(const std::vector<MapPoint>& path, double s_m) {
+        double at = 0.0;
+        for (std::size_t k = 1; k < path.size(); ++k) {
+            const double seg = std::hypot(path[k].east_m - path[k - 1].east_m, path[k].north_m - path[k - 1].north_m);
+            if (s_m <= at + seg && seg > 0.0) {
+                const double f = (s_m - at) / seg;
+                return MapPoint{path[k - 1].east_m + (path[k].east_m - path[k - 1].east_m) * f, path[k - 1].north_m + (path[k].north_m - path[k - 1].north_m) * f};
+            }
+            at += seg;
+        }
+        return path.empty() ? MapPoint{} : path.back();
+    }
+    static double DistanceAlong(const std::vector<MapPoint>& path, const MapPoint& p) {
+        double at = 0.0, best = 1e18, best_at = 0.0;
+        for (std::size_t k = 1; k < path.size(); ++k) {
+            const Vec3 a{path[k - 1].east_m, path[k - 1].north_m, 0.0}, b{path[k].east_m, path[k].north_m, 0.0};
+            const double seg = std::hypot(b.x - a.x, b.y - a.y);
+            const double dd = SegmentDistance2d(Vec3{p.east_m, p.north_m, 0.0}, a, b);
+            if (dd < best) {
+                best = dd;
+                const double f = seg > 0.0 ? std::max(0.0, std::min(1.0, ((p.east_m - a.x) * (b.x - a.x) + (p.north_m - a.y) * (b.y - a.y)) / (seg * seg))) : 0.0;
+                best_at = at + f * seg;
+            }
+            at += seg;
+        }
+        return best_at;
+    }
+    // 18.4: a rail bridge down ahead of a train on its way: it stops short of it and goes round from there by the
+    // railways, or waits there until a way is open again (the bridge repaired). The battery hears only that it is in.
+    void FollowTrainsOnTheirWay() {
+        const std::set<std::string>& cut = campaign_->Supply().Cut();
+        const double now = runner_->Time();
+        const double mps = runner_->Def().logistics.train_kmh / 3.6;
+        for (RearTrain& t : trains_) {
+            if (t.index < 0 || t.told || t.path.empty() || now < t.set_off_s || now >= t.arrive_s) continue;
+            const bool was_held = t.held_s >= 0.0;
+            MapPoint here = t.path.front();
+            if (!was_held) {
+                const double gone_m = (now - t.set_off_s) * mps;
+                bool ahead = false;
+                for (const std::string& c : t.crossings) {
+                    if (cut.count(c) == 0) continue;
+                    const CountryCrossing* x = campaign_->Data().country->Crossing(c);
+                    ahead = ahead || x == nullptr || DistanceAlong(t.path, x->at) > gone_m;
+                }
+                if (!ahead) continue;
+                here = AlongPath(t.path, gone_m);
+            }
+            const CountryRoute r = RailRoute(here);
+            if (!r.found) {
+                if (!was_held) {
+                    t.held_s = now;
+                    t.path = std::vector<MapPoint>{here};
+                    t.arrive_s = campaign::TechnicalBattery::kHeld;
+                    runner_->SidingTrainReschedule(t.index, t.arrive_s);
+                    Note("the rear's train held short of a rail bridge down: no way round");
+                }
+                continue;
+            }
+            t.held_s = -1.0;
+            t.path = r.path;
+            t.crossings = r.crossings;
+            t.set_off_s = now;
+            t.arrive_s = now + r.length_m / mps;
+            ++t.rerouted;
+            runner_->SidingTrainReschedule(t.index, t.arrive_s);
+            char text[200];
+            std::snprintf(text, sizeof(text), "the rear's train %s: %.0f km more by rail, in at %.1f h", was_held ? "on its way again" : "round a rail bridge down",
+                          r.length_m / 1000.0, t.arrive_s / 3600.0);
+            Note(text);
+        }
+    }
     void FollowRearTrains(bool start) {
         if (rear_object_.empty()) return;
+        FollowTrainsOnTheirWay();
         const int in = runner_->SidingTrainsIn();
         const int missiles = static_cast<int>(runner_->Def().logistics.train_missiles);
         for (RearTrain& t : trains_) {
@@ -2539,9 +2623,7 @@ private:
         }
         const airwar::AirWarData& d = campaign_->Data();
         const Vec3 from = campaign_->Truth()[static_cast<std::size_t>(d.theatre.IndexOf(rear_object_))].pos;
-        const Vec3 to = campaign_->Truth()[static_cast<std::size_t>(d.theatre.IndexOf(siding_object_))].pos;
-        const CountryRoute r = d.country->Network(CountryNet::Rail).Route(MapPoint{from.x, from.y}, MapPoint{to.x, to.y}, campaign_->Supply().Cut(),
-                                                                          d.tuning.Get("logistics.snap_m"));
+        const CountryRoute r = RailRoute(MapPoint{from.x, from.y});
         if (!r.found) {
             if (!rail_cut_noted_) Note("the rear's train to the technical battery: no way through on the railways");
             rail_cut_noted_ = true;
@@ -2554,7 +2636,9 @@ private:
         t.length_m = r.length_m;
         t.arrive_s = t.depart_s + r.length_m / (v.train_kmh / 3.6);
         t.crossings = r.crossings;
-        runner_->SidingTrainDue(t.depart_s, t.arrive_s - t.depart_s);
+        t.path = r.path;
+        t.set_off_s = t.depart_s;
+        t.index = runner_->SidingTrainDue(t.depart_s, t.arrive_s - t.depart_s);
         char text[200];
         std::snprintf(text, sizeof(text), "the regiment orders the rear's train: %.0f km by rail, %d bridges, in at %.1f h", r.length_m / 1000.0,
                       static_cast<int>(r.crossings.size()), t.arrive_s / 3600.0);
