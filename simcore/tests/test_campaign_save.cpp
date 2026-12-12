@@ -95,6 +95,56 @@ SC_TEST("campaign save (O1): a held task is ready from the start; its sectors ar
     }
 }
 
+SC_TEST("campaign save (O1): a save from before the battery had its ATZ: the ATZ joins it beside the TZM as saved, full") {
+    ScenarioDef def;
+    ConsoleData console;
+    std::string e;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_mission_cover.json", kData, def, console, &e));
+    campaign::BatteryState st;
+    st.present = true;
+    st.local_h = 21.5;
+    st.day_of_year = def.clock.day_of_year + 1;
+    st.own = def.unit_position + Vec3{3000.0, 1000.0, 0.0};
+    Vec3 tzm_at;
+    for (const BatteryVehicleDef& v : def.battery_vehicles) {
+        if (v.own || v.kind == BatteryVehicleKind::Fuel) continue;  // the old save has no ATZ
+        campaign::SavedVehicle sv;
+        sv.id = v.id;
+        sv.position = v.start + Vec3{3000.0, 1000.0, 0.0};
+        if (v.kind == BatteryVehicleKind::Reload) {
+            sv.stock = 7.0;
+            tzm_at = sv.position;
+        }
+        st.vehicles.push_back(sv);
+    }
+    campaign::ApplyBatteryState(def, st);
+    ScenarioRunner r(std::move(def), std::move(console));
+    const Battery::Vehicle* atz = FindVehicle(r, "ATZ");
+    const Battery::Vehicle* tzm = FindVehicle(r, "TZM");
+    SC_EXPECT(atz != nullptr && tzm != nullptr);
+    if (atz == nullptr || tzm == nullptr) return;
+    const double off = std::hypot(atz->position.x - tzm_at.x, atz->position.y - tzm_at.y);
+    std::printf("    the ATZ %.0f m from the TZM as saved, %.0f l aboard\n", off, atz->stock);
+    SC_EXPECT_NEAR(off, campaign::kUnsavedBesideM, 1.0);
+    SC_EXPECT_NEAR(atz->stock, r.GetBattery()->Tactics().fuel_truck_capacity_l, 1e-9);
+    SC_EXPECT_NEAR(tzm->stock, 7.0, 1e-9);
+    // A save that has it keeps what it had.
+    campaign::BatteryState again = st;
+    campaign::SavedVehicle a;
+    a.id = "ATZ";
+    a.position = tzm_at + Vec3{0.0, 200.0, 0.0};
+    a.stock = 1234.0;
+    again.vehicles.push_back(a);
+    ScenarioDef def2;
+    ConsoleData console2;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_mission_cover.json", kData, def2, console2, &e));
+    campaign::ApplyBatteryState(def2, again);
+    ScenarioRunner r2(std::move(def2), std::move(console2));
+    atz = FindVehicle(r2, "ATZ");
+    SC_EXPECT(atz != nullptr && std::hypot(atz->position.x - a.position.x, atz->position.y - a.position.y) < 1.0);
+    if (atz != nullptr) SC_EXPECT_NEAR(atz->stock, 1234.0, 1e-9);
+}
+
 SC_TEST("campaign save (O1): the rebels' campaign saved in the evening comes back to the same war, battery and hour") {
     campaign::CampaignsData cd;
     std::string e;

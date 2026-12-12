@@ -144,7 +144,20 @@
     "fuel_truck_capacity_l": {
       "value": 3800,
       "source": "estimate (an ATZ-3.8 tanker: 3.8 m3 by its designation)",
-      "confidence": "estimate"
+      "confidence": "estimate",
+      "notes": "The battery's ATZ-3.8-131 in the campaign's batteries (data/scenarios/pu12m_mission_*.json, roadmap 17.4); docs/campaign/10_BRIEFING_FORCES_AND_NATION.md gives the Osa battery one. To be checked against the tanker's own documents."
+    },
+    "fuel_truck_low_l": {
+      "value": 1900,
+      "source": "docs/campaign/03_THE_BATTERY_MISSION.md section 2 (fuel under half: the run to the rear); half of fuel_truck_capacity_l",
+      "confidence": "estimate",
+      "notes": "Less than this on the ATZ, by the battery commander's reckoning (what its driver says turning back from a vehicle he refuelled), and he sends it on the battery net to the nearest of the scenario's fuel depots on the roads he knows (supply.fuel_depots; simcore/scenario_runner.hpp, OrderAtzRun). Not while the TZM is away: one of the two stays with the battery's fuel."
+    },
+    "fuel_truck_fill_lpm": {
+      "value": 250,
+      "source": "sam3d estimate: no source found yet for the ATZ-3.8-131's pump",
+      "confidence": "estimate",
+      "notes": "The ATZ fills its own tank at the depot with its pump at this rate (campaign/stocks.hpp, SupplyRun::StartFuel): about 15 min from empty. To be sourced; the launchers are still refuelled at the Osa's own refuel_lpm (data/procedures/osa_ak.json)."
     }
   }
 }
