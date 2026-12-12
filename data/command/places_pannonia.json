@@ -179,6 +179,12 @@
     { "id": "dombas_heliport", "name": "Dombas helicopter base", "kind": "military_post", "at": "dombas_heliport", "theatre_object": "dombas_heliport",
       "notes": "The base battery 21 covers in the war against NATO (data/campaign/tasks/bty21_cover_dombas.json, track O, O6)." },
     { "id": "sw_depot", "name": "South-western group's forward depot", "kind": "military_post", "at": "sw_depot", "theatre_object": "sw_depot",
-      "notes": "The depot battery 21 covers in the war against the Noric Republic (data/campaign/tasks/bty21_cover_south.json, track O, O6)." }
+      "notes": "The depot battery 21 covers in the war against the Noric Republic (data/campaign/tasks/bty21_cover_south.json, track O, O6). Its ATZ fills here in that war (the scenarios' supply.fuel_depots, roadmap 17.4)." },
+    { "id": "kesmark_depot", "name": "Kesmark fuel depot", "kind": "military_post", "at": "kesmark_depot", "theatre_object": "kesmark_depot",
+      "notes": "Where battery 21's ATZ fills nearest the Kesmark bridges (the scenarios' supply.fuel_depots, roadmap 17.4: docs/campaign/02_WHAT_WE_DEFEND.md, the depots, \"the ATZ fills there\")." },
+    { "id": "southern_depot", "name": "Southern group's supply depot", "kind": "military_post", "at": "southern_depot", "theatre_object": "southern_depot",
+      "notes": "A depot battery 21's ATZ may fill at (the scenarios' supply.fuel_depots, roadmap 17.4)." },
+    { "id": "army_rear_base", "name": "3rd Army's rear base", "kind": "military_post", "at": "army_rear_base", "theatre_object": "army_rear_base",
+      "notes": "The army's depots behind Novo Varosd: where battery 21's ATZ fills nearest the Dombas hub in the war against NATO (the scenarios' supply.fuel_depots, roadmap 17.4)." }
   ]
 }

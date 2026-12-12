@@ -62,6 +62,8 @@ struct BatteryTactics {
     double tzm_fuel_l = 600.0;  // the fuel a TZM carries for the launchers (apart from its missiles)
     double tzm_fuel_low_l = 150.0;  // less than this on a TZM and the battery commander sends it to the technical battery for fuel
     double fuel_truck_capacity_l = 3800.0;
+    double fuel_truck_low_l = 1900.0;   // less than this on the fuel truck and the battery commander sends it to a fuel depot
+    double fuel_truck_fill_lpm = 250.0; // its pump filling its own tank at the depot
     double slot_tolerance_m = 15.0;
     double breakdown_per_100km = 0.0;  // a fault on the march, each vehicle, per 100 km (0: none; G3.5, a fixed chance while G6 is on hold)
     double repair_s = 1800.0;          // a fault on the march repaired where it stands (by the maintenance vehicle when it has one)
@@ -207,7 +209,7 @@ public:
         const std::pair<const char*, double*> optional[] = {
             {"warning_s", &t.warning_s}, {"zone_edge_m", &t.zone_edge_m}, {"short_halt_in_column_m", &t.short_halt_in_column_m},
             {"halt_interval_max_s", &t.halt_interval_max_s}, {"breakdown_per_100km", &t.breakdown_per_100km}, {"repair_s", &t.repair_s},
-            {"tzm_fuel_low_l", &t.tzm_fuel_low_l}};
+            {"tzm_fuel_low_l", &t.tzm_fuel_low_l}, {"fuel_truck_low_l", &t.fuel_truck_low_l}, {"fuel_truck_fill_lpm", &t.fuel_truck_fill_lpm}};
         for (const auto& f : optional) {
             const std::string p = Join("tactics", f.first);
             const json::Value* v = b->Find(f.first);

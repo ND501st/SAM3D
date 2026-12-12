@@ -361,6 +361,8 @@ public:
         if (resave_failed_) t1.Fail("the save written at the seam did not continue");
         std::printf("\n== The TZM's runs\n");
         for (const std::string& z : tzm_lines_) std::printf("  %s\n", z.c_str());
+        if (!atz_lines_.empty()) std::printf("\n== The ATZ's runs\n");
+        for (const std::string& z : atz_lines_) std::printf("  %s\n", z.c_str());
         if (tzm_out_s_ >= 0.0 && tzm_siding_s_ < 0.0 && Now() - tzm_out_s_ > kTzmOutS) {
             z1.Fail("the TZM out since " + Hms(tzm_out_s_) + ", not at the technical battery " + Hms(Now() - tzm_out_s_) + " on");
         }
@@ -595,6 +597,7 @@ private:
                     tzm_out_s_ = tzm_siding_s_ = -1.0;
                 }
             }
+            if (std::string(who) == "post" && e.what == "ATZ run") atz_lines_.push_back(Hms(e.time_s) + "  " + e.detail);
             if (std::string(who) == "post" && e.what == "battery" &&
                 (e.detail.rfind("to refuel ", 0) == 0 || e.detail.rfind("to reload ", 0) == 0 || e.detail.find("refuelled") != std::string::npos))
                 fuel_lines_.push_back(Hms(e.time_s) + "  the post: " + e.detail);
@@ -641,6 +644,7 @@ private:
     double asked_s_ = -1.0, cut_from_s_ = -1.0, stood_from_s_ = -1.0, dry_s_ = -1.0;
     bool unserved_told_ = false;
     std::vector<std::string> tzm_lines_;
+    std::vector<std::string> atz_lines_;  // the fuel truck's runs to the depots (roadmap 17.4)
     double tzm_out_s_ = -1.0, tzm_siding_s_ = -1.0;
     static constexpr double kTzmOutS = 12.0 * 3600.0;  // to the technical battery, the longest way round seen (7 h) and more
     static constexpr double kTzmLoadS = 5400.0;        // back no slower than out, after the crane's half hour and an hour more

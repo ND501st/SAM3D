@@ -95,6 +95,9 @@ constexpr double kTaskGivenAgainS = 60.0;
 // A save at a task's start keeps the ready-by the regiment gave (the task is given again a minute in): its time to ready
 // is what was left of it then, never under this (a game value: time to hear the order and set off).
 constexpr double kTaskSeamFloorS = 600.0;
+// A vehicle an old save does not have stands this far east of its TZM (each next one as far again): game value, a few
+// vehicle lengths, as the battery's vehicles stand apart in a park.
+constexpr double kUnsavedBesideM = 60.0;
 
 // The campaign's mission with the battery as it was saved.
 inline void ApplyBatteryState(ScenarioDef& def, const BatteryState& s) {
@@ -103,17 +106,34 @@ inline void ApplyBatteryState(ScenarioDef& def, const BatteryState& s) {
     SetStartHour(def, s.local_h);
     def.unit_position = s.own;
     def.battery_deployed = s.deployed;
+    // A vehicle the save does not have (a save from before it was in the battery: the ATZ, roadmap 17.4) joins the battery
+    // where the battery stood, beside its TZM as saved (else beside the player's vehicle), with its full load; it is not
+    // left at the scenario's start, kilometres off.
+    Vec3 beside = s.own;
+    for (const BatteryVehicleDef& v : def.battery_vehicles) {
+        if (v.kind != BatteryVehicleKind::Reload) continue;
+        for (const SavedVehicle& sv : s.vehicles) {
+            if (sv.id == v.id) beside = sv.position;
+        }
+    }
+    int unsaved = 0;
     for (BatteryVehicleDef& v : def.battery_vehicles) {
         if (v.own) {
             v.start = s.own;
             continue;
         }
+        bool saved = false;
         for (const SavedVehicle& sv : s.vehicles) {
             if (sv.id != v.id) continue;
+            saved = true;
             v.start = sv.position;
             if (v.kind == BatteryVehicleKind::Launcher) v.missiles = sv.missiles;
             if ((v.kind == BatteryVehicleKind::Reload || v.kind == BatteryVehicleKind::Fuel) && sv.stock >= 0.0) v.stock = sv.stock;
             if (v.kind == BatteryVehicleKind::Reload && sv.fuel_l >= 0.0) v.fuel_l = sv.fuel_l;
+        }
+        if (!saved && !s.vehicles.empty()) {
+            ++unsaved;
+            v.start = Vec3{beside.x + kUnsavedBesideM * static_cast<double>(unsaved), beside.y, beside.z};
         }
     }
     if (s.siding_tested >= 0) def.siding_tested = s.siding_tested;

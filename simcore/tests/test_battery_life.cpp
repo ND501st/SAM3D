@@ -667,6 +667,60 @@ SC_TEST("battery life (17.4): no way back: he waits short of the bridge he found
     SC_EXPECT(waits.Home() && waits.Aboard() == 12 && !waits.SidingEmpty() && waits.BackS() > 7200.0 + back.time_s);
 }
 
+SC_TEST("battery life (17.4): the ATZ's run to a fuel depot: out on the roads, filled at its pump's rate, back full; a bridge found down, round it") {
+    const NavWorld& w = TheWorld();
+    const Mobility* truck = w.mobility.Find("truck");
+    SC_EXPECT(truck != nullptr && w.anchors.Find("kesmark_depot") != nullptr);
+    if (truck == nullptr || w.anchors.Find("kesmark_depot") == nullptr) return;
+    const Route out = Between("bty21_cp", "kesmark_depot", "truck");
+    const Route back = Between("kesmark_depot", "bty21_cp", "truck");
+    SC_EXPECT(out.found && back.found);
+    // Generic numbers for the test: a 3800 l truck with 500 l left, its pump at 250 l/min.
+    const double capacity_l = 3800.0, fill_lpm = 250.0, left_l = 500.0;
+    const auto run_it = [&](SupplyRun& run, const Overlay& told, const Overlay& truth) {
+        Mover m;
+        std::string e;
+        if (!run.StartFuel(w.graph, *truck, "ATZ", w.anchors.Find("bty21_cp")->at, w.anchors.Find("kesmark_depot")->at, "the Kesmark depot", left_l,
+                           capacity_l, fill_lpm, told, false, 0.0, m, &e)) {
+            std::printf("    cannot start: %s\n", e.c_str());
+            return;
+        }
+        for (double t = 1.0; t <= 12.0 * 3600.0 && !run.Finished(); t += 1.0) {
+            Movers::Advance(m, t, 1.0);
+            run.Step(t, w.graph, truth, m);
+        }
+    };
+    SupplyRun run;
+    run_it(run, Overlay(), Overlay());
+    const double fill_s = (capacity_l - left_l) / fill_lpm * 60.0;
+    std::printf("    the road %.1f min each way, the pump %.1f min; at the depot %.0f s, back %.0f s\n", out.time_s / 60.0, fill_s / 60.0, run.AtSidingS(),
+                run.BackS());
+    SC_EXPECT(run.Kind() == SupplyRun::Load::Fuel && run.Destination() == "the Kesmark depot");
+    SC_EXPECT(run.Home() && run.CannotWhy().empty() && std::fabs(run.LitresAboard() - capacity_l) < 1e-6);
+    SC_EXPECT(run.Aboard() == 0);  // no missiles on a fuel run
+    SC_EXPECT(std::fabs(run.AtSidingS() - run.LeftS() - out.time_s) < 2.0);
+    SC_EXPECT(std::fabs(run.BackS() - run.LeftS() - (out.time_s + fill_s + back.time_s)) < 2.0);
+    bool set_off = false, at = false, home = false;
+    for (const StockEvent& x : run.Events()) {
+        set_off = set_off || x.text.find("sets off for the Kesmark depot") != std::string::npos;
+        at = at || x.text.find("at the Kesmark depot") != std::string::npos;
+        home = home || x.text.find("back at the battery with 3800 l") != std::string::npos;
+    }
+    SC_EXPECT(set_off && at && home);
+    // A bridge on its way that he was not told of: he stops short of it, finds his way round, and is back later, still full.
+    std::string bridge;
+    for (const std::string& c : out.crossings) bridge = bridge.empty() ? c : bridge;
+    if (bridge.empty()) return;  // a way with no bridge on it: nothing to find
+    Overlay truth;
+    truth.Cut("wreck:test", bridge, 0.0);
+    SupplyRun round;
+    run_it(round, Overlay(), truth);
+    std::printf("    %s down: back at %.0f s with %.0f l, %zu found\n", bridge.c_str(), round.BackS(), round.LitresAboard(), round.Found().size());
+    if (!round.CannotWhy().empty()) return;  // no way round: the TZM's tests have that case
+    SC_EXPECT(round.Home() && round.Found().size() == 1 && std::fabs(round.LitresAboard() - capacity_l) < 1e-6);
+    SC_EXPECT(round.BackS() > run.BackS());
+}
+
 // ---------------------------------------------------------------------------------------------- G8
 
 SC_TEST("battery life (G8): the battery commander finds the duty officer on his diagram and rings him; the wire cut, he sends the sergeant major") {

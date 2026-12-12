@@ -245,14 +245,19 @@ on «К маршу!» and «К бою!», the column, the places and the mission
 
 ### 8.4 Still open
 
-- **F1, fuel at a position: the battery has no ATZ.** Every Osa at a position runs its GTA at 75 l/h and asks for fuel
-  every two hours; the one TZM carries 600 l, about two hours of the battery's four launchers, and its run to the
-  technical battery takes 2 h 40 min (NATO) to 6-7 h (the Pact's and the day-2 save's, round the wrecked Rava bridges)
-  each way. So the player's Osa still goes dark for an hour or more on the first evening in the Pact's and NATO's wars.
-  The campaign docs give the battery an ATZ (`docs/campaign/10_BRIEFING_FORCES_AND_NATION.md` Osa battery: "an ATZ
-  (modelled)"; `12_ORDERS_MAPS_AND_THE_CAMPAIGN.md`: the session's Osa "served by the post's battery's TZM and fuel truck"), but the four campaign batteries
-  (`pu12m_mission_cover`, `_neutral`, `_pact`, `_nato`) have none, and the roadmap's 17.4 leaves "the ATZ and fuel
-  from the rear's stocks". A follow-up: the ATZ in the campaign batteries, its runs to the depots, and old saves without it.
+- **F1, fuel at a position: fixed (12 Dec 2026, branch `claude/atz-fuel-truck`).** Every Osa at a position runs its
+  GTA at 75 l/h and asks for fuel every two hours; the battery's one TZM carried 600 l for the launchers, and its run
+  to the technical battery takes 2 h 40 min (NATO) to 6-7 h (the Pact's, round the wrecked Rava bridges) each way, so
+  the player's Osa went dark for an hour or more on the first evening of the Pact's and NATO's wars. The four campaign
+  batteries now field their ATZ (3800 l; `docs/campaign/10_BRIEFING_FORCES_AND_NATION.md`'s "an ATZ (modelled)"),
+  which refuels the launchers and the session's Osa before the TZM, and which the battery commander sends on the
+  battery net to the nearest fuel depot once it is under half (roadmap 17.4). `playtest data new:warsaw_pact
+  battery_commander 12` and `new:nato`: every check PASS; at a position the ATZ is on its way within a second of the
+  Osa's ask (the Pact: asked 10:19:47, tank full 10:39:26; NATO: asked 6:13:55, 8:29:02 and 10:44:09, each full in
+  15 min). `tools/playtest_matrix.py --jobs 2`: all 40 runs PASS on every check (M1-M5, T1, F1, Z1, W1). The power
+  cuts left come on the march (refuelled at the next halt, as F1 allows): the next item. Left: the ATZ's pump rate and
+  capacity from the tanker's own documents (the capacity is its designation's, the pump rate an unsourced estimate),
+  and the depots' stocks.
 - **Searching on the move drains the tank on a long march.** The Osa searching on the move burns 100 l/h; from about
   225 l at «К маршу!» its power is cut 70-90 min into a march, before the first halt (12 600 s, sourced), and it drives
   on the reserve without its scopes for up to 2.5 h (every war's opening march). Whether the crew keeps the search on
