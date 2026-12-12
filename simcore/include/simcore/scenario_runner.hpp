@@ -7544,6 +7544,13 @@ public:
     }
     const std::vector<campaign::CrewGrade>& CrewMarks() const { return crew_grades_; }
     double CrewsGradedS() const { return crews_graded_s_; }
+    // A raid that came within the warning range of the covered troops, from the truth (TrackCoveredRaids; the debrief's
+    // ledger only): the first in reach, the warning reaching them (-1 never), the last gone (-1 still near).
+    struct CoveredRaid {
+        double inside_s = -1.0;
+        double warned_s = -1.0;
+        double end_s = -1.0;
+    };
 
 private:
     std::vector<campaign::TaskReadiness> readiness_before_;
@@ -8559,6 +8566,9 @@ private:
     double launchers_tx_from_s_ = 0.0;               // when their sets can transmit again (3 min after Д. ПРИЁМ)
     double covered_warned_s_ = -1.0;                 // the covered unit warned of this raid («Воздух»), and when
     double covered_due_s_ = -1.0;                    // a hostile came inside the warning range
+    std::vector<CoveredRaid> covered_raids_;         // the truth's raids near the covered troops (the debrief's ledger)
+    double covered_clear_s_ = -1.0;                  // none inside since
+    static constexpr double kCoveredRaidGapS = 120.0;  // sam3d: two minutes clear ends a raid near the troops
     int readbacks_heard_ = 0;
     int readbacks_missed_ = 0;
 
@@ -8844,6 +8854,7 @@ private:
         UpdateOwnNets();
         UpdateLines();
         UpdateCoveredWarning();
+        TrackCoveredRaids();
         UpdateRegimentReport();
         UpdateCombatReports();
     }
@@ -10169,6 +10180,30 @@ private:
     // ---- the covered unit (FuG-2): warned of the air enemy («Воздух», ПТ-2) once a hostile comes inside the warning
     // range, the all clear («Отбой») once none is left (pvo_bu_x_1984: air defence warns the troops it covers). The NPC
     // squad leader gives it on the commander's order (an NPC commander's own, or a player's from the orders menu).
+    // The same from the truth, for the debrief's ledger only (roadmap 14.6): each raid that came within the warning range
+    // of the covered troops, when the first of it did, when the warning reached them (already standing: then), and
+    // when the last left (none inside for kCoveredRaidGapS). Nobody in the battery reads it.
+    void TrackCoveredRaids() {
+        if (!post_ || def_.radio_data.Find("covered") == nullptr) return;
+        bool inside = false;
+        for (std::size_t i : live_) {
+            if (def_.targets[i].friendly || def_.targets[i].weapon || Allied(i)) continue;
+            const Aircraft* a = world_.FindAircraft(targets_[i].world_id);
+            inside = inside || (a != nullptr && a->alive && (a->position - def_.unit_position).HorizontalLength() <= Tuning().warn_covered_m);
+        }
+        CoveredRaid* open = !covered_raids_.empty() && covered_raids_.back().end_s < 0.0 ? &covered_raids_.back() : nullptr;
+        if (inside) {
+            covered_clear_s_ = -1.0;
+            if (open == nullptr) {
+                covered_raids_.push_back(CoveredRaid{time_, covered_warned_s_ >= 0.0 ? time_ : -1.0, -1.0});
+                open = &covered_raids_.back();
+            }
+        } else if (open != nullptr) {
+            if (covered_clear_s_ < 0.0) covered_clear_s_ = time_;
+            if (time_ - covered_clear_s_ >= kCoveredRaidGapS) open->end_s = covered_clear_s_;
+        }
+        if (open != nullptr && open->warned_s < 0.0 && covered_warned_s_ >= 0.0) open->warned_s = time_;
+    }
     void UpdateCoveredWarning() {
         if (!post_ || def_.radio_data.Find("covered") == nullptr) return;
         bool inside = false;
@@ -10529,6 +10564,7 @@ public:
     int ReadbacksHeard() const { return readbacks_heard_; }
     int ReadbacksMissed() const { return readbacks_missed_; }
     double CoveredWarnedS() const { return covered_warned_s_; }
+    const std::vector<CoveredRaid>& CoveredRaids() const { return covered_raids_; }
     const std::string& LastRefusal() const { return last_refusal_; }
     // Did a seat hear this callout (its headset, its box; everyone for a word in the cabin)? The voice plays only those.
     bool CalloutHeardAt(const SpokenCallout& s, const std::string& station) const {

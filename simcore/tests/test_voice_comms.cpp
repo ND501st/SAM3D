@@ -436,6 +436,13 @@ SC_TEST("post: the covered unit warned («Воздух», ПТ-2 333) by the squ
     Steps(*r, 300.0);
     SC_EXPECT(r->CoveredWarnedS() >= 0.0);
     SC_EXPECT(LogHas(*r, "covered net", "333"));
+    // The debrief's ledger (14.6) has the raid from the truth: in reach before the post's picture showed it, warned after.
+    const std::vector<ScenarioRunner::CoveredRaid>& raids = r->CoveredRaids();
+    SC_EXPECT(!raids.empty());
+    if (!raids.empty()) {
+        std::printf("    the raid within reach of the troops at %.0f s, warned at %.0f s\n", raids[0].inside_s, raids[0].warned_s);
+        SC_EXPECT(raids[0].inside_s >= 0.0 && raids[0].warned_s >= raids[0].inside_s);
+    }
 }
 
 SC_TEST("post: a line rings; the NPC commander raises its lever and hears the call") {

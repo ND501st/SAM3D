@@ -7,7 +7,8 @@
 //   - Assets kept: the object each of the battery's tasks covered, the hours it stood covered and working, the hits on
 //     it, and the releases prevented against it (flights whose release point was in the session and that released
 //     nothing: shot down first, or broken away); and its rebuilds under cover (14.6, a task to cover a rebuild): the
-//     hours it was covered while down, and each time it came back in use with the battery ready over it.
+//     hours it was covered while down, and each time it came back in use with the battery ready over it; and for
+//     troops covered, each raid that came within the warning range of them and whether the warning reached them.
 //   - Freedom of action denied: what each enemy package that came at the battery brought, spent and lost, with the
 //     enemy's own reasons (its plan's rationale); and whether the battery's entry in the enemy's picture held the
 //     enemy's suppression phase open (the believed share of working air defences with and without it, against the
@@ -45,6 +46,9 @@ struct CoveredAsset {
     bool down = false;            // below the working share it is in use at (OutcomeLedger::SetInUseAt)
     double down_covered_h = 0.0;  // covered while down: its rebuild under cover
     int rebuilds_covered = 0;     // back in use while covered
+    int raids_near = 0;           // troops covered: raids that came within the warning range of them (the truth)
+    int raids_warned = 0;         // those the warning («Воздух») reached them in
+    double warned_after_s = 0.0;  // summed: from the first in reach to the warning (0 when it stood already)
 };
 
 // One enemy package that came at the battery: what it brought, spent and lost, and why it came.
@@ -332,6 +336,16 @@ public:
         a.down = !a.object.empty() && function_now < in_use_at_;
         assets_.push_back(a);
     }
+    // A raid that came within the warning range of the troops covered at `place` (14.6), over: warned or not, and the
+    // seconds from the first in reach to the warning.
+    void TroopsRaid(const std::string& place, bool warned, double after_s) {
+        CoveredAsset* a = Mutable(place);
+        if (a == nullptr) return;
+        ++a->raids_near;
+        if (!warned) return;
+        ++a->raids_warned;
+        a->warned_after_s += std::max(0.0, after_s);
+    }
     // The working share an object is in use at (a bridge's logistics.bridge_open; 0.5 by default).
     void SetInUseAt(double share) { in_use_at_ = share; }
     // `dt_s` with the battery ready for action on its task covering `place`; the object's working share now. Back in use
@@ -424,6 +438,12 @@ public:
             if (a.down_covered_h > 0.0 || a.rebuilds_covered > 0) {
                 out += "; covered " + Hours(a.down_covered_h) + " while down, " + std::to_string(a.rebuilds_covered) +
                        (a.rebuilds_covered == 1 ? " rebuild" : " rebuilds") + " finished under cover";
+            }
+            if (a.raids_near > 0) {
+                char after[400] = "";  // room for any double (GCC's -Wformat-truncation)
+                if (a.raids_warned > 0) std::snprintf(after, sizeof(after), ", %.0f s on average after the first came within reach", a.warned_after_s / a.raids_warned);
+                out += "; " + std::to_string(a.raids_near) + (a.raids_near == 1 ? " raid" : " raids") + " within reach of the troops, " +
+                       std::to_string(a.raids_warned) + " warned" + after;
             }
             out += "\n";
         }

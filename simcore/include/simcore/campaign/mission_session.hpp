@@ -1195,6 +1195,12 @@ private:
             }
             if (r.TaskReadyS() >= 0.0) outcomes_.Covered(covered_place_, dt, Function(covered_object_));
         }
+        // The troops covered (14.6): each raid near them once over, warned or not, under the place the task covers.
+        const std::vector<ScenarioRunner::CoveredRaid>& raids = r.CoveredRaids();
+        for (; troops_raids_seen_ < raids.size() && raids[troops_raids_seen_].end_s >= 0.0; ++troops_raids_seen_) {
+            const ScenarioRunner::CoveredRaid& c = raids[troops_raids_seen_];
+            if (!covered_place_.empty()) outcomes_.TroopsRaid(covered_place_, c.warned_s >= 0.0, c.warned_s - c.inside_s);
+        }
         if (!campaign_) return;
         if (r.Time() + 1e-9 >= next_seen_s_) {  // the raids resolved off the scene count too
             next_seen_s_ = r.Time() + kDecideEveryS;
@@ -1228,6 +1234,7 @@ private:
     static constexpr double kObjectReportS = 1200.0;  // sam3d: its keepers report up, the regiment passes it on
     double Function(const std::string& object) const { return campaign_ && !object.empty() ? ObjectFunction(*campaign_, object) : 1.0; }
     static constexpr double kDecideEveryS = 60.0;
+    std::size_t troops_raids_seen_ = 0;  // the runner's raids near the covered troops put in the ledger
     static constexpr double kFrontsEveryS = 300.0;  // sam3d: the pipeline read every 5 min of the session (F4.4)
     static constexpr double kNeverH = 1e18;
 

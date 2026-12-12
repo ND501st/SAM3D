@@ -105,6 +105,22 @@ SC_TEST("outcomes (14.6): a rebuild under cover: the hours covered while the obj
     SC_EXPECT(l.Find("horka")->down_covered_h == 0.0 && l.Find("horka")->rebuilds_covered == 0);
 }
 
+SC_TEST("outcomes (14.6): troops covered: the raids that came within reach of them, and those they were warned of") {
+    campaign::OutcomeLedger l;
+    l.Cover("company_area", "", "the motor rifle company", 1.0);
+    l.TroopsRaid("company_area", true, 30.0);
+    l.TroopsRaid("company_area", true, -10.0);  // the warning stood already: no time after
+    l.TroopsRaid("company_area", false, 0.0);
+    l.TroopsRaid("nowhere", true, 5.0);         // a place not covered counts nowhere
+    const campaign::CoveredAsset* a = l.Find("company_area");
+    SC_EXPECT(a != nullptr && a->raids_near == 3 && a->raids_warned == 2);
+    const std::string text = l.Text();
+    SC_EXPECT(text.find("3 raids within reach of the troops, 2 warned, 15 s on average after the first came within reach") != std::string::npos);
+    campaign::OutcomeLedger quiet;
+    quiet.Cover("company_area", "", "the motor rifle company", 1.0);
+    SC_EXPECT(quiet.Text().find("within reach of the troops") == std::string::npos);
+}
+
 SC_TEST("outcomes (14.6, 16.1): reconnaissance denied: a recce shot down with its photographs, by the battery or another, and what got home") {
     airwar::Package p;
     p.id = 12;
