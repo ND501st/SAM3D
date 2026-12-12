@@ -11387,8 +11387,9 @@ public:
 
     // A neighbour's kill (roadmap 17.1): the neighbour reports it up and the regiment tells the battery on its command net
     // `after_s` from now, by the number the post's board has the target under. Heard at the post, the mark is known
-    // destroyed: wiped from the board as the commander reads it, given to no launcher again. False without the R-111
-    // worked as a set, or with no mark of it on the post's board (nothing for the post to match it to).
+    // destroyed: wiped from the board as the commander reads it, given to no launcher again. A target the post never
+    // plotted is told by the square the neighbour reported it in: written in the journal, nothing on the board to wipe.
+    // False without the R-111 worked as a set, or for a target not in the sky.
     bool RegimentTellsDestroyed(const std::string& target, const std::string& by, double after_s) {
         if (!r111_ || !post_) return false;
         int number = 0;
@@ -11398,7 +11399,12 @@ public:
             number = m.number;
             at = m.time_s;
         }
-        if (number <= 0) return false;
+        if (number <= 0) {
+            bool in_sky = false;
+            for (std::size_t i = 0; i < def_.targets.size(); ++i) in_sky = in_sky || (def_.targets[i].id == target && targets_[i].spawned);
+            if (!in_sky) return false;
+            return RegimentSays("Regiment to the battery: a target destroyed by " + by + ", " + post_->PlaceWords(TargetPosition(target)) + ".", after_s);
+        }
         char text[160];
         std::snprintf(text, sizeof(text), "Regiment to the battery: target %04d destroyed by %s.", number, by.c_str());
         if (!RegimentSays(text, after_s)) return false;

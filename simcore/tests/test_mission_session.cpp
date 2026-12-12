@@ -384,10 +384,16 @@ SC_TEST("neighbours' kills (17.1): the regiment tells the battery a target a nei
     std::string e;
     SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_battery.json", kData, def, console, &e));
     ScenarioRunner r(std::move(def), std::move(console));
-    std::string target;
+    std::string target, unplotted;
     int number = 0;
     while (r.Time() < 900.0 && target.empty()) {
         r.Step(0.1);
+        for (const ScenarioTarget& t : r.Def().targets) {  // the first in the sky with no mark yet: a neighbour's word of it
+            if (!unplotted.empty() || !r.TargetAppeared(t.id) || r.Post() == nullptr) continue;
+            bool marked = false;
+            for (const BoardMark& m : r.Post()->Board().Marks()) marked = marked || m.target_id == t.id;
+            if (!marked && r.RegimentTellsDestroyed(t.id, "battery 23", 5.0)) unplotted = t.id;
+        }
         for (const BoardMark& m : r.PostBoard()) {
             if (m.number > 0 && !m.group_centre) {
                 target = m.target_id;
@@ -414,6 +420,14 @@ SC_TEST("neighbours' kills (17.1): the regiment tells the battery a target a nei
                 wiped ? "wiped" : "still on the board");
     SC_EXPECT(heard);
     SC_EXPECT(wiped);
+    // A target in the sky the post had not plotted when the word came: told by the square, heard all the same.
+    SC_EXPECT(!unplotted.empty());
+    bool by_square = false;
+    for (const DebriefEntry& entry : r.Log().Entries()) {
+        by_square = by_square || (entry.what == "regiment net" && entry.detail.rfind("heard", 0) == 0 &&
+                                  entry.detail.find("a target destroyed by battery 23, ") != std::string::npos);
+    }
+    SC_EXPECT(by_square);
 }
 
 namespace {
