@@ -11525,6 +11525,14 @@ public:
     double CoveredHoldS() const { return covered_hold_s_; }
     // When the battery commander's picture last went clear of the covered troops' warning range (< 0: a hostile inside).
     double CoveredClearS() const { return covered_pic_clear_s_; }
+    // The name a seat's words go out under on the nets (SpeakerName's): the director's test of the seat's own words.
+    std::string SpeakerOf(const std::string& station) const {
+        for (const CrewMember& c : crew_) {
+            if (c.Role() == station) return c.Name();
+        }
+        if (const CrewSeatDef* s = def_.crew_data.FindSeat(station)) return s->title_en;
+        return station;
+    }
     // As the battery commander has it: out of action, by the regiment's word or his TZM chief's report.
     bool SidingBelievedDown() const { return siding_down_heard_; }
     bool RegimentTellsSiding(bool down, double after_s) {

@@ -23,9 +23,10 @@
 // share of the session spent in stretches long enough to compress.
 // The director follows the player from seat to seat (FollowPlayer): the seat he holds now (ScenarioRunner::TakeSeat) is
 // the one woken; what that seat already has in its picture when he sits down wakes nobody.
+// The seat's own words wake nobody: a player spoke them awake, and headless runs would count its NPC's (the speaker's name
+// on the net is the seat's, ScenarioRunner::SpeakerOf).
 // Left: the player's own alarm and the scheduled activities (07 §5), a crew report by its kind (a fault, the TZM
-// arriving), the session's own coarse quiet step; the seat's own words wake it too (harmless in play: the player spoke them
-// awake, but headless runs count the NPC's).
+// arriving), the session's own coarse quiet step.
 #pragma once
 
 #include <algorithm>
@@ -87,9 +88,10 @@ public:
         // The runner keeps only its last messages: those logged and dropped between two steps are lost to the director too.
         const std::vector<ScenarioRunner::RadioMessage>& radio = r.RadioLog();
         const std::size_t first = r.RadioTotal() - radio.size();
+        const std::string own = r.SpeakerOf(seat_);
         for (radio_seen_ = std::max(radio_seen_, first); radio_seen_ < r.RadioTotal(); ++radio_seen_) {
             const ScenarioRunner::RadioMessage& m = radio[radio_seen_ - first];
-            if (m.callout || !m.HeardAt(seat_)) continue;
+            if (m.callout || !m.HeardAt(seat_) || m.from == own) continue;
             now.push_back({m.time_s, "heard", m.net + ": " + m.from + ": " + m.text});
         }
         if (const CrewPicture* p = r.PictureOf(seat_)) {

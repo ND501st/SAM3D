@@ -44,13 +44,25 @@ SC_TEST("director (15.4): at the post the battery commander is woken by what rea
     std::printf("    %s", d.Text(r.Time()).c_str());
     SC_EXPECT(d.Count("board") > 0);
     SC_EXPECT(d.Count("heard") > 0);
-    // Every word that woke him reached his seat and is no crew callout: after the oldest message the runner still keeps,
-    // exactly those.
+    // Every word that woke him reached his seat and is no crew callout and not his own: after the oldest message the
+    // runner still keeps, exactly those.
     const double kept_from_s = r.RadioLog().front().time_s;
-    int heard = 0, woke = 0;
-    for (const ScenarioRunner::RadioMessage& m : r.RadioLog()) heard += m.time_s > kept_from_s && !m.callout && m.HeardAt(r.Cmdr()) ? 1 : 0;
+    const std::string own = r.SpeakerOf(r.Cmdr());
+    int heard = 0, woke = 0, own_words = 0;
+    for (const ScenarioRunner::RadioMessage& m : r.RadioLog()) {
+        if (m.time_s <= kept_from_s || m.callout || !m.HeardAt(r.Cmdr())) continue;
+        if (m.from == own) {
+            ++own_words;
+        } else {
+            ++heard;
+        }
+    }
     for (const campaign::Wake& w : d.Wakes()) woke += w.why == "heard" && w.t_s > kept_from_s ? 1 : 0;
+    std::printf("    %d words heard at his seat woke him, %d of his own did not (%s)\n", heard, own_words, own.c_str());
     SC_EXPECT(woke == heard);
+    for (const campaign::Wake& w : d.Wakes()) {
+        if (w.why == "heard") SC_EXPECT(w.detail.find(": " + own + ": ") == std::string::npos);
+    }
     for (const campaign::Wake& w : d.Wakes()) {
         if (w.why == "board") SC_EXPECT(w.detail.find("mark ") == 0);
     }
