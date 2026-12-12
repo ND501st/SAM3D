@@ -518,22 +518,37 @@ public:
     // battery where its vehicle stands now and where its others stand, its dummies, the other theatre objects, the
     // neighbours (in that order).
     void Overflies(const ScenarioRunner& r, std::size_t i, const Vec3& from, const Vec3& to) {
-        if (recce_closest_.size() != m_.aircraft.size()) recce_closest_.assign(m_.aircraft.size(), std::vector<double>());
+        if (recce_closest_.size() != m_.aircraft.size()) {
+            recce_closest_.assign(m_.aircraft.size(), std::vector<double>());
+            recce_netted_.assign(m_.aircraft.size(), 0);
+        }
         std::vector<double>& closest = recce_closest_[i];
         const std::size_t n = 1 + m_.dummies.size() + m_.objects.size() + m_.neighbours.size();
         if (closest.size() != n) closest.assign(n, 1e18);
         const auto pass = [&](std::size_t k, const Vec3& p) { closest[k] = std::min(closest[k], SegmentDistance2d(p, from, to)); };
-        pass(0, r.UnitPosition());
-        for (const auto& v : m_.battery) pass(0, v.second);
+        // The battery: under its camouflage nets as its track came closest when its vehicle stood at its netted place
+        // (the runner's own rule, ScenarioRunner::Works: a vehicle's net comes down once it has left its place).
+        double battery = SegmentDistance2d(r.UnitPosition(), from, to);
+        for (const auto& v : m_.battery) battery = std::min(battery, SegmentDistance2d(v.second, from, to));
+        if (battery < closest[0]) {
+            closest[0] = battery;
+            recce_netted_[i] = Netted(r) ? 1 : 0;
+        }
         std::size_t k = 1;
         for (const auto& dm : m_.dummies) pass(k++, dm.second);
         for (const auto& ob : m_.objects) pass(k++, ob.second);
         for (const RaidNeighbour& nb : m_.neighbours) pass(k++, nb.enu);
     }
+    static bool Netted(const ScenarioRunner& r) {
+        for (const em::ViewWork& w : r.Works()) {
+            if (w.nets && (w.position - r.UnitPosition()).HorizontalLength() <= 15.0) return true;
+        }
+        return false;
+    }
     // What the reconnaissance brought home (roadmap 16.1): each recce aircraft not shot down photographed each object its
     // track came within intel.recce_corridor_m of, by the abstract resolver's chance (resolve.hpp's Photograph: its
-    // camera's quality, less with the distance, less in poor weather). One shot down brings nothing home. Its own draws:
-    // the bridge's other chances fall as without it.
+    // camera's quality, less with the distance, less under the battery's nets, less in poor weather). One shot down
+    // brings nothing home. Its own draws: the bridge's other chances fall as without it.
     void Photographs(const std::vector<bool>& down, PackageOutcome& o) {
         if (d_->tuning.Get("intel.recce_home") < 1.0) {  // before 16.1: the battery, once a recce reached its release point
             if (photographed_) o.recce_seen.push_back(m_.own_object);
@@ -562,6 +577,7 @@ public:
             for (std::size_t k = 0; k < ids.size(); ++k) {
                 if (closest[k] > corridor) continue;
                 double pd = quality * (1.0 - closest[k] / corridor * 0.5);
+                if (k == 0 && i < recce_netted_.size() && recce_netted_[i] != 0) pd *= 0.6;  // resolve.hpp's factor for the nets
                 if (m_.poor_weather) pd *= 0.4;
                 if (!draws.Chance(pd)) continue;
                 if (std::find(o.recce_seen.begin(), o.recce_seen.end(), ids[k]) == o.recce_seen.end()) o.recce_seen.push_back(ids[k]);
@@ -667,6 +683,7 @@ private:
     bool radar_silenced_ = false;
     bool photographed_ = false;
     std::vector<std::vector<double>> recce_closest_;  // per aircraft (a recce's), per object: its track's closest (Overflies)
+    std::vector<char> recce_netted_;                  // per aircraft: the battery under its nets at that closest pass
     bool delivered_ = false;
     bool hit_something_ = false;
     int arms_fired_ = 0;

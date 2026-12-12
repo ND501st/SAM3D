@@ -1518,18 +1518,21 @@ SC_TEST("air war (16.1): a played raid's recce photographs what its track passes
     fl.aim_pos = at;
     p.flights = {fl};
     RaidScenarioBuilder builder;
+    c.Posture().nets = false;  // in the open first: its camera's chance alone
     const RaidScenario rs = builder.Build(c, p);
-    SC_EXPECT(rs.ok && rs.manifest.aircraft.size() == 1);
-    if (!rs.ok || rs.manifest.aircraft.size() != 1) return;
-    const std::string recce = rs.manifest.aircraft[0].target_id;
+    c.Posture().nets = true;
+    const RaidScenario netted = builder.Build(c, p);
+    SC_EXPECT(rs.ok && rs.manifest.aircraft.size() == 1 && netted.ok);
+    if (!rs.ok || rs.manifest.aircraft.size() != 1 || !netted.ok) return;
     // Played to its end; `down_after_s` past its time over the battery our side destroys it (< 0: never).
-    const auto play = [&](const AirWarData& data, unsigned seed, double down_after_s) {
+    const auto play = [&](const AirWarData& data, unsigned seed, double down_after_s, const RaidScenario& scen) {
+        const std::string recce = scen.manifest.aircraft[0].target_id;
         ScenarioDef def;
         ConsoleData console;
         std::string e;
-        SC_EXPECT(LoadScenario(rs.json_text, kData, def, console, &e));
+        SC_EXPECT(LoadScenario(scen.json_text, kData, def, console, &e));
         ScenarioRunner runner(std::move(def), std::move(console));
-        MissionBridge bridge(rs.manifest, data, seed);
+        MissionBridge bridge(scen.manifest, data, seed);
         double over_s = -1.0;
         bool downed = false;
         while (!runner.Finished() && !bridge.UnitDestroyed() && runner.Time() < rs.manifest.end_s + 60.0) {
@@ -1549,14 +1552,14 @@ SC_TEST("air war (16.1): a played raid's recce photographs what its track passes
     // Out of the Osa's reach; a neighbour on its way may still take it (then it brings nothing home either).
     int runs_home = 0, home = 0, lost = 0, lost_noted = 0, lost_by = 0, old_lost = 0;
     for (unsigned seed = 1; seed <= 8; ++seed) {
-        const PackageOutcome o = play(c.Data(), seed, -1.0);
+        const PackageOutcome o = play(c.Data(), seed, -1.0, rs);
         if (o.losses.empty()) {
             ++runs_home;
             home += has(o, battery) ? 1 : 0;
         } else {
             SC_EXPECT(o.recce_seen.empty());
         }
-        const PackageOutcome x = play(c.Data(), seed, 60.0);
+        const PackageOutcome x = play(c.Data(), seed, 60.0, rs);
         SC_EXPECT(!x.losses.empty());
         lost += x.recce_seen.empty() ? 0 : 1;
         for (const std::string& n : x.notes) lost_noted += n.find("its photographs lost") != std::string::npos ? 1 : 0;
@@ -1565,10 +1568,20 @@ SC_TEST("air war (16.1): a played raid's recce photographs what its track passes
     // Before 16.1: the battery, once it reached its release point, shot down or not.
     AirWarData before = c.Data();
     before.tuning.values["intel.recce_home"] = 0.0;
-    for (unsigned seed = 1; seed <= 3; ++seed) old_lost += has(play(before, seed, 60.0), battery) ? 1 : 0;
-    std::printf("    a recce over the battery at 7 km: photographed it %d of %d home, %d of 8 shot down past it (%d noted); before 16.1 %d of 3\n",
-                home, runs_home, lost, lost_noted, old_lost);
+    for (unsigned seed = 1; seed <= 3; ++seed) old_lost += has(play(before, seed, 60.0, rs), battery) ? 1 : 0;
+    // Under its camouflage nets, standing at its prepared place: the abstract resolver's 0.6 on the chance, the same draws.
+    int netted_home = 0, netted_runs = 0;
+    for (unsigned seed = 1; seed <= 8; ++seed) {
+        const PackageOutcome o = play(c.Data(), seed, -1.0, netted);
+        if (!o.losses.empty()) continue;
+        ++netted_runs;
+        netted_home += has(o, battery) ? 1 : 0;
+    }
+    std::printf("    a recce over the battery at 7 km: photographed it %d of %d home (under its nets %d of %d), %d of 8 shot down past it (%d noted); "
+                "before 16.1 %d of 3\n",
+                home, runs_home, netted_home, netted_runs, lost, lost_noted, old_lost);
     SC_EXPECT(runs_home >= 4 && home * 10 >= runs_home * 6);  // its camera's 0.85 right over it
+    SC_EXPECT(netted_runs == runs_home && netted_home <= home);  // 0.51: never photographed where in the open it was not
     SC_EXPECT(lost == 0 && lost_noted >= 4 && lost_by == lost_noted);
     SC_EXPECT(old_lost >= 1);
 }
