@@ -2598,7 +2598,8 @@ private:
             const int fit = NeighbourFit(n, st);
             const int stock = st.missiles < 0 ? -1 : std::min(kNeighbourMissiles, st.missiles);
             const int have = runner_->NeighbourMissiles(n.object);
-            const bool restock = quiet && stock >= 0 && have >= 0 && stock != have;
+            // What its fit launchers can hold of the stock (six each) against what they hold.
+            const bool restock = quiet && stock >= 0 && have >= 0 && std::min(stock, 6 * fit) != have;
             if (fit == n.launchers && !restock) continue;
             const std::string why = fit < n.launchers ? (st.march != 0 ? "on the march" : "struck") : fit > n.launchers ? "repaired" : "its missiles as the war's stocks have them";
             if (!runner_->SetNeighbourStrength(n.object, fit, restock ? stock : -1, why)) continue;
