@@ -168,6 +168,7 @@ struct PackageRun {
     bool abort_now = false;
     std::vector<std::size_t> order;     // the flights by their time over the target (decoys and SEAD first)
     std::vector<std::size_t> next_leg;  // per flight: the leg it flies next (its route's size: done)
+    std::vector<std::vector<std::string>> photos;  // per flight: what its recce photographed, delivered once it is home (16.1)
     std::vector<int> arms_left;
     std::vector<AirEvent> events;       // since the last read (the posts take them)
     // The route planner's routes (route.mode 1, roadmap B2): one engagement a pass through a defence's reach however many
@@ -360,6 +361,7 @@ public:
         run.pending.assign(p.flights.size(), std::vector<double>(per, 0.0));
         run.pending_dist.assign(p.flights.size(), std::vector<double>(per, 1e18));
         run.next_leg.assign(p.flights.size(), 0);
+        run.photos.assign(p.flights.size(), std::vector<std::string>());
         run.arms_left.assign(p.flights.size(), 0);
         run.fight_home.assign(p.flights.size(), false);
         run.fight_jettisoned.assign(p.flights.size(), false);
@@ -461,7 +463,17 @@ private:
         Flight& fl = p.flights[fi];
         run_->next_leg[fi] = fl.route.empty() ? 0 : fl.route.size() - 1;
         const AircraftType* a = c_->data->faction.Aircraft(fl.aircraft);
-        if (a != nullptr && fl.role == FlightRole::Recce && !fl.released && fl.release_index < 0 && fl.lost < fl.count) Photograph(fl, *a, run_->out);
+        if (a != nullptr && fl.role == FlightRole::Recce && !fl.released && fl.release_index < 0 && fl.lost < fl.count) Photograph(fl, *a, run_->out.recce_seen);
+        // What it photographed at its release point reaches its staff only if it is home (roadmap 16.1).
+        if (fi < run_->photos.size() && !run_->photos[fi].empty()) {
+            std::vector<std::string>& photos = run_->photos[fi];
+            if (fl.lost < fl.count) {
+                run_->out.recce_seen.insert(run_->out.recce_seen.end(), photos.begin(), photos.end());
+            } else {
+                run_->out.notes.push_back(fl.callsign + " lost with its photographs");
+            }
+            photos.clear();
+        }
     }
 
     // The air battle over the package at `t_h` (roadmap B8): our fighters against its fighters and its strikers, the losses
@@ -684,7 +696,10 @@ private:
                 Deliver(p, fl, oi, *a, alive, run.airmanship, out, r1.t_h);
                 alive = fl.count - fl.lost;
             }
-            if (fl.role == FlightRole::Recce) Photograph(fl, *a, out);
+            if (fl.role == FlightRole::Recce) {
+                const bool hold = tune.Get("intel.recce_home") >= 1.0 && oi < run.photos.size();
+                Photograph(fl, *a, hold ? run.photos[oi] : out.recce_seen);
+            }
             fl.released = true;
         }
         if (alive > 0 && !fl.aborted) FindOpportunity(p, fl, oi, *a, r0, r1, out);
@@ -1048,7 +1063,7 @@ private:
         if (IsAirDefence(o.kind) && st.missiles > 0 && st.function < 0.3) st.missiles = 0;
     }
 
-    void Photograph(const Flight& fl, const AircraftType& a, PackageOutcome& out) {
+    void Photograph(const Flight& fl, const AircraftType& a, std::vector<std::string>& seen) {
         const AirWarData& d = *c_->data;
         const double corridor = d.tuning.Get("intel.recce_corridor_m");
         for (std::size_t i = 0; i < d.theatre.objects.size(); ++i) {
@@ -1060,7 +1075,7 @@ private:
             double pd = a.recce_quality * (1.0 - best / corridor * 0.5);
             if (o.player && c_->posture->nets) pd *= 0.6;
             if (c_->weather == Weather::Poor) pd *= 0.4;
-            if (R().Chance(pd)) out.recce_seen.push_back(o.id);
+            if (R().Chance(pd)) seen.push_back(o.id);
         }
     }
 };

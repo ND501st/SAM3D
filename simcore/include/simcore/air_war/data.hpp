@@ -1074,6 +1074,9 @@ struct TuningTable {
             {"intel.claim_destroy_when_off", 0.5},
             {"intel.launch_sighting_m", 20000.0},
             {"intel.recce_corridor_m", 12000.0},
+            // A recce's photographs reach its staff only once it is home (roadmap 16.1): 1 (0: at its release point, a save
+            // made before 16.1).
+            {"intel.recce_home", 1.0},
             {"intel.suspect_after_loss", 0.5},
             // learning (roadmap S7, docs/air_war/09_BALANCE.md section 22): 1 the losses nobody saw explained as a suspected
             // defence where the flight was last heard of, and the sympathisers' reports of our mobile air defence; 0 before

@@ -117,6 +117,7 @@ public:
             s.last_pos = pos;
             s.last_t = t;
             s.seen = true;
+            if (a.role == FlightRole::Recce && !a.missile) Overflies(r, i, s.prev_pos, pos);
             // A cruise missile at its target: its warhead goes off where it arrives, and it is gone.
             // (Within the release capture: the runner retires a target at its last waypoint before it is quite there.)
             if (a.missile && a.has_release && !s.released && Dist2d(pos, a.release_enu) < tune.Get("scenario.release_capture_m")) {
@@ -496,7 +497,7 @@ public:
         } else if (radar_silenced_) {
             o.radars_suppressed.push_back(m_.own_object);
         }
-        if (photographed_) o.recce_seen.push_back(m_.own_object);
+        Photographs(down, o);
         for (std::size_t j = 0; j < m_.neighbours.size(); ++j) {
             const std::string& id = m_.neighbours[j].id;
             const bool fights = r.NeighbourFights(id);
@@ -511,6 +512,60 @@ public:
         OpportunityRecords(o);
         o.notes = notes_;
         return o;
+    }
+
+    // Reconnaissance (roadmap 16.1): how close each recce aircraft's track came to each of our objects in the session: the
+    // battery where its vehicle stands now and where its others stand, its dummies, the other theatre objects, the
+    // neighbours (in that order).
+    void Overflies(const ScenarioRunner& r, std::size_t i, const Vec3& from, const Vec3& to) {
+        if (recce_closest_.size() != m_.aircraft.size()) recce_closest_.assign(m_.aircraft.size(), std::vector<double>());
+        std::vector<double>& closest = recce_closest_[i];
+        const std::size_t n = 1 + m_.dummies.size() + m_.objects.size() + m_.neighbours.size();
+        if (closest.size() != n) closest.assign(n, 1e18);
+        const auto pass = [&](std::size_t k, const Vec3& p) { closest[k] = std::min(closest[k], SegmentDistance2d(p, from, to)); };
+        pass(0, r.UnitPosition());
+        for (const auto& v : m_.battery) pass(0, v.second);
+        std::size_t k = 1;
+        for (const auto& dm : m_.dummies) pass(k++, dm.second);
+        for (const auto& ob : m_.objects) pass(k++, ob.second);
+        for (const RaidNeighbour& nb : m_.neighbours) pass(k++, nb.enu);
+    }
+    // What the reconnaissance brought home (roadmap 16.1): each recce aircraft not shot down photographed each object its
+    // track came within intel.recce_corridor_m of, by the abstract resolver's chance (resolve.hpp's Photograph: its
+    // camera's quality, less with the distance, less in poor weather). One shot down brings nothing home. Its own draws:
+    // the bridge's other chances fall as without it.
+    void Photographs(const std::vector<bool>& down, PackageOutcome& o) {
+        if (d_->tuning.Get("intel.recce_home") < 1.0) {  // before 16.1: the battery, once a recce reached its release point
+            if (photographed_) o.recce_seen.push_back(m_.own_object);
+            return;
+        }
+        const double corridor = d_->tuning.Get("intel.recce_corridor_m");
+        Rng draws(opp_seed_ ^ 0x9E3779B97F4A7C15ull);
+        std::vector<std::string> ids(1, m_.own_object);
+        for (const auto& dm : m_.dummies) ids.push_back(dm.first);
+        for (const auto& ob : m_.objects) ids.push_back(ob.first);
+        for (const RaidNeighbour& nb : m_.neighbours) ids.push_back(nb.id);
+        for (std::size_t i = 0; i < recce_closest_.size() && i < down.size(); ++i) {
+            const std::vector<double>& closest = recce_closest_[i];
+            if (closest.size() != ids.size()) continue;
+            const RaidAircraft& a = m_.aircraft[i];
+            bool over = false;
+            for (const double c : closest) over = over || c <= corridor;
+            if (!over) continue;
+            if (down[i]) {
+                notes_.push_back(a.target_id + " shot down: its photographs lost");
+                continue;
+            }
+            const AircraftType* type = d_->faction.Aircraft(a.aircraft);
+            const double quality = type != nullptr ? type->recce_quality : 0.0;
+            for (std::size_t k = 0; k < ids.size(); ++k) {
+                if (closest[k] > corridor) continue;
+                double pd = quality * (1.0 - closest[k] / corridor * 0.5);
+                if (m_.poor_weather) pd *= 0.4;
+                if (!draws.Chance(pd)) continue;
+                if (std::find(o.recce_seen.begin(), o.recce_seen.end(), ids[k]) == o.recce_seen.end()) o.recce_seen.push_back(ids[k]);
+            }
+        }
     }
 
     // Under fire (roadmap B4): the flights that threw their stores off short of their release point, and the tanks and
@@ -610,6 +665,7 @@ private:
     bool radar_killed_ = false;
     bool radar_silenced_ = false;
     bool photographed_ = false;
+    std::vector<std::vector<double>> recce_closest_;  // per aircraft (a recce's), per object: its track's closest (Overflies)
     bool delivered_ = false;
     bool hit_something_ = false;
     int arms_fired_ = 0;

@@ -1434,6 +1434,154 @@ SC_TEST("air war: a cruise missile salvo through the battery's sector is a scena
     SC_EXPECT(struck == 0 || o.delivered);
 }
 
+SC_TEST("air war (16.1): a played raid's recce photographs what its track passes near, and they reach its staff only if it gets home") {
+    // An RF-4C at 7 km, above the Osa's reach, straight over battery 21 from 60 km west to 60 km east.
+    AirWarData d = Load("nato");
+    AirCampaign c;
+    SC_EXPECT(c.Init(d, 3u));
+    const std::string battery = d.theatre.objects[static_cast<std::size_t>(c.PlayerIndex())].id;
+    const Vec3 at = c.Truth()[static_cast<std::size_t>(c.PlayerIndex())].pos;
+    Package p;
+    p.id = 78;
+    p.kind = MissionKind::Recce;
+    p.part = DayPart::Day;
+    p.target_object = battery;
+    p.target_label = "the battery";
+    p.entry = "W3";
+    p.exit = "W3";
+    p.tot_h = 2.0;
+    Flight fl;
+    fl.callsign = "Snoop 30";
+    fl.role = FlightRole::Recce;
+    fl.aircraft = "rf4c";
+    fl.count = 1;
+    fl.profile = Profile::Medium;
+    const double leg_h = 60000.0 / 250.0 / 3600.0;
+    fl.route = {{at + Vec3{-60000.0, 0.0, 0.0}, 7000.0, 2.0 - leg_h, "entry"}, {at, 7000.0, 2.0, "target"},
+                {at + Vec3{60000.0, 0.0, 0.0}, 7000.0, 2.0 + leg_h, "exit"}};
+    fl.release_index = 1;
+    fl.aim_pos = at;
+    p.flights = {fl};
+    RaidScenarioBuilder builder;
+    const RaidScenario rs = builder.Build(c, p);
+    SC_EXPECT(rs.ok && rs.manifest.aircraft.size() == 1);
+    if (!rs.ok || rs.manifest.aircraft.size() != 1) return;
+    const std::string recce = rs.manifest.aircraft[0].target_id;
+    // Played to its end; `down_after_s` past its time over the battery our side destroys it (< 0: never).
+    const auto play = [&](const AirWarData& data, unsigned seed, double down_after_s) {
+        ScenarioDef def;
+        ConsoleData console;
+        std::string e;
+        SC_EXPECT(LoadScenario(rs.json_text, kData, def, console, &e));
+        ScenarioRunner runner(std::move(def), std::move(console));
+        MissionBridge bridge(rs.manifest, data, seed);
+        double over_s = -1.0;
+        bool downed = false;
+        while (!runner.Finished() && !bridge.UnitDestroyed() && runner.Time() < rs.manifest.end_s + 60.0) {
+            runner.Step(0.1);
+            bridge.Step(runner);
+            if (!runner.TargetAlive(recce)) continue;
+            const Vec3 pos = runner.TargetPosition(recce);
+            const Vec3 unit = runner.UnitPosition();
+            if (over_s < 0.0 && std::hypot(pos.x - unit.x, pos.y - unit.y) < 1000.0) over_s = runner.Time();
+            if (down_after_s >= 0.0 && over_s >= 0.0 && !downed && runner.Time() > over_s + down_after_s) downed = runner.DestroyTarget(recce, "a test");
+        }
+        return bridge.Finish(runner);
+    };
+    const auto has = [](const PackageOutcome& o, const std::string& id) {
+        return std::find(o.recce_seen.begin(), o.recce_seen.end(), id) != o.recce_seen.end();
+    };
+    // Out of the Osa's reach; a neighbour on its way may still take it (then it brings nothing home either).
+    int runs_home = 0, home = 0, lost = 0, lost_noted = 0, old_lost = 0;
+    for (unsigned seed = 1; seed <= 8; ++seed) {
+        const PackageOutcome o = play(c.Data(), seed, -1.0);
+        if (o.losses.empty()) {
+            ++runs_home;
+            home += has(o, battery) ? 1 : 0;
+        } else {
+            SC_EXPECT(o.recce_seen.empty());
+        }
+        const PackageOutcome x = play(c.Data(), seed, 60.0);
+        SC_EXPECT(!x.losses.empty());
+        lost += x.recce_seen.empty() ? 0 : 1;
+        for (const std::string& n : x.notes) lost_noted += n.find("its photographs lost") != std::string::npos ? 1 : 0;
+    }
+    // Before 16.1: the battery, once it reached its release point, shot down or not.
+    AirWarData before = c.Data();
+    before.tuning.values["intel.recce_home"] = 0.0;
+    for (unsigned seed = 1; seed <= 3; ++seed) old_lost += has(play(before, seed, 60.0), battery) ? 1 : 0;
+    std::printf("    a recce over the battery at 7 km: photographed it %d of %d home, %d of 8 shot down past it (%d noted); before 16.1 %d of 3\n",
+                home, runs_home, lost, lost_noted, old_lost);
+    SC_EXPECT(runs_home >= 4 && home * 10 >= runs_home * 6);  // its camera's 0.85 right over it
+    SC_EXPECT(lost == 0 && lost_noted >= 4);
+    SC_EXPECT(old_lost >= 1);
+}
+
+SC_TEST("air war (16.1): an abstract recce's photographs reach its staff only if it gets home; the draws as before") {
+    AirWarData d = Load("nato");
+    AirCampaign base;
+    base.Init(d, 1);
+    const std::string battery = d.theatre.objects[static_cast<std::size_t>(base.PlayerIndex())].id;
+    const Vec3 at = base.Truth()[static_cast<std::size_t>(base.PlayerIndex())].pos;
+    const Vec3 s125 = base.Truth()[static_cast<std::size_t>(d.theatre.IndexOf("kecel_s125"))].pos;
+    const Vec3 s75 = base.Truth()[static_cast<std::size_t>(d.theatre.IndexOf("varosd_s75"))].pos;
+    // Over the battery to photograph it, then home over the S-125 and the S-75.
+    const auto run = [&](const AirWarData& data, int seed) {
+        std::vector<ObjectState> truth = base.Truth();
+        BatteryPosture posture;
+        AirStaff staff;
+        Rng rs(9);
+        staff.Build(data, rs, 0.0);
+        Package p;
+        p.id = 1;
+        p.kind = MissionKind::Recce;
+        p.part = DayPart::Day;
+        p.target_object = battery;
+        Flight fl;
+        fl.callsign = "Snoop 31";
+        fl.role = FlightRole::Recce;
+        fl.aircraft = "rf4c";
+        fl.count = 1;
+        fl.profile = Profile::Medium;
+        fl.route = {{at + Vec3{-30000.0, 0.0, 0.0}, 4000.0, 0.0, "entry"}, {at, 4000.0, 0.1, "target"}, {s125, 4000.0, 0.2, "egress"},
+                    {s75, 4000.0, 0.3, "egress"}, {s75 + Vec3{0.0, 40000.0, 0.0}, 4000.0, 0.4, "exit"}};
+        fl.release_index = 1;
+        fl.aim_pos = at;
+        p.flights = {fl};
+        Rng rng(static_cast<std::uint64_t>(seed));
+        ResolveContext rc;
+        rc.data = &data;
+        rc.truth = &truth;
+        rc.posture = &posture;
+        rc.staff = &staff;
+        rc.rng = &rng;
+        Resolver r;
+        return r.Resolve(p, rc);
+    };
+    AirWarData before = d;
+    before.tuning.values["intel.recce_home"] = 0.0;
+    int lost_with = 0, home_with = 0, same = 0;
+    for (int seed = 1; seed <= 80; ++seed) {
+        const PackageOutcome o = run(d, seed);
+        const PackageOutcome x = run(before, seed);
+        same += o.losses.size() == x.losses.size() ? 1 : 0;
+        bool noted = false;
+        for (const std::string& n : o.notes) noted = noted || n.find("lost with its photographs") != std::string::npos;
+        if (o.losses.empty()) {
+            SC_EXPECT(o.recce_seen == x.recce_seen);  // home: what it photographed, as before
+            home_with += o.recce_seen.empty() ? 0 : 1;
+        } else {
+            SC_EXPECT(o.recce_seen.empty());
+            SC_EXPECT(noted == !x.recce_seen.empty());  // it had photographs, before 16.1 delivered all the same
+            lost_with += noted ? 1 : 0;
+        }
+    }
+    std::printf("    an abstract recce over the battery and home past an S-125 and an S-75: %d of 80 home with photographs, %d lost with them\n",
+                home_with, lost_with);
+    SC_EXPECT(same == 80);
+    SC_EXPECT(home_with > 0 && lost_with > 0);
+}
+
 SC_TEST("air war (18.1): our side's journal says of a played raid what the battery reported from its records, not what happened") {
     const AirWarData d = Load("warsaw_pact");
     AirCampaign c;
