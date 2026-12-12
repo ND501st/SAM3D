@@ -11,6 +11,8 @@
 #include "simcore/campaign/battery_plan.hpp"
 #include "simcore/campaign/battery_task.hpp"
 #include "simcore/campaign/campaign_save.hpp"
+#include "simcore/campaign/doctrine.hpp"
+#include "simcore/campaign/doctrine.hpp"
 #include "simcore/campaign/mission_session.hpp"
 #include "simcore/helper.hpp"
 #include "simcore/scenario_runner.hpp"
@@ -586,6 +588,27 @@ SC_TEST("battery mission (21.6): the battery commander killed in the session: hi
     (void)h;
     SC_EXPECT(net->ActingFor(bty, 1e9) == d.PositionIndex("veh21_1_commander"));
     SC_EXPECT(named && r.DeputyInCommand() == "21");
+}
+
+SC_TEST("battery mission (21.3): our doctrine by adversary: the column searches in its turns against the rebels, only when warned against NATO") {
+    campaign::Doctrine doc;
+    std::string e;
+    SC_EXPECT(campaign::LoadDoctrine(kData, "campaign/doctrine.json", doc, &e));
+    if (!e.empty()) std::printf("    %s\n", e.c_str());
+    SC_EXPECT(doc.profiles.size() == 4);
+    const campaign::DoctrineProfile* rebels = doc.Find("rebels");
+    const campaign::DoctrineProfile* nato = doc.Find("nato");
+    SC_EXPECT(rebels != nullptr && rebels->march_search == Battery::MarchSearch::Turns && !rebels->reason.empty());
+    SC_EXPECT(nato != nullptr && nato->march_search == Battery::MarchSearch::Warned);
+    SC_EXPECT(doc.Find("warsaw_pact") != nullptr && doc.Find("warsaw_pact")->march_search == Battery::MarchSearch::Warned);
+    // A search the doctrine does not know is refused, with its path.
+    json::Value root;
+    SC_EXPECT(json::Parse(R"({"doctrine_id": "x", "source": "sam3d estimate", "confidence": "estimate",
+                              "profiles": {"nato": {"march_search": "always", "source": "sam3d estimate", "confidence": "estimate"}}})",
+                          root, &e));
+    campaign::Doctrine bad;
+    campaign::detail::DoctrineLoader loader;
+    SC_EXPECT(!loader.Load(root, bad) && loader.Message().find("profiles.nato.march_search") != std::string::npos);
 }
 
 SC_TEST("battery mission (21.6): a fighting neighbour struck to two launchers fights with two; repaired, its third is set up again with the missiles the war gives it") {

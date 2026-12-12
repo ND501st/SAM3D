@@ -205,6 +205,14 @@ SC_TEST("battery: on the march the launchers search on the move in turns, one at
     SC_EXPECT(!b.SearchesOnMarch("21", t + 2100.0) && b.SearchesOnMarch("22", t + 2100.0));
     const Battery::Vehicle* second = b.Find("22");
     if (second != nullptr) SC_EXPECT(b.SearchesOnMarch(second->def.callsign, t + 2100.0) && !b.SearchesOnMarch(second->def.callsign, t + 4000.0));
+    // The doctrine's search only when warned (21.3, against an enemy whose ELINT finds a radar on the road): with no
+    // warning no launcher in the turns searches; warned, the turns as before. The TZM and the post are not in the turns.
+    b.SetMarchSearch(Battery::MarchSearch::Warned);
+    for (const std::string& id : launchers) SC_EXPECT(!b.SearchesOnMarch(id, t + 2100.0, false));
+    SC_EXPECT(!b.SearchesOnMarch("21", t + 2100.0, true) && b.SearchesOnMarch("22", t + 2100.0, true));
+    SC_EXPECT(b.SearchesOnMarch("TZM", t + 2100.0, false));
+    b.SetMarchSearch(Battery::MarchSearch::Turns);
+    SC_EXPECT(b.SearchesOnMarch("22", t + 2100.0, false));  // the turns hold, warning or not
     // Two at a time: the pairs take turns.
     BatteryTactics two = tac;
     two.march_searchers = 2.0;

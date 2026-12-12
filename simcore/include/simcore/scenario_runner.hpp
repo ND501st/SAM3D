@@ -11652,6 +11652,12 @@ public:
         return best;
     }
     const campaign::SupplyRun* GetAtzRun() const { return atz_run_.get(); }  // the ATZ's last run (null: none)
+    // 21.3: the doctrine's search on the march (data/campaign/doctrine.json), with the battery commander's march orders.
+    bool SetMarchSearch(Battery::MarchSearch m) {
+        if (!battery_) return false;
+        battery_->SetMarchSearch(m);
+        return true;
+    }
     double AtzReckoned() const { return atz_reckoned_l_; }  // his reckoning of the litres on the ATZ (< 0: no ATZ runs)
     const std::string& AtzDepot() const { return atz_depot_; }  // the depot of its last run ("" : none)
     // Less on the ATZ, by his reckoning, than its low mark (battery tactics' fuel_truck_low_l: under half).
@@ -14962,8 +14968,12 @@ private:
         // crew's request level (half the tank, the fuel asked for): what is left is the drive's and the position's
         // (sam3d; the owner's campaign: a launcher that searched its turns on 232 l still lost its power before the
         // position, and stood there dark until the fuel truck came).
+        // The doctrine's search only when warned (21.3): a raid announced within the warning's half hour, or the column
+        // opened for an air attack expected.
         const bool keep_fuel = fuel_ != nullptr && fuel_->LevelL() <= fuel_->RequestLevel() + 1e-9;
-        if (own == nullptr || (!keep_fuel && (b->SearchesOnMarch(own->def.id, time_) || b->SearchesOnMarch(own->def.id, time_ + b->Tactics().deploy_s)))) {
+        const bool warned = (raid_warned_s_ >= 0.0 && time_ - raid_warned_s_ < kRaidWarningS) || b->AirThreat();
+        if (own == nullptr ||
+            (!keep_fuel && (b->SearchesOnMarch(own->def.id, time_, warned) || b->SearchesOnMarch(own->def.id, time_ + b->Tactics().deploy_s, warned)))) {
             return true;
         }
         for (const KnownTarget& k : pictures_[Cmdr()].Recent(time_, 60.0)) {

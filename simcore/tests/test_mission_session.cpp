@@ -58,6 +58,9 @@ SC_TEST("mission session (21.6): the regiment's other Osa batteries near ours fi
     std::printf("    %s on day 3: function %.2f, %d launchers fit, %d missiles in the war's stocks\n", n22->name.c_str(), st.function, fit, st.missiles);
     SC_EXPECT(nb != nullptr && nb->fights && nb->launchers == fit && n22->launchers == fit);
     SC_EXPECT(r.NeighbourFights("osa_22"));  // the mission bridge leaves its chances to the runner's battery fire model
+    // 21.3: our doctrine against the Pact, with the battery commander's march orders: the column searches only when warned.
+    SC_EXPECT(s.OurDoctrine() != nullptr && s.OurDoctrine()->march_search == Battery::MarchSearch::Warned);
+    SC_EXPECT(r.GetBattery() != nullptr && r.GetBattery()->GetMarchSearch() == Battery::MarchSearch::Warned);
     for (const campaign::MissionSession::OurNeighbour& n : s.OurNeighbours()) SC_EXPECT(n.object != c->Data().theatre.objects[static_cast<std::size_t>(c->PlayerIndex())].id);
 }
 

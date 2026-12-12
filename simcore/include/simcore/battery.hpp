@@ -383,10 +383,11 @@ public:
     // 250 km march, so most of the way a launcher drives with its power off. The march order names the launchers in their
     // order of march; from its time each turn of `march_search_turn_s` passes the search to the next `march_searchers`.
     // The turns hold under a raid warning that stands for hours (the column opened, p232): a crew searches out of its
-    // turn only for a target near (the caller's: ScenarioRunner::OwnSearchesOnMarch). True for a vehicle not in the
-    // turns (by its id or call sign), and with the turns off (0).
-    bool SearchesOnMarch(const std::string& id, double t) const {
-        if (tactics_.march_search_turn_s <= 0.0 || march_ordered_s_ < 0.0) return true;
+    // turn only for a target near (the caller's: ScenarioRunner::OwnSearchesOnMarch). With the doctrine's search only
+    // when warned (21.3, `MarchSearch::Warned`) no launcher in the turns searches while `warned` is false. True for a
+    // vehicle not in the turns (by its id or call sign), and with the turns off (0).
+    bool SearchesOnMarch(const std::string& id, double t, bool warned = true) const {
+        if (march_ordered_s_ < 0.0) return true;
         std::string key = id;
         for (const Vehicle& v : vehicles_) {
             if (v.def.callsign == id) key = v.def.id;
@@ -397,6 +398,8 @@ public:
             if (march_roster_[i] == key) at = i;
         }
         if (at == n) return true;
+        if (march_search_ == MarchSearch::Warned && !warned) return false;
+        if (tactics_.march_search_turn_s <= 0.0) return true;
         const std::size_t at_once = static_cast<std::size_t>(std::max(1.0, std::round(tactics_.march_searchers)));
         if (at_once >= n) return true;
         const double turns = std::floor(std::max(0.0, t - march_ordered_s_) / tactics_.march_search_turn_s);
@@ -405,6 +408,12 @@ public:
     }
     // The launchers in the march's turns, in their order of march (empty: no march ordered yet).
     const std::vector<std::string>& MarchRoster() const { return march_roster_; }
+    // 21.3, the doctrine against this enemy (data/campaign/doctrine.json), given with the battery commander's march
+    // orders: the launchers search on the march in their turns (Turns), or in their turns only under a raid warning, their
+    // equipment off otherwise (Warned: against an enemy whose ELINT finds a radar on the road).
+    enum class MarchSearch { Turns, Warned };
+    void SetMarchSearch(MarchSearch m) { march_search_ = m; }
+    MarchSearch GetMarchSearch() const { return march_search_; }
     double Spacing() const { return air_threat_ ? tactics_.threat_spacing_m : tactics_.march_spacing_m; }
     const Vehicle* Find(const std::string& id) const {
         for (const Vehicle& v : vehicles_)
@@ -1425,6 +1434,7 @@ private:
     Mode mode_ = Mode::Waiting;
     bool air_threat_ = false;
     double march_ordered_s_ = -1.0;          // the last march order (its turns at searching count from it)
+    MarchSearch march_search_ = MarchSearch::Turns;
     std::vector<std::string> march_roster_;  // the launchers in those turns, in their order of march
     EmissionRegime regime_;
     EmissionRegime before_silence_;

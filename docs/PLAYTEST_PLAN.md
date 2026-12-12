@@ -265,9 +265,8 @@ on «К маршу!» and «К бою!», the column, the places and the mission
   (`voenizdat_osa_1991` p233, `Battery::SearchesOnMarch`), and a launcher whose gauge is down to its request level gives up its turns for the rest of the march
   (`ScenarioRunner::OwnSearchesOnMarch`): the crew keeps the reserve for the radios and the guidance at the position.
   The opening march's test (`opening march (O6)`) on 10 791 s of march from 232 l: the turbine on 1 662 s, the turns
-  given up for the fuel 1 647 s, the power cut on the march 0 s, deployed with 99 l. Left: whether the battery
-  commander orders the search off for a march under no raid warning, a doctrine profile's item (roadmap 21.3); the
-  `playtest` runs' F1 not yet repeated on this build.
+  given up for the fuel 1 647 s, the power cut on the march 0 s, deployed with 99 l. The search off for a march under no raid warning is now the doctrine's against the Pact and NATO (roadmap 21.3,
+  `data/campaign/doctrine.json`). Left: the `playtest` runs' F1 not yet repeated on this build.
 - **The game window (section 6)**: 8.5.
 - **The cabin (lead L3)**: left to the starting session, as asked.
 

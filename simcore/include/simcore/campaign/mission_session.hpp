@@ -56,6 +56,7 @@
 #include "simcore/command/situation_map.hpp"
 #include "simcore/campaign/battery_plan.hpp"
 #include "simcore/campaign/battery_state.hpp"
+#include "simcore/campaign/doctrine.hpp"
 #include "simcore/campaign/outcomes.hpp"
 #include "simcore/campaign/briefings.hpp"
 #include "simcore/campaign/regiment.hpp"
@@ -186,6 +187,16 @@ public:
             osa_->LinkOrdersTo(runner_.get(), osa_callsign_);           // the battery's orders reach its crew
         }
         faction_ = d.faction;
+        if (!d.faction.empty()) {  // 21.3: our doctrine against this enemy, with the battery commander's march orders
+            Doctrine doc;
+            if (!LoadDoctrine(data_dir, kDoctrineFile, doc, &e)) return fail(e);
+            if (const DoctrineProfile* p = doc.Find(d.faction)) {
+                doctrine_ = *p;
+                has_doctrine_ = true;
+                runner_->SetMarchSearch(p->march_search);
+                if (osa_) osa_->SetMarchSearch(p->march_search);
+            }
+        }
         if (regiment_) {  // O7: the regiment's places are the session's anchors
             regiment_->SetPlaces(
                 [this](const std::string& id, Vec3& out) {
@@ -763,6 +774,8 @@ public:
         bool gone = false;      // on the march or at another position when last looked
     };
     const std::vector<OurNeighbour>& OurNeighbours() const { return nb_; }
+    // 21.3: our doctrine's profile against this enemy (null: no war, or none for it).
+    const DoctrineProfile* OurDoctrine() const { return has_doctrine_ ? &doctrine_ : nullptr; }
     // The war's object that is the regiment's technical battery at the session's siding ("" none near it), as followed.
     const std::string& SidingObject() const { return siding_object_; }
     // The rear's trains to it (roadmap 18.4, 20.6): each ordered on the country's railways from the scenario's rear depot
@@ -2979,6 +2992,9 @@ private:
     double rest_until_s_ = -1.0;
     std::vector<OurBridge> bridges_;
     std::vector<OurNeighbour> nb_;
+    DoctrineProfile doctrine_;
+    bool has_doctrine_ = false;
+    static constexpr const char* kDoctrineFile = "campaign/doctrine.json";
     double next_neighbours_s_ = 0.0;
     double next_bridges_s_ = 0.0;
     std::vector<OurDepot> depots_;
