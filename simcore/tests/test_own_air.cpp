@@ -702,6 +702,32 @@ SC_TEST("own air S1 in a session: one of ours shot down, its wingman saw it: the
     SC_EXPECT(reported >= 1);
 }
 
+SC_TEST("own air S1 in a session: one of ours flown on out of the world far from the battery is gone home, not reported lost") {
+    // 47 km east and flying away: past its last waypoint in seconds, then a minute on it leaves (LeaveLongGone).
+    const std::string targets = R"JSON([
+        { "id": "ours", "name": "Our MiG-21 (placeholder)", "class": "fighter", "iff": "friend", "iff_code": 9,
+          "start": { "east_m": 47000, "north_m": 0, "up_m": 1500 }, "waypoints": [ { "east_m": 49000, "north_m": 0, "up_m": 1500 } ],
+          "speed_mps": 250, "rcs_m2": 3 } ])JSON";
+    const std::string block = R"JSON({ "source": "sam3d", "confidence": "estimate", "notes": "a test", "fixed_code": 10 })JSON";
+    std::string text = Session(targets, block, 1, "", 200.0);
+    const std::string limit = R"JSON("time_limit_s": 200)JSON";
+    text.replace(text.find(limit), limit.size(), limit + R"JSON(, "when_targets_gone": false)JSON");
+    std::unique_ptr<ScenarioRunner> r = Load(text);
+    SC_EXPECT(r != nullptr);
+    if (!r) return;
+    bool seen = false, left = false;
+    while (!r->Finished() && r->Time() < 180.0) {
+        r->Step(0.1);
+        const bool in = r->TargetAircraft("ours") != nullptr;
+        seen = seen || in;
+        left = left || (seen && !in);
+    }
+    std::printf("    seen %d, left the world %d; %zu own-air reports\n", seen ? 1 : 0, left ? 1 : 0, r->OwnAirReports().size());
+    SC_EXPECT(seen && left);
+    SC_EXPECT(r->Debrief().find("ours lost (") == std::string::npos);
+    SC_EXPECT(r->OwnAirReports().empty());
+}
+
 SC_TEST("own air S1 in a session: the raid warning sends a pair to its airborne-alert zone; no pair of ours flies past its pursuit limit") {
     const std::string targets = R"JSON([
         { "id": "raid1", "name": "Strike jet (placeholder)", "class": "fighter", "start": { "east_m": 2000, "north_m": 80000, "up_m": 3000 },

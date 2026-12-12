@@ -248,6 +248,7 @@ public:
         StartMovers();
         StartEmission();
         log_.Record({0.0, DebriefEntry::Kind::Scenario, std::string(), def_.id, "start: " + def_.name});
+        MarkStruckAtStart();
     }
 
     ScenarioRunner(const ScenarioRunner&) = delete;
@@ -5383,6 +5384,8 @@ private:
         for (std::size_t i = 0; i < def_.targets.size() && i < targets_.size(); ++i) {
             const ScenarioTarget& tg = def_.targets[i];
             if (!tg.friendly || tg.weapon || !targets_[i].spawned || o.down_reported.count(tg.id) != 0) continue;
+            // One flown on out of the world (LeaveLongGone) is let drop off the sensors first: gone home, not lost.
+            if (targets_[i].dropped_at_s >= 0.0 || targets_[i].left) continue;
             const Aircraft* a = world_.FindAircraft(targets_[i].world_id);
             if (a == nullptr || a->alive) continue;
             o.down_reported.insert(tg.id);
@@ -9615,6 +9618,18 @@ public:
         return true;
     }
     int VehiclesStruck() const { return vehicles_struck_; }
+    // A campaign's session resumed with vehicles struck before the save (BatteryVehicleDef::destroyed): as the post had
+    // them, a launcher's row marked out of action, the command post itself out.
+    void MarkStruckAtStart() {
+        if (!battery_) return;
+        for (const Battery::Vehicle& v : battery_->Vehicles()) {
+            if (!v.destroyed) continue;
+            if (v.def.kind == BatteryVehicleKind::CommandPost) SetPostOutOfAction(true, "struck before");
+            if (v.def.kind == BatteryVehicleKind::Launcher && post_) {
+                Status(v.def.callsign.empty() ? v.def.id : v.def.callsign, LauncherStatus::State::Empty, -1, 0).out_of_action = true;
+            }
+        }
+    }
     bool VehicleOutOfAction(const std::string& id) const {
         const Battery::Vehicle* v = battery_ ? battery_->Find(id) : nullptr;
         return v != nullptr && v->destroyed;
@@ -9657,13 +9672,17 @@ public:
             d.start = sh0.position;
             d.missiles = std::max(0, sh0.missiles);
             d.has_sector = false;
+            d.destroyed = false;        // the template may be a launcher struck before a save
+            d.merged_from = neighbour;  // a save carries it (battery_state.hpp)
             if (!battery_->AddVehicle(d, sh0.position, time_)) continue;
             def_.battery_vehicles.push_back(d);
             command::OrderVehicle c = def_.battery_crews.front();
             c.vehicle = d.id;
             c.callsign = d.callsign;
-            c.post.clear();
-            c.commander.clear();
+            // His own post, as a scenario names one the chain does not hold (CommanderFromChain): the order book keeps
+            // each recipient's leg by its post, and merged launchers sharing one would mark each other's.
+            c.post = d.callsign + "_commander";
+            c.commander = d.callsign + " commander";
             c.at = sh0.position;
             order_net_->Add(c);
             def_.battery_crews.push_back(c);

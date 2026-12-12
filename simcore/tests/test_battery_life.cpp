@@ -299,6 +299,73 @@ SC_TEST("battery life (G3.5): a vehicle breaks down on the march; the maintenanc
     for (const Battery::Vehicle& v : calm.Vehicles()) SC_EXPECT(!v.broken);
 }
 
+SC_TEST("battery life (G3.5, 21.6): a broken-down vehicle struck while the maintenance vehicle comes is never repaired; the maintenance vehicle struck, its crew mends it alone") {
+    BatteryTactics tactics = Tactics();
+    tactics.breakdown_per_100km = 1.0;
+    tactics.repair_s = 600.0;
+    std::vector<BatteryVehicleDef> defs;
+    auto add = [&defs](const char* id, BatteryVehicleKind k, double n) {
+        BatteryVehicleDef d;
+        d.id = id;
+        d.callsign = id;
+        d.kind = k;
+        d.start = Vec3{0.0, n, 0.0};
+        defs.push_back(d);
+    };
+    add("21", BatteryVehicleKind::Launcher, 0.0);
+    add("22", BatteryVehicleKind::Launcher, -60.0);
+    add("23", BatteryVehicleKind::Launcher, -120.0);
+    add("24", BatteryVehicleKind::Launcher, -180.0);
+    add("TZM", BatteryVehicleKind::Reload, -240.0);
+    add("MTO", BatteryVehicleKind::Maintenance, -300.0);
+    BatteryOrder o;
+    o.kind = BatteryOrder::Kind::March;
+    o.route = {Vec3{0.0, 0.0, 0.0}, Vec3{0.0, 120000.0, 0.0}};
+    // Struck: the broken-down one (the fixer on its way to it), or the fixer itself.
+    int struck_broken = 0, struck_fixer = 0;
+    for (int which = 0; which < 2; ++which) {
+        for (std::uint64_t seed = 1; seed <= 12; ++seed) {
+            Battery b(tactics, defs);
+            b.SetDriveOwn(true);
+            b.SetBreakdownSeed(seed);
+            b.Order(o, 0.0);
+            std::string broken;
+            double struck_s = -1.0, repaired_s = -1.0;
+            bool came = false;
+            for (double t = 0.0; t < 7200.0; t += 0.5) {
+                b.Step(t + 0.5, 0.5);
+                for (const Battery::Event& x : b.TakeEvents()) {
+                    const std::string to = "to ";
+                    if (struck_s < 0.0 && x.who == "MTO" && x.text.rfind(to, 0) == 0 && x.text.find(", to repair it") != std::string::npos) {
+                        broken = x.text.substr(3, x.text.find(',') - 3);
+                        struck_s = x.t;
+                        SC_EXPECT(b.Strike(which == 0 ? broken : std::string("MTO"), x.t, "bombs"));
+                    }
+                    if (!broken.empty() && x.who == "MTO" && x.text.rfind("stops with " + broken, 0) == 0) came = true;
+                    if (!broken.empty() && x.who == broken && x.text.rfind("repaired", 0) == 0 && repaired_s < 0.0) repaired_s = x.t;
+                }
+            }
+            if (broken.empty()) continue;
+            const Battery::Vehicle* v = b.Find(broken);
+            const Battery::Vehicle* m = b.Find("MTO");
+            if (v == nullptr || m == nullptr) continue;
+            if (which == 0) {
+                ++struck_broken;
+                SC_EXPECT(!came && repaired_s < 0.0);  // nothing to repair: it stays out of action
+                SC_EXPECT(v->destroyed && v->broken && !v->deployed);
+                SC_EXPECT(m->helping != broken);  // it may have gone on to another that broke down since
+            } else {
+                if (struck_s + tactics.repair_s + 1.0 > 7200.0) continue;  // not due within the march
+                ++struck_fixer;
+                SC_EXPECT(!came && m->destroyed);
+                SC_EXPECT(repaired_s >= 0.0 && std::fabs(repaired_s - struck_s - tactics.repair_s) < 1.0);
+            }
+        }
+    }
+    std::printf("    struck while the fixer came: the broken-down one %d times, the fixer %d times\n", struck_broken, struck_fixer);
+    SC_EXPECT(struck_broken >= 1 && struck_fixer >= 1);
+}
+
 // ---------------------------------------------------------------------------------------------- G4
 
 SC_TEST("battery life (G4): a battery area laid at every Osa battery's prepared position keeps the textbook's rules on the ground") {

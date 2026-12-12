@@ -623,17 +623,23 @@ public:
         s.local_h = r.Def().clock.LocalHourAt(t);
         s.day_of_year = r.Def().clock.DayOfYearAt(t);
         s.own = r.UnitPosition();
+        s.merged = r.Merged();
         if (const Battery* b = r.GetBattery()) {
             bool all = true;
             for (const Battery::Vehicle& v : b->Vehicles()) {
-                if (v.def.own) continue;
+                if (v.def.own) {
+                    s.own_destroyed = v.destroyed;
+                    continue;
+                }
                 SavedVehicle sv;
                 sv.id = v.def.id;
                 sv.position = v.position;
+                sv.destroyed = v.destroyed;
+                sv.merged_from = v.def.merged_from;
                 if (v.def.kind == BatteryVehicleKind::Reload || v.def.kind == BatteryVehicleKind::Fuel) sv.stock = v.stock;
                 if (v.def.kind == BatteryVehicleKind::Reload) sv.fuel_l = v.fuel_l;
                 if (v.def.kind == BatteryVehicleKind::Launcher) {
-                    all = all && v.deployed;
+                    all = all && (v.deployed || v.destroyed);  // one struck out of action never sets up again
                     if (const BatteryFire* f = r.GetBatteryFire()) {
                         for (const BatteryFire::Shooter& sh : f->Shooters()) {
                             if (sh.callsign == v.def.id) sv.missiles = sh.missiles;
