@@ -8371,7 +8371,54 @@ private:
         double next_s = 0.0;
         int said = 0;
         bool done = false;
+        bool heard = false;            // heard at the post (on the R-111 or from the messenger): its facts known there
+        double messenger_s = -1.0;     // never receipted: the regiment's messenger due at the post (17.3; < 0: none sent)
+        bool delivered = false;        // ... and there
     };
+    // What a regiment's message tells the battery commander, once he has it (heard on the R-111, or brought in person).
+    void RegimentMessageKnown(const RegimentMessage& msg) {
+        if (!msg.destroyed.empty()) HeardDestroyed(msg.destroyed);
+        if (!msg.road_crossing.empty()) HeardRoad(msg);
+        if (!msg.depot.empty()) HeardDepot(msg);
+        if (msg.siding >= 0) siding_down_heard_ = msg.siding == 1;
+        if (msg.train > 0) siding_empty_heard_ = false;  // missiles at the technical battery again
+        if (msg.own_air_notice > 0) HeardOwnAirNotice(msg);
+        if (msg.sharing >= 0) HeardSharing(msg);
+        if (!msg.control_place.empty()) HeardControlPost(msg);
+        if (msg.march_search_warned && battery_) battery_->SetMarchSearch(Battery::MarchSearch::Warned);
+        if (msg.covered_hold_s > 0.0) covered_hold_s_ = msg.covered_hold_s;
+    }
+    // The regiment's other means when its R-111 call is never receipted (roadmap 17.3; the command pipeline's next means
+    // when the radio fails, docs/command/): it writes the message and sends it by a man in a vehicle to the battery's post,
+    // there after half the vehicle's handling and the way on the roads (as the battery's own written report goes up,
+    // SendReportByVehicle). Brought in person, the radiotelephonist writes it in the journal; what the commander had heard
+    // on the radio already (the post could not answer) is only written again.
+    void SendRegimentMessenger(MessageState& m, const std::string& text) {
+        if (!post_) {
+            Event("regiment net", "the regiment gave up: the message never got through: " + text);
+            return;
+        }
+        m.messenger_s = time_ + 0.5 * def_.battery_orders_def.vehicle_handling_s + CarrierWayS(RegimentNetFrom(), PostVehicleAt());
+        char ev[160];
+        std::snprintf(ev, sizeof(ev), "never receipted on the R-111: the regiment sends it by a man in a vehicle, there in about %.0f min: ",
+                      (m.messenger_s - time_) / 60.0);
+        Event("regiment net", ev + text);
+    }
+    void UpdateRegimentMessengers() {
+        const RadioPlan& plan = def_.radio_plan;
+        for (std::size_t i = 0; i < messages_.size() && i < plan.messages.size(); ++i) {
+            MessageState& m = messages_[i];
+            if (m.messenger_s < 0.0 || m.delivered || time_ + 1e-9 < m.messenger_s) continue;
+            m.delivered = true;
+            const std::string& text = plan.messages[i].text;
+            if (!m.heard) RegimentMessageKnown(plan.messages[i]);
+            m.heard = true;
+            if (!console_.post_journal_keeper.empty()) journal_.Heard(time_, "in person", "Messenger", text);
+            log_.Record({time_, DebriefEntry::Kind::Scenario, "Messenger", "regiment", "the regiment's message brought in person: " + text});
+            Event("regiment", "the regiment's messenger is at the post: " + text);
+        }
+    }
+
     std::vector<MessageState> messages_;
     std::map<std::string, double> own_tx_until_;  // the post's own sets on the air: id -> until when
     double r111_call_until_ = -1.0;
@@ -8435,6 +8482,7 @@ private:
 
     void UpdateRadios() {
         if (!r111_ && !r407_) return;
+        UpdateRegimentMessengers();
         const RadioPlan& plan = def_.radio_plan;
         bool off_air = false, interference = false;
         RegimentAir(off_air, interference);
@@ -8468,16 +8516,8 @@ private:
                 ++m.said;
                 if (hear && on_box) {
                     Radio("regiment net", "Regiment", text);
-                    if (!plan.messages[i].destroyed.empty()) HeardDestroyed(plan.messages[i].destroyed);
-                    if (!plan.messages[i].road_crossing.empty()) HeardRoad(plan.messages[i]);
-                    if (!plan.messages[i].depot.empty()) HeardDepot(plan.messages[i]);
-                    if (plan.messages[i].siding >= 0) siding_down_heard_ = plan.messages[i].siding == 1;
-                    if (plan.messages[i].train > 0) siding_empty_heard_ = false;  // missiles at the technical battery again
-                    if (plan.messages[i].own_air_notice > 0 && m.said == 1) HeardOwnAirNotice(plan.messages[i]);
-                    if (plan.messages[i].sharing >= 0) HeardSharing(plan.messages[i]);
-                    if (!plan.messages[i].control_place.empty()) HeardControlPost(plan.messages[i]);
-                    if (plan.messages[i].march_search_warned && battery_) battery_->SetMarchSearch(Battery::MarchSearch::Warned);
-                    if (plan.messages[i].covered_hold_s > 0.0) covered_hold_s_ = plan.messages[i].covered_hold_s;
+                    if (!m.heard) RegimentMessageKnown(plan.messages[i]);
+                    m.heard = true;
                     r111_call_until_ = time_ + r111_->Def().call_s;
 
                     if (heard_back && talker) {
@@ -8493,7 +8533,7 @@ private:
                 }
                 if (m.said > plan.repeats) {
                     m.done = true;
-                    Event("regiment net", "the regiment gave up: the message never got through: " + text);
+                    SendRegimentMessenger(m, text);
                 } else {
                     m.next_s = time_ + plan.repeat_s;
                 }
@@ -11525,6 +11565,12 @@ public:
     double CoveredHoldS() const { return covered_hold_s_; }
     // When the battery commander's picture last went clear of the covered troops' warning range (< 0: a hostile inside).
     double CoveredClearS() const { return covered_pic_clear_s_; }
+    // The regiment's messages never receipted on the R-111 and brought to the post by its messenger (17.3).
+    int RegimentMessagesBrought() const {
+        int n = 0;
+        for (const MessageState& m : messages_) n += m.delivered ? 1 : 0;
+        return n;
+    }
     // The name a seat's words go out under on the nets (SpeakerName's): the director's test of the seat's own words.
     std::string SpeakerOf(const std::string& station) const {
         for (const CrewMember& c : crew_) {

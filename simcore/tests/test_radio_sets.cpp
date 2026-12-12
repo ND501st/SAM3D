@@ -448,6 +448,39 @@ SC_TEST("radio sets (21.5): the regiment's net silent ten minutes, the radiotele
     SC_EXPECT(written);
 }
 
+SC_TEST("radio sets (17.3): a regiment's message never receipted on the R-111 is brought to the post by a man in a vehicle, and known there") {
+    ScenarioDef def;
+    ConsoleData console;
+    std::string error;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_battery.json", kData, def, console, &error));
+    if (!error.empty()) std::printf("    %s\n", error.c_str());
+    def.time_limit_s = 4.0 * 3600.0;
+    def.end_when_targets_gone = false;
+    C2Outage off;
+    off.from_s = 60.0;
+    off.to_s = 1e18;
+    off.reason = "test: the regiment's net silent from here on";
+    def.post_regiment.outages.push_back(off);
+    ScenarioRunner r(std::move(def), std::move(console));
+    while (!r.Finished() && r.Time() < 90.0) r.Step(0.1);
+    SC_EXPECT(r.GetBattery() != nullptr && r.GetBattery()->GetMarchSearch() == Battery::MarchSearch::Turns);
+    const int before = r.RegimentMessagesBrought();
+    SC_EXPECT(r.RegimentTellsMarchSearch(10.0));
+    const double told_s = r.Time() + 10.0;
+    while (!r.Finished() && r.Time() < 3.0 * 3600.0 && r.RegimentMessagesBrought() == before) r.Step(0.5);
+    std::printf("    said from %.0f s, never heard; brought in person at %.0f s\n", told_s, r.Time());
+    SC_EXPECT(r.RegimentMessagesBrought() == before + 1);
+    SC_EXPECT(r.Time() > told_s + 2.0 * 120.0);  // said three times first, two minutes apart
+    SC_EXPECT(r.GetBattery()->GetMarchSearch() == Battery::MarchSearch::Warned);
+    bool radio = false;
+    for (const auto& m : r.RadioLog()) radio = radio || (m.net == "regiment net" && m.text.find("anti-radiation") != std::string::npos);
+    SC_EXPECT(!radio);  // never on the air at the post
+    bool written = false;
+    for (const RadioJournalEntry& e : r.Journal().Written()) written = written || (e.net == "in person" && e.said.find("anti-radiation") != std::string::npos);
+    for (const RadioJournalEntry& e : r.Journal().Waiting()) written = written || (e.net == "in person" && e.said.find("anti-radiation") != std::string::npos);
+    SC_EXPECT(written);
+}
+
 SC_TEST("radio sets (18.1): a raid's combat report goes up on the R-111 once the regiment's post receives it, compiled when sent") {
     ScenarioDef def;
     ConsoleData console;
