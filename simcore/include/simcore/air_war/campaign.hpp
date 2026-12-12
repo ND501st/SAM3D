@@ -81,6 +81,7 @@ struct ObservedRaid {
     bool low = false;
     bool helicopters = false;
     int target_object = -1;
+    int package = -1;  // the package's id (a battery's report of it adds its kills when it comes: 18.1)
 };
 
 // One thing the player did to the campaign, in order: what a save keeps (the campaign is deterministic for its seed,
@@ -108,7 +109,9 @@ struct CampaignAction {
     // the post had it, `in_step` as UnitMove's (else the caller's, GiveFighterCover).
     // OwnPost: one of our command posts moved by its commander in a session (track O: the division's КП with its air
     // defence control point): `what` the object, `by` "road" (closed and on the road: at no place) or "there" (open at `to`).
-    enum class Kind { Advance, Relocate, Skip, Complete, Transmit, Take, Report, PostAttack, UnitMove, FighterCover, OwnPost };
+    // BatteryReport: the battery's combat report of a played package, reached the regiment after the package came back
+    // (roadmap 18.1): `package_id`, the report's numbers in `outcome`'s reported_*.
+    enum class Kind { Advance, Relocate, Skip, Complete, Transmit, Take, Report, PostAttack, UnitMove, FighterCover, OwnPost, BatteryReport };
     Kind kind = Kind::Advance;
     BatteryPosture posture;  // the battery's posture when it was done
     double until_h = 0.0;    // Advance
@@ -364,6 +367,28 @@ public:
         ApplyReport(a);
     }
 
+    // The battery's combat report of a played package, sent by its post after the package came back (roadmap 18.1): our
+    // side's journal states it now and counts its kills with the raid's. Recorded. False: no such package back with its
+    // report due.
+    bool NoteBatteryReport(int package_id, int destroyed, int targets, int missiles) {
+        Package* p = nullptr;
+        for (Package& q : packages_) {
+            if (q.id == package_id) p = &q;
+        }
+        if (p == nullptr || reports_in_.count(package_id) > 0) return false;
+        CampaignAction& a = Record(CampaignAction::Kind::BatteryReport);
+        a.package_id = package_id;
+        a.outcome.reported = true;
+        a.outcome.reported_destroyed = destroyed;
+        a.outcome.reported_targets = targets;
+        a.outcome.reported_missiles = missiles;
+        reports_in_.insert(package_id);
+        LogBatteryReport(*p, destroyed, targets, missiles);
+        for (ObservedRaid& r : observed_) {
+            if (r.package == package_id && p->Missiles() == 0) r.lost += destroyed;  // cruise missiles: counted as they fell
+        }
+        return true;
+    }
     // An enemy air control post struck from outside the campaign's own processes (a session's strike on it, a call for
     // fire: roadmap S2): out now, back after its kind's reconstitution. Recorded. False: no such post, or out already.
     bool StrikePost(const std::string& post_id, const std::string& by) {
@@ -416,6 +441,11 @@ public:
     int AirborneCount() const { return static_cast<int>(airborne_.size()); }
 
 private:
+    void LogBatteryReport(const Package& p, int destroyed, int targets, int missiles) {
+        Log("player_mission", "result", "Mission against '" + p.name + "' flown: the battery reports " + std::to_string(destroyed) + " destroyed of " +
+                                            std::to_string(targets) + " targets plotted in its sector, " + std::to_string(missiles) +
+                                            (missiles == 1 ? " missile" : " missiles") + " fired.", true);
+    }
     void CompletePlayed(Package& p, const PackageOutcome& outcome, double from_h, double end_h) {
         p.played = true;
         for (const LossRecord& l : outcome.losses) {
@@ -435,11 +465,9 @@ private:
         CrewProgress(kills + missiles_down);
         if (outcome.reported) {
             // Our side knows what the battery's records say (roadmap 18.1), not what happened.
-            Log("player_mission", "result", "Mission against '" + p.name + "' flown: the battery reports " +
-                                                std::to_string(outcome.reported_destroyed) + " destroyed of " +
-                                                std::to_string(outcome.reported_targets) + " targets plotted in its sector, " +
-                                                std::to_string(outcome.reported_missiles) + (outcome.reported_missiles == 1 ? " missile" : " missiles") +
-                                                " fired.", true);
+            LogBatteryReport(p, outcome.reported_destroyed, outcome.reported_targets, outcome.reported_missiles);
+        } else if (outcome.report_due) {
+            // Its report comes when the post sends it (NoteBatteryReport).
         } else {
             Log("player_mission", "result", "Mission against '" + p.name + "' flown: " +
                                                 (p.Missiles() > 0 ? std::to_string(outcome.missiles_downed.size()) + " of " + std::to_string(p.Missiles()) + " cruise missiles"
@@ -599,6 +627,9 @@ public:
                     NoteReport(a.package_id, a.flight, a.what, a.to, a.sigma_m, a.observed_h, a.from);
                     break;
                 case CampaignAction::Kind::PostAttack: StrikePost(a.what, a.by); break;
+                case CampaignAction::Kind::BatteryReport:
+                    NoteBatteryReport(a.package_id, a.outcome.reported_destroyed, a.outcome.reported_targets, a.outcome.reported_missiles);
+                    break;
                 case CampaignAction::Kind::OwnPost: MoveOwnPost(a.what, a.by, a.to); break;
                 case CampaignAction::Kind::Complete:
                     if (a.package_id >= 0) {
@@ -1073,6 +1104,7 @@ private:
         return actions_.back();
     }
     std::vector<ObservedRaid> observed_;
+    std::set<int> reports_in_;  // packages whose battery's report came after them (18.1)
 
     void Log(const std::string& kind, const std::string& who, const std::string& text, bool visible) {
         journal_.push_back({now_h_, kind, who, text, visible});
@@ -3625,7 +3657,7 @@ private:
     // from its records (roadmap 18.1), its reported kills and the neighbours' as they happened (their records are not
     // kept); otherwise the truth.
     int CountedDown(const PackageOutcome& o, int lost, bool missiles) const {
-        if (!o.played || !o.reported) return missiles ? static_cast<int>(o.missiles_downed.size()) : lost;
+        if (!o.played || (!o.reported && !o.report_due)) return missiles ? static_cast<int>(o.missiles_downed.size()) : lost;
         const std::string& own = data_.theatre.objects[static_cast<std::size_t>(player_)].id;
         int theirs = 0;
         if (missiles) {
@@ -3633,7 +3665,7 @@ private:
         } else {
             for (const LossRecord& l : o.losses) theirs += l.by != own ? 1 : 0;
         }
-        return theirs + o.reported_destroyed;
+        return theirs + (o.reported ? o.reported_destroyed : 0);  // a report still due adds its kills when it comes
     }
 
     void ObserveRaid(const Package& p, const PackageOutcome& o, int lost) {
@@ -3661,6 +3693,7 @@ private:
             r.low = p.profile == Profile::Low;
             for (const Flight& fl : p.flights) r.helicopters = r.helicopters || fl.role == FlightRole::Helicopter;
             r.target_object = ti;
+            r.package = p.id;
             observed_.push_back(r);
         }
         const bool first_arms = patterns_.arm_attacks == 0;

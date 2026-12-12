@@ -448,6 +448,44 @@ SC_TEST("radio sets (21.5): the regiment's net silent ten minutes, the radiotele
     SC_EXPECT(written);
 }
 
+SC_TEST("radio sets (18.1): a raid's combat report goes up on the R-111 once the regiment's post receives it, compiled when sent") {
+    ScenarioDef def;
+    ConsoleData console;
+    std::string error;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_battery.json", kData, def, console, &error));
+    if (!error.empty()) std::printf("    %s\n", error.c_str());
+    def.time_limit_s = 2400.0;
+    def.end_when_targets_gone = false;
+    C2Outage off;
+    off.from_s = 400.0;
+    off.to_s = 1500.0;
+    off.reason = "test: the regiment's posts silent";
+    def.post_regiment.outages.push_back(off);
+    ScenarioRunner r(std::move(def), std::move(console));
+    bool due_silent = false, due_heard = false;
+    while (!r.Finished() && r.Time() < 2000.0) {
+        r.Step(0.1);
+        if (!due_silent && r.Time() >= 600.0) due_silent = r.CombatReportDue(1, 0.0);
+        if (!due_heard && r.Time() >= 1800.0) due_heard = r.CombatReportDue(2, 1500.0);
+    }
+    const ScenarioRunner::CombatReportSent* a = r.CombatReportOf(1);
+    const ScenarioRunner::CombatReportSent* b = r.CombatReportOf(2);
+    SC_EXPECT(due_silent && due_heard && a != nullptr && b != nullptr);
+    if (a == nullptr || b == nullptr) return;
+    std::printf("    due at %.0f s in the silence, sent at %.0f s by %s; due at %.0f s, sent at %.0f s\n", a->due_s, a->sent_s, a->via.c_str(), b->due_s,
+                b->sent_s);
+    SC_EXPECT(a->sent_s >= 1500.0 && a->sent_s < 1620.0);  // held through the silence, sent once the regiment receives again
+    SC_EXPECT(a->via == "regiment net" && b->via == "regiment net");
+    SC_EXPECT(b->sent_s >= 1800.0 && b->sent_s < 1815.0);  // in contact: at once
+    SC_EXPECT_NEAR(a->report.to_s, a->sent_s, 1e-9);       // the records as they stood when sent
+    SC_EXPECT_NEAR(b->report.from_s, 1500.0, 1e-9);
+    SC_EXPECT(!r.CombatReportPending());
+    int said = 0;
+    for (const auto& m : r.RadioLog()) said += m.net == "regiment net" && m.text.find("донесение") != std::string::npos ? 1 : 0;
+    SC_EXPECT(said == 2);
+    SC_EXPECT(r.CombatReportDue(1, 0.0) && r.CombatReports().size() == 2);  // the same raid's report is not due twice
+}
+
 SC_TEST("radio sets (21.5): twenty minutes more without the regiment, the report goes by a man in a vehicle; the post there has it, struck out of action it is not found") {
     for (const bool struck : {false, true}) {
         ScenarioDef def;

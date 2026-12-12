@@ -1692,6 +1692,68 @@ SC_TEST("air war (18.1): our side's journal says of a played raid what the batte
     SC_EXPECT(same);
 }
 
+SC_TEST("air war (18.1): a played raid back with its battery's report still due: our side counts the neighbours' kills, then the report when the post sends it") {
+    const AirWarData d = Load("warsaw_pact");
+    AirCampaign c;
+    SC_EXPECT(c.Init(d, 21));
+    bool pending = false;
+    for (int k = 0; k < 96 && !pending; ++k) {
+        pending = c.Advance(c.Now() + 1.0);
+        if (pending && c.PlayerMission()->Missiles() > 0) {  // aircraft wanted: a raid of cruise missiles is counted as they fell
+            c.SkipPlayerMission();
+            pending = false;
+        }
+    }
+    SC_EXPECT(pending);
+    if (!pending) return;
+    const Package& p = *c.PlayerMission();
+    const int id = p.id;
+    int flight = -1;
+    for (std::size_t i = 0; i < p.flights.size() && flight < 0; ++i) {
+        const AircraftType* a = d.faction.Aircraft(p.flights[i].aircraft);
+        if (a != nullptr && !a->drone) flight = static_cast<int>(i);
+    }
+    SC_EXPECT(flight >= 0);
+    PackageOutcome o;
+    o.package_id = id;
+    o.played = true;
+    LossRecord l;
+    l.flight = flight;
+    l.by = d.theatre.objects[static_cast<std::size_t>(c.PlayerIndex())].id;
+    o.losses.push_back(l);  // the truth: one down to the battery
+    o.report_due = true;
+    const std::size_t from = c.Journal().size();
+    c.CompletePlayerMission(o, c.Now() + 0.25);
+    const std::string said = "the battery reports 1 destroyed of 2 targets plotted in its sector, 2 missiles fired.";
+    const auto says = [&](const std::vector<JournalEntry>& journal, const std::string& what) {
+        for (std::size_t i = from; i < journal.size(); ++i) {
+            if (journal[i].visible && journal[i].text.find(what) != std::string::npos) return true;
+        }
+        return false;
+    };
+    const auto lost = [&](const AirCampaign& camp) {
+        for (const ObservedRaid& r : camp.ObservedRaids()) {
+            if (r.package == id) return r.lost;
+        }
+        return -1;
+    };
+    SC_EXPECT(!says(c.Journal(), "the battery reports"));  // not in yet
+    SC_EXPECT(lost(c) == 0);                                // the warning net's count: nothing reported down
+    SC_EXPECT(c.NoteBatteryReport(id, 1, 2, 2));
+    SC_EXPECT(!c.NoteBatteryReport(id, 1, 2, 2));  // once
+    SC_EXPECT(!c.NoteBatteryReport(-5, 1, 2, 2));  // no such package
+    SC_EXPECT(says(c.Journal(), said));
+    SC_EXPECT(lost(c) == 1);
+    // The report is an action of its own: the loaded campaign has it at the same place.
+    const std::string text = SaveCampaignJson(c, "air_war/theatre_pannonia.json", "air_war/faction_warsaw_pact.json");
+    AirCampaign loaded;
+    std::string e;
+    SC_EXPECT(LoadCampaignJson(text, kData, loaded, &e));
+    if (!e.empty()) std::printf("    %s\n", e.c_str());
+    SC_EXPECT(says(loaded.Journal(), said) && lost(loaded) == 1);
+    SC_EXPECT(loaded.Journal().size() == c.Journal().size());
+}
+
 // ---------------------------------------------------------------- track F, F2.4: the planner reads the air front
 
 namespace {

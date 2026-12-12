@@ -258,6 +258,7 @@ inline json::Value OutcomeJson(const PackageOutcome& o) {
     Put(v, "reported_destroyed", Num(o.reported_destroyed));
     Put(v, "reported_missiles", Num(o.reported_missiles));
     Put(v, "reported_targets", Num(o.reported_targets));
+    Put(v, "report_due", Bool(o.report_due));
     return v;
 }
 
@@ -486,6 +487,7 @@ public:
         o.reported_destroyed = Int(v, "reported_destroyed");
         o.reported_missiles = Int(v, "reported_missiles");
         o.reported_targets = Int(v, "reported_targets");
+        o.report_due = Boolean(v, "report_due");
         return o;
     }
 
@@ -580,6 +582,13 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
                 Put(x, "kind", Str("post_attack"));
                 Put(x, "post", Str(a.what));
                 Put(x, "by", Str(a.by));
+                break;
+            case CampaignAction::Kind::BatteryReport:
+                Put(x, "kind", Str("battery_report"));
+                Put(x, "package_id", Num(a.package_id));
+                Put(x, "destroyed", Num(a.outcome.reported_destroyed));
+                Put(x, "missiles", Num(a.outcome.reported_missiles));
+                Put(x, "targets", Num(a.outcome.reported_targets));
                 break;
             case CampaignAction::Kind::OwnPost:
                 Put(x, "kind", Str("own_post"));
@@ -706,6 +715,13 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
                 a.kind = CampaignAction::Kind::PostAttack;
                 a.what = r.String(x, "post");
                 a.by = r.String(x, "by");
+            } else if (kind == "battery_report") {
+                a.kind = CampaignAction::Kind::BatteryReport;
+                a.package_id = r.Int(x, "package_id", -1);
+                a.outcome.reported = true;
+                a.outcome.reported_destroyed = r.Int(x, "destroyed", 0);
+                a.outcome.reported_missiles = r.Int(x, "missiles", 0);
+                a.outcome.reported_targets = r.Int(x, "targets", 0);
             } else if (kind == "own_post") {
                 a.kind = CampaignAction::Kind::OwnPost;
                 a.what = r.String(x, "post");

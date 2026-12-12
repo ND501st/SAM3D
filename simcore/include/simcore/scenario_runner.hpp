@@ -2142,7 +2142,8 @@ public:
             if (order_id == "order_battery_simplex") done = OrderBatteryDuty(false, "Battery commander");
             if (order_id == "order_warn_covered") done = WarnCovered(Cmdr(), true);
             if (order_id == "order_all_clear_covered") done = WarnCovered(Cmdr(), false);
-            if (order_id == "order_report_regiment") done = ReportToRegiment();
+            // A raid's combat report due goes first (roadmap 18.1); else the battery's readiness.
+            if (order_id == "order_report_regiment") done = CombatReportPending() ? SendCombatReports() : ReportToRegiment();
             if (done) orders_given_.push_back({time_, order_id});
             return done;
         }
@@ -8843,6 +8844,7 @@ private:
         UpdateLines();
         UpdateCoveredWarning();
         UpdateRegimentReport();
+        UpdateCombatReports();
     }
 
     // A net run by another main station moved: scheduled (silently: the NPC attendant turns the set at the time, a player
@@ -10277,6 +10279,104 @@ private:
         regiment_reported_ = true;
         return true;
     }
+ public:
+    // ---- The combat report up to the regiment (roadmap 18.1): a raid over (the package handed back to the campaign), the
+    // post's commander compiles its report from the records written since it came in and sends it on the regiment's net
+    // (the R-111), or at the regiment's rear in person to its post, who passes it on by his line (O7). It reaches the
+    // regiment when it is sent, as compiled then, never the truth; one he cannot send (no set on the net, the march's
+    // radio ban) waits for contact. By key: the package's id.
+    struct CombatReportSent {
+        int key = -1;
+        double from_s = 0.0;   // the records from then (the raid's coming in)
+        double due_s = 0.0;    // when the raid was over
+        double sent_s = -1.0;  // < 0: not sent yet
+        std::string via;       // "regiment net", or "in person to <post>"
+        campaign::CombatReport report;  // as compiled when sent
+    };
+    // A raid's report due. False without a post or a regiment's net (nobody sends one: our side takes the truth).
+    bool CombatReportDue(int key, double from_s) {
+        if (!post_ || def_.radio_data.Find("regiment") == nullptr) return false;
+        for (const CombatReportSent& c : combat_reports_) {
+            if (c.key == key) return true;
+        }
+        CombatReportSent c;
+        c.key = key;
+        c.from_s = from_s;
+        c.due_s = time_;
+        combat_reports_.push_back(c);
+        return true;
+    }
+    const CombatReportSent* CombatReportOf(int key) const {
+        for (const CombatReportSent& c : combat_reports_) {
+            if (c.key == key) return &c;
+        }
+        return nullptr;
+    }
+    const std::vector<CombatReportSent>& CombatReports() const { return combat_reports_; }
+    bool CombatReportPending() const {
+        for (const CombatReportSent& c : combat_reports_) {
+            if (c.sent_s < 0.0) return true;
+        }
+        return false;
+    }
+ private:
+    // Who at the post says it on the regiment's net: the commander, else an NPC radiotelephonist ("" none; then `relayed`
+    // when a post of the regiment's beside the battery passes it on, O7).
+    // On the net only while the regiment's post receives the post's R-111 (its message receipted).
+    std::string RegimentTalker(bool& relayed) {
+        std::string talker;
+        for (const std::string& st : {Cmdr(), std::string("radio_operator")}) {
+            if (talker.empty() && CanTalkOnNet(st, "regiment").empty() && (st == Cmdr() || NpcAt(st))) talker = st;
+        }
+        if (r111_ && !r111_reaches_regiment_) talker.clear();
+        relayed = talker.empty() && ReportRelayHere();
+        return talker;
+    }
+    // Sends every combat report due, each compiled now. True: one went.
+    bool SendCombatReports() {
+        const RadioNetDef* rn = def_.radio_data.Find("regiment");
+        if (!post_ || rn == nullptr || MarchRadioBan() || !CombatReportPending()) return false;
+        bool relayed = false;
+        const std::string talker = RegimentTalker(relayed);
+        if (talker.empty() && !relayed) {
+            last_refusal_ = CanTalkOnNet(Cmdr(), "regiment");
+            if (last_refusal_.empty()) last_refusal_ = "the regiment's post does not answer on the R-111";
+            return false;
+        }
+        last_refusal_.clear();
+        for (CombatReportSent& c : combat_reports_) {
+            if (c.sent_s >= 0.0) continue;
+            ReportFromRecords(c.report, "The battery", c.from_s);
+            c.sent_s = time_;
+            const int targets = static_cast<int>(c.report.targets.size());
+            char text[512];
+            if (relayed) {
+                c.via = "in person to " + RelayVia();
+                std::snprintf(text, sizeof(text), "Донесение батареи: целей в секторе %d, уничтожено %d, израсходовано ракет %d.", targets,
+                              c.report.destroyed, c.report.missiles);
+                log_.Record({time_, DebriefEntry::Kind::Scenario, SpeakerName(Cmdr()), "regiment", std::string(text) + " (" + c.via + ", on by his line)"});
+            } else {
+                c.via = "regiment net";
+                std::snprintf(text, sizeof(text), "%s, я %s: донесение. Целей в секторе %d, уничтожено %d, израсходовано ракет %d. Приём.",
+                              rn->main_call_sign.c_str(), rn->own_call_sign.c_str(), targets, c.report.destroyed, c.report.missiles);
+                Radio("regiment net", SpeakerName(talker), text, false, NetHearers("regiment"));
+                Transmitted("regiment", SpeakerName(talker), 5.0);
+                log_.Record({time_, DebriefEntry::Kind::Scenario, SpeakerName(talker), "regiment", text});
+            }
+            Event("regiment", "the raid's combat report to the regiment (" + c.via + "): " + std::to_string(targets) + " targets in the sector, " +
+                                  std::to_string(c.report.destroyed) + " destroyed, " + std::to_string(c.report.missiles) + " missiles");
+        }
+        return true;
+    }
+    // The NPC commander sends a raid's report once someone at the post can say it on the regiment's net.
+    void UpdateCombatReports() {
+        if (!CombatReportPending() || MarchRadioBan()) return;
+        bool relayed = false;
+        if (RegimentTalker(relayed).empty() && !relayed) return;  // it waits for contact
+        if (NpcDoes(Cmdr(), SeatDuty::Order(Cmdr(), "order_report_regiment", "a raid over: its combat report to the regiment"))) SendCombatReports();
+    }
+    std::vector<CombatReportSent> combat_reports_;
+
     // O7: the battery stands at a place where a post passes its reports up and the regiment's orders down by its line (the
     // rest at the regiment's rear: BatteryTask::report_via). The task held names it, else the last task that did: the
     // battery still at the rear when the regiment's next task comes is still beside that post.

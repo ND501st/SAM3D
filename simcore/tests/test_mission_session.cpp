@@ -168,13 +168,19 @@ SC_TEST("mission session (15.2): the bridges mission with the Pact's air war on 
         SC_EXPECT(l.released + l.Prevented() == l.release_flights);
     }
     // Our side's journal says of each package back what the battery's records reported (18.1): the post's combat report
-    // from the package's coming in, its kills as the commander's log has them, never the truth.
+    // from the package's coming in, sent up on the R-111 once the raid was over, its kills as the commander's log had them
+    // when sent, never the truth.
     for (std::size_t i = 0; i < back; ++i) {
         const airwar::LivePackages::Played& p = live.PlayedPackages()[i];
-        SC_EXPECT(p.outcome.reported);
+        SC_EXPECT(p.outcome.report_due);
+        SC_EXPECT(p.outcome.reported || p.out_s > r.Time() - 600.0);  // the last one back may still be on its way up
+        if (!p.outcome.reported) continue;
+        SC_EXPECT(p.report_s >= p.out_s && p.report_s < p.out_s + 600.0);
+        const ScenarioRunner::CombatReportSent* sent = r.CombatReportOf(p.package_id);
+        SC_EXPECT(sent != nullptr && sent->sent_s == p.report_s);
         int claimed = 0;
         for (const campaign::LogEntry& le : r.CommanderLog()) {
-            if (le.time_s < p.in_s || le.time_s > p.out_s) continue;
+            if (le.time_s < p.in_s || le.time_s > p.report_s) continue;
             claimed += le.kind == "destroyed" ? 1 : le.kind == "not destroyed" ? -1 : 0;
         }
         SC_EXPECT(p.outcome.reported_destroyed == std::max(0, claimed));
