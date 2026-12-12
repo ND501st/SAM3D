@@ -139,9 +139,23 @@ struct RaidPatterns {
     int feints = 0;
     int decoy_waves = 0;
     int aircraft = 0;
-    int double_taps = 0;
+    int double_taps = 0;           // raids the warning net saw strike one of our objects again soon after (18.3)
+    double double_tap_gap_h = 0.0; // the longest gap among them
     int arm_attacks = 0;  // our radars hit, or made to go silent, by anti-radiation missiles (their sites report it)
 };
+
+// Our analysts' double taps (roadmap 18.3): a raid on one of our objects that the warning net saw struck within
+// `within_h` before it: the shortest such gap (h), else < 0.
+inline double DoubleTapGapH(const std::vector<ObservedRaid>& seen, const ObservedRaid& r, double within_h) {
+    if (r.target_object < 0) return -1.0;
+    double gap = -1.0;
+    for (const ObservedRaid& o : seen) {
+        if (&o == &r || o.target_object != r.target_object) continue;
+        const double g = r.h - o.h;
+        if (g > 1e-9 && g <= within_h && (gap < 0.0 || g < gap)) gap = g;
+    }
+    return gap;
+}
 
 // What the air war did with the ground war's units (track F, F3.7; docs/fronts/03_GROUND_WAR.md section 6), counted only
 // with the ground war on: the enemy's strikes on our tied troops objects and what they took off their units, march
@@ -900,6 +914,14 @@ public:
     // Our radars have come under ARM attack in this war: the batteries fight under the ARM drill from then on (the
     // scenario doctrine's arm_threat, voenizdat_osa_1991 pp262-264).
     bool ArmsExpected() const { return patterns_.arm_attacks > 0; }
+    // 18.3: once the analysts hold that the enemy comes back to his targets, the hold the regiment orders on the covered
+    // troops' warning after a raid: the longest gap seen, rounded up to 5 min (s; 0: not yet).
+    double ReturnsHoldS() const {
+        if (patterns_.double_taps < kDoubleTapsTold) return 0.0;
+        return std::ceil(patterns_.double_tap_gap_h * 60.0 / 5.0 - 1e-9) * 5.0 * 60.0;
+    }
+    static constexpr double kDoubleTapWithinH = 1.0;  // sam3d: a second raid on the object within the hour
+    static constexpr int kDoubleTapsTold = 2;         // sam3d: twice, and the analysts call it a habit
 
     // How well the enemy knows where the player's battery is, 0..1 (the XCOM "knowledge" of the player).
     double EnemyKnowledgeOfBattery() const {
@@ -3720,7 +3742,17 @@ private:
             for (const Flight& fl : p.flights) r.helicopters = r.helicopters || fl.role == FlightRole::Helicopter;
             r.target_object = ti;
             r.package = p.id;
+            const double gap_h = DoubleTapGapH(observed_, r, kDoubleTapWithinH);
             observed_.push_back(r);
+            if (gap_h >= 0.0) {
+                ++patterns_.double_taps;
+                patterns_.double_tap_gap_h = std::max(patterns_.double_tap_gap_h, gap_h);
+                if (patterns_.double_taps == kDoubleTapsTold) {
+                    Log("own_intel", "analysts", "The enemy strikes his targets again: twice now a second raid on the same object within " +
+                                                     std::to_string(static_cast<long long>(std::llround(patterns_.double_tap_gap_h * 60.0))) +
+                                                     " min of the first.", true);
+                }
+            }
         }
         CountArmAttacks(CountedArms(o));
         ++patterns_.packages;

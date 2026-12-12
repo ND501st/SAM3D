@@ -309,6 +309,7 @@ public:
         JoinOurDepots();
         JoinOurNeighbours();
         FollowDoctrine(true);
+        FollowReturns(true);
         seed_ = seed;
         u2_radius_m_ = d.u2_radius_m;
         StartGroundUnits();
@@ -341,6 +342,7 @@ public:
         if (campaign_) FollowOurDepots(false);
         if (campaign_) FollowOurNeighbours();
         if (campaign_) FollowDoctrine(false);
+        if (campaign_) FollowReturns(false);
         if (regiment_ && runner_->Time() + 1e-9 >= next_decide_s_) {
             next_decide_s_ = runner_->Time() + kDecideEveryS;
             // The evening briefing (O1): held once the sky is clear of the enemy's packages, the campaign's seam taken there
@@ -2675,6 +2677,22 @@ private:
         }
         Note("the regiment's doctrine: " + doctrine_.reason);
     }
+    // The analysts' double taps (roadmap 18.3): once they hold that the enemy strikes his targets again soon after, the
+    // regiment tells the battery to hold the covered troops' warning that long after a raid (known before the session:
+    // from its start).
+    void FollowReturns(bool start) {
+        const double hold_s = campaign_->ReturnsHoldS();
+        if (returns_told_ || hold_s <= 0.0) return;
+        returns_told_ = true;
+        if (start) {
+            runner_->SetCoveredHold(hold_s);
+        } else if (!runner_->RegimentTellsReturns(hold_s, kRegimentTellsS)) {
+            Note("not told (no R-111 in the session): the enemy strikes again soon after a raid");
+            return;
+        }
+        Note("the regiment's analysts: the enemy strikes his targets again; the covered troops' warning held " +
+             std::to_string(static_cast<long long>(std::llround(hold_s / 60.0))) + " min after a raid");
+    }
     int NeighbourFit(const OurNeighbour& n, const airwar::ObjectState& st) const {
         const Vec3 now = FromTheatre(st.pos);
         if (st.march != 0 || std::hypot(now.x - n.at.x, now.y - n.at.y) > kNeighbourMovedM) return 0;
@@ -3059,6 +3077,7 @@ private:
     std::string covered_place_;     // the task's covered place the ledger has
     std::string column_task_;       // the covered march the ledger has (14.6)
     int column_struck0_ = 0;        // the battery's vehicles struck before its order
+    bool returns_told_ = false;     // 18.3: the analysts' double taps passed to the battery
     std::string covered_object_;    // its theatre object
     std::string covered_name_;      // its name, as the regiment says it
     int covered_band_ = -1;         // its state as the battery was last told (CoveredBand), -1 no covered object

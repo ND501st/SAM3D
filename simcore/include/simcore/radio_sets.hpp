@@ -283,6 +283,9 @@ struct RegimentMessage {
     // Our doctrine changed by the regiment's picture (roadmap 21.3): heard, the battery commander's marches search only
     // under a raid warning (Battery::MarchSearch::Warned).
     bool march_search_warned = false;
+    // The enemy strikes his targets again soon after (roadmap 18.3, the analysts' double taps): heard, the battery
+    // commander holds the covered troops' warning this long after a raid's last is out of reach (0: none).
+    double covered_hold_s = 0.0;
 };
 
 struct RadioPlan {

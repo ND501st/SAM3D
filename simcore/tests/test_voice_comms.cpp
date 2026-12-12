@@ -445,6 +445,33 @@ SC_TEST("post: the covered unit warned («Воздух», ПТ-2 333) by the squ
     }
 }
 
+SC_TEST("post (18.3): told the enemy strikes again soon after, the NPC commander holds the covered troops' all clear that long") {
+    std::unique_ptr<ScenarioRunner> r = PostBattery();
+    SC_EXPECT(r != nullptr);
+    if (!r) return;
+    SC_EXPECT(!r->RegimentTellsReturns(0.0, 5.0));
+    r->SetCoveredHold(300.0);
+    SC_EXPECT(r->CoveredHoldS() == 300.0);
+    bool warned = false, cleared = false;
+    double clear_s = -1.0;
+    while (r->Time() < 2400.0 && !r->Finished() && !cleared) {
+        r->Step(0.1);
+        warned = warned || r->CoveredWarnedS() >= 0.0;
+        if (warned && r->CoveredWarnedS() < 0.0) {  // the all clear given
+            cleared = true;
+            clear_s = r->Time();
+        } else {
+            if (r->CoveredClearS() >= 0.0 && r->CoveredWarnedS() >= 0.0) SC_EXPECT(r->Time() - r->CoveredClearS() < 300.0 + 1.0);
+        }
+    }
+    SC_EXPECT(warned && cleared);
+    if (cleared) {
+        std::printf("    the all clear at %.0f s, the picture clear since %.0f s\n", clear_s, r->CoveredClearS());
+        SC_EXPECT(r->CoveredClearS() >= 0.0 && clear_s - r->CoveredClearS() >= 300.0 - 0.2);
+        SC_EXPECT(LogHas(*r, "covered net", "Отбой") || LogHas(*r, "covered net", "all clear"));
+    }
+}
+
 SC_TEST("post: a line rings; the NPC commander raises its lever and hears the call") {
     std::unique_ptr<ScenarioRunner> r =
         PostBattery("\"lines\": [ { \"line\": 2, \"to\": \"regiment\", \"to_name\": \"the regiment's post\", \"calls\": [ { \"at_s\": 20, \"text\": \"Рябина, я Тополь: проверка связи.\" } ] } ]");

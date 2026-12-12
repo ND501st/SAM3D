@@ -1712,6 +1712,28 @@ SC_TEST("air war (16.1): at night a recce photographs little with a daylight cam
     SC_EXPECT(night_camera * 3 < day);
 }
 
+SC_TEST("air war (18.3): the analysts' double taps: a second raid the warning net saw on the same object within the hour") {
+    std::vector<ObservedRaid> seen(3);
+    seen[0].h = 10.0;
+    seen[0].target_object = 4;
+    seen[1].h = 10.2;
+    seen[1].target_object = 7;
+    seen[2].h = 12.0;
+    seen[2].target_object = 4;
+    ObservedRaid r;
+    r.h = 10.6;
+    r.target_object = 4;
+    SC_EXPECT_NEAR(DoubleTapGapH(seen, r, 1.0), 0.6, 1e-9);  // 36 min after the raid at 10:00; the one at 12:00 is after it
+    r.h = 11.5;
+    SC_EXPECT(DoubleTapGapH(seen, r, 1.0) < 0.0);            // 90 min: not within the hour
+    r.target_object = -1;
+    r.h = 10.3;
+    SC_EXPECT(DoubleTapGapH(seen, r, 1.0) < 0.0);            // an empty field is nobody's object
+    r.target_object = 7;
+    SC_EXPECT_NEAR(DoubleTapGapH(seen, r, 1.0), 0.1, 1e-9);
+    SC_EXPECT(DoubleTapGapH(seen, seen[0], 1.0) < 0.0);      // a raid is not its own second
+}
+
 SC_TEST("air war (18.1): our side's journal says of a played raid what the battery reported from its records, not what happened") {
     const AirWarData d = Load("warsaw_pact");
     AirCampaign c;

@@ -8477,6 +8477,7 @@ private:
                     if (plan.messages[i].sharing >= 0) HeardSharing(plan.messages[i]);
                     if (!plan.messages[i].control_place.empty()) HeardControlPost(plan.messages[i]);
                     if (plan.messages[i].march_search_warned && battery_) battery_->SetMarchSearch(Battery::MarchSearch::Warned);
+                    if (plan.messages[i].covered_hold_s > 0.0) covered_hold_s_ = plan.messages[i].covered_hold_s;
                     r111_call_until_ = time_ + r111_->Def().call_s;
 
                     if (heard_back && talker) {
@@ -8573,6 +8574,8 @@ private:
     double launchers_tx_from_s_ = 0.0;               // when their sets can transmit again (3 min after Д. ПРИЁМ)
     double covered_warned_s_ = -1.0;                 // the covered unit warned of this raid («Воздух»), and when
     double covered_due_s_ = -1.0;                    // a hostile came inside the warning range
+    double covered_pic_clear_s_ = -1.0;              // the commander's picture clear of it since (< 0: a hostile inside)
+    double covered_hold_s_ = 0.0;                    // the all clear held this long after (18.3: the regiment's word)
     std::vector<CoveredRaid> covered_raids_;         // the truth's raids near the covered troops (the debrief's ledger)
     double covered_clear_s_ = -1.0;                  // none inside since
     static constexpr double kCoveredRaidGapS = 120.0;  // sam3d: two minutes clear ends a raid near the troops
@@ -10219,11 +10222,16 @@ private:
             inside = inside || (m.position - def_.unit_position).HorizontalLength() <= Tuning().warn_covered_m;
         }
         if (inside && covered_due_s_ < 0.0) covered_due_s_ = time_;
+        if (inside) {
+            covered_pic_clear_s_ = -1.0;
+        } else if (covered_pic_clear_s_ < 0.0) {
+            covered_pic_clear_s_ = time_;
+        }
         if (inside && covered_warned_s_ < 0.0 && time_ - covered_due_s_ >= 5.0 &&
             NpcDoes(Cmdr(), SeatDuty::Order(Cmdr(), "order_warn_covered", "a raid within reach of the covered troops"))) {
             WarnCovered(Cmdr(), true);
         }
-        if (!inside && covered_warned_s_ >= 0.0 && covered_due_s_ >= 0.0 &&
+        if (!inside && covered_warned_s_ >= 0.0 && covered_due_s_ >= 0.0 && time_ - covered_pic_clear_s_ + 1e-9 >= covered_hold_s_ &&
             NpcDoes(Cmdr(), SeatDuty::Order(Cmdr(), "order_all_clear_covered", "the raid has gone: the all clear"))) {
             WarnCovered(Cmdr(), false);
         }
@@ -11499,6 +11507,24 @@ public:
         def_.radio_plan.messages.back().march_search_warned = true;
         return true;
     }
+    // The analysts' double taps (roadmap 18.3): the enemy strikes his targets again within `hold_s`, and the regiment tells
+    // the battery to hold the covered troops' warning that long after a raid. Heard at the post, the battery commander
+    // gives the all clear only once his picture has been clear of the warning range for it.
+    bool RegimentTellsReturns(double hold_s, double after_s) {
+        if (hold_s <= 0.0) return false;
+        char text[300];
+        std::snprintf(text, sizeof(text),
+                      "Regiment to the battery: the enemy strikes his targets again within %.0f minutes of a raid. Hold the covered troops' warning that long after it.",
+                      hold_s / 60.0);
+        if (!RegimentSays(text, after_s)) return false;
+        def_.radio_plan.messages.back().covered_hold_s = hold_s;
+        return true;
+    }
+    // Known before the session (the regiment's earlier word): from its start.
+    void SetCoveredHold(double hold_s) { covered_hold_s_ = std::max(0.0, hold_s); }
+    double CoveredHoldS() const { return covered_hold_s_; }
+    // When the battery commander's picture last went clear of the covered troops' warning range (< 0: a hostile inside).
+    double CoveredClearS() const { return covered_pic_clear_s_; }
     // As the battery commander has it: out of action, by the regiment's word or his TZM chief's report.
     bool SidingBelievedDown() const { return siding_down_heard_; }
     bool RegimentTellsSiding(bool down, double after_s) {
