@@ -13,6 +13,7 @@
     "request_when_short": { "value": 6, "source": "game value: the NPC battery commander asks for missiles once his ledger says the battery is short of its full load by a launcher's load or more", "confidence": "estimate" },
     "request_answer_s": { "value": 1800, "source": "sam3d estimate: the regiment's deputy for armament answers a request with a run's time", "confidence": "estimate" },
     "train_kmh": { "value": 40, "source": "sam3d estimate: a military train's average on the country's lines, stops included", "confidence": "estimate" },
-    "train_missiles": { "value": 48, "source": "game value: what one train brings the technical battery", "confidence": "estimate" }
+    "train_missiles": { "value": 48, "source": "game value: what one train brings the technical battery", "confidence": "estimate" },
+    "train_when_below": { "value": 24, "source": "game value: the regiment's deputy for armament asks the rear for the next train once its technical battery holds half a train's load or less, tested and untested (roadmap 18.4, 20.6)", "confidence": "estimate" }
   }
 }

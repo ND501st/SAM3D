@@ -316,6 +316,8 @@ public:
         return 1.5 * l.load_h + 2.0 * length_m / (l.speed_mps * 3600.0);
     }
     double Cycle(const AirWarData& d, std::size_t li) const { return Cycle(d, li, paths_[li].Length()); }
+    // The crossings no traffic passes now (the map's crossing ids; without a map, the bridges' object ids).
+    const std::set<std::string>& Cut() const { return cut_; }
 
 private:
     // The bridges down: a bridge carries no traffic below logistics.bridge_open (a span down, the deck holed).

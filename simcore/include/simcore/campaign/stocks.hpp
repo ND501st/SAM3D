@@ -43,6 +43,7 @@ struct LogisticsValues {
     double request_answer_s = 1800.0;
     double train_kmh = 40.0;
     double train_missiles = 48.0;
+    double train_when_below = 24.0;  // the technical battery's stock at which the regiment orders the rear's next train
 };
 
 namespace detail {
@@ -58,9 +59,9 @@ public:
             {"reload_launcher_s", &out.reload_launcher_s}, {"tests_per_h", &out.tests_per_h},
             {"load_tzm_s_per_missile", &out.load_tzm_s_per_missile}, {"request_when_short", &out.request_when_short},
             {"request_answer_s", &out.request_answer_s},   {"train_kmh", &out.train_kmh},
-            {"train_missiles", &out.train_missiles}};
+            {"train_missiles", &out.train_missiles}, {"train_when_below", &out.train_when_below}};
         if (!Keys(*values, "values", {"launcher_missiles", "tzm_missiles", "reload_launcher_s", "tests_per_h", "load_tzm_s_per_missile",
-                                      "request_when_short", "request_answer_s", "train_kmh", "train_missiles"})) {
+                                      "request_when_short", "request_answer_s", "train_kmh", "train_missiles", "train_when_below"})) {
             return false;
         }
         for (const auto& e : each) {
@@ -173,6 +174,15 @@ public:
     double Working() const { return working_; }
     bool OutOfAction() const { return working_ <= kOutOfAction; }
     static constexpr double kOutOfAction = 0.3;  // sam3d: as the session's posts' (campaign/mission_session.hpp kStandsAbove)
+    // A strike's share of what it holds destroyed, tested and untested alike (13.4); returns how many.
+    int Destroy(double share) {
+        share = std::max(0.0, std::min(1.0, share));
+        const int t = static_cast<int>(std::lround(tested_ * share));
+        const int u = static_cast<int>(std::lround(untested_ * share));
+        tested_ -= t;
+        untested_ -= u;
+        return t + u;
+    }
     // One tested missile onto the crane's hook; false: none tested yet, or none issued (out of action).
     bool TakeTested() {
         if (tested_ <= 0 || OutOfAction()) return false;

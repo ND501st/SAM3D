@@ -741,6 +741,18 @@ public:
     const std::vector<OurDepot>& OurDepots() const { return depots_; }
     // The war's object that is the regiment's technical battery at the session's siding ("" none near it), as followed.
     const std::string& SidingObject() const { return siding_object_; }
+    // The rear's trains to it (roadmap 18.4, 20.6): each ordered on the country's railways from the scenario's rear depot
+    // round the bridges the war has down, once the technical battery holds train_when_below or less.
+    struct RearTrain {
+        double ordered_s = 0.0;
+        double depart_s = 0.0;
+        double arrive_s = 0.0;
+        double length_m = 0.0;
+        std::vector<std::string> crossings;  // the rail bridges it crosses
+        bool told = false;                   // the regiment's word to the battery that it is in
+    };
+    const std::vector<RearTrain>& RearTrains() const { return trains_; }
+    const std::string& RearObject() const { return rear_object_; }
     // Our radio intercept service in the session (roadmap B9): what its posts wrote of the enemy's calls, for the debrief only.
     bool InterceptOn() const { return intercept_on_; }
     const command::InterceptDesk& Desk() const { return desk_; }
@@ -2503,7 +2515,51 @@ private:
                 }
             }
         }
+        if (!siding_object_.empty()) siding_function_ = Function(siding_object_);  // the stock at the start is the day's, after it
+        const std::string& rear = runner_->Def().supply_rear;
+        if (!siding_object_.empty() && !rear.empty() && th.IndexOf(rear) >= 0 && campaign_->Data().country) rear_object_ = rear;
+        if (!rear.empty() && rear_object_.empty()) Note("the rear's trains: no rail way from '" + rear + "' to the technical battery in the war");
         FollowOurDepots(true);
+    }
+    // The rear's trains (18.4): their arrivals told the battery by the regiment, and the next ordered when the stock is low.
+    void FollowRearTrains(bool start) {
+        if (rear_object_.empty()) return;
+        const int in = runner_->SidingTrainsIn();
+        const int missiles = static_cast<int>(runner_->Def().logistics.train_missiles);
+        for (RearTrain& t : trains_) {
+            if (t.told || trains_told_ >= in) continue;
+            t.told = true;
+            ++trains_told_;
+            if (!runner_->RegimentTellsTrain(missiles, start ? kToldAtStartS : kRegimentTellsS)) Note("not told (no R-111 in the session): a train in at the technical battery");
+        }
+        const campaign::LogisticsValues& v = runner_->Def().logistics;
+        if (runner_->SidingTrainsDue() > 0 || runner_->SidingStock() > static_cast<int>(v.train_when_below) ||
+            runner_->SidingWorking() <= campaign::TechnicalBattery::kOutOfAction) {
+            return;
+        }
+        const airwar::AirWarData& d = campaign_->Data();
+        const Vec3 from = campaign_->Truth()[static_cast<std::size_t>(d.theatre.IndexOf(rear_object_))].pos;
+        const Vec3 to = campaign_->Truth()[static_cast<std::size_t>(d.theatre.IndexOf(siding_object_))].pos;
+        const CountryRoute r = d.country->Network(CountryNet::Rail).Route(MapPoint{from.x, from.y}, MapPoint{to.x, to.y}, campaign_->Supply().Cut(),
+                                                                          d.tuning.Get("logistics.snap_m"));
+        if (!r.found) {
+            if (!rail_cut_noted_) Note("the rear's train to the technical battery: no way through on the railways");
+            rail_cut_noted_ = true;
+            return;
+        }
+        rail_cut_noted_ = false;
+        RearTrain t;
+        t.ordered_s = runner_->Time();
+        t.depart_s = t.ordered_s + v.request_answer_s;
+        t.length_m = r.length_m;
+        t.arrive_s = t.depart_s + r.length_m / (v.train_kmh / 3.6);
+        t.crossings = r.crossings;
+        runner_->SidingTrainDue(t.depart_s, t.arrive_s - t.depart_s);
+        char text[200];
+        std::snprintf(text, sizeof(text), "the regiment orders the rear's train: %.0f km by rail, %d bridges, in at %.1f h", r.length_m / 1000.0,
+                      static_cast<int>(r.crossings.size()), t.arrive_s / 3600.0);
+        Note(text);
+        trains_.push_back(t);
     }
     void FollowOurDepots(bool start) {
         if (!start && runner_->Time() + 1e-9 < next_depots_s_) return;
@@ -2519,6 +2575,10 @@ private:
         }
         if (siding_object_.empty()) return;
         const double share = Function(siding_object_);
+        // Each share of its working lost destroys that share of what it holds (sam3d): what the trains must replace.
+        if (share < siding_function_ - 1e-9) runner_->SidingDestroyed(siding_function_ - share);
+        siding_function_ = share;
+        FollowRearTrains(start);
         if (!runner_->SetSidingWorking(share)) return;
         const bool open = share > campaign::TechnicalBattery::kOutOfAction;
         if (open == siding_open_) return;
@@ -2698,6 +2758,11 @@ private:
     double next_depots_s_ = 0.0;
     std::string siding_object_;
     bool siding_open_ = true;
+    double siding_function_ = 1.0;
+    std::string rear_object_;
+    std::vector<RearTrain> trains_;
+    int trains_told_ = 0;
+    bool rail_cut_noted_ = false;
     std::vector<std::string> notes_;
     unsigned seed_ = 1;
     groundwar::SessionUnits units_;      // F5.2: U2

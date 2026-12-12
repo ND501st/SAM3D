@@ -8452,6 +8452,7 @@ private:
                     if (!plan.messages[i].road_crossing.empty()) HeardRoad(plan.messages[i]);
                     if (!plan.messages[i].depot.empty()) HeardDepot(plan.messages[i]);
                     if (plan.messages[i].siding >= 0) siding_down_heard_ = plan.messages[i].siding == 1;
+                    if (plan.messages[i].train > 0) siding_empty_heard_ = false;  // missiles at the technical battery again
                     if (plan.messages[i].own_air_notice > 0 && m.said == 1) HeardOwnAirNotice(plan.messages[i]);
                     if (plan.messages[i].sharing >= 0) HeardSharing(plan.messages[i]);
                     if (!plan.messages[i].control_place.empty()) HeardControlPost(plan.messages[i]);
@@ -11226,6 +11227,33 @@ public:
         return true;
     }
     double SidingWorking() const { return siding_working_; }
+    // The rear's trains to the technical battery (18.4, 20.6), ordered by the mission session on its rail route: what the
+    // technical battery holds, tested and untested; the trains on their way and in.
+    int SidingStock() const { return siding_.Tested() + siding_.Untested(); }
+    int SidingTrainsDue() const { return siding_.TrainsDue(); }
+    int SidingTrainsIn() const { return static_cast<int>(siding_.TrainsIn().size()); }
+    bool SidingTrainDue(double depart_s, double rail_s) {
+        if (!def_.has_supply || rail_s < 0.0) return false;
+        siding_.TrainDue(depart_s, rail_s);
+        return true;
+    }
+    bool SidingEmptyHeard() const { return siding_empty_heard_; }
+    // A strike on the technical battery: that share of its missiles destroyed (13.4, the session's war). Returns how many.
+    int SidingDestroyed(double share) {
+        if (!def_.has_supply) return 0;
+        const int n = siding_.Destroy(share);
+        if (n > 0) Event("supply", std::to_string(n) + " missiles destroyed at the technical battery");
+        return n;
+    }
+    bool RegimentTellsTrain(int missiles, double after_s) {
+        if (missiles <= 0 || !RegimentSays("Regiment to the battery: a train from the rear is in at the technical battery, " + std::to_string(missiles) +
+                                               " missiles; the TZMs may come for them.",
+                                           after_s)) {
+            return false;
+        }
+        def_.radio_plan.messages.back().train = missiles;
+        return true;
+    }
     // As the battery commander has it: out of action, by the regiment's word or his TZM chief's report.
     bool SidingBelievedDown() const { return siding_down_heard_; }
     bool RegimentTellsSiding(bool down, double after_s) {
@@ -13497,7 +13525,10 @@ private:
         UpdateAtz();
         if (tzm_id_.empty()) return;
         siding_.SetWorking(siding_working_);
-        siding_.Step(time_);
+        if (siding_.Step(time_) > 0) {
+            Event("supply", "a train from the rear in at the technical battery: " + std::to_string(static_cast<int>(def_.logistics.train_missiles)) +
+                                " missiles to test");
+        }
         const Battery::Vehicle* v = battery_->Find(tzm_id_);
         if (v == nullptr) return;
         // The battery's new place, once its chief acts on the word; his run over where the battery is not, he waits for it.

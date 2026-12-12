@@ -941,6 +941,45 @@ SC_TEST("mission session (13.4): the battery's fuel depots that are the war's ob
     SC_EXPECT(std::fabs(r.SidingWorking() - campaign::ObjectFunction(*s.Campaign(), "sam15_tech")) < 1e-9);
 }
 
+SC_TEST("mission session (18.4): the technical battery low, the regiment orders the rear's train on the railways; in, the regiment tells the battery") {
+    campaign::CampaignsData cd;
+    std::string e;
+    SC_EXPECT(campaign::LoadCampaignsData(kData, "campaign/campaigns.json", cd, &e));
+    campaign::MissionSessionDef md;
+    campaign::CampaignSave header;
+    SC_EXPECT(campaign::NewCampaign(cd, "nato", kData, "osa:commander", md, header, &e));
+    campaign::MissionSession s;
+    SC_EXPECT(s.Start(md, kData, &e));
+    if (s.Campaign() == nullptr) return;
+    ScenarioRunner& r = s.Runner();
+    SC_EXPECT(s.RearObject() == "central_missile_depot" && s.SidingObject() == "sam15_tech");
+    SC_EXPECT(r.SidingStock() == 48 && s.RearTrains().empty());  // 24 tested, 24 untested: above half a train
+    // A strike's share of it: 36 of the 48 destroyed, 12 left.
+    SC_EXPECT(r.SidingDestroyed(0.75) == 36 && r.SidingStock() == 12);
+    while (r.Time() < 120.0 && !r.Finished()) s.Step(0.5);
+    SC_EXPECT(s.RearTrains().size() == 1);
+    if (s.RearTrains().size() != 1) return;
+    const campaign::MissionSession::RearTrain t = s.RearTrains().front();
+    const campaign::LogisticsValues& v = r.Def().logistics;
+    std::printf("    the rear's train ordered at %.0f s: %.0f km by rail, %d bridges, leaves at %.0f s, in at %.1f h\n", t.ordered_s, t.length_m / 1000.0,
+                static_cast<int>(t.crossings.size()), t.depart_s, t.arrive_s / 3600.0);
+    SC_EXPECT(t.length_m > 10000.0 && std::fabs(t.depart_s - t.ordered_s - v.request_answer_s) < 1e-6);
+    SC_EXPECT(std::fabs(t.arrive_s - t.depart_s - t.length_m / (v.train_kmh / 3.6)) < 1.0);
+    SC_EXPECT(r.SidingTrainsDue() == 1);
+    const double w0 = r.SidingWorking();
+    while (r.Time() < 1800.0 && !r.Finished()) s.Step(1.0);
+    SC_EXPECT(s.RearTrains().size() == 1);  // one on its way: no second ordered
+    while (r.Time() < t.arrive_s + 600.0 && !r.Finished() && r.Time() < 12.0 * 3600.0) s.Step(1.0);
+    SC_EXPECT(r.SidingTrainsIn() == 1 && r.SidingTrainsDue() == 0);
+    std::printf("    in: the technical battery holds %d (working %.2f, %.2f when ordered)\n", r.SidingStock(), r.SidingWorking(), w0);
+    if (std::fabs(r.SidingWorking() - w0) < 1e-9) SC_EXPECT(r.SidingStock() >= 12 + 48 - 24);  // the TZM may have taken loads meanwhile
+    bool told = false;
+    for (const DebriefEntry& x : r.Log().Entries()) {
+        told = told || (x.what == "regiment net" && x.detail.rfind("heard", 0) == 0 && x.detail.find("a train from the rear is in") != std::string::npos);
+    }
+    SC_EXPECT(told && s.RearTrains().front().told);
+}
+
 SC_TEST("supply in the session (17.4): a scenario's fuel depots are places on the roads, and need a fuel truck in the battery") {
     std::string text;
     SC_EXPECT(simcore::detail::ReadTextFile(kData + "/scenarios/pu12m_mission_cover.json", text));

@@ -428,6 +428,9 @@ struct ScenarioDef {
     bool has_supply = false;
     campaign::LogisticsValues logistics;
     std::string supply_siding = "tech_battery";
+    // "rear_depot": the war's object the rear's trains to the technical battery load at (a mission session routes them on
+    // the country's railways, roadmap 18.4; "" none).
+    std::string supply_rear;
     int siding_tested = 0;    // at the technical battery at the start (the day's situation)
     int siding_untested = 0;
     // "fuel_depots": the places on the roads the battery's fuel truck (the ATZ) fills at; the battery commander sends it to
@@ -3026,8 +3029,9 @@ private:
         const std::string p = "supply";
         std::string file = "campaign/logistics.json", error;
         double tested = 0.0, untested = 0.0;
-        if (!s->Is(json::Type::Object) || !Keys(*s, p, {"logistics", "siding", "tested", "untested", "fuel_depots", "notes"}) ||
+        if (!s->Is(json::Type::Object) || !Keys(*s, p, {"logistics", "siding", "tested", "untested", "fuel_depots", "rear_depot", "notes"}) ||
             !OptionalString(*s, p, "logistics", file) || !OptionalString(*s, p, "siding", out.supply_siding) ||
+            !OptionalString(*s, p, "rear_depot", out.supply_rear) ||
             !OptionalNumber(*s, p, "tested", tested) || !OptionalNumber(*s, p, "untested", untested)) {
             return message_.empty() ? Fail(p, "expected an object") : false;
         }
