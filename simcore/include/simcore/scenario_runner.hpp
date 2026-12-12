@@ -278,6 +278,7 @@ public:
         UpdateLimits();
         UpdateOwnAir();
         UpdateNeighbourFire(dt);
+        UpdateNeighbourReports();
         clock_.Lap(StepProfile::Defences);
         UpdateC2();
         UpdateRadios();
@@ -10443,6 +10444,7 @@ public:
         }
         def_.neighbours.push_back(nb);
         if (!nb.fights) return true;
+        neighbour_reported_[nb.id] = nb.launchers;  // the regiment knows it as it came (its own unit)
         if (!neighbour_fire_) {
             neighbour_fire_built_ = false;  // built at the next step, with it
             return true;
@@ -10497,9 +10499,26 @@ public:
         }
         if (launchers != was) {
             Event("regiment", nb.name + ": " + std::to_string(launchers) + " launchers fit, " + std::to_string(was) + " before (" + why + ")");
+            // Its commander reports it to the regiment on the regiment's net, which the battery's R-111 hears too.
+            neighbour_reports_.push_back({id, launchers, time_ + kNeighbourReportS});
+            char text[160];
+            std::snprintf(text, sizeof(text), "%s to the regiment: %d launchers fit.", nb.name.c_str(), launchers);
+            RegimentSays(text, kNeighbourReportS);
         }
         return true;
     }
+    // A fighting neighbour's launchers fit as the regiment has them: its last report (its strength when it came without
+    // one), never the truth. -1 for none such.
+    int ReportedNeighbourLaunchers(const std::string& id) const {
+        const auto it = neighbour_reported_.find(id);
+        if (it != neighbour_reported_.end()) return it->second;
+        for (const ScenarioNeighbour& nb : def_.neighbours) {
+            if (nb.id == id) return nb.launchers;
+        }
+        return -1;
+    }
+    // When a neighbour's last report of its strength reached the regiment (< 0: none since the session began).
+    double LastNeighbourReportS() const { return last_neighbour_report_s_; }
 
     // ---- what the voice paths expose (the HUD, the orders menu, the tests)
     const VoiceComms* Voice() const { return voice_.get(); }
@@ -17400,6 +17419,30 @@ private:
     std::vector<std::size_t> shooter_neighbour_;            // per shooter: its neighbour (an index into def_.neighbours)
     std::map<std::string, std::string> neighbour_kills_;    // target -> the neighbour's id that shot it down
     std::map<std::string, int> neighbour_launches_;         // neighbour id -> missiles launched
+    // 21.6: each neighbour's strength as its reports gave it to the regiment, and its reports on their way.
+    struct NeighbourReport {
+        std::string id;
+        int launchers = 0;
+        double at_s = 0.0;
+    };
+    std::map<std::string, int> neighbour_reported_;
+    std::vector<NeighbourReport> neighbour_reports_;
+    double last_neighbour_report_s_ = -1.0;
+    static constexpr double kNeighbourReportS = 300.0;  // sam3d: a neighbour battery's report of its strength, written and sent
+    void UpdateNeighbourReports() {
+        if (neighbour_reports_.empty()) return;
+        std::size_t kept = 0;
+        for (std::size_t i = 0; i < neighbour_reports_.size(); ++i) {
+            const NeighbourReport& n = neighbour_reports_[i];
+            if (time_ + 1e-9 < n.at_s) {
+                neighbour_reports_[kept++] = n;
+                continue;
+            }
+            neighbour_reported_[n.id] = n.launchers;
+            last_neighbour_report_s_ = time_;
+        }
+        neighbour_reports_.resize(kept);
+    }
     std::map<std::string, double> neighbour_radar_s_;       // neighbour id -> launcher-seconds on a target (radiating)
 
     // Whether the scenario has the Osa's tuning to fight its neighbours by (its own, or its launchers' at a post).

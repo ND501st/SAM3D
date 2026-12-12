@@ -384,23 +384,32 @@ public:
     }
     // 21.6, units merged (08 section 3.3, 4): the regiment reads the battery's last report, not the truth. A battery that
     // reported battery_orders.json's merge_at_most_launchers fit or fewer is merged with the weakest of the regiment's
-    // fighting neighbours as weak (its launchers by the war's damage), so long as the two make no more than a battery's
-    // four. The battery whose post works is the one kept: here, ours. Once a report; a neighbour once.
+    // fighting neighbours as weak (its launchers as its own last report gave them), so long as the two make no more than a
+    // battery's four. The battery whose post works is the one kept: here, ours. Read again on each report, ours or a
+    // neighbour's; a neighbour once.
     void FollowMerge() {
         ScenarioRunner& r = *runner_;
         const int fit = r.ReportedLaunchers();
-        if (fit < 0 || r.LastReportS() <= merge_read_s_) return;
-        merge_read_s_ = r.LastReportS();
+        const double heard = std::max(r.LastReportS(), r.LastNeighbourReportS());  // ours, or a neighbour's of its own
+        if (fit < 0 || r.LastReportS() < 0.0 || heard <= merge_read_s_) return;
+        merge_read_s_ = heard;
         const double at_most = r.Def().battery_orders_def.merge_at_most_launchers;
         if (static_cast<double>(fit) > at_most || r.PostCommandLost()) return;
+        // Each neighbour as its own reports gave it to the regiment, never the truth.
         const ScenarioNeighbour* best = nullptr;
+        int best_has = 0;
         for (const ScenarioNeighbour& nb : r.Neighbours()) {
-            if (!nb.fights || nb.launchers <= 0 || static_cast<double>(nb.launchers) > at_most || fit + nb.launchers > kBatteryLaunchers) continue;
-            if (best == nullptr || nb.launchers < best->launchers) best = &nb;
+            const int has = r.ReportedNeighbourLaunchers(nb.id);
+            if (!nb.fights || has <= 0 || static_cast<double>(has) > at_most || fit + has > kBatteryLaunchers) continue;
+            if (std::find(r.Merged().begin(), r.Merged().end(), nb.id) != r.Merged().end()) continue;
+            if (best == nullptr || has < best_has) {
+                best = &nb;
+                best_has = has;
+            }
         }
         if (best == nullptr) return;
         const std::string id = best->id, name = best->name;
-        const int theirs = best->launchers;
+        const int theirs = best_has;
         char why[160];
         std::snprintf(why, sizeof(why), "the battery reported %d launchers fit, %s has %d", fit, name.c_str(), theirs);
         if (r.MergeNeighbour(id, why)) Note("the regiment merges " + name + " into the battery: " + why);

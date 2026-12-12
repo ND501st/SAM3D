@@ -615,6 +615,11 @@ SC_TEST("battery mission (21.6): a fighting neighbour struck to two launchers fi
     };
     SC_EXPECT(r.SetNeighbourStrength("bty22", 2, -1, "struck"));
     SC_EXPECT(deployed() == 2 && r.NeighbourLaunchers().size() == 2 && r.NeighbourMissiles("bty22") == 10);  // five each kept
+    // The regiment has it from the neighbour's own report on its net, a while after: until then its four.
+    SC_EXPECT(r.ReportedNeighbourLaunchers("bty22") == 4 && r.LastNeighbourReportS() < 0.0);
+    const double struck_s = r.Time();
+    while (r.Time() < struck_s + 301.0) s.Step(0.2);
+    SC_EXPECT(r.ReportedNeighbourLaunchers("bty22") == 2 && r.LastNeighbourReportS() >= struck_s + 299.0);
     SC_EXPECT(r.SetNeighbourStrength("bty22", 3, 18, "repaired"));
     SC_EXPECT(deployed() == 3 && r.NeighbourLaunchers().size() == 3 && r.NeighbourMissiles("bty22") == 18);
     SC_EXPECT(r.SetNeighbourStrength("bty22", 0, -1, "struck"));
