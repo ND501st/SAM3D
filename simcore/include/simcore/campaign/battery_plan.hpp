@@ -207,8 +207,11 @@ inline Vec3 Toward(double deg) { return Vec3{std::sin(DegToRad(deg)), std::cos(D
 inline BatteryPlan PlanBatteryTask(const BatteryTask& task, const PlanSequence& seq, const BatteryTactics& tactics, const PlanInputs& in) {
     BatteryPlan plan;
     plan.ready_by_s = in.given_s + task.ready_in_s;
-    if (task.kind == TaskKind::CoverMarch) {
-        plan.why = "covering a march: the battery marches in the covered column (not planned in this form)";
+    // Covering a march (roadmap 14.5; 03_THE_BATTERY_MISSION.md: the battery in the covered column, some launchers
+    // searching, voenizdat_osa_1991 pp. 232-239): planned as the march to the column's destination, its launchers
+    // searching in their turns on the way (BatteryTactics' march turns), the formation at its end round the covered unit.
+    if (task.kind == TaskKind::CoverMarch && task.main.empty()) {
+        plan.why = "covering a march: the column's destination (area.main) is not given";
         return plan;
     }
     Vec3 main_at, covered_at;
@@ -332,7 +335,19 @@ inline BatteryPlan PlanBatteryTask(const BatteryTask& task, const PlanSequence& 
             f.roving = task.roving;
             plan.has_formation = true;
             break;
-        case TaskKind::CoverMarch: break;
+        case TaskKind::CoverMarch:
+            if (!task.covered.empty()) {  // at the march's end behind the covered unit, on its axis, as covering troops
+                f.kind = BatteryOrder::Kind::CombatFormation;
+                f.axis_deg = task.axis_deg;
+                f.covered = covered_at;
+                plan.has_formation = true;
+            } else if (has_attack) {
+                f.kind = BatteryOrder::Kind::CombatFormation;
+                f.axis_deg = attack;
+                f.covered = main_at + detail::Toward(attack) * tactics.behind_covered_m;
+                plan.has_formation = true;
+            }
+            break;
     }
     // His command post's place in it (voenizdat_osa_1991 p234, p237): at the centre of the battle order or near a pair, at
     // a distance that keeps control steady. Behind the pairs by the tactics' distance, unless that takes it out of its

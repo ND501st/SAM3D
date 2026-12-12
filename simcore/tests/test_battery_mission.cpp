@@ -176,6 +176,23 @@ SC_TEST("battery mission (14.3): the commander's sequence timed to the ready-by:
     SC_EXPECT_NEAR(p.ready_s, 2040.0 + 600.0, 1e-9);
 }
 
+SC_TEST("battery mission (14.5): covering a march: the march to the column's destination in the covered column; without one, refused") {
+    campaign::PlanSequence seq;
+    std::string error;
+    SC_EXPECT(campaign::LoadPlanSequence(kData, "campaign/battery_plan.json", seq, &error));
+    BatteryTactics tactics;
+    campaign::BatteryTask t = BridgesTask();
+    t.kind = campaign::TaskKind::CoverMarch;
+    campaign::BatteryPlan p = campaign::PlanBatteryTask(t, seq, tactics, Inputs(1800.0));
+    std::printf("%s\n", campaign::PlanText(p, Clock19).c_str());
+    SC_EXPECT(p.planned && p.why.empty() && p.march_at_s >= 0.0 && p.to_place == t.main);
+    SC_EXPECT_NEAR(p.arrive_s - p.march_at_s, 1800.0, 1e-9);
+    SC_EXPECT(p.has_formation && p.formation.kind == BatteryOrder::Kind::CombatFormation);
+    t.main.clear();
+    p = campaign::PlanBatteryTask(t, seq, tactics, Inputs(1800.0));
+    SC_EXPECT(!p.planned && p.why.find("destination") != std::string::npos);
+}
+
 // The owner's campaign, 4 Dec 2026: the battery resting at the regiment's rear, its launchers round the place and its post
 // 1.2 km from it, was marched out and back to where it stood when the resumed session gave it its task again.
 SC_TEST("battery mission (14.3): a task at the place the launchers stand round, the post over a kilometre from it: no march") {
