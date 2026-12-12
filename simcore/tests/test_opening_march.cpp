@@ -398,7 +398,7 @@ SC_TEST("opening march (O6): on the march the Osa searches only in its turn, its
     if (osa == nullptr || osa->Fuel() == nullptr) return;
     const ScenarioRunner& post = s.Runner();
     double marching_s = 0.0, turbine_s = 0.0, turn_s = 0.0, turn_searching_s = 0.0, off_turn_s = 0.0, off_turn_turbine_s = 0.0;
-    double cut_marching_s = 0.0, fuel_at_march_l = -1.0, deployed_s = -1.0, warned_s = 0.0;
+    double cut_marching_s = 0.0, fuel_at_march_l = -1.0, deployed_s = -1.0, warned_s = 0.0, kept_s = 0.0;
     const double dt = 0.5;
     while (osa->Time() < 10.0 * 3600.0) {
         s.Step(dt);
@@ -414,9 +414,13 @@ SC_TEST("opening march (O6): on the march the Osa searches only in its turn, its
             cut_marching_s += osa->Fuel()->PowerCut() ? dt : 0.0;
             // In its turn, and well out of its turns (10 min from either end: the next in turn switches on ahead of it,
             // the last one's crew switches off after it). The war's raid warning stands the whole march: the turns hold.
+            // Its turns while its gauge is above the request level (below it the fuel left is the drive's and the position's).
+            const bool keep_fuel = osa->Fuel()->LevelL() <= osa->Fuel()->RequestLevel();
             const bool mine = b->SearchesOnMarch(s.OsaCallsign(), osa->Time());
             if (b->AirThreat()) warned_s += dt;
-            if (mine) {
+            if (mine && keep_fuel) {
+                kept_s += dt;
+            } else if (mine) {
                 turn_s += dt;
                 turn_searching_s += searching ? dt : 0.0;
             } else if (!b->SearchesOnMarch(s.OsaCallsign(), osa->Time() + 600.0) && !b->SearchesOnMarch(s.OsaCallsign(), osa->Time() - 600.0)) {
@@ -428,9 +432,9 @@ SC_TEST("opening march (O6): on the march the Osa searches only in its turn, its
         if (deployed_s > 0.0) break;
     }
     std::printf("    marching %.0f s from %.0f l: turbine on %.0f s; in its turns %.0f s, searching %.0f s; well out of them %.0f s, turbine on %.0f s; "
-                "power cut on the march %.0f s; deployed at %.0f s with %.0f l; under the raid warning %.0f s\n",
+                "power cut on the march %.0f s; deployed at %.0f s with %.0f l; under the raid warning %.0f s; turns given up for the fuel %.0f s\n",
                 marching_s, fuel_at_march_l, turbine_s, turn_s, turn_searching_s, off_turn_s, off_turn_turbine_s, cut_marching_s, deployed_s,
-                osa->Fuel()->LevelL(), warned_s);
+                osa->Fuel()->LevelL(), warned_s, kept_s);
     SC_EXPECT(marching_s > 3600.0);
     SC_EXPECT(turbine_s < 0.5 * marching_s);
     SC_EXPECT(turn_s > 0.0 && turn_searching_s > 0.6 * turn_s);

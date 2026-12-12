@@ -14749,8 +14749,12 @@ private:
         if (m != Battery::Mode::Forming && m != Battery::Mode::Marching && m != Battery::Mode::Halted) return true;
         const Battery::Vehicle* own = b == battery_.get() && def_.battery_drive_own ? b->Own() : b->Find(linked_id_);
         // His turn now, or coming within the time to get ready from the march (deploy_s, the turbine's start included):
-        // he switches on ahead of it, so the search goes on from one launcher to the next.
-        if (own == nullptr || b->SearchesOnMarch(own->def.id, time_) || b->SearchesOnMarch(own->def.id, time_ + b->Tactics().deploy_s)) {
+        // he switches on ahead of it, so the search goes on from one launcher to the next. Not once his gauge is at the
+        // crew's request level (half the tank, the fuel asked for): what is left is the drive's and the position's
+        // (sam3d; the owner's campaign: a launcher that searched its turns on 232 l still lost its power before the
+        // position, and stood there dark until the fuel truck came).
+        const bool keep_fuel = fuel_ != nullptr && fuel_->LevelL() <= fuel_->RequestLevel() + 1e-9;
+        if (own == nullptr || (!keep_fuel && (b->SearchesOnMarch(own->def.id, time_) || b->SearchesOnMarch(own->def.id, time_ + b->Tactics().deploy_s)))) {
             return true;
         }
         for (const KnownTarget& k : pictures_[Cmdr()].Recent(time_, 60.0)) {
