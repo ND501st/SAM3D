@@ -370,7 +370,7 @@ public:
     // The battery's combat report of a played package, sent by its post after the package came back (roadmap 18.1): our
     // side's journal states it now and counts its kills with the raid's. Recorded. False: no such package back with its
     // report due.
-    bool NoteBatteryReport(int package_id, int destroyed, int targets, int missiles) {
+    bool NoteBatteryReport(int package_id, int destroyed, int targets, int missiles, int arms = 0) {
         Package* p = nullptr;
         for (Package& q : packages_) {
             if (q.id == package_id) p = &q;
@@ -382,8 +382,10 @@ public:
         a.outcome.reported_destroyed = destroyed;
         a.outcome.reported_targets = targets;
         a.outcome.reported_missiles = missiles;
+        a.outcome.reported_arms = arms;
         reports_in_.insert(package_id);
         LogBatteryReport(*p, destroyed, targets, missiles);
+        CountArmAttacks(arms);  // 18.5: the ARM attacks its launchers reported
         for (ObservedRaid& r : observed_) {
             if (r.package == package_id && p->Missiles() == 0) r.lost += destroyed;  // cruise missiles: counted as they fell
         }
@@ -628,7 +630,8 @@ public:
                     break;
                 case CampaignAction::Kind::PostAttack: StrikePost(a.what, a.by); break;
                 case CampaignAction::Kind::BatteryReport:
-                    NoteBatteryReport(a.package_id, a.outcome.reported_destroyed, a.outcome.reported_targets, a.outcome.reported_missiles);
+                    NoteBatteryReport(a.package_id, a.outcome.reported_destroyed, a.outcome.reported_targets, a.outcome.reported_missiles,
+                                      a.outcome.reported_arms);
                     break;
                 case CampaignAction::Kind::OwnPost: MoveOwnPost(a.what, a.by, a.to); break;
                 case CampaignAction::Kind::Complete:
@@ -3668,6 +3671,29 @@ private:
         return theirs + (o.reported ? o.reported_destroyed : 0);  // a report still due adds its kills when it comes
     }
 
+    // ARM attacks on our radars as our side counts them: for a played mission whose battery reported from its records
+    // (roadmap 18.5), the others' radars hit or silenced as they happened and the battery's from its report (the ARM
+    // launches its launchers reported; a report still due adds them when it comes); otherwise the truth.
+    int CountedArms(const PackageOutcome& o) const {
+        const int truth = static_cast<int>(o.radars_killed.size() + o.radars_suppressed.size());
+        if (!o.played || (!o.reported && !o.report_due)) return truth;
+        const std::string& own = data_.theatre.objects[static_cast<std::size_t>(player_)].id;
+        int theirs = 0;
+        for (const std::string& id : o.radars_killed) theirs += id != own ? 1 : 0;
+        for (const std::string& id : o.radars_suppressed) theirs += id != own ? 1 : 0;
+        return theirs + (o.reported ? o.reported_arms : 0);
+    }
+    // ARM attacks counted: the first brings the regiment's order of the ARM drill.
+    void CountArmAttacks(int n) {
+        if (n <= 0) return;
+        const bool first_arms = patterns_.arm_attacks == 0;
+        patterns_.arm_attacks += n;
+        if (first_arms) {
+            Log("own_intel", "regiment", "The enemy has fired anti-radiation missiles at our radars: the regiment orders the "
+                                         "batteries to the ARM drill (least emission, silence after its signs).", true);
+        }
+    }
+
     void ObserveRaid(const Package& p, const PackageOutcome& o, int lost) {
         const int down = CountedDown(o, lost, p.Missiles() > 0);
         // Only raids our side saw: those through the battery's sector, or that our radars and observers watched (all
@@ -3696,12 +3722,7 @@ private:
             r.package = p.id;
             observed_.push_back(r);
         }
-        const bool first_arms = patterns_.arm_attacks == 0;
-        patterns_.arm_attacks += static_cast<int>(o.radars_killed.size() + o.radars_suppressed.size());
-        if (first_arms && patterns_.arm_attacks > 0) {
-            Log("own_intel", "regiment", "The enemy has fired anti-radiation missiles at our radars: the regiment orders the "
-                                         "batteries to the ARM drill (least emission, silence after its signs).", true);
-        }
+        CountArmAttacks(CountedArms(o));
         ++patterns_.packages;
         ++patterns_.by_part[static_cast<int>(p.part)];
         ++patterns_.by_entry[p.entry];

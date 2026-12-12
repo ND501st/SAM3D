@@ -258,6 +258,7 @@ inline json::Value OutcomeJson(const PackageOutcome& o) {
     Put(v, "reported_destroyed", Num(o.reported_destroyed));
     Put(v, "reported_missiles", Num(o.reported_missiles));
     Put(v, "reported_targets", Num(o.reported_targets));
+    Put(v, "reported_arms", Num(o.reported_arms));
     Put(v, "report_due", Bool(o.report_due));
     return v;
 }
@@ -487,6 +488,7 @@ public:
         o.reported_destroyed = Int(v, "reported_destroyed");
         o.reported_missiles = Int(v, "reported_missiles");
         o.reported_targets = Int(v, "reported_targets");
+        o.reported_arms = Int(v, "reported_arms");
         o.report_due = Boolean(v, "report_due");
         return o;
     }
@@ -589,6 +591,7 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
                 Put(x, "destroyed", Num(a.outcome.reported_destroyed));
                 Put(x, "missiles", Num(a.outcome.reported_missiles));
                 Put(x, "targets", Num(a.outcome.reported_targets));
+                Put(x, "arms", Num(a.outcome.reported_arms));
                 break;
             case CampaignAction::Kind::OwnPost:
                 Put(x, "kind", Str("own_post"));
@@ -722,6 +725,7 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
                 a.outcome.reported_destroyed = r.Int(x, "destroyed", 0);
                 a.outcome.reported_missiles = r.Int(x, "missiles", 0);
                 a.outcome.reported_targets = r.Int(x, "targets", 0);
+                a.outcome.reported_arms = r.Int(x, "arms", 0);
             } else if (kind == "own_post") {
                 a.kind = CampaignAction::Kind::OwnPost;
                 a.what = r.String(x, "post");

@@ -390,6 +390,10 @@ SC_TEST("emission: in one battery the post's order reaches the Osa's crew, and a
     while (!link.Finished() && link.Time() < 60.0 + link.Post().Def().emission.arm_on_report_s + 2.0) link.Step(0.1);
     SC_EXPECT(link.Post().CommanderRegime().kind == EmissionKind::Arm);
     SC_EXPECT(link.Osa().CommanderRegime().kind == EmissionKind::Arm);
+    // Roadmap 18.5: the battery commander wrote it in his log, as said: the combat report's ARM attacks.
+    bool written = false;
+    for (const campaign::LogEntry& e : link.Post().CommanderLog()) written = written || (e.kind == "arm" && e.callsign == "21" && e.text == "azimuth 15-00");
+    SC_EXPECT(written);
 }
 
 SC_TEST("emission: a launcher's report of an ARM attack puts its own battery under the least emission") {

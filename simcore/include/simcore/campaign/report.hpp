@@ -129,7 +129,8 @@ struct LogEntry {
     double time_s = 0.0;
     std::string callsign;
     std::string kind;  // "launch", "destroyed", "missed", "not destroyed" (a kill taken back), "hit" (a kill taken back as hit,
-                       // seen burning and flying on: roadmap S4)
+                       // seen burning and flying on: roadmap S4), "arm" (an ARM launch it reported, the azimuth as said in
+                       // `text`: roadmap 18.5)
     int number = 0;    // the target's board number as reported (0: not said)
     // Track O, O4: what bears on the order's limits as he wrote it, in the kinds "spot" (a launcher's spot as it reported
     // it), "position" (the battery's, as he reported it up), "covered" (the covered unit's place as he learned it),
@@ -238,6 +239,7 @@ struct CombatReport {
     int missiles = 0;                   // launches reported
     int destroyed = 0;                  // kills reported and not taken back
     int damaged = 0;                    // ...taken back as hit, flying on (roadmap S4)
+    int arm_attacks = 0;                // ARM launches the launchers reported (roadmap 18.5)
     int unreadable = 0;                 // air-picture lines of the journal that don't read as a report
 
     const ReportTarget* Target(int number) const {
@@ -364,6 +366,7 @@ inline CombatReport CompileReport(const std::string& unit, double from_s, double
         }
         r.claims.push_back(e);
         if (e.kind == "launch") ++r.missiles;
+        if (e.kind == "arm") ++r.arm_attacks;
         if (e.kind == "destroyed") ++r.destroyed;
         if (e.kind == "not destroyed") --r.destroyed;
         if (e.kind == "hit") {  // reported destroyed, then hit and flying on (roadmap S4)
@@ -426,6 +429,13 @@ inline std::string ReportText(const CombatReport& r, const std::function<std::st
             if (e.kind == "hit") hits += (hits.empty() ? " (" : ", ") + (e.number > 0 ? BoardNumber(e.number) : std::string("a target")) + " by " + e.callsign;
         }
         s += " Targets hit and flying on: " + std::to_string(r.damaged) + hits + ").";
+    }
+    if (r.arm_attacks > 0) {  // roadmap 18.5: as the launchers reported them
+        std::string arms;
+        for (const LogEntry& e : r.claims) {
+            if (e.kind == "arm") arms += (arms.empty() ? " (" : ", ") + e.callsign + (e.text.empty() ? std::string() : " " + e.text);
+        }
+        s += " Anti-radiation missile launches reported: " + std::to_string(r.arm_attacks) + arms + ").";
     }
     if (r.unreadable > 0) s += " Lines of the journal that do not read: " + std::to_string(r.unreadable) + ".";
     if (!r.limits.empty()) {  // O4: positions, moves, regimes and modes as the log has them

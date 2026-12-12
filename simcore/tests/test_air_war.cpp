@@ -1795,7 +1795,9 @@ SC_TEST("air war (18.1): a played raid back with its battery's report still due:
     l.flight = flight;
     l.by = d.theatre.objects[static_cast<std::size_t>(c.PlayerIndex())].id;
     o.losses.push_back(l);  // the truth: one down to the battery
+    o.radars_suppressed.push_back(l.by);  // ...and its radar silenced by an ARM (18.5: our side counts it from the report)
     o.report_due = true;
+    const bool armed_before = c.ArmsExpected();
     const std::size_t from = c.Journal().size();
     c.CompletePlayerMission(o, c.Now() + 0.25);
     const std::string said = "the battery reports 1 destroyed of 2 targets plotted in its sector, 2 missiles fired.";
@@ -1813,18 +1815,21 @@ SC_TEST("air war (18.1): a played raid back with its battery's report still due:
     };
     SC_EXPECT(!says(c.Journal(), "the battery reports"));  // not in yet
     SC_EXPECT(lost(c) == 0);                                // the warning net's count: nothing reported down
-    SC_EXPECT(c.NoteBatteryReport(id, 1, 2, 2));
+    if (!armed_before) SC_EXPECT(!c.ArmsExpected());        // nor the ARM attack: the report has not come
+    SC_EXPECT(c.NoteBatteryReport(id, 1, 2, 2, 1));
     SC_EXPECT(!c.NoteBatteryReport(id, 1, 2, 2));  // once
     SC_EXPECT(!c.NoteBatteryReport(-5, 1, 2, 2));  // no such package
     SC_EXPECT(says(c.Journal(), said));
     SC_EXPECT(lost(c) == 1);
+    SC_EXPECT(c.ArmsExpected());  // the ARM launch its launcher reported
+    if (!armed_before) SC_EXPECT(says(c.Journal(), "the regiment orders the batteries to the ARM drill"));
     // The report is an action of its own: the loaded campaign has it at the same place.
     const std::string text = SaveCampaignJson(c, "air_war/theatre_pannonia.json", "air_war/faction_warsaw_pact.json");
     AirCampaign loaded;
     std::string e;
     SC_EXPECT(LoadCampaignJson(text, kData, loaded, &e));
     if (!e.empty()) std::printf("    %s\n", e.c_str());
-    SC_EXPECT(says(loaded.Journal(), said) && lost(loaded) == 1);
+    SC_EXPECT(says(loaded.Journal(), said) && lost(loaded) == 1 && loaded.ArmsExpected());
     SC_EXPECT(loaded.Journal().size() == c.Journal().size());
 }
 

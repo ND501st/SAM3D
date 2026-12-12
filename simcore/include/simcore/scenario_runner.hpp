@@ -11227,6 +11227,14 @@ public:
     void HearArmAttackReport(const std::string& callsign, const std::string& azimuth) {
         Radio("battery net", callsign, callsign + ": пуск ПРР, азимут " + azimuth + "!", false, BatteryNetHearers());
         log_.Record({time_, DebriefEntry::Kind::Scenario, callsign, "battery net", "reports an ARM attack, azimuth " + azimuth});
+        if (post_) {  // the battery commander writes it in his log (18.5: the combat report's ARM attacks)
+            campaign::LogEntry e;
+            e.time_s = time_;
+            e.callsign = callsign;
+            e.kind = "arm";
+            e.text = "azimuth " + azimuth;
+            commander_log_.push_back(e);
+        }
         if (arm_report_heard_s_ < 0.0) arm_report_heard_s_ = time_;
         if (regiment_lost_s_ >= 0.0) arm_any_report_s_ = time_;  // 21.5: the position found while cut off (UpdateLastOrderIntent)
     }

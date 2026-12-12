@@ -377,6 +377,7 @@ struct PackageOutcome {
     int reported_destroyed = 0;  // kills its launchers reported and did not take back
     int reported_missiles = 0;   // launches reported
     int reported_targets = 0;    // the hostile and unidentified targets the post wrote down, by number
+    int reported_arms = 0;       // ARM launches its launchers reported (roadmap 18.5)
     // The battery's report of it is due but had not reached the regiment when the package came back: it comes as its own
     // action once the post sends it (AirCampaign::NoteBatteryReport); till then our side counts the neighbours' kills only.
     bool report_due = false;

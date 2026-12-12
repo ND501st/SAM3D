@@ -350,7 +350,9 @@ private:
                 pl.outcome.reported_destroyed = c.report.destroyed;
                 pl.outcome.reported_missiles = c.report.missiles;
                 pl.outcome.reported_targets = static_cast<int>(c.report.targets.size());
-                c_->NoteBatteryReport(c.key, pl.outcome.reported_destroyed, pl.outcome.reported_targets, pl.outcome.reported_missiles);
+                pl.outcome.reported_arms = c.report.arm_attacks;
+                c_->NoteBatteryReport(c.key, pl.outcome.reported_destroyed, pl.outcome.reported_targets, pl.outcome.reported_missiles,
+                                      pl.outcome.reported_arms);
             }
         }
     }
