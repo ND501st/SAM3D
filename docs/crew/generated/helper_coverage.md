@@ -139,7 +139,7 @@ Written by `simcore/build/helper_coverage data docs/crew/generated/helper_covera
 | Seat | End | Ready | Captured | Launched | Launches | Kills | Designations | Plots | Reports | Orders | Out of order | Faults | Helper moves | Refused |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | NPC crew | 900 time | - | - | - | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | - | 0 |
-| battery_commander | 900 time | - | - | - | 0 | 0 | 0 | 0 | 0 | 1 | 51 | 0 | drill 12, duty 54 | 115 |
+| battery_commander | 900 time | - | - | - | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | drill 12, duty 1 | 125 |
 | squad_leader | 900 time | - | - | - | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | drill 8, duty 2 | 0 |
 | operator | 900 time | - | - | - | 0 | 0 | 0 | 5 | 3 | 0 | 1 | 0 | drill 1, duty 8 | 10 |
 | radio_operator | 900 time | - | - | - | 0 | 0 | 0 | 0 | 3 | 0 | 1 | 0 | drill 13, duty 54 | 0 |
@@ -150,7 +150,7 @@ Written by `simcore/build/helper_coverage data docs/crew/generated/helper_covera
 | Seat | End | Ready | Captured | Launched | Launches | Kills | Designations | Plots | Reports | Orders | Out of order | Faults | Helper moves | Refused |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | NPC crew | 900 time | - | - | - | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | - | 0 |
-| battery_commander | 900 time | - | - | - | 0 | 0 | 0 | 0 | 0 | 1 | 51 | 0 | drill 12, duty 54 | 115 |
+| battery_commander | 900 time | - | - | - | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | drill 12, duty 1 | 125 |
 | squad_leader | 900 time | - | - | - | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | drill 8, duty 2 | 0 |
 | operator | 900 time | - | - | - | 0 | 0 | 0 | 5 | 3 | 0 | 1 | 0 | drill 1, duty 8 | 10 |
 | radio_operator | 900 time | - | - | - | 0 | 0 | 0 | 0 | 3 | 0 | 1 | 0 | drill 13, duty 54 | 0 |
@@ -229,7 +229,7 @@ Written by `simcore/build/helper_coverage data docs/crew/generated/helper_covera
 | NPC crew | 900 time limit | 255 | 425 | 449 | 2 | 2 | 0 | 0 | 0 | 7 | 1 | 0 | - | 0 |
 | commander | 900 time limit | 255 | 426 | 449 | 1 | 2 | 0 | 0 | 0 | 6 | 1 | 0 | duty 8 | 0 |
 | deputy_commander | 900 time limit | 255 | 453 | 475 | 2 | 2 | 0 | 0 | 19 | 7 | 2 | 0 | drill 26, duty 19, wheel 1 | 0 |
-| senior_operator | 900 time limit | 255 | 423 | 449 | 2 | 2 | 0 | 0 | 6 | 6 | 1 | 0 | drill 9, duty 10, wheel 16 | 0 |
+| senior_operator | 900 time limit | 255 | 423 | 449 | 2 | 2 | 0 | 0 | 6 | 6 | 1 | 0 | drill 9, duty 10, wheel 25 | 0 |
 | operator | 900 time limit | 253 | 451 | 465 | 2 | 2 | 0 | 0 | 4 | 6 | 0 | 0 | drill 15, duty 4, wheel 64 | 0 |
 | driver | 900 time limit | 253 | 452 | 466 | 2 | 2 | 0 | 0 | 1 | 6 | 1 | 0 | drill 2, duty 1 | 0 |
 
@@ -282,7 +282,7 @@ Written by `simcore/build/helper_coverage data docs/crew/generated/helper_covera
 | Seat | End | Ready | Captured | Launched | Launches | Kills | Designations | Plots | Reports | Orders | Out of order | Faults | Helper moves | Refused |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | NPC crew | 900 time | 0 | - | - | 0 | 0 | 0 | 0 | 0 | 3 | 0 | 0 | - | 0 |
-| battery_commander | 900 time | 0 | - | - | 0 | 0 | 0 | 0 | 0 | 1401 | 0 | 0 | duty 1401 | 10 |
+| battery_commander | 900 time | 0 | - | - | 0 | 0 | 0 | 0 | 0 | 4 | 0 | 0 | drill 3, duty 4 | 10 |
 | squad_leader | 900 time | 0 | - | - | 0 | 0 | 0 | 0 | 0 | 3 | 0 | 0 | - | 0 |
 | operator | 900 time | 0 | - | - | 0 | 0 | 0 | 0 | 1 | 3 | 0 | 0 | drill 1, duty 1 | 0 |
 | radio_operator | 900 time | 0 | - | - | 0 | 0 | 0 | 0 | 4 | 3 | 51 | 0 | drill 5, duty 55 | 0 |
@@ -293,7 +293,7 @@ Written by `simcore/build/helper_coverage data docs/crew/generated/helper_covera
 | Seat | End | Ready | Captured | Launched | Launches | Kills | Designations | Plots | Reports | Orders | Out of order | Faults | Helper moves | Refused |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | NPC crew | 900 time | 0 | - | - | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 0 | - | 0 |
-| battery_commander | 900 time | 0 | - | - | 0 | 0 | 0 | 0 | 0 | 1401 | 0 | 0 | duty 1401 | 10 |
+| battery_commander | 900 time | 0 | - | - | 0 | 0 | 0 | 0 | 0 | 3 | 0 | 0 | drill 3, duty 3 | 10 |
 | squad_leader | 900 time | 0 | - | - | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 0 | - | 0 |
 | operator | 900 time | 0 | - | - | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 0 | drill 1 | 0 |
 | radio_operator | 900 time | 0 | - | - | 0 | 0 | 0 | 0 | 4 | 2 | 51 | 0 | drill 5, duty 55 | 0 |
@@ -697,7 +697,6 @@ Written by `simcore/build/helper_coverage data docs/crew/generated/helper_covera
 
 | Duty (seat): rule | Times |
 |---|---|
-| control (battery_commander): a new echo on the IT-45: take it off with the DT-2 | 2 |
 | control (commander): a halt without the vehicle's Qc: the aiming circle out ahead | 7 |
 | control (commander): the aiming circle read: stow it and bring the Qc in | 7 |
 | control (commander): the words said: the chest switch back to ПРМ, to hear the net | 302 |
@@ -714,7 +713,8 @@ Written by `simcore/build/helper_coverage data docs/crew/generated/helper_covera
 | drill (senior_operator): the least emission against ARMs: ВЫСОКОЕ on for a two-turn burst | 506 |
 | order (battery_commander): a raid within reach of the covered troops | 5 |
 | order (battery_commander): communications and every launcher reported in | 8 |
-| order (battery_commander): the battery marches: the post stows for it | 2800 |
+| order (battery_commander): the battery marches: the post stows for it | 2 |
+| order (battery_commander): the combat order: К бою! now | 1 |
 | order (battery_commander): the combat order: К маршу! now | 2 |
 | order (battery_commander): the drills the crew needs next | 2 |
 | order (battery_commander): the plan for the regiment's task: he gives the preliminary order: the vehicles to prepare for the march | 2 |
@@ -769,7 +769,6 @@ Written by `simcore/build/helper_coverage data docs/crew/generated/helper_covera
 | report (senior_operator): the nearest echo, every 15 s until a track | 225 |
 | report (senior_operator): К бою: the intercom checked | 39 |
 | report (squad_leader): a report the crew makes when its lamp or input comes on | 4 |
-| wheel (battery_commander): a new echo on the IT-45: take it off with the DT-2 | 4 |
 | wheel (senior_operator): the manual's setting of ЯРКОСТЬ | 39 |
 
 ## Drills the NPC commander hands out that no order of the crew data starts

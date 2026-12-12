@@ -7,7 +7,18 @@
 //   - heard: a word heard at the seat on a net, a line or the intercom that is not the crew's own callout (an order, the
 //     regiment's message, a designation or a report on the battery net);
 //   - contact: a target new in the seat's picture (on its instruments, or told), or one it had dropped coming back;
-//   - board: a new mark on the post's board, for a seat at the post (the board is in the cabin).
+//   - board: a new mark on the post's board, for a seat at the post (the board is in the cabin);
+//   - power: the vehicle's own power cut at the fuel's reserve (the lights, the scopes and the sets go dark round the
+//     seat). The owner's campaign, 11 Dec 2026: the senior operator waited on through the cut, two hours of a march with
+//     his scopes dark, and nothing woke him;
+//   - duty: a duty the seat owes that it did not owe a step before, for a seat a player holds: what its NPC would do now
+//     (ScenarioRunner::NpcDoes, OwedDuties; an NPC acts only on what reaches its seat, and a battery commander's plan's
+//     times are his own). The same campaign played headless at the post's seats: the battery commander waited through his
+//     plan's march, the radio operator through «Свернуть!», the driver through «К бою!», and the post stood hours on them;
+//   - drill: an order's drill handed to the seat a player holds (ScenarioRunner::Hand: the order spoken to him on the
+//     intercom, a crew callout, so not a "heard" wake), each time a new one begins; and its next step come within his
+//     reach while he waited (its equipment ready, its wait over): the post's driver slept three and a half hours on the
+//     AB-1's start, which waits on the set placed, and the post was never on its own power.
 // Each wake has its reason and what reached the seat. The quiet stretches between wakes are measured: the longest, and the
 // share of the session spent in stretches long enough to compress.
 // The director follows the player from seat to seat (FollowPlayer): the seat he holds now (ScenarioRunner::TakeSeat) is
@@ -34,7 +45,7 @@ namespace campaign {
 
 struct Wake {
     double t_s = 0.0;
-    std::string why;     // "heard", "contact", "board"
+    std::string why;     // "heard", "contact", "board", "power", "duty", "drill"
     std::string detail;  // what reached the seat, as the seat has it
 };
 
@@ -102,6 +113,36 @@ public:
             std::snprintf(d, sizeof(d), "mark %04d on the board", m.number);
             now.push_back({r.Time(), "board", d});
         }
+        // The vehicle's power cut at the fuel's reserve: what the seat sees go dark (once, until it comes back).
+        const bool cut = r.Fuel() != nullptr && r.Fuel()->PowerCut();
+        if (cut && !power_cut_) now.push_back({r.Time(), "power", "the vehicle's power cut: the lights, the scopes and the sets dark"});
+        power_cut_ = cut;
+        std::set<std::string> owed;
+        for (const SeatDuty& d : r.OwedDuties(seat_)) {
+            const std::string key = d.Key();
+            owed.insert(key);
+            if (owed_.count(key) == 0) now.push_back({r.Time(), "duty", d.rule.empty() ? d.id : d.rule});  // the status line shows it
+        }
+        owed_.swap(owed);
+        // An order's drill handed to the seat: a new drill, or the same one begun again.
+        if (const ProcedureTracker* t = r.SeatTracker(seat_)) {
+            const Procedure& p = t->GetProcedure();
+            const bool open = !p.id.empty() && !t->IsComplete();
+            const bool begun = open && (p.id != drill_ || !drill_open_ || t->NextIndex() < drill_next_);
+            if (begun) now.push_back({r.Time(), "drill", p.name.empty() ? p.id : p.name});
+            bool ready = false;
+            if (open) {
+                const ProcedureStep& st = p.steps[t->NextIndex()];
+                ready = t->ElapsedSinceStep() + 1e-9 >= st.min_wait_s && r.Console().equipment.AllHold(st.wait_for, r.Console().panel);
+                if (ready && !begun && !drill_ready_ && t->NextIndex() == drill_next_) {
+                    now.push_back({r.Time(), "drill", (p.name.empty() ? p.id : p.name) + ": the next step ready"});
+                }
+            }
+            drill_ = p.id;
+            drill_open_ = open;
+            drill_next_ = t->NextIndex();
+            drill_ready_ = ready;
+        }
         wakes_.insert(wakes_.end(), now.begin(), now.end());
         return now;
     }
@@ -142,6 +183,13 @@ private:
             if (const CrewPicture* p = r.PictureOf(seat_)) {
                 for (const KnownTarget& k : p->All()) known_.insert(k.target);
             }
+            owed_.clear();
+            for (const SeatDuty& d : r.OwedDuties(seat_)) owed_.insert(d.Key());
+            const ProcedureTracker* t = r.SeatTracker(seat_);
+            drill_ = t != nullptr ? t->GetProcedure().id : std::string();
+            drill_open_ = t != nullptr && !drill_.empty() && !t->IsComplete();
+            drill_next_ = t != nullptr ? t->NextIndex() : 0;
+            drill_ready_ = true;  // what the seat had ready already wakes nobody
             return;
         }
     }
@@ -152,6 +200,12 @@ private:
     std::size_t radio_seen_ = 0;  // of RadioTotal()
     std::set<std::string> known_;  // the targets in the seat's picture
     std::set<int> marks_;          // the board's numbers seen
+    bool power_cut_ = false;       // the vehicle's power cut at the last step
+    std::set<std::string> owed_;   // the duties the seat owed at the last step (SeatDuty::Key)
+    std::string drill_;            // the seat's drill at the last step, open or not, and its next step
+    bool drill_open_ = false;
+    std::size_t drill_next_ = 0;
+    bool drill_ready_ = false;     // its next step within reach at the last step
     std::vector<Wake> wakes_;
 };
 

@@ -1,4 +1,5 @@
 // The director (roadmap 15.4, first form): simcore/campaign/director.hpp.
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -157,4 +158,174 @@ SC_TEST("director (O1): it follows the player to the seat he takes; what that se
     campaign::Director fixed("operator");
     fixed.Step(r);
     SC_EXPECT(fixed.Seat() == "operator" && fixed.SeatChanges() == 0);
+}
+
+SC_TEST("director: the vehicle's power cut at the fuel's reserve wakes the seat, once; the crew's words about the fuel do not") {
+    // The owner's campaign (11 Dec 2026): the senior operator waited on through «прошу заправщик» and the power cut at 99 l,
+    // the scopes dark for two hours of the march, and nothing woke him.
+    ScenarioDef def;
+    ConsoleData console;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/osa_arm_drill.json", kData, def, console));
+    def.fuel_fraction = 0.335;  // a litre and a half above the reserve: the turbine burns it in about a minute
+    ScenarioRunner r(std::move(def), std::move(console));
+    SC_EXPECT(r.Fuel() != nullptr);
+    if (r.Fuel() == nullptr) return;
+    campaign::Director d("senior_operator");
+    double cut_s = -1.0;
+    while (!r.Finished() && r.Time() < 300.0) {
+        r.Step(0.1);
+        d.Step(r);
+        if (cut_s < 0.0 && r.Fuel()->PowerCut()) cut_s = r.Time();
+    }
+    const campaign::Wake* power = nullptr;
+    for (const campaign::Wake& w : d.Wakes()) {
+        if (w.why == "power" && power == nullptr) power = &w;
+    }
+    std::printf("    the power cut at %.1f s; woken: %s\n", cut_s, power != nullptr ? power->detail.c_str() : "never");
+    SC_EXPECT(cut_s > 0.0);
+    SC_EXPECT(power != nullptr && std::fabs(power->t_s - cut_s) < 0.11);
+    SC_EXPECT(d.Count("power") == 1);
+}
+
+SC_TEST("director: a player's seat is woken when it comes to owe a duty, once: the battery commander at his plan's preliminary order") {
+    // The owner's campaign played headless at the post's seats (11 Dec 2026): a battery commander waiting was not woken at
+    // his own plan's times, and the march went an hour and a half late.
+    ScenarioDef def;
+    ConsoleData console;
+    std::string e;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_mission_cover.json", kData, def, console, &e));
+    if (!def.has_task) return;
+    ScenarioRunner r(std::move(def), std::move(console));
+    r.TakeSeat("battery_commander", "Player");
+    campaign::Director d("battery_commander");
+    d.FollowPlayer("Player");
+    double owed_s = -1.0;
+    while (r.Time() < 3600.0 && !r.Finished() && owed_s < 0.0) {
+        r.Step(0.05);
+        d.Step(r);
+        for (const SeatDuty& x : r.OwedDuties("battery_commander")) {
+            if (x.id == "order_battery_preliminary") owed_s = r.Time();
+        }
+    }
+    for (int i = 0; i < 20 * 30; ++i) {  // half a minute more of it owed: no second wake
+        r.Step(0.05);
+        d.Step(r);
+    }
+    int woken = 0;
+    double woken_s = -1.0;
+    for (const campaign::Wake& w : d.Wakes()) {
+        if (w.why != "duty" || w.detail.find("preliminary order") == std::string::npos) continue;
+        ++woken;
+        if (woken_s < 0.0) woken_s = w.t_s;
+    }
+    std::printf("    the preliminary order owed at %.1f s; woken for it %d time(s), at %.1f s\n", owed_s, woken, woken_s);
+    for (const campaign::Wake& w : d.Wakes()) {
+        if (w.why == "duty") std::printf("      duty at %.1f s: %s\n", w.t_s, w.detail.c_str());
+    }
+    SC_EXPECT(owed_s > 0.0);
+    SC_EXPECT(woken == 1 && std::fabs(woken_s - owed_s) < 0.06);
+    // Nobody in the seat: the NPC gives it, and nothing is owed or woken for.
+    ScenarioDef def2;
+    ConsoleData console2;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_mission_cover.json", kData, def2, console2, &e));
+    ScenarioRunner npc(std::move(def2), std::move(console2));
+    campaign::Director d2("battery_commander");
+    while (npc.Time() < owed_s + 30.0 && !npc.Finished()) {
+        npc.Step(0.05);
+        d2.Step(npc);
+    }
+    SC_EXPECT(d2.Count("duty") == 0);
+}
+
+SC_TEST("director: a player's seat is woken when an order's drill is handed to it: the post's radio operator at «Свернуть!»") {
+    // The same campaign at the radio operator's seat (11 Dec 2026): he waited through the battery commander's «Пункт
+    // управления свернуть!» (a crew callout, so no "heard" wake), his mast stayed up and the column stood three hours.
+    ScenarioDef def;
+    ConsoleData console;
+    std::string e;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_mission_cover.json", kData, def, console, &e));
+    if (!def.has_task) return;
+    ScenarioRunner r(std::move(def), std::move(console));
+    r.TakeSeat("radio_operator", "Player");
+    campaign::Director d("radio_operator");
+    d.FollowPlayer("Player");
+    double handed_s = -1.0;
+    while (r.Time() < 3600.0 && !r.Finished() && handed_s < 0.0) {
+        r.Step(0.05);
+        d.Step(r);
+        const ProcedureTracker* t = r.SeatTracker("radio_operator");
+        if (t != nullptr && t->GetProcedure().id == "stow_mast" && !t->IsComplete()) handed_s = r.Time();
+    }
+    for (int i = 0; i < 20 * 30; ++i) {  // half a minute more with it open: no second wake
+        r.Step(0.05);
+        d.Step(r);
+    }
+    int woken = 0;
+    double woken_s = -1.0;
+    for (const campaign::Wake& w : d.Wakes()) {
+        if (w.why != "drill" || w.detail.find("mast down") == std::string::npos || w.detail.find("next step ready") != std::string::npos) continue;
+        ++woken;
+        if (woken_s < 0.0) woken_s = w.t_s;
+    }
+    std::printf("    the mast's stowing handed to him at %.1f s; woken for it %d time(s), at %.1f s\n", handed_s, woken, woken_s);
+    SC_EXPECT(handed_s > 0.0);
+    SC_EXPECT(woken == 1 && std::fabs(woken_s - handed_s) < 0.06);
+}
+
+SC_TEST("director: a player waiting on his drill is woken when its next step comes within reach: the post's driver at the AB-1's start") {
+    // The same campaign at the post's driver's seat (11 Dec 2026): at «К бою!» he set the AB-1 down, its start waited on
+    // the set placed, he waited, and nothing woke him for three and a half hours; the post never went on its own power.
+    ScenarioDef def;
+    ConsoleData console;
+    std::string e;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_mission_cover.json", kData, def, console, &e));
+    if (!def.has_task) return;
+    ScenarioRunner r(std::move(def), std::move(console));
+    r.TakeSeat("driver", "Player");
+    campaign::Director d("driver");
+    d.FollowPlayer("Player");
+    const auto drill = [&r]() {
+        const ProcedureTracker* t = r.SeatTracker("driver");
+        return t != nullptr && !t->IsComplete() ? t->GetProcedure().id : std::string();
+    };
+    // He stows the AB-1 for the march as he is told (no step of it waits), then waits for «К бою!»'s drill.
+    while (r.Time() < 4.0 * 3600.0 && !r.Finished() && drill() != "deploy_power") {
+        r.Step(0.05);
+        d.Step(r);
+        const ProcedureTracker* t = r.SeatTracker("driver");
+        if (t != nullptr && !t->IsComplete() && t->GetProcedure().id != "deploy_power") {
+            const ProcedureStep& st = t->GetProcedure().steps[t->NextIndex()];
+            r.SeatSet("driver", st.control_id, st.value);
+        }
+    }
+    SC_EXPECT(drill() == "deploy_power");
+    // Its first step at once (the set down), then he waits.
+    while (r.SeatTracker("driver")->NextIndex() == 0 && r.Time() < 5.0 * 3600.0) {
+        const ProcedureStep& st = r.SeatTracker("driver")->GetProcedure().steps[0];
+        r.SeatSet("driver", st.control_id, st.value);
+        r.Step(0.05);
+        d.Step(r);
+    }
+    const std::size_t woken_before = d.Wakes().size();
+    double placed_s = -1.0;
+    while (r.Time() < 5.0 * 3600.0 && placed_s < 0.0) {
+        r.Step(0.05);
+        d.Step(r);
+        if (r.Console().equipment.IsReady("ab1_placed")) placed_s = r.Time();
+    }
+    for (int i = 0; i < 20 * 30; ++i) {  // half a minute more: no second wake for it
+        r.Step(0.05);
+        d.Step(r);
+    }
+    int woken = 0;
+    double woken_s = -1.0;
+    for (std::size_t i = woken_before; i < d.Wakes().size(); ++i) {
+        const campaign::Wake& w = d.Wakes()[i];
+        if (w.why != "drill" || w.detail.find("the next step ready") == std::string::npos) continue;
+        ++woken;
+        if (woken_s < 0.0) woken_s = w.t_s;
+    }
+    std::printf("    the AB-1 placed at %.1f s; woken for its start %d time(s), at %.1f s\n", placed_s, woken, woken_s);
+    SC_EXPECT(placed_s > 0.0);
+    SC_EXPECT(woken == 1 && std::fabs(woken_s - placed_s) < 0.06);
 }

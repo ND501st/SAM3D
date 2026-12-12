@@ -35,6 +35,8 @@
       "НЛЦ": "эн эл цэ",
       "ТВ": "тэ вэ",
       "ТЗМ": "тэ зэ эм",
+      "АТЗ": "а тэ зэ",
+      "ГСМ": "гэ эс эм",
       "СДЦ": "эс дэ цэ",
       "ЦУ": "цэ у",
       "ПУ": "пэ у",
@@ -50,6 +52,7 @@
       "R-111": "R one one one",
       "TV": "T V",
       "TZM": "T Z M",
+      "ATZ": "A T Z",
       "source": "sam3d: initialisms spelled out (an engine reads ARM as the word 'arm'); radio sets' numbers digit by digit, as the English lines read board numbers",
       "confidence": "estimate"
     }
@@ -63,6 +66,8 @@
     "ТВ": "the TV tracker",
     "АПУ": "the launcher-antenna unit (антенно-пусковое устройство)",
     "ТЗМ": "the transloader (транспортно-заряжающая машина)",
+    "АТЗ": "the fuel tanker (автотопливозаправщик)",
+    "ГСМ": "fuel and lubricants (горюче-смазочные материалы)",
     "ГТА": "the gas-turbine power unit (газотурбинный агрегат)",
     "СДЦ": "moving target indication (селекция движущихся целей)",
     "НЛЦ": "a low-flying target (низколетящая цель)",

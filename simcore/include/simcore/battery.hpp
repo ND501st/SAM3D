@@ -60,7 +60,10 @@ struct BatteryTactics {
     double alongside_offset_m = 8.0;
     double tzm_capacity = 12.0;
     double tzm_fuel_l = 600.0;  // the fuel a TZM carries for the launchers (apart from its missiles)
+    double tzm_fuel_low_l = 150.0;  // less than this on a TZM and the battery commander sends it to the technical battery for fuel
     double fuel_truck_capacity_l = 3800.0;
+    double fuel_truck_low_l = 1900.0;   // less than this on the fuel truck and the battery commander sends it to a fuel depot
+    double fuel_truck_fill_lpm = 250.0; // its pump filling its own tank at the depot
     double slot_tolerance_m = 15.0;
     double breakdown_per_100km = 0.0;  // a fault on the march, each vehicle, per 100 km (0: none; G3.5, a fixed chance while G6 is on hold)
     double repair_s = 1800.0;          // a fault on the march repaired where it stands (by the maintenance vehicle when it has one)
@@ -104,6 +107,10 @@ struct BatteryVehicleDef {
     double stock = -1.0;  // a TZM's missiles (a fuel truck's litres) at the start; < 0: the tactics' full load
     double fuel_l = -1.0; // a TZM's fuel for the launchers at the start; < 0: the tactics' full load
     int missiles = -1;    // a launcher's missiles at the start (a campaign's session resumed: track O, O1); < 0: a full load
+    // A campaign's session resumed (battery_state.hpp): struck out of action before the save (Battery::Strike), and the
+    // neighbour a launcher was merged from (roadmap 21.6; "": the battery's own).
+    bool destroyed = false;
+    std::string merged_from;
 };
 
 // A point of a march plan on the column's route (nav/march.hpp): the start point, a halt, a regulation point, a river
@@ -205,7 +212,8 @@ public:
         // Optional: the board's warning time (board_reading.hpp).
         const std::pair<const char*, double*> optional[] = {
             {"warning_s", &t.warning_s}, {"zone_edge_m", &t.zone_edge_m}, {"short_halt_in_column_m", &t.short_halt_in_column_m},
-            {"halt_interval_max_s", &t.halt_interval_max_s}, {"breakdown_per_100km", &t.breakdown_per_100km}, {"repair_s", &t.repair_s}};
+            {"halt_interval_max_s", &t.halt_interval_max_s}, {"breakdown_per_100km", &t.breakdown_per_100km}, {"repair_s", &t.repair_s},
+            {"tzm_fuel_low_l", &t.tzm_fuel_low_l}, {"fuel_truck_low_l", &t.fuel_truck_low_l}, {"fuel_truck_fill_lpm", &t.fuel_truck_fill_lpm}};
         for (const auto& f : optional) {
             const std::string p = Join("tactics", f.first);
             const json::Value* v = b->Find(f.first);
@@ -344,6 +352,11 @@ public:
             if (d.kind == BatteryVehicleKind::Reload) v.stock = d.stock >= 0.0 ? d.stock : tactics_.tzm_capacity;
             if (d.kind == BatteryVehicleKind::Reload) v.fuel_l = d.fuel_l >= 0.0 ? d.fuel_l : tactics_.tzm_fuel_l;
             if (d.kind == BatteryVehicleKind::Fuel) v.stock = d.stock >= 0.0 ? d.stock : tactics_.fuel_truck_capacity_l;
+            if (d.destroyed) {  // struck before the save: out of action from the start, as Strike left it
+                v.destroyed = true;
+                v.broken = true;
+                v.broken_why = "out of action (struck)";
+            }
             rank_.push_back(vehicles_.size());
             vehicles_.push_back(v);
         }
@@ -419,6 +432,7 @@ public:
         leave_s_ = seconds;
         emplacement_s_ = seconds;
         for (Vehicle& v : vehicles_) {
+            if (v.destroyed) continue;  // struck out of action: never set up again
             v.deployed = true;
             v.dug_in = true;
         }
@@ -503,6 +517,11 @@ public:
         for (Vehicle& v : vehicles_)
             if (v.def.id == id) v.stock = std::max(0.0, stock);
     }
+    // A TZM's fuel for the launchers (filled at the technical battery on its run).
+    void SetTzmFuel(const std::string& id, double litres) {
+        for (Vehicle& v : vehicles_)
+            if (v.def.id == id && v.def.kind == BatteryVehicleKind::Reload) v.fuel_l = std::max(0.0, litres);
+    }
     // The vehicle the battery commander rides in: while it is absent (its crew still stowing) the column does not form.
     void SetLeader(const std::string& id) { leader_ = id; }
     // Its commander has heard and acts: the vehicle leaves its emplacement (if it is still dug in) and goes to its place;
@@ -562,6 +581,11 @@ public:
             v.broken = true;
             v.broken_why = "out of action (" + why + ")";
             v.repair_at_s = -1.0;
+            // The maintenance vehicle struck on its way to a broken-down one, or while repairing it: that one's own crew
+            // mends it alone, as when no fixer was free (MarchWear).
+            for (Vehicle& x : vehicles_) {
+                if (!v.helping.empty() && x.def.id == v.helping && x.broken && !x.destroyed) x.repair_at_s = t + tactics_.repair_s;
+            }
             v.helping.clear();
             v.catching = false;
             v.deployed = false;
@@ -1403,7 +1427,7 @@ private:
             for (Vehicle& c : vehicles_) {
                 if (c.def.id == m.helping) v = &c;
             }
-            if (v == nullptr || !v->broken) {
+            if (v == nullptr || !v->broken || v->destroyed) {  // mended, or struck out of action: nothing to repair
                 m.helping.clear();
                 continue;
             }
@@ -1419,7 +1443,7 @@ private:
         }
         for (std::size_t k = 0; k < vehicles_.size(); ++k) {
             Vehicle& v = vehicles_[k];
-            if (!v.broken || v.repair_at_s < 0.0 || t < v.repair_at_s) continue;
+            if (!v.broken || v.destroyed || v.repair_at_s < 0.0 || t < v.repair_at_s) continue;
             v.broken = false;
             v.broken_why.clear();
             v.repair_at_s = -1.0;
