@@ -175,7 +175,11 @@ SC_TEST("mission session (15.2): the bridges mission with the Pact's air war on 
         SC_EXPECT(p.outcome.report_due);
         SC_EXPECT(p.outcome.reported || p.out_s > r.Time() - 600.0);  // the last one back may still be on its way up
         if (!p.outcome.reported) continue;
-        SC_EXPECT(p.report_s >= p.out_s && p.report_s < p.out_s + 600.0);
+        // Sent within minutes of the raid's end, or, back while the battery was on the march (its radios silent), of its
+        // report ready at the position.
+        std::printf("    package %d back at %.0f s, the battery ready at %.0f s, its combat report sent at %.0f s\n", p.package_id, p.out_s,
+                    r.TaskReadyS(), p.report_s);
+        SC_EXPECT(p.report_s >= p.out_s && p.report_s < std::max(p.out_s, r.TaskReadyS()) + 600.0);
         const ScenarioRunner::CombatReportSent* sent = r.CombatReportOf(p.package_id);
         SC_EXPECT(sent != nullptr && sent->sent_s == p.report_s);
         int claimed = 0;
