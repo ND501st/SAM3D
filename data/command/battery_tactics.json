@@ -158,6 +158,17 @@
       "source": "sam3d estimate: no source found yet for the ATZ-3.8-131's pump",
       "confidence": "estimate",
       "notes": "The ATZ fills its own tank at the depot with its pump at this rate (campaign/stocks.hpp, SupplyRun::StartFuel): about 15 min from empty. To be sourced; the launchers are still refuelled at the Osa's own refuel_lpm (data/procedures/osa_ak.json)."
+    },
+    "march_search_turn_s": {
+      "value": 1800,
+      "source": "voenizdat_osa_1991 p233 («на марше часть расчетов боевых машин может вести радиолокационную разведку с использованием СОЦ»); p17 (the range, at least 250 km on dirt roads, counts 2 h of the equipment worked from the turbine); p16 (from the march into combat within 4 min, the turbine's start included). The turn's length is a sam3d game value",
+      "confidence": "medium",
+      "notes": "Battery::SearchesOnMarch. The march order names the launchers in their order of march; each turn of this length passes the search on the move to the next march_searchers of them, the others driving with their equipment and turbine off. Four launchers one at a time work the turbine a quarter of the march, about p17's 2 h in the 8 h of a 250 km march at 30 km/h. With an air attack expected (the column opened) or a hostile known within threat_range_m every launcher searches. Before, every launcher searched the whole march and ran its tank to the reserve 70-90 min in (docs/PLAYTEST_PLAN.md 8.4)."
+    },
+    "march_searchers": {
+      "value": 1,
+      "source": "voenizdat_osa_1991 p233 (part of the crews search on the march); how many at once is a sam3d game value",
+      "confidence": "estimate"
     }
   }
 }

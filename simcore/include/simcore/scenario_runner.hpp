@@ -14531,6 +14531,28 @@ private:
         if (m == Battery::Mode::Waiting) return false;
         return v->absent || std::hypot(v->goal.x - v->position.x, v->goal.y - v->position.y) > 2.0;
     }
+    // On the battery's march (its column forming, marching or at a halt), whether his launcher searches on the move: its
+    // turn by the march order (Battery::SearchesOnMarch: part of the crews, voenizdat_osa_1991 p233), or a hostile he
+    // knows of within the battery's threat range. Out of its turn it drives with the equipment and the turbine off (the
+    // range of p17 counts 2 h of the turbine in 250 km; p16: into combat within 4 min, the turbine's start included).
+    // Off the march (alone, or driving to its place to deploy) it searches as before.
+    bool OwnSearchesOnMarch() {
+        if (!InColumn()) return true;
+        const Battery* b = battery_ && def_.battery_drive_own ? battery_.get() : OrdersBattery();
+        if (b == nullptr) return true;
+        const Battery::Mode m = b->CurrentMode();
+        if (m != Battery::Mode::Forming && m != Battery::Mode::Marching && m != Battery::Mode::Halted) return true;
+        const Battery::Vehicle* own = b == battery_.get() && def_.battery_drive_own ? b->Own() : b->Find(linked_id_);
+        // His turn now, or coming within the time to get ready from the march (deploy_s, the turbine's start included):
+        // he switches on ahead of it, so the search goes on from one launcher to the next.
+        if (own == nullptr || b->SearchesOnMarch(own->def.id, time_) || b->SearchesOnMarch(own->def.id, time_ + b->Tactics().deploy_s)) {
+            return true;
+        }
+        for (const KnownTarget& k : pictures_[Cmdr()].Recent(time_, 60.0)) {
+            if (!k.friendly && k.has_range && k.range_m <= b->Tactics().threat_range_m) return true;
+        }
+        return false;
+    }
     void ThinkAsCommander() {
         npc_next_think_s_ = time_ + 1.0;
         // A stop while the battery forms its column or marches is not a halt: nobody deploys for it.
@@ -14624,7 +14646,8 @@ private:
         npc_burst_off_ = burst_off;
         // The radios: the commander's set off with a command net to hear (a scenario that starts them off).
         if (c2_ && console_.panel.Get("radio.right.power") == 0) NpcGive("order_radio_on", 120.0);
-        const CrewTask* task = def_.crew_data.FindTask(halted ? (silent || burst_off ? "ready_silent" : "ready_halted") : "searching_on_march");
+        const char* on_move = OwnSearchesOnMarch() ? "searching_on_march" : "cold";
+        const CrewTask* task = def_.crew_data.FindTask(halted ? (silent || burst_off ? "ready_silent" : "ready_halted") : on_move);
         if (task != nullptr && !stowing) {
             const DrillPlan plan = drill_->Plan(drill_->GoalFor(*task), console_.panel, console_.equipment);
             const bool was_quiet = quiet_orders_;

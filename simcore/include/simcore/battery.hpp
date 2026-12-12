@@ -67,6 +67,10 @@ struct BatteryTactics {
     double slot_tolerance_m = 15.0;
     double breakdown_per_100km = 0.0;  // a fault on the march, each vehicle, per 100 km (0: none; G3.5, a fixed chance while G6 is on hold)
     double repair_s = 1800.0;          // a fault on the march repaired where it stands (by the maintenance vehicle when it has one)
+    // On the march part of the launchers search on the move, the rest with their power off (Battery::SearchesOnMarch):
+    // each turn this long, this many at a time (0: every launcher searches the whole march, as before).
+    double march_search_turn_s = 0.0;
+    double march_searchers = 1.0;
 };
 
 enum class BatteryVehicleKind { Launcher, Reload, CommandPost, Maintenance, Fuel };
@@ -213,7 +217,8 @@ public:
         const std::pair<const char*, double*> optional[] = {
             {"warning_s", &t.warning_s}, {"zone_edge_m", &t.zone_edge_m}, {"short_halt_in_column_m", &t.short_halt_in_column_m},
             {"halt_interval_max_s", &t.halt_interval_max_s}, {"breakdown_per_100km", &t.breakdown_per_100km}, {"repair_s", &t.repair_s},
-            {"tzm_fuel_low_l", &t.tzm_fuel_low_l}, {"fuel_truck_low_l", &t.fuel_truck_low_l}, {"fuel_truck_fill_lpm", &t.fuel_truck_fill_lpm}};
+            {"tzm_fuel_low_l", &t.tzm_fuel_low_l}, {"fuel_truck_low_l", &t.fuel_truck_low_l}, {"fuel_truck_fill_lpm", &t.fuel_truck_fill_lpm},
+            {"march_search_turn_s", &t.march_search_turn_s}, {"march_searchers", &t.march_searchers}};
         for (const auto& f : optional) {
             const std::string p = Join("tactics", f.first);
             const json::Value* v = b->Find(f.first);
@@ -373,6 +378,33 @@ public:
     const EmissionRegime& Regime() const { return regime_; }
     int RegimeOrders() const { return regime_orders_; }
     bool AirThreat() const { return air_threat_; }
+    // Whether a launcher searches on the move now: «на марше часть расчетов боевых машин может вести радиолокационную
+    // разведку с использованием СОЦ» (voenizdat_osa_1991 p233), and the range of p17 counts 2 h of the turbine in a
+    // 250 km march, so most of the way a launcher drives with its power off. The march order names the launchers in their
+    // order of march; from its time each turn of `march_search_turn_s` passes the search to the next `march_searchers`.
+    // The turns hold under a raid warning that stands for hours (the column opened, p232): a crew searches out of its
+    // turn only for a target near (the caller's: ScenarioRunner::OwnSearchesOnMarch). True for a vehicle not in the
+    // turns (by its id or call sign), and with the turns off (0).
+    bool SearchesOnMarch(const std::string& id, double t) const {
+        if (tactics_.march_search_turn_s <= 0.0 || march_ordered_s_ < 0.0) return true;
+        std::string key = id;
+        for (const Vehicle& v : vehicles_) {
+            if (v.def.callsign == id) key = v.def.id;
+        }
+        const std::size_t n = march_roster_.size();
+        std::size_t at = n;
+        for (std::size_t i = 0; i < n; ++i) {
+            if (march_roster_[i] == key) at = i;
+        }
+        if (at == n) return true;
+        const std::size_t at_once = static_cast<std::size_t>(std::max(1.0, std::round(tactics_.march_searchers)));
+        if (at_once >= n) return true;
+        const double turns = std::floor(std::max(0.0, t - march_ordered_s_) / tactics_.march_search_turn_s);
+        const std::size_t first = static_cast<std::size_t>(std::fmod(turns * static_cast<double>(at_once), static_cast<double>(n)));
+        return (at + n - first) % n < at_once;
+    }
+    // The launchers in the march's turns, in their order of march (empty: no march ordered yet).
+    const std::vector<std::string>& MarchRoster() const { return march_roster_; }
     double Spacing() const { return air_threat_ ? tactics_.threat_spacing_m : tactics_.march_spacing_m; }
     const Vehicle* Find(const std::string& id) const {
         for (const Vehicle& v : vehicles_)
@@ -687,6 +719,7 @@ public:
                 for (const BatteryMarchPoint& p : points_) passings_.push_back({p.kind, p.name, -1.0, -1.0});
                 next_point_ = 0;
                 SetOrderOfMarch(o.order);
+                MarchTurns(t);
                 BuildArcs();
                 lead_s_ = Spacing() * static_cast<double>(vehicles_.size() - 1);
                 mode_ = Mode::Forming;
@@ -1098,6 +1131,19 @@ private:
     }
 
     // The order of march by vehicle id: each named vehicle in its place, the others after them as listed.
+    // The march order's turns at searching on the move: the launchers in the column, in their order of march.
+    void MarchTurns(double t) {
+        march_ordered_s_ = t;
+        std::vector<std::pair<std::size_t, std::string>> in_order;
+        for (std::size_t k = 0; k < vehicles_.size(); ++k) {
+            const Vehicle& v = vehicles_[k];
+            if (v.def.kind != BatteryVehicleKind::Launcher || v.detached || v.destroyed) continue;
+            in_order.emplace_back(rank_[k], v.def.id);
+        }
+        std::sort(in_order.begin(), in_order.end());
+        march_roster_.clear();
+        for (const auto& r : in_order) march_roster_.push_back(r.second);
+    }
     void SetOrderOfMarch(const std::vector<std::string>& order) {
         std::size_t place = 0;
         std::vector<bool> placed(vehicles_.size(), false);
@@ -1378,6 +1424,8 @@ private:
     std::vector<Vehicle> vehicles_;
     Mode mode_ = Mode::Waiting;
     bool air_threat_ = false;
+    double march_ordered_s_ = -1.0;          // the last march order (its turns at searching count from it)
+    std::vector<std::string> march_roster_;  // the launchers in those turns, in their order of march
     EmissionRegime regime_;
     EmissionRegime before_silence_;
     int regime_orders_ = 0;

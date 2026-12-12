@@ -381,6 +381,64 @@ SC_TEST("opening march (O6): the Osa's crew hears «К маршу!» on the batt
     SC_EXPECT(osa->Oriented() && osa->OrientedAtHalt() && osa->Engagement().QcKnown());
 }
 
+SC_TEST("opening march (O6): on the march the Osa searches only in its turn, its turbine off between, and keeps its fuel above the reserve") {
+    // The playtest (11 Dec 2026, docs/PLAYTEST_PLAN.md 8.4): every launcher searched the whole march, the turbine and the
+    // drive burning 100 l/h, so the Osa's power was cut 70-90 min into each war's opening march and it drove on without
+    // its scopes. Part of the crews search on the march (voenizdat_osa_1991 p233), in the march order's turns.
+    campaign::CampaignsData cd;
+    std::string e;
+    SC_EXPECT(campaign::LoadCampaignsData(kData, "campaign/campaigns.json", cd, &e));
+    campaign::MissionSessionDef md;
+    campaign::CampaignSave header;
+    SC_EXPECT(campaign::NewCampaign(cd, "nato", kData, "osa:commander", md, header, &e));
+    campaign::MissionSession s;
+    SC_EXPECT(s.Start(md, kData, &e));
+    ScenarioRunner* osa = s.Osa();
+    SC_EXPECT(osa != nullptr && osa->Fuel() != nullptr);
+    if (osa == nullptr || osa->Fuel() == nullptr) return;
+    const ScenarioRunner& post = s.Runner();
+    double marching_s = 0.0, turbine_s = 0.0, turn_s = 0.0, turn_searching_s = 0.0, off_turn_s = 0.0, off_turn_turbine_s = 0.0;
+    double cut_marching_s = 0.0, fuel_at_march_l = -1.0, deployed_s = -1.0, warned_s = 0.0;
+    const double dt = 0.5;
+    while (osa->Time() < 10.0 * 3600.0) {
+        s.Step(dt);
+        const Battery* b = post.GetBattery();
+        const Battery::Vehicle* v = b != nullptr ? b->Find(s.OsaCallsign()) : nullptr;
+        if (v == nullptr) break;
+        if (b->CurrentMode() == Battery::Mode::Marching && !v->absent && v->speed_mps > 0.1) {
+            if (fuel_at_march_l < 0.0) fuel_at_march_l = osa->Fuel()->LevelL();
+            const bool turbine = osa->Console().equipment.State("gta") != SubsystemState::Off;
+            const bool searching = osa->Console().equipment.IsReady("soc_transmitter");
+            marching_s += dt;
+            turbine_s += turbine ? dt : 0.0;
+            cut_marching_s += osa->Fuel()->PowerCut() ? dt : 0.0;
+            // In its turn, and well out of its turns (10 min from either end: the next in turn switches on ahead of it,
+            // the last one's crew switches off after it). The war's raid warning stands the whole march: the turns hold.
+            const bool mine = b->SearchesOnMarch(s.OsaCallsign(), osa->Time());
+            if (b->AirThreat()) warned_s += dt;
+            if (mine) {
+                turn_s += dt;
+                turn_searching_s += searching ? dt : 0.0;
+            } else if (!b->SearchesOnMarch(s.OsaCallsign(), osa->Time() + 600.0) && !b->SearchesOnMarch(s.OsaCallsign(), osa->Time() - 600.0)) {
+                off_turn_s += dt;
+                off_turn_turbine_s += turbine ? dt : 0.0;
+            }
+        }
+        if (marching_s > 600.0 && v->deployed && deployed_s < 0.0) deployed_s = osa->Time();
+        if (deployed_s > 0.0) break;
+    }
+    std::printf("    marching %.0f s from %.0f l: turbine on %.0f s; in its turns %.0f s, searching %.0f s; well out of them %.0f s, turbine on %.0f s; "
+                "power cut on the march %.0f s; deployed at %.0f s with %.0f l; under the raid warning %.0f s\n",
+                marching_s, fuel_at_march_l, turbine_s, turn_s, turn_searching_s, off_turn_s, off_turn_turbine_s, cut_marching_s, deployed_s,
+                osa->Fuel()->LevelL(), warned_s);
+    SC_EXPECT(marching_s > 3600.0);
+    SC_EXPECT(turbine_s < 0.5 * marching_s);
+    SC_EXPECT(turn_s > 0.0 && turn_searching_s > 0.6 * turn_s);
+    SC_EXPECT(off_turn_s > 0.0 && off_turn_turbine_s < 0.1 * off_turn_s);  // a target near puts it on out of turn
+    SC_EXPECT(cut_marching_s == 0.0);
+    SC_EXPECT(deployed_s > 0.0);
+}
+
 SC_TEST("opening march (O6): a player commander following the helper gives «К маршу!» once; his crew stows and the Osa leaves with the battery") {
     // The owner's campaign (4 Dec 2026): the helper owed «К маршу!» again every step while the crew stowed, the player gave
     // it again each time, every stowing drill began afresh, and the Osa left an hour behind its battery.
