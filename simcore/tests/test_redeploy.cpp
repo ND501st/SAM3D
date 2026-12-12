@@ -439,6 +439,16 @@ SC_TEST("regiment's picture (18.2-18.3): the analysts name a corridor, aircraft 
     SC_EXPECT(d.task.main == "lazne_woods" && d.task.reserve.size() == 2);
     if (d.task.reserve.size() == 2) SC_EXPECT(d.task.reserve[0] == "vrbice_crossroads" && d.task.reserve[1] == "rava_marshes");
     SC_EXPECT(d.task.emission == "silent" && d.task.task_text.find("the north-west") != std::string::npos);
+    // Against NATO it roves between its points (voenizdat_osa_1991 p238's roaming crew); a rule that roves against nobody
+    // lies at the main point.
+    SC_EXPECT(d.task.roving && d.task.task_text.find("roving between") != std::string::npos && d.task.short_ru.find("кочующая") != std::string::npos);
+    {
+        campaign::TaskingRules still = Only("corridor_ambush");
+        for (campaign::TaskingRule& r : still.rules) r.roving_against.clear();
+        campaign::RegimentTasking fixed = Regiment(still);
+        const campaign::TaskingDecision f = fixed.Decide(p, &holds, 0.0, true);
+        SC_EXPECT(f.give && !f.task.roving && f.task.task_text.find("roving") == std::string::npos);
+    }
     bool counted = false;
     for (const std::string& w : d.task.reasons) counted = counted || w.find("4 raids by aircraft reported from the north-west") != std::string::npos;
     SC_EXPECT(counted);

@@ -94,6 +94,7 @@ struct TaskingRule {
     double forward_m = 0.0;              // bounds: at least this much nearer the front's line than the main
     double lasts_h = 0.0;                // the task's length (> 0: a temporary task; the one held before it comes back)
     std::string vehicle;                 // detach_one: the launcher detached ("": the last in the task's sectors)
+    std::vector<std::string> roving_against;  // ambush: the adversaries against whom it roves between its points (18.3)
     std::string task_text;               // the new task's words ({place} its place's name, {entry} the raids' entry)
     std::string short_ru;                // and in the radio's short form
     // relief: the reserve battery (its name and where it comes from) and the rest at the rear (positions[0])
@@ -194,6 +195,7 @@ public:
             if (!r.Is(json::Type::Object) ||
                 !Keys(r, p, {"id", "when", "task", "task_file", "urgent", "ready_in_s", "reason", "positions", "back_m", "readiness", "readiness_text",
                              "emission", "work_s", "grade_at_least", "grade_at_most", "trust_at_least", "trust_below", "fire", "weights", "departure",
+                             "roving_against",
                              "threshold", "min_raids", "window_h", "ratio", "near_m", "days_in_line", "missiles_below", "forward_m", "lasts_h",
                              "vehicle", "task_text", "short_ru", "reserve_unit", "reserve_from", "rest_h", "report_via", "source", "confidence", "notes"}) ||
                 !Provenance(r, p) || !RequireString(r, p, "id", t.id) || !RequireString(r, p, "when", t.when) ||
@@ -215,7 +217,8 @@ public:
                 return false;
             }
             const auto any = [](const std::string&) { return std::string(); };
-            if (!StringList(r, p, "positions", t.positions, any)) return false;
+            if (!StringList(r, p, "positions", t.positions, any) || !StringList(r, p, "roving_against", t.roving_against, any)) return false;
+            if (!t.roving_against.empty() && t.task != "ambush") return Fail(p + ".roving_against", "only with \"task\": \"ambush\"");
             if (const json::Value* w = r.Find("weights")) {  // O7: the doctrine profile, by adversary
                 if (!w->Is(json::Type::Object)) return Fail(p + ".weights", "an object: adversary -> weight");
                 for (std::size_t k = 0; k < w->keys.size(); ++k) {
@@ -736,8 +739,10 @@ inline BatteryTask SinglesTask(const BatteryTask& now, const TaskingRule& rule, 
 }
 
 // An ambush on the enemy's route (the rule's prepared points, the first the main), the radars silent until the moment.
+// Roving (18.3, voenizdat_osa_1991 p238: a roaming crew is given its area, route, positions and how long it stays on each):
+// the battery moves between the points every ambush_dwell_s of its tactics.
 inline BatteryTask AmbushTask(const BatteryTask& now, const TaskingRule& rule, const std::string& entry, const PlaceWords& name, const std::string& fact,
-                              const std::string& main = std::string()) {
+                              const std::string& main = std::string(), bool roving = false) {
     BatteryTask out = now;
     out.id = detail::O7Id(now, rule);
     out.kind = TaskKind::Ambush;
@@ -753,11 +758,11 @@ inline BatteryTask AmbushTask(const BatteryTask& now, const TaskingRule& rule, c
     out.dummies.clear();
     out.tzm_place.clear();
     out.detached.clear();
-    out.roving = false;
-    out.task_text = detail::FillTaskText(rule.task_text.empty() ? "lie in ambush at {place} on the route from {entry}, the radars silent until the moment"
-                                                                : rule.task_text,
-                                         name ? name(out.main) : out.main, entry);
-    out.short_ru = "засада, РЛС не включать до команды";
+    out.roving = roving;
+    const char* text = roving ? "lie in ambush on the route from {entry}, roving between {place} and the other prepared points, the radars silent until the moment"
+                              : "lie in ambush at {place} on the route from {entry}, the radars silent until the moment";
+    out.task_text = detail::FillTaskText(rule.task_text.empty() ? std::string(text) : rule.task_text, name ? name(out.main) : out.main, entry);
+    out.short_ru = roving ? "кочующая засада, РЛС не включать до команды" : "засада, РЛС не включать до команды";
     detail::FromRule(out, rule, fact);
     if (rule.emission.empty()) out.emission = "silent";
     out.reconnoitre = true;
@@ -1170,7 +1175,8 @@ private:
                         if (recent(x) && !x.helicopters && x.entry == entry && x.has_entry_at) legs.push_back({x.entry_at, x.at});
                     }
                     const std::string main = detail::NearestToLegs(r.positions, legs, place_at_);
-                    d.task = AmbushTask(*holds, r, entry, name, std::to_string(by_entry[entry]) + " raids by aircraft reported from " + entry, main);
+                    const bool rove = std::find(r.roving_against.begin(), r.roving_against.end(), pic.adversary) != r.roving_against.end();
+                    d.task = AmbushTask(*holds, r, entry, name, std::to_string(by_entry[entry]) + " raids by aircraft reported from " + entry, main, rove);
                 } else {
                     d.task = AmbushTask(*holds, r, entry, name, std::to_string(by_entry[entry]) + " helicopter raids reported from " + entry);
                 }

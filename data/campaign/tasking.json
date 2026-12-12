@@ -290,8 +290,9 @@
       "departure": 0.5,
       "emission": "silent",
       "weights": { "rebels": 0.3, "neutral": 0.5, "warsaw_pact": 0.7, "nato": 0.7 },
+      "roving_against": [ "warsaw_pact", "nato" ],
       "reason": "The analysts name a corridor: the enemy's raids came in by the same way again and again. Lie in ambush on it, radars silent.",
-      "source": "vr_1985_jurica_ad_on_the_move pp. 46-50 (fire ambushes and decoy firing positions); sam3d estimate (the trigger's four raids, window_h, lasts_h, ready_in_s, departure and the weights: 0.7 against the Pact and NATO, whose packages fly planned routes, so the rule clears the 0.5 threshold for a willing commander; 0.5 and below never does with departure 0.5)",
+      "source": "vr_1985_jurica_ad_on_the_move pp. 46-50 (fire ambushes and decoy firing positions); voenizdat_osa_1991 p238 (a roaming crew given its area, route, positions and how long it stays on each) and docs/research/OSA_RESEARCH_2026-10.md section 7 (an ambush from several prepared points, or pairs roving between them); sam3d estimate (roving against the Pact and NATO, whose reconnaissance and ELINT find a battery that stays; the trigger's four raids, window_h, lasts_h, ready_in_s, departure and the weights: 0.7 against the Pact and NATO, whose packages fly planned routes, so the rule clears the 0.5 threshold for a willing commander; 0.5 and below never does with departure 0.5)",
       "confidence": "estimate",
       "notes": "Roadmap 18.2-18.3, first form (docs/campaign/03_THE_BATTERY_MISSION.md section 1: the same way in four times or more): the raids by aircraft the warning net reported to the regiment, counted by their way in over the window; the main point the prepared one nearest the way they flew (from where they came in to what they went for), the others its reserve; for a day, then the task held before."
     },
