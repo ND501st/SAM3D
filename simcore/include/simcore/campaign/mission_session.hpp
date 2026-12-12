@@ -1198,6 +1198,18 @@ private:
             }
             if (r.TaskReadyS() >= 0.0) outcomes_.Covered(covered_place_, dt, Function(covered_object_));
         }
+        // A covered march (14.6): its column ready at the end against the plan's ready-by, its vehicles struck on the way.
+        if (r.HasTask() && r.Def().task.kind == TaskKind::CoverMarch && r.TaskPlan().planned) {
+            const std::string& task = r.Def().task.id;
+            if (task != column_task_) {
+                column_task_ = task;
+                column_struck0_ = r.VehiclesStruck();
+                const nav::Anchor* a = r.Nav() != nullptr ? r.Nav()->GetAnchors().Find(r.TaskPlan().to_place) : nullptr;
+                outcomes_.Column(task, a != nullptr ? a->name : r.TaskPlan().to_place, r.TaskPlan().ready_by_s);
+            }
+            outcomes_.ColumnStruck(task, r.VehiclesStruck() - column_struck0_);
+            if (r.TaskReadyS() >= 0.0) outcomes_.ColumnReady(task, r.TaskReadyS());
+        }
         // The troops covered (14.6): each raid near them once over, warned or not, under the place the task covers.
         const std::vector<ScenarioRunner::CoveredRaid>& raids = r.CoveredRaids();
         for (; troops_raids_seen_ < raids.size() && raids[troops_raids_seen_].end_s >= 0.0; ++troops_raids_seen_) {
@@ -3045,6 +3057,8 @@ private:
     int glows_ = 0;
     OutcomeLedger outcomes_;
     std::string covered_place_;     // the task's covered place the ledger has
+    std::string column_task_;       // the covered march the ledger has (14.6)
+    int column_struck0_ = 0;        // the battery's vehicles struck before its order
     std::string covered_object_;    // its theatre object
     std::string covered_name_;      // its name, as the regiment says it
     int covered_band_ = -1;         // its state as the battery was last told (CoveredBand), -1 no covered object

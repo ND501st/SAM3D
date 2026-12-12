@@ -121,6 +121,24 @@ SC_TEST("outcomes (14.6): troops covered: the raids that came within reach of th
     SC_EXPECT(quiet.Text().find("within reach of the troops") == std::string::npos);
 }
 
+SC_TEST("outcomes (14.6): a march covered: the column ready at its end against the ready-by, and its vehicles struck on the way") {
+    campaign::OutcomeLedger l;
+    SC_EXPECT(l.Text().find("no object covered") != std::string::npos);
+    l.Column("bty21_march", "Dombas crossroads", 7200.0);
+    l.Column("bty21_march", "elsewhere", 1.0);  // once per task
+    SC_EXPECT(l.Columns().size() == 1 && l.Columns()[0].to == "Dombas crossroads");
+    SC_EXPECT(l.Text().find("the march to Dombas crossroads (bty21_march): not yet ready at its end; 0 of the column's vehicles struck") != std::string::npos);
+    SC_EXPECT(l.Text().find("no object covered") == std::string::npos);
+    l.ColumnStruck("bty21_march", 1);
+    l.ColumnReady("bty21_march", 7200.0 + 600.0);
+    l.ColumnReady("bty21_march", 9000.0);       // the first readiness counts
+    l.ColumnStruck("bty21_march", 3);           // struck at the end: not on the way
+    SC_EXPECT(l.Text().find("ready 10 min after the ready-by; 1 of the column's vehicles struck on the way") != std::string::npos);
+    l.Column("bty21_march_2", "Kesmark", 7200.0);
+    l.ColumnReady("bty21_march_2", 6900.0);
+    SC_EXPECT(l.Text().find("the march to Kesmark (bty21_march_2): ready on time (5 min before the ready-by)") != std::string::npos);
+}
+
 SC_TEST("outcomes (14.6, 16.1): reconnaissance denied: a recce shot down with its photographs, by the battery or another, and what got home") {
     airwar::Package p;
     p.id = 12;

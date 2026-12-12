@@ -51,6 +51,16 @@ struct CoveredAsset {
     double warned_after_s = 0.0;  // summed: from the first in reach to the warning (0 when it stood already)
 };
 
+// A march the battery covered (roadmap 14.6; 03_THE_BATTERY_MISSION.md: the column arrives on time, unhurt): when it was
+// to be ready at the march's end, when it was, and the column's vehicles the enemy struck on the way.
+struct ColumnCovered {
+    std::string task;      // the task's id
+    std::string to;        // the march's end, as its place is named
+    double due_s = 0.0;    // the plan's ready-by (session seconds)
+    double ready_s = -1.0; // ready at the end («к бою готова»; < 0: not yet)
+    int struck = 0;        // the battery's vehicles struck from the order to the end
+};
+
 // One enemy package that came at the battery: what it brought, spent and lost, and why it came.
 struct PackageLedger {
     int id = 0;
@@ -346,6 +356,29 @@ public:
         ++a->raids_warned;
         a->warned_after_s += std::max(0.0, after_s);
     }
+    // A covered march (once per task): its end and its ready-by.
+    void Column(const std::string& task, const std::string& to, double due_s) {
+        for (const ColumnCovered& c : columns_) {
+            if (c.task == task) return;
+        }
+        ColumnCovered c;
+        c.task = task;
+        c.to = to;
+        c.due_s = due_s;
+        columns_.push_back(c);
+    }
+    // The column's vehicles struck so far on the march (kept until it is ready at the end), then ready there.
+    void ColumnStruck(const std::string& task, int struck) {
+        if (ColumnCovered* c = MutableColumn(task)) {
+            if (c->ready_s < 0.0) c->struck = std::max(c->struck, struck);
+        }
+    }
+    void ColumnReady(const std::string& task, double ready_s) {
+        if (ColumnCovered* c = MutableColumn(task)) {
+            if (c->ready_s < 0.0) c->ready_s = ready_s;
+        }
+    }
+    const std::vector<ColumnCovered>& Columns() const { return columns_; }
     // The working share an object is in use at (a bridge's logistics.bridge_open; 0.5 by default).
     void SetInUseAt(double share) { in_use_at_ = share; }
     // `dt_s` with the battery ready for action on its task covering `place`; the object's working share now. Back in use
@@ -426,7 +459,18 @@ public:
     std::string Text(const SuppressionCheck* end = nullptr, const airwar::BatteryCost* cost = nullptr) const {
         std::string out = "The battery's two outcomes (from the truth, for the debrief; nobody in the battery knows them):\n";
         out += "  Assets kept:\n";
-        if (assets_.empty()) out += "    no object covered\n";
+        if (assets_.empty() && columns_.empty()) out += "    no object covered\n";
+        for (const ColumnCovered& c : columns_) {
+            out += "    the march to " + c.to + " (" + c.task + "): ";
+            if (c.ready_s < 0.0) {
+                out += "not yet ready at its end";
+            } else {
+                const long long late_min = std::llround((c.ready_s - c.due_s) / 60.0);
+                out += late_min <= 0 ? "ready on time (" + std::to_string(-late_min) + " min before the ready-by)"
+                                     : "ready " + std::to_string(late_min) + " min after the ready-by";
+            }
+            out += "; " + std::to_string(c.struck) + " of the column's vehicles struck on the way\n";
+        }
         for (const CoveredAsset& a : assets_) {
             out += "    " + a.name + " (" + a.place + "): covered " + Hours(a.covered_h) + ", " +
                    (a.covered_h > 0.0 ? Pct(a.working_h / a.covered_h) + " of it working" : std::string("never ready over it")) +
@@ -526,6 +570,12 @@ private:
         }
         return nullptr;
     }
+    ColumnCovered* MutableColumn(const std::string& task) {
+        for (ColumnCovered& c : columns_) {
+            if (c.task == task) return &c;
+        }
+        return nullptr;
+    }
     static std::string Hours(double h) {
         char b[32];
         std::snprintf(b, sizeof(b), "%.1f h", h);
@@ -543,6 +593,7 @@ private:
     }
 
     std::vector<CoveredAsset> assets_;
+    std::vector<ColumnCovered> columns_;
     double in_use_at_ = 0.5;  // sam3d, as logistics.bridge_open: the share an object is in use at
     std::vector<PackageLedger> packages_;
     std::vector<SuppressionCheck> checks_;
