@@ -96,6 +96,10 @@ private:
             pending_until_s_ = d.end_s + kPendingS;
         }
         osa_->SetPostNetUp(post_->PostBatteryNetUp());
+        post_->SetExternalOnNet(callsign_, osa_->HearsBatteryNet());  // 21.5: the post's clock for it
+        for (const auto& m : post_->TakeMessengerTold()) {
+            if (m.first == callsign_) osa_->HearMessengerFromPost(m.second);
+        }
         osa_->HearPostOutOfAction(post_->PostCommandLost());  // 21.5: the next senior
         for (const std::string& cs : osa_->TakeCommandTaken()) post_->ExternalTookCommand(cs);
         for (const std::string& cs : post_->TakeCommandTaken()) osa_->HearCommandTaken(cs);

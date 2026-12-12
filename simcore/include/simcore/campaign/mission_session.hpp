@@ -2033,6 +2033,10 @@ private:
             if (d.callsign == osa_callsign_) osa.RelayDesignation(d.mark, d.start_s, d.end_s);
         }
         osa.SetPostNetUp(post.PostBatteryNetUp());
+        post.SetExternalOnNet(osa_callsign_, osa.HearsBatteryNet());  // 21.5: the post's clock for it
+        for (const auto& m : post.TakeMessengerTold()) {
+            if (m.first == osa_callsign_) osa.HearMessengerFromPost(m.second);
+        }
         osa.HearPostOutOfAction(post.PostCommandLost());  // 21.5: the next senior
         for (const std::string& cs : osa.TakeCommandTaken()) post.ExternalTookCommand(cs);
         for (const std::string& cs : post.TakeCommandTaken()) osa.HearCommandTaken(cs);

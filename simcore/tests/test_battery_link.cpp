@@ -133,6 +133,38 @@ SC_TEST("battery link: with the post's battery net off the air the Osa hears no 
     SC_EXPECT(Count(link->Post().Debrief(), "21  target ") == 0);
 }
 
+SC_TEST("battery link (21.5): the Osa's sets off the battery net: the post's clock runs for it, its calls, then a man in a vehicle") {
+    std::unique_ptr<BatteryLink> link = LoadLink();
+    SC_EXPECT(link != nullptr);
+    if (!link) return;
+    link->Osa().KeepRunningTo(3600.0);
+    link->Post().KeepRunningTo(3600.0);
+    while (!link->Osa().HearsBatteryNet() && link->Osa().Time() < 900.0 && !link->Finished()) link->Step(0.1);
+    const double on_s = link->Osa().Time();
+    SC_EXPECT(link->Osa().HearsBatteryNet());
+    if (!link->Osa().HearsBatteryNet()) return;
+    link->Step(0.1);  // the post has had it on the net
+    ConsoleData& oc = link->Osa().Console();
+    double out_s = -1.0, sent_s = -1.0;
+    while (link->Osa().Time() < on_s + 1200.0 && !link->Finished() && sent_s < 0.0) {
+        oc.panel.Set("radio.left.power", 0);  // its crew switches a set on: switched off again
+        oc.panel.Set("radio.right.power", 0);
+        link->Step(0.1);
+        const std::vector<std::string> lost = link->Post().LaunchersOutOfContact();
+        bool is_lost = false;
+        for (const std::string& cs : lost) is_lost = is_lost || cs == "21";
+        if (out_s < 0.0 && is_lost) out_s = link->Osa().Time();
+        if (sent_s < 0.0 && link->Post().LauncherMessengerOut("21")) sent_s = link->Osa().Time();
+    }
+    std::printf("    on the net at %.0f s; its sets off: out of contact for the post at %.0f s, a man sent at %.0f s\n", on_s, out_s, sent_s);
+    SC_EXPECT(!link->Osa().HearsBatteryNet());
+    SC_EXPECT(out_s > on_s && out_s - on_s <= 300.0 + 5.0);
+    SC_EXPECT(sent_s > out_s && sent_s - on_s <= 300.0 + 600.0 + 130.0);
+    int calls = 0;  // the radiotelephonist's calls
+    for (const ScenarioRunner::RadioMessage& m : link->Post().RadioLog()) calls += m.text.rfind("21, я", 0) == 0 && m.text.find("как слышите") != std::string::npos ? 1 : 0;
+    SC_EXPECT(calls >= 1);
+}
+
 SC_TEST("battery link: the files must fit together") {
     std::string error;
     SC_EXPECT(LoadBatteryLinkFile(kData + "/scenarios/no_such_link.json", kData, &error) == nullptr && !error.empty());

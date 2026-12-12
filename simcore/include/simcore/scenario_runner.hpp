@@ -9084,7 +9084,11 @@ private:
         const RadioNetDef* n = def_.radio_data.Find("battery");
         if (!post_ || !battery_fire_ || n == nullptr || n->main != "self") return;
         for (const BatteryFire::Shooter& s : battery_fire_->Shooters()) {
-            if (s.external) continue;
+            if (s.external) {  // 21.5: the player's Osa, on the net as its link has it
+                const auto it = external_on_net_.find(s.callsign);
+                if (it != external_on_net_.end()) UpdateLauncherContact(s, !it->second || nets_->Jam("battery", time_) >= 2 || !LauncherInNetReach(s.callsign));
+                continue;
+            }
             const std::string did = nets_->StepMember("battery", s.callsign, time_);
             if (!did.empty()) Event(s.callsign, did);
             RadioNets::Member& m = nets_->MemberOf("battery", s.callsign);
@@ -9543,6 +9547,8 @@ public:
         ++c.calls;
         c.call_s = time_ + kRegimentCallS;
     }
+    std::map<std::string, bool> external_on_net_;                 // 21.5: a linked Osa's set on the battery net, as its link has it
+    std::vector<std::pair<std::string, int>> messenger_told_;     // the man at a linked Osa: its callsign, the net's frequency
     void StepLauncherMessenger(const std::string& cs, LauncherContact& c, const Vec3& at) {
         if (c.sent_s < 0.0 || c.back) return;
         const command::BatteryOrdersDef& o = def_.battery_orders_def;
@@ -9551,7 +9557,11 @@ public:
             c.found = std::hypot(at.x - c.to.x, at.y - c.to.y) <= kCarrierFindsM;
             if (c.found) {
                 // He gives it the net's frequency now; its commander gives him his state for the commander.
-                if (nets_) {
+                bool external = false;
+                for (const BatteryFire::Shooter& s : battery_fire_->Shooters()) external = external || (s.callsign == cs && s.external);
+                if (external) {
+                    messenger_told_.push_back({cs, nets_ ? nets_->Current("battery") : 1});  // the link takes his words to its commander
+                } else if (nets_) {
                     RadioNets::Member& m = nets_->MemberOf("battery", cs);
                     if (m.on != nets_->Current("battery")) {
                         m.on = nets_->Current("battery");
@@ -17593,6 +17603,26 @@ public:
     }
     void SetPostNetUp(bool up) {
         if (c2_) c2_->SetFailed(def_.c2_policy.primary, !up, time_, "the post's battery net is off the air");
+    }
+    // 21.5, the post's clock for the player's Osa: the post (battery_link.hpp, the mission session) is told whether the
+    // Osa's set hears the battery net, and runs its clock for it as for its other launchers: calls, then a man in a vehicle.
+    // One of its sets on and tuned to the post's net: its crew would answer a call, whoever is on the headset now (its
+    // commander at the battery commander's gathering is not out of contact).
+    bool HearsBatteryNet() const { return c2_ != nullptr && c2_->Monitored(def_.c2_policy.primary); }
+    void SetExternalOnNet(const std::string& callsign, bool on) { external_on_net_[callsign] = on; }
+    std::vector<std::pair<std::string, int>> TakeMessengerTold() {
+        std::vector<std::pair<std::string, int>> out;
+        out.swap(messenger_told_);
+        return out;
+    }
+    // The battery commander's man at the Osa: the net's frequency now, in person to its commander, who tunes to it.
+    void HearMessengerFromPost(int frequency) {
+        const std::string words = "Посыльный от командира батареи: батарейная сеть на частоте № " + std::to_string(frequency) + ". Доложить состояние.";
+        log_.Record({time_, DebriefEntry::Kind::Scenario, "Messenger", "in person", words});
+        Event("battery net", "the battery commander's man: the net on frequency no. " + std::to_string(frequency));
+        if (!c2_) return;
+        c2_->MoveSource(def_.c2_policy.primary, frequency, time_);
+        if (NpcAt(Cmdr())) c2_->TuneSet(c2_->ListeningSet(), frequency, time_, "Commander");
     }
     void HearBatteryReport(const LinkReport& r) { LauncherReport(r); }
     std::vector<LinkReport> TakeOwnReports() {
