@@ -308,6 +308,7 @@ public:
         JoinOurBridges();
         JoinOurDepots();
         JoinOurNeighbours();
+        FollowDoctrine(true);
         seed_ = seed;
         u2_radius_m_ = d.u2_radius_m;
         StartGroundUnits();
@@ -339,6 +340,7 @@ public:
         if (campaign_) FollowOurBridges(false);
         if (campaign_) FollowOurDepots(false);
         if (campaign_) FollowOurNeighbours();
+        if (campaign_) FollowDoctrine(false);
         if (regiment_ && runner_->Time() + 1e-9 >= next_decide_s_) {
             next_decide_s_ = runner_->Time() + kDecideEveryS;
             // The evening briefing (O1): held once the sky is clear of the enemy's packages, the campaign's seam taken there
@@ -2645,6 +2647,21 @@ private:
             n.launchers = fit;
             n.gone = gone;
         }
+    }
+    // Our doctrine changed by the regiment's picture (roadmap 21.3): once our side has seen the enemy fire ARMs at our
+    // radars, a column searching in its turns searches only under a raid warning; the regiment says so on its command net
+    // (known before the session: so from its start).
+    void FollowDoctrine(bool start) {
+        if (!has_doctrine_ || doctrine_.march_search != Battery::MarchSearch::Turns || !campaign_->ArmsExpected()) return;
+        doctrine_.march_search = Battery::MarchSearch::Warned;
+        doctrine_.reason = "the enemy fires anti-radiation missiles: the column searches only under a raid warning";
+        if (start) {
+            runner_->SetMarchSearch(Battery::MarchSearch::Warned);
+        } else if (!runner_->RegimentTellsMarchSearch(kRegimentTellsS)) {
+            Note("not told (no R-111 in the session): the column's search only under a raid warning");
+            return;
+        }
+        Note("the regiment's doctrine: " + doctrine_.reason);
     }
     int NeighbourFit(const OurNeighbour& n, const airwar::ObjectState& st) const {
         const Vec3 now = FromTheatre(st.pos);

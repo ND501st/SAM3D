@@ -8476,6 +8476,7 @@ private:
                     if (plan.messages[i].own_air_notice > 0 && m.said == 1) HeardOwnAirNotice(plan.messages[i]);
                     if (plan.messages[i].sharing >= 0) HeardSharing(plan.messages[i]);
                     if (!plan.messages[i].control_place.empty()) HeardControlPost(plan.messages[i]);
+                    if (plan.messages[i].march_search_warned && battery_) battery_->SetMarchSearch(Battery::MarchSearch::Warned);
                     r111_call_until_ = time_ + r111_->Def().call_s;
 
                     if (heard_back && talker) {
@@ -11485,6 +11486,17 @@ public:
             return false;
         }
         def_.radio_plan.messages.back().train = missiles;
+        return true;
+    }
+    // Our doctrine changed by the regiment's picture (roadmap 21.3): the enemy has fired ARMs at our radars, and the
+    // regiment orders the battery's marches to search only under a raid warning, on its command net `after_s` from now.
+    // Heard at the post, the battery commander's march orders carry it. False without the R-111 worked as a set.
+    bool RegimentTellsMarchSearch(double after_s) {
+        if (!RegimentSays("Regiment to the battery: the enemy fires anti-radiation missiles at our radars. On the march, search only under a raid warning.",
+                          after_s)) {
+            return false;
+        }
+        def_.radio_plan.messages.back().march_search_warned = true;
         return true;
     }
     // As the battery commander has it: out of action, by the regiment's word or his TZM chief's report.

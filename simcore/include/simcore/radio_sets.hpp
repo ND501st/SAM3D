@@ -280,6 +280,9 @@ struct RegimentMessage {
     std::string control_place;
     std::string control_name;
     double control_e_m = 0.0, control_n_m = 0.0;
+    // Our doctrine changed by the regiment's picture (roadmap 21.3): heard, the battery commander's marches search only
+    // under a raid warning (Battery::MarchSearch::Warned).
+    bool march_search_warned = false;
 };
 
 struct RadioPlan {

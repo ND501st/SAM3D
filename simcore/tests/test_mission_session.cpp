@@ -428,6 +428,12 @@ SC_TEST("neighbours' kills (17.1): the regiment tells the battery a target a nei
                                   entry.detail.find("a target destroyed by battery 23, ") != std::string::npos);
     }
     SC_EXPECT(by_square);
+    // 21.3: our doctrine changed by the regiment's picture, heard on the R-111: the battery's marches search only when warned.
+    SC_EXPECT(r.GetBattery() != nullptr && r.GetBattery()->GetMarchSearch() == Battery::MarchSearch::Turns);
+    SC_EXPECT(r.RegimentTellsMarchSearch(5.0));
+    const double doctrine_s = r.Time();
+    while (r.Time() < doctrine_s + 120.0 && r.GetBattery()->GetMarchSearch() == Battery::MarchSearch::Turns) r.Step(0.1);
+    SC_EXPECT(r.GetBattery()->GetMarchSearch() == Battery::MarchSearch::Warned);
 }
 
 namespace {
