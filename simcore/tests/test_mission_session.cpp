@@ -49,6 +49,17 @@ SC_TEST("mission session (21.6): the regiment's other Osa batteries near ours fi
     const ScenarioRunner& r = s.Runner();
     const campaign::MissionSession::OurNeighbour* n22 = nullptr;
     for (const campaign::MissionSession::OurNeighbour& n : s.OurNeighbours()) n22 = n.object == "osa_22" ? &n : n22;
+    if (n22 == nullptr) {  // where the war has the regiment's Osa batteries, ours among them
+        const airwar::TheatreDef& th = c->Data().theatre;
+        for (std::size_t i = 0; i < th.objects.size(); ++i) {
+            if (!th.objects[i].defence.present || th.objects[i].defence.system != "osa") continue;
+            const airwar::ObjectState& st = c->Truth()[i];
+            std::printf("    %s: at %.0f, %.0f in the theatre, march %d, function %.2f%s\n", th.objects[i].id.c_str(), st.pos.x, st.pos.y, st.march,
+                        st.function, static_cast<int>(i) == c->PlayerIndex() ? " (ours)" : "");
+        }
+        for (const ScenarioNeighbour& x : r.Neighbours()) std::printf("    the runner's neighbour %s, fights %d\n", x.id.c_str(), x.fights ? 1 : 0);
+        std::printf("    %d neighbours joined\n", static_cast<int>(s.OurNeighbours().size()));
+    }
     SC_EXPECT(n22 != nullptr);
     if (n22 == nullptr) return;
     const airwar::ObjectState& st = c->Truth()[n22->index];
