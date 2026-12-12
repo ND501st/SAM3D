@@ -261,6 +261,25 @@
       "notes": "Track O, O7 (situation 5): helicopter raids from one entry in the window; for a day, then the task held before."
     },
     {
+      "id": "corridor_ambush",
+      "when": "corridor_named",
+      "task": "ambush",
+      "urgent": false,
+      "positions": [ "vrbice_crossroads", "lazne_woods", "rava_marshes" ],
+      "min_raids": 4,
+      "window_h": 72,
+      "lasts_h": 24,
+      "work_s": 1800,
+      "ready_in_s": 10800,
+      "departure": 0.5,
+      "emission": "silent",
+      "weights": { "rebels": 0.3, "neutral": 0.5, "warsaw_pact": 0.5, "nato": 0.5 },
+      "reason": "The analysts name a corridor: the enemy's raids came in by the same way again and again. Lie in ambush on it, radars silent.",
+      "source": "vr_1985_jurica_ad_on_the_move pp. 46-50 (fire ambushes and decoy firing positions); sam3d estimate (the trigger's four raids, window_h, lasts_h, ready_in_s, departure and the weights)",
+      "confidence": "estimate",
+      "notes": "Roadmap 18.2-18.3, first form (docs/campaign/03_THE_BATTERY_MISSION.md section 1: the same way in four times or more): the raids by aircraft the warning net reported to the regiment, counted by their way in over the window; the main point the prepared one nearest the way they flew (from where they came in to what they went for), the others its reserve; for a day, then the task held before."
+    },
+    {
       "id": "deep_strike_cover",
       "when": "deep_strike",
       "task": "redeploy",

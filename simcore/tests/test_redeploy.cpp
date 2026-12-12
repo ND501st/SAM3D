@@ -101,10 +101,10 @@ campaign::RegimentPicture::Raid Raid(double reached_h, const Vec3& at, const std
 
 SC_TEST("redeploy (O7): the eight situations and O6's three moves load as rules, each sourced, the officer's traits with them") {
     const campaign::TaskingRules rules = Rules();
-    SC_EXPECT(rules.rules.size() == 20);
+    SC_EXPECT(rules.rules.size() == 21);
     for (const char* id : {"cut_off_withdraw", "contact_lost_roving", "loan_over", "worn_relieved", "help_elsewhere", "detach_for_object",
                            "rebels_singles", "helicopter_ambush", "deep_strike_cover", "second_echelon_to_threat", "cover_first_echelon",
-                           "bounds_forward"}) {
+                           "bounds_forward", "corridor_ambush"}) {
         const campaign::TaskingRule* r = RuleOf(rules, id);
         SC_EXPECT(r != nullptr);
         if (r != nullptr) SC_EXPECT(r->ready_in_s > 0.0 && !r->reason.empty());
@@ -373,6 +373,41 @@ SC_TEST("redeploy (O7, situation 5): helicopters again and again by one way: an 
     SC_EXPECT(d.give && d.task.kind == campaign::TaskKind::Ambush && d.task.main == "vrbice_crossroads" && d.task.reserve.size() == 2);
     SC_EXPECT(d.task.emission == "silent" && d.task.task_text.find("the Rava valley") != std::string::npos);
     SC_EXPECT_NEAR(rgt.TemporaryUntilH(), 64.0, 1e-9);
+}
+
+SC_TEST("regiment's picture (18.2-18.3): the analysts name a corridor, aircraft four times by one way in: an ambush on it, nearest the way they flew") {
+    campaign::RegimentTasking rgt = Regiment(Only("corridor_ambush"));
+    const campaign::BatteryTask holds = Bridges();
+    campaign::RegimentPicture p = At(60.0, "nato");
+    const auto raid = [](double h, const std::string& entry, const Vec3& from, bool helicopters) {
+        campaign::RegimentPicture::Raid r = Raid(h, Vec3{0.0, 0.0, 0.0}, "", helicopters, entry);
+        r.entry_at = from;
+        r.has_entry_at = true;
+        return r;
+    };
+    const Vec3 nw{-40000.0, 20000.0, 0.0};
+    for (int i = 0; i < 3; ++i) p.raids.push_back(raid(30.0 + 5.0 * i, "the north-west", nw, false));
+    p.raids.push_back(raid(46.0, "the north-west", nw, true));  // helicopters: not the aircraft's corridor
+    p.raids.push_back(raid(47.0, "the south", Vec3{0.0, -40000.0, 0.0}, false));
+    SC_EXPECT(!rgt.Decide(p, &holds, 0.0, true).give);  // three by one way: not yet a corridor
+    p.raids.push_back(raid(50.0, "the north-west", nw, false));
+    const campaign::TaskingDecision d = rgt.Decide(p, &holds, 0.0, true);
+    SC_EXPECT(d.give && d.task.kind == campaign::TaskKind::Ambush);
+    // The way from (-40, 20) km to the bridges passes 0.9 km from the Lazne woods, 4.5 km from the Vrbice crossroads and
+    // 8.9 km from the Rava marshes.
+    SC_EXPECT(d.task.main == "lazne_woods" && d.task.reserve.size() == 2);
+    if (d.task.reserve.size() == 2) SC_EXPECT(d.task.reserve[0] == "vrbice_crossroads" && d.task.reserve[1] == "rava_marshes");
+    SC_EXPECT(d.task.emission == "silent" && d.task.task_text.find("the north-west") != std::string::npos);
+    bool counted = false;
+    for (const std::string& w : d.task.reasons) counted = counted || w.find("4 raids by aircraft reported from the north-west") != std::string::npos;
+    SC_EXPECT(counted);
+    // Past the window the old raids no longer name it.
+    campaign::RegimentTasking later = Regiment(Only("corridor_ambush"));
+    campaign::RegimentPicture q = p;
+    q.now_h = 117.0;  // the window from 45 h: one raid by the north-west left in it
+    SC_EXPECT(!later.Decide(q, &holds, 0.0, true).give);
+    const campaign::TaskingRules all = Rules();
+    SC_EXPECT(RuleOf(all, "corridor_ambush") != nullptr && RuleOf(all, "corridor_ambush")->min_raids == 4);
 }
 
 SC_TEST("redeploy (O7, situation 4): against the rebels' helicopters the launchers go singly to the villages, on their own") {

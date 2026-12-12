@@ -231,7 +231,9 @@ public:
                                                 // O7: the officers' redeployments, and O6's moves with the division
                                                 "heavier_elsewhere", "asset_struck", "battery_worn", "contact_lost", "cut_off", "deep_strike",
                                                 "special_mission", "rebel_helicopters", "sector_threatened", "first_echelon_attacks",
-                                                "division_advances", "task_over"};
+                                                "division_advances", "task_over",
+                                                // 18.2-18.3: the analysts name a corridor from the reports
+                                                "corridor_named"};
             bool known = false;
             for (const char* w : kWhen) known = known || t.when == w;
             if (!known) {
@@ -243,7 +245,8 @@ public:
             static const std::pair<const char*, const char*> kO7[] = {
                 {"heavier_elsewhere", "redeploy"}, {"asset_struck", "detach_one"},  {"battery_worn", "relief"},       {"contact_lost", "roving"},
                 {"cut_off", "march_back"},         {"deep_strike", "redeploy"},     {"special_mission", "ambush"},    {"rebel_helicopters", "singles"},
-                {"sector_threatened", "redeploy"}, {"first_echelon_attacks", "cover_regiment"}, {"division_advances", "bounds"}, {"task_over", "return"}};
+                {"sector_threatened", "redeploy"}, {"first_echelon_attacks", "cover_regiment"}, {"division_advances", "bounds"}, {"task_over", "return"},
+                {"corridor_named", "ambush"}};
             bool o7 = false;
             for (const auto& wt : kO7) {
                 if (t.when != wt.first) continue;
@@ -369,6 +372,8 @@ struct RegimentPicture {
         double h = 0.0;               // over its target
         double reached_h = 0.0;       // when the warning net's report of it reached the regiment
         Vec3 at;                      // what it went for
+        Vec3 entry_at;                // where it came in (has_entry_at: known)
+        bool has_entry_at = false;
         std::string target;           // its name as our side knows it
         std::string object;           // the theatre object's id ("" none of ours)
         std::string entry;            // where it came in
@@ -586,6 +591,29 @@ inline std::string FillTaskText(std::string text, const std::string& place, cons
     return text;
 }
 // The rule's place nearest `to` (not `skip`), "" when none is on the map.
+// Of `places`, the one nearest on average to the legs (each from where a raid came in to what it went for); "" with no
+// legs or no place found (roadmap 18.3: an ambush on the named corridor).
+inline std::string NearestToLegs(const std::vector<std::string>& places, const std::vector<std::pair<Vec3, Vec3>>& legs, const PlaceAt& at) {
+    std::string best;
+    double best_m = 1e18;
+    for (const std::string& p : places) {
+        Vec3 v;
+        if (legs.empty() || !at || !at(p, v)) continue;
+        double sum = 0.0;
+        for (const std::pair<Vec3, Vec3>& l : legs) {
+            const double dx = l.second.x - l.first.x, dy = l.second.y - l.first.y;
+            const double len2 = dx * dx + dy * dy;
+            const double u = len2 > 1e-9 ? std::max(0.0, std::min(1.0, ((v.x - l.first.x) * dx + (v.y - l.first.y) * dy) / len2)) : 0.0;
+            sum += std::hypot(v.x - (l.first.x + u * dx), v.y - (l.first.y + u * dy));
+        }
+        const double mean = sum / static_cast<double>(legs.size());
+        if (mean < best_m) {
+            best_m = mean;
+            best = p;
+        }
+    }
+    return best;
+}
 inline std::string NearestPlace(const std::vector<std::string>& places, const Vec3& to, const PlaceAt& at, const std::string& skip) {
     std::string best;
     double best_m = 1e18;
@@ -682,12 +710,20 @@ inline BatteryTask SinglesTask(const BatteryTask& now, const TaskingRule& rule, 
 }
 
 // An ambush on the enemy's route (the rule's prepared points, the first the main), the radars silent until the moment.
-inline BatteryTask AmbushTask(const BatteryTask& now, const TaskingRule& rule, const std::string& entry, const PlaceWords& name, const std::string& fact) {
+inline BatteryTask AmbushTask(const BatteryTask& now, const TaskingRule& rule, const std::string& entry, const PlaceWords& name, const std::string& fact,
+                              const std::string& main = std::string()) {
     BatteryTask out = now;
     out.id = detail::O7Id(now, rule);
     out.kind = TaskKind::Ambush;
     out.main = rule.positions.front();
     out.reserve.assign(rule.positions.begin() + 1, rule.positions.end());
+    if (!main.empty() && main != out.main) {  // the main point chosen (18.3: on the named corridor), the others its reserve in order
+        out.reserve.clear();
+        for (const std::string& p : rule.positions) {
+            if (p != main) out.reserve.push_back(p);
+        }
+        out.main = main;
+    }
     out.dummies.clear();
     out.tzm_place.clear();
     out.detached.clear();
@@ -949,7 +985,7 @@ public:
     void RaidsSince(double now_h) {
         for (const TaskingRule& r : rules_.rules) {
             if (r.when == "heavier_elsewhere" || r.when == "deep_strike" || r.when == "asset_struck" || r.when == "special_mission" ||
-                r.when == "rebel_helicopters") {
+                r.when == "rebel_helicopters" || r.when == "corridor_named") {
                 last_h_[r.id] = now_h;
             }
         }
@@ -1067,7 +1103,10 @@ private:
             d.task = DetachOneTask(*holds, r, place, name(place), "our intelligence expects " + called[best] + " to be struck again: " +
                                                                     std::to_string(hits[best]) + " raids on it reported");
             d.fact_h = newest;
-        } else if (r.when == "special_mission" || r.when == "rebel_helicopters") {
+        } else if (r.when == "special_mission" || r.when == "rebel_helicopters" || r.when == "corridor_named") {
+            // 18.2-18.3: the analysts name a corridor when the raids by aircraft the warning net reported came in by the same
+            // way min_raids times in the window (docs/campaign/03_THE_BATTERY_MISSION.md section 1).
+            const bool corridor = r.when == "corridor_named";
             std::map<std::string, int> by_entry;
             int helicopters = 0, fixed = 0;
             double newest = -1.0;
@@ -1075,10 +1114,14 @@ private:
                 if (!recent(x)) continue;
                 if (x.helicopters) {
                     ++helicopters;
+                    if (corridor) continue;
                     ++by_entry[x.entry];
                     newest = std::max(newest, x.reached_h);
                 } else {
                     ++fixed;
+                    if (!corridor || x.entry.empty()) continue;
+                    ++by_entry[x.entry];
+                    newest = std::max(newest, x.reached_h);
                 }
             }
             if (!due(newest)) return false;
@@ -1094,7 +1137,17 @@ private:
                     if (kv.second >= std::max(1, r.min_raids) && (entry.empty() || kv.second > by_entry[entry])) entry = kv.first;
                 }
                 if (entry.empty()) return false;
-                d.task = AmbushTask(*holds, r, entry, name, std::to_string(by_entry[entry]) + " helicopter raids reported from " + entry);
+                if (corridor) {
+                    // On it: the prepared point nearest the way the raids flew, from where they came in to what they went for.
+                    std::vector<std::pair<Vec3, Vec3>> legs;
+                    for (const RegimentPicture::Raid& x : pic.raids) {
+                        if (recent(x) && !x.helicopters && x.entry == entry && x.has_entry_at) legs.push_back({x.entry_at, x.at});
+                    }
+                    const std::string main = detail::NearestToLegs(r.positions, legs, place_at_);
+                    d.task = AmbushTask(*holds, r, entry, name, std::to_string(by_entry[entry]) + " raids by aircraft reported from " + entry, main);
+                } else {
+                    d.task = AmbushTask(*holds, r, entry, name, std::to_string(by_entry[entry]) + " helicopter raids reported from " + entry);
+                }
             }
             d.fact_h = newest;
         } else if (r.when == "battery_worn") {
@@ -1566,6 +1619,8 @@ private:
                 out.at = r.target_pos;
                 out.target = r.target;
                 out.entry = r.entry;
+                out.entry_at = r.entry_pos;
+                out.has_entry_at = !r.entry.empty();
                 out.helicopters = r.helicopters;
                 const auto& objs = c.Data().theatre.objects;
                 if (r.target_object >= 0 && static_cast<std::size_t>(r.target_object) < objs.size()) {
