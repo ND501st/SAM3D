@@ -173,6 +173,61 @@ SC_TEST("air war: the planner's habits show in the raids (dawn raider vs dusk ra
     SC_EXPECT(CountAt(dusk, DayPart::Dusk) > CountAt(dusk, DayPart::Dawn));
 }
 
+SC_TEST("air war (16.4): each faction's packages as its file has them: the neutral without jammers or SEAD, the Pact's recce ahead, NATO's decoys first") {
+    const auto at_target = [](const Flight& f) {
+        for (const RoutePoint& r : f.route) {
+            if (r.tag == "target") return r.t_h;
+        }
+        return -1.0;
+    };
+    const auto first_main = [&](const Package& p) {  // the main flights' earliest time over the target
+        double t = 1e18;
+        for (const Flight& f : p.flights) {
+            const double ft = at_target(f);
+            if ((f.role == FlightRole::Strike || f.role == FlightRole::Dead) && ft >= 0.0) t = std::min(t, ft);
+        }
+        return t;
+    };
+    int neutral = 0;
+    for (unsigned seed = 1; seed <= 4; ++seed) {
+        for (const Package& p : PlanDays(Load("neutral"), seed, 3.0)) {
+            ++neutral;
+            SC_EXPECT(!p.Has(FlightRole::Sead) && !p.Has(FlightRole::Jammer) && !p.Has(FlightRole::Decoy));
+        }
+    }
+    int strikes = 0, led = 0, led_ahead = 0;
+    const AirWarData pact = Load("warsaw_pact");
+    for (unsigned seed = 1; seed <= 8; ++seed) {
+        for (const Package& p : PlanDays(pact, seed, 2.0)) {
+            if (p.kind != MissionKind::Strike) continue;
+            ++strikes;
+            for (const Flight& f : p.flights) {
+                if (f.role != FlightRole::Recce || at_target(f) < 0.0) continue;
+                ++led;
+                led_ahead += at_target(f) < first_main(p) ? 1 : 0;
+                break;
+            }
+        }
+    }
+    int dead = 0, decoyed = 0, decoys_first = 0;
+    const AirWarData nato = Load("nato");
+    for (unsigned seed = 1; seed <= 8; ++seed) {
+        for (const Package& p : PlanDays(nato, seed, 2.0)) {
+            if (p.kind != MissionKind::Dead) continue;
+            ++dead;
+            for (const Flight& f : p.flights) {
+                if (f.role != FlightRole::Decoy || at_target(f) < 0.0) continue;
+                ++decoyed;
+                decoys_first += at_target(f) < first_main(p) ? 1 : 0;
+                break;
+            }
+        }
+    }
+    std::printf("    neutral %d packages; the Pact's strikes %d, %d with a recce lead (%d ahead of the strikers); NATO's DEAD %d, %d with decoys (%d first)\n",
+                neutral, strikes, led, led_ahead, dead, decoyed, decoys_first);
+    SC_EXPECT(neutral > 0 && strikes > 0 && led > 0 && led_ahead == led && dead > 0 && decoyed > 0 && decoys_first == decoyed);
+}
+
 SC_TEST("air war: each adversary flies its own kind of war") {
     // Rebels: no SEAD, no DEAD, no jammers; small packages; only light aircraft and helicopters.
     {
