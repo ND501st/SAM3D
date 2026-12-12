@@ -751,6 +751,7 @@ public:
         std::size_t index = 0;  // the object's place in the theatre
         Vec3 at;                // where it stood when joined (the session's ENU)
         int launchers = 0;      // fit, as last set
+        bool gone = false;      // on the march or at another position when last looked
     };
     const std::vector<OurNeighbour>& OurNeighbours() const { return nb_; }
     // The war's object that is the regiment's technical battery at the session's siding ("" none near it), as followed.
@@ -2600,11 +2601,19 @@ private:
             const int have = runner_->NeighbourMissiles(n.object);
             // What its fit launchers can hold of the stock (six each) against what they hold.
             const bool restock = quiet && stock >= 0 && have >= 0 && std::min(stock, 6 * fit) != have;
-            if (fit == n.launchers && !restock) continue;
-            const std::string why = fit < n.launchers ? (st.march != 0 ? "on the march" : "struck") : fit > n.launchers ? "repaired" : "its missiles as the war's stocks have them";
+            const Vec3 now = FromTheatre(st.pos);
+            const bool gone = st.march != 0 || std::hypot(now.x - n.at.x, now.y - n.at.y) > kNeighbourMovedM;
+            if (fit == n.launchers && !restock) {
+                n.gone = gone;
+                continue;
+            }
+            const std::string why = fit < n.launchers ? (st.march != 0 ? "on the march" : gone ? "gone to another position" : "struck")
+                                    : fit > n.launchers ? (n.gone && !gone ? "back at its position" : "repaired")
+                                                        : "its missiles as the war's stocks have them";
             if (!runner_->SetNeighbourStrength(n.object, fit, restock ? stock : -1, why)) continue;
             if (fit != n.launchers) Note(n.name + ": " + std::to_string(fit) + " launchers fit (" + why + ")");
             n.launchers = fit;
+            n.gone = gone;
         }
     }
     int NeighbourFit(const OurNeighbour& n, const airwar::ObjectState& st) const {
