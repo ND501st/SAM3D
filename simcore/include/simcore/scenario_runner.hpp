@@ -10447,6 +10447,9 @@ public:
             neighbour_fire_built_ = false;  // built at the next step, with it
             return true;
         }
+        neighbour_launches_[nb.id] = 0;
+        neighbour_radar_s_[nb.id] = 0.0;
+        if (nb.launchers <= 0) return true;  // none fit now: set up when they are (SetNeighbourStrength)
         const std::size_t j = def_.neighbours.size() - 1;
         const std::vector<Vec3> places = NeighbourLauncherPlaces(nb);
         const int n = static_cast<int>(places.size());
@@ -10456,8 +10459,45 @@ public:
             neighbour_fire_->AddShooter(nb.id + "/" + std::to_string(k + 1), places[static_cast<std::size_t>(k)], share);
             shooter_neighbour_.push_back(j);
         }
-        neighbour_launches_[nb.id] = 0;
-        neighbour_radar_s_[nb.id] = 0.0;
+        return true;
+    }
+    // 21.6: a fighting neighbour's strength as the war leaves it (MissionSession::FollowOurNeighbours): its working
+    // launchers, those past them withdrawn from its fire and those back from repair set up again in its formation, and
+    // its missiles ready shared among them (-1: the shooters keep their own; one set up again gets its share of the
+    // neighbour's last count). False for none such, one merged into the battery or one that does not fight.
+    bool SetNeighbourStrength(const std::string& id, int launchers, int missiles, const std::string& why) {
+        if (std::find(merged_.begin(), merged_.end(), id) != merged_.end()) return false;
+        std::size_t j = def_.neighbours.size();
+        for (std::size_t k = 0; k < def_.neighbours.size(); ++k) {
+            if (def_.neighbours[k].id == id) j = k;
+        }
+        if (j == def_.neighbours.size() || !def_.neighbours[j].fights) return false;
+        ScenarioNeighbour& nb = def_.neighbours[j];
+        launchers = std::max(0, std::min(4, launchers));
+        const int was = nb.launchers;
+        nb.launchers = launchers;
+        if (missiles >= 0) nb.missiles = missiles;
+        if (neighbour_fire_ && launchers > 0) {
+            const std::vector<Vec3> places = NeighbourLauncherPlaces(nb);
+            const int total = nb.missiles < 0 ? 6 * launchers : std::min(nb.missiles, 6 * launchers);
+            for (int k = 0; k < launchers; ++k) {
+                const std::string call = id + "/" + std::to_string(k + 1);
+                const int share = total / launchers + (k < total % launchers ? 1 : 0);
+                const BatteryFire::Shooter* s = neighbour_fire_->Find(call);
+                if (s == nullptr) {
+                    neighbour_fire_->AddShooter(call, places[static_cast<std::size_t>(k)], share);
+                    shooter_neighbour_.push_back(j);
+                } else if (!s->deployed || missiles >= 0) {
+                    neighbour_fire_->SetUp(call, share);
+                }
+            }
+        }
+        if (neighbour_fire_) {
+            for (int k = launchers; k < 4; ++k) neighbour_fire_->Withdraw(id + "/" + std::to_string(k + 1));
+        }
+        if (launchers != was) {
+            Event("regiment", nb.name + ": " + std::to_string(launchers) + " launchers fit, " + std::to_string(was) + " before (" + why + ")");
+        }
         return true;
     }
 
@@ -17398,6 +17438,9 @@ private:
             for (std::size_t j = 0; j < def_.neighbours.size(); ++j) {
                 const ScenarioNeighbour& nb = def_.neighbours[j];
                 if (!nb.fights) continue;
+                neighbour_launches_[nb.id] = 0;
+                neighbour_radar_s_[nb.id] = 0.0;
+                if (nb.launchers <= 0) continue;  // none fit now: set up when they are (SetNeighbourStrength)
                 const std::vector<Vec3> places = NeighbourLauncherPlaces(nb);
                 const int n = static_cast<int>(places.size());
                 const int total = nb.missiles < 0 ? 6 * n : std::min(nb.missiles, 6 * n);
@@ -17406,8 +17449,6 @@ private:
                     neighbour_fire_->AddShooter(nb.id + "/" + std::to_string(k + 1), places[static_cast<std::size_t>(k)], share);
                     shooter_neighbour_.push_back(j);
                 }
-                neighbour_launches_[nb.id] = 0;
-                neighbour_radar_s_[nb.id] = 0.0;
             }
         }
         std::vector<BatteryFireTarget> targets;
@@ -18801,11 +18842,20 @@ public:
         const auto it = neighbour_radar_s_.find(id);
         return it == neighbour_radar_s_.end() ? 0.0 : it->second;
     }
+    // A fighting neighbour's missiles on its working launchers now (-1: its fire not set up yet).
+    int NeighbourMissiles(const std::string& id) const {
+        if (!neighbour_fire_) return -1;
+        int n = 0;
+        for (const BatteryFire::Shooter& s : neighbour_fire_->Shooters()) {
+            if (s.deployed && s.callsign.compare(0, id.size() + 1, id + "/") == 0) n += std::max(0, s.missiles);
+        }
+        return n;
+    }
     // Where the fighting neighbours' launchers stand (neighbour id, ENU), to draw them there.
     std::vector<std::pair<std::string, Vec3>> NeighbourLaunchers() const {
         std::vector<std::pair<std::string, Vec3>> out;
         for (const ScenarioNeighbour& nb : def_.neighbours) {
-            if (!NeighbourFights(nb.id)) continue;
+            if (!NeighbourFights(nb.id) || nb.launchers <= 0) continue;  // none fit (struck, merged into the battery)
             for (const Vec3& at : NeighbourLauncherPlaces(nb)) out.push_back({nb.id, at});
         }
         return out;

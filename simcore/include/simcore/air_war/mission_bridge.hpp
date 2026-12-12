@@ -83,6 +83,16 @@ public:
         const double t = r.Time();
         const double dt = t - last_t_;
         last_t_ = t;
+        if (nb_launches0_.size() != m_.neighbours.size()) {
+            // The fighting neighbours' launches and radar time so far in the session (a package entering a running
+            // mission session, 15.3): this package's are those after.
+            nb_launches0_.assign(m_.neighbours.size(), 0);
+            nb_radar0_.assign(m_.neighbours.size(), 0.0);
+            for (std::size_t j = 0; j < m_.neighbours.size(); ++j) {
+                nb_launches0_[j] = r.NeighbourLaunches(m_.neighbours[j].id);
+                nb_radar0_[j] = r.NeighbourRadarSeconds(m_.neighbours[j].id);
+            }
+        }
         if (unit_destroyed_) return;
         const ConsoleData& con = r.Console();
         const bool search = con.equipment.IsReady(con.search.antenna) && con.equipment.IsReady(con.search.transmitter);
@@ -503,8 +513,9 @@ public:
             const std::string& id = m_.neighbours[j].id;
             const bool fights = r.NeighbourFights(id);
             const NeighbourState& ns = neighbours_[j];
-            const int spent = fights ? r.NeighbourLaunches(id) : ns.spent;
-            const double emitted = fights ? r.NeighbourRadarSeconds(id) : ns.emitted_s;
+            const bool based = j < nb_launches0_.size();
+            const int spent = fights ? r.NeighbourLaunches(id) - (based ? nb_launches0_[j] : 0) : ns.spent;
+            const double emitted = fights ? r.NeighbourRadarSeconds(id) - (based ? nb_radar0_[j] : 0.0) : ns.emitted_s;
             if (fights ? spent == 0 && emitted <= 0.0 : !ns.fired) continue;
             o.fired.push_back(id);
             if (emitted > 0.0) o.AddEmission(id, emitted);
@@ -698,6 +709,8 @@ private:
     std::vector<std::string> notes_;
     std::vector<Pass> passes_;  // aircraft x neighbours
     std::vector<NeighbourState> neighbours_;
+    std::vector<int> nb_launches0_;   // per neighbour: the session's launches by it when this package came in
+    std::vector<double> nb_radar0_;   // and its radar time
     std::vector<std::string> kill_by_;  // per aircraft: the neighbour that shot it down
     const scenery::MunitionLibrary* munitions_ = nullptr;
     OpportunityRun opp_;          // targets of opportunity and the passes flown (roadmap B6)

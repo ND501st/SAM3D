@@ -164,6 +164,21 @@ public:
         return s;
     }
 
+    // A shooter withdrawn set up again with this many missiles (a neighbour's launcher back from repair, roadmap 21.6), or
+    // one in the fire given its missiles anew (its battery's ready rounds as the war's stocks have them). False for none.
+    bool SetUp(const std::string& callsign, int missiles) {
+        Shooter* s = Find(callsign);
+        if (s == nullptr || s->external) return false;
+        if (!s->deployed) {
+            s->deployed = true;
+            s->target.clear();
+            s->phase = Phase::Idle;
+        }
+        s->missiles = std::max(0, missiles);
+        s->asked_tzm = false;
+        return true;
+    }
+
     // A shooter that leaves this fire (a neighbour's launcher merged into the battery, roadmap 21.6): it fires no more
     // here. False for none.
     bool Withdraw(const std::string& callsign) {

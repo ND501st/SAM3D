@@ -588,6 +588,43 @@ SC_TEST("battery mission (21.6): the battery commander killed in the session: hi
     SC_EXPECT(named && r.DeputyInCommand() == "21");
 }
 
+SC_TEST("battery mission (21.6): a fighting neighbour struck to two launchers fights with two; repaired, its third is set up again with the missiles the war gives it") {
+    campaign::MissionSessionDef md;
+    md.scenario = kData + "/scenarios/pu12m_mission_cover.json";
+    campaign::MissionSession s;
+    std::string e;
+    SC_EXPECT(s.Start(md, kData, &e));
+    ScenarioRunner& r = s.Runner();
+    ScenarioNeighbour nb;
+    nb.id = "bty22";
+    nb.name = "the 22nd battery";
+    nb.system = "osa";
+    nb.position = r.UnitPosition() + Vec3{3000.0, 2000.0, 0.0};
+    nb.radius_m = 10000.0;
+    nb.fights = true;
+    nb.launchers = 4;
+    nb.missiles = 20;
+    SC_EXPECT(r.AddFightingNeighbour(nb));
+    for (int i = 0; i < 50; ++i) s.Step(0.2);
+    SC_EXPECT(r.NeighbourFire() != nullptr && r.NeighbourMissiles("bty22") == 20 && r.NeighbourLaunchers().size() == 4);
+    if (r.NeighbourFire() == nullptr) return;
+    const auto deployed = [&r]() {
+        int n = 0;
+        for (const BatteryFire::Shooter& sh : r.NeighbourFire()->Shooters()) n += sh.callsign.compare(0, 6, "bty22/") == 0 && sh.deployed ? 1 : 0;
+        return n;
+    };
+    SC_EXPECT(r.SetNeighbourStrength("bty22", 2, -1, "struck"));
+    SC_EXPECT(deployed() == 2 && r.NeighbourLaunchers().size() == 2 && r.NeighbourMissiles("bty22") == 10);  // five each kept
+    SC_EXPECT(r.SetNeighbourStrength("bty22", 3, 18, "repaired"));
+    SC_EXPECT(deployed() == 3 && r.NeighbourLaunchers().size() == 3 && r.NeighbourMissiles("bty22") == 18);
+    SC_EXPECT(r.SetNeighbourStrength("bty22", 0, -1, "struck"));
+    SC_EXPECT(deployed() == 0 && r.NeighbourLaunchers().empty() && r.NeighbourFights("bty22"));  // its chances stay the runner's
+    bool said = false;
+    for (const DebriefEntry& d : r.Log().Entries()) said = said || d.detail.find("the 22nd battery: 0 launchers fit, 3 before (struck)") != std::string::npos;
+    SC_EXPECT(said);
+    SC_EXPECT(!r.SetNeighbourStrength("bty23", 2, -1, "struck"));
+}
+
 SC_TEST("battery mission (21.6): bombs put two launchers out of action; on the battery's report the regiment merges a weak neighbour into it, and its launchers drive over and join") {
     campaign::MissionSessionDef md;
     md.scenario = kData + "/scenarios/pu12m_mission_cover.json";

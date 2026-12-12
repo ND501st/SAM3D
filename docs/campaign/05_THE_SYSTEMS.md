@@ -227,6 +227,10 @@ a time (the campaign keeps one pending, so one due meanwhile waits), the campaig
   It is logged as theirs, and heard on the net or seen. A neighbour at full detail is a later choice (`battery_fire.hpp`
   already fights the battery's own other launchers). **Heard on the net, built 31 Oct 2026**: the regiment tells the
   battery each neighbour's kill on its command net by the board's number, and the post wipes the mark on hearing it.
+  **The regiment's other Osa batteries at full detail, 13 Dec 2026** (21.6): within 40 km of ours they fight in the
+  session's battery fire model with the launchers the war's damage leaves them (struck, repaired, on the march), and
+  their missiles as the war's stocks have them between packages; a package's outcome counts their launches since it
+  came in.
 - **Our fighters**: friendly aircraft in the battery's sky by the task's coordination (the corridor and its times),
   written as targets that answer IFF. The fighter regiment's notices reach the battery through the pipeline (its duty
   officer is already a post), and friendly fire follows from stale codes or a notice that never arrived.

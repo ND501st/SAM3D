@@ -291,9 +291,11 @@ public:
         live_ = std::make_unique<airwar::LivePackages>(*campaign_, data_dir, h0_, fmt);
         SetUpIntercept(data_dir, war, seed);
         outcomes_.Check(CheckSuppression(*campaign_, h0_));
+        outcomes_.SetInUseAt(campaign_->Data().tuning.Get("logistics.bridge_open"));  // a rebuild covered ends there
         JoinOurPosts();
         JoinOurBridges();
         JoinOurDepots();
+        JoinOurNeighbours();
         seed_ = seed;
         u2_radius_m_ = d.u2_radius_m;
         StartGroundUnits();
@@ -324,6 +326,7 @@ public:
         if (campaign_) FollowOurPosts(false);
         if (campaign_) FollowOurBridges(false);
         if (campaign_) FollowOurDepots(false);
+        if (campaign_) FollowOurNeighbours();
         if (regiment_ && runner_->Time() + 1e-9 >= next_decide_s_) {
             next_decide_s_ = runner_->Time() + kDecideEveryS;
             // The evening briefing (O1): held once the sky is clear of the enemy's packages, the campaign's seam taken there
@@ -740,6 +743,16 @@ public:
         bool open = true;
     };
     const std::vector<OurDepot>& OurDepots() const { return depots_; }
+    // The regiment's other Osa batteries near ours (roadmap 21.6): fighting neighbours of the session (the runner's
+    // battery fire model) with the launchers and missiles the war leaves them, followed each minute.
+    struct OurNeighbour {
+        std::string object;     // the theatre object
+        std::string name;
+        std::size_t index = 0;  // the object's place in the theatre
+        Vec3 at;                // where it stood when joined (the session's ENU)
+        int launchers = 0;      // fit, as last set
+    };
+    const std::vector<OurNeighbour>& OurNeighbours() const { return nb_; }
     // The war's object that is the regiment's technical battery at the session's siding ("" none near it), as followed.
     const std::string& SidingObject() const { return siding_object_; }
     // The rear's trains to it (roadmap 18.4, 20.6): each ordered on the country's railways from the scenario's rear depot
@@ -2191,6 +2204,11 @@ private:
             RegimentPicture::Rebuild x;
             x.object = b.object;
             x.name = b.name;
+            if (const nav::SessionNav* nav = runner_->Nav()) {  // the place standing at it (the chain's, kesmark_bridges)
+                for (const nav::Anchor& a : nav->GetAnchors().All()) {
+                    if (a.theatre_object == b.object && x.place.empty()) x.place = a.id;
+                }
+            }
             x.at = FromTheatre(st.pos);
             x.down_h = h0_ + b.down_s / 3600.0;
             x.reached_h = x.down_h + kRegimentTellsS / 3600.0;
@@ -2529,6 +2547,70 @@ private:
             }
         }
     }
+    // The regiment's other Osa batteries within kNeighboursM, joined at the start as fighting neighbours of the session
+    // (a raid's neighbours, raid_scenario.hpp, as the runner fights them: ScenarioRunner::AddFightingNeighbour); one the
+    // scenario has already is followed as it is.
+    void JoinOurNeighbours() {
+        ScenarioRunner& r = *runner_;
+        const airwar::TheatreDef& th = campaign_->Data().theatre;
+        const Vec3 centre = BatteryCentre();
+        for (std::size_t i = 0; i < th.objects.size(); ++i) {
+            const airwar::TheatreObject& o = th.objects[i];
+            if (!o.defence.present || o.defence.system != "osa" || o.player || o.decoy) continue;
+            const airwar::ObjectState& st = campaign_->Truth()[i];
+            const Vec3 at = FromTheatre(st.pos);
+            if (std::hypot(at.x - centre.x, at.y - centre.y) >= kNeighboursM) continue;
+            OurNeighbour n;
+            n.object = o.id;
+            n.name = o.name;
+            n.index = i;
+            n.at = at;
+            const ScenarioNeighbour* had = nullptr;
+            for (const ScenarioNeighbour& s : r.Neighbours()) {
+                if (s.id == o.id) had = &s;
+            }
+            if (had != nullptr) {  // the scenario's own (or a session resumed): followed from what it has
+                n.launchers = had->launchers;
+                if (had->fights) nb_.push_back(n);
+                continue;
+            }
+            ScenarioNeighbour nb;
+            nb.id = o.id;
+            nb.name = o.name;
+            nb.system = o.defence.system;
+            nb.position = at;
+            nb.radius_m = o.defence.radius_m;
+            nb.fights = true;
+            nb.launchers = n.launchers = NeighbourFit(n, st);
+            nb.missiles = st.missiles < 0 ? -1 : std::min(kNeighbourMissiles, st.missiles);
+            if (r.AddFightingNeighbour(nb)) nb_.push_back(n);
+        }
+    }
+    // Its launchers fit by the war's damage (four at full function, as a raid's neighbour), none on the march or moved
+    // from where it was joined (a mobile unit gone to another of its positions); and, while no package is in the session,
+    // its missiles ready as the war's stocks have them (spent in the session's raids, resupplied by the war's logistics).
+    void FollowOurNeighbours() {
+        if (runner_->Time() + 1e-9 < next_neighbours_s_) return;
+        next_neighbours_s_ = runner_->Time() + kDecideEveryS;
+        const bool quiet = !(live_ && live_->Active());
+        for (OurNeighbour& n : nb_) {
+            const airwar::ObjectState& st = campaign_->Truth()[n.index];
+            const int fit = NeighbourFit(n, st);
+            const int stock = st.missiles < 0 ? -1 : std::min(kNeighbourMissiles, st.missiles);
+            const int have = runner_->NeighbourMissiles(n.object);
+            const bool restock = quiet && stock >= 0 && have >= 0 && stock != have;
+            if (fit == n.launchers && !restock) continue;
+            const std::string why = fit < n.launchers ? (st.march != 0 ? "on the march" : "struck") : fit > n.launchers ? "repaired" : "its missiles as the war's stocks have them";
+            if (!runner_->SetNeighbourStrength(n.object, fit, restock ? stock : -1, why)) continue;
+            if (fit != n.launchers) Note(n.name + ": " + std::to_string(fit) + " launchers fit (" + why + ")");
+            n.launchers = fit;
+        }
+    }
+    int NeighbourFit(const OurNeighbour& n, const airwar::ObjectState& st) const {
+        const Vec3 now = FromTheatre(st.pos);
+        if (st.march != 0 || std::hypot(now.x - n.at.x, now.y - n.at.y) > kNeighbourMovedM) return 0;
+        return std::max(0, std::min(4, static_cast<int>(std::lround(4.0 * st.function))));
+    }
     // The battery's fuel depots (supply.fuel_depots) that are objects of the war's theatre, joined at the start and followed
     // each minute: one worked below kStandsAbove is destroyed in the session's truth at once (the ATZ there finds nothing to
     // fill), and the regiment tells the battery a while after (the depot's people report to the rear, the rear to the
@@ -2714,6 +2796,9 @@ private:
     static constexpr double kRegimentRoadsM = 50000.0;   // sam3d: the bridges the regiment tells the battery of, this near it
     static constexpr double kStandsAbove = 0.3;      // as raid_scenario.hpp's: at or below it a post is out of action
     static constexpr double kOurRadarsM = 250000.0;  // as raid_scenario.hpp's: the regiment's radars this near the battery
+    static constexpr double kNeighboursM = 40000.0;     // sam3d: the regiment's other batteries this near ours fight in the session
+    static constexpr double kNeighbourMovedM = 500.0;   // sam3d: one this far from where it was joined has gone elsewhere
+    static constexpr int kNeighbourMissiles = 24;       // a battery's four launchers' six (raid_scenario.hpp's cap)
     static constexpr double kRadarUpM = 2.0;         // as raid_scenario.hpp's radar positions
     static constexpr double kToldAtStartS = 90.0;    // sam3d: after the regiment's first word to the battery
     static constexpr double kRegimentTellsS = 180.0; // sam3d: the radar company reports up, the regiment passes it on
@@ -2874,6 +2959,8 @@ private:
     double relief_fact_s_ = -1.0;
     double rest_until_s_ = -1.0;
     std::vector<OurBridge> bridges_;
+    std::vector<OurNeighbour> nb_;
+    double next_neighbours_s_ = 0.0;
     double next_bridges_s_ = 0.0;
     std::vector<OurDepot> depots_;
     double next_depots_s_ = 0.0;

@@ -242,6 +242,14 @@ SC_TEST("redeploy (14.6): a bridge of ours down and being rebuilt near a prepare
     campaign::RegimentTasking rebels = Regiment(Only("cover_rebuild"));
     p.adversary = "rebels";
     SC_EXPECT(!rebels.Decide(p, &holds, 0.0, true).give);
+    // A bridge with a place of its own (the chain's kesmark_bridges): the task covers the work there, from the prepared
+    // place nearest it (the outcome ledger counts the rebuild under cover at the bridge).
+    campaign::RegimentTasking named = Regiment(Only("cover_rebuild"));
+    campaign::RegimentPicture q = At(30.5, "nato");
+    q.rebuilds.push_back(rebuild(Vec3{4500.0, 4200.0, 0.0}, 28.0, 60.0));
+    q.rebuilds.back().place = "horka_bridge";
+    const campaign::TaskingDecision dn = named.Decide(q, &holds, 0.0, true);
+    SC_EXPECT(dn.give && dn.task.main == "horka" && dn.task.covered == "horka_bridge");
 }
 
 SC_TEST("redeploy (O7, situation 2): a battery long in line or short of missiles is relieved by the reserve, once per report") {

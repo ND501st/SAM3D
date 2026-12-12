@@ -6,14 +6,15 @@
 // (report.hpp) stays apart and never sees them.
 //   - Assets kept: the object each of the battery's tasks covered, the hours it stood covered and working, the hits on
 //     it, and the releases prevented against it (flights whose release point was in the session and that released
-//     nothing: shot down first, or broken away).
+//     nothing: shot down first, or broken away); and its rebuilds under cover (14.6, a task to cover a rebuild): the
+//     hours it was covered while down, and each time it came back in use with the battery ready over it.
 //   - Freedom of action denied: what each enemy package that came at the battery brought, spent and lost, with the
 //     enemy's own reasons (its plan's rationale); and whether the battery's entry in the enemy's picture held the
 //     enemy's suppression phase open (the believed share of working air defences with and without it, against the
 //     phase's threshold); and (track F, F6.2, docs/fronts/06_BALANCE.md section 4) the enemy's air front in the battery's
 //     sector: the hours its gates stood shut only for the battery's entry (with every other gate open, they would have
 //     held without it), the air front's delay the battery bought, and the steps it made there meanwhile.
-// Left: each package planned again without the battery's entry (what was added for it), the rebuilds under cover.
+// Left: each package planned again without the battery's entry (what was added for it).
 #pragma once
 
 #include <algorithm>
@@ -41,6 +42,9 @@ struct CoveredAsset {
     int hits = 0;                 // the played packages' hits on it
     double damage = 0.0;          // the working share they removed
     int releases_prevented = 0;   // flights against it that released nothing
+    bool down = false;            // below the working share it is in use at (OutcomeLedger::SetInUseAt)
+    double down_covered_h = 0.0;  // covered while down: its rebuild under cover
+    int rebuilds_covered = 0;     // back in use while covered
 };
 
 // One enemy package that came at the battery: what it brought, spent and lost, and why it came.
@@ -325,19 +329,32 @@ public:
         a.object = object;
         a.name = name.empty() ? place : name;
         a.function_start = a.function_now = function_now;
+        a.down = !a.object.empty() && function_now < in_use_at_;
         assets_.push_back(a);
     }
-    // `dt_s` with the battery ready for action on its task covering `place`; the object's working share now.
+    // The working share an object is in use at (a bridge's logistics.bridge_open; 0.5 by default).
+    void SetInUseAt(double share) { in_use_at_ = share; }
+    // `dt_s` with the battery ready for action on its task covering `place`; the object's working share now. Back in use
+    // now, it was rebuilt under cover.
     void Covered(const std::string& place, double dt_s, double function_now) {
         CoveredAsset* a = Mutable(place);
         if (a == nullptr) return;
         a->covered_h += dt_s / 3600.0;
         a->working_h += dt_s / 3600.0 * std::max(0.0, std::min(1.0, function_now));
         a->function_now = function_now;
+        if (a->object.empty()) return;
+        const bool down = function_now < in_use_at_;
+        if (down) a->down_covered_h += dt_s / 3600.0;
+        if (a->down && !down) ++a->rebuilds_covered;
+        a->down = down;
     }
-    // The object's working share now, covered or not (the raids resolved off the scene count too).
+    // The object's working share now, covered or not (the raids resolved off the scene count too; one back in use
+    // uncovered is no rebuild under cover).
     void Seen(const std::string& place, double function_now) {
-        if (CoveredAsset* a = Mutable(place)) a->function_now = function_now;
+        CoveredAsset* a = Mutable(place);
+        if (a == nullptr) return;
+        a->function_now = function_now;
+        if (!a->object.empty()) a->down = function_now < in_use_at_;
     }
     // A package back from the session: its ledger, and its hits and prevented releases on the covered objects.
     void Played(const airwar::Package& p, const airwar::PackageOutcome& o, const std::vector<int>& release_flights,
@@ -403,7 +420,12 @@ public:
             out += "; " + std::to_string(a.hits) + (a.hits == 1 ? " hit" : " hits") + " on it in the battery's fights";
             if (a.hits > 0) out += " (" + Pct(a.damage) + " of its working taken)";
             out += "; " + std::to_string(a.releases_prevented) + " flight" + (a.releases_prevented == 1 ? "" : "s") +
-                   " against it released nothing\n";
+                   " against it released nothing";
+            if (a.down_covered_h > 0.0 || a.rebuilds_covered > 0) {
+                out += "; covered " + Hours(a.down_covered_h) + " while down, " + std::to_string(a.rebuilds_covered) +
+                       (a.rebuilds_covered == 1 ? " rebuild" : " rebuilds") + " finished under cover";
+            }
+            out += "\n";
         }
         out += "  Freedom of action denied:\n";
         if (packages_.empty()) out += "    no package came at the battery\n";
@@ -501,6 +523,7 @@ private:
     }
 
     std::vector<CoveredAsset> assets_;
+    double in_use_at_ = 0.5;  // sam3d, as logistics.bridge_open: the share an object is in use at
     std::vector<PackageLedger> packages_;
     std::vector<SuppressionCheck> checks_;
     AirFrontCheck air_front_first_, air_front_last_;

@@ -391,6 +391,7 @@ struct RegimentPicture {
     struct Rebuild {
         std::string object;           // the theatre object's id
         std::string name;
+        std::string place;            // the place standing at it ("": none; the task covers its main position then)
         Vec3 at;                      // where it stands
         double down_h = 0.0;          // when it went down
         double reached_h = 0.0;       // when the word reached the regiment
@@ -690,9 +691,10 @@ inline BatteryTask RedeployTask(const BatteryTask& now, const TaskingRule& rule,
 // The battery sent to cover a rebuild (14.6, docs/campaign/03_THE_BATTERY_MISSION.md section 4): an object of ours down
 // and being rebuilt, the prepared place nearest it the main position, until the engineers' expected end.
 inline BatteryTask RebuildTask(const BatteryTask& now, const TaskingRule& rule, const std::string& place, const std::string& place_name,
-                               const std::string& object_name, const std::string& fact) {
+                               const std::string& object_name, const std::string& fact, const std::string& object_place = std::string()) {
     BatteryTask out = RedeployTask(now, rule, place, place_name, fact);
     out.kind = TaskKind::CoverRebuild;
+    if (!object_place.empty()) out.covered = object_place;  // what is covered is the work, from the main position
     out.task_text = detail::FillTaskText(rule.task_text.empty() ? "march to {place} and cover the rebuild of " + object_name + " from low-flying attack until it is done"
                                                                 : rule.task_text,
                                          place_name, "");
@@ -1260,7 +1262,7 @@ private:
             char fact[200];
             std::snprintf(fact, sizeof(fact), "%s is down and being rebuilt, the engineers expect it done in %.0f h", best->name.c_str(),
                           std::ceil(best->done_h - pic.now_h));
-            d.task = RebuildTask(*holds, r, best_place, name(best_place), best->name, fact);
+            d.task = RebuildTask(*holds, r, best_place, name(best_place), best->name, fact, best->place);
             d.task.lasts_s = std::max((best->done_h - pic.now_h) * 3600.0, r.ready_in_s);
             d.fact_h = best->reached_h;
             last = pic.now_h;

@@ -34,6 +34,33 @@ SC_TEST("mission session (15.2): a battery mission without a war is the scenario
     SC_EXPECT(!s.Start(md, kData, &e) && e.find("clock_start") != std::string::npos);
 }
 
+SC_TEST("mission session (21.6): the regiment's other Osa batteries near ours fight in the session with the launchers the war leaves them") {
+    campaign::MissionSessionDef md;
+    md.scenario = kData + "/scenarios/pu12m_mission_cover.json";
+    md.faction = "warsaw_pact";
+    md.seed = 1;
+    md.day = 3;
+    campaign::MissionSession s;
+    std::string e;
+    SC_EXPECT(s.Start(md, kData, &e));
+    const airwar::AirCampaign* c = s.Campaign();
+    SC_EXPECT(c != nullptr);
+    if (c == nullptr) return;
+    const ScenarioRunner& r = s.Runner();
+    const campaign::MissionSession::OurNeighbour* n22 = nullptr;
+    for (const campaign::MissionSession::OurNeighbour& n : s.OurNeighbours()) n22 = n.object == "osa_22" ? &n : n22;
+    SC_EXPECT(n22 != nullptr);
+    if (n22 == nullptr) return;
+    const airwar::ObjectState& st = c->Truth()[n22->index];
+    const int fit = st.march != 0 ? 0 : std::max(0, std::min(4, static_cast<int>(std::lround(4.0 * st.function))));
+    const ScenarioNeighbour* nb = nullptr;
+    for (const ScenarioNeighbour& x : r.Neighbours()) nb = x.id == "osa_22" ? &x : nb;
+    std::printf("    %s on day 3: function %.2f, %d launchers fit, %d missiles in the war's stocks\n", n22->name.c_str(), st.function, fit, st.missiles);
+    SC_EXPECT(nb != nullptr && nb->fights && nb->launchers == fit && n22->launchers == fit);
+    SC_EXPECT(r.NeighbourFights("osa_22"));  // the mission bridge leaves its chances to the runner's battery fire model
+    for (const campaign::MissionSession::OurNeighbour& n : s.OurNeighbours()) SC_EXPECT(n.object != c->Data().theatre.objects[static_cast<std::size_t>(c->PlayerIndex())].id);
+}
+
 SC_TEST("mission session (15.2): the bridges mission with the Pact's air war on its clock: a package comes in on the march, the arrival is the campaign's") {
     campaign::MissionSessionDef md;
     md.scenario = kData + "/scenarios/pu12m_mission_cover.json";
@@ -699,6 +726,7 @@ SC_TEST("supply in the session (17.4): the TZM's run is longer the day the war h
             std::printf("    the regiment has its rebuild: down %.2f h, told %.2f h, expected done %.1f h (now %.2f h)\n", rebuild->down_h, rebuild->reached_h,
                         rebuild->done_h, pic.now_h);
             SC_EXPECT_NEAR(rebuild->reached_h - rebuild->down_h, 180.0 / 3600.0, 1e-9);
+            SC_EXPECT(rebuild->place == "kesmark_bridges");  // the chain's place at the bridge, what a task to cover it covers
             SC_EXPECT(rebuild->done_h > pic.now_h && rebuild->done_h <= pic.now_h + 96.0 * 1.2 + 1e-9);  // a wreck: 96 h, then 0.5 to 0.7
         }
         SC_EXPECT((r.RoadsBelieved().Down("b_ralje@rava", r.Time() / 3600.0) != nullptr) == later);

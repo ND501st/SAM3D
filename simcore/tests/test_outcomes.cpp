@@ -76,6 +76,35 @@ SC_TEST("outcomes (14.6): a package's ledger: what it brought, what the battery 
     SC_EXPECT(text.find(" destroys ") == std::string::npos);  // the mission bridge's word for a kill stays the log's
 }
 
+SC_TEST("outcomes (14.6): a rebuild under cover: the hours covered while the object was down, and its coming back in use while covered") {
+    campaign::OutcomeLedger l;
+    l.SetInUseAt(0.5);
+    l.Cover("kesmark_bridges", "kesmark_road_bridge", "the Kesmark bridges", 0.0);
+    l.Covered("kesmark_bridges", 3600.0, 0.1);
+    l.Covered("kesmark_bridges", 1800.0, 0.4);
+    l.Seen("kesmark_bridges", 0.4);
+    l.Covered("kesmark_bridges", 1800.0, 0.6);  // back in use with the battery ready over it
+    l.Covered("kesmark_bridges", 3600.0, 0.6);
+    const campaign::CoveredAsset* a = l.Find("kesmark_bridges");
+    SC_EXPECT(a != nullptr);
+    if (a == nullptr) return;
+    SC_EXPECT_NEAR(a->covered_h, 3.0, 1e-9);
+    SC_EXPECT_NEAR(a->down_covered_h, 1.5, 1e-9);
+    SC_EXPECT(a->rebuilds_covered == 1);
+    // Struck again and back while the battery was not ready over it (Seen only): no rebuild under cover.
+    l.Seen("kesmark_bridges", 0.0);
+    l.Seen("kesmark_bridges", 0.9);
+    l.Covered("kesmark_bridges", 600.0, 0.9);
+    SC_EXPECT(a->rebuilds_covered == 1);
+    const std::string text = l.Text();
+    std::printf("%s", text.c_str());
+    SC_EXPECT(text.find("covered 1.5 h while down, 1 rebuild finished under cover") != std::string::npos);
+    // A place with no object of the war (a position) is never down.
+    l.Cover("horka", "", "Horka", 1.0);
+    l.Covered("horka", 3600.0, 0.0);
+    SC_EXPECT(l.Find("horka")->down_covered_h == 0.0 && l.Find("horka")->rebuilds_covered == 0);
+}
+
 SC_TEST("outcomes (14.6, 16.1): reconnaissance denied: a recce shot down with its photographs, by the battery or another, and what got home") {
     airwar::Package p;
     p.id = 12;
