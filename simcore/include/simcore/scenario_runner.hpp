@@ -10224,10 +10224,7 @@ private:
     bool ReportToRegiment() {
         const RadioNetDef* rn = def_.radio_data.Find("regiment");
         if (!post_ || rn == nullptr) return false;
-        std::string talker;
-        for (const std::string& st : {Cmdr(), std::string("radio_operator")}) {
-            if (talker.empty() && CanTalkOnNet(st, "regiment").empty() && (st == Cmdr() || NpcAt(st))) talker = st;
-        }
+        const std::string talker = RegimentSpeaker();
         // O7: out of the R-111's reach at a rest place with a post of the regiment's (its rear): in person to that post, who
         // passes it on by his own line.
         const bool relayed = talker.empty() && ReportRelayHere();
@@ -10322,12 +10319,16 @@ private:
  private:
     // Who at the post says it on the regiment's net: the commander, else an NPC radiotelephonist ("" none; then `relayed`
     // when a post of the regiment's beside the battery passes it on, O7).
-    // On the net only while the regiment's post receives the post's R-111 (its message receipted).
-    std::string RegimentTalker(bool& relayed) {
+    std::string RegimentSpeaker() {
         std::string talker;
         for (const std::string& st : {Cmdr(), std::string("radio_operator")}) {
             if (talker.empty() && CanTalkOnNet(st, "regiment").empty() && (st == Cmdr() || NpcAt(st))) talker = st;
         }
+        return talker;
+    }
+    // The same, on the net only while the regiment's post receives the post's R-111 (its message receipted).
+    std::string RegimentTalker(bool& relayed) {
+        std::string talker = RegimentSpeaker();
         if (r111_ && !r111_reaches_regiment_) talker.clear();
         relayed = talker.empty() && ReportRelayHere();
         return talker;
