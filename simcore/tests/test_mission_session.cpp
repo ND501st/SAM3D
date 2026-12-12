@@ -690,6 +690,17 @@ SC_TEST("supply in the session (17.4): the TZM's run is longer the day the war h
         plan_s[later ? 1 : 0] = way.time_s;
         std::printf("    day %d: the bridge %s; the TZM's way %.0f min\n", day, down ? "wrecked, the regiment told" : "standing", way.time_s / 60.0);
         SC_EXPECT(told == later);
+        // 14.6: the regiment has its rebuild, from the word it passed on, with the engineers' expected end.
+        const campaign::RegimentPicture pic = s.RegimentHolds();
+        const campaign::RegimentPicture::Rebuild* rebuild = nullptr;
+        for (const campaign::RegimentPicture::Rebuild& x : pic.rebuilds) rebuild = x.object == "kesmark_road_bridge" ? &x : rebuild;
+        SC_EXPECT((rebuild != nullptr) == later);
+        if (rebuild != nullptr) {
+            std::printf("    the regiment has its rebuild: down %.2f h, told %.2f h, expected done %.1f h (now %.2f h)\n", rebuild->down_h, rebuild->reached_h,
+                        rebuild->done_h, pic.now_h);
+            SC_EXPECT_NEAR(rebuild->reached_h - rebuild->down_h, 180.0 / 3600.0, 1e-9);
+            SC_EXPECT(rebuild->done_h > pic.now_h && rebuild->done_h <= pic.now_h + 96.0 * 1.2 + 1e-9);  // a wreck: 96 h, then 0.5 to 0.7
+        }
         SC_EXPECT((r.RoadsBelieved().Down("b_ralje@rava", r.Time() / 3600.0) != nullptr) == later);
         SC_EXPECT(way.found && way.Uses("b_ralje@rava") == !later);
     }

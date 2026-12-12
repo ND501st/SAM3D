@@ -233,7 +233,9 @@ public:
                                                 "special_mission", "rebel_helicopters", "sector_threatened", "first_echelon_attacks",
                                                 "division_advances", "task_over",
                                                 // 18.2-18.3: the analysts name a corridor from the reports
-                                                "corridor_named"};
+                                                "corridor_named",
+                                                // 14.6: an object of ours down and being rebuilt
+                                                "rebuild_begun"};
             bool known = false;
             for (const char* w : kWhen) known = known || t.when == w;
             if (!known) {
@@ -246,7 +248,7 @@ public:
                 {"heavier_elsewhere", "redeploy"}, {"asset_struck", "detach_one"},  {"battery_worn", "relief"},       {"contact_lost", "roving"},
                 {"cut_off", "march_back"},         {"deep_strike", "redeploy"},     {"special_mission", "ambush"},    {"rebel_helicopters", "singles"},
                 {"sector_threatened", "redeploy"}, {"first_echelon_attacks", "cover_regiment"}, {"division_advances", "bounds"}, {"task_over", "return"},
-                {"corridor_named", "ambush"}};
+                {"corridor_named", "ambush"},      {"rebuild_begun", "cover_rebuild"}};
             bool o7 = false;
             for (const auto& wt : kO7) {
                 if (t.when != wt.first) continue;
@@ -256,7 +258,7 @@ public:
             if (o7) {
                 if (!(t.ready_in_s > 0.0)) return Fail(p + ".ready_in_s", "required with \"when\": \"" + t.when + "\", > 0");
                 const bool needs_places = t.task == "redeploy" || t.task == "detach_one" || t.task == "relief" || t.task == "ambush" || t.task == "singles" ||
-                                          t.task == "cover_regiment" || t.task == "bounds" || t.task == "march_back";
+                                          t.task == "cover_regiment" || t.task == "bounds" || t.task == "march_back" || t.task == "cover_rebuild";
                 if (needs_places && t.positions.empty()) return Fail(p + ".positions", "required with \"task\": \"" + t.task + "\": the places it may go to");
                 if (t.task == "ambush" && t.positions.size() < 2) return Fail(p + ".positions", "an ambush needs its main and at least one more prepared point");
                 if (t.task == "relief" && (t.reserve_unit.empty() || t.reserve_from.empty())) return Fail(p + ".reserve_unit", "a relief names the reserve battery and where it comes from");
@@ -381,6 +383,17 @@ struct RegimentPicture {
         bool strategic = false;       // a national object: power, fuel, a dam, the ministries, the radio
     };
     std::vector<Raid> raids;
+    // 14.6: our objects down and being rebuilt as the regiment has them (the session's road bridges: the word that one is
+    // down reaches the regiment as the one it passes to the battery), with the engineers' expected end.
+    struct Rebuild {
+        std::string object;           // the theatre object's id
+        std::string name;
+        Vec3 at;                      // where it stands
+        double down_h = 0.0;          // when it went down
+        double reached_h = 0.0;       // when the word reached the regiment
+        double done_h = 0.0;          // the rebuild's expected end
+    };
+    std::vector<Rebuild> rebuilds;
     double ready_report_h = -1.0;     // the battery's last ready report at its position (< 0: none)
     int missiles_reported = -1;       // its missiles in that report (< 0: not said)
     int radars_total = 0;             // the regiment's radars the battery follows on its net
@@ -668,6 +681,19 @@ inline BatteryTask RedeployTask(const BatteryTask& now, const TaskingRule& rule,
     out.short_ru = "сменить район, прикрыть объект";
     detail::FromRule(out, rule, fact);
     out.reconnoitre = true;  // a position new to the battery
+    return out;
+}
+
+// The battery sent to cover a rebuild (14.6, docs/campaign/03_THE_BATTERY_MISSION.md section 4): an object of ours down
+// and being rebuilt, the prepared place nearest it the main position, until the engineers' expected end.
+inline BatteryTask RebuildTask(const BatteryTask& now, const TaskingRule& rule, const std::string& place, const std::string& place_name,
+                               const std::string& object_name, const std::string& fact) {
+    BatteryTask out = RedeployTask(now, rule, place, place_name, fact);
+    out.kind = TaskKind::CoverRebuild;
+    out.task_text = detail::FillTaskText(rule.task_text.empty() ? "march to {place} and cover the rebuild of " + object_name + " from low-flying attack until it is done"
+                                                                : rule.task_text,
+                                         place_name, "");
+    out.short_ru = "сменить район, прикрыть восстановление объекта";
     return out;
 }
 
@@ -1208,6 +1234,34 @@ private:
             if (axis < 0.0) axis += 360.0;
             d.task = CoverRegimentTask(*holds, r, place, name(place), axis, pic.counterattack);
             d.fact_h = pic.counterattack_h;
+        } else if (r.when == "rebuild_begun") {
+            // 14.6: the newest of our objects down and being rebuilt whose word reached the regiment, not where the battery
+            // stands, with a prepared place within near_m of it and its end further off than the march: the battery covers
+            // the rebuild until the engineers' expected end, and then the task held before comes back (task_over).
+            const RegimentPicture::Rebuild* best = nullptr;
+            std::string best_place;
+            for (const RegimentPicture::Rebuild& x : pic.rebuilds) {
+                if (x.reached_h <= last + 1e-9 || x.done_h <= pic.now_h + r.ready_in_s / 3600.0 || !due(x.reached_h)) continue;
+                if (pic.has_battery_at && std::hypot(x.at.x - pic.battery_at.x, x.at.y - pic.battery_at.y) <= r.near_m) continue;
+                const std::string place = detail::NearestPlace(r.positions, x.at, place_at_, holds->main);
+                Vec3 v;
+                if (place.empty() || !place_at_ || !place_at_(place, v) || std::hypot(v.x - x.at.x, v.y - x.at.y) > r.near_m) continue;
+                if (best != nullptr && x.reached_h <= best->reached_h) continue;
+                best = &x;
+                best_place = place;
+            }
+            if (best == nullptr) return false;
+            char fact[200];
+            std::snprintf(fact, sizeof(fact), "%s is down and being rebuilt, the engineers expect it done in %.0f h", best->name.c_str(),
+                          std::ceil(best->done_h - pic.now_h));
+            d.task = RebuildTask(*holds, r, best_place, name(best_place), best->name, fact);
+            d.task.lasts_s = std::max((best->done_h - pic.now_h) * 3600.0, r.ready_in_s);
+            d.fact_h = best->reached_h;
+            last = pic.now_h;
+            if (!temp_held) before_ = *holds;  // a loan until the rebuild is done
+            temp_id_ = d.task.id;
+            temp_until_h_ = best->done_h;
+            return true;
         } else if (r.when == "division_advances") {
             if (pic.advances <= advances_acted_ || !due(pic.advance_h)) return false;
             advances_acted_ = pic.advances;

@@ -101,10 +101,10 @@ campaign::RegimentPicture::Raid Raid(double reached_h, const Vec3& at, const std
 
 SC_TEST("redeploy (O7): the eight situations and O6's three moves load as rules, each sourced, the officer's traits with them") {
     const campaign::TaskingRules rules = Rules();
-    SC_EXPECT(rules.rules.size() == 21);
+    SC_EXPECT(rules.rules.size() == 22);
     for (const char* id : {"cut_off_withdraw", "contact_lost_roving", "loan_over", "worn_relieved", "help_elsewhere", "detach_for_object",
                            "rebels_singles", "helicopter_ambush", "deep_strike_cover", "second_echelon_to_threat", "cover_first_echelon",
-                           "bounds_forward", "corridor_ambush"}) {
+                           "bounds_forward", "corridor_ambush", "cover_rebuild"}) {
         const campaign::TaskingRule* r = RuleOf(rules, id);
         SC_EXPECT(r != nullptr);
         if (r != nullptr) SC_EXPECT(r->ready_in_s > 0.0 && !r->reason.empty());
@@ -201,6 +201,47 @@ SC_TEST("redeploy (O7): an object struck again and again gets one launcher detac
     campaign::RegimentTasking nato = Regiment(Only("detach_for_object"));
     p.adversary = "nato";
     SC_EXPECT(!nato.Decide(p, &holds, 0.0, true).give);
+}
+
+SC_TEST("redeploy (14.6): a bridge of ours down and being rebuilt near a prepared place: the battery covers the rebuild until its end, then the task comes back") {
+    campaign::RegimentTasking rgt = Regiment(Only("cover_rebuild"));
+    const campaign::BatteryTask holds = Bridges();
+    const auto rebuild = [](const Vec3& at, double reached_h, double done_h) {
+        campaign::RegimentPicture::Rebuild x;
+        x.object = "b_horka";
+        x.name = "the Horka road bridge";
+        x.at = at;
+        x.down_h = reached_h - 0.05;
+        x.reached_h = reached_h;
+        x.done_h = done_h;
+        return x;
+    };
+    // At the battery's own place: it covers it where it stands. Far from every place: nobody to send. Done before the march
+    // would end: not worth the move. Not yet worked on by the staff: not yet.
+    campaign::RegimentPicture p = At(30.0, "nato");
+    p.rebuilds.push_back(rebuild(Vec3{800.0, 300.0, 0.0}, 28.0, 60.0));
+    p.rebuilds.push_back(rebuild(Vec3{60000.0, 60000.0, 0.0}, 28.0, 60.0));
+    p.rebuilds.push_back(rebuild(Vec3{4500.0, 4200.0, 0.0}, 28.0, 31.0));
+    p.rebuilds.push_back(rebuild(Vec3{4500.0, 4200.0, 0.0}, 29.9, 60.0));
+    SC_EXPECT(!rgt.Decide(p, &holds, 0.0, true).give);
+    // The staff has worked on the word: the battery to the place nearest the bridge, to cover its rebuild until its end.
+    p.now_h = 30.5;
+    campaign::TaskingDecision d = rgt.Decide(p, &holds, 0.0, true);
+    SC_EXPECT(d.give && d.rule == "cover_rebuild");
+    SC_EXPECT(d.task.kind == campaign::TaskKind::CoverRebuild && d.task.main == "horka" && d.task.covered == "horka" && d.task.detached.empty());
+    SC_EXPECT_NEAR(d.task.lasts_s, (60.0 - 30.5) * 3600.0, 1e-6);
+    SC_EXPECT(d.task.task_text.find("rebuild of the Horka road bridge") != std::string::npos);
+    SC_EXPECT(!d.task.reasons.empty() && d.task.reasons.front().find("expect it done in 30 h") != std::string::npos);
+    SC_EXPECT(rgt.TemporaryTask() == d.task.id);
+    SC_EXPECT_NEAR(rgt.TemporaryUntilH(), 60.0, 1e-9);
+    // Held: nothing more until the rebuild is done; then the task held before.
+    SC_EXPECT(!rgt.Decide(p, &d.task, 0.0, true).give);
+    const campaign::TaskingDecision back = rgt.Decide(At(60.5, "nato"), &d.task, 0.0, true);
+    SC_EXPECT(back.give && back.rule == "loan_over" && back.task.id == holds.id);
+    // The rebels' raids move nothing with this commander (the rule's weight).
+    campaign::RegimentTasking rebels = Regiment(Only("cover_rebuild"));
+    p.adversary = "rebels";
+    SC_EXPECT(!rebels.Decide(p, &holds, 0.0, true).give);
 }
 
 SC_TEST("redeploy (O7, situation 2): a battery long in line or short of missiles is relieved by the reserve, once per report") {

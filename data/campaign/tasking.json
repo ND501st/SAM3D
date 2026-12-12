@@ -224,6 +224,22 @@
       "notes": "Track O, O7: the object raided most often in the window away from the battery; the last sector's launcher (or the rule's vehicle) goes alone to the prepared place nearest it, deploys and fights on its own, its commander the senior man there."
     },
     {
+      "id": "cover_rebuild",
+      "when": "rebuild_begun",
+      "task": "cover_rebuild",
+      "urgent": false,
+      "positions": [ "bty21_dombas", "bty21_south", "bty21_dam", "kesmark_station", "kesmark_sugar", "vrbice_crossroads", "rava_marshes", "lazne_woods", "horka", "dubnik", "polany" ],
+      "near_m": 6000,
+      "work_s": 1800,
+      "ready_in_s": 10800,
+      "departure": 0.3,
+      "weights": { "warsaw_pact": 0.8, "nato": 0.8, "neutral": 0.6, "rebels": 0.4 },
+      "reason": "A bridge of ours is down and the engineers are rebuilding it; the enemy strikes again a rebuild it sees: the regiment sends you to cover the work until it is done.",
+      "source": "docs/campaign/03_THE_BATTERY_MISSION.md section 4 (cover a rebuild: a priority object rebuilt, the enemy's re-strikes on repair its reconnaissance sees, after mai_tactics_vvs); vr_1982_volny_ad_restoration p. 58 (cover restored by moving fire units from less important directions); sam3d estimate (near_m, work_s, ready_in_s, departure, the weights: the Pact's and NATO's re-strikes move more of our air defence than the rebels')",
+      "confidence": "estimate",
+      "notes": "Roadmap 14.6, first form: the session's road bridges down (the war's damage, 17.3), their word at the regiment as the battery's; the newest not where the battery stands with one of the positions within near_m of it, and its expected end (the war's repair rule with full means) further off than ready_in_s. The battery's task is to cover the rebuild there, a loan until that end, then the task held before (loan_over). The rebuild's own means (teams, materials, transport) are 13.5's."
+    },
+    {
       "id": "rebels_singles",
       "when": "rebel_helicopters",
       "task": "singles",
