@@ -63,6 +63,13 @@ against helicopters (pp. 262-266). The profiles are filled from what is found, a
 | The Warsaw Pact | Survive the air operation: silence, moves, dummies, the PU-12M's designations; cover the command posts and radars; then the troops |
 | NATO | Strict emission control from the start; frequent moves by night; decoy emitters; fight silent; protect the warning radars; ambushes on the corridors the analysts name; above all survive, since a battery in being keeps NATO's SEAD busy and its rollback going (`01` §6) |
 
+**Built in first form (13 Dec 2026, roadmap 21.3)**: `data/campaign/doctrine.json` with a profile per adversary,
+read by the mission session (`simcore/campaign/doctrine.hpp`). Two items have readers so far, both design readings
+of the outlines above: the search on the march (in the march order's turns against the rebels and the neutral; only
+under a raid warning against the Pact and NATO, `Battery::MarchSearch`), and columns by night (against the Pact and
+NATO the battery commander's plan holds a march for the dark when the battery marching then is still ready by the
+order, `PlanInputs::night_marches`). The rest wait for their readers and for 21.0's sources.
+
 **Doctrine changes during a campaign** as the regiment's picture shows the enemy changing: the first ARM attack brings
 the ARM drill (built, `docs/air_war/05_EXECUTION.md` §4); night raids bring readiness at night; a battery photographed
 and struck brings more moves. How fast our officers change depends on their characters (`03` §1). A rigid chief of
