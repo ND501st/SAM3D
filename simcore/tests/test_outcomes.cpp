@@ -113,6 +113,71 @@ SC_TEST("outcomes (14.6): the battery holds the enemy's phase open when without 
     SC_EXPECT(campaign::OwnObject(c) == "osa_21");
 }
 
+SC_TEST("outcomes (14.6, 13.6): each cycle planned again without the battery in the picture, on copies: the war untouched, the cost kept") {
+    airwar::AirWarData d;
+    std::string e;
+    SC_EXPECT(airwar::LoadAirWarData(kData, "air_war/theatre_pannonia.json", "air_war/faction_nato.json", d, &e));
+    airwar::AirWarData off = d;
+    off.tuning.values["outcomes.replan"] = 0.0;
+    SC_EXPECT(d.tuning.Get("outcomes.replan") == 1.0);
+    airwar::AirCampaign c, c0;
+    SC_EXPECT(c.Init(d, 3) && c0.Init(off, 3));
+    for (airwar::AirCampaign* w : {&c, &c0}) {
+        while (w->Now() < 96.0) {
+            if (w->Advance(96.0)) w->SkipPlayerMission();
+        }
+    }
+    // The war itself is the same, to its journal's last line: the second plan spent nothing of it.
+    SC_EXPECT(c.Packages().size() == c0.Packages().size());
+    SC_EXPECT(c.Journal().size() == c0.Journal().size());
+    for (std::size_t i = 0; i < c.Packages().size() && i < c0.Packages().size(); ++i) {
+        const airwar::Package& a = c.Packages()[i];
+        const airwar::Package& b = c0.Packages()[i];
+        SC_EXPECT(a.id == b.id && a.target_key == b.target_key && a.Aircraft() == b.Aircraft() && a.tot_h == b.tot_h);
+        SC_EXPECT(!b.without_battery.known);
+    }
+    for (std::size_t i = 0; i < c.Journal().size() && i < c0.Journal().size(); ++i) SC_EXPECT(c.Journal()[i].text == c0.Journal()[i].text);
+    // Off: nothing planned again.
+    SC_EXPECT(c0.CostOfBattery().cycles == 0);
+    // On: the battery is in the enemy's picture within four days, and from then each cycle is planned again.
+    SC_EXPECT(c.Intel().Find("osa_21") != nullptr);
+    const airwar::BatteryCost& cost = c.CostOfBattery();
+    SC_EXPECT(cost.cycles > 0);
+    int known = 0, against = 0, only = 0;
+    for (const airwar::Package& p : c.Packages()) {
+        if (!p.without_battery.known) continue;
+        ++known;
+        if (!p.without_battery.planned) ++only;
+        // A package against the battery's own entry has nothing to be planned against without it.
+        if (p.target_key == "osa_21") {
+            ++against;
+            SC_EXPECT(!p.without_battery.planned);
+        }
+        if (p.without_battery.planned) SC_EXPECT(p.without_battery.aircraft > 0 && p.without_battery.route_km > 0.0);
+    }
+    std::printf("  [battery cost] %d cycles, %d packages near it (%d against it, %d only for it), %d denied (%d aircraft), %d routed clear; net %+d aircraft, %+d suppressing, %+d ARMs, %+.0f km\n",
+                cost.cycles, cost.packages, against, cost.only_for_it, cost.denied, cost.denied_aircraft, cost.routed_clear, cost.aircraft, cost.suppression,
+                cost.arms, cost.route_km);
+    SC_EXPECT(known == cost.packages && only == cost.only_for_it);
+    SC_EXPECT(cost.packages > 0);
+    SC_EXPECT(cost.notes.size() <= 40);
+    // The debrief's lines, and a package's ledger carrying its counterpart's numbers.
+    const std::string text = campaign::BatteryCostText(cost);
+    SC_EXPECT(text.find("planning cycles planned again without it") != std::string::npos);
+    SC_EXPECT(campaign::BatteryCostText(c0.CostOfBattery()).empty());
+    for (const airwar::Package& p : c.Packages()) {
+        if (!p.without_battery.planned) continue;
+        const campaign::PackageLedger l = campaign::LedgerOf(p, airwar::PackageOutcome(), {}, "osa_21");
+        SC_EXPECT(l.without_known && l.without_planned && l.without_aircraft == p.without_battery.aircraft);
+        SC_EXPECT(l.arms_carried == p.ArmsCarried() && l.route_km == p.MainRouteKm());
+        campaign::OutcomeLedger led;
+        led.Played(p, airwar::PackageOutcome(), {}, "osa_21");
+        SC_EXPECT(led.Text(nullptr, &cost).find("without the battery in the enemy's picture: " + std::to_string(l.without_aircraft) + " aircraft") !=
+                  std::string::npos);
+        break;
+    }
+}
+
 namespace {
 
 // A straight 100 km front along east, the enemy's bases south: our side north. Two sectors of 50 km (generic placeholder).

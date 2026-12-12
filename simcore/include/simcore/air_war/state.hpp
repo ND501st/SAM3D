@@ -3,6 +3,7 @@
 // 05_EXECUTION.md).
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <set>
 #include <string>
@@ -151,6 +152,69 @@ struct Package {
         }
         return n;
     }
+    // Its suppression (SEAD and hunters), its escorts (close, sweep and CAP), the ARMs it carries, and its first main
+    // flight's route (the strikers', DEAD's or helicopters'; else its first flight's), km.
+    int Suppression() const { return Count(FlightRole::Sead) + Count(FlightRole::Hunter); }
+    int Escorts() const { return Count(FlightRole::Escort) + Count(FlightRole::Sweep) + Count(FlightRole::Cap); }
+    int ArmsCarried() const {
+        int n = 0;
+        for (const Flight& f : flights) n += f.arms;
+        return n;
+    }
+    double MainRouteKm() const {
+        const Flight* main = flights.empty() ? nullptr : &flights.front();
+        for (const Flight& f : flights) {
+            if (f.role == FlightRole::Strike || f.role == FlightRole::Dead || f.role == FlightRole::Helicopter) {
+                main = &f;
+                break;
+            }
+        }
+        double m = 0.0;
+        for (std::size_t i = 0; main != nullptr && i + 1 < main->route.size(); ++i) {
+            const Vec3 d = main->route[i + 1].pos - main->route[i].pos;
+            m += std::sqrt(d.x * d.x + d.y * d.y);
+        }
+        return m / 1000.0;
+    }
+    // The same cycle planned again without the player's battery in the enemy's picture (roadmap 14.6 and 13.6: what the
+    // battery's believed threat cost the enemy), for a package that touches the battery, planned while the battery was
+    // in the picture (AirCampaign::PlanWithoutBattery). From the truth's side, for the debrief and the reveal only.
+    struct WithoutBattery {
+        bool known = false;    // planned again without the battery
+        bool planned = false;  // ... and a package of the same kind against the same target came out of it
+        int aircraft = 0;
+        int suppression = 0;
+        int jammers = 0;
+        int decoys = 0;
+        int escorts = 0;
+        int arms = 0;
+        double route_km = 0.0;
+        Profile profile = Profile::Low;
+    };
+    WithoutBattery without_battery;
+};
+
+// What the player's battery's believed threat cost the enemy in its plans, over the campaign (roadmap 13.6, the ledger of
+// freedom of action denied; AirCampaign::CostOfBattery): every cycle planned again without the battery in the picture,
+// the packages that touch it compared with their counterparts. From the truth's side, for the reveal only.
+struct BatteryCost {
+    int cycles = 0;            // planning cycles planned again (the battery in the picture)
+    int packages = 0;          // packages touching the battery planned in them
+    int only_for_it = 0;       // ... that would not have been planned without it
+    int only_aircraft = 0;     // their aircraft
+    int denied = 0;            // packages that would have come near it without it, and were not planned
+    int denied_aircraft = 0;   // their aircraft
+    int routed_clear = 0;      // packages that would have passed near it without it, routed clear of it
+    // Net, added by it to the packages planned either way (less where it took away); route_km counts the routed clear too.
+    int aircraft = 0;
+    int suppression = 0;
+    int jammers = 0;
+    int decoys = 0;
+    int escorts = 0;
+    int arms = 0;
+    double route_km = 0.0;
+    int profile_changed = 0;   // flown at another height for it
+    std::vector<std::string> notes;  // a line for each package that differs, the latest kept (at most 40)
 };
 
 // What a package did and suffered, as it truly happened (from the abstract resolver or from a played mission).

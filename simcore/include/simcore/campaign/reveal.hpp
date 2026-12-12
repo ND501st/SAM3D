@@ -109,7 +109,7 @@ inline Reveal MakeReveal(const MissionSession& s, std::size_t journal_lines = 40
         for (std::size_t i = from; i < j.size(); ++i) v.journal.push_back({j[i].h, j[i].who, j[i].text, j[i].visible});
     }
     const SuppressionCheck now = war != nullptr ? CheckSuppression(*war, war->Now()) : SuppressionCheck();
-    v.ledgers = led.Text(war != nullptr ? &now : nullptr);
+    v.ledgers = led.Text(war != nullptr ? &now : nullptr, war != nullptr ? &war->CostOfBattery() : nullptr);
     return v;
 }
 

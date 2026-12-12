@@ -825,6 +825,9 @@ public:
     }
     int PlayerIndex() const { return player_; }
     const std::vector<int>& Dummies() const { return dummies_; }
+    // What the battery's believed threat has cost the enemy in its plans so far (roadmap 13.6; outcomes.replan): from the
+    // truth's side, for the reveal only.
+    const BatteryCost& CostOfBattery() const { return battery_cost_; }
     // Where the battery has been: (campaign hour, position) from the start, one entry per move (the information
     // pipeline's battery post follows it: simcore/command/air_war_feed.hpp).
     const std::vector<std::pair<double, Vec3>>& BatteryTrack() const { return battery_track_; }
@@ -980,6 +983,7 @@ private:
     double next_plan_h_ = 0.0;
     std::vector<ObjectState> truth_;
     int player_ = -1;
+    BatteryCost battery_cost_;  // the plans without the battery, compared (roadmap 13.6)
     std::vector<int> dummies_;
     std::vector<std::pair<double, Vec3>> battery_track_;  // (campaign hour, where the battery went), from the start
     std::vector<SquadronState> squadrons_;
@@ -1376,8 +1380,14 @@ private:
                                dd.on_call_fraction);
             }
         }
+        // The same cycle planned again without the player's battery in the picture (roadmap 14.6, 13.6), on copies taken
+        // before the plan spends anything: the war itself is untouched and replays to the bit.
+        std::unique_ptr<WithoutBatteryCopies> without(new WithoutBatteryCopies());
+        const bool replan = CopiesWithoutBattery(pc, *without);
         Planner planner;
         std::vector<Package> plan = planner.Plan(pc);
+        if (replan) CompareWithoutBattery(plan, without->plan);
+        without.reset();
         int planned = 0;
         for (Package& p : plan) {
             ExploitCorridor(p);
@@ -1557,6 +1567,141 @@ private:
             }
         }
         return false;
+    }
+
+    // ------------------------------------------------------------------ the plan without the battery (roadmap 14.6, 13.6)
+
+    // What the planner changes, copied before the real plan spends anything, the player's battery taken out of the copied
+    // picture; the copied context points at them. Never moved once filled.
+    struct WithoutBatteryCopies {
+        AirStaff staff;
+        IntelPicture intel;
+        std::vector<SquadronState> squadrons;
+        PoliticsState politics;
+        double arm_stock = 0.0;
+        std::map<std::string, double> missile_stock;
+        Rng rng;
+        int next_id = 0;
+        std::vector<JournalEntry> journal;  // the planner only writes its lines: they are thrown away
+        double tanker_left = 0.0;
+        PlanContext pc;
+        std::vector<Package> plan;
+    };
+    // The cycle planned on the copies, without the battery's entry (and the reports on their way about it). False when
+    // off (outcomes.replan 0) or when the battery is not in the picture: the plan would be the same one.
+    bool CopiesWithoutBattery(const PlanContext& pc, WithoutBatteryCopies& w) {
+        if (data_.tuning.Get("outcomes.replan") < 1.0 || player_ < 0) return false;
+        const std::string own = data_.theatre.objects[static_cast<std::size_t>(player_)].id;
+        if (intel_.Find(own) == nullptr) return false;
+        w.staff = staff_;
+        w.intel = intel_;
+        w.intel.entries.erase(std::remove_if(w.intel.entries.begin(), w.intel.entries.end(), [&own](const IntelEntry& e) { return e.key == own; }),
+                              w.intel.entries.end());
+        w.intel.pending.erase(std::remove_if(w.intel.pending.begin(), w.intel.pending.end(), [&own](const IntelReport& r) { return r.object_id == own; }),
+                              w.intel.pending.end());
+        w.squadrons = squadrons_;
+        w.politics = politics_;
+        w.arm_stock = arm_stock_;
+        w.missile_stock = missile_stock_;
+        w.rng = rng_;
+        w.next_id = next_package_id_;
+        w.tanker_left = pc.tanker_receivers != nullptr ? *pc.tanker_receivers : 0.0;
+        w.pc = pc;
+        w.pc.staff = &w.staff;
+        w.pc.intel = &w.intel;
+        w.pc.squadrons = &w.squadrons;
+        w.pc.politics = &w.politics;
+        w.pc.arm_stock = &w.arm_stock;
+        w.pc.missile_stock = &w.missile_stock;
+        w.pc.rng = &w.rng;
+        w.pc.next_id = &w.next_id;
+        w.pc.journal = &w.journal;
+        w.pc.tanker_receivers = pc.tanker_receivers != nullptr ? &w.tanker_left : nullptr;
+        Planner planner;
+        w.plan = planner.Plan(w.pc);
+        return true;
+    }
+    // The real plan against the one without the battery: each package is paired with one of the same kind against the
+    // same believed target. A package that touches the battery keeps its counterpart's numbers; one with none was planned
+    // only for the battery; one planned without it that would have touched it, and has none, the battery denied; one that
+    // would have passed by it and was routed clear of it, it re-routed.
+    void CompareWithoutBattery(std::vector<Package>& plan, const std::vector<Package>& without) {
+        BatteryCost& c = battery_cost_;
+        ++c.cycles;
+        std::vector<int> pair(plan.size(), -1);
+        std::vector<bool> taken(without.size(), false);
+        for (std::size_t i = 0; i < plan.size(); ++i) {
+            for (std::size_t k = 0; k < without.size(); ++k) {
+                if (taken[k] || without[k].kind != plan[i].kind || without[k].target_key != plan[i].target_key) continue;
+                taken[k] = true;
+                pair[i] = static_cast<int>(k);
+                break;
+            }
+        }
+        const auto note = [&c, this](const std::string& line) {
+            c.notes.push_back(FormatHour(now_h_, data_.theatre.start_hour) + " " + line);
+            if (c.notes.size() > 40) c.notes.erase(c.notes.begin());
+        };
+        const auto said = [](const Package& p) {
+            return "'" + p.name + "', " + MissionKindName(p.kind) + " on " + p.target_label + ": " + std::to_string(p.Aircraft()) + " aircraft";
+        };
+        for (std::size_t i = 0; i < plan.size(); ++i) {
+            Package& p = plan[i];
+            const bool touches = TouchesPlayer(p);
+            const Package* q = pair[i] >= 0 ? &without[static_cast<std::size_t>(pair[i])] : nullptr;
+            if (!touches) {
+                if (q != nullptr && TouchesPlayer(*q)) {
+                    ++c.routed_clear;
+                    c.route_km += p.MainRouteKm() - q->MainRouteKm();
+                    note(said(p) + ", routed clear of the battery (" + Km1(p.MainRouteKm() - q->MainRouteKm()) + " further)");
+                }
+                continue;
+            }
+            ++c.packages;
+            Package::WithoutBattery& w = p.without_battery;
+            w.known = true;
+            if (q == nullptr) {
+                ++c.only_for_it;
+                c.only_aircraft += p.Aircraft();
+                note(said(p) + ", planned only for the battery");
+                continue;
+            }
+            w.planned = true;
+            w.aircraft = q->Aircraft();
+            w.suppression = q->Suppression();
+            w.jammers = q->Count(FlightRole::Jammer);
+            w.decoys = q->Count(FlightRole::Decoy);
+            w.escorts = q->Escorts();
+            w.arms = q->ArmsCarried();
+            w.route_km = q->MainRouteKm();
+            w.profile = q->profile;
+            c.aircraft += p.Aircraft() - w.aircraft;
+            c.suppression += p.Suppression() - w.suppression;
+            c.jammers += p.Count(FlightRole::Jammer) - w.jammers;
+            c.decoys += p.Count(FlightRole::Decoy) - w.decoys;
+            c.escorts += p.Escorts() - w.escorts;
+            c.arms += p.ArmsCarried() - w.arms;
+            c.route_km += p.MainRouteKm() - w.route_km;
+            if (p.profile != w.profile) ++c.profile_changed;
+            if (p.Aircraft() != w.aircraft || p.Suppression() != w.suppression || p.ArmsCarried() != w.arms || p.profile != w.profile ||
+                std::fabs(p.MainRouteKm() - w.route_km) >= 1.0) {
+                note(said(p) + ", " + std::to_string(p.Suppression()) + " suppressing, " + std::to_string(p.ArmsCarried()) + " ARMs, " +
+                     ProfileName(p.profile) + "; without the battery " + std::to_string(w.aircraft) + " aircraft, " + std::to_string(w.suppression) +
+                     " suppressing, " + std::to_string(w.arms) + " ARMs, " + ProfileName(w.profile) + ", " + Km1(w.route_km - p.MainRouteKm()) +
+                     " on its route");
+            }
+        }
+        for (std::size_t k = 0; k < without.size(); ++k) {
+            if (taken[k] || !TouchesPlayer(without[k])) continue;
+            ++c.denied;
+            c.denied_aircraft += without[k].Aircraft();
+            note(said(without[k]) + ", would have come without the battery; not planned");
+        }
+    }
+    static std::string Km1(double km) {
+        char b[48];
+        std::snprintf(b, sizeof(b), "%+.0f km", km);
+        return b;
     }
 
     // ------------------------------------------------------------------ in the air (roadmap B5)

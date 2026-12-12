@@ -1114,6 +1114,9 @@ struct TuningTable {
             {"pacing.min_gap_h", 3.0},
             {"pacing.max_per_day", 3.0},
             {"pacing.sector_m", 10000.0},
+            // the player's outcomes (roadmap 14.6, 13.6): each cycle planned again without the player's battery in the
+            // picture, on copies, to measure what its believed threat cost (1); 0 off
+            {"outcomes.replan", 1.0},
             // raid scenarios
             {"scenario.clip_m", 70000.0},
             {"scenario.prep_s", 150.0},

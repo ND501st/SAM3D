@@ -65,6 +65,15 @@ struct PackageLedger {
     int prevented_broke_away = 0;  // ... that released nothing and broke away
     int prevented_jettisoned = 0;  // ... that released nothing, their stores thrown off under fire (roadmap B4)
     std::vector<std::string> why;  // the enemy's own reasons
+    // The ARMs it carried and its main flights' route, and the same package planned without the battery in the enemy's
+    // picture (roadmap 14.6; AirCampaign::CompareWithoutBattery): known, planned at all, and its numbers then.
+    int arms_carried = 0;
+    double route_km = 0.0;
+    bool without_known = false;
+    bool without_planned = false;
+    int without_aircraft = 0, without_suppression = 0, without_jammers = 0, without_escorts = 0, without_arms = 0;
+    double without_route_km = 0.0;
+    std::string profile, without_profile;
     int Prevented() const { return prevented_downed + prevented_broke_away + prevented_jettisoned; }
 };
 
@@ -261,7 +270,39 @@ inline PackageLedger LedgerOf(const airwar::Package& p, const airwar::PackageOut
         }
     }
     l.why = p.rationale;
+    l.arms_carried = p.ArmsCarried();
+    l.route_km = p.MainRouteKm();
+    l.profile = airwar::ProfileName(p.profile);
+    const airwar::Package::WithoutBattery& w = p.without_battery;
+    l.without_known = w.known;
+    l.without_planned = w.planned;
+    l.without_aircraft = w.aircraft;
+    l.without_suppression = w.suppression;
+    l.without_jammers = w.jammers;
+    l.without_escorts = w.escorts;
+    l.without_arms = w.arms;
+    l.without_route_km = w.route_km;
+    l.without_profile = w.planned ? airwar::ProfileName(w.profile) : "";
     return l;
+}
+
+// What the battery's believed threat cost the enemy in its plans (roadmap 13.6, from AirCampaign::CostOfBattery): the
+// debrief's lines, from the truth. Empty with no cycle planned again.
+inline std::string BatteryCostText(const airwar::BatteryCost& c) {
+    if (c.cycles == 0) return std::string();
+    const auto n = [](int x) { return std::to_string(x); };
+    const auto signed_n = [](int x) { return (x > 0 ? "+" : "") + std::to_string(x); };
+    char km[48];
+    std::snprintf(km, sizeof(km), "%+.0f km", c.route_km);
+    std::string out = "    What the battery cost the enemy's plans (each of " + n(c.cycles) + " planning cycles planned again without it in the picture):\n";
+    out += "      " + n(c.packages) + " packages near the battery; " + n(c.only_for_it) + " of them (" + n(c.only_aircraft) +
+           " aircraft) planned only for it; " + n(c.denied) + " that would have come near it not planned (" + n(c.denied_aircraft) +
+           " aircraft); " + n(c.routed_clear) + " routed clear of it\n";
+    out += "      in the packages planned either way: " + signed_n(c.aircraft) + " aircraft, " + signed_n(c.suppression) + " suppressing, " +
+           signed_n(c.jammers) + " jamming, " + signed_n(c.decoys) + " decoys, " + signed_n(c.escorts) + " escorting, " + signed_n(c.arms) +
+           " ARMs carried, " + km + " on the main flights' routes, " + n(c.profile_changed) + " flown at another height\n";
+    for (const std::string& line : c.notes) out += "        " + line + "\n";
+    return out;
 }
 
 class OutcomeLedger {
@@ -341,7 +382,7 @@ public:
     }
 
     // The debrief's section. `end`: the phase check at the debrief's moment (none: the last kept).
-    std::string Text(const SuppressionCheck* end = nullptr) const {
+    std::string Text(const SuppressionCheck* end = nullptr, const airwar::BatteryCost* cost = nullptr) const {
         std::string out = "The battery's two outcomes (from the truth, for the debrief; nobody in the battery knows them):\n";
         out += "  Assets kept:\n";
         if (assets_.empty()) out += "    no object covered\n";
@@ -380,6 +421,18 @@ public:
                 if (l.prevented_jettisoned > 0) out += ", " + std::to_string(l.prevented_jettisoned) + " threw their stores off";
             }
             out += "\n";
+            if (l.without_known) {
+                if (!l.without_planned) {
+                    out += "      without the battery in the enemy's picture: not planned\n";
+                } else {
+                    char km[48];
+                    std::snprintf(km, sizeof(km), "%.0f km", l.without_route_km);
+                    out += "      without the battery in the enemy's picture: " + std::to_string(l.without_aircraft) + " aircraft, " +
+                           std::to_string(l.without_suppression) + " suppressing, " + std::to_string(l.without_jammers) + " jamming, " +
+                           std::to_string(l.without_escorts) + " escorting, " + std::to_string(l.without_arms) + " ARMs carried (" +
+                           std::to_string(l.arms_carried) + " with it), " + l.without_profile + ", " + km + " route\n";
+                }
+            }
             for (const std::string& w : l.why) out += "      its reason: " + w + "\n";
         }
         const SuppressionCheck* last = end != nullptr ? end : checks_.empty() ? nullptr : &checks_.back();
@@ -401,6 +454,7 @@ public:
                    std::to_string(AirFrontPullbacks()) + " back while watched (" + Hours(air_front_h_) + "); held there by the battery's entry " +
                    Hours(air_front_held_h_) + " (its gates open without it)\n";
         }
+        if (cost != nullptr) out += BatteryCostText(*cost);
         return out;
     }
 

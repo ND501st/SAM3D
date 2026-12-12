@@ -747,7 +747,7 @@ public:
         std::string d = runner_->Debrief();
         if (!campaign_ && outcomes_.Assets().empty()) return d;
         const SuppressionCheck now = campaign_ ? CheckSuppression(*campaign_, campaign_->Now()) : SuppressionCheck();
-        d += "\n" + outcomes_.Text(campaign_ ? &now : nullptr);
+        d += "\n" + outcomes_.Text(campaign_ ? &now : nullptr, campaign_ ? &campaign_->CostOfBattery() : nullptr);
         return d + FrontsDebrief();
     }
     // The map `post` holds (track O, O2; command/held_map.hpp): the runner's part (the regiment's task as it reached him,
