@@ -1492,7 +1492,7 @@ SC_TEST("air war (16.1): a played raid's recce photographs what its track passes
         return std::find(o.recce_seen.begin(), o.recce_seen.end(), id) != o.recce_seen.end();
     };
     // Out of the Osa's reach; a neighbour on its way may still take it (then it brings nothing home either).
-    int runs_home = 0, home = 0, lost = 0, lost_noted = 0, old_lost = 0;
+    int runs_home = 0, home = 0, lost = 0, lost_noted = 0, lost_by = 0, old_lost = 0;
     for (unsigned seed = 1; seed <= 8; ++seed) {
         const PackageOutcome o = play(c.Data(), seed, -1.0);
         if (o.losses.empty()) {
@@ -1505,6 +1505,7 @@ SC_TEST("air war (16.1): a played raid's recce photographs what its track passes
         SC_EXPECT(!x.losses.empty());
         lost += x.recce_seen.empty() ? 0 : 1;
         for (const std::string& n : x.notes) lost_noted += n.find("its photographs lost") != std::string::npos ? 1 : 0;
+        lost_by += static_cast<int>(x.photos_lost_by.size());
     }
     // Before 16.1: the battery, once it reached its release point, shot down or not.
     AirWarData before = c.Data();
@@ -1513,7 +1514,7 @@ SC_TEST("air war (16.1): a played raid's recce photographs what its track passes
     std::printf("    a recce over the battery at 7 km: photographed it %d of %d home, %d of 8 shot down past it (%d noted); before 16.1 %d of 3\n",
                 home, runs_home, lost, lost_noted, old_lost);
     SC_EXPECT(runs_home >= 4 && home * 10 >= runs_home * 6);  // its camera's 0.85 right over it
-    SC_EXPECT(lost == 0 && lost_noted >= 4);
+    SC_EXPECT(lost == 0 && lost_noted >= 4 && lost_by == lost_noted);
     SC_EXPECT(old_lost >= 1);
 }
 

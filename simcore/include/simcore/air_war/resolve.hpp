@@ -471,6 +471,11 @@ private:
                 run_->out.recce_seen.insert(run_->out.recce_seen.end(), photos.begin(), photos.end());
             } else {
                 run_->out.notes.push_back(fl.callsign + " lost with its photographs");
+                std::string by;
+                for (const LossRecord& l : run_->out.losses) {
+                    if (l.flight == static_cast<int>(fi)) by = l.by;
+                }
+                run_->out.photos_lost_by.push_back(by);
             }
             photos.clear();
         }

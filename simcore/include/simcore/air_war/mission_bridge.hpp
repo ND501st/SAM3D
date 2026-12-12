@@ -554,6 +554,7 @@ public:
             if (!over) continue;
             if (down[i]) {
                 notes_.push_back(a.target_id + " shot down: its photographs lost");
+                o.photos_lost_by.push_back(kill_by_[i].empty() ? m_.own_object : kill_by_[i]);
                 continue;
             }
             const AircraftType* type = d_->faction.Aircraft(a.aircraft);

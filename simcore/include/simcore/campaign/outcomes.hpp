@@ -74,6 +74,12 @@ struct PackageLedger {
     int without_aircraft = 0, without_suppression = 0, without_jammers = 0, without_escorts = 0, without_arms = 0;
     double without_route_km = 0.0;
     std::string profile, without_profile;
+    // Its reconnaissance (roadmap 16.1): its recce aircraft, the objects photographed and brought home (the battery among
+    // them or not), and its recce aircraft shot down with their photographs, by the battery and by our others.
+    int recce = 0;
+    int photographed = 0;
+    bool battery_photographed = false;
+    int recce_denied_by_battery = 0, recce_denied_by_others = 0;
     int Prevented() const { return prevented_downed + prevented_broke_away + prevented_jettisoned; }
 };
 
@@ -283,6 +289,10 @@ inline PackageLedger LedgerOf(const airwar::Package& p, const airwar::PackageOut
     l.without_arms = w.arms;
     l.without_route_km = w.route_km;
     l.without_profile = w.planned ? airwar::ProfileName(w.profile) : "";
+    l.recce = p.Count(FlightRole::Recce);
+    l.photographed = static_cast<int>(o.recce_seen.size());
+    l.battery_photographed = !own_object.empty() && std::find(o.recce_seen.begin(), o.recce_seen.end(), own_object) != o.recce_seen.end();
+    for (const std::string& by : o.photos_lost_by) (by == own_object ? l.recce_denied_by_battery : l.recce_denied_by_others) += 1;
     return l;
 }
 
@@ -419,6 +429,15 @@ public:
                 out += "; of " + std::to_string(l.release_flights) + " flights to release here " + std::to_string(l.released) + " released, " +
                        std::to_string(l.prevented_downed) + " shot down first, " + std::to_string(l.prevented_broke_away) + " broke away";
                 if (l.prevented_jettisoned > 0) out += ", " + std::to_string(l.prevented_jettisoned) + " threw their stores off";
+            }
+            if (l.recce > 0 || l.photographed > 0) {
+                out += "; reconnaissance: " + std::to_string(l.photographed) + " object" + (l.photographed == 1 ? "" : "s") +
+                       " photographed and brought home" + (l.battery_photographed ? " (the battery among them)" : " (not the battery)");
+                const int denied = l.recce_denied_by_battery + l.recce_denied_by_others;
+                if (denied > 0) {
+                    out += ", " + std::to_string(denied) + " recce aircraft shot down with their photographs (" + std::to_string(l.recce_denied_by_battery) +
+                           " by the battery)";
+                }
             }
             out += "\n";
             if (l.without_known) {

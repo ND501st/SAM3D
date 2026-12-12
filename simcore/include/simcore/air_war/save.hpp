@@ -144,6 +144,7 @@ inline json::Value OutcomeJson(const PackageOutcome& o) {
     Put(v, "fired", Strings(o.fired));
     Put(v, "missiles_downed", Strings(o.missiles_downed));
     Put(v, "recce_seen", Strings(o.recce_seen));
+    Put(v, "photos_lost_by", Strings(o.photos_lost_by));
     Put(v, "missiles_spent", Num(o.missiles_spent));
     std::vector<std::pair<std::string, double>> by;
     for (const auto& m : o.missiles_by) by.push_back({m.first, static_cast<double>(m.second)});
@@ -381,6 +382,7 @@ public:
         o.fired = Strings(v, "fired");
         o.missiles_downed = Strings(v, "missiles_downed");
         o.recce_seen = Strings(v, "recce_seen");
+        o.photos_lost_by = Strings(v, "photos_lost_by");
         o.missiles_spent = Int(v, "missiles_spent");
         for (const auto& m : Pairs(v, "missiles_by")) o.missiles_by.push_back({m.first, static_cast<int>(std::lround(m.second))});
         o.arms_fired = Int(v, "arms_fired");

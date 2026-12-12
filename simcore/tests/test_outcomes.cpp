@@ -76,6 +76,38 @@ SC_TEST("outcomes (14.6): a package's ledger: what it brought, what the battery 
     SC_EXPECT(text.find(" destroys ") == std::string::npos);  // the mission bridge's word for a kill stays the log's
 }
 
+SC_TEST("outcomes (14.6, 16.1): reconnaissance denied: a recce shot down with its photographs, by the battery or another, and what got home") {
+    airwar::Package p;
+    p.id = 12;
+    p.name = "Snoop 30";
+    p.kind = airwar::MissionKind::Recce;
+    p.target_label = "the bridges";
+    p.target_object = "kesmark_road_bridge";
+    p.flights = {MakeFlight(airwar::FlightRole::Recce, 2), MakeFlight(airwar::FlightRole::Escort, 2)};
+    airwar::PackageOutcome o;
+    o.recce_seen = {"kesmark_road_bridge", "osa_21"};
+    o.photos_lost_by = {"osa_21"};
+    const campaign::PackageLedger l = campaign::LedgerOf(p, o, {}, "osa_21");
+    SC_EXPECT(l.recce == 2 && l.photographed == 2 && l.battery_photographed);
+    SC_EXPECT(l.recce_denied_by_battery == 1 && l.recce_denied_by_others == 0);
+    campaign::OutcomeLedger ledger;
+    ledger.Played(p, o, {}, "osa_21");
+    const std::string text = ledger.Text();
+    SC_EXPECT(text.find("reconnaissance: 2 objects photographed and brought home (the battery among them), 1 recce aircraft shot down with their photographs (1 by the battery)") !=
+              std::string::npos);
+    // Both lost, one to a neighbour: nothing home.
+    airwar::PackageOutcome x;
+    x.photos_lost_by = {"osa_21", "kecel_s125"};
+    const campaign::PackageLedger lx = campaign::LedgerOf(p, x, {}, "osa_21");
+    SC_EXPECT(lx.photographed == 0 && !lx.battery_photographed && lx.recce_denied_by_battery == 1 && lx.recce_denied_by_others == 1);
+    // A strike with no recce says nothing of it.
+    airwar::Package strike = p;
+    strike.flights = {MakeFlight(airwar::FlightRole::Strike, 4)};
+    campaign::OutcomeLedger quiet;
+    quiet.Played(strike, airwar::PackageOutcome(), {}, "osa_21");
+    SC_EXPECT(quiet.Text().find("reconnaissance") == std::string::npos);
+}
+
 SC_TEST("outcomes (14.6): the battery holds the enemy's phase open when without its entry the believed share falls below the threshold") {
     campaign::SuppressionCheck s;
     s.threshold = 0.5;

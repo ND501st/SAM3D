@@ -288,7 +288,8 @@ struct PackageOutcome {
         std::string by;          // the aircraft
     };
     std::vector<LaunchSighting> sightings;
-    std::vector<std::string> recce_seen;                  // objects the reconnaissance photographed
+    std::vector<std::string> recce_seen;                  // objects the reconnaissance photographed (and brought home: 16.1)
+    std::vector<std::string> photos_lost_by;              // per recce aircraft shot down with photographs aboard: who shot it
     int missiles_spent = 0;                               // the player's side's missiles, all defences
     std::vector<std::string> missiles_downed;             // the enemy's cruise missiles shot down: by which defence, one each
     std::vector<std::pair<std::string, int>> missiles_by;  // (a played mission) rounds our other defences spent: the neighbours
