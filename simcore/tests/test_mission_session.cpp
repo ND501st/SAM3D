@@ -819,7 +819,7 @@ SC_TEST("mission session (O3): the launchers answer on the battery net in turn, 
     std::vector<double> spoken;
     while (r.Time() < 3600.0 && !r.Finished()) {
         s.Step(0.2);
-        for (const char* v : {"21", "22", "23", "24", "TZM"}) {
+        for (const char* v : {"21", "22", "23", "24", "TZM", "ATZ"}) {
             const command::BatteryOrderNet::Word* w = net->LastFrom(v);
             if (w == nullptr || w->mean != "radio_voice") continue;
             auto it = last.find(v);
@@ -849,7 +849,7 @@ SC_TEST("mission session (O3): the launchers answer on the battery net in turn, 
     }
     for (const RadioJournalEntry& j : r.Journal().Written()) {
         if (j.from == "Battery commander") continue;
-        for (const char* v : {"21", "22", "23", "24", "TZM"}) written += j.from == v ? 1 : 0;
+        for (const char* v : {"21", "22", "23", "24", "TZM", "ATZ"}) written += j.from == v ? 1 : 0;
         brief += j.brief ? 1 : 0;
     }
     int reported = 0, logged = 0;
