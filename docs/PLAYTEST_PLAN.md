@@ -177,7 +177,7 @@ See section 8's rows L1-L3.
 
 | Check | Result |
 |---|---|
-| S1 the suite | PASS at `a6afb7c`: 1 719 tests, 0 failed (60 min; before the session's fixes 1 711, 0 failed). At `0dd9114` the areas it touches (`test_command_post`, `test_director`, `test_battery_mission`, `test_fuel`, `test_mission_session`, `test_orders_in_person`: 93 tests) pass; the whole suite there: PENDING |
+| S1 the suite | PASS: at `a6afb7c` locally, 1 719 tests, 0 failed (60 min; before the session's fixes 1 711, 0 failed); at `0dd9114` the six areas the last fix touches (93 tests) locally; at `aebf747` the CI's macOS and Windows jobs, every ctest entry passed (Windows 15 of 15, 45 min). The CI's Ubuntu job lost its runner mid-build at `aebf747` (GitHub: "lost communication with the server", no log), not a test |
 | S2 the helper's coverage | PASS: 360 runs, 28 gaps; no player row worse than HEAD's. The battery commander's improve: in the post's two march missions 1 401 orders fall to 3-4 (8.3, 1), and in its two deploy missions the 51 СЪЁМ presses out of order go (8.3, 7); the deploy's refusals (125, HEAD 115) are all one gap that was already there, «Воздух» to the covered with no way on the net. `docs/crew/generated/helper_coverage.md` regenerated |
 | S3 a day of war | PASS on readiness: each war's first day (seed 1, 24 h) runs to its end with no session error, the battery ready 7 min before its ready-by (NATO's second task 9 min before). The Pact's packages enter live (2); the rebels', the neutral's and NATO's seed-1 first day sends none at the battery, the same at the branch's base (`aa44196`), so `mission_demo` exits 1 on its "a package played" check there |
 | S4 nothing under the map | PASS: 0 of 16 scenarios with anything under the ground |
