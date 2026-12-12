@@ -48,6 +48,7 @@
 #include <string>
 #include <vector>
 
+#include "simcore/air_war/logistics.hpp"
 #include "simcore/air_war/opportunity_session.hpp"
 #include "simcore/air_war/raid_scenario.hpp"
 #include "simcore/air_war/state.hpp"
@@ -574,11 +575,13 @@ public:
             }
             const AircraftType* type = d_->faction.Aircraft(a.aircraft);
             const double quality = type != nullptr ? type->recce_quality : 0.0;
+            const double dark = type != nullptr ? RecceNightFactor(m_.night, *type, d_->tuning) : 1.0;  // resolve.hpp's, at night
             for (std::size_t k = 0; k < ids.size(); ++k) {
                 if (closest[k] > corridor) continue;
                 double pd = quality * (1.0 - closest[k] / corridor * 0.5);
                 if (k == 0 && i < recce_netted_.size() && recce_netted_[i] != 0) pd *= 0.6;  // resolve.hpp's factor for the nets
                 if (m_.poor_weather) pd *= 0.4;
+                pd *= dark;
                 if (!draws.Chance(pd)) continue;
                 if (std::find(o.recce_seen.begin(), o.recce_seen.end(), ids[k]) == o.recce_seen.end()) o.recce_seen.push_back(ids[k]);
             }

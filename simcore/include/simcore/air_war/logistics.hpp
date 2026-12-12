@@ -79,6 +79,14 @@ inline double ColumnFindChance(DayPart part, Weather w, bool night_capable, cons
     return f;
 }
 
+// A reconnaissance aircraft's chance to photograph what it overflies at night, as a share of its chance by day (roadmap
+// 16.1): a daylight camera has only its photoflash cartridges; a type with a night or all-weather fit (infrared line scan,
+// side-looking radar: the aircraft's `night` or `all_weather`) loses the photographs' detail, not the object.
+inline double RecceNightFactor(bool night, const AircraftType& a, const TuningTable& tune) {
+    if (!night) return 1.0;
+    return tune.Get(a.night || a.all_weather ? "intel.recce_night_capable" : "intel.recce_night");
+}
+
 class SupplyNetwork {
 public:
     // The lines' ways at the start, and their columns spread round their rounds so they don't all leave at once.

@@ -463,7 +463,7 @@ private:
         Flight& fl = p.flights[fi];
         run_->next_leg[fi] = fl.route.empty() ? 0 : fl.route.size() - 1;
         const AircraftType* a = c_->data->faction.Aircraft(fl.aircraft);
-        if (a != nullptr && fl.role == FlightRole::Recce && !fl.released && fl.release_index < 0 && fl.lost < fl.count) Photograph(fl, *a, run_->out.recce_seen);
+        if (a != nullptr && fl.role == FlightRole::Recce && !fl.released && fl.release_index < 0 && fl.lost < fl.count) Photograph(fl, *a, p.part, run_->out.recce_seen);
         // What it photographed at its release point reaches its staff only if it is home (roadmap 16.1).
         if (fi < run_->photos.size() && !run_->photos[fi].empty()) {
             std::vector<std::string>& photos = run_->photos[fi];
@@ -703,7 +703,7 @@ private:
             }
             if (fl.role == FlightRole::Recce) {
                 const bool hold = tune.Get("intel.recce_home") >= 1.0 && oi < run.photos.size();
-                Photograph(fl, *a, hold ? run.photos[oi] : out.recce_seen);
+                Photograph(fl, *a, p.part, hold ? run.photos[oi] : out.recce_seen);
             }
             fl.released = true;
         }
@@ -1068,9 +1068,10 @@ private:
         if (IsAirDefence(o.kind) && st.missiles > 0 && st.function < 0.3) st.missiles = 0;
     }
 
-    void Photograph(const Flight& fl, const AircraftType& a, std::vector<std::string>& seen) {
+    void Photograph(const Flight& fl, const AircraftType& a, DayPart part, std::vector<std::string>& seen) {
         const AirWarData& d = *c_->data;
         const double corridor = d.tuning.Get("intel.recce_corridor_m");
+        const double dark = RecceNightFactor(part == DayPart::Night, a, d.tuning);
         for (std::size_t i = 0; i < d.theatre.objects.size(); ++i) {
             const TheatreObject& o = d.theatre.objects[i];
             const ObjectState& st = (*c_->truth)[i];
@@ -1080,6 +1081,7 @@ private:
             double pd = a.recce_quality * (1.0 - best / corridor * 0.5);
             if (o.player && c_->posture->nets) pd *= 0.6;
             if (c_->weather == Weather::Poor) pd *= 0.4;
+            pd *= dark;
             if (R().Chance(pd)) seen.push_back(o.id);
         }
     }

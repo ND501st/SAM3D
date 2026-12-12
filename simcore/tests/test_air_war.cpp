@@ -1651,6 +1651,67 @@ SC_TEST("air war (16.1): an abstract recce's photographs reach its staff only if
     SC_EXPECT(home_with > 0 && lost_with > 0);
 }
 
+SC_TEST("air war (16.1): at night a recce photographs little with a daylight camera, and less than by day with a night fit") {
+    AirWarData d = Load("nato");
+    const AircraftType* rf4c = d.faction.Aircraft("rf4c");
+    SC_EXPECT(rf4c != nullptr && (rf4c->night || rf4c->all_weather));
+    if (rf4c == nullptr) return;
+    SC_EXPECT_NEAR(RecceNightFactor(false, *rf4c, d.tuning), 1.0, 1e-12);
+    SC_EXPECT_NEAR(RecceNightFactor(true, *rf4c, d.tuning), d.tuning.Get("intel.recce_night_capable"), 1e-12);
+    AirWarData daylight = d;  // the same aircraft with a daylight camera only
+    for (AircraftType& a : daylight.faction.aircraft) {
+        if (a.id == "rf4c") a.night = a.all_weather = false;
+    }
+    SC_EXPECT_NEAR(RecceNightFactor(true, *daylight.faction.Aircraft("rf4c"), d.tuning), d.tuning.Get("intel.recce_night"), 1e-12);
+    AirCampaign base;
+    base.Init(d, 1);
+    const std::string battery = d.theatre.objects[static_cast<std::size_t>(base.PlayerIndex())].id;
+    const Vec3 at = base.Truth()[static_cast<std::size_t>(base.PlayerIndex())].pos;
+    // Over the battery and straight on out, far from any defence, so that every run comes home.
+    const auto photos = [&](const AirWarData& data, DayPart part) {
+        int n = 0;
+        for (int seed = 1; seed <= 200; ++seed) {
+            std::vector<ObjectState> truth = base.Truth();
+            BatteryPosture posture;
+            AirStaff staff;
+            Rng rs(9);
+            staff.Build(data, rs, 0.0);
+            Package p;
+            p.id = 1;
+            p.kind = MissionKind::Recce;
+            p.part = part;
+            p.target_object = battery;
+            Flight fl;
+            fl.callsign = "Snoop 31";
+            fl.role = FlightRole::Recce;
+            fl.aircraft = "rf4c";
+            fl.count = 1;
+            fl.profile = Profile::Medium;
+            fl.route = {{at + Vec3{-30000.0, 0.0, 0.0}, 4000.0, 0.0, "entry"}, {at, 4000.0, 0.1, "target"}, {at + Vec3{-30000.0, 0.0, 0.0}, 4000.0, 0.2, "exit"}};
+            fl.release_index = 1;
+            fl.aim_pos = at;
+            p.flights = {fl};
+            Rng rng(static_cast<std::uint64_t>(seed));
+            ResolveContext rc;
+            rc.data = &data;
+            rc.truth = &truth;
+            rc.posture = &posture;
+            rc.staff = &staff;
+            rc.rng = &rng;
+            Resolver r;
+            const PackageOutcome o = r.Resolve(p, rc);
+            if (!o.losses.empty()) continue;
+            n += std::find(o.recce_seen.begin(), o.recce_seen.end(), battery) != o.recce_seen.end() ? 1 : 0;
+        }
+        return n;
+    };
+    const int day = photos(d, DayPart::Day), night_fit = photos(d, DayPart::Night), night_camera = photos(daylight, DayPart::Night);
+    std::printf("    the battery photographed in 200 runs: by day %d, at night with the RF-4C's night fit %d, with a daylight camera %d\n", day,
+                night_fit, night_camera);
+    SC_EXPECT(day > 0 && night_fit < day && night_camera < night_fit);
+    SC_EXPECT(night_camera * 3 < day);
+}
+
 SC_TEST("air war (18.1): our side's journal says of a played raid what the battery reported from its records, not what happened") {
     const AirWarData d = Load("warsaw_pact");
     AirCampaign c;
