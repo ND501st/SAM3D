@@ -519,6 +519,10 @@ public:
     const std::string& Destination() const { return dest_; }
     const std::string& CannotWhy() const { return cannot_; }  // "" while he can, or came back loaded
     bool Stuck() const { return stuck_; }                      // no way back: waiting where he is for one
+    // The fuel depot he fills at destroyed, in the truth (roadmap 13.4: the war's damage, set by the session each step):
+    // there, nothing to fill, he comes back with what he has. Whether he found it so.
+    void SetDepotDown(bool down) { depot_down_ = down; }
+    bool DepotWasDown() const { return depot_was_down_; }
     bool SidingEmpty() const { return siding_empty_; }         // the technical battery had too few for him
     const nav::Overlay& Believed() const { return believed_; }  // his: what he was told, and what he found
     const std::vector<nav::OverlayEntry>& Found() const { return found_; }  // the crossings he found down on the way
@@ -697,6 +701,19 @@ private:
     // The fuel truck at the depot: its own pump fills the tank to the full load at its rate from when it came; full, he
     // plans the way back.
     void Fill(double t, const nav::RoadGraph& g, nav::Mover& m) {
+        if (depot_down_) {
+            depot_was_down_ = true;
+            cannot_ = "the fuel depot is destroyed";
+            const nav::Route back = Plan(g, siding_at_, home_, t);
+            if (!back.found) {
+                WaitForAWay(t, m, "the fuel depot is destroyed; no way back to the battery: waits at " + dest_);
+                return;
+            }
+            leg_ = going_ = Leg::Back;
+            Follow(m, back, t, t);
+            events_.push_back({t, id_, dest_ + " destroyed: nothing to fill, back to the battery with " + Litres(litres_)});
+            return;
+        }
         const double full_s = at_siding_s_ + (capacity_l_ - litres_) / fill_lpm_ * 60.0;
         if (t + 1e-9 < full_s) return;
         litres_ = capacity_l_;
@@ -764,6 +781,8 @@ private:
     Leg going_ = Leg::Done;  // the leg he is on while stopped
     std::string cannot_;
     bool stuck_ = false;         // no way back: waiting where he is
+    bool depot_down_ = false;    // the depot destroyed in the truth now
+    bool depot_was_down_ = false;
     bool siding_empty_ = false;  // came away with what the siding had
     double left_s_ = -1.0;
     double at_siding_s_ = -1.0;

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "simcore/air_war.hpp"
+#include "simcore/campaign/campaign_save.hpp"
 #include "simcore/campaign/mission_session.hpp"
 #include "test_framework.hpp"
 
@@ -824,6 +825,75 @@ SC_TEST("supply in the session (17.4): the ATZ under half its load: the commande
     SC_EXPECT(logged);
     // Full by what its driver reported: a second order refused.
     SC_EXPECT(!r.OrderAtzRun("Battery commander"));
+}
+
+SC_TEST("supply in the session (13.4): a fuel depot the war destroyed: the ATZ finds nothing to fill and says so; told by the regiment, the commander sends it elsewhere") {
+    ScenarioDef def;
+    ConsoleData console;
+    SC_EXPECT(QuietSupplyMission(10.0, def, console));
+    const double left_l = 500.0;
+    for (BatteryVehicleDef& v : def.battery_vehicles) {
+        if (v.kind == BatteryVehicleKind::Reload) v.stock = 12.0;
+        if (v.kind == BatteryVehicleKind::Fuel) v.stock = left_l;
+    }
+    ScenarioDef told_def = def;
+    ConsoleData told_console = console;
+    // Destroyed, and nobody told the battery: the ATZ goes there and back with what it had.
+    {
+        ScenarioRunner r(std::move(def), std::move(console));
+        SC_EXPECT(!r.SetDepotDown("no_such_depot", true));
+        SC_EXPECT(r.SetDepotDown("kesmark_depot", true));
+        SC_EXPECT(!r.SetDepotDown("kesmark_depot", true));  // down already
+        SC_EXPECT(r.DepotDown("kesmark_depot") && !r.DepotBelievedDown("kesmark_depot"));
+        std::string depot;
+        SC_EXPECT(r.PlanAtzRun(&depot).found && depot == "kesmark_depot");  // he does not know
+        while (!r.Finished() && !r.DepotBelievedDown("kesmark_depot")) r.Step(0.5);
+        const campaign::SupplyRun* run = r.GetAtzRun();
+        SC_EXPECT(run != nullptr && run->DepotWasDown() && run->Finished());
+        if (run == nullptr) return;
+        SC_EXPECT(std::fabs(run->LitresAboard() - left_l) < 1e-6 && std::fabs(r.AtzReckoned() - left_l) < 1e-6);
+        bool said = false;
+        for (const ScenarioRunner::RadioMessage& x : r.RadioLog()) said = said || x.text.find("склад ГСМ разрушен") != std::string::npos;
+        SC_EXPECT(said);
+        // Still under half: the next run goes to another depot (the first run's record replaced by it).
+        const double back_l = run->LitresAboard(), back_s = run->BackS();
+        while (!r.Finished() && (r.AtzDepot() == "kesmark_depot" || r.GetAtzRun() == nullptr || r.GetAtzRun()->DepotWasDown())) r.Step(0.5);
+        std::printf("    the ATZ back from the destroyed Kesmark depot with %.0f l at %.0f s; sent next to %s\n", back_l, back_s, r.AtzDepot().c_str());
+        SC_EXPECT(!r.AtzDepot().empty() && r.AtzDepot() != "kesmark_depot");
+    }
+    // Told by the regiment on its net: heard at the post, the commander plans the run to another depot.
+    {
+        ScenarioRunner r(std::move(told_def), std::move(told_console));
+        SC_EXPECT(r.RegimentTellsDepot("kesmark_depot", "Kesmark", true, 5.0));
+        while (!r.Finished() && r.Time() < 900.0 && !r.DepotBelievedDown("kesmark_depot")) r.Step(0.5);
+        SC_EXPECT(r.DepotBelievedDown("kesmark_depot") && !r.DepotDown("kesmark_depot"));
+        std::string depot;
+        SC_EXPECT(r.PlanAtzRun(&depot).found && !depot.empty() && depot != "kesmark_depot");
+        SC_EXPECT(r.RegimentTellsDepot("kesmark_depot", "Kesmark", false, 5.0));
+        while (!r.Finished() && r.Time() < 1800.0 && r.DepotBelievedDown("kesmark_depot")) r.Step(0.5);
+        SC_EXPECT(!r.DepotBelievedDown("kesmark_depot"));
+    }
+}
+
+SC_TEST("mission session (13.4): the battery's fuel depots that are the war's objects are followed, the session's truth as the war has them") {
+    campaign::CampaignsData cd;
+    std::string e;
+    SC_EXPECT(campaign::LoadCampaignsData(kData, "campaign/campaigns.json", cd, &e));
+    campaign::MissionSessionDef md;
+    campaign::CampaignSave header;
+    SC_EXPECT(campaign::NewCampaign(cd, "nato", kData, "osa:commander", md, header, &e));
+    campaign::MissionSession s;
+    SC_EXPECT(s.Start(md, kData, &e));
+    if (s.Campaign() == nullptr) return;
+    const ScenarioRunner& r = s.Runner();
+    int joined = 0;
+    for (const campaign::MissionSession::OurDepot& d : s.OurDepots()) {
+        ++joined;
+        SC_EXPECT(std::find(r.Def().fuel_depots.begin(), r.Def().fuel_depots.end(), d.place) != r.Def().fuel_depots.end());
+        SC_EXPECT(r.DepotDown(d.place) == !d.open);
+    }
+    std::printf("    %d of the session's %d fuel depots are the war's objects\n", joined, static_cast<int>(r.Def().fuel_depots.size()));
+    SC_EXPECT(joined >= 3);
 }
 
 SC_TEST("supply in the session (17.4): a scenario's fuel depots are places on the roads, and need a fuel truck in the battery") {

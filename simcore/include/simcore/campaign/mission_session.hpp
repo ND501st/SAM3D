@@ -293,6 +293,7 @@ public:
         outcomes_.Check(CheckSuppression(*campaign_, h0_));
         JoinOurPosts();
         JoinOurBridges();
+        JoinOurDepots();
         seed_ = seed;
         u2_radius_m_ = d.u2_radius_m;
         StartGroundUnits();
@@ -322,6 +323,7 @@ public:
         KeepOutcomes(dt);
         if (campaign_) FollowOurPosts(false);
         if (campaign_) FollowOurBridges(false);
+        if (campaign_) FollowOurDepots(false);
         if (regiment_ && runner_->Time() + 1e-9 >= next_decide_s_) {
             next_decide_s_ = runner_->Time() + kDecideEveryS;
             // The evening briefing (O1): held once the sky is clear of the enemy's packages, the campaign's seam taken there
@@ -730,6 +732,13 @@ public:
         int downs = 0;
     };
     const std::vector<OurBridge>& OurBridges() const { return bridges_; }
+    // The battery's fuel depots that are theatre objects (roadmap 13.4): followed each minute like the bridges.
+    struct OurDepot {
+        std::string place;  // the session's place, the theatre object's id
+        std::string name;
+        bool open = true;
+    };
+    const std::vector<OurDepot>& OurDepots() const { return depots_; }
     // Our radio intercept service in the session (roadmap B9): what its posts wrote of the enemy's calls, for the debrief only.
     bool InterceptOn() const { return intercept_on_; }
     const command::InterceptDesk& Desk() const { return desk_; }
@@ -2464,6 +2473,35 @@ private:
             }
         }
     }
+    // The battery's fuel depots (supply.fuel_depots) that are objects of the war's theatre, joined at the start and followed
+    // each minute: one worked below kStandsAbove is destroyed in the session's truth at once (the ATZ there finds nothing to
+    // fill), and the regiment tells the battery a while after (the depot's people report to the rear, the rear to the
+    // regiment: sam3d, as a bridge's word).
+    void JoinOurDepots() {
+        const airwar::TheatreDef& th = campaign_->Data().theatre;
+        for (const std::string& id : runner_->Def().fuel_depots) {
+            const int i = th.IndexOf(id);
+            if (i < 0) continue;
+            OurDepot d;
+            d.place = id;
+            d.name = th.objects[static_cast<std::size_t>(i)].name;
+            depots_.push_back(d);
+        }
+        FollowOurDepots(true);
+    }
+    void FollowOurDepots(bool start) {
+        if (!start && runner_->Time() + 1e-9 < next_depots_s_) return;
+        next_depots_s_ = runner_->Time() + kDecideEveryS;
+        for (OurDepot& d : depots_) {
+            const bool open = Function(d.place) > kStandsAbove;
+            if (open == d.open) continue;
+            d.open = open;
+            if (!runner_->SetDepotDown(d.place, !open)) continue;
+            if (!runner_->RegimentTellsDepot(d.place, d.name, !open, start ? kToldAtStartS : kRegimentTellsS)) {
+                Note("not told (no R-111 in the session): the fuel depot at " + d.name + (open ? " is issuing again" : " is destroyed"));
+            }
+        }
+    }
     static constexpr double kBridgeOnCrossingM = 100.0;  // sam3d: a bridge on the road crossing this near (the rail bridges lie
                                                          // kilometres from any but the capital's, 134 m from its road bridge)
     static constexpr double kRegimentRoadsM = 50000.0;   // sam3d: the bridges the regiment tells the battery of, this near it
@@ -2630,6 +2668,8 @@ private:
     double rest_until_s_ = -1.0;
     std::vector<OurBridge> bridges_;
     double next_bridges_s_ = 0.0;
+    std::vector<OurDepot> depots_;
+    double next_depots_s_ = 0.0;
     std::vector<std::string> notes_;
     unsigned seed_ = 1;
     groundwar::SessionUnits units_;      // F5.2: U2

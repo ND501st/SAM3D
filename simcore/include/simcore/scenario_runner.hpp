@@ -8450,6 +8450,7 @@ private:
                     Radio("regiment net", "Regiment", text);
                     if (!plan.messages[i].destroyed.empty()) HeardDestroyed(plan.messages[i].destroyed);
                     if (!plan.messages[i].road_crossing.empty()) HeardRoad(plan.messages[i]);
+                    if (!plan.messages[i].depot.empty()) HeardDepot(plan.messages[i]);
                     if (plan.messages[i].own_air_notice > 0 && m.said == 1) HeardOwnAirNotice(plan.messages[i]);
                     if (plan.messages[i].sharing >= 0) HeardSharing(plan.messages[i]);
                     if (!plan.messages[i].control_place.empty()) HeardControlPost(plan.messages[i]);
@@ -11198,6 +11199,32 @@ public:
         m.road_entry = entry;
         return true;
     }
+    // The war's damage to the battery's fuel depots (roadmap 13.4, the session's supply.fuel_depots): destroyed in the
+    // truth from now (an ATZ there finds nothing to fill), or issuing again. False for a place not one of them, or no
+    // change.
+    bool SetDepotDown(const std::string& depot, bool down) {
+        if (std::find(def_.fuel_depots.begin(), def_.fuel_depots.end(), depot) == def_.fuel_depots.end()) return false;
+        if (down == (depots_down_.count(depot) > 0)) return false;
+        if (down) {
+            depots_down_.insert(depot);
+        } else {
+            depots_down_.erase(depot);
+        }
+        Event("supply", PlaceName(depot) + (down ? ": the fuel depot destroyed" : ": the fuel depot issuing again"));
+        return true;
+    }
+    bool DepotDown(const std::string& depot) const { return depots_down_.count(depot) > 0; }
+    // As the battery commander has it: told by the regiment, or by his ATZ's driver back from it.
+    bool DepotBelievedDown(const std::string& depot) const { return depots_believed_down_.count(depot) > 0; }
+    // The regiment tells the battery a fuel depot is destroyed, or issuing again (18.4's facts): said on its command net
+    // `after_s` from now; heard at the post, the commander sends the ATZ elsewhere. False without the R-111 worked as a set.
+    bool RegimentTellsDepot(const std::string& depot, const std::string& name, bool down, double after_s) {
+        if (!RegimentSays("Regiment to the battery: the fuel depot at " + name + (down ? " is destroyed." : " is issuing fuel again."), after_s)) return false;
+        RegimentMessage& m = def_.radio_plan.messages.back();
+        m.depot = depot;
+        m.depot_down = down;
+        return true;
+    }
     // The regiment tells the battery the sky's sharing in its sector (track F, F4.4; command/own_air.hpp TellSharing): said on
     // its command net `after_s` from now; once heard at the post, the battery's plan of cooperation (its task's, and the
     // session's own-air plan where it has one) is shared that way, `split_m` the split height of one zone when the plan has
@@ -11378,7 +11405,7 @@ public:
         }
         for (const std::string& id : def_.fuel_depots) {
             const nav::Anchor* a = nav_->GetAnchors().Find(id);
-            if (a == nullptr) continue;
+            if (a == nullptr || DepotBelievedDown(id)) continue;
             nav::RouteRequest q;
             q.from = {v->position.x, v->position.y};
             q.to = a->at;
@@ -13387,6 +13414,8 @@ private:
     int atz_started_for_ = -1;                   // the order the last run set off on
     nav::Overlay atz_told_;                      // the roads its driver was told of with the order
     std::string atz_depot_;                      // the depot he was sent to
+    std::set<std::string> depots_down_;          // the fuel depots destroyed, in the truth (13.4)
+    std::set<std::string> depots_believed_down_; // ... as the battery commander has them
     Vec3 atz_home_;                              // where it left the battery
     double atz_reckoned_l_ = -1.0;               // the commander's reckoning of the litres on it (< 0: no runs)
     std::size_t atz_events_seen_ = 0;
@@ -13622,6 +13651,7 @@ private:
     void StepAtzRun() {
         nav::Mover* m = nav_->GetMovers().Find(atz_id_);
         if (m == nullptr) return;
+        atz_run_->SetDepotDown(DepotDown(atz_depot_));
         atz_run_->Step(time_, nav_->Graph(), nav_->Truth(), *m);
         LogAtzEvents();
         const std::string call = AtzCallsign();
@@ -13647,7 +13677,10 @@ private:
         battery_->SetStock(atz_id_, atz_run_->LitresAboard());
         AwayHomeDone(atz_id_, call, atz_away_);
         if (!atz_run_->CannotWhy().empty() && !order_net_->CannotSaid(atz_run_order_, atz_id_)) {
-            order_net_->Cannot(atz_run_order_, atz_id_, time_, atz_run_->CannotWhy(), call + ": на склад ГСМ пройти не могу, все пути перерезаны. Вернулся.");
+            order_net_->Cannot(atz_run_order_, atz_id_, time_, atz_run_->CannotWhy(),
+                               atz_run_->DepotWasDown() ? call + ": склад ГСМ разрушен, горючего не получил. Вернулся, горючего " +
+                                                              std::to_string(static_cast<long long>(std::llround(atz_run_->LitresAboard()))) + " литров."
+                                                        : call + ": на склад ГСМ пройти не могу, все пути перерезаны. Вернулся.");
             return;
         }
         std::string text = call + (atz_run_->AtSidingS() >= 0.0 ? ": со склада ГСМ прибыл" : ": вернулся") + ", горючего " +
@@ -13772,6 +13805,7 @@ private:
             }
             if (!atz_run_->Finished()) return;
             atz_reckoned_l_ = atz_run_->LitresAboard();
+            if (atz_run_->DepotWasDown()) depots_believed_down_.insert(atz_depot_);  // he found it destroyed
         }
         atz_run_order_ = -1;
     }
@@ -14094,6 +14128,14 @@ private:
             ++sharing_changes_;
             Event("regiment net", std::string("the plan of cooperation: the sky shared ") +
                                       (method == command::CooperationMethod::OneZone ? "in one zone by height" : "by zones"));
+        }
+    }
+    // The regiment's word on a fuel depot, heard.
+    void HeardDepot(const RegimentMessage& m) {
+        if (m.depot_down) {
+            depots_believed_down_.insert(m.depot);
+        } else {
+            depots_believed_down_.erase(m.depot);
         }
     }
     // The regiment's word on a road's bridge, heard: the commander's roads have it down from now, or open again.
