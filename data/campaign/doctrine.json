@@ -1,32 +1,36 @@
 {
   "doctrine_id": "regiment_profiles_1985",
-  "status": "first form (roadmap 21.3): the search on the march",
-  "notes": "Our doctrine against each enemy (simcore/campaign/doctrine.hpp, docs/campaign/08_COMMAND_DOCTRINE_AND_REACH.md section 2): one profile per adversary of the air war. march_search: 'turns', the launchers search on the march in the march order's turns (voenizdat_osa_1991 p233: part of the crews may search on the march), or 'warned', in their turns only under a raid warning (one announced within its half hour, or the column opened for an air attack expected), the equipment off otherwise; a hostile known near puts a crew's search on in either. The other items of section 2 come with their readers.",
+  "status": "first form (roadmap 21.3): the search on the march, columns by night",
+  "notes": "Our doctrine against each enemy (simcore/campaign/doctrine.hpp, docs/campaign/08_COMMAND_DOCTRINE_AND_REACH.md section 2): one profile per adversary of the air war. march_search: 'turns', the launchers search on the march in the march order's turns (voenizdat_osa_1991 p233: part of the crews may search on the march), or 'warned', in their turns only under a raid warning (one announced within its half hour, or the column opened for an air attack expected), the equipment off otherwise; a hostile known near puts a crew's search on in either. marches: 'any', the battery marches when its commander's plan says, or 'night', columns by night: the plan holds a march for the dark (the sky clock's, light.hpp) when the battery marching then is still ready by the order, and marches by day otherwise. The other items of section 2 come with their readers.",
   "source": "docs/campaign/08_COMMAND_DOCTRINE_AND_REACH.md section 2 (the profiles in outline, design readings); voenizdat_osa_1991 p233",
   "confidence": "estimate",
   "profiles": {
     "rebels": {
       "march_search": "turns",
+      "marches": "any",
       "reason": "the rebels have no ARMs and no ELINT: the crews search in their turns, for the fuel's sake",
       "source": "docs/campaign/08_COMMAND_DOCTRINE_AND_REACH.md section 2 (radiate freely: no ARMs, no ELINT); voenizdat_osa_1991 p233",
       "confidence": "estimate"
     },
     "neutral": {
       "march_search": "turns",
+      "marches": "any",
       "reason": "the neighbour's small air force hunts no radars: the crews search in their turns",
       "source": "docs/campaign/08_COMMAND_DOCTRINE_AND_REACH.md section 2 (design reading); voenizdat_osa_1991 p233",
       "confidence": "estimate"
     },
     "warsaw_pact": {
       "march_search": "warned",
-      "reason": "the Pact's reconnaissance finds a radar on the road: the column searches only under a raid warning",
-      "source": "docs/campaign/08_COMMAND_DOCTRINE_AND_REACH.md section 2 (survive the air operation: silence, moves, dummies; design reading); voenizdat_osa_1991 p233",
+      "marches": "night",
+      "reason": "the Pact's reconnaissance finds a radar and a column on the road: the column searches only under a raid warning and marches by night",
+      "source": "docs/campaign/08_COMMAND_DOCTRINE_AND_REACH.md section 2 (survive the air operation: silence, moves, dummies; columns by night under radio and road discipline; design reading); voenizdat_osa_1991 p233",
       "confidence": "estimate"
     },
     "nato": {
       "march_search": "warned",
-      "reason": "NATO's ELINT and SEAD hunt a radar on the road: the column searches only under a raid warning",
-      "source": "docs/campaign/08_COMMAND_DOCTRINE_AND_REACH.md section 2 (strict emission control from the start; design reading); voenizdat_osa_1991 p233",
+      "marches": "night",
+      "reason": "NATO's ELINT and SEAD hunt a radar on the road and its air owns the day: the column searches only under a raid warning and marches by night",
+      "source": "docs/campaign/08_COMMAND_DOCTRINE_AND_REACH.md section 2 (strict emission control from the start; frequent moves by night; columns by night under radio and road discipline; design reading); voenizdat_osa_1991 p233",
       "confidence": "estimate"
     }
   }

@@ -590,6 +590,44 @@ SC_TEST("battery mission (21.6): the battery commander killed in the session: hi
     SC_EXPECT(named && r.DeputyInCommand() == "21");
 }
 
+SC_TEST("battery mission (21.3): columns by night: the march held for the dark when the ready-by leaves the time, by day when not") {
+    campaign::PlanSequence seq;
+    std::string error;
+    SC_EXPECT(campaign::LoadPlanSequence(kData, "campaign/battery_plan.json", seq, &error));
+    seq.occupy_s = 600.0;  // test figures, not the data's
+    seq.reserve_s = 0.0;
+    BatteryTactics tactics;
+    campaign::BatteryTask t = BridgesTask();
+    // As the 14.3 test: the combat order at 2040 s, a 20 min march, ready by 5400 s. Dark from 2400 s: held to it.
+    campaign::PlanInputs in = Inputs(1200.0);
+    in.night_marches = true;
+    in.dark = [](double s) { return s >= 2400.0; };
+    campaign::BatteryPlan p = campaign::PlanBatteryTask(t, seq, tactics, in);
+    std::printf("%s\n", campaign::PlanText(p, Clock19).c_str());
+    SC_EXPECT(p.planned && p.InTime());
+    SC_EXPECT_NEAR(p.order_s, 2040.0, 1e-9);
+    SC_EXPECT_NEAR(p.march_at_s, 2400.0, 1e-9);
+    SC_EXPECT_NEAR(p.arrive_s, 3600.0, 1e-9);
+    SC_EXPECT_NEAR(p.ready_s, 4200.0, 1e-9);
+    SC_EXPECT(p.march_note.find("held for the dark") != std::string::npos);
+    SC_EXPECT(campaign::PlanText(p, Clock19).find("(held for the dark: columns by night)") != std::string::npos);
+    // Dark only from 4000 s: marching then (4020 s) the battery would be ready at 5820 s, past the order's 5400: by day.
+    in.dark = [](double s) { return s >= 4000.0; };
+    p = campaign::PlanBatteryTask(t, seq, tactics, in);
+    SC_EXPECT_NEAR(p.march_at_s, 2040.0, 1e-9);
+    SC_EXPECT(p.InTime() && p.march_note.find("by day") != std::string::npos);
+    // Dark already at the order, or the doctrine silent: as ordered, no note.
+    in.dark = [](double) { return true; };
+    p = campaign::PlanBatteryTask(t, seq, tactics, in);
+    SC_EXPECT_NEAR(p.march_at_s, 2040.0, 1e-9);
+    SC_EXPECT(p.march_note.empty());
+    in.night_marches = false;
+    in.dark = [](double s) { return s >= 2400.0; };
+    p = campaign::PlanBatteryTask(t, seq, tactics, in);
+    SC_EXPECT_NEAR(p.march_at_s, 2040.0, 1e-9);
+    SC_EXPECT(p.march_note.empty());
+}
+
 SC_TEST("battery mission (21.3): our doctrine by adversary: the column searches in its turns against the rebels, only when warned against NATO") {
     campaign::Doctrine doc;
     std::string e;
@@ -600,6 +638,7 @@ SC_TEST("battery mission (21.3): our doctrine by adversary: the column searches 
     const campaign::DoctrineProfile* nato = doc.Find("nato");
     SC_EXPECT(rebels != nullptr && rebels->march_search == Battery::MarchSearch::Turns && !rebels->reason.empty());
     SC_EXPECT(nato != nullptr && nato->march_search == Battery::MarchSearch::Warned);
+    SC_EXPECT(nato != nullptr && nato->night_marches && rebels != nullptr && !rebels->night_marches);
     SC_EXPECT(doc.Find("warsaw_pact") != nullptr && doc.Find("warsaw_pact")->march_search == Battery::MarchSearch::Warned);
     // A search the doctrine does not know is refused, with its path.
     json::Value root;

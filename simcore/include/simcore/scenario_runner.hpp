@@ -7097,6 +7097,8 @@ private:
         in.has_regiment_cp = def_.post_regiment.has_position;
         in.regiment_cp = def_.post_regiment.position;
         in.regiment_reach_m = std::min(def_.post_aspd.air_net_range_m, def_.post_aspd.regiment_net_range_m);
+        in.night_marches = night_marches_;
+        in.dark = [this](double s) { return DarkAt(s); };
         task_plan_ = campaign::PlanBatteryTask(def_.task, def_.plan_sequence, battery_->Tactics(), in);
         if (task_plan_.march_at_s >= 0.0) task_plan_.to_place = march_to;
         log_.Record({time_, DebriefEntry::Kind::Scenario, "Battery commander", "the task",
@@ -7108,6 +7110,7 @@ private:
         std::string plan = task_plan_.march_at_s >= 0.0 ? "«К маршу!» at " + DayClock(task_plan_.march_at_s) + ", at the position at " + DayClock(task_plan_.arrive_s)
                                                        : "in the area: the formation at " + DayClock(task_plan_.order_s);
         plan += ", ready at " + DayClock(task_plan_.ready_s) + (task_plan_.InTime() ? " (in time)" : " (late)");
+        if (task_plan_.march_at_s >= 0.0 && !task_plan_.march_note.empty()) plan += "; the march " + task_plan_.march_note;
         log_.Record({time_, DebriefEntry::Kind::Scenario, "Battery commander", "his plan", plan});
         if (!PostGivesOrders()) return;
         const auto clock = [this](double t) { return DayClock(t); };
@@ -7274,18 +7277,20 @@ private:
         HandInSectorCards(written);
         OrderDetachments();  // O7: each detached launcher told where it goes; one detached before and not now called back
         BatteryOrder move;
+        double move_at = time_;
         if (task_plan_.march_at_s >= 0.0) {
             move.kind = BatteryOrder::Kind::March;
             move.to_place = task_plan_.to_place;
             if (!decided_main_place_.empty()) move.to_place = decided_main_place_;
             task_formation_pending_ = task_plan_.has_formation;
+            move_at = std::max(time_, task_plan_.march_at_s);  // held for the dark: «К маршу!» then (21.3)
         } else if (task_plan_.has_formation) {
             move = task_plan_.formation;
             regiment_reported_ = false;  // he reports ready again once in the formation
         } else {
             return;
         }
-        move.at_s = time_;
+        move.at_s = move_at;
         move.from = "battery";
         task_orders_.push_back(move);
         task_orders_done_.push_back(0);
@@ -8017,6 +8022,7 @@ private:
     std::vector<char> task_orders_done_;
     bool task_formation_pending_ = false;    // the task's formation at the march's end
     bool task_moved_ = false;                // the combat order given: the move under way
+    bool night_marches_ = false;             // 21.3: columns by night (the doctrine against this enemy)
     double task_ready_s_ = -1.0;             // his «к бою готов» up after the move
     int task_sectors_set_ = 0;
     std::set<int> notice_orders_;            // orders on the battery net that move nobody
@@ -11694,6 +11700,9 @@ public:
         battery_->SetMarchSearch(m);
         return true;
     }
+    // 21.3: columns by night, the battery commander's plan holding a march for the dark when the ready-by leaves the time.
+    void SetNightMarches(bool on) { night_marches_ = on; }
+    bool NightMarches() const { return night_marches_; }
     double AtzReckoned() const { return atz_reckoned_l_; }  // his reckoning of the litres on the ATZ (< 0: no ATZ runs)
     const std::string& AtzDepot() const { return atz_depot_; }  // the depot of its last run ("" : none)
     // Less on the ATZ, by his reckoning, than its low mark (battery tactics' fuel_truck_low_l: under half).

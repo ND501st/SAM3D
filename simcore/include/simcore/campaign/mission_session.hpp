@@ -194,6 +194,7 @@ public:
                 doctrine_ = *p;
                 has_doctrine_ = true;
                 runner_->SetMarchSearch(p->march_search);
+                runner_->SetNightMarches(p->night_marches);
                 if (osa_) osa_->SetMarchSearch(p->march_search);
             }
         }

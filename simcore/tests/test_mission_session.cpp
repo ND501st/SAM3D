@@ -61,6 +61,7 @@ SC_TEST("mission session (21.6): the regiment's other Osa batteries near ours fi
     // 21.3: our doctrine against the Pact, with the battery commander's march orders: the column searches only when warned.
     SC_EXPECT(s.OurDoctrine() != nullptr && s.OurDoctrine()->march_search == Battery::MarchSearch::Warned);
     SC_EXPECT(r.GetBattery() != nullptr && r.GetBattery()->GetMarchSearch() == Battery::MarchSearch::Warned);
+    SC_EXPECT(r.NightMarches());
     for (const campaign::MissionSession::OurNeighbour& n : s.OurNeighbours()) SC_EXPECT(n.object != c->Data().theatre.objects[static_cast<std::size_t>(c->PlayerIndex())].id);
 }
 
