@@ -938,7 +938,12 @@ public:
     // why, without a battery to give it to.
     // A session played beside another (the Osa beside the post, O3) runs as long as that one does: its time limit raised
     // to `limit_s` (never lowered).
-    void KeepRunningTo(double limit_s) { def_.time_limit_s = std::max(def_.time_limit_s, limit_s); }
+    // The session runs on to this time at least: its targets all gone no longer end it (a battery's day goes on after a
+    // raid; the 21.5 link test runs the clock past the last aircraft).
+    void KeepRunningTo(double limit_s) {
+        def_.time_limit_s = std::max(def_.time_limit_s, limit_s);
+        def_.end_when_targets_gone = false;
+    }
     bool GiveTask(campaign::BatteryTask t, const std::string& means, std::string* why = nullptr) {
         const auto fail = [why](const std::string& w) {
             if (why != nullptr) *why = w;

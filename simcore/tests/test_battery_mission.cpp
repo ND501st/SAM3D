@@ -261,10 +261,15 @@ SC_TEST("battery mission (14.5): what the order ends in, by the mission's kind")
     t.situation.clear();
     p = campaign::PlanBatteryTask(t, seq, tactics, Inputs(1200.0));
     SC_EXPECT(p.planned && !p.has_formation && p.march_at_s >= 0.0);
-    // Covering a march is not planned in this form, and says so; a place off the map stops the plan.
+    // Covering a march with neither the covered column's place nor an attack direction: the march to its destination
+    // alone, searching in its turns, no formation at its end (14.5); with no destination it is refused and says why. A
+    // place off the map stops the plan.
     t.kind = campaign::TaskKind::CoverMarch;
     p = campaign::PlanBatteryTask(t, seq, tactics, Inputs(1200.0));
-    SC_EXPECT(!p.planned && p.why.find("march") != std::string::npos);
+    SC_EXPECT(p.planned && !p.has_formation && p.march_at_s >= 0.0);
+    t.main.clear();
+    p = campaign::PlanBatteryTask(t, seq, tactics, Inputs(1200.0));
+    SC_EXPECT(!p.planned && p.why.find("destination") != std::string::npos);
     t = BridgesTask();
     t.main = "atlantis";
     p = campaign::PlanBatteryTask(t, seq, tactics, Inputs(1200.0));
