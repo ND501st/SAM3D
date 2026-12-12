@@ -107,6 +107,10 @@ struct BatteryVehicleDef {
     double stock = -1.0;  // a TZM's missiles (a fuel truck's litres) at the start; < 0: the tactics' full load
     double fuel_l = -1.0; // a TZM's fuel for the launchers at the start; < 0: the tactics' full load
     int missiles = -1;    // a launcher's missiles at the start (a campaign's session resumed: track O, O1); < 0: a full load
+    // A campaign's session resumed (battery_state.hpp): struck out of action before the save (Battery::Strike), and the
+    // neighbour a launcher was merged from (roadmap 21.6; "": the battery's own).
+    bool destroyed = false;
+    std::string merged_from;
 };
 
 // A point of a march plan on the column's route (nav/march.hpp): the start point, a halt, a regulation point, a river
@@ -348,6 +352,11 @@ public:
             if (d.kind == BatteryVehicleKind::Reload) v.stock = d.stock >= 0.0 ? d.stock : tactics_.tzm_capacity;
             if (d.kind == BatteryVehicleKind::Reload) v.fuel_l = d.fuel_l >= 0.0 ? d.fuel_l : tactics_.tzm_fuel_l;
             if (d.kind == BatteryVehicleKind::Fuel) v.stock = d.stock >= 0.0 ? d.stock : tactics_.fuel_truck_capacity_l;
+            if (d.destroyed) {  // struck before the save: out of action from the start, as Strike left it
+                v.destroyed = true;
+                v.broken = true;
+                v.broken_why = "out of action (struck)";
+            }
             rank_.push_back(vehicles_.size());
             vehicles_.push_back(v);
         }
@@ -423,6 +432,7 @@ public:
         leave_s_ = seconds;
         emplacement_s_ = seconds;
         for (Vehicle& v : vehicles_) {
+            if (v.destroyed) continue;  // struck out of action: never set up again
             v.deployed = true;
             v.dug_in = true;
         }
@@ -571,6 +581,11 @@ public:
             v.broken = true;
             v.broken_why = "out of action (" + why + ")";
             v.repair_at_s = -1.0;
+            // The maintenance vehicle struck on its way to a broken-down one, or while repairing it: that one's own crew
+            // mends it alone, as when no fixer was free (MarchWear).
+            for (Vehicle& x : vehicles_) {
+                if (!v.helping.empty() && x.def.id == v.helping && x.broken && !x.destroyed) x.repair_at_s = t + tactics_.repair_s;
+            }
             v.helping.clear();
             v.catching = false;
             v.deployed = false;
@@ -1412,7 +1427,7 @@ private:
             for (Vehicle& c : vehicles_) {
                 if (c.def.id == m.helping) v = &c;
             }
-            if (v == nullptr || !v->broken) {
+            if (v == nullptr || !v->broken || v->destroyed) {  // mended, or struck out of action: nothing to repair
                 m.helping.clear();
                 continue;
             }
@@ -1428,7 +1443,7 @@ private:
         }
         for (std::size_t k = 0; k < vehicles_.size(); ++k) {
             Vehicle& v = vehicles_[k];
-            if (!v.broken || v.repair_at_s < 0.0 || t < v.repair_at_s) continue;
+            if (!v.broken || v.destroyed || v.repair_at_s < 0.0 || t < v.repair_at_s) continue;
             v.broken = false;
             v.broken_why.clear();
             v.repair_at_s = -1.0;

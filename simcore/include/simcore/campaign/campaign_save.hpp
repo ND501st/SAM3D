@@ -442,7 +442,13 @@ inline std::string CampaignSaveJson(const CampaignSave& s) {
     json::Value own = Arr();
     for (double c : {b.own.x, b.own.y, b.own.z}) Push(own, Num(c));
     Put(bj, "own_enu_m", own);
+    if (b.own_destroyed) Put(bj, "own_destroyed", Bool(true));
     Put(bj, "deployed", Bool(b.deployed));
+    if (!b.merged.empty()) {
+        json::Value ms = Arr();
+        for (const std::string& m : b.merged) Push(ms, Str(m));
+        Put(bj, "merged", ms);
+    }
     json::Value vs = Arr();
     for (const SavedVehicle& v : b.vehicles) {
         json::Value x = Obj();
@@ -453,6 +459,8 @@ inline std::string CampaignSaveJson(const CampaignSave& s) {
         Put(x, "missiles", Num(v.missiles));
         Put(x, "stock", Num(v.stock));
         Put(x, "fuel_l", Num(v.fuel_l));
+        if (v.destroyed) Put(x, "destroyed", Bool(true));
+        if (!v.merged_from.empty()) Put(x, "merged_from", Str(v.merged_from));
         Push(vs, x);
     }
     Put(bj, "vehicles", vs);
@@ -537,7 +545,11 @@ inline bool LoadCampaignSaveJson(const std::string& text, CampaignSave& out, std
         return true;
     };
     if (!vec(bj->Find("own_enu_m"), b.own)) return fail("battery.own_enu_m");
+    b.own_destroyed = Flag(*bj, "own_destroyed");
     b.deployed = Flag(*bj, "deployed", true);
+    if (const json::Value* ms = bj->Find("merged")) {
+        for (const json::Value& m : ms->items) b.merged.push_back(m.string);
+    }
     if (const json::Value* vs = bj->Find("vehicles")) {
         for (const json::Value& x : vs->items) {
             SavedVehicle v;
@@ -546,6 +558,8 @@ inline bool LoadCampaignSaveJson(const std::string& text, CampaignSave& out, std
             v.missiles = static_cast<int>(Num(x, "missiles", -1.0));
             v.stock = Num(x, "stock", -1.0);
             v.fuel_l = Num(x, "fuel_l", -1.0);
+            v.destroyed = Flag(x, "destroyed");
+            v.merged_from = Str(x, "merged_from");
             b.vehicles.push_back(v);
         }
     }
