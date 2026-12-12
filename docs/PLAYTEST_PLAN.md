@@ -258,10 +258,16 @@ on «К маршу!» and «К бою!», the column, the places and the mission
   cuts left come on the march (refuelled at the next halt, as F1 allows): the next item. Left: the ATZ's pump rate and
   capacity from the tanker's own documents (the capacity is its designation's, the pump rate an unsourced estimate),
   and the depots' stocks.
-- **Searching on the move drains the tank on a long march.** The Osa searching on the move burns 100 l/h; from about
-  225 l at «К маршу!» its power is cut 70-90 min into a march, before the first halt (12 600 s, sourced), and it drives
-  on the reserve without its scopes for up to 2.5 h (every war's opening march). Whether the crew keeps the search on
-  for the whole march, or the commander orders it off to save fuel, is a doctrine question for `docs/campaign/`.
+- **Searching on the move drains the tank on a long march: fixed (13 Dec 2026, branch `campaign-next`).** The Osa
+  searching on the move burns 100 l/h; from about 225 l at «К маршу!» its power was cut 70-90 min into a march, before
+  the first halt (12 600 s, sourced), and it drove on the reserve without its scopes for up to 2.5 h (every war's
+  opening march). The launchers now search on the march in turns, the others with their power off
+  (`voenizdat_osa_1991` p233, `Battery::SearchesOnMarch`), and a launcher whose gauge is down to its request level gives up its turns for the rest of the march
+  (`ScenarioRunner::OwnSearchesOnMarch`): the crew keeps the reserve for the radios and the guidance at the position.
+  The opening march's test (`opening march (O6)`) on 10 791 s of march from 232 l: the turbine on 1 662 s, the turns
+  given up for the fuel 1 647 s, the power cut on the march 0 s, deployed with 99 l. Left: whether the battery
+  commander orders the search off for a march under no raid warning, a doctrine profile's item (roadmap 21.3); the
+  `playtest` runs' F1 not yet repeated on this build.
 - **The game window (section 6)**: 8.5.
 - **The cabin (lead L3)**: left to the starting session, as asked.
 
