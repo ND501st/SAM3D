@@ -6436,6 +6436,7 @@ private:
             // The battery leaves its position: once it stands ready at the new one its commander reports that up again.
             regiment_reported_ = false;
             moved_since_report_ = true;
+            TellAwayOfMove(o);
         }
     }
     // A march to a place (roadmap G2.3): the battery commander's march plan on the roads from where the column stands,
@@ -13389,6 +13390,16 @@ private:
     Vec3 atz_home_;                              // where it left the battery
     double atz_reckoned_l_ = -1.0;               // the commander's reckoning of the litres on it (< 0: no runs)
     std::size_t atz_events_seen_ = 0;
+    // A supply vehicle out on its run when the battery moves (roadmap 17.4): the commander's word of the new place on the
+    // net and where it is, whether its chief has acted on it, and whether he waits, his run over, where the battery is not
+    // (yet): still on the march to the new place, or gone from the old one with no word of where.
+    struct AwayHome {
+        int order = -1;
+        Vec3 to;
+        bool applied = true;
+        bool waiting = false;
+    };
+    AwayHome tzm_away_, atz_away_;
 
     // The technical battery's stocks at the start; the TZM on the order net; the commander's reckoning of its load (what
     // it started with: he knows it).
@@ -13433,6 +13444,10 @@ private:
         siding_.Step(time_);
         const Battery::Vehicle* v = battery_->Find(tzm_id_);
         if (v == nullptr) return;
+        // The battery's new place, once its chief acts on the word; his run over where the battery is not, he waits for it.
+        const bool tzm_running = tzm_run_ && tzm_run_order_ >= 0 && tzm_started_for_ == tzm_run_order_;
+        if (TakeAwayHome(tzm_id_, tzm_away_, tzm_running ? tzm_run_.get() : nullptr, tzm_home_)) LogTzmEvents();
+        if (tzm_running && tzm_away_.waiting && tzm_run_->Finished() && WithBattery(tzm_away_)) FinishTzmRun();
         // Its chief says what fuel he has left as he turns back from a launcher he refuelled (sam3d).
         if (v->returning && v->service == Battery::Service::Refuel) tzm_fuel_reckoned_ = v->fuel_l;
         // The battery commander by his reckoning (sam3d): less than a launcher's load on the TZM, or less fuel than a
@@ -13505,10 +13520,21 @@ private:
             battery_->SetAway(tzm_id_, true, GroundEnu(at.east_m, at.north_m));  // the net's reach from where it is
             return;
         }
-        // Back: the battery's vehicle again, not a mover; his report, by the first way back he has.
-        m->level = nav::MoverLevel::M0;
+        // Where the battery is not (yet): he waits there, still away (on the roads: drawn as its mover).
+        if (!WithBattery(tzm_away_)) {
+            WaitAway(tzm_id_, TzmCallsign(), tzm_home_, tzm_away_);
+            return;
+        }
+        FinishTzmRun();
+    }
+    // Back with the battery: its vehicle again, not a mover; his report, by the first way back he has.
+    void FinishTzmRun() {
+        const std::string call = TzmCallsign();
+        tzm_away_.waiting = false;
+        if (nav::Mover* m = nav_->GetMovers().Find(tzm_id_)) m->level = nav::MoverLevel::M0;
         battery_->SetAway(tzm_id_, false, tzm_home_);
         battery_->SetStock(tzm_id_, tzm_run_->Aboard());
+        AwayHomeDone(tzm_id_, call, tzm_away_);
         // The technical battery fills its fuel for the launchers too (sam3d: the regiment's rear, where it loads).
         const bool fuelled = tzm_run_->AtSidingS() >= 0.0;
         if (fuelled) battery_->SetTzmFuel(tzm_id_, battery_->Tactics().tzm_fuel_l);
@@ -13536,6 +13562,9 @@ private:
         if (atz_id_.empty()) return;
         const Battery::Vehicle* v = battery_->Find(atz_id_);
         if (v == nullptr) return;
+        const bool atz_running = atz_run_ && atz_run_order_ >= 0 && atz_started_for_ == atz_run_order_;
+        if (TakeAwayHome(atz_id_, atz_away_, atz_running ? atz_run_.get() : nullptr, atz_home_)) LogAtzEvents();
+        if (atz_running && atz_away_.waiting && atz_run_->Finished() && WithBattery(atz_away_)) FinishAtzRun();
         if (v->returning && v->service == Battery::Service::Refuel) atz_reckoned_l_ = v->stock;
         // The battery commander by his reckoning (sam3d, the docs' rule: fuel under half, the run to the rear): once the
         // battery is ready on its task, not on the march, with the ATZ free and at the battery, the TZM not away on its own
@@ -13601,10 +13630,19 @@ private:
             battery_->SetAway(atz_id_, true, GroundEnu(at.east_m, at.north_m));  // the net's reach from where it is
             return;
         }
-        // Back: the battery's vehicle again, not a mover; his report, by the first way back he has.
-        m->level = nav::MoverLevel::M0;
+        if (!WithBattery(atz_away_)) {
+            WaitAway(atz_id_, AtzCallsign(), atz_home_, atz_away_);
+            return;
+        }
+        FinishAtzRun();
+    }
+    void FinishAtzRun() {
+        const std::string call = AtzCallsign();
+        atz_away_.waiting = false;
+        if (nav::Mover* m = nav_->GetMovers().Find(atz_id_)) m->level = nav::MoverLevel::M0;
         battery_->SetAway(atz_id_, false, atz_home_);
         battery_->SetStock(atz_id_, atz_run_->LitresAboard());
+        AwayHomeDone(atz_id_, call, atz_away_);
         if (!atz_run_->CannotWhy().empty() && !order_net_->CannotSaid(atz_run_order_, atz_id_)) {
             order_net_->Cannot(atz_run_order_, atz_id_, time_, atz_run_->CannotWhy(), call + ": на склад ГСМ пройти не могу, все пути перерезаны. Вернулся.");
             return;
@@ -13619,6 +13657,82 @@ private:
         for (; atz_events_seen_ < ev.size(); ++atz_events_seen_) {
             log_.Record({ev[atz_events_seen_].t, DebriefEntry::Kind::Scenario, AtzCallsign(), "ATZ run", ev[atz_events_seen_].text});
         }
+    }
+    // ---- The battery moves while its TZM or ATZ is out on a run (roadmap 17.4): its commander tells it the new place on
+    // the battery net as he gives the move (sam3d: one call to a vehicle out of sight, before the column's radio ban
+    // begins; voenizdat_osa_1991 p240 bans the radio on the march itself, signals then by flags and lamps), and its
+    // chief's way back goes there. Back where the battery is not, he waits: for the column still on the march to the new
+    // place, or, at the place it left, for the word of where it went.
+    // Back at his run's end, is he with the battery: with no move since he left, yes (it stands where he left it); after
+    // one, only once he has the word of the new place and the battery is no longer on the march to it.
+    bool WithBattery(const AwayHome& h) const {
+        if (h.order < 0) return true;
+        return h.applied && battery_ && !BatteryMoving();
+    }
+    // The column forming, on the road, at a halt or a short halt on it, at or over a river: not yet at its new place.
+    bool BatteryMoving() const {
+        const Battery::Mode m = battery_->CurrentMode();
+        return m == Battery::Mode::Forming || m == Battery::Mode::Marching || m == Battery::Mode::Halted || m == Battery::Mode::ShortHalt ||
+               m == Battery::Mode::RiverApproach || m == Battery::Mode::RiverCrossing;
+    }
+    void TellAwayOfMove(const BatteryOrder& o) {
+        if (!order_net_ || !battery_) return;
+        Vec3 to;
+        if (o.kind == BatteryOrder::Kind::Relocate) {
+            to = o.covered;
+        } else if (battery_->Route().size() >= 2) {
+            to = battery_->Route().back();
+        } else {
+            return;
+        }
+        const std::string where = o.to_place.empty() ? std::string() : " — " + PlaceName(o.to_place);
+        TellAway(tzm_id_, TzmCallsign(), tzm_away_, to, where);
+        TellAway(atz_id_, AtzCallsign(), atz_away_, to, where);
+    }
+    void TellAway(const std::string& id, const std::string& call, AwayHome& h, const Vec3& to, const std::string& where) {
+        if (id.empty()) return;
+        const Battery::Vehicle* v = battery_->Find(id);
+        if (v == nullptr || !v->away) return;
+        KeepOrderNetCurrent();
+        const std::string words = "батарея меняет позицию, новый район" + where + ". По выполнении задачи прибыть туда!";
+        h.order = order_net_->Give("supply_new_place", words, "radio_voice", time_, {id});
+        h.to = to;
+        h.applied = false;
+        order_words_[h.order] = {"прибыть в новый район батареи", "to the battery's new place"};
+        notice_orders_.insert(h.order);  // the battery does not move on it: the run does
+        GiverJournal().Heard(time_, "battery net", "Battery commander", words);
+        Radio("battery net", BatteryPostCall(), call + ", я " + BatteryPostCall() + ": " + words);
+        log_.Record({time_, DebriefEntry::Kind::Scenario, "Battery commander", "battery net", call + ": " + words});
+    }
+    // His chief acts on the word: the run's way back goes to the new place. True when the run was told.
+    bool TakeAwayHome(const std::string& id, AwayHome& h, campaign::SupplyRun* run, Vec3& home) {
+        if (h.applied || h.order < 0 || !order_net_->Acting(h.order, id)) return false;
+        h.applied = true;
+        home = h.to;
+        nav::Mover* m = nav_ ? nav_->GetMovers().Find(id) : nullptr;
+        const Battery::Vehicle* v = battery_->Find(id);
+        if (run == nullptr || m == nullptr || v == nullptr || !v->away) {  // with the battery already: nothing to do
+            AwayHomeDone(id, id == tzm_id_ ? TzmCallsign() : AtzCallsign(), h);
+            return false;
+        }
+        h.waiting = false;
+        run->NewHome({h.to.x, h.to.y}, time_, nav_->Graph(), *m);
+        if (!run->Finished()) m->level = nav::MoverLevel::M1;  // on the roads again: the levels follow the eye
+        return true;
+    }
+    void WaitAway(const std::string& id, const std::string& call, const Vec3& at, AwayHome& h) {
+        battery_->SetAway(id, true, at);
+        if (h.waiting) return;
+        h.waiting = true;
+        const bool marching = h.applied && BatteryMoving();
+        log_.Record({time_, DebriefEntry::Kind::Scenario, call, "supply run",
+                     marching ? "at the battery's new place before the battery: waits for it" : "the battery is gone from its place: waits for word of where"});
+    }
+    // At the new place with the battery: the word acted on is done too.
+    void AwayHomeDone(const std::string& id, const std::string& call, AwayHome& h) {
+        if (h.order < 0 || !h.applied) return;
+        order_net_->Done(h.order, id, time_, call + ": в новый район батареи прибыл.");
+        h.order = -1;
     }
     // The ATZ's driver's report reaches the battery commander: the bridges he found down join the commander's roads, and
     // back, his reckoning is the load reported.

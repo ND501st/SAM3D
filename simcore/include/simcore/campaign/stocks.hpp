@@ -485,6 +485,27 @@ public:
         return Begin(g, cls, atz_id, home, depot, told, night, t, out, "with " + Litres(litres_) + " aboard", why);
     }
 
+    // The battery has moved (roadmap 17.4): its commander told him its new place on the net, `home`. On his way back he
+    // plans again from where he is, on what he believes; out, loading or stopped, his way back is planned to it when he
+    // comes to it; back already at the place the battery left (the run finished), he goes on to it. With no way there he
+    // waits where he is and looks again after each time at the map.
+    void NewHome(const MapPoint& home, double t, const nav::RoadGraph& g, nav::Mover& m) {
+        home_ = home;
+        events_.push_back({t, id_, "told the battery's new place: back there"});
+        if (leg_ != Leg::Back && leg_ != Leg::Done) return;
+        const MapPoint here = m.route.path.empty() ? home : nav::PointAlong(m.route, m.arc_m);
+        const nav::Route r = Plan(g, here, home_, t);
+        back_s_ = -1.0;
+        if (!r.found) {
+            WaitForAWay(t, m, "no way to the battery's new place: waits where he is");
+            return;
+        }
+        stuck_ = false;
+        leg_ = going_ = Leg::Back;
+        Follow(m, r, t, t);
+        events_.push_back({t, id_, "on to the battery's new place: " + std::to_string(static_cast<int>(std::lround(r.time_s / 60.0))) + " min"});
+    }
+
     void Step(double t, const nav::RoadGraph& g, const nav::Overlay& truth, TechnicalBattery& siding, nav::Mover& m) { StepWith(t, g, truth, &siding, m); }
     // A fuel run: no siding to draw on.
     void Step(double t, const nav::RoadGraph& g, const nav::Overlay& truth, nav::Mover& m) { StepWith(t, g, truth, nullptr, m); }
