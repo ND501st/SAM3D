@@ -10,6 +10,7 @@
 
 #include "simcore/cabin.hpp"
 #include "simcore/fuel.hpp"
+#include "simcore/helper.hpp"
 #include "simcore/readouts.hpp"
 #include "simcore/scenario.hpp"
 #include "simcore/scenario_runner.hpp"
@@ -44,6 +45,12 @@ std::unique_ptr<ScenarioRunner> Load(const std::string& text) {
         return nullptr;
     }
     return std::make_unique<ScenarioRunner>(std::move(def), std::move(console));
+}
+
+std::string Replace1(std::string s, const std::string& from, const std::string& to) {
+    const std::size_t at = s.find(from);
+    if (at != std::string::npos) s.replace(at, from.size(), to);
+    return s;
 }
 
 void Run(ScenarioRunner& r, double seconds, double dt = 1.0) {
@@ -313,4 +320,32 @@ SC_TEST("fuel: the driver's gauge reads the tank in litres, through the feed and
     std::string why;
     SC_EXPECT(!LoadCabinFile(kData + "/cabins/osa_ak.json", bare, refused, &why));
     SC_EXPECT(why.find("fuel needs the console's fuel block") != std::string::npos);
+}
+
+SC_TEST("fuel: a player driver calls «Топлива половина!» once at half the tank, and it is not owed again") {
+    // The owner's campaign played headless at the Osa's driver seat (11 Dec 2026): the call was owed again the step after
+    // he made it, the helper showed it every second, and he said it 15 000 times in a day.
+    // The NPC commander thinks (the crew's logistics are his): the scenario names him.
+    auto r = Load(Replace1(Osa("\"fuel_fraction\": 0.52, ", ""), "\"seed\": 1,", "\"seed\": 1, \"crew_commander\": \"npc\","));
+    SC_EXPECT(r != nullptr);
+    if (!r) return;
+    r->TakeSeat("driver", "Player");
+    r->SetHelper(true);
+    HelpFollower f("driver", 1.0);  // N about once a second
+    int calls = 0, owed_after = 0;
+    double called_s = -1.0;
+    while (r->Time() < 1800.0) {
+        r->Step(0.05);
+        if (const HelpStep* m = f.Update(*r)) {
+            if (m->callout == "fuel_half") {
+                ++calls;
+                if (called_s < 0.0) called_s = r->Time();
+            }
+        }
+        if (called_s > 0.0 && r->Time() > called_s + 2.0) {
+            for (const SeatDuty& d : r->OwedDuties("driver")) owed_after += d.id == "fuel_half" ? 1 : 0;
+        }
+    }
+    std::printf("    half the tank called at %.0f s, %d time(s); owed again %d step(s) after\n", called_s, calls, owed_after);
+    SC_EXPECT(called_s > 0.0 && calls == 1 && owed_after == 0);
 }

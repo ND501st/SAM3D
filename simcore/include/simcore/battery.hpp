@@ -60,6 +60,7 @@ struct BatteryTactics {
     double alongside_offset_m = 8.0;
     double tzm_capacity = 12.0;
     double tzm_fuel_l = 600.0;  // the fuel a TZM carries for the launchers (apart from its missiles)
+    double tzm_fuel_low_l = 150.0;  // less than this on a TZM and the battery commander sends it to the technical battery for fuel
     double fuel_truck_capacity_l = 3800.0;
     double slot_tolerance_m = 15.0;
     double breakdown_per_100km = 0.0;  // a fault on the march, each vehicle, per 100 km (0: none; G3.5, a fixed chance while G6 is on hold)
@@ -205,7 +206,8 @@ public:
         // Optional: the board's warning time (board_reading.hpp).
         const std::pair<const char*, double*> optional[] = {
             {"warning_s", &t.warning_s}, {"zone_edge_m", &t.zone_edge_m}, {"short_halt_in_column_m", &t.short_halt_in_column_m},
-            {"halt_interval_max_s", &t.halt_interval_max_s}, {"breakdown_per_100km", &t.breakdown_per_100km}, {"repair_s", &t.repair_s}};
+            {"halt_interval_max_s", &t.halt_interval_max_s}, {"breakdown_per_100km", &t.breakdown_per_100km}, {"repair_s", &t.repair_s},
+            {"tzm_fuel_low_l", &t.tzm_fuel_low_l}};
         for (const auto& f : optional) {
             const std::string p = Join("tactics", f.first);
             const json::Value* v = b->Find(f.first);
@@ -502,6 +504,11 @@ public:
     void SetStock(const std::string& id, double stock) {
         for (Vehicle& v : vehicles_)
             if (v.def.id == id) v.stock = std::max(0.0, stock);
+    }
+    // A TZM's fuel for the launchers (filled at the technical battery on its run).
+    void SetTzmFuel(const std::string& id, double litres) {
+        for (Vehicle& v : vehicles_)
+            if (v.def.id == id && v.def.kind == BatteryVehicleKind::Reload) v.fuel_l = std::max(0.0, litres);
     }
     // The vehicle the battery commander rides in: while it is absent (its crew still stowing) the column does not form.
     void SetLeader(const std::string& id) { leader_ = id; }

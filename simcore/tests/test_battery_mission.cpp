@@ -3,12 +3,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <string>
 #include <vector>
 
 #include "simcore/campaign/battery_plan.hpp"
 #include "simcore/campaign/battery_task.hpp"
 #include "simcore/campaign/mission_session.hpp"
+#include "simcore/helper.hpp"
 #include "simcore/scenario_runner.hpp"
 #include "test_framework.hpp"
 
@@ -600,4 +602,38 @@ SC_TEST("battery mission (21.6): bombs put two launchers out of action; on the b
     std::printf("    merged at %.0f s, 25 with the battery at %.0f s: told %d, arrived %d\n", merged_s, r.Time(), told ? 1 : 0, arrived ? 1 : 0);
     SC_EXPECT(told && arrived && withdrawn && noted);
     SC_EXPECT(!b->Find("25")->away && !b->Find("25")->absent);
+}
+
+
+SC_TEST("battery mission (14.3): a player battery commander's march leaves: «Свернуть!» given once, the post stows and the column moves off") {
+    // The owner's campaign played headless at the battery commander's seat (11 Dec 2026): after «К маршу!» the helper
+    // showed «Пункт управления свернуть!» again every second, each one began the stowing afresh, and the column stood
+    // forming for ten hours.
+    ScenarioDef def;
+    ConsoleData console;
+    std::string error;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_mission_cover.json", kData, def, console, &error));
+    if (!def.has_task) return;
+    ScenarioRunner r(std::move(def), std::move(console));
+    r.TakeSeat("battery_commander", "Player");
+    r.SetHelper(true);
+    HelpFollower f("battery_commander", 1.0);  // he does what the helper shows, a move a second, as with N
+    std::map<std::string, int> given;
+    double march_s = -1.0, off_s = -1.0;
+    while (r.Time() < 3.0 * 3600.0 && !r.Finished() && off_s < 0.0) {
+        r.Step(0.05);
+        if (const HelpStep* m = f.Update(r)) {
+            if (!m->callout.empty()) ++given[m->callout];
+            if (m->callout == "order_battery_march" && march_s < 0.0) march_s = r.Time();
+        }
+        if (march_s > 0.0 && r.GetBattery()->CurrentMode() == Battery::Mode::Marching) off_s = r.Time();
+    }
+    std::printf("    the march at %.0f s, the column off at %.0f s; «Свернуть!» given %d time(s); %d moves\n", march_s, off_s, given["order_stow"],
+                f.Moves());
+    if (off_s < 0.0) {
+        for (const SeatDuty& d : r.AllOwedDuties()) std::printf("      owed by %s: %s (%s)\n", d.seat.c_str(), d.id.c_str(), d.rule.c_str());
+    }
+    SC_EXPECT(march_s > 0.0 && given["order_battery_march"] == 1);
+    SC_EXPECT(given["order_stow"] == 1);
+    SC_EXPECT(off_s > 0.0 && off_s - march_s < 1800.0);
 }

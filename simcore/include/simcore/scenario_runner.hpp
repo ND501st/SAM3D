@@ -2146,6 +2146,10 @@ public:
         // again while the crew stows (a player following the helper gave it again every step and each time the stowing
         // began afresh: the Osa left an hour behind its battery, the owner's campaign, 4 Dec 2026).
         if (order_id == "order_march" && OwnOrderStows()) own_stow_ordered_ = CurOrder();
+        // The post's «Свернуть!» for the battery's march, the same: a player battery commander's counts as given, or it is
+        // owed again every step and each time the stowing begins afresh (the column waited ten hours on the post, the
+        // owner's campaign played headless at the battery commander's seat, 11 Dec 2026).
+        if (order_id == "order_stow" && post_stowing_) post_stow_ordered_ = true;
         if (order_id == "order_drop_target") drop_at_s_ = time_ + SpeakDelayS("operator") + 1.5;  // the wheels off the target
         quiet_orders_ = true;  // the order's own words were spoken: its drills don't each speak an order
         for (const OrderStart& s : o->procedures) {
@@ -7036,9 +7040,21 @@ private:
                 GiveTaskOrder(st.order, "Battery commander");
                 continue;
             }
-            SeatDuty d = SeatDuty::Order("battery_commander", st.order, "the plan for the regiment's task: he " + st.en);
+            // The combat order the way his NPC would give it (NpcOrderWay): a player's plain one is at the map table, so
+            // the helper showed that even when the NPC would use the radio, and a battery spread over kilometres or short
+            // of time was called together on foot (the owner's campaign played headless at the battery commander's seat,
+            // 11 Dec 2026: the Osa's commander walked 24 min each way and the launcher left the relocation an hour late).
+            std::string order = st.order;
+            if (st.id == "combat_order" && def_.briefings.present && !SeatHolder("battery_commander").empty()) {
+                const campaign::OrderWay w = NpcOrderWay();
+                const char* way = w == campaign::OrderWay::Radio    ? "order_battery_combat_order_radio"
+                                  : w == campaign::OrderWay::Ground ? "order_battery_combat_order_ground"
+                                                                    : nullptr;
+                if (way != nullptr && def_.crew_data.FindCallout(way) != nullptr) order = way;
+            }
+            SeatDuty d = SeatDuty::Order("battery_commander", order, "the plan for the regiment's task: he " + st.en);
             d.keep_s = 1.0;
-            if (NpcDoes("battery_commander", d)) GiveCrewOrder(st.order);
+            if (NpcDoes("battery_commander", d)) GiveCrewOrder(order);
         }
     }
     // He has the task: he plans it from now, with the march's time on the roads from where his vehicle stands.
@@ -11235,14 +11251,18 @@ public:
         if (MarchRadioBan()) return refuse("on the march the radio is for fire control only");
         const Battery::Vehicle* v = battery_->Find(tzm_id_);
         if (v == nullptr || v->away || v->broken) return refuse("the TZM is not at the battery");
-        if (tzm_reckoned_ >= static_cast<int>(def_.logistics.tzm_missiles)) return refuse("the TZM is full, by what he was told");
+        // Its missiles full by his reckoning, it goes only for the launchers' fuel it is short of (TzmFuelShort).
+        const bool for_fuel = tzm_reckoned_ >= static_cast<int>(def_.logistics.tzm_missiles);
+        if (for_fuel && !TzmFuelShort()) return refuse("the TZM is full, by what he was told");
         const nav::Route way = PlanTzmRun();
         if (!way.found) return refuse("no way to the technical battery on the roads he knows: " + way.why);
         KeepOrderNetCurrent();
         const CalloutDef* c = def_.crew_data.FindCallout("order_tzm_run");
-        const std::string words = c != nullptr ? c->ru : "ТЗМ — на техническую батарею за ракетами!";
+        const std::string words = for_fuel ? std::string("ТЗМ — на техническую батарею за горючим!")
+                                           : c != nullptr ? c->ru : std::string("ТЗМ — на техническую батарею за ракетами!");
         const int order = order_net_->Give("tzm_run", words, "radio_voice", time_, {tzm_id_});
-        order_words_[order] = {"на техническую батарею за ракетами", "to the technical battery for missiles"};
+        order_words_[order] = for_fuel ? std::make_pair(std::string("на техническую батарею за горючим"), std::string("to the technical battery for fuel"))
+                                       : std::make_pair(std::string("на техническую батарею за ракетами"), std::string("to the technical battery for missiles"));
         notice_orders_.insert(order);  // the battery does not move on it: the TZM's run does
         supply_orders_.insert(order);
         tzm_run_order_ = order;
@@ -11274,6 +11294,10 @@ public:
     const nav::Overlay& RoadsBelieved() const { return roads_believed_; }  // the battery commander's
     const campaign::TzmRun* GetTzmRun() const { return tzm_run_.get(); }    // the last run (null: none)
     int TzmReckoned() const { return tzm_reckoned_; }                       // his reckoning of the missiles on the TZM
+    double TzmFuelReckoned() const { return tzm_fuel_reckoned_; }           // and of its fuel for the launchers (l; < 0: no TZM)
+    // Less fuel for the launchers on the TZM, by his reckoning, than one launcher's refuel (battery tactics'
+    // tzm_fuel_low_l): the technical battery's run fills it (docs/campaign/03_THE_BATTERY_MISSION.md §2, fuel under half).
+    bool TzmFuelShort() const { return battery_ && tzm_fuel_reckoned_ >= 0.0 && tzm_fuel_reckoned_ < battery_->Tactics().tzm_fuel_low_l; }
     const campaign::TechnicalBattery& Siding() const { return siding_; }
 
     // A lesson's cues (tutorial.hpp): a net's main station orders it to its other frequency now; a strong spot jammer
@@ -11552,7 +11576,10 @@ private:
         in.take_off_new = SeatHolder(Cmdr()).empty();
         in.send = !console_.post_sending.empty() && console_.equipment.IsReady(console_.post_sending);
         post_->Update(time_, CommandPost::RegimentSees(def_.post_regiment, truth, time_), radar, in);
-        if (in.primary || in.imitation) OweTakeOff();
+        // A player owes the picture's new echoes, not the ФР block's imitated one: КОНТРОЛЬ is its self-check, and the
+        // stow drill passes through it on the way off (11 Dec 2026: at «Свернуть!» the helper showed a player battery
+        // commander СЪЁМ on it until the duty lapsed, 16 game minutes at the game's x16, and the march waited for his post).
+        if (in.primary && !in.imitation) OweTakeOff();
         if (in.send && post_->LastSentS() == time_) {
             if (!post_sending_) Event("telecode", "the post sends its picture on: " + std::to_string(post_->Sent().size()) + " targets");
             post_sending_ = true;
@@ -11629,6 +11656,7 @@ private:
                     char text[48];
                     std::snprintf(text, sizeof(text), "echo taken off as %02d", n);
                     Event("IT-45", text);
+                    SettleTakeOff();
                 }
             }
         }
@@ -11759,6 +11787,18 @@ private:
         if (NpcDoes(Cmdr(), SeatDuty::Wheel(Cmdr(), console_.post_marker_azimuth, az, az_tol, true, why))) return;
         NpcDoes(Cmdr(), SeatDuty::Wheel(Cmdr(), console_.post_marker_range, r, 0.7 * kMarkerCaptureFraction, false, why));
         if (!console_.post_marker_take_off.empty()) NpcDoes(Cmdr(), SeatDuty::Control(Cmdr(), console_.post_marker_take_off, 1, why));
+    }
+    // An echo taken off settles what the player owed for it: СЪЁМ is a button that springs back, so its duty never reads
+    // as done and was shown for its 30 s after the echo was off. A next new echo is owed again in the next step.
+    void SettleTakeOff() {
+        const ConsoleData& c = console_;
+        const std::string seat = Cmdr();
+        owed_.erase(std::remove_if(owed_.begin(), owed_.end(),
+                                   [&](const SeatDuty& d) {
+                                       return d.seat == seat && (d.id == c.post_marker_take_off || d.id == c.post_marker_azimuth ||
+                                                                 d.id == c.post_marker_range);
+                                   }),
+                    owed_.end());
     }
     // When a target on the IT-45 reaches the post at its closing speed (s), or -1 if it isn't closing.
     double ArrivalS(int aspd_number) const {
@@ -13225,6 +13265,7 @@ private:
     nav::Overlay tzm_told_;                      // the roads its chief was told of with the order
     Vec3 tzm_home_;                              // where it left the battery
     int tzm_reckoned_ = -1;                      // the commander's reckoning of the missiles on it (-1: no runs)
+    double tzm_fuel_reckoned_ = -1.0;            // and of its fuel for the launchers, l (< 0: no TZM)
     std::set<int> supply_orders_;                // the runs' orders on the net
     bool siding_empty_heard_ = false;            // a chief reported the technical battery out of missiles
     std::map<std::string, double> road_open_h_;  // the hour the regiment last said each crossing open again
@@ -13241,6 +13282,7 @@ private:
             if (v == nullptr || v->def.kind != BatteryVehicleKind::Reload || !tzm_id_.empty()) continue;
             tzm_id_ = c.vehicle;
             tzm_reckoned_ = static_cast<int>(std::lround(v->stock));
+            tzm_fuel_reckoned_ = v->fuel_l;
         }
     }
     std::string TzmCallsign() const {
@@ -13256,15 +13298,22 @@ private:
         siding_.Step(time_);
         const Battery::Vehicle* v = battery_->Find(tzm_id_);
         if (v == nullptr) return;
-        // The battery commander by his reckoning (sam3d): less than a launcher's load on the TZM, he sends it for missiles
-        // once the battery is ready on its task, not on the march, with the TZM free and a way there on the roads he knows.
+        // Its chief says what fuel he has left as he turns back from a launcher he refuelled (sam3d).
+        if (v->returning && v->service == Battery::Service::Refuel) tzm_fuel_reckoned_ = v->fuel_l;
+        // The battery commander by his reckoning (sam3d): less than a launcher's load on the TZM, or less fuel than a
+        // launcher's refuel (its runs were for missiles only, and a day's refuels of the player's Osa left it dry until a
+        // relief: the owner's campaign, 11 Dec 2026), he sends it to the technical battery once the battery is ready on its
+        // task, not on the march, with the TZM free and a way there on the roads he knows.
         if (time_ >= next_supply_think_s_) {
             next_supply_think_s_ = time_ + kSupplyThinkS;
-            const bool short_of = tzm_reckoned_ >= 0 && tzm_reckoned_ < static_cast<int>(def_.logistics.launcher_missiles);
+            const bool short_of = tzm_reckoned_ >= 0 && tzm_reckoned_ < static_cast<int>(def_.logistics.launcher_missiles) && !siding_empty_heard_;
+            const bool fuel_short = TzmFuelShort();
             const bool may = tzm_run_order_ < 0 && !OnMarch() && (!def_.has_task || task_ready_s_ >= 0.0) && v->serving.empty() && !v->away &&
-                             !v->broken && !siding_empty_heard_;
-            if (short_of && may && PlanTzmRun().found) {
-                SeatDuty d = SeatDuty::Order(std::string(), "order_tzm_run", "the TZM short of a launcher's load: to the technical battery for missiles");
+                             !v->broken;
+            if ((short_of || fuel_short) && may && PlanTzmRun().found) {
+                SeatDuty d = SeatDuty::Order(std::string(), "order_tzm_run",
+                                             short_of ? "the TZM short of a launcher's load: to the technical battery for missiles"
+                                                      : "the TZM short of fuel for the launchers: to the technical battery for fuel");
                 d.keep_s = 120.0;
                 // At the post the commander's seat (an NPC, or the player owing it); the battery commander of an Osa's
                 // session is no seat of it.
@@ -13324,6 +13373,9 @@ private:
         m->level = nav::MoverLevel::M0;
         battery_->SetAway(tzm_id_, false, tzm_home_);
         battery_->SetStock(tzm_id_, tzm_run_->Aboard());
+        // The technical battery fills its fuel for the launchers too (sam3d: the regiment's rear, where it loads).
+        const bool fuelled = tzm_run_->AtSidingS() >= 0.0;
+        if (fuelled) battery_->SetTzmFuel(tzm_id_, battery_->Tactics().tzm_fuel_l);
         if (!tzm_run_->CannotWhy().empty() && !order_net_->CannotSaid(tzm_run_order_, tzm_id_)) {
             order_net_->Cannot(tzm_run_order_, tzm_id_, time_, tzm_run_->CannotWhy(),
                                call + ": на техническую батарею пройти не могу, все пути перерезаны. Вернулся.");
@@ -13333,6 +13385,7 @@ private:
                            std::to_string(tzm_run_->Aboard()) + ".";
         if (!tzm_run_->Found().empty()) text += " Мост разрушен, шёл в объезд.";
         if (tzm_run_->SidingEmpty()) text += " На технической батарее ракет больше нет.";
+        if (fuelled) text += " Горючее принял.";
         order_net_->Done(tzm_run_order_, tzm_id_, time_, text);
     }
     void LogTzmEvents() {
@@ -13611,6 +13664,10 @@ private:
             }
             if (!tzm_run_->Finished()) return;
             tzm_reckoned_ = tzm_run_->Aboard();
+            if (tzm_run_->AtSidingS() >= 0.0) {  // "Горючее принял": full, as the tactics have a TZM's load
+                const Battery::Vehicle* v = battery_->Find(tzm_id_);
+                if (v != nullptr) tzm_fuel_reckoned_ = v->fuel_l;
+            }
             if (tzm_run_->SidingEmpty()) siding_empty_heard_ = true;
         }
         tzm_run_order_ = -1;
@@ -18980,6 +19037,9 @@ public:
         }
         reports_made_.push_back({time_, station, callout_id});
         if (callout_id == "contact" && station == "senior_operator") next_contact_update_s_ = time_ + 15.0;
+        // A player driver's «Топлива половина!» is the call made, as the NPC's: before, it was owed again the next step and
+        // the helper showed it every second (the owner's campaign played headless at the Osa's driver seat, 11 Dec 2026).
+        if (callout_id == "fuel_half" && station == "driver") npc_fuel_reported_ = true;
         if (callout_id == "fault" && !owed_fault.empty()) {  // the crew learns of it from his report
             FaultRecord* r = OpenFault(owed_fault);
             const FaultDef* f = def_.faults.Find(owed_fault);

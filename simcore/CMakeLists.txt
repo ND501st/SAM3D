@@ -242,6 +242,11 @@ add_test(NAME crew_pose_dump
 add_executable(helper_coverage examples/helper_coverage.cpp)
 simcore_configure_target(helper_coverage)
 
+# A campaign's seat played headless as the game plays it (N, then Esc W), with the battery's and each launcher's moves
+# checked (docs/PLAYTEST_PLAN.md). Not a test: a campaign day takes minutes.
+add_executable(playtest examples/playtest.cpp)
+simcore_configure_target(playtest)
+
 # The crew scenarios at every skill tier over many seeds, tabulated (roadmap 8.12; not a test: it takes minutes).
 add_executable(crew_balance examples/crew_balance.cpp)
 simcore_configure_target(crew_balance)

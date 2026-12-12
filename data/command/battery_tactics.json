@@ -135,6 +135,12 @@
       "source": "estimate (the fuel model refuels a launcher from the TZM as well as the fuel truck, osa_ak.json; no source gives the fuel a TZM carries for them: four launchers from the reserve to full, 4 x 150 l)",
       "confidence": "estimate"
     },
+    "tzm_fuel_low_l": {
+      "value": 150,
+      "source": "estimate (one launcher's refuel from its crew's request at half the tank: data/procedures/osa_ak.json's fuel, about 300 l asked for at half); docs/campaign/03_THE_BATTERY_MISSION.md section 2 (fuel under half: the technical battery's run)",
+      "confidence": "estimate",
+      "notes": "Less fuel for the launchers than this on the TZM, by the battery commander's reckoning, and he sends it to the technical battery, which fills it to tzm_fuel_l on the same run as its missiles (simcore/scenario_runner.hpp, UpdateSupply). Before, its runs were for missiles only and only a relief filled its fuel: the owner's campaign of 11 Dec 2026 had it dry on the second day and the player's Osa without power (docs/PLAYTEST_PLAN.md)."
+    },
     "fuel_truck_capacity_l": {
       "value": 3800,
       "source": "estimate (an ATZ-3.8 tanker: 3.8 m3 by its designation)",
