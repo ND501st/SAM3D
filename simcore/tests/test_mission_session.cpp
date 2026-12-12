@@ -522,6 +522,74 @@ SC_TEST("supply in the session (17.4): the battery moves while the TZM is out: t
     SC_EXPECT(r.TzmReckoned() == 12);
 }
 
+SC_TEST("supply in the session (17.4): the battery's march ends short of the place the TZM was told: told again, it comes to the battery where it stands") {
+    ScenarioDef def;
+    ConsoleData console;
+    SC_EXPECT(QuietSupplyMission(10.0, def, console));
+    ScenarioRunner r(std::move(def), std::move(console));
+    while (!r.Finished() && (r.GetTzmRun() == nullptr || r.GetTzmRun()->AtSidingS() < 0.0)) r.Step(0.5);
+    const Battery* b = r.GetBattery();
+    SC_EXPECT(r.GetTzmRun() != nullptr && b != nullptr && b->Find("TZM") != nullptr && b->Find("TZM")->away);
+    if (r.GetTzmRun() == nullptr || b == nullptr) return;
+    const Battery::Vehicle* post = b->Find(r.Def().battery_giver);
+    if (post == nullptr) post = b->Own();
+    SC_EXPECT(post != nullptr);
+    if (post == nullptr) return;
+    // A march to a place 9-25 km off, the first the commander's roads reach.
+    const Vec3 start = post->position;
+    std::string place;
+    for (const nav::Anchor& a : r.Nav()->GetAnchors().All()) {
+        const double d = std::hypot(a.at.east_m - start.x, a.at.north_m - start.y);
+        if (a.kind != "place" || d < 9000.0 || d > 25000.0) continue;
+        BatteryOrder o;
+        o.kind = BatteryOrder::Kind::March;
+        o.to_place = a.id;
+        o.at_s = r.Time();
+        SC_EXPECT(r.OrderBattery(o));
+        if (b->Route().size() >= 2) {
+            place = a.id;
+            break;
+        }
+    }
+    SC_EXPECT(!place.empty());
+    if (place.empty()) return;
+    const Vec3 to = b->Route().back();
+    // Some 4 km on, the commander deploys the battery where it is: the march is over short of its place.
+    while (!r.Finished() && std::hypot(post->position.x - start.x, post->position.y - start.y) < 4000.0) r.Step(0.5);
+    BatteryOrder stop;
+    stop.kind = BatteryOrder::Kind::CombatFormation;
+    stop.covered = post->position;
+    stop.at_s = r.Time();
+    SC_EXPECT(r.OrderBattery(stop));
+    const command::BatteryOrderNet* net = r.GetBatteryOrders();
+    std::vector<int> words;
+    double back_s = -1.0;
+    Vec3 post_at;
+    while (!r.Finished() && back_s < 0.0) {
+        r.Step(0.5);
+        words.clear();
+        for (std::size_t i = 0; net != nullptr && i < net->Book().Orders().size(); ++i) {
+            if (net->Book().Orders()[i].kind == "supply_new_place") words.push_back(static_cast<int>(i));
+        }
+        const Battery::Vehicle* z = b->Find("TZM");
+        if (z != nullptr && !z->away) {
+            back_s = r.Time();
+            post_at = post->position;
+        }
+    }
+    const Battery::Vehicle* tzm = b->Find("TZM");
+    SC_EXPECT(back_s > 0.0 && tzm != nullptr && words.size() == 2);
+    if (tzm == nullptr || words.size() != 2) return;
+    std::printf("    the march to %s (%.0f, %.0f) stopped at (%.0f, %.0f); the TZM back at %.0f s at (%.0f, %.0f)\n", place.c_str(), to.x, to.y,
+                post_at.x, post_at.y, back_s, tzm->position.x, tzm->position.y);
+    SC_EXPECT(std::hypot(tzm->position.x - post_at.x, tzm->position.y - post_at.y) < 3000.0);
+    SC_EXPECT(std::hypot(tzm->position.x - to.x, tzm->position.y - to.y) > 3000.0);
+    SC_EXPECT(net->Sent(words[0], "TZM") && net->Sent(words[1], "TZM"));
+    SC_EXPECT(net->Book().Orders()[static_cast<std::size_t>(words[1])].words.find("не дойдя") != std::string::npos);
+    for (int i = 0; i < 600 && !(net->Reported(words[0], "TZM") && net->Reported(words[1], "TZM")); ++i) r.Step(0.5);
+    SC_EXPECT(net->Reported(words[0], "TZM") && net->Reported(words[1], "TZM"));
+}
+
 SC_TEST("supply in the session (17.4): a bridge down nobody told of: the TZM stops short of it, goes round, and the commander learns it from the chief's report") {
     ScenarioDef def;
     ConsoleData console;

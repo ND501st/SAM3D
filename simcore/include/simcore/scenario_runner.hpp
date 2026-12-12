@@ -13398,6 +13398,7 @@ private:
         Vec3 to;
         bool applied = true;
         bool waiting = false;
+        std::vector<int> earlier;  // the words before this one, done with it (the move ended short of their place)
     };
     AwayHome tzm_away_, atz_away_;
 
@@ -13447,6 +13448,7 @@ private:
         // The battery's new place, once its chief acts on the word; his run over where the battery is not, he waits for it.
         const bool tzm_running = tzm_run_ && tzm_run_order_ >= 0 && tzm_started_for_ == tzm_run_order_;
         if (TakeAwayHome(tzm_id_, tzm_away_, tzm_running ? tzm_run_.get() : nullptr, tzm_home_)) LogTzmEvents();
+        RetellIfStoppedShort(tzm_id_, TzmCallsign(), tzm_away_);
         if (tzm_running && tzm_away_.waiting && tzm_run_->Finished() && WithBattery(tzm_away_)) FinishTzmRun();
         // Its chief says what fuel he has left as he turns back from a launcher he refuelled (sam3d).
         if (v->returning && v->service == Battery::Service::Refuel) tzm_fuel_reckoned_ = v->fuel_l;
@@ -13564,6 +13566,7 @@ private:
         if (v == nullptr) return;
         const bool atz_running = atz_run_ && atz_run_order_ >= 0 && atz_started_for_ == atz_run_order_;
         if (TakeAwayHome(atz_id_, atz_away_, atz_running ? atz_run_.get() : nullptr, atz_home_)) LogAtzEvents();
+        RetellIfStoppedShort(atz_id_, AtzCallsign(), atz_away_);
         if (atz_running && atz_away_.waiting && atz_run_->Finished() && WithBattery(atz_away_)) FinishAtzRun();
         if (v->returning && v->service == Battery::Service::Refuel) atz_reckoned_l_ = v->stock;
         // The battery commander by his reckoning (sam3d, the docs' rule: fuel under half, the run to the rear): once the
@@ -13689,12 +13692,14 @@ private:
         TellAway(tzm_id_, TzmCallsign(), tzm_away_, to, where);
         TellAway(atz_id_, AtzCallsign(), atz_away_, to, where);
     }
-    void TellAway(const std::string& id, const std::string& call, AwayHome& h, const Vec3& to, const std::string& where) {
+    void TellAway(const std::string& id, const std::string& call, AwayHome& h, const Vec3& to, const std::string& where, bool short_of = false) {
         if (id.empty()) return;
         const Battery::Vehicle* v = battery_->Find(id);
         if (v == nullptr || !v->away) return;
         KeepOrderNetCurrent();
-        const std::string words = "батарея меняет позицию, новый район" + where + ". По выполнении задачи прибыть туда!";
+        const std::string words = short_of ? std::string("батарея встала, не дойдя до нового района. По выполнении задачи прибыть к батарее!")
+                                           : "батарея меняет позицию, новый район" + where + ". По выполнении задачи прибыть туда!";
+        if (h.order >= 0) h.earlier.push_back(h.order);
         h.order = order_net_->Give("supply_new_place", words, "radio_voice", time_, {id});
         h.to = to;
         h.applied = false;
@@ -13720,6 +13725,20 @@ private:
         if (!run->Finished()) m->level = nav::MoverLevel::M1;  // on the roads again: the levels follow the eye
         return true;
     }
+    // The move ended short of the place he was told (a march broken off where the battery deployed, a change of plan on
+    // the way): once the battery stands, and he has acted on the word, its commander tells him again, to come to the
+    // battery where its post stands (sam3d: more than kStoppedShortM off the place given, past the battery's own spread).
+    void RetellIfStoppedShort(const std::string& id, const std::string& call, AwayHome& h) {
+        if (id.empty() || h.order < 0 || !h.applied || !battery_ || BatteryMoving()) return;
+        const Battery::Vehicle* v = battery_->Find(id);
+        if (v == nullptr || !v->away) return;
+        const Battery::Vehicle* post = battery_->Find(def_.battery_giver);
+        if (post == nullptr || post->away) post = battery_->Own();
+        if (post == nullptr) return;
+        if (std::hypot(post->position.x - h.to.x, post->position.y - h.to.y) <= kStoppedShortM) return;
+        TellAway(id, call, h, post->position, std::string(), true);
+    }
+    static constexpr double kStoppedShortM = 3000.0;
     void WaitAway(const std::string& id, const std::string& call, const Vec3& at, AwayHome& h) {
         battery_->SetAway(id, true, at);
         if (h.waiting) return;
@@ -13731,8 +13750,10 @@ private:
     // At the new place with the battery: the word acted on is done too.
     void AwayHomeDone(const std::string& id, const std::string& call, AwayHome& h) {
         if (h.order < 0 || !h.applied) return;
+        for (const int o : h.earlier) order_net_->Done(o, id, time_, call + ": к батарее прибыл.");
         order_net_->Done(h.order, id, time_, call + ": в новый район батареи прибыл.");
         h.order = -1;
+        h.earlier.clear();
     }
     // The ATZ's driver's report reaches the battery commander: the bridges he found down join the commander's roads, and
     // back, his reckoning is the load reported.
