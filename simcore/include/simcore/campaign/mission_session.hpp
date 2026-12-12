@@ -739,6 +739,8 @@ public:
         bool open = true;
     };
     const std::vector<OurDepot>& OurDepots() const { return depots_; }
+    // The war's object that is the regiment's technical battery at the session's siding ("" none near it), as followed.
+    const std::string& SidingObject() const { return siding_object_; }
     // Our radio intercept service in the session (roadmap B9): what its posts wrote of the enemy's calls, for the debrief only.
     bool InterceptOn() const { return intercept_on_; }
     const command::InterceptDesk& Desk() const { return desk_; }
@@ -2487,6 +2489,20 @@ private:
             d.name = th.objects[static_cast<std::size_t>(i)].name;
             depots_.push_back(d);
         }
+        // The technical battery: the war's depot nearest the siding's place, within kSidingObjectM.
+        if (const nav::SessionNav* nav = runner_->Nav()) {
+            if (const nav::Anchor* a = nav->GetAnchors().Find(runner_->Def().supply_siding)) {
+                double best = kSidingObjectM;
+                for (std::size_t i = 0; i < th.objects.size(); ++i) {
+                    if (th.objects[i].kind != airwar::ObjectKind::Depot) continue;
+                    const Vec3 at = FromTheatre(campaign_->Truth()[i].pos);
+                    const double d = std::hypot(at.x - a->at.east_m, at.y - a->at.north_m);
+                    if (d >= best) continue;
+                    best = d;
+                    siding_object_ = th.objects[i].id;
+                }
+            }
+        }
         FollowOurDepots(true);
     }
     void FollowOurDepots(bool start) {
@@ -2501,7 +2517,17 @@ private:
                 Note("not told (no R-111 in the session): the fuel depot at " + d.name + (open ? " is issuing again" : " is destroyed"));
             }
         }
+        if (siding_object_.empty()) return;
+        const double share = Function(siding_object_);
+        if (!runner_->SetSidingWorking(share)) return;
+        const bool open = share > campaign::TechnicalBattery::kOutOfAction;
+        if (open == siding_open_) return;
+        siding_open_ = open;
+        if (!runner_->RegimentTellsSiding(!open, start ? kToldAtStartS : kRegimentTellsS)) {
+            Note(std::string("not told (no R-111 in the session): the technical battery ") + (open ? "issuing again" : "out of action"));
+        }
     }
+    static constexpr double kSidingObjectM = 1500.0;  // sam3d: the war's technical battery this near the session's siding
     static constexpr double kBridgeOnCrossingM = 100.0;  // sam3d: a bridge on the road crossing this near (the rail bridges lie
                                                          // kilometres from any but the capital's, 134 m from its road bridge)
     static constexpr double kRegimentRoadsM = 50000.0;   // sam3d: the bridges the regiment tells the battery of, this near it
@@ -2670,6 +2696,8 @@ private:
     double next_bridges_s_ = 0.0;
     std::vector<OurDepot> depots_;
     double next_depots_s_ = 0.0;
+    std::string siding_object_;
+    bool siding_open_ = true;
     std::vector<std::string> notes_;
     unsigned seed_ = 1;
     groundwar::SessionUnits units_;      // F5.2: U2

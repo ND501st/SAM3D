@@ -686,6 +686,48 @@ SC_TEST("supply in the session (17.4): the TZM's run is longer the day the war h
     SC_EXPECT(plan_s[1] > 5.0 * plan_s[0]);
 }
 
+SC_TEST("supply in the session (13.4): the technical battery struck: the TZM back with what it had, its chief says so, and the commander sends it no more") {
+    ScenarioDef def;
+    ConsoleData console;
+    SC_EXPECT(QuietSupplyMission(4.0, def, console));
+    ScenarioDef told_def = def;
+    ConsoleData told_console = console;
+    {
+        ScenarioRunner r(std::move(def), std::move(console));
+        SC_EXPECT(r.SetSidingWorking(0.1));
+        SC_EXPECT(!r.SidingBelievedDown());  // nobody told him
+        double back_s = -1.0;
+        int aboard = -1;
+        while (!r.Finished() && (back_s < 0.0 || r.Time() < back_s + 1800.0)) {
+            r.Step(0.5);
+            if (back_s < 0.0 && r.GetTzmRun() != nullptr && r.GetTzmRun()->Finished() && r.SidingBelievedDown()) {
+                back_s = r.Time();
+                aboard = r.GetTzmRun()->Aboard();
+            }
+        }
+        SC_EXPECT(back_s > 0.0 && r.GetTzmRun() != nullptr && r.GetTzmRun()->SidingDown() && aboard == 0);
+        bool said = false;
+        for (const ScenarioRunner::RadioMessage& x : r.RadioLog()) said = said || x.text.find("Техническая батарея разбита") != std::string::npos;
+        SC_EXPECT(said);
+        int runs = 0;
+        const command::BatteryOrderNet* net = r.GetBatteryOrders();
+        for (std::size_t i = 0; net != nullptr && i < net->Book().Orders().size(); ++i) runs += net->Book().Orders()[i].kind == "tzm_run" ? 1 : 0;
+        std::printf("    the TZM back from the struck technical battery at %.0f s with %d; %d run ordered\n", back_s, aboard, runs);
+        SC_EXPECT(runs == 1);
+    }
+    // Told by the regiment first: no run at all.
+    {
+        ScenarioRunner r(std::move(told_def), std::move(told_console));
+        SC_EXPECT(r.RegimentTellsSiding(true, 1.0));
+        while (!r.Finished() && r.Time() < 1800.0) r.Step(0.5);
+        SC_EXPECT(r.SidingBelievedDown());
+        int runs = 0;
+        const command::BatteryOrderNet* net = r.GetBatteryOrders();
+        for (std::size_t i = 0; net != nullptr && i < net->Book().Orders().size(); ++i) runs += net->Book().Orders()[i].kind == "tzm_run" ? 1 : 0;
+        SC_EXPECT(runs <= 1);  // the commander may have sent it before the regiment's word was heard
+    }
+}
+
 SC_TEST("supply in the session (17.4): the siding short: the TZM back with what it had, its chief says so, and the commander sends it no more") {
     ScenarioDef def;
     ConsoleData console;
@@ -892,8 +934,11 @@ SC_TEST("mission session (13.4): the battery's fuel depots that are the war's ob
         SC_EXPECT(std::find(r.Def().fuel_depots.begin(), r.Def().fuel_depots.end(), d.place) != r.Def().fuel_depots.end());
         SC_EXPECT(r.DepotDown(d.place) == !d.open);
     }
-    std::printf("    %d of the session's %d fuel depots are the war's objects\n", joined, static_cast<int>(r.Def().fuel_depots.size()));
+    std::printf("    %d of the session's %d fuel depots are the war's objects; the technical battery '%s', working %.2f\n", joined,
+                static_cast<int>(r.Def().fuel_depots.size()), s.SidingObject().c_str(), r.SidingWorking());
     SC_EXPECT(joined >= 3);
+    SC_EXPECT(s.SidingObject() == "sam15_tech");
+    SC_EXPECT(std::fabs(r.SidingWorking() - campaign::ObjectFunction(*s.Campaign(), "sam15_tech")) < 1e-9);
 }
 
 SC_TEST("supply in the session (17.4): a scenario's fuel depots are places on the roads, and need a fuel truck in the battery") {

@@ -8451,6 +8451,7 @@ private:
                     if (!plan.messages[i].destroyed.empty()) HeardDestroyed(plan.messages[i].destroyed);
                     if (!plan.messages[i].road_crossing.empty()) HeardRoad(plan.messages[i]);
                     if (!plan.messages[i].depot.empty()) HeardDepot(plan.messages[i]);
+                    if (plan.messages[i].siding >= 0) siding_down_heard_ = plan.messages[i].siding == 1;
                     if (plan.messages[i].own_air_notice > 0 && m.said == 1) HeardOwnAirNotice(plan.messages[i]);
                     if (plan.messages[i].sharing >= 0) HeardSharing(plan.messages[i]);
                     if (!plan.messages[i].control_place.empty()) HeardControlPost(plan.messages[i]);
@@ -11214,6 +11215,28 @@ public:
         return true;
     }
     bool DepotDown(const std::string& depot) const { return depots_down_.count(depot) > 0; }
+    // The war's damage to the regiment's technical battery (13.4): its working share in the truth (its station tests at
+    // it; out of action, it tests and issues nothing). False with no supply in the session.
+    bool SetSidingWorking(double share) {
+        if (!def_.has_supply) return false;
+        const bool was = siding_working_ <= campaign::TechnicalBattery::kOutOfAction;
+        siding_working_ = std::max(0.0, std::min(1.0, share));
+        const bool now = siding_working_ <= campaign::TechnicalBattery::kOutOfAction;
+        if (now != was) Event("supply", now ? "the technical battery out of action" : "the technical battery issuing again");
+        return true;
+    }
+    double SidingWorking() const { return siding_working_; }
+    // As the battery commander has it: out of action, by the regiment's word or his TZM chief's report.
+    bool SidingBelievedDown() const { return siding_down_heard_; }
+    bool RegimentTellsSiding(bool down, double after_s) {
+        if (!RegimentSays(down ? "Regiment to the battery: the regiment's technical battery is out of action; no missiles issued."
+                               : "Regiment to the battery: the regiment's technical battery is issuing missiles again.",
+                          after_s)) {
+            return false;
+        }
+        def_.radio_plan.messages.back().siding = down ? 1 : 0;
+        return true;
+    }
     // As the battery commander has it: told by the regiment, or by his ATZ's driver back from it.
     bool DepotBelievedDown(const std::string& depot) const { return depots_believed_down_.count(depot) > 0; }
     // The regiment tells the battery a fuel depot is destroyed, or issuing again (18.4's facts): said on its command net
@@ -13415,6 +13438,8 @@ private:
     nav::Overlay atz_told_;                      // the roads its driver was told of with the order
     std::string atz_depot_;                      // the depot he was sent to
     std::set<std::string> depots_down_;          // the fuel depots destroyed, in the truth (13.4)
+    double siding_working_ = 1.0;                // the technical battery's working share, in the truth (13.4)
+    bool siding_down_heard_ = false;             // the commander has it out of action
     std::set<std::string> depots_believed_down_; // ... as the battery commander has them
     Vec3 atz_home_;                              // where it left the battery
     double atz_reckoned_l_ = -1.0;               // the commander's reckoning of the litres on it (< 0: no runs)
@@ -13471,6 +13496,7 @@ private:
     void UpdateSupply() {
         UpdateAtz();
         if (tzm_id_.empty()) return;
+        siding_.SetWorking(siding_working_);
         siding_.Step(time_);
         const Battery::Vehicle* v = battery_->Find(tzm_id_);
         if (v == nullptr) return;
@@ -13491,7 +13517,7 @@ private:
             // With the ATZ at the battery the launchers' fuel is its: the TZM goes for fuel only without it.
             const bool fuel_short = TzmFuelShort() && !AtzServes();
             const bool may = tzm_run_order_ < 0 && !OnMarch() && (!def_.has_task || task_ready_s_ >= 0.0) && v->serving.empty() && !v->away &&
-                             !v->broken;
+                             !v->broken && !siding_down_heard_;
             if ((short_of || fuel_short) && may && PlanTzmRun().found) {
                 SeatDuty d = SeatDuty::Order(std::string(), "order_tzm_run",
                                              short_of ? "the TZM short of a launcher's load: to the technical battery for missiles"
@@ -13578,6 +13604,7 @@ private:
                            std::to_string(tzm_run_->Aboard()) + ".";
         if (!tzm_run_->Found().empty()) text += " Мост разрушен, шёл в объезд.";
         if (tzm_run_->SidingEmpty()) text += " На технической батарее ракет больше нет.";
+        if (tzm_run_->SidingDown()) text += " Техническая батарея разбита, ракет не выдаёт.";
         if (fuelled) text += " Горючее принял.";
         order_net_->Done(tzm_run_order_, tzm_id_, time_, text);
     }
@@ -14085,6 +14112,7 @@ private:
                 if (v != nullptr) tzm_fuel_reckoned_ = v->fuel_l;
             }
             if (tzm_run_->SidingEmpty()) siding_empty_heard_ = true;
+            if (tzm_run_->SidingDown()) siding_down_heard_ = true;
         }
         tzm_run_order_ = -1;
     }

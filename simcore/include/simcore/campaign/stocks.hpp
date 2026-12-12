@@ -153,8 +153,10 @@ public:
                 ++in;
             }
         }
-        if (untested_ > 0) {
-            testing_ += dt * v_.tests_per_h / 3600.0;
+        if (untested_ > 0 && OutOfAction()) {
+            // struck: nothing tested while it is out of action (what it had begun waits)
+        } else if (untested_ > 0) {
+            testing_ += dt * v_.tests_per_h * working_ / 3600.0;
             while (testing_ >= 1.0 && untested_ > 0) {
                 testing_ -= 1.0;
                 --untested_;
@@ -165,9 +167,15 @@ public:
         }
         return in;
     }
-    // One tested missile onto the crane's hook; false: none tested yet.
+    // The war's damage to it (roadmap 13.4): its station tests at its working share, and at or below kOutOfAction it
+    // tests and issues nothing.
+    void SetWorking(double share) { working_ = std::max(0.0, std::min(1.0, share)); }
+    double Working() const { return working_; }
+    bool OutOfAction() const { return working_ <= kOutOfAction; }
+    static constexpr double kOutOfAction = 0.3;  // sam3d: as the session's posts' (campaign/mission_session.hpp kStandsAbove)
+    // One tested missile onto the crane's hook; false: none tested yet, or none issued (out of action).
     bool TakeTested() {
-        if (tested_ <= 0) return false;
+        if (tested_ <= 0 || OutOfAction()) return false;
         --tested_;
         return true;
     }
@@ -185,6 +193,7 @@ private:
     int tested_ = 0;
     int untested_ = 0;
     double testing_ = 0.0;
+    double working_ = 1.0;
     std::vector<double> trains_;
     std::vector<double> train_in_;
     double last_s_ = 0.0;
@@ -524,6 +533,7 @@ public:
     void SetDepotDown(bool down) { depot_down_ = down; }
     bool DepotWasDown() const { return depot_was_down_; }
     bool SidingEmpty() const { return siding_empty_; }         // the technical battery had too few for him
+    bool SidingDown() const { return siding_down_; }           // ... it was out of action, struck (13.4)
     const nav::Overlay& Believed() const { return believed_; }  // his: what he was told, and what he found
     const std::vector<nav::OverlayEntry>& Found() const { return found_; }  // the crossings he found down on the way
     const std::vector<StockEvent>& Events() const { return events_; }
@@ -542,7 +552,7 @@ private:
         believed_ = told;
         found_.clear();
         night_ = night;
-        stuck_ = siding_empty_ = false;
+        stuck_ = siding_empty_ = siding_down_ = false;
         const nav::Route r = Plan(g, home, to, t);
         if (!r.found) {
             if (why != nullptr) *why = r.why.empty() ? "no way to " + dest_ : r.why;
@@ -740,6 +750,11 @@ private:
             }
             if (aboard_ >= full) break;
             if (!siding.TakeTested()) {
+                if (siding.OutOfAction()) {  // struck (13.4): back with what he has
+                    if (!siding_down_) events_.push_back({t, id_, "the technical battery is out of action: nothing issued"});
+                    siding_down_ = true;
+                    break;
+                }
                 if (siding.Untested() > 0 || siding.TrainsDue() > 0) {
                     waiting_ = true;
                     return;
@@ -784,6 +799,7 @@ private:
     bool depot_down_ = false;    // the depot destroyed in the truth now
     bool depot_was_down_ = false;
     bool siding_empty_ = false;  // came away with what the siding had
+    bool siding_down_ = false;   // came away: the siding out of action
     double left_s_ = -1.0;
     double at_siding_s_ = -1.0;
     double back_s_ = -1.0;

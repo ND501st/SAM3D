@@ -269,6 +269,7 @@ struct RegimentMessage {
     // A fuel depot of the battery's (roadmap 13.4) destroyed, or issuing fuel again: heard, the battery commander has it so.
     std::string depot;          // its place's id ("" none)
     bool depot_down = false;
+    int siding = -1;            // the regiment's technical battery: 1 out of action, 0 issuing again (-1 none; 13.4)
     int own_air_notice = 0;     // a notice of our aircraft (roadmap B10): its number among the session's, from 1 (0 none)
     // The sky's sharing in the battery's sector (track F, F4.4): heard, the battery's plan of cooperation is told it.
     int sharing = -1;           // 0 by zones, 1 one zone by height (command::CooperationMethod); -1 none

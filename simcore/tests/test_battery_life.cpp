@@ -666,6 +666,37 @@ SC_TEST("battery life (17.4): no way on: the bridge he finds is the last way ove
     SC_EXPECT(!tr.back.Uses("b_ralje@rava") && tr.back.found);
 }
 
+SC_TEST("battery life (13.4): the technical battery struck: its station tests at its working share; out of action it issues nothing, the TZM back with what it had") {
+    LogisticsValues v;
+    std::string e;
+    SC_EXPECT(LoadLogisticsValues(kData, "campaign/logistics.json", v, &e));
+    TechnicalBattery whole, half, out;
+    whole.Init(v, 0, 24);
+    half.Init(v, 0, 24);
+    half.SetWorking(0.5);
+    out.Init(v, 6, 24);
+    out.SetWorking(0.2);
+    whole.Step(3600.0);
+    half.Step(3600.0);
+    out.Step(3600.0);
+    std::printf("    in an hour the station tests %d whole, %d at half its working; out of action %d\n", whole.Tested(), half.Tested(), out.Tested() - 6);
+    const int off = half.Tested() * 2 - whole.Tested();
+    SC_EXPECT(whole.Tested() >= 2 && off >= -1 && off <= 1);
+    SC_EXPECT(out.OutOfAction() && out.Tested() == 6 && out.Untested() == 24 && !out.TakeTested());
+    out.SetWorking(1.0);
+    SC_EXPECT(!out.OutOfAction() && out.TakeTested() && out.Tested() == 5);
+    // The TZM at a siding out of action: back with nothing, his chief saying why.
+    TechnicalBattery down;
+    down.Init(v, 24, 0);
+    down.SetWorking(0.1);
+    TzmRun run;
+    const TzmTrace tr = RunTzm(run, down, Overlay(), Overlay());
+    SC_EXPECT(run.Home() && run.SidingDown() && !run.SidingEmpty() && run.Aboard() == 0 && down.Tested() == 24);
+    bool said = false;
+    for (const StockEvent& x : run.Events()) said = said || x.text.find("out of action: nothing issued") != std::string::npos;
+    SC_EXPECT(said && tr.stop_s < 0.0);
+}
+
 SC_TEST("battery life (17.4): no way back: he waits short of the bridge he found and goes home once he sees it open again; an empty siding sends him back with what it had") {
     const NavWorld& w = TheWorld();
     LogisticsValues v;
