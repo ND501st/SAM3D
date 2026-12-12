@@ -2554,7 +2554,7 @@ private:
         for (std::size_t k = 1; k < path.size(); ++k) {
             const Vec3 a{path[k - 1].east_m, path[k - 1].north_m, 0.0}, b{path[k].east_m, path[k].north_m, 0.0};
             const double seg = std::hypot(b.x - a.x, b.y - a.y);
-            const double dd = SegmentDistance2d(Vec3{p.east_m, p.north_m, 0.0}, a, b);
+            const double dd = airwar::SegmentDistance2d(Vec3{p.east_m, p.north_m, 0.0}, a, b);
             if (dd < best) {
                 best = dd;
                 const double f = seg > 0.0 ? std::max(0.0, std::min(1.0, ((p.east_m - a.x) * (b.x - a.x) + (p.north_m - a.y) * (b.y - a.y)) / (seg * seg))) : 0.0;
