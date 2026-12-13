@@ -1,5 +1,6 @@
 // The game's campaign saved at its seams and resumed (track O, O1): simcore/campaign/battery_state.hpp,
 // simcore/campaign/campaign_save.hpp and MissionSession's resume path.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <sstream>
