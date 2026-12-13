@@ -5,6 +5,10 @@
   "tier": "near_peer",
   "description": "A small neutral neighbour in a limited border war: some forty light jets with rockets, gun pods and small bombs, two dozen armed utility helicopters, a squadron of gun-armed interceptors. It supports its own troops along the line and raids what is close to the front, short, low and fast, at first and last light. Little reconnaissance, a border ELINT station or two, observers along the border. Every aircraft is irreplaceable and the war is meant to stay small.",
   "front": "neutral",
+  "aims": [
+    {"text": "Hold its border", "estimate": "holding his border: working on our troops at the line", "phases": ["border_defence"], "kinds": ["troops"]},
+    {"text": "Win a limited war along the line without letting it grow", "estimate": "fighting a limited war along the line: our troops, bridges, depots and command posts", "phases": ["limited_raids"], "kinds": ["troops", "bridge", "depot", "command_post"]}
+  ],
   "source": "austrian_af_wiki (the shape of a small neutral air arm of the 1980s: 40 light jets delivered from 1970, about two dozen utility helicopters from 1980, interceptors with guns only under a ban on guided missiles); every number a game value",
   "confidence": "low",
   "notes": "The Noric Republic is fictional. Nothing here is Austrian data: the analogue only gives the scale and the limits. Every aircraft number is a PLACEHOLDER.",

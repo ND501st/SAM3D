@@ -5,6 +5,10 @@
   "tier": "peer",
   "description": "A peer air force planned centrally at army level: an opening air operation of massed, timed blows on airfields, command posts and radars through corridors cleared by suppression groups, then support of the front. Tactical groups (strike group with EW, additional reconnaissance, suppression, air-clearing, escort and demonstration groups), low and extremely low approaches, on-call strikes on what the reconnaissance finds, hunting flights where a battery is suspected. Basic SEAD with anti-radiation missiles and stand-off jamming. Punctual, rigid when things go wrong.",
   "front": "warsaw_pact",
+  "aims": [
+    {"text": "Take the air in two days: massed, timed blows on airfields, command posts, radars and headquarters", "estimate": "carrying out an air operation against our airfields, command posts and radars", "phases": ["air_operation"], "kinds": ["airfield", "command_post", "ew_radar", "headquarters", "sam_site"]},
+    {"text": "Carry the front's offensive through", "estimate": "supporting an offensive: our troops at the line and what feeds them", "phases": ["front_support"], "kinds": ["troops", "bridge", "depot", "rail_junction", "convoy", "train", "column"]}
+  ],
   "source": "mai_tactics_vvs (methods of action, tactical groups, low approach, the hunt, on-call strikes); cia_1985_air_op (the air operation's massed blows on airbases in the first days, as the CIA read Soviet writings); fm100_2_3 (Air Forces of the Front: regiments of 45 aircraft, attack helicopter regiments of 40 Mi-24 and 20 Mi-8, as NATO believed in 1991); cyberleninka_airfields (strike groups through corridors with suppressed air defences); mig25bm_refs (the MiG-25BM and the Kh-58); every other number a game value",
   "confidence": "medium",
   "notes": "Fictional order of battle: a slice of an air army assigned to this front. Aircraft types are period Soviet types named for flavour; every aircraft number is a PLACEHOLDER. The RWRs and pods are the EM layer's generic ones (data/em/generic.json): the Soviet sets are not in the EM libraries yet.",

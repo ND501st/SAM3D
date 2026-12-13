@@ -157,6 +157,29 @@ inline double DoubleTapGapH(const std::vector<ObservedRaid>& seen, const Observe
     return gap;
 }
 
+// Which of the enemy's war aims the raids our side saw point to (roadmap 13.1, 18.2): the aim whose kinds of target took
+// the largest share of the raids on our objects in the `window_h` before `now_h`, with at least `min_raids` of them and
+// `min_share`; a tie goes to the aim of fewer kinds, then the first. -1: none shows.
+inline int AimSeen(const std::vector<ObservedRaid>& seen, const std::vector<TheatreObject>& objects, const std::vector<WarAim>& aims,
+                   double now_h, double window_h, int min_raids, double min_share) {
+    int raids = 0;
+    std::vector<int> on(aims.size(), 0);
+    for (const ObservedRaid& r : seen) {
+        if (r.target_object < 0 || static_cast<std::size_t>(r.target_object) >= objects.size() || r.h > now_h || r.h < now_h - window_h) continue;
+        ++raids;
+        const ObjectKind k = objects[static_cast<std::size_t>(r.target_object)].kind;
+        for (std::size_t i = 0; i < aims.size(); ++i) on[i] += aims[i].Targets(k) ? 1 : 0;
+    }
+    if (raids < min_raids) return -1;
+    int best = -1;
+    for (std::size_t i = 0; i < aims.size(); ++i) {
+        const std::size_t b = static_cast<std::size_t>(std::max(best, 0));
+        if (on[i] < min_share * raids || on[i] == 0) continue;
+        if (best < 0 || on[i] > on[b] || (on[i] == on[b] && aims[i].kinds.size() < aims[b].kinds.size())) best = static_cast<int>(i);
+    }
+    return best;
+}
+
 // What the air war did with the ground war's units (track F, F3.7; docs/fronts/03_GROUND_WAR.md section 6), counted only
 // with the ground war on: the enemy's strikes on our tied troops objects and what they took off their units, march
 // columns' strength brought, our objects overrun and taken back, our mobile objects moved back from the line at once, tied
@@ -987,6 +1010,17 @@ public:
     std::string EnemyMind() const {
         std::ostringstream s;
         s << "The enemy air staff (" << data_.faction.name << "), " << Clock() << "\n";
+        for (const WarAim& a : data_.faction.aims) {  // what it fought for (13.1)
+            const std::vector<PhaseDef>& ps = data_.faction.doctrine.phases;
+            s << "  War aim: " << a.text << " (";
+            for (std::size_t i = 0; i < a.phases.size(); ++i) {
+                for (std::size_t j = 0; j < ps.size(); ++j) {
+                    if (ps[j].id != a.phases[i]) continue;
+                    s << (i > 0 ? ", " : "") << ps[j].name << (static_cast<int>(j) == phase_ ? ", now" : "");
+                }
+            }
+            s << ").\n";
+        }
         for (std::size_t i = 0; i < staff_.officers.size(); ++i) {
             const Officer& o = staff_.officers[i];
             s << "  " << StaffRoleName(o.def.role) << (o.def.squadron.empty() ? "" : " " + o.def.squadron) << ": " << o.Title()
@@ -1040,6 +1074,7 @@ private:
     Vec3 march_from_;        // where it set out from, and when (21.1)
     double march_from_h_ = 0.0;
     int march_sightings_ = 0;
+    int told_aim_ = -1;      // our analysts' last estimate of the enemy's aim (13.1)
     Vec3 march_to_;
     double march_until_h_ = 0.0;
     int day_ = 1;
@@ -3873,7 +3908,22 @@ private:
         std::string est = k > 0.6 ? "probably knows" : (k > 0.3 ? "may know" : "is unlikely to know");
         Log("own_intel", "intelligence", "Day " + std::to_string(day_) + ": the enemy " + est + " the battery's position" +
                                             (k > 0.6 ? ": consider moving it." : "."), true);
+        const int aim = AimSeen(observed_, data_.theatre.objects, data_.faction.aims, now_h_, kAimWindowH, kAimRaids, kAimShare);
+        if (aim >= 0 && aim != told_aim_) {
+            told_aim_ = aim;
+            Log("own_intel", "analysts", "By the raids of the last two days the enemy is " + data_.faction.aims[static_cast<std::size_t>(aim)].estimate + ".",
+                true);
+        }
     }
+
+public:
+    // Our analysts' last estimate of the enemy's aim (13.1), or null.
+    const WarAim* ToldAim() const { return told_aim_ >= 0 ? &data_.faction.aims[static_cast<std::size_t>(told_aim_)] : nullptr; }
+    static constexpr double kAimWindowH = 48.0;  // sam3d: the raids of the last two days
+    static constexpr int kAimRaids = 4;          // ... at least as many on our objects
+    static constexpr double kAimShare = 0.5;     // ... most of them on the aim's kinds
+
+private:
 
     // ------------------------------------------------------------------ the player's side repairs and moves
 

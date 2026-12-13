@@ -5,6 +5,11 @@
   "tier": "superior",
   "description": "A superior air force: a daily air tasking order, packages built around strike flights with suppression, stand-off jamming, decoys and escorts, a long and methodical campaign to roll back the air defences, then interdiction and support of the land battle. Strong ELINT, satellites and reconnaissance; coalition politics, a low tolerance for losses and prisoners, and anti-radiation missiles in short supply.",
   "front": "nato",
+  "aims": [
+    {"text": "Win air superiority: roll back the air defences", "estimate": "rolling back our air defences", "phases": ["rollback"], "kinds": ["ew_radar", "sam_site", "aaa", "airfield"]},
+    {"text": "Isolate the battlefield: bridges, junctions, depots, airfields", "estimate": "isolating the battlefield: our bridges, junctions and depots", "phases": ["interdiction"], "kinds": ["bridge", "rail_junction", "depot", "airfield", "materials_depot", "convoy", "train", "column"]},
+    {"text": "Support the land battle", "estimate": "supporting his land battle: our troops", "phases": ["air_land"], "kinds": ["troops", "column"]}
+  ],
   "source": "usaf_ato_doctrine and wiki_ato (the daily tasking order and its cycle); jsead_1982 and jp3_01_4_1995 (SEAD: campaign, localized and opportune suppression); afmag_1989_slam (hunter-killer teams, the three ways of jamming, HARM in short supply); decoys (decoy drones before the strike, the Bekaa 1982); every number not named there is a game value",
   "confidence": "medium",
   "notes": "Composite and fictional: the units are not real NATO units. Aircraft types are period types named for flavour; every aircraft number is a PLACEHOLDER (docs/air_war/01_FACTIONS.md).",

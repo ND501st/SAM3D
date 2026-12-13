@@ -812,6 +812,16 @@ struct OwnAdDef {
     std::string iff = "Mode 4 failed";
 };
 
+// What a faction fights for (roadmap 13.1, docs/campaign/01_WAR_AIMS_AND_TARGETS.md section 2): the truth in words for the
+// debrief's reveal, the words our analysts would use of it, the phases it drives and the kinds of target it goes for.
+struct WarAim {
+    std::string text;
+    std::string estimate;
+    std::vector<std::string> phases;
+    std::vector<ObjectKind> kinds;
+    bool Targets(ObjectKind k) const { return std::find(kinds.begin(), kinds.end(), k) != kinds.end(); }
+};
+
 struct FactionDef {
     OwnAdDef own_ad;
     std::string id;
@@ -821,6 +831,7 @@ struct FactionDef {
     std::string description;
     std::string front;  // the theatre front it attacks across (faction id in theatre.fronts)
     DoctrineDef doctrine;
+    std::vector<WarAim> aims;  // what it fights for (13.1; none: not said)
     IntelDef intel;
     LogisticsDef logistics;
     PoliticsDef politics;
@@ -1704,7 +1715,7 @@ public:
         if (!Keys(root, "", {"faction_id", "name", "short_name", "tier", "description", "front", "source", "confidence",
                              "notes", "em_libraries", "callsigns", "doctrine", "intelligence", "logistics", "politics",
                              "aircraft", "squadrons", "officer_pool", "officers", "comms_jamming", "flights", "radio", "c2",
-                             "opportunity_rules", "hot_phase", "own_ad", "air_front"}) ||
+                             "opportunity_rules", "hot_phase", "own_ad", "air_front", "aims"}) ||
             !RequireString(root, "", "faction_id", out.id) || !RequireString(root, "", "name", out.name) ||
             !OptionalString(root, "", "short_name", out.short_name) || !RequireString(root, "", "tier", tier) ||
             !OptionalString(root, "", "description", out.description) || !RequireString(root, "", "front", out.front) ||
@@ -1732,7 +1743,7 @@ public:
         if (!LoadAircraft(root, out) || !LoadSquadrons(root, out) || !LoadDoctrine(root, out) || !LoadIntel(root, out) ||
             !LoadLogistics(root, out) || !LoadPolitics(root, out) || !LoadPool(root, out) || !LoadOfficers(root, out) ||
             !LoadCommsJamming(root, out) || !LoadFormations(root, out) || !LoadRadioBlock(root, out) || !LoadC2Block(root, out) ||
-            !LoadAirFrontBlock(root, out)) {
+            !LoadAirFrontBlock(root, out) || !LoadAims(root, out)) {
             return false;
         }
         if (const json::Value* op = root.Find("opportunity_rules")) {
@@ -1740,6 +1751,37 @@ public:
             if (!LoadOpportunityRules(*op, out.opportunity, &why)) return Fail("opportunity_rules", why);
         }
         return LoadHotPhaseBlock(root, out);
+    }
+
+    // The "aims" list (roadmap 13.1): optional; each with its words, its phases (of the doctrine) and target kinds.
+    bool LoadAims(const json::Value& root, FactionDef& out) {
+        const json::Value* list = root.Find("aims");
+        if (list == nullptr) return true;
+        if (!list->Is(json::Type::Array)) return Fail("aims", "expected a list");
+        for (std::size_t i = 0; i < list->items.size(); ++i) {
+            const json::Value& v = list->items[i];
+            const std::string p = "aims[" + std::to_string(i) + "]";
+            WarAim a;
+            std::vector<std::string> kinds;
+            if (!Keys(v, p, {"text", "estimate", "phases", "kinds", "notes"}) || !RequireString(v, p, "text", a.text) ||
+                !RequireString(v, p, "estimate", a.estimate) || !StringList(v, p, "phases", a.phases) || !StringList(v, p, "kinds", kinds)) {
+                return false;
+            }
+            for (const std::string& ph : a.phases) {
+                const std::vector<PhaseDef>& ps = out.doctrine.phases;
+                if (std::none_of(ps.begin(), ps.end(), [&ph](const PhaseDef& x) { return x.id == ph; })) {
+                    return Fail(Join(p, "phases"), "no phase '" + ph + "' in the doctrine");
+                }
+            }
+            for (const std::string& k : kinds) {
+                ObjectKind kind;
+                if (!ParseObjectKind(k, kind)) return Fail(Join(p, "kinds"), "unknown object kind '" + k + "'");
+                a.kinds.push_back(kind);
+            }
+            if (a.phases.empty() || a.kinds.empty()) return Fail(p, "at least one phase and one kind");
+            out.aims.push_back(std::move(a));
+        }
+        return true;
     }
 
     // The "air_front" block (track F, F2.3; docs/fronts/02_AIR_FRONT.md §3 and §6): optional (without it the faction's air

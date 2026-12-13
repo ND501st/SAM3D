@@ -5,6 +5,9 @@
   "tier": "inferior",
   "description": "A rebel faction at the start of a civil war, with light air power: crop sprayers and light aircraft dropping home-made bombs, two transport helicopters with door guns and rocket pods, a couple of light jets that defected. Planned the night before by a handful of pilots. No suppression at all: night, low flying and avoiding known guns are the only defence. A network of sympathisers tells it where things are; nothing else does. Every airframe is irreplaceable; every raid is also propaganda.",
   "front": "rebels",
+  "aims": [
+    {"text": "Keep the rising alive and seen: supply its fighters, hurt the army in the valley, and show the state cannot protect its own", "estimate": "keeping his rising seen: hitting our headquarters and troops", "phases": ["harassment"], "kinds": ["headquarters", "troops", "depot", "convoy", "command_post"]}
+  ],
   "source": "croatia_1991_migflug (an improvised air arm of a civil war: An-2s and agricultural, sport and ultralight aircraft with home-made bombs, 1991); every number a game value",
   "confidence": "low",
   "notes": "The Rava Liberation Front is fictional. The Croatian air arm of 1991 only gives the shape (later than our period). Every aircraft number is a PLACEHOLDER.",

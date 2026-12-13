@@ -2027,3 +2027,48 @@ SC_TEST("air front (F2.4): close support, helicopter raids and harassment reach 
     deep[0] = 0.0;
     SC_EXPECT(BeyondHeloUmbrella(target, entry, pc.air_front, um) == BeyondHeloUmbrella(target, entry, off, um));
 }
+
+SC_TEST("air war (13.1): each faction's war aims, and our analysts' estimate of them from the raids our side saw") {
+    for (const char* f : {"rebels", "neutral", "warsaw_pact", "nato"}) {
+        const AirWarData d = Load(f);
+        SC_EXPECT(!d.faction.aims.empty());
+    }
+    const AirWarData d = Load("nato");
+    SC_EXPECT(d.faction.aims.size() == 3);
+    // By hand: four raids on our radars and SAM sites and one on a bridge in two days: the rollback's aim.
+    std::vector<TheatreObject> objects(3);
+    objects[0].kind = ObjectKind::SamSite;
+    objects[1].kind = ObjectKind::Bridge;
+    objects[2].kind = ObjectKind::Troops;
+    std::vector<ObservedRaid> seen;
+    auto raid = [&seen](double h, int object) {
+        ObservedRaid r;
+        r.h = h;
+        r.target_object = object;
+        seen.push_back(r);
+    };
+    raid(1.0, 2);  // older than the two days at 60
+    raid(20.0, 0);
+    raid(30.0, 0);
+    raid(40.0, 0);
+    SC_EXPECT(AimSeen(seen, objects, d.faction.aims, 60.0, 48.0, 4, 0.5) == -1);  // too few yet
+    raid(50.0, 1);
+    SC_EXPECT(AimSeen(seen, objects, d.faction.aims, 60.0, 48.0, 4, 0.5) == 0);
+    raid(55.0, 1);
+    raid(56.0, 1);
+    raid(57.0, 1);  // now four of the seven on bridges: interdiction
+    SC_EXPECT(AimSeen(seen, objects, d.faction.aims, 60.0, 48.0, 4, 0.5) == 1);
+    // In a campaign: the Pact's air operation shows in our analysts' estimate, and the debrief tells the aims.
+    const AirWarData p = Load("warsaw_pact");
+    AirCampaign c;
+    std::string e;
+    SC_EXPECT(c.Init(p, 2u, &e));
+    while (c.Now() < 48.0 - 1e-9) {
+        if (c.Advance(48.0)) c.SkipPlayerMission();
+    }
+    SC_EXPECT(c.ToldAim() != nullptr && c.ToldAim()->phases.front() == "air_operation");
+    bool told = false;
+    for (const JournalEntry& j : c.Journal()) told = told || (j.visible && j.text.find("the enemy is carrying out an air operation") != std::string::npos);
+    SC_EXPECT(told);
+    SC_EXPECT(c.EnemyMind().find("War aim: Take the air in two days") != std::string::npos);
+}
