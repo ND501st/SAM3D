@@ -2831,11 +2831,15 @@ private:
         runner_->SetNeedsFactor(f);
         if (osa_) osa_->SetNeedsFactor(f);
         const std::string words = NeedsWords(crew_needs_, needs_rules_);
-        if (!words.empty() && !needs_said_) SayTired(words);
-        needs_said_ = !words.empty();
+        if (!needs_said_ && !words.empty() && f >= needs_rules_.report_at) {
+            SayTired(words);
+            needs_said_ = true;
+        } else if (needs_said_ && f <= needs_rules_.rested_at) {
+            needs_said_ = false;
+        }
     }
     // Needs heard, not shown (roadmap 19.6): a launcher's commander reports his men to the battery commander on the
-    // battery net, once while they are tired (again after they have rested).
+    // battery net, once when their work is slowed enough to say (report_at), and again only after they have rested.
     void SayTired(const std::string& words) {
         Note("the battery's crews are tired: " + words + " (their work slowed)");
         if (runner_->GetBattery() == nullptr) return;

@@ -45,6 +45,8 @@ struct NeedsRules {
     double morale_raid = 0.01;   // a raid near the battery
     double morale_loss = 0.15;   // a vehicle of the battery struck out
     double morale_kill = 0.05;   // an aircraft the battery downs
+    double report_at = 1.1;      // a commander reports his men tired at this factor,
+    double rested_at = 1.02;     // and not again until they are back under this
     std::vector<double> meals_h = {7.0, 13.0, 19.0};
     std::vector<double> day_meals_h = {7.0, 16.0, 23.0};  // the kitchen's hours when the rest is moved to the day
 };
@@ -147,7 +149,8 @@ inline bool LoadNeedsRules(const std::string& data_dir, const std::string& rel, 
                             {"morale_start", &out.morale_start, 0.0, 1.0},    {"morale_per_day", &out.morale_per_day, 0.0, 1.0},
                             {"morale_free", &out.morale_free, 0.0, 1.0},      {"morale_per", &out.morale_per, 0.0, 5.0},
                             {"morale_raid", &out.morale_raid, 0.0, 1.0},      {"morale_loss", &out.morale_loss, 0.0, 1.0},
-                            {"morale_kill", &out.morale_kill, 0.0, 1.0}};
+                            {"morale_kill", &out.morale_kill, 0.0, 1.0},      {"report_at", &out.report_at, 1.0, 10.0},
+                            {"rested_at", &out.rested_at, 1.0, 10.0}};
     for (const Field& f : fields) {
         const json::Value* v = root.Find(f.key);
         if (v == nullptr || !v->Is(json::Type::Number) || v->number < f.lo || v->number > f.hi) {
