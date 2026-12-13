@@ -59,6 +59,11 @@ The needs are visible the way everything is, through people (pillar 3): a vehicl
 slept for two days", acknowledgements come slower, the sergeant major says the kitchen did not come up. They show on
 no gauge.
 
+**Built, first form, 13 Dec 2026** (`simcore/campaign/crew_needs.hpp`, `data/gameplay/crew_needs.json`, game values):
+the battery as one: hours awake, sleep owed, hours since a meal and the night's low hours, one factor on the crews'
+delays and miss chances; carried through the campaign in the battery's saved state; a launcher's commander reports them
+tired on the battery net. Not yet: per person, morale and health, rest given by the commander, the kitchen.
+
 ## 4. Duty: who is at the posts, who rests
 
 The battery cannot keep everyone at their posts for days. Readiness levels (Nos. 1-3: radios, telecode and automation
