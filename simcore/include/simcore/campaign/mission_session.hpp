@@ -57,6 +57,7 @@
 #include "simcore/campaign/battery_plan.hpp"
 #include "simcore/campaign/battery_state.hpp"
 #include "simcore/campaign/air_situation.hpp"
+#include "simcore/campaign/crew_needs.hpp"
 #include "simcore/campaign/doctrine.hpp"
 #include "simcore/campaign/outcomes.hpp"
 #include "simcore/campaign/briefings.hpp"
@@ -118,6 +119,9 @@ struct MissionSessionDef {
     // "" none: its command post stands at its briefings' place, moved only by a task that names another, O6). Needs the
     // regiment's tasking and the session's roads.
     std::string post_siting;
+    // The crews' sleep and food carried through the campaign and slowing their work (roadmap 19.2, campaign/crew_needs.hpp's
+    // rules, relative to the data folder; "" none). Needs the war.
+    std::string needs;
 };
 
 class MissionSession {
@@ -314,6 +318,10 @@ public:
         FollowAim(true);
         seed_ = seed;
         u2_radius_m_ = d.u2_radius_m;
+        if (!d.needs.empty()) {
+            if (!LoadNeedsRules(data_dir, d.needs, needs_rules_, &e)) return fail(e);
+            StartNeeds(d);
+        }
         StartGroundUnits();
         SitePosts(d);
         return true;
@@ -346,6 +354,7 @@ public:
         if (campaign_) FollowDoctrine(false);
         if (campaign_) FollowReturns(false);
         if (campaign_) FollowAim(false);
+        if (needs_on_) StepNeeds();
         if (regiment_ && runner_->Time() + 1e-9 >= next_decide_s_) {
             next_decide_s_ = runner_->Time() + kDecideEveryS;
             // The evening briefing (O1): held once the sky is clear of the enemy's packages, the campaign's seam taken there
@@ -694,6 +703,8 @@ public:
         s.at = at_;
         s.arrived_h = arrived_h_ >= kNeverH ? -1.0 : arrived_h_;
         s.crew_grades = CrewGradesAll();  // O5: his marks for his crews, as his log has them
+        s.has_needs = needs_on_;
+        s.needs = crew_needs_;
         s.regiment_cp = posts_on_ ? std::string() : CpPlace();  // O6: a move it is on is made again from there
         if (posts_on_) {  // the regiment's posts (and the division's), each open where it stands or is going to
             std::vector<RegimentPost> all = posts_.Posts();
@@ -2733,6 +2744,60 @@ private:
         Note("the regiment's analysts: the enemy is " + aim_told_);
     }
     const std::string& AimTold() const { return aim_told_; }
+    // The crews' needs (roadmap 19.2): at the start as the save had them, lived through to now, else rested at this
+    // morning's end of sleep; stepped a quarter of an hour at a time with the war's night raids near the battery, the crews
+    // awake while any vehicle of the battery drives, else sleeping in the routine's night.
+    double LocalOfCampaign(double campaign_h) const { return campaign_h + needs_offset_h_; }
+    std::vector<double> NightAlarms(double from_h, double to_h) const {
+        std::vector<double> out;
+        for (const airwar::ObservedRaid& o : campaign_->ObservedRaids()) {
+            const double t = LocalOfCampaign(o.h);
+            if (o.near_battery && t >= from_h - needs_rules_.raid_h && t <= to_h) out.push_back(t);
+        }
+        return out;
+    }
+    void StartNeeds(const MissionSessionDef& d) {
+        if (!campaign_) return;
+        const double local0 = runner_->Def().clock.LocalHourAt(0.0);
+        needs_offset_h_ = std::fmod(local0 - std::fmod(h0_, 24.0) + 48.0, 24.0);
+        const double now = LocalOfCampaign(h0_);
+        double from = std::floor((now - needs_rules_.sleep_to_h) / 24.0) * 24.0 + needs_rules_.sleep_to_h;  // the last reveille
+        crew_needs_ = CrewNeeds{0.0, 0.0, 0.0};
+        if (d.battery != nullptr && d.battery->has_needs) {
+            crew_needs_ = d.battery->needs;
+            from = std::min(now, LocalOfCampaign(d.battery->campaign_h));
+        }
+        from = std::max(0.0, from);
+        LiveThrough(crew_needs_, needs_rules_, from, now, false, NightAlarms(from, now));
+        needs_at_h_ = now;
+        needs_on_ = true;
+        ApplyNeeds();
+    }
+    void StepNeeds() {
+        const double now = LocalOfCampaign(h0_ + runner_->Time() / 3600.0);
+        if (now < needs_at_h_ + 0.25) return;
+        bool driving = false;
+        if (runner_->GetBattery() != nullptr) {
+            for (const Battery::Vehicle& v : runner_->GetBattery()->Vehicles()) driving = driving || v.speed_mps > 0.5;
+        }
+        LiveThrough(crew_needs_, needs_rules_, needs_at_h_, now, driving, NightAlarms(needs_at_h_, now));
+        needs_at_h_ = now;
+        ApplyNeeds();
+    }
+    void ApplyNeeds() {
+        const double f = NeedsFactor(crew_needs_, needs_rules_, needs_at_h_);
+        runner_->SetNeedsFactor(f);
+        if (osa_) osa_->SetNeedsFactor(f);
+        const std::string words = NeedsWords(crew_needs_, needs_rules_);
+        if (!words.empty() && !needs_said_) Note("the battery's crews are tired: " + words + " (their work slowed)");
+        needs_said_ = !words.empty();
+    }
+
+public:
+    const CrewNeeds& Needs() const { return crew_needs_; }
+    bool NeedsOn() const { return needs_on_; }
+
+private:
     int NeighbourFit(const OurNeighbour& n, const airwar::ObjectState& st) const {
         const Vec3 now = FromTheatre(st.pos);
         if (st.march != 0 || std::hypot(now.x - n.at.x, now.y - n.at.y) > kNeighbourMovedM) return 0;
@@ -3120,6 +3185,11 @@ private:
     int column_struck0_ = 0;        // the battery's vehicles struck before its order
     bool returns_told_ = false;     // 18.3: the analysts' double taps passed to the battery
     std::string aim_told_;          // 13.1: the analysts' reading of the enemy's aim passed to the battery
+    NeedsRules needs_rules_;        // 19.2: the crews' needs (crew_needs.hpp)
+    CrewNeeds crew_needs_;
+    bool needs_on_ = false, needs_said_ = false;
+    double needs_offset_h_ = 0.0;   // campaign hours to hours from the first day's local midnight
+    double needs_at_h_ = 0.0;       // lived through to here (those hours)
     ThreatEstimate threat_;         // 21.2: the regiment's, at its last decision
     int told_quiet_ = -1;           // ... the quietest part of the day told the battery (an airwar::DayPart; < 0: none)
     std::string covered_object_;    // its theatre object

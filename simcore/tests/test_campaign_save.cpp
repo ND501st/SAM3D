@@ -281,3 +281,68 @@ SC_TEST("campaign save (O7): the rest place's post that relays by its line is ca
     SC_EXPECT(campaign::LoadCampaignSaveJson(campaign::CampaignSaveJson(s), back, &e));
     SC_EXPECT(back.battery.relay_place.empty() && back.battery.relay_via.empty());
 }
+
+SC_TEST("crew needs (19.2): sleep owed, meals and the night, by hand: what they multiply the crews' work by") {
+    campaign::NeedsRules r;
+    std::string e;
+    SC_EXPECT(campaign::LoadNeedsRules(kData, "gameplay/crew_needs.json", r, &e));
+    if (!e.empty()) std::printf("    %s\n", e.c_str());
+    // From reveille at 05:00, rested and unfed, to 21:00: 16 h awake, fed at 07, 13 and 19, owed 16 h x 7/24.
+    campaign::CrewNeeds n{0.0, 0.0, 0.0};
+    campaign::LiveThrough(n, r, 5.0, 21.0, false);
+    SC_EXPECT_NEAR(n.awake_h, 16.0, 1e-9);
+    SC_EXPECT_NEAR(n.since_meal_h, 2.0, 1e-9);
+    SC_EXPECT_NEAR(n.debt_h, 16.0 * 7.0 / 24.0, 1e-9);
+    SC_EXPECT_NEAR(campaign::NeedsFactor(n, r, 21.0), 1.0 + (16.0 * 7.0 / 24.0 - 2.0) * 0.03, 1e-9);
+    // Then the night's window (22-05) asleep: awake again from 05, the debt paid down by 7 h x 0.85.
+    campaign::LiveThrough(n, r, 21.0, 29.0, false);
+    SC_EXPECT_NEAR(n.awake_h, 0.0, 1e-9);
+    const double owed = 16.0 * 7.0 / 24.0 + 8.0 * 7.0 / 24.0 - 7.0 * 0.85;
+    SC_EXPECT_NEAR(n.debt_h, owed, 1e-9);
+    // A raid at 02:00 costs an hour of the night.
+    campaign::CrewNeeds a = campaign::CrewNeeds{0.0, 3.0, 0.0}, b = a;
+    campaign::LiveThrough(a, r, 22.0, 29.0, false);
+    campaign::LiveThrough(b, r, 22.0, 29.0, false, {26.0});
+    SC_EXPECT_NEAR(b.debt_h - a.debt_h, 0.85, 1e-9);
+    // On duty all night and day: 30 h awake, no sleep; at 04:00 the body's low: slower, up to the cap.
+    campaign::CrewNeeds d{0.0, 0.0, 0.0};
+    campaign::LiveThrough(d, r, 5.0, 35.0, true);
+    SC_EXPECT_NEAR(d.awake_h, 30.0, 1e-9);
+    const double f = 1.0 + (30.0 - 16.0) * 0.04 + (30.0 * 7.0 / 24.0 - 2.0) * 0.03 + std::max(0.0, d.since_meal_h - 6.0) * 0.02;
+    SC_EXPECT_NEAR(campaign::NeedsFactor(d, r, 35.0), std::min(2.0, f), 1e-9);
+    SC_EXPECT(campaign::NeedsFactor(d, r, 28.0) > campaign::NeedsFactor(d, r, 35.0));  // the low hours
+    SC_EXPECT(campaign::NeedsWords(d, r).find("awake 30 h") == 0 && campaign::NeedsWords(campaign::CrewNeeds(), r).empty());
+}
+
+SC_TEST("crew needs (19.2): the campaign's session carries them, slows the crews by them and saves them") {
+    campaign::CampaignsData cd;
+    std::string e;
+    SC_EXPECT(campaign::LoadCampaignsData(kData, "campaign/campaigns.json", cd, &e));
+    SC_EXPECT(cd.needs == "gameplay/crew_needs.json");
+    campaign::MissionSessionDef md;
+    campaign::CampaignSave header;
+    SC_EXPECT(campaign::NewCampaign(cd, "rebels", kData, "battery_commander", md, header, &e));
+    SC_EXPECT(md.needs == cd.needs && header.needs == cd.needs);
+    campaign::MissionSession a;
+    SC_EXPECT(a.Start(md, kData, &e));
+    if (a.Campaign() == nullptr) {
+        std::printf("    %s\n", e.c_str());
+        return;
+    }
+    SC_EXPECT(a.NeedsOn() && a.Runner().NeedsFactor() >= 1.0);
+    const double awake0 = a.Needs().awake_h;
+    SC_EXPECT(awake0 > 0.0);  // awake since the morning's reveille
+    for (int i = 0; i < 600; ++i) a.Step(1.0);
+    const campaign::BatteryState s = a.BatteryNow();
+    SC_EXPECT(s.has_needs && s.needs.awake_h >= awake0);
+    // A save from a tired evening: the resumed crews slower, the save read back.
+    campaign::CampaignSave saved = header;
+    saved.battery = s;
+    saved.battery.needs.debt_h = 20.0;
+    saved.kind = "briefing";
+    saved.adversary = "rebels";
+    campaign::CampaignSave loaded;
+    SC_EXPECT(campaign::LoadCampaignSaveJson(campaign::CampaignSaveJson(saved), loaded, &e));
+    SC_EXPECT(loaded.needs == cd.needs && loaded.battery.has_needs);
+    SC_EXPECT_NEAR(loaded.battery.needs.debt_h, 20.0, 1e-9);
+}

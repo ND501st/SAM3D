@@ -669,7 +669,7 @@ always somewhere; the player may take any fit member of the battery across missi
 |---|---|
 | 19.0 | **Research**: the period's daily routine, rest on duty and meal norms, how many people each readiness level keeps at the posts (`pvo_bu_ix_1984` and other operator documents); public human-factors studies of sleep loss and vigilance |
 | 19.1 | **The roster**: every member of battery 21 as a person: qualifications, experience, condition, place, duty, knowledge |
-| 19.2 | **Needs and the effective tier**: sleep, food, morale and health as multipliers on the skill dimensions, like `stress_factor` |
+| 19.2 | **Needs and the effective tier**: sleep, food, morale and health as multipliers on the skill dimensions, like `stress_factor`. **First form 13 Dec 2026** (`simcore/campaign/crew_needs.hpp`, `data/gameplay/crew_needs.json`, game values): hours awake, sleep owed (night raids near the battery cost sleep), hours since a meal and the body's night hours multiply the crews' delays and chances; carried through the campaign in the battery's state, driving keeps them up in a session; a note when they are tired. Left: morale and health, the report said by the vehicle commanders (19.6), rest given by the battery commander (19.3), per person (19.1) |
 | 19.3 | **The duty roster, and readiness as a computed time**: who is on watch at each readiness; the time to the posts from where each person is (`crew_mobility.hpp`, waking) |
 | 19.4 | **Progression per person**: experience per seat, classes by threshold and exam, cross-training, people moving up, replacements as recruits |
 | 19.5 | **Whom the player plays**: any fit member of the battery for a mission or an activity, with that person's knowledge; the main character's career apart |

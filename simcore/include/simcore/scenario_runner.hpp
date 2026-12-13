@@ -447,6 +447,13 @@ public:
     const SessionLog& Log() const { return log_; }
     // The crew members, in the scenario's order (their slips, omissions, skill: the balance tool, the debrief).
     const std::vector<CrewMember>& CrewMembers() const { return crew_; }
+    // The crew's needs (roadmap 19.2, campaign/crew_needs.hpp): how tired and hungry they are, as a factor on every
+    // delay and chance of theirs, at least 1.
+    void SetNeedsFactor(double f) {
+        needs_factor_ = f > 1.0 ? f : 1.0;
+        for (CrewMember& c : crew_) c.SetWorkFactor(needs_factor_);
+    }
+    double NeedsFactor() const { return needs_factor_; }
     const AcmiWriter& Acmi() const { return acmi_; }
     bool EngagementOn() const { return engagement_on_; }
     const EngagementModel& Engagement() const { return engagement_; }
@@ -19579,6 +19586,7 @@ private:
         double for_s;  // how long hearing it keeps him at that level
     };
     static constexpr double kStressFallS = 40.0;
+    double needs_factor_ = 1.0;  // 19.2: the crew's needs on the pace of their work (SetNeedsFactor)
     static constexpr double kNearBurstM = 500.0;  // an ARM bursting within this of the vehicle: felt by everyone in it
     std::map<std::string, std::map<std::string, double>> stress_heard_;  // seat -> callout -> when he last heard (or said) it
     double stress_updated_s_ = -1.0;
@@ -19586,7 +19594,7 @@ private:
     // His tier's stress factor at his stress level, and the cabin's air out of the comfort band (vehicle_systems.hpp, C3).
     double TierStress(const SkillTier& t, const CrewMember& m) const {
         const double comfort = own_sys_ ? own_sys_->WorkSlowFactor(console_) : 1.0;
-        return (1.0 + (t.stress_factor - 1.0) * m.StressLevel()) * comfort;
+        return (1.0 + (t.stress_factor - 1.0) * m.StressLevel()) * comfort * needs_factor_;
     }
     void NoteStressHeard(const std::string& seat, const std::string& callout) { stress_heard_[seat][callout] = time_; }
     void UpdateStress() {

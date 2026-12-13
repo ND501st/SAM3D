@@ -253,7 +253,10 @@ public:
     bool Stressed() const { return stressed_; }
     double StressLevel() const { return stress_level_; }
     // What stress multiplies his delays and chances by now: 1 calm, the tier's stress factor at full stress.
-    double StressMultiplier() const { return 1.0 + (skill_.stress_factor - 1.0) * stress_level_; }
+    double StressMultiplier() const { return (1.0 + (skill_.stress_factor - 1.0) * stress_level_) * work_factor_; }
+    // What his needs multiply his delays and chances by too (campaign/crew_needs.hpp: sleep, food, the night): 1 rested.
+    void SetWorkFactor(double f) { work_factor_ = f > 1.0 ? f : 1.0; }
+    double WorkFactor() const { return work_factor_; }
     // Slips and omissions so far (the debrief and the tests).
     int Slips() const { return slips_; }
     int Omissions() const { return omissions_; }
@@ -550,6 +553,7 @@ private:
     std::mt19937 rng_;
     bool stressed_ = false;
     double stress_level_ = 0.0;
+    double work_factor_ = 1.0;   // his needs' (SetWorkFactor)
     std::size_t drawn_for_step_ = static_cast<std::size_t>(-1);
     unsigned serial_ = 0;        // procedures started (a new one's first step is a new step even at the same index)
     unsigned drawn_serial_ = 0;
