@@ -834,6 +834,21 @@ private:
     double ValueOf(const IntelEntry& e, MissionKind mk, std::vector<std::string>* why) const {
         const PoliticsDef& pol = c_->data->faction.politics;
         double v = e.value * pol.target_weight[static_cast<int>(e.kind)];
+        // What its loss would cut (13.3), as his picture believes the alternatives: a bridge matters more when it is the
+        // only way across.
+        if (Tune().Get("roles.mode") >= 1.0 && !e.ghost && !e.object_id.empty()) {
+            const IntelPicture& pic = *c_->intel;
+            const auto working = [&pic](const std::string& id) {
+                const IntelEntry* x = pic.Find(id);
+                return x != nullptr ? Clamp01(x->exists) * Clamp01(x->function) : 0.0;
+            };
+            const DependantDef* most = nullptr;
+            const double cut = SupplyCut(c_->data->theatre.dependants, e.object_id, working, &most);
+            if (cut > 0.0) {
+                v += Tune().Get("roles.worth_weight") * cut;
+                if (why != nullptr && most != nullptr) why->push_back("without it " + most->name + " goes short");
+            }
+        }
         if (mk == MissionKind::Dead || mk == MissionKind::Hunter || mk == MissionKind::Deception) {
             v = std::max(v, 0.5 * e.threat_lethality / 0.2 + 0.3);  // what it costs to leave it alive
         }

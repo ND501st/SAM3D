@@ -175,6 +175,45 @@ struct FrontDef {
     std::vector<SectorDef> sectors;  // runs of the line (track F, air_front_def.hpp); none: one sector the line's length
 };
 
+// What our objects support (roadmap 13.2, docs/campaign/05_THE_SYSTEMS.md section 2): a dependant and its alternatives of
+// supply, each an object with the share it carries alone; its supply is the best of them at its working share.
+struct SupplyAlternative {
+    std::string object;
+    double share = 1.0;
+};
+struct DependantDef {
+    std::string id;
+    std::string name;     // in words: "the northern group's supply over the river"
+    double value = 0.5;   // what its supply is worth
+    std::vector<SupplyAlternative> by;
+};
+// A dependant's supply with each object's working share `working` (by id), without the object `without` when named.
+template <class Working>
+double SupplyShare(const DependantDef& d, const Working& working, const std::string& without = std::string()) {
+    double share = 0.0;
+    for (const SupplyAlternative& a : d.by) {
+        if (a.object == without) continue;
+        share = std::max(share, a.share * std::max(0.0, std::min(1.0, working(a.object))));
+    }
+    return share;
+}
+// What losing the object `object` would cut (13.3): over the dependants it serves, each one's value times the supply it
+// would lose without it, as `working` has the objects; `most` (when given) the dependant it would cut most.
+template <class Working>
+double SupplyCut(const std::vector<DependantDef>& deps, const std::string& object, const Working& working, const DependantDef** most = nullptr) {
+    double cut = 0.0, top = 0.0;
+    for (const DependantDef& d : deps) {
+        if (std::none_of(d.by.begin(), d.by.end(), [&object](const SupplyAlternative& a) { return a.object == object; })) continue;
+        const double c = d.value * std::max(0.0, SupplyShare(d, working) - SupplyShare(d, working, object));
+        cut += c;
+        if (most != nullptr && c > top) {
+            top = c;
+            *most = &d;
+        }
+    }
+    return cut;
+}
+
 struct TheatreDef {
     std::string id;
     std::string name;
@@ -199,6 +238,7 @@ struct TheatreDef {
     std::vector<FrontDef> fronts;
     std::vector<TheatreObject> objects;  // a supply line's columns among them, after the written objects
     std::vector<SupplyLineDef> supply_lines;
+    std::vector<DependantDef> dependants;  // what our objects support (13.2)
     std::string country_map;  // the country's map its supply lines follow (data/maps/, simcore/country_map.hpp); "" none
     // The map its points are places of (roadmap F1): its objects, prepared positions and fronts' lines, entry points,
     // bases, battery positions and missile launch points name a place ("at") and stand at its point. "" none: they carry east_km and north_km
@@ -976,6 +1016,8 @@ struct TuningTable {
             // the enemy's jamming of our voice nets (air_war/comms_jamming.hpp)
             // the enemy's reach (roadmap 21.1, docs/campaign/08 section 1): a battery moving by day under its air
             // superiority seen by the aircraft crossing the area (sam3d game values)
+            {"roles.mode", 0.0},                // 13.3: the worth of what a loss would cut (0: off until balanced, 13.8)
+            {"roles.worth_weight", 1.0},        // added to a candidate's worth per unit of supply its loss would cut
             {"reach.mode", 1.0},                // 0: before roadmap 21.1 (a save made before it has no key)
             {"reach.march_seen_per_h", 0.3},    // the chance of a pilot's report of it each hour on the road
             {"reach.march_seen_sigma_m", 2000.0},  // the report's error
@@ -1333,7 +1375,7 @@ public:
     bool LoadTheatre(const json::Value& root, TheatreDef& out, const TheatreDef* base = nullptr) {
         if (!Keys(root, "", {"theatre_id", "name", "description", "source", "confidence", "notes", "extends", "remove", "country",
                              "origin", "ground_height_m", "start_hour", "year", "date", "dated_from_light_mode", "utc_offset_h", "fronts",
-                             "objects", "supply_lines", "country_map", "place_map"})) {
+                             "objects", "supply_lines", "country_map", "place_map", "dependants"})) {
             return false;
         }
         if (root.Find("extends") != nullptr && base == nullptr) {
@@ -1387,7 +1429,8 @@ public:
             out.objects.push_back(std::move(ob));
         }
         if (players != 1) return Fail("objects", "exactly one object must be the player's battery (\"player\": true)");
-        return OptionalString(root, "", "country_map", out.country_map) && LoadSupplyLines(root, out) && MakeColumns(out);
+        return OptionalString(root, "", "country_map", out.country_map) && LoadSupplyLines(root, out) && MakeColumns(out) &&
+               LoadDependants(root, out);
     }
 
     // "date": "1985-10-15" (its year the war's "year"), "utc_offset_h": the theatre's clock ahead of UTC (R7);
@@ -1457,10 +1500,54 @@ public:
         int players = 0;
         for (const TheatreObject& o : out.objects) players += o.player ? 1 : 0;
         if (players != 1) return Fail("objects", "exactly one object must be the player's battery (\"player\": true)");
-        return OptionalString(root, "", "country_map", out.country_map) && LoadSupplyLines(root, out) && MakeColumns(out);
+        return OptionalString(root, "", "country_map", out.country_map) && LoadSupplyLines(root, out) && MakeColumns(out) &&
+               LoadDependants(root, out);
     }
 
     // The supply lines (an extending theatre's replace the base's of the same id, or are added).
+    // "dependants" (roadmap 13.2): optional; an extending theatre's are added, one with a base's id replacing it. Each
+    // alternative an object of the theatre (the written ones and the columns).
+    bool LoadDependants(const json::Value& root, TheatreDef& out) {
+        if (const json::Value* list = OptionalArray(root, "", "dependants")) {
+            for (std::size_t i = 0; i < list->items.size(); ++i) {
+                const json::Value& v = list->items[i];
+                const std::string p = Index("dependants", i);
+                DependantDef d;
+                std::string notes;
+                if (!Keys(v, p, {"id", "name", "value", "supplied_by", "notes"}) || !RequireString(v, p, "id", d.id) ||
+                    !RequireString(v, p, "name", d.name) || !Num(v, p, "value", d.value, 0.0, 1.0) || !OptionalString(v, p, "notes", notes)) {
+                    return false;
+                }
+                const json::Value* by = v.Find("supplied_by");
+                if (by == nullptr || !by->Is(json::Type::Array) || by->items.empty()) return Fail(Join(p, "supplied_by"), "a list, at least one");
+                for (std::size_t k = 0; k < by->items.size(); ++k) {
+                    const std::string ap = Index(Join(p, "supplied_by"), k);
+                    SupplyAlternative a;
+                    if (!Keys(by->items[k], ap, {"object", "share"}) || !RequireString(by->items[k], ap, "object", a.object) ||
+                        !Num(by->items[k], ap, "share", a.share, 0.01, 1.0)) {
+                        return false;
+                    }
+                    d.by.push_back(a);
+                }
+                bool replaced = false;
+                for (DependantDef& b : out.dependants) {
+                    if (b.id != d.id) continue;
+                    b = d;
+                    replaced = true;
+                }
+                if (!replaced) out.dependants.push_back(std::move(d));
+            }
+        } else if (!message_.empty()) {
+            return false;
+        }
+        for (const DependantDef& d : out.dependants) {
+            for (const SupplyAlternative& a : d.by) {
+                if (out.IndexOf(a.object) < 0) return Fail("dependants", "'" + d.id + "' is supplied by no object '" + a.object + "'");
+            }
+        }
+        return true;
+    }
+
     bool LoadSupplyLines(const json::Value& root, TheatreDef& out) {
         const json::Value* lines = OptionalArray(root, "", "supply_lines");
         if (lines == nullptr) return message_.empty();

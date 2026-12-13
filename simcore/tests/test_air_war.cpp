@@ -2072,3 +2072,42 @@ SC_TEST("air war (13.1): each faction's war aims, and our analysts' estimate of 
     SC_EXPECT(told);
     SC_EXPECT(c.EnemyMind().find("War aim: Take the air in two days") != std::string::npos);
 }
+
+SC_TEST("air war (13.2): what our objects support: a dependant's supply the best of its alternatives, and what a loss would cut") {
+    const AirWarData d = Load("warsaw_pact");
+    SC_EXPECT(!d.theatre.dependants.empty());
+    const DependantDef* north = nullptr;
+    for (const DependantDef& x : d.theatre.dependants) north = x.id == "north_supply" ? &x : north;
+    SC_EXPECT(north != nullptr);
+    if (north == nullptr) return;
+    // By hand: both bridges whole, the road carries all; the road down, the rail's 0.6; the road half worked, the rail's.
+    std::map<std::string, double> f = {{"kesmark_road_bridge", 1.0}, {"kesmark_rail_bridge", 1.0}};
+    const auto working = [&f](const std::string& id) { return f.count(id) > 0 ? f.at(id) : 1.0; };
+    SC_EXPECT_NEAR(SupplyShare(*north, working), 1.0, 1e-12);
+    SC_EXPECT_NEAR(SupplyShare(*north, working, "kesmark_road_bridge"), 0.6, 1e-12);
+    const DependantDef* most = nullptr;
+    SC_EXPECT_NEAR(SupplyCut(d.theatre.dependants, "kesmark_road_bridge", working, &most), 0.7 * 0.4, 1e-12);
+    SC_EXPECT(most == north);
+    SC_EXPECT_NEAR(SupplyCut(d.theatre.dependants, "kesmark_rail_bridge", working), 0.0, 1e-12);  // the road carries it all
+    f["kesmark_road_bridge"] = 0.0;                                                               // the road down: the rail counts
+    SC_EXPECT_NEAR(SupplyCut(d.theatre.dependants, "kesmark_rail_bridge", working), 0.7 * 0.6, 1e-12);
+    // The nation's extends the tuned theatre: both lists, its own objects checked.
+    AirWarData n;
+    std::string e;
+    SC_EXPECT(LoadAirWarData(kData, "air_war/theatre_pannonia_nation.json", "air_war/faction_nato.json", n, &e));
+    SC_EXPECT(n.theatre.dependants.size() == d.theatre.dependants.size() + 4);
+}
+
+SC_TEST("air war (13.3): with roles.mode 1 the enemy's packages say what a loss would cut; a save carries the switch") {
+    AirWarData d = Load("warsaw_pact");
+    d.tuning.values["roles.mode"] = 1.0;
+    AirCampaign c;
+    const std::vector<Package> ps = PlanDays(d, 4u, 3.0, &c);
+    int said = 0;
+    for (const Package& p : ps) {
+        for (const std::string& w : p.rationale) said += w.find("goes short") != std::string::npos ? 1 : 0;
+    }
+    std::printf("    %d of %zu packages say what goes short\n", said, ps.size());
+    SC_EXPECT(said > 0);
+    SC_EXPECT(SaveCampaignJson(c, "air_war/theatre_pannonia.json", "air_war/faction_warsaw_pact.json").find("\"roles_mode\"") != std::string::npos);
+}

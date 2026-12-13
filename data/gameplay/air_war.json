@@ -75,6 +75,11 @@
     "source": "game value: the switch of roadmap 14.6 and 13.6",
     "notes": "1: each cycle the enemy's plan is made again on a copy of his staff without the battery in its picture, and what the difference cost him (packages rerouted, SEAD added, missiles on the battery, targets left) is kept for the debrief; 0 not."
   },
+  "roles": {
+    "mode": 0, "worth_weight": 1.0,
+    "source": "game values (docs/campaign/05_THE_SYSTEMS.md section 2): the switch is off until the factions' choice of targets is balanced with it (roadmap 13.8)",
+    "notes": "Roadmap 13.3. mode 1: a candidate target's worth gains worth_weight per unit of supply its loss would cut (the theatre's dependants: each one's value times the share it would lose, as the enemy's picture believes the alternatives); 0 not."
+  },
   "reach": {
     "mode": 1, "march_seen_per_h": 0.3, "march_seen_sigma_m": 2000.0, "march_seen_delay_h": 1.0,
     "source": "game values (docs/campaign/08_COMMAND_DOCTRINE_AND_REACH.md section 1)",
