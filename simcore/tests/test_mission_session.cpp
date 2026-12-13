@@ -1108,9 +1108,10 @@ SC_TEST("supply in the session (17.4): the battery's march while the TZM is away
     o.route = {at, {at.x + 2000.0, at.y, at.z}};
     SC_EXPECT(r.OrderBattery(o));
     const command::BatteryOrderNet* net = r.GetBatteryOrders();
-    const int march = net != nullptr ? static_cast<int>(net->Book().Orders().size()) - 1 : -1;
+    int march = -1;  // the march's order (the TZM is told the new place after it, an order of its own)
+    for (std::size_t i = 0; net != nullptr && i < net->Book().Orders().size(); ++i) march = net->Book().Orders()[i].kind == "march" ? static_cast<int>(i) : march;
     while (!r.Finished() && r.Time() < 900.0) r.Step(0.5);
-    SC_EXPECT(march >= 0 && net->Book().Orders()[static_cast<std::size_t>(march)].kind != "tzm_run");
+    SC_EXPECT(march >= 0);
     bool others = false;
     std::string tzm_call = "TZM";
     for (const command::OrderVehicle& c : net->Vehicles()) {

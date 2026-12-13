@@ -467,9 +467,11 @@ SC_TEST("radio sets (17.3): a regiment's message never receipted on the R-111 is
     const int before = r.RegimentMessagesBrought();
     SC_EXPECT(r.RegimentTellsMarchSearch(10.0));
     const double told_s = r.Time() + 10.0;
-    while (!r.Finished() && r.Time() < 3.0 * 3600.0 && r.RegimentMessagesBrought() == before) r.Step(0.5);
-    std::printf("    said from %.0f s, never heard; brought in person at %.0f s\n", told_s, r.Time());
-    SC_EXPECT(r.RegimentMessagesBrought() == before + 1);
+    // The scenario's own regiment messages that fall in the silence come the same way, before or after ours.
+    while (!r.Finished() && r.Time() < 3.0 * 3600.0 && r.GetBattery()->GetMarchSearch() != Battery::MarchSearch::Warned) r.Step(0.5);
+    std::printf("    said from %.0f s, never heard; brought in person at %.0f s, %d messages so\n", told_s, r.Time(),
+                r.RegimentMessagesBrought() - before);
+    SC_EXPECT(r.RegimentMessagesBrought() > before);
     SC_EXPECT(r.Time() > told_s + 2.0 * 120.0);  // said three times first, two minutes apart
     SC_EXPECT(r.GetBattery()->GetMarchSearch() == Battery::MarchSearch::Warned);
     bool radio = false;

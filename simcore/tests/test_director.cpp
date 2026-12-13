@@ -125,7 +125,9 @@ SC_TEST("director (15.4): the enemy's package enters the session unseen; the bat
     std::printf("    %zu messages logged, %zu kept\n", r.RadioTotal(), r.RadioLog().size());
     SC_EXPECT(r.RadioTotal() > r.RadioLog().size());
     int kept_heard = 0, woke_since = 0;
-    for (const ScenarioRunner::RadioMessage& m : r.RadioLog()) kept_heard += !m.callout && m.HeardAt(r.Cmdr()) ? 1 : 0;
+    for (const ScenarioRunner::RadioMessage& m : r.RadioLog()) {  // his own words wake nobody
+        kept_heard += !m.callout && m.HeardAt(r.Cmdr()) && m.from != r.SpeakerOf(r.Cmdr()) ? 1 : 0;
+    }
     for (const campaign::Wake& w : d.Wakes()) woke_since += w.why == "heard" && w.t_s >= r.RadioLog().front().time_s ? 1 : 0;
     SC_EXPECT(kept_heard > 0);
     SC_EXPECT(woke_since >= kept_heard);

@@ -2907,7 +2907,8 @@ private:
     static constexpr double kRegimentRoadsM = 50000.0;   // sam3d: the bridges the regiment tells the battery of, this near it
     static constexpr double kStandsAbove = 0.3;      // as raid_scenario.hpp's: at or below it a post is out of action
     static constexpr double kOurRadarsM = 250000.0;  // as raid_scenario.hpp's: the regiment's radars this near the battery
-    static constexpr double kNeighboursM = 40000.0;     // sam3d: the regiment's other batteries this near ours fight in the session
+    static constexpr double kNeighboursM = 60000.0;     // sam3d: the regiment's other batteries this near ours fight in the session
+                                                        // (the raids in the session come within 70 km: scenario.clip_m)
     static constexpr double kNeighbourMovedM = 500.0;   // sam3d: one this far from where it was joined has gone elsewhere
     static constexpr int kNeighbourMissiles = 24;       // a battery's four launchers' six (raid_scenario.hpp's cap)
     static constexpr double kRadarUpM = 2.0;         // as raid_scenario.hpp's radar positions
