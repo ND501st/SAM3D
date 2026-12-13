@@ -300,8 +300,8 @@ SC_TEST("crew needs (19.2): sleep owed, meals and the night, by hand: what they 
     SC_EXPECT_NEAR(n.awake_h, 0.0, 1e-9);
     const double owed = 16.0 * 7.0 / 24.0 + 8.0 * 7.0 / 24.0 - 7.0 * 0.85;
     SC_EXPECT_NEAR(n.debt_h, owed, 1e-9);
-    // A raid at 02:00 costs an hour of the night.
-    campaign::CrewNeeds a = campaign::CrewNeeds{0.0, 3.0, 0.0, false, 0.7}, b = a;
+    // A raid at 02:00 costs an hour of the night (10 h owed, so that neither night pays it all off).
+    campaign::CrewNeeds a = campaign::CrewNeeds{0.0, 10.0, 0.0, false, 0.7}, b = a;
     campaign::LiveThrough(a, r, 22.0, 29.0, false);
     campaign::LiveThrough(b, r, 22.0, 29.0, false, {26.0});
     SC_EXPECT_NEAR(b.debt_h - a.debt_h, 0.85, 1e-9);
@@ -359,6 +359,7 @@ SC_TEST("crew needs (19.2): the campaign's session carries them, slows the crews
     saved.battery.needs.debt_h = 20.0;
     saved.kind = "briefing";
     saved.adversary = "rebels";
+    saved.air_war = airwar::SaveCampaignJson(*a.Campaign(), a.TheatreFile(), a.FactionFile());
     campaign::CampaignSave loaded;
     SC_EXPECT(campaign::LoadCampaignSaveJson(campaign::CampaignSaveJson(saved), loaded, &e));
     SC_EXPECT(loaded.needs == cd.needs && loaded.battery.has_needs);
