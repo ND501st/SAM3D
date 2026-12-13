@@ -1020,6 +1020,14 @@ struct TuningTable {
             {"roles.worth_weight", 1.0},        // added to a candidate's worth per unit of supply its loss would cut
             {"reach.mode", 1.0},                // 0: before roadmap 21.1 (a save made before it has no key)
             {"analysts.mode", 1.0},             // 13.1, 18.3: the analysts' lines on war aims and double taps (0: a save before them)
+            // rebuilding what was wrecked (roadmap 13.5, air_war/rebuild.hpp; sam3d game values)
+            {"rebuild.mode", 0.0},              // 1: the division's engineer teams rebuild the structures (0: off until balanced, 13.8)
+            {"rebuild.teams", 2.0},             // how many the division has
+            {"rebuild.road_mps", 5.6},          // an engineer column by road
+            {"rebuild.detour", 1.3},            // the road's length against the straight line
+            {"rebuild.materials_min", 0.3},     // a materials depot under this much function has nothing to give
+            {"rebuild.no_materials_factor", 3.0},  // with none left, the work takes this many times as long
+            {"rebuild.team_lost_h", 24.0},      // a team hit at a site is gone this long
             {"reach.march_seen_per_h", 0.3},    // the chance of a pilot's report of it each hour on the road
             {"reach.march_seen_sigma_m", 2000.0},  // the report's error
             {"reach.march_seen_delay_h", 1.0},  // from the sighting to the enemy's intelligence (the debrief)

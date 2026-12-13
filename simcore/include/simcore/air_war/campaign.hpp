@@ -44,6 +44,7 @@
 #include "simcore/air_war/logistics.hpp"
 #include "simcore/air_war/officers.hpp"
 #include "simcore/air_war/planner.hpp"
+#include "simcore/air_war/rebuild.hpp"
 #include "simcore/air_war/resolve.hpp"
 #include "simcore/air_war/state.hpp"
 #include "simcore/air_war/types.hpp"
@@ -222,6 +223,7 @@ public:
     bool Init(const AirWarData& data, unsigned seed, std::string* error = nullptr) {
         data_ = data;
         ground_.reset();
+        rebuild_.Reset();
 
         seed_ = seed;
         actions_.clear();
@@ -881,6 +883,7 @@ public:
     const std::vector<ObjectState>& Truth() const { return truth_; }
     const std::vector<SquadronState>& Squadrons() const { return squadrons_; }
     const PoliticsState& Politics() const { return politics_; }
+    const RebuildWorks& Rebuilding() const { return rebuild_; }  // 13.5
     double ArmStock() const { return arm_stock_; }
     // Cruise missiles of a type left to the enemy (0 for a type not in service in the war's year).
     // The enemy's support orbits as of the last plan, the support sorties flown, and the aircraft arrived in its build-up
@@ -1075,6 +1078,7 @@ private:
     double march_from_h_ = 0.0;
     int march_sightings_ = 0;
     int told_aim_ = -1;      // our analysts' last estimate of the enemy's aim (13.1)
+    RebuildWorks rebuild_;   // the division's engineer teams (13.5, rebuild.mode)
     Vec3 march_to_;
     double march_until_h_ = 0.0;
     int day_ = 1;
@@ -2032,6 +2036,11 @@ private:
         const TuningTable& tune = data_.tuning;
         p.resolved = true;
         if (fighters_on_) LearnFighterCover(p);  // its pilots' debrief: what it met of our fighters there (F4.3)
+        if (data_.tuning.Get("rebuild.mode") >= 1.0) {  // 13.5: engineers at a site the raid struck are hit
+            std::vector<RebuildNews> news;
+            for (const auto& d : o.damage) rebuild_.Struck(data_.theatre.IndexOf(d.first), p.tot_h, now_h_, data_.tuning, news);
+            TellRebuild(news);
+        }
         // The truth.
         if (!o.truth_applied) {
             for (const auto& d : o.damage) {
@@ -3932,7 +3941,31 @@ private:
     // Damage is repaired in the field at 1/repair_h of the whole an hour. A wrecked object (function 0) has nothing left
     // to repair: it is out until a replacement comes (a span, a battery from the reserve, new vehicles), repair_h after
     // it was wrecked, and comes back at `repair.restored_function`, a makeshift that the field repair then completes.
+    // What our side hears of the engineers' work (13.5).
+    void TellRebuild(const std::vector<RebuildNews>& news) {
+        for (const RebuildNews& n : news) {
+            const std::string& name = data_.theatre.objects[static_cast<std::size_t>(n.object)].name;
+            switch (n.kind) {
+                case RebuildNews::Kind::Sent:
+                    Log("own_intel", "engineers", "An engineer team goes to " + name + ": open again in about " +
+                                                      std::to_string(static_cast<int>(n.hours + 0.999)) + " h.", true);
+                    break;
+                case RebuildNews::Kind::Opened:
+                    Log("own_intel", "engineers", name + " is open again, a makeshift.", true);
+                    break;
+                case RebuildNews::Kind::TeamLost:
+                    Log("own_intel", "engineers", "The raid on " + name + " hit the engineers at work there: the team is lost for now.", true);
+                    break;
+            }
+        }
+    }
     void Repair(double dt) {
+        const bool engineers = data_.tuning.Get("rebuild.mode") >= 1.0;
+        if (engineers) {  // 13.5: the wrecked structures wait for a team (rebuild.hpp)
+            std::vector<RebuildNews> news;
+            rebuild_.Step(now_h_, dt, data_.theatre.objects, truth_, data_.tuning, news);
+            TellRebuild(news);
+        }
         const double restored = data_.tuning.Get("repair.restored_function");
         const double needs_supply = data_.tuning.Get("logistics.repair_needs_supply");
         for (std::size_t i = 0; i < truth_.size(); ++i) {
@@ -3942,6 +3975,7 @@ private:
             if (st.overrun || (ground_on_ && ground_war_.TieOf(i) >= 0)) continue;  // the enemy's; or its unit's strength (F3.7)
             if (st.function < 1.0 && o.repair_h > 0.0) {
                 if (st.function <= 0.0 && st.wrecked_h >= 0.0) {
+                    if (engineers && NeedsEngineers(o.kind)) continue;
                     if (now_h_ + dt >= st.wrecked_h + o.repair_h) st.function = restored;
                 } else {
                     st.function = std::min(1.0, st.function + dt / o.repair_h);

@@ -47,6 +47,8 @@
 // superiority) and replays with reach.mode 0.
 // A save without "roles_mode" was made before roadmap 13.3 (the worth of what a loss would cut) and replays with
 // roles.mode 0.
+// A save without "rebuild_mode" was made before roadmap 13.5 (the division's engineer teams) and replays with
+// rebuild.mode 0.
 // A save without "analysts_mode" was made before our analysts said the enemy's war aim (13.1) and his double taps
 // (18.3) and replays with analysts.mode 0: its journal as it was.
 // A save without "ad_strategy_mode" was made before track F's F4.1 (our air defence commanders' sector priorities,
@@ -534,6 +536,7 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
     Put(root, "reach_mode", Num(c.Data().tuning.Get("reach.mode")));
     Put(root, "roles_mode", Num(c.Data().tuning.Get("roles.mode")));
     Put(root, "analysts_mode", Num(c.Data().tuning.Get("analysts.mode")));
+    Put(root, "rebuild_mode", Num(c.Data().tuning.Get("rebuild.mode")));
     Put(root, "clock", Str(c.Clock()));
     json::Value actions = Arr();
     for (const CampaignAction& a : c.Actions()) {
@@ -691,6 +694,7 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
     const double roles_mode = r.Number(root, "roles_mode", 0.0);
     // And our analysts' lines on the war's aim and the double taps (13.1, 18.3).
     const double analysts_mode = r.Number(root, "analysts_mode", 0.0);
+    const double rebuild_mode = r.Number(root, "rebuild_mode", 0.0);  // 13.5
     const std::string theatre = r.String(root, "theatre_file");
     const std::string faction = r.String(root, "faction_file");
     const unsigned seed = static_cast<unsigned>(r.Number(root, "seed", 1.0));
@@ -807,6 +811,7 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
     data.tuning.values["reach.mode"] = reach_mode;
     data.tuning.values["roles.mode"] = roles_mode;
     data.tuning.values["analysts.mode"] = analysts_mode;
+    data.tuning.values["rebuild.mode"] = rebuild_mode;
     AirCampaign c;
 
     if (!c.Init(data, seed, error)) return false;

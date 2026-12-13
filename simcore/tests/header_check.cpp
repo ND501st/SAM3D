@@ -16,6 +16,7 @@
 #include "simcore/simcore.hpp"
 #include "simcore/air_radio_def.hpp"
 #include "simcore/air_war/air_radio.hpp"
+#include "simcore/air_war/rebuild.hpp"
 #include "simcore/air_war/abstract_radio.hpp"
 #include "simcore/campaign/air_situation.hpp"
 #include "simcore/campaign/crew_needs.hpp"
