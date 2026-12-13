@@ -491,6 +491,9 @@ struct PhaseDef {
     int until_day = 0;                     // > 0: the phase ends after this campaign day
     double until_iads = -1.0;              // >= 0: ends when the believed working air defences fall below this share
     double tempo = 1.0;                    // the sortie rate in this phase, times the doctrine's (> 1: a surge)
+    // It flies where it likes in this phase (roadmap 21.1; docs/campaign/08 §1: after the air operation or the rollback):
+    // a battery moving by day may be seen by its aircraft.
+    bool air_superiority = false;
     // The shares a campaign saved before roadmap B11 was planned with (hot_phase.mode 0; 10_FACTIONS.md §9.2), normalised.
     bool has_apportion_mode0 = false;
     double apportion_mode0[kMissionKinds] = {};
@@ -960,6 +963,12 @@ struct TuningTable {
             {"utility.min_effect", 0.05},
             {"utility.missile_cost", 0.4},      // per cruise missile spent, at a full stock (scarcer, dearer)
             // the enemy's jamming of our voice nets (air_war/comms_jamming.hpp)
+            // the enemy's reach (roadmap 21.1, docs/campaign/08 section 1): a battery moving by day under its air
+            // superiority seen by the aircraft crossing the area (sam3d game values)
+            {"reach.mode", 1.0},                // 0: before roadmap 21.1 (a save made before it has no key)
+            {"reach.march_seen_per_h", 0.3},    // the chance of a pilot's report of it each hour on the road
+            {"reach.march_seen_sigma_m", 2000.0},  // the report's error
+            {"reach.march_seen_delay_h", 1.0},  // from the sighting to the enemy's intelligence (the debrief)
             {"comms_jam.capture_k", 2.0},       // J/S at which an FM receiver is captured: strong
             {"comms_jam.weak_js", 0.5},         // J/S from which words are lost: weak
             {"comms_jam.terrain_n", 3.0},       // the distance law's exponent for the ground between
@@ -2458,10 +2467,11 @@ public:
             const json::Value& ph = phases->items[i];
             const std::string pp = Index(Join(p, "phases"), i);
             PhaseDef phase;
-            if (!Keys(ph, pp, {"id", "name", "apportion", "apportion_mode0", "until_day", "until_iads", "tempo", "notes"}) ||
+            if (!Keys(ph, pp, {"id", "name", "apportion", "apportion_mode0", "until_day", "until_iads", "tempo", "air_superiority", "notes"}) ||
                 !RequireString(ph, pp, "id", phase.id) || !RequireString(ph, pp, "name", phase.name) ||
                 !Int(ph, pp, "until_day", phase.until_day, 0, 1000) || !Num(ph, pp, "until_iads", phase.until_iads, -1.0, 1.0) ||
-                !Num(ph, pp, "tempo", phase.tempo, 0.1, 3.0) || !OptionalString(ph, pp, "notes", phase.notes)) {
+                !Num(ph, pp, "tempo", phase.tempo, 0.1, 3.0) || !OptionalBool(ph, pp, "air_superiority", phase.air_superiority) ||
+                !OptionalString(ph, pp, "notes", phase.notes)) {
                 return false;
             }
             const json::Value* ap = ph.Find("apportion");

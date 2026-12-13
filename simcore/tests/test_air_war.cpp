@@ -1712,6 +1712,52 @@ SC_TEST("air war (16.1): at night a recce photographs little with a daylight cam
     SC_EXPECT(night_camera * 3 < day);
 }
 
+SC_TEST("air war (21.1): under the enemy's air superiority a battery marching by day is seen; in the air operation, or by night, not") {
+    AirWarData d = Load("warsaw_pact");
+    d.tuning.values["reach.march_seen_per_h"] = 1.0;  // seen each hour on the road, for the test
+    std::string e;
+    AirCampaign c;
+    SC_EXPECT(c.Init(d, 3u, &e));
+    auto run_to = [](AirCampaign& k, double h) {
+        while (k.Now() < h - 1e-9) {
+            if (k.Advance(h)) k.SkipPlayerMission();
+        }
+    };
+    const std::size_t me = static_cast<std::size_t>(c.PlayerIndex());
+    const double ten = 10.0 - d.theatre.start_hour;  // 10:00 on the first day, in campaign hours
+    auto march = [&](double from_h, double hours) {
+        run_to(c, from_h);
+        const Vec3 at = c.Truth()[me].pos;
+        c.RelocateBattery(at + Vec3{-6000.0, 4000.0, 0.0}, hours);
+        run_to(c, from_h + hours + 0.5);
+        return c.MarchSightings();
+    };
+    // The Pact's air operation (its first two days) flies no air superiority: a march by day is not seen.
+    SC_EXPECT(!c.AirSuperiority());
+    SC_EXPECT(march(ten, 3.0) == 0);
+    // Its support of the front does: three hours on the road by day on the third day, three pilots' reports.
+    run_to(c, 48.0 + ten);
+    SC_EXPECT(c.AirSuperiority());
+    const int by_day = march(48.0 + ten, 3.0);
+    std::printf("    the third day's march by day seen %d times\n", by_day);
+    SC_EXPECT(by_day == 3);
+    bool logged = false;
+    for (const JournalEntry& j : c.Journal()) logged = logged || (j.kind == "intel" && !j.visible && j.text.find("SAM launchers seen on the road") == 0);
+    SC_EXPECT(logged);
+    // By night (from 23:00) none.
+    SC_EXPECT(march(48.0 + 13.0 + ten, 3.0) == by_day);
+    // A campaign saved before 21.1 replays without it (reach.mode 0, the save's "reach_mode").
+    SC_EXPECT(SaveCampaignJson(c, "air_war/theatre_pannonia.json", "air_war/faction_warsaw_pact.json").find("\"reach_mode\"") != std::string::npos);
+    AirWarData before = d;
+    before.tuning.values["reach.mode"] = 0.0;
+    AirCampaign old;
+    SC_EXPECT(old.Init(before, 3u, &e));
+    run_to(old, 48.0 + ten);
+    old.RelocateBattery(old.Truth()[me].pos + Vec3{-6000.0, 4000.0, 0.0}, 3.0);
+    run_to(old, 48.0 + ten + 3.5);
+    SC_EXPECT(old.MarchSightings() == 0);
+}
+
 SC_TEST("air war (18.3): the analysts' double taps: a second raid the warning net saw on the same object within the hour") {
     std::vector<ObservedRaid> seen(3);
     seen[0].h = 10.0;

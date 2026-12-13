@@ -563,9 +563,19 @@ public:
         marching_ = true;
         march_to_ = to;
         march_until_h_ = now_h_ + a.march_h;
+        march_from_ = truth_[static_cast<std::size_t>(player_)].pos;
+        march_from_h_ = now_h_;
         Log("own_intel", "battery", "The battery is on the march to its new position, " + std::to_string(static_cast<int>(a.march_h * 60.0 + 0.5)) +
                                         " minutes by the roads.", true);
     }
+    // The enemy flies where it likes (roadmap 21.1): its doctrine's phase now says so (after the Pact's air operation,
+    // NATO's rollback).
+    bool AirSuperiority() const {
+        const std::vector<PhaseDef>& ph = data_.faction.doctrine.phases;
+        return phase_ >= 0 && static_cast<std::size_t>(phase_) < ph.size() && ph[static_cast<std::size_t>(phase_)].air_superiority;
+    }
+    // The pilots' reports of the battery seen on the road by day under it, so far.
+    int MarchSightings() const { return march_sightings_; }
     // On the march to a new position (G9.5): where to, and the hour it arrives.
     bool Marching() const { return marching_; }
     const Vec3& MarchTo() const { return march_to_; }
@@ -1027,6 +1037,9 @@ private:
     bool ok_ = false;
     double now_h_ = 0.0;
     bool marching_ = false;  // the player's battery on the march to a new position (G9.5)
+    Vec3 march_from_;        // where it set out from, and when (21.1)
+    double march_from_h_ = 0.0;
+    int march_sightings_ = 0;
     Vec3 march_to_;
     double march_until_h_ = 0.0;
     int day_ = 1;
@@ -1299,6 +1312,7 @@ private:
             StepGround(t1);  // after the hour's air results, before the next plan reads the line (F3.3)
             TroopsSync();    // the tied troops from their units; overrun, escapes and the FSCL on the line moved (F3.7)
         }
+        SeenOnTheMarch(t0, t1);
         now_h_ = t1;
         if (marching_ && now_h_ + 1e-9 >= march_until_h_) {  // the march's end: at the new position
             marching_ = false;
@@ -1306,6 +1320,37 @@ private:
         }
         if (moves_on_ || fighters_on_) StepUnitMoves();  // our units' moves and fighters on orders: stages, orders heard (F4.2, F4.3)
         return false;
+    }
+
+    // The enemy's reach (roadmap 21.1, docs/campaign/08 section 1): under its air superiority a battery moving by day may
+    // be seen; each hour on the road a pilot's report of it, by the aircraft crossing the area, where it is along its way
+    // with the report's error, in the enemy's intelligence after the debrief's delay. Drawn from a fork of its own keyed
+    // by the hour, so the campaign's stream is as it was.
+    void SeenOnTheMarch(double t0, double t1) {
+        if (!marching_ || t1 <= t0 || data_.tuning.Get("reach.mode") < 1.0 || !AirSuperiority() ||
+            TheatrePartAt(data_.theatre, data_.theatre.start_hour + t0) != DayPart::Day) {
+            return;
+        }
+        Rng r = c2_root_.Fork(0x5EE40000000ull + static_cast<std::uint64_t>(std::llround(t0 * 60.0)));
+        if (!r.Chance(std::min(1.0, data_.tuning.Get("reach.march_seen_per_h") * (t1 - t0)))) return;
+        const double span = march_until_h_ - march_from_h_;
+        const double f = span > 0.0 ? std::max(0.0, std::min(1.0, (0.5 * (t0 + t1) - march_from_h_) / span)) : 1.0;
+        const double sigma = data_.tuning.Get("reach.march_seen_sigma_m");
+        const TheatreObject& o = data_.theatre.objects[static_cast<std::size_t>(player_)];
+        IntelReport rep;
+        rep.observed_h = t0;
+        rep.arrive_h = t0 + data_.tuning.Get("reach.march_seen_delay_h");
+        rep.source = IntelSource::PilotReport;
+        rep.object_id = o.id;
+        rep.kind = o.kind;
+        rep.pos = march_from_ + (march_to_ - march_from_) * f + Vec3{r.Normal(0.0, sigma * 0.7), r.Normal(0.0, sigma * 0.7), 0.0};
+        rep.sigma_m = sigma;
+        rep.exists = 0.7;
+        rep.label = "SAM launchers on the road";
+        rep.move_mps = o.move_mps;
+        intel_.Queue(rep);
+        ++march_sightings_;
+        Log("intel", "pilot reports", "SAM launchers seen on the road by day (" + FormatHour(t0, data_.theatre.start_hour) + ")", false);
     }
 
     // An on-call package the posts launched while a session is flying a raid: it enters that session too, whatever the

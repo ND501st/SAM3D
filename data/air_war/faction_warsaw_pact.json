@@ -180,8 +180,8 @@
         "until_day": 2, "tempo": 1.5,
         "notes": "cia_1985_air_op: three crushing blows against the airbases in the first two days (the mid-1970s plan). tempo: a game value, the surge the massed blows need over the sustained rate (balance pass, docs/air_war/09_BALANCE.md)." },
       { "id": "front_support", "name": "support of the front's offensive",
-        "apportion": {"strike": 0.24, "cas": 0.25, "helo_raid": 0.15, "dead": 0.1, "recce": 0.1, "hunter": 0.05, "deception": 0.05, "missile": 0.01, "armed_recce": 0.06}, "tempo": 0.85,
-        "notes": "tempo: a game value, the sustained rate after the surge (losses, maintenance and the crews' fatigue)." }
+        "apportion": {"strike": 0.24, "cas": 0.25, "helo_raid": 0.15, "dead": 0.1, "recce": 0.1, "hunter": 0.05, "deception": 0.05, "missile": 0.01, "armed_recce": 0.06}, "tempo": 0.85, "air_superiority": true,
+        "notes": "tempo: a game value, the sustained rate after the surge (losses, maintenance and the crews' fatigue). air_superiority: after the air operation it flies where it likes, and a battery moving by day may be seen (docs/campaign/08 section 1, a design reading)." }
     ],
     "packages": {
       "armed_recce": {"main_flights": 1, "flight_size": 2, "aircraft": ["su25", "mig27", "su17m3"], "profiles": ["low"], "day_parts": ["day", "dawn", "dusk"], "notes": "The free hunt (свободная охота): pairs searching the enemy's roads behind the line for columns and trains (mai_tactics_vvs)."},
