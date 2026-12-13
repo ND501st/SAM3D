@@ -452,6 +452,7 @@ public:
     void SetNeedsFactor(double f) {
         needs_factor_ = f > 1.0 ? f : 1.0;
         for (CrewMember& c : crew_) c.SetWorkFactor(needs_factor_);
+        if (battery_fire_) battery_fire_->SetNeedsFactor(needs_factor_);  // the launchers' crews too
     }
     double NeedsFactor() const { return needs_factor_; }
     // The crews' experience in a campaign (pillar 5, docs/campaign/06 section 5): each crewman `steps` tiers above the
@@ -17786,6 +17787,7 @@ private:
             if (!(reach > 0.0)) reach = 28000.0;
             battery_fire_ = std::make_unique<BatteryFire>(tuning, reach);
             battery_fire_->SetGround(&world_.GetTerrain(), &world_.Frame());  // they see as our Osa does (roadmap R6)
+            battery_fire_->SetNeedsFactor(needs_factor_);
             battery_fire_->SetAutonomous(def_.battery_commander == "none" || (!c2_ && !post_));
             battery_fire_rng_.seed(def_.seed * 4099u + 7u);
         }

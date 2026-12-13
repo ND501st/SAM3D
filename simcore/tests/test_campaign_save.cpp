@@ -371,6 +371,8 @@ SC_TEST("crew needs (19.2): the campaign's session carries them, slows the crews
         return;
     }
     SC_EXPECT(b.Runner().NeedsFactor() > 1.0 && b.TiredReports() == 1);
+    b.Step(0.1);  // the launchers' crews too, once the battery's fire is up
+    SC_EXPECT(b.Runner().GetBatteryFire() == nullptr || b.Runner().GetBatteryFire()->NeedsFactor() == b.Runner().NeedsFactor());
     bool heard = false;
     for (int i = 0; i < 1200 && !heard; ++i) {
         b.Step(0.1);
