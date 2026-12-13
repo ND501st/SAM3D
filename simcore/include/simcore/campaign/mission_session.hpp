@@ -56,6 +56,7 @@
 #include "simcore/command/situation_map.hpp"
 #include "simcore/campaign/battery_plan.hpp"
 #include "simcore/campaign/battery_state.hpp"
+#include "simcore/campaign/air_situation.hpp"
 #include "simcore/campaign/doctrine.hpp"
 #include "simcore/campaign/outcomes.hpp"
 #include "simcore/campaign/briefings.hpp"
@@ -358,6 +359,7 @@ public:
             if (watch_.Bound()) watch_.Fill(pic, campaign_->Now());
             FillStanding(pic);
             FillO7(pic);
+            FollowThreat(pic);
             PostsDecide(pic);
             RegimentDecides(pic, briefing);
             if (briefing) task_seen_given_s_ = runner_->Def().task_given_s;  // decided again on a load of the briefing's
@@ -2677,6 +2679,28 @@ private:
         }
         Note("the regiment's doctrine: " + doctrine_.reason);
     }
+    // Our threat estimate (roadmap 21.2) from the raids the regiment holds: where the doctrine does not hold the columns
+    // for the dark, once enough raids have come the regiment tells the battery the quietest part of the day for its
+    // marches, and again when that changes.
+    void FollowThreat(const RegimentPicture& pic) {
+        if (!campaign_) return;
+        const Vec3 at = BatteryCentre();
+        threat_ = EstimateThreat(pic, campaign_->Data().theatre, pic.now_h, kThreatWindowH, &at, kNeighboursM);
+        if ((has_doctrine_ && doctrine_.night_marches) || !threat_.Known(kThreatEnough)) return;
+        const int quiet = static_cast<int>(threat_.Quietest());
+        if (quiet == told_quiet_) return;
+        told_quiet_ = quiet;
+        // airwar::DayPart (night, dawn, day, dusk) to the runner's LightPhase (day, dawn, dusk, night).
+        const LightPhase phase[] = {LightPhase::Night, LightPhase::Dawn, LightPhase::Day, LightPhase::Dusk};
+        if (!runner_->RegimentTellsQuiet(phase[quiet], threat_.Words(), kRegimentTellsS)) {
+            Note("not told (no R-111 in the session): the quietest part of the day by the regiment's estimate");
+            return;
+        }
+        Note("the regiment's threat estimate: " + threat_.Words() + "; the battery to march by " + airwar::DayPartName(threat_.Quietest()));
+    }
+    const ThreatEstimate& Threat() const { return threat_; }
+    static constexpr double kThreatWindowH = 72.0;  // sam3d: the last three days' raids
+    static constexpr int kThreatEnough = 6;         // sam3d: as many before the regiment calls the hours
     // The analysts' double taps (roadmap 18.3): once they hold that the enemy strikes his targets again soon after, the
     // regiment tells the battery to hold the covered troops' warning that long after a raid (known before the session:
     // from its start).
@@ -3078,6 +3102,8 @@ private:
     std::string column_task_;       // the covered march the ledger has (14.6)
     int column_struck0_ = 0;        // the battery's vehicles struck before its order
     bool returns_told_ = false;     // 18.3: the analysts' double taps passed to the battery
+    ThreatEstimate threat_;         // 21.2: the regiment's, at its last decision
+    int told_quiet_ = -1;           // ... the quietest part of the day told the battery (an airwar::DayPart; < 0: none)
     std::string covered_object_;    // its theatre object
     std::string covered_name_;      // its name, as the regiment says it
     int covered_band_ = -1;         // its state as the battery was last told (CoveredBand), -1 no covered object

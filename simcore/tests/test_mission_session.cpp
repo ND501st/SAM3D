@@ -445,6 +445,12 @@ SC_TEST("neighbours' kills (17.1): the regiment tells the battery a target a nei
     const double doctrine_s = r.Time();
     while (r.Time() < doctrine_s + 120.0 && r.GetBattery()->GetMarchSearch() == Battery::MarchSearch::Turns) r.Step(0.1);
     SC_EXPECT(r.GetBattery()->GetMarchSearch() == Battery::MarchSearch::Warned);
+    // 21.2: the regiment's threat estimate, heard: the battery commander's marches wait for the quietest part of the day.
+    SC_EXPECT(r.MarchQuiet() < 0);
+    SC_EXPECT(r.RegimentTellsQuiet(LightPhase::Night, "0 by night, 3 at dawn, 4 by day, 2 at dusk", 5.0));
+    const double quiet_s = r.Time();
+    while (r.Time() < quiet_s + 120.0 && r.MarchQuiet() < 0) r.Step(0.1);
+    SC_EXPECT(r.MarchQuiet() == static_cast<int>(LightPhase::Night));
 }
 
 namespace {

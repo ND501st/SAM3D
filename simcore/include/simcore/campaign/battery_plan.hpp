@@ -136,6 +136,10 @@ struct PlanInputs {
     // leaves the time; `dark` says whether it is dark at a moment (the sky clock's, light.hpp). Unset: as ordered.
     bool night_marches = false;
     std::function<bool(double)> dark;
+    // Marches in the quietest part of the day by the regiment's threat estimate (roadmap 21.2), where the doctrine does
+    // not hold them for the dark: `quiet` says whether a moment is in it, `quiet_why` names it. Unset: as ordered.
+    std::function<bool(double)> quiet;
+    std::string quiet_why;
 };
 
 struct PlannedStep {
@@ -301,16 +305,19 @@ inline BatteryPlan PlanBatteryTask(const BatteryTask& task, const PlanSequence& 
         plan.march_s = in.march_s;
         // Columns by night: the first dark moment from the order, searched a minute at a time over the next day, if the
         // battery marching then is still ready by the order (the occupation and the reserve after the march).
-        if (in.night_marches && in.dark && !in.dark(plan.order_s)) {
+        const bool by_dark = in.night_marches && in.dark;
+        const std::function<bool(double)>& window = by_dark ? in.dark : in.quiet;
+        if (window && !window(plan.order_s)) {
             double d = -1.0;
             for (double at = plan.order_s + kDarkStepS; at <= plan.order_s + kDarkSearchS && d < 0.0; at += kDarkStepS) {
-                if (in.dark(at)) d = at;
+                if (window(at)) d = at;
             }
             if (d >= 0.0 && d + in.march_s + seq.occupy_s + seq.reserve_s <= plan.ready_by_s) {
                 plan.march_at_s = d;
-                plan.march_note = "held for the dark: columns by night";
+                plan.march_note = by_dark ? "held for the dark: columns by night" : "held for " + in.quiet_why;
             } else {
-                plan.march_note = "by day: the ready-by leaves no time to wait for the dark";
+                plan.march_note = by_dark ? "by day: the ready-by leaves no time to wait for the dark"
+                                          : "now: the ready-by leaves no time to wait for " + in.quiet_why;
             }
         }
         plan.arrive_s = plan.march_at_s + in.march_s;

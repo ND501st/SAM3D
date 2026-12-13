@@ -7099,6 +7099,10 @@ private:
         in.regiment_reach_m = std::min(def_.post_aspd.air_net_range_m, def_.post_aspd.regiment_net_range_m);
         in.night_marches = night_marches_;
         in.dark = [this](double s) { return DarkAt(s); };
+        if (march_quiet_ >= 0) {  // 21.2: the quietest part of the day as the regiment's estimate told him
+            in.quiet = [this](double s) { return static_cast<int>(LightAt(def_.clock, s, def_.light_values).phase) == march_quiet_; };
+            in.quiet_why = std::string("the ") + PhaseWord(march_quiet_) + ": the quietest by the regiment's estimate";
+        }
         task_plan_ = campaign::PlanBatteryTask(def_.task, def_.plan_sequence, battery_->Tactics(), in);
         if (task_plan_.march_at_s >= 0.0) task_plan_.to_place = march_to;
         log_.Record({time_, DebriefEntry::Kind::Scenario, "Battery commander", "the task",
@@ -8023,6 +8027,11 @@ private:
     bool task_formation_pending_ = false;    // the task's formation at the march's end
     bool task_moved_ = false;                // the combat order given: the move under way
     bool night_marches_ = false;             // 21.3: columns by night (the doctrine against this enemy)
+    int march_quiet_ = -1;                   // 21.2: the quietest part of the day as told (a LightPhase; < 0: none)
+    static const char* PhaseWord(int phase) {  // LightPhase's order
+        const char* words[] = {"day", "dawn", "dusk", "night"};
+        return phase >= 0 && phase < 4 ? words[phase] : "day";
+    }
     double task_ready_s_ = -1.0;             // his «к бою готов» up after the move
     int task_sectors_set_ = 0;
     std::set<int> notice_orders_;            // orders on the battery net that move nobody
@@ -8386,6 +8395,7 @@ private:
         if (msg.sharing >= 0) HeardSharing(msg);
         if (!msg.control_place.empty()) HeardControlPost(msg);
         if (msg.march_search_warned && battery_) battery_->SetMarchSearch(Battery::MarchSearch::Warned);
+        if (msg.march_quiet >= 0) march_quiet_ = msg.march_quiet;
         if (msg.covered_hold_s > 0.0) covered_hold_s_ = msg.covered_hold_s;
     }
     // The regiment's other means when its R-111 call is never receipted (roadmap 17.3; the command pipeline's next means
@@ -11808,6 +11818,24 @@ public:
     }
     // 21.3: columns by night, the battery commander's plan holding a march for the dark when the ready-by leaves the time.
     void SetNightMarches(bool on) { night_marches_ = on; }
+    // 21.2: the regiment's threat estimate tells the battery when the enemy's raids come, and so the quietest part of the
+    // day (a LightPhase: day, dawn, dusk, night) for its marches; on its command net `after_s` from now. Heard at the post,
+    // the battery commander holds his marches for it where the doctrine does not hold them for the dark. False without the
+    // R-111 worked as a set.
+    bool RegimentTellsQuiet(LightPhase quiet, const std::string& raids, double after_s) {
+        const int k = static_cast<int>(quiet);
+        if (k < 0 || k > 3) return false;
+        if (!RegimentSays("Regiment to the battery: by our estimate the enemy's raids came " + raids + ". March by " + PhaseWord(k) +
+                              ", the quietest.",
+                          after_s)) {
+            return false;
+        }
+        def_.radio_plan.messages.back().march_quiet = k;
+        return true;
+    }
+    // Known before the session (the regiment's earlier word): from its start.
+    void SetMarchQuiet(LightPhase quiet) { march_quiet_ = static_cast<int>(quiet); }
+    int MarchQuiet() const { return march_quiet_; }
     bool NightMarches() const { return night_marches_; }
     double AtzReckoned() const { return atz_reckoned_l_; }  // his reckoning of the litres on the ATZ (< 0: no ATZ runs)
     const std::string& AtzDepot() const { return atz_depot_; }  // the depot of its last run ("" : none)

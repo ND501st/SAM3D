@@ -626,6 +626,19 @@ SC_TEST("battery mission (21.3): columns by night: the march held for the dark w
     p = campaign::PlanBatteryTask(t, seq, tactics, in);
     SC_EXPECT_NEAR(p.march_at_s, 2040.0, 1e-9);
     SC_EXPECT(p.march_note.empty());
+    // 21.2: with no columns by night, the quietest part of the day by the regiment's estimate holds the march the same way.
+    in.quiet = [](double s) { return s >= 3000.0; };
+    in.quiet_why = "the day: the quietest by the regiment's estimate";
+    p = campaign::PlanBatteryTask(t, seq, tactics, in);
+    SC_EXPECT_NEAR(p.march_at_s, 3000.0, 1e-9);
+    SC_EXPECT(p.march_note == "held for the day: the quietest by the regiment's estimate");
+    in.quiet = [](double s) { return s >= 5000.0; };  // too late for the ready-by: now
+    p = campaign::PlanBatteryTask(t, seq, tactics, in);
+    SC_EXPECT_NEAR(p.march_at_s, 2040.0, 1e-9);
+    SC_EXPECT(p.march_note.find("now: the ready-by leaves no time") == 0);
+    in.night_marches = true;  // the doctrine's dark comes first
+    p = campaign::PlanBatteryTask(t, seq, tactics, in);
+    SC_EXPECT_NEAR(p.march_at_s, 2400.0, 1e-9);
 }
 
 SC_TEST("battery mission (21.3): our doctrine by adversary: the column searches in its turns against the rebels, only when warned against NATO") {

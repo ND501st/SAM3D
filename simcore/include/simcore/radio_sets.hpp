@@ -286,6 +286,9 @@ struct RegimentMessage {
     // The enemy strikes his targets again soon after (roadmap 18.3, the analysts' double taps): heard, the battery
     // commander holds the covered troops' warning this long after a raid's last is out of reach (0: none).
     double covered_hold_s = 0.0;
+    // The quietest part of the day by the regiment's threat estimate (roadmap 21.2): a LightPhase (0 day, 1 dawn, 2 dusk,
+    // 3 night); heard, the battery commander's marches wait for it (-1: none).
+    int march_quiet = -1;
 };
 
 struct RadioPlan {

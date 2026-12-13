@@ -31,6 +31,11 @@ above the light flak, sends reconnaissance where it likes, and turns to the brid
   where and when raids have come, how deep, at what height, built from the reports (`05` §11). Doctrine (§2) and the
   battery's schedule (`07` §5) are planned on it, not on the truth.
 
+**Built in first form (13 Dec 2026, roadmap 21.2):** `simcore/campaign/air_situation.hpp` counts the raids the warning
+net reported to the regiment over the last three days by the part of the day over their targets; once six have come,
+where the doctrine does not hold the columns for the dark, the regiment tells the battery the quietest part and the
+battery commander holds his marches for it when the ready-by leaves the time.
+
 So against the rebels there is a safe rear beyond 80 km and the days are quiet. Against the neutral the nights are.
 Against NATO after the rollback nothing is safe: moves are made at night and under nets, rest is taken in shifts, and
 maintenance is done in short windows.
