@@ -11560,6 +11560,11 @@ public:
     // The analysts' double taps (roadmap 18.3): the enemy strikes his targets again within `hold_s`, and the regiment tells
     // the battery to hold the covered troops' warning that long after a raid. Heard at the post, the battery commander
     // gives the all clear only once his picture has been clear of the warning range for it.
+    // Our analysts' reading of the enemy's aim (roadmap 13.1, 18.2), told on the regiment's net `after_s` from now: for
+    // the battery commander to know, written by his radiotelephonist like every message.
+    bool RegimentTellsAim(const std::string& estimate, double after_s) {
+        return RegimentSays("Regiment to the battery: by our analysts the enemy is " + estimate + ".", after_s);
+    }
     bool RegimentTellsReturns(double hold_s, double after_s) {
         if (hold_s <= 0.0) return false;
         char text[300];

@@ -74,6 +74,13 @@ SC_TEST("mission session (21.6): the regiment's other Osa batteries near ours fi
     SC_EXPECT(r.GetBattery() != nullptr && r.GetBattery()->GetMarchSearch() == Battery::MarchSearch::Warned);
     SC_EXPECT(r.NightMarches());
     for (const campaign::MissionSession::OurNeighbour& n : s.OurNeighbours()) SC_EXPECT(n.object != c->Data().theatre.objects[static_cast<std::size_t>(c->PlayerIndex())].id);
+    // 13.1: what our analysts read of the Pact's aim by day 3 is told the battery on the regiment's net.
+    SC_EXPECT(c->ToldAim() != nullptr && s.AimTold() == c->ToldAim()->estimate);
+    bool said = false;
+    ScenarioRunner& run = s.Runner();
+    while (!run.Finished() && run.Time() < 180.0) s.Step(0.5);
+    for (const ScenarioRunner::RadioMessage& m : run.RadioLog()) said = said || m.text.find("by our analysts the enemy is") != std::string::npos;
+    SC_EXPECT(said);
 }
 
 SC_TEST("mission session (15.2): the bridges mission with the Pact's air war on its clock: a package comes in on the march, the arrival is the campaign's") {

@@ -311,6 +311,7 @@ public:
         JoinOurNeighbours();
         FollowDoctrine(true);
         FollowReturns(true);
+        FollowAim(true);
         seed_ = seed;
         u2_radius_m_ = d.u2_radius_m;
         StartGroundUnits();
@@ -344,6 +345,7 @@ public:
         if (campaign_) FollowOurNeighbours();
         if (campaign_) FollowDoctrine(false);
         if (campaign_) FollowReturns(false);
+        if (campaign_) FollowAim(false);
         if (regiment_ && runner_->Time() + 1e-9 >= next_decide_s_) {
             next_decide_s_ = runner_->Time() + kDecideEveryS;
             // The evening briefing (O1): held once the sky is clear of the enemy's packages, the campaign's seam taken there
@@ -2717,6 +2719,20 @@ private:
         Note("the regiment's analysts: the enemy strikes his targets again; the covered troops' warning held " +
              std::to_string(static_cast<long long>(std::llround(hold_s / 60.0))) + " min after a raid");
     }
+    // The enemy's aim by our analysts' reading of his raids (roadmap 13.1, 18.2): told the battery on the regiment's net,
+    // and again when the reading changes (known before the session: soon after its start).
+    void FollowAim(bool start) {
+        if (!campaign_) return;
+        const airwar::WarAim* aim = campaign_->ToldAim();
+        if (aim == nullptr || aim->estimate == aim_told_) return;
+        aim_told_ = aim->estimate;
+        if (!runner_->RegimentTellsAim(aim_told_, start ? kToldAtStartS + 30.0 : kRegimentTellsS)) {
+            Note("not told (no R-111 in the session): the enemy is " + aim_told_);
+            return;
+        }
+        Note("the regiment's analysts: the enemy is " + aim_told_);
+    }
+    const std::string& AimTold() const { return aim_told_; }
     int NeighbourFit(const OurNeighbour& n, const airwar::ObjectState& st) const {
         const Vec3 now = FromTheatre(st.pos);
         if (st.march != 0 || std::hypot(now.x - n.at.x, now.y - n.at.y) > kNeighbourMovedM) return 0;
@@ -3103,6 +3119,7 @@ private:
     std::string column_task_;       // the covered march the ledger has (14.6)
     int column_struck0_ = 0;        // the battery's vehicles struck before its order
     bool returns_told_ = false;     // 18.3: the analysts' double taps passed to the battery
+    std::string aim_told_;          // 13.1: the analysts' reading of the enemy's aim passed to the battery
     ThreatEstimate threat_;         // 21.2: the regiment's, at its last decision
     int told_quiet_ = -1;           // ... the quietest part of the day told the battery (an airwar::DayPart; < 0: none)
     std::string covered_object_;    // its theatre object
