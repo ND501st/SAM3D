@@ -674,7 +674,7 @@ always somewhere; the player may take any fit member of the battery across missi
 | 19.4 | **Progression per person**: experience per seat, classes by threshold and exam, cross-training, people moving up, replacements as recruits. **The battery as one, first form 13 Dec 2026**: the air war's rule (a class up for every three aircraft the battery downs) now reaches the crews at their posts in the campaign's session (`ScenarioRunner::SetCrewExperience`, `MissionSession::FollowExperience`). Left: experience per person and seat, exams, cross-training, people moving, replacements |
 | 19.5 | **Whom the player plays**: any fit member of the battery for a mission or an activity, with that person's knowledge; the main character's career apart |
 | 19.6 | **Needs heard, not shown**: reports and voices, slower acknowledgements. **First form 13 Dec 2026** (on 19.2): their work and acknowledgements run slower by the needs, and once while they are tired a launcher's commander reports it to the battery commander on the battery net (`MissionSession::SayTired`). Left: voices and tone, reports by each crew, the post's own people |
-| 19.7 | **Balance**: `crew_balance` with needs |
+| 19.7 | **Balance**: `crew_balance` with needs. **First form 13 Dec 2026**: `crew_balance data 10 --needs f` runs every crew scenario with the crews' work slowed by the factor f |
 
 **Done when:** a 1st-class operator kept awake for two nights works like a 3rd-class one and their vehicle commander
 says so; readiness No. 1 from a sleeping battery takes as long as its people's walk; a person plays the driver on a
