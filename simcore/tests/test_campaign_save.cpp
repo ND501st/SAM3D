@@ -346,4 +346,18 @@ SC_TEST("crew needs (19.2): the campaign's session carries them, slows the crews
     SC_EXPECT(campaign::LoadCampaignSaveJson(campaign::CampaignSaveJson(saved), loaded, &e));
     SC_EXPECT(loaded.needs == cd.needs && loaded.battery.has_needs);
     SC_EXPECT_NEAR(loaded.battery.needs.debt_h, 20.0, 1e-9);
+    // Resumed tired: the crews slowed, and a vehicle commander says so on the battery net (heard, not shown).
+    campaign::MissionSession b;
+    SC_EXPECT(b.Start(campaign::ResumeCampaign(loaded, kData), kData, &e));
+    if (b.Campaign() == nullptr) {
+        std::printf("    %s\n", e.c_str());
+        return;
+    }
+    SC_EXPECT(b.Runner().NeedsFactor() > 1.0 && b.TiredReports() == 1);
+    bool heard = false;
+    for (int i = 0; i < 1200 && !heard; ++i) {
+        b.Step(0.1);
+        for (const ScenarioRunner::RadioMessage& x : b.Runner().RadioLog()) heard = heard || (x.net == "battery net" && x.text.find("Expect slower work") != std::string::npos);
+    }
+    SC_EXPECT(heard);
 }

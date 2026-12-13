@@ -2789,11 +2789,25 @@ private:
         runner_->SetNeedsFactor(f);
         if (osa_) osa_->SetNeedsFactor(f);
         const std::string words = NeedsWords(crew_needs_, needs_rules_);
-        if (!words.empty() && !needs_said_) Note("the battery's crews are tired: " + words + " (their work slowed)");
+        if (!words.empty() && !needs_said_) SayTired(words);
         needs_said_ = !words.empty();
+    }
+    // Needs heard, not shown (roadmap 19.6): a launcher's commander reports his men to the battery commander on the
+    // battery net, once while they are tired (again after they have rested).
+    void SayTired(const std::string& words) {
+        Note("the battery's crews are tired: " + words + " (their work slowed)");
+        if (runner_->GetBattery() == nullptr) return;
+        for (const Battery::Vehicle& v : runner_->GetBattery()->Vehicles()) {
+            if (v.def.kind != BatteryVehicleKind::Launcher || v.def.own || v.def.callsign.empty()) continue;
+            runner_->SayOnBatteryNet(v.def.callsign, "Comrade captain, the crews: " + words + ". Expect slower work.", kTiredSaidS);
+            needs_reports_++;
+            return;
+        }
     }
 
 public:
+    static constexpr double kTiredSaidS = 45.0;  // the report comes on the net this long after the needs cross the line
+    int TiredReports() const { return needs_reports_; }
     const CrewNeeds& Needs() const { return crew_needs_; }
     bool NeedsOn() const { return needs_on_; }
 
@@ -3188,6 +3202,7 @@ private:
     NeedsRules needs_rules_;        // 19.2: the crews' needs (crew_needs.hpp)
     CrewNeeds crew_needs_;
     bool needs_on_ = false, needs_said_ = false;
+    int needs_reports_ = 0;
     double needs_offset_h_ = 0.0;   // campaign hours to hours from the first day's local midnight
     double needs_at_h_ = 0.0;       // lived through to here (those hours)
     ThreatEstimate threat_;         // 21.2: the regiment's, at its last decision

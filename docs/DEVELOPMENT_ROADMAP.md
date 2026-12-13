@@ -673,7 +673,7 @@ always somewhere; the player may take any fit member of the battery across missi
 | 19.3 | **The duty roster, and readiness as a computed time**: who is on watch at each readiness; the time to the posts from where each person is (`crew_mobility.hpp`, waking) |
 | 19.4 | **Progression per person**: experience per seat, classes by threshold and exam, cross-training, people moving up, replacements as recruits |
 | 19.5 | **Whom the player plays**: any fit member of the battery for a mission or an activity, with that person's knowledge; the main character's career apart |
-| 19.6 | **Needs heard, not shown**: reports and voices, slower acknowledgements |
+| 19.6 | **Needs heard, not shown**: reports and voices, slower acknowledgements. **First form 13 Dec 2026** (on 19.2): their work and acknowledgements run slower by the needs, and once while they are tired a launcher's commander reports it to the battery commander on the battery net (`MissionSession::SayTired`). Left: voices and tone, reports by each crew, the post's own people |
 | 19.7 | **Balance**: `crew_balance` with needs |
 
 **Done when:** a 1st-class operator kept awake for two nights works like a 3rd-class one and their vehicle commander
