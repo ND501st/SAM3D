@@ -91,7 +91,7 @@ python tools/crew_map.py                          # every crew action and how it
 python tools/build_osa_interior.py                # rebuild every Osa interior mesh, then the whole interior as one model: out/osa_interior/
 out/voice_gen/.venv/Scripts/python -I tools/voice_lines.py   # record the fixed English lines: art/crew_voices/en/<seat>/ (docs/crew/10 section 4)
 python tools/pu12m_cabin.py                       # write data/cabins/pu12m.json from the PU-12M interior's trace (after build_pu12m_interior.py)
-./simcore/build/crew_balance data 10              # every crew scenario at every skill tier over 10 seeds (docs/crew/11_*)
+./simcore/build/crew_balance data 10              # every crew scenario at every skill tier over 10 seeds (docs/crew/11_*); --needs 1.5 for tired crews
 ./simcore/build/helper_coverage data docs/crew/generated/helper_coverage.md   # every mission from every seat following the helper vs the NPC crew
 ./simcore/build/helper_coverage data - 900 osa_crew_practice:operator --trace --debrief   # one seat: every move, refusal and duty
 ./simcore/build/crew_pose_dump data out/crew_poses.json [pu12m]   # the crew's bodies posed; draw them: tools/blender/render_crew_poses.py
