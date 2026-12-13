@@ -251,6 +251,10 @@ simcore_configure_target(playtest)
 add_executable(crew_balance examples/crew_balance.cpp)
 simcore_configure_target(crew_balance)
 
+# Each war's campaign headless over seeds: what came of the battery's mission (roadmap 16.5).
+add_executable(mission_balance examples/mission_balance.cpp)
+simcore_configure_target(mission_balance)
+
 # Electromagnetic layer MVP: radar, ESM, triangulation, jamming, C2 on a synthetic battlefield.
 # Prints the timeline and the eleven MVP checks; also run as a test.
 add_executable(em_demo examples/em_demo.cpp)
