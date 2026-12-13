@@ -60,9 +60,12 @@ slept for two days", acknowledgements come slower, the sergeant major says the k
 no gauge.
 
 **Built, first form, 13 Dec 2026** (`simcore/campaign/crew_needs.hpp`, `data/gameplay/crew_needs.json`, game values):
-the battery as one: hours awake, sleep owed, hours since a meal and the night's low hours, one factor on the crews'
-delays and miss chances; carried through the campaign in the battery's saved state; a launcher's commander reports them
-tired on the battery net. Not yet: per person, morale and health, rest given by the commander, the kitchen.
+the battery as one: hours awake, sleep owed, hours since a meal, the night's low hours and morale (raids near it and
+vehicles lost weigh, aircraft downed lift, time heals), one factor on the crews' delays and miss chances; carried through
+the campaign in the battery's saved state; a launcher's commander reports them tired or shaken on the battery net; told
+the enemy comes outside the day (21.2), the battery rests by day, which restores less, and the kitchen's hours move. The
+air war's class up for every three aircraft downed now reaches the crews at their posts (section 5). Not yet: per person,
+health, rest given by the commander, the kitchen's run.
 
 ## 4. Duty: who is at the posts, who rests
 
