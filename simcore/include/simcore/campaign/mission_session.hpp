@@ -2748,7 +2748,7 @@ private:
     // morning's end of sleep; stepped a quarter of an hour at a time with the war's night raids near the battery, the crews
     // awake while any vehicle of the battery drives, else sleeping in the routine's night.
     double LocalOfCampaign(double campaign_h) const { return campaign_h + needs_offset_h_; }
-    std::vector<double> NightAlarms(double from_h, double to_h) const {
+    std::vector<double> Alarms(double from_h, double to_h) const {
         std::vector<double> out;
         for (const airwar::ObservedRaid& o : campaign_->ObservedRaids()) {
             const double t = LocalOfCampaign(o.h);
@@ -2762,13 +2762,13 @@ private:
         needs_offset_h_ = std::fmod(local0 - std::fmod(h0_, 24.0) + 48.0, 24.0);
         const double now = LocalOfCampaign(h0_);
         double from = std::floor((now - needs_rules_.sleep_to_h) / 24.0) * 24.0 + needs_rules_.sleep_to_h;  // the last reveille
-        crew_needs_ = CrewNeeds{0.0, 0.0, 0.0};
+        crew_needs_ = CrewNeeds{0.0, 0.0, 0.0, false};
         if (d.battery != nullptr && d.battery->has_needs) {
             crew_needs_ = d.battery->needs;
             from = std::min(now, LocalOfCampaign(d.battery->campaign_h));
         }
         from = std::max(0.0, from);
-        LiveThrough(crew_needs_, needs_rules_, from, now, false, NightAlarms(from, now));
+        LiveThrough(crew_needs_, needs_rules_, from, now, false, Alarms(from, now));
         needs_at_h_ = now;
         needs_on_ = true;
         ApplyNeeds();
@@ -2780,7 +2780,15 @@ private:
         if (runner_->GetBattery() != nullptr) {
             for (const Battery::Vehicle& v : runner_->GetBattery()->Vehicles()) driving = driving || v.speed_mps > 0.5;
         }
-        LiveThrough(crew_needs_, needs_rules_, needs_at_h_, now, driving, NightAlarms(needs_at_h_, now));
+        // The regiment's word of the enemy's quiet part (21.2), once heard: quiet by day means he comes by night, and the
+        // battery rests by day.
+        const int quiet = runner_->MarchQuiet();
+        if (quiet >= 0 && crew_needs_.rest_by_day != (quiet == static_cast<int>(LightPhase::Day))) {
+            crew_needs_.rest_by_day = !crew_needs_.rest_by_day;
+            Note(crew_needs_.rest_by_day ? "the battery rests by day from now: the enemy comes by night"
+                                         : "the battery rests by night again");
+        }
+        LiveThrough(crew_needs_, needs_rules_, needs_at_h_, now, driving, Alarms(needs_at_h_, now));
         needs_at_h_ = now;
         ApplyNeeds();
     }

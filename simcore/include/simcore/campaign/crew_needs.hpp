@@ -34,14 +34,19 @@ struct NeedsRules {
     double sleep_from_h = 22.0;  // the field routine's night
     double sleep_to_h = 5.0;
     double sleep_quality = 0.85; // how much of an hour's sleep in the field counts
+    double day_sleep_from_h = 9.0;   // the rest moved to the day when the enemy comes by night (21.2's told quiet part)
+    double day_sleep_to_h = 16.0;
+    double day_sleep_quality = 0.6;  // light and noise: a day's sleep restores less
     double raid_h = 1.0;         // the sleep a night raid near the battery costs
     std::vector<double> meals_h = {7.0, 13.0, 19.0};
+    std::vector<double> day_meals_h = {7.0, 16.0, 23.0};  // the kitchen's hours when the rest is moved to the day
 };
 
 struct CrewNeeds {
     double awake_h = 2.0;
     double debt_h = 0.0;
     double since_meal_h = 1.0;
+    bool rest_by_day = false;  // the battery's rest moved to the day (the enemy's raids by night, as told)
 };
 
 // Is the local hour `local` in the window from `from` to `to` (over midnight when from > to)?
@@ -50,24 +55,24 @@ inline bool InWindow(double local, double from, double to) {
 }
 
 // Live through [from_h, to_h] (hours from the first day's local midnight), a quarter of an hour at a time: asleep in the
-// night's window unless on duty or a night alarm (`alarms_h`, the hour it came) holds them up; fed at the meal hours when
-// awake. Sleep owed grows with every hour at sleep_need_h a day and is paid by the sleep, never below none.
+// rest window (night, or day when the rest is moved) unless on duty or an alarm (`alarms_h`, the hour it came) holds them
+// up; fed at the meal hours when awake. Sleep owed grows with every hour at sleep_need_h a day and is paid by the sleep, never below none.
 inline void LiveThrough(CrewNeeds& n, const NeedsRules& r, double from_h, double to_h, bool on_duty,
                         const std::vector<double>& alarms_h = std::vector<double>()) {
     constexpr double kStep = 0.25;
     for (double t = from_h; t < to_h - 1e-9;) {
         const double dt = std::min(kStep, to_h - t);
         const double local = std::fmod(t, 24.0);
-        bool asleep = !on_duty && InWindow(local, r.sleep_from_h, r.sleep_to_h);
+        bool asleep = !on_duty && (n.rest_by_day ? InWindow(local, r.day_sleep_from_h, r.day_sleep_to_h) : InWindow(local, r.sleep_from_h, r.sleep_to_h));
         for (double a : alarms_h) asleep = asleep && !(t + 1e-9 >= a && t < a + r.raid_h - 1e-9);
         n.debt_h += dt * r.sleep_need_h / 24.0;
         n.since_meal_h += dt;
         if (asleep) {
-            n.debt_h -= dt * r.sleep_quality;
+            n.debt_h -= dt * (n.rest_by_day ? r.day_sleep_quality : r.sleep_quality);
             n.awake_h = 0.0;
         } else {
             n.awake_h += dt;
-            for (double m : r.meals_h) {
+            for (double m : n.rest_by_day ? r.day_meals_h : r.meals_h) {
                 if (local <= m + 1e-9 && m < local + dt - 1e-9) n.since_meal_h = local + dt - m;
             }
         }
@@ -118,7 +123,9 @@ inline bool LoadNeedsRules(const std::string& data_dir, const std::string& rel, 
                             {"night_to_h", &out.night_to_h, 0.0, 24.0},      {"night_add", &out.night_add, 0.0, 1.0},
                             {"max_factor", &out.max_factor, 1.0, 10.0},      {"sleep_from_h", &out.sleep_from_h, 0.0, 24.0},
                             {"sleep_to_h", &out.sleep_to_h, 0.0, 24.0},      {"sleep_quality", &out.sleep_quality, 0.0, 1.0},
-                            {"raid_h", &out.raid_h, 0.0, 8.0}};
+                            {"raid_h", &out.raid_h, 0.0, 8.0},                {"day_sleep_from_h", &out.day_sleep_from_h, 0.0, 24.0},
+                            {"day_sleep_to_h", &out.day_sleep_to_h, 0.0, 24.0},
+                            {"day_sleep_quality", &out.day_sleep_quality, 0.0, 1.0}};
     for (const Field& f : fields) {
         const json::Value* v = root.Find(f.key);
         if (v == nullptr || !v->Is(json::Type::Number) || v->number < f.lo || v->number > f.hi) {
@@ -126,14 +133,17 @@ inline bool LoadNeedsRules(const std::string& data_dir, const std::string& rel, 
         }
         *f.v = v->number;
     }
-    const json::Value* meals = root.Find("meals_h");
-    if (meals == nullptr || !meals->Is(json::Type::Array)) return fail("meals_h: a list of local hours");
-    out.meals_h.clear();
-    for (const json::Value& m : meals->items) {
-        if (!m.Is(json::Type::Number) || m.number < 0.0 || m.number >= 24.0) return fail("meals_h: local hours, 0 to 24");
-        out.meals_h.push_back(m.number);
-    }
-    return true;
+    const auto hours = [&](const char* key, std::vector<double>& out_h) {
+        const json::Value* list = root.Find(key);
+        if (list == nullptr || !list->Is(json::Type::Array)) return fail(std::string(key) + ": a list of local hours");
+        out_h.clear();
+        for (const json::Value& m : list->items) {
+            if (!m.Is(json::Type::Number) || m.number < 0.0 || m.number >= 24.0) return fail(std::string(key) + ": local hours, 0 to 24");
+            out_h.push_back(m.number);
+        }
+        return true;
+    };
+    return hours("meals_h", out.meals_h) && hours("day_meals_h", out.day_meals_h);
 }
 
 }  // namespace campaign

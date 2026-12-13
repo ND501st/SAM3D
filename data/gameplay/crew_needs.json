@@ -2,7 +2,7 @@
   "rules_id": "crew_needs",
   "source": "sam3d",
   "confidence": "estimate",
-  "notes": "Roadmap 19.2 (docs/campaign/06_THE_CREW_AS_PEOPLE.md section 3; simcore/campaign/crew_needs.hpp). Game values until research step 19.0 finds sourced figures (public studies of sleep loss and vigilance, the period's daily routine and meal norms). Each need multiplies the pace of the crew's work, as stress does: a factor of 1 rested and fed, up to max_factor. They sleep in the field routine's night window (sleep_from_h to sleep_to_h, an hour of it worth sleep_quality), less raid_h for each raid near the battery at night, and eat at meals_h; in a session they sleep the same, except while the battery drives. debt_free_h: an ordinary day owes about that by its evening, so a rested crew works at its tier.",
+  "notes": "Roadmap 19.2 (docs/campaign/06_THE_CREW_AS_PEOPLE.md section 3; simcore/campaign/crew_needs.hpp). Game values until research step 19.0 finds sourced figures (public studies of sleep loss and vigilance, the period's daily routine and meal norms). Each need multiplies the pace of the crew's work, as stress does: a factor of 1 rested and fed, up to max_factor. They sleep in the field routine's night window (sleep_from_h to sleep_to_h, an hour of it worth sleep_quality), less raid_h for each raid near the battery at night, and eat at meals_h; in a session they sleep the same, except while the battery drives. Told the enemy comes mostly outside the day (21.2), they rest in day_sleep_from_h to day_sleep_to_h instead, an hour of it worth day_sleep_quality. debt_free_h: an ordinary day owes about that by its evening, so a rested crew works at its tier.",
   "awake_free_h": 16,
   "awake_per_h": 0.04,
   "sleep_need_h": 7,
@@ -18,5 +18,9 @@
   "sleep_to_h": 5,
   "sleep_quality": 0.85,
   "raid_h": 1,
-  "meals_h": [7, 13, 19]
+  "day_sleep_from_h": 9,
+  "day_sleep_to_h": 16,
+  "day_sleep_quality": 0.6,
+  "meals_h": [7, 13, 19],
+  "day_meals_h": [7, 16, 23]
 }
