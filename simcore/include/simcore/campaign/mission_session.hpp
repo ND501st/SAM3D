@@ -2746,7 +2746,6 @@ private:
         }
         Note("the regiment's analysts: the enemy is " + aim_told_);
     }
-    const std::string& AimTold() const { return aim_told_; }
     // The crews' experience (pillar 5, docs/campaign/06 section 5): the air war counts a tier up for every three aircraft
     // the battery downs (AirCampaign::CrewProgress, from the class2 it starts at); the crews at their posts carry it.
     void FollowExperience() {
@@ -2851,6 +2850,7 @@ private:
 public:
     static constexpr double kTiredSaidS = 45.0;  // the report comes on the net this long after the needs cross the line
     int TiredReports() const { return needs_reports_; }
+    const std::string& AimTold() const { return aim_told_; }  // the analysts' reading last passed to the battery
     const CrewNeeds& Needs() const { return crew_needs_; }
     bool NeedsOn() const { return needs_on_; }
 
