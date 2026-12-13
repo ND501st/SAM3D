@@ -454,6 +454,29 @@ public:
         for (CrewMember& c : crew_) c.SetWorkFactor(needs_factor_);
     }
     double NeedsFactor() const { return needs_factor_; }
+    // The crews' experience in a campaign (pillar 5, docs/campaign/06 section 5): each crewman `steps` tiers above the
+    // scenario's own, never past master; counted from the scenario's, so the same number twice changes nothing.
+    void SetCrewExperience(int steps) {
+        static const char* const tiers[] = {"recruit", "class3", "class2", "class1", "master"};
+        const int up = steps < 0 ? 0 : (steps > 4 ? 4 : steps);
+        if (up == experience_steps_) return;
+        if (base_skills_.empty()) {
+            for (const ScenarioCrew& c : def_.crew) base_skills_.push_back(c.skill);
+        }
+        experience_steps_ = up;
+        for (std::size_t i = 0; i < def_.crew.size() && i < crew_.size() && i < base_skills_.size(); ++i) {
+            int k = -1;
+            for (int t = 0; t < 5; ++t) k = base_skills_[i] == tiers[t] ? t : k;
+            if (k < 0) continue;  // no tier of its own
+            def_.crew[i].skill = tiers[k + up > 4 ? 4 : k + up];
+            if (const SkillTier* tier = SkillOf(def_.crew[i])) {
+                CrewSkill sk = ToCrewSkill(*tier);
+                if (def_.has_crew_data) sk.decision_controls = def_.crew_data.decision_controls;
+                crew_[i].SetSkill(sk, def_.seed * 7919u + static_cast<unsigned>(i) * 104729u + 17u);
+            }
+        }
+    }
+    int CrewExperience() const { return experience_steps_; }
     const AcmiWriter& Acmi() const { return acmi_; }
     bool EngagementOn() const { return engagement_on_; }
     const EngagementModel& Engagement() const { return engagement_; }
@@ -19587,6 +19610,8 @@ private:
     };
     static constexpr double kStressFallS = 40.0;
     double needs_factor_ = 1.0;  // 19.2: the crew's needs on the pace of their work (SetNeedsFactor)
+    int experience_steps_ = 0;   // the crews' experience above the scenario's tiers (SetCrewExperience)
+    std::vector<std::string> base_skills_;
     static constexpr double kNearBurstM = 500.0;  // an ARM bursting within this of the vehicle: felt by everyone in it
     std::map<std::string, std::map<std::string, double>> stress_heard_;  // seat -> callout -> when he last heard (or said) it
     double stress_updated_s_ = -1.0;

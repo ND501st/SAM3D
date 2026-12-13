@@ -324,6 +324,7 @@ public:
         }
         StartGroundUnits();
         SitePosts(d);
+        if (campaign_) FollowExperience();
         return true;
     }
 
@@ -355,6 +356,7 @@ public:
         if (campaign_) FollowReturns(false);
         if (campaign_) FollowAim(false);
         if (needs_on_) StepNeeds();
+        if (campaign_) FollowExperience();
         if (regiment_ && runner_->Time() + 1e-9 >= next_decide_s_) {
             next_decide_s_ = runner_->Time() + kDecideEveryS;
             // The evening briefing (O1): held once the sky is clear of the enemy's packages, the campaign's seam taken there
@@ -550,6 +552,7 @@ public:
     }
     double RegimentOverlandS() const { return cp_overland_s_; }
     const airwar::AirCampaign* Campaign() const { return campaign_.get(); }
+    airwar::AirCampaign* MutableCampaign() { return campaign_.get(); }
     const airwar::LivePackages* Packages() const { return live_.get(); }
     const RegimentTasking* Regiment() const { return regiment_.get(); }
     RegimentTasking* Regiment() { return regiment_.get(); }  // a test's own map of the front (SetPlaceDepth)
@@ -2744,6 +2747,19 @@ private:
         Note("the regiment's analysts: the enemy is " + aim_told_);
     }
     const std::string& AimTold() const { return aim_told_; }
+    // The crews' experience (pillar 5, docs/campaign/06 section 5): the air war counts a tier up for every three aircraft
+    // the battery downs (AirCampaign::CrewProgress, from the class2 it starts at); the crews at their posts carry it.
+    void FollowExperience() {
+        static const char* const tiers[] = {"recruit", "class3", "class2", "class1", "master"};
+        const std::string tier = campaign_->CrewTier();
+        int k = 2;
+        for (int t = 0; t < 5; ++t) k = tier == tiers[t] ? t : k;
+        const int steps = k > 2 ? k - 2 : 0;
+        if (steps == runner_->CrewExperience()) return;
+        runner_->SetCrewExperience(steps);
+        if (osa_) osa_->SetCrewExperience(steps);
+        Note("the battery's experience shows: its crews work " + std::to_string(steps) + (steps == 1 ? " class" : " classes") + " higher");
+    }
     // The crews' needs (roadmap 19.2): at the start as the save had them, lived through to now, else rested at this
     // morning's end of sleep; stepped a quarter of an hour at a time with the war's night raids near the battery, the crews
     // awake while any vehicle of the battery drives, else sleeping in the routine's night.
