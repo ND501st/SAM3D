@@ -10,7 +10,7 @@
 // carried out is given again a minute into the session and the battery commander plans it from where the battery stands.
 // The seams are the regiment's evening briefing and a task's start (MissionSession::TakeSeam).
 // Not carried (left): a vehicle on a run of its own or broken down (it is back in the battery), a launcher's own regime
-// inside the order's ceiling, the crews' needs and records (but O5's marks for them, from his log, are carried).
+// inside the order's ceiling, the crews' records (their needs, 19.2, and O5's marks for them from his log, are carried).
 #pragma once
 
 #include <cmath>

@@ -38,6 +38,13 @@ struct NeedsRules {
     double day_sleep_to_h = 16.0;
     double day_sleep_quality = 0.6;  // light and noise: a day's sleep restores less
     double raid_h = 1.0;         // the sleep a night raid near the battery costs
+    double morale_start = 0.7;   // 0 to 1, where it settles back to
+    double morale_per_day = 0.05;
+    double morale_free = 0.5;    // below this it slows their work
+    double morale_per = 0.6;     // by this a unit below it
+    double morale_raid = 0.01;   // a raid near the battery
+    double morale_loss = 0.15;   // a vehicle of the battery struck out
+    double morale_kill = 0.05;   // an aircraft the battery downs
     std::vector<double> meals_h = {7.0, 13.0, 19.0};
     std::vector<double> day_meals_h = {7.0, 16.0, 23.0};  // the kitchen's hours when the rest is moved to the day
 };
@@ -47,6 +54,7 @@ struct CrewNeeds {
     double debt_h = 0.0;
     double since_meal_h = 1.0;
     bool rest_by_day = false;  // the battery's rest moved to the day (the enemy's raids by night, as told)
+    double morale = 0.7;
 };
 
 // Is the local hour `local` in the window from `from` to `to` (over midnight when from > to)?
@@ -77,17 +85,26 @@ inline void LiveThrough(CrewNeeds& n, const NeedsRules& r, double from_h, double
             }
         }
         n.debt_h = std::max(0.0, std::min(n.debt_h, 48.0));
+        const double heal = r.morale_per_day * dt / 24.0;  // back toward its level, a little each day
+        n.morale += std::max(-heal, std::min(r.morale_start - n.morale, heal));
         t += dt;
     }
 }
 
-// What their needs multiply their delays and chances by at the local hour `local`: 1 rested and fed.
+// What happens to the battery weighs on them or lifts them: raids near it, its vehicles struck out, aircraft it downs.
+inline void MoraleEvents(CrewNeeds& n, const NeedsRules& r, int raids, int losses, int kills) {
+    n.morale += static_cast<double>(kills) * r.morale_kill - static_cast<double>(raids) * r.morale_raid - static_cast<double>(losses) * r.morale_loss;
+    n.morale = std::max(0.0, std::min(n.morale, 1.0));
+}
+
+// What their needs multiply their delays and chances by at the local hour `local`: 1 rested, fed and in heart.
 inline double NeedsFactor(const CrewNeeds& n, const NeedsRules& r, double local) {
     double f = 1.0;
     f += std::max(0.0, n.awake_h - r.awake_free_h) * r.awake_per_h;
     f += std::max(0.0, n.debt_h - r.debt_free_h) * r.debt_per_h;
     f += std::max(0.0, n.since_meal_h - r.meal_free_h) * r.meal_per_h;
     if (InWindow(std::fmod(local, 24.0), r.night_from_h, r.night_to_h)) f += r.night_add;
+    f += std::max(0.0, r.morale_free - n.morale) * r.morale_per;
     return std::max(1.0, std::min(f, r.max_factor));
 }
 
@@ -98,6 +115,7 @@ inline std::string NeedsWords(const CrewNeeds& n, const NeedsRules& r) {
     if (n.awake_h > r.awake_free_h + 2.0) add("awake " + std::to_string(static_cast<int>(n.awake_h + 0.5)) + " h");
     if (n.debt_h > r.debt_free_h + 2.0) add(std::to_string(static_cast<int>(n.debt_h + 0.5)) + " h of sleep owed");
     if (n.since_meal_h > r.meal_free_h + 2.0) add("no meal for " + std::to_string(static_cast<int>(n.since_meal_h + 0.5)) + " h");
+    if (n.morale < r.morale_free - 0.05) add("the men are shaken");
     return s;
 }
 
@@ -125,7 +143,11 @@ inline bool LoadNeedsRules(const std::string& data_dir, const std::string& rel, 
                             {"sleep_to_h", &out.sleep_to_h, 0.0, 24.0},      {"sleep_quality", &out.sleep_quality, 0.0, 1.0},
                             {"raid_h", &out.raid_h, 0.0, 8.0},                {"day_sleep_from_h", &out.day_sleep_from_h, 0.0, 24.0},
                             {"day_sleep_to_h", &out.day_sleep_to_h, 0.0, 24.0},
-                            {"day_sleep_quality", &out.day_sleep_quality, 0.0, 1.0}};
+                            {"day_sleep_quality", &out.day_sleep_quality, 0.0, 1.0},
+                            {"morale_start", &out.morale_start, 0.0, 1.0},    {"morale_per_day", &out.morale_per_day, 0.0, 1.0},
+                            {"morale_free", &out.morale_free, 0.0, 1.0},      {"morale_per", &out.morale_per, 0.0, 5.0},
+                            {"morale_raid", &out.morale_raid, 0.0, 1.0},      {"morale_loss", &out.morale_loss, 0.0, 1.0},
+                            {"morale_kill", &out.morale_kill, 0.0, 1.0}};
     for (const Field& f : fields) {
         const json::Value* v = root.Find(f.key);
         if (v == nullptr || !v->Is(json::Type::Number) || v->number < f.lo || v->number > f.hi) {

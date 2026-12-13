@@ -289,7 +289,7 @@ SC_TEST("crew needs (19.2): sleep owed, meals and the night, by hand: what they 
     SC_EXPECT(campaign::LoadNeedsRules(kData, "gameplay/crew_needs.json", r, &e));
     if (!e.empty()) std::printf("    %s\n", e.c_str());
     // From reveille at 05:00, rested and unfed, to 21:00: 16 h awake, fed at 07, 13 and 19, owed 16 h x 7/24.
-    campaign::CrewNeeds n{0.0, 0.0, 0.0, false};
+    campaign::CrewNeeds n{0.0, 0.0, 0.0, false, 0.7};
     campaign::LiveThrough(n, r, 5.0, 21.0, false);
     SC_EXPECT_NEAR(n.awake_h, 16.0, 1e-9);
     SC_EXPECT_NEAR(n.since_meal_h, 2.0, 1e-9);
@@ -301,18 +301,29 @@ SC_TEST("crew needs (19.2): sleep owed, meals and the night, by hand: what they 
     const double owed = 16.0 * 7.0 / 24.0 + 8.0 * 7.0 / 24.0 - 7.0 * 0.85;
     SC_EXPECT_NEAR(n.debt_h, owed, 1e-9);
     // A raid at 02:00 costs an hour of the night.
-    campaign::CrewNeeds a = campaign::CrewNeeds{0.0, 3.0, 0.0, false}, b = a;
+    campaign::CrewNeeds a = campaign::CrewNeeds{0.0, 3.0, 0.0, false, 0.7}, b = a;
     campaign::LiveThrough(a, r, 22.0, 29.0, false);
     campaign::LiveThrough(b, r, 22.0, 29.0, false, {26.0});
     SC_EXPECT_NEAR(b.debt_h - a.debt_h, 0.85, 1e-9);
     // Rest moved to the day (the enemy by night): asleep 09-16 at 0.6 of its worth, awake the night.
-    campaign::CrewNeeds day{0.0, 3.0, 0.0, true};
+    campaign::CrewNeeds day{0.0, 3.0, 0.0, true, 0.7};
     campaign::LiveThrough(day, r, 5.0, 29.0, false);
     SC_EXPECT_NEAR(day.debt_h, 3.0 + 24.0 * 7.0 / 24.0 - 7.0 * 0.6, 1e-9);
     SC_EXPECT_NEAR(day.awake_h, 13.0, 1e-9);        // up since 16:00
     SC_EXPECT_NEAR(day.since_meal_h, 6.0, 1e-9);    // fed at 16 and 23, not at the sleepers' 13
     // On duty all night and day: 30 h awake, no sleep; at 04:00 the body's low: slower, up to the cap.
-    campaign::CrewNeeds d{0.0, 0.0, 0.0, false};
+    // Morale: two vehicles lost and five raids near: 0.7 - 0.3 - 0.05 = 0.35, under the 0.5 it starts to slow at; a kill lifts
+    // it; a day heals 0.05 of what is lost.
+    campaign::CrewNeeds m;
+    campaign::MoraleEvents(m, r, 5, 2, 0);
+    SC_EXPECT_NEAR(m.morale, 0.35, 1e-9);
+    SC_EXPECT_NEAR(campaign::NeedsFactor(campaign::CrewNeeds{0.0, 0.0, 0.0, false, 0.35}, r, 12.0), 1.0 + 0.15 * 0.6, 1e-9);
+    SC_EXPECT(campaign::NeedsWords(m, r).find("shaken") != std::string::npos);
+    campaign::MoraleEvents(m, r, 0, 0, 1);
+    SC_EXPECT_NEAR(m.morale, 0.4, 1e-9);
+    campaign::LiveThrough(m, r, 5.0, 29.0, false);
+    SC_EXPECT_NEAR(m.morale, 0.45, 1e-9);
+    campaign::CrewNeeds d{0.0, 0.0, 0.0, false, 0.7};
     campaign::LiveThrough(d, r, 5.0, 35.0, true);
     SC_EXPECT_NEAR(d.awake_h, 30.0, 1e-9);
     const double f = 1.0 + (30.0 - 16.0) * 0.04 + (30.0 * 7.0 / 24.0 - 5.5) * 0.03 + std::max(0.0, d.since_meal_h - 6.0) * 0.02;

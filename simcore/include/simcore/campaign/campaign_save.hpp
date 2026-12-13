@@ -481,6 +481,7 @@ inline std::string CampaignSaveJson(const CampaignSave& s) {
         Put(n, "debt_h", Num(b.needs.debt_h));
         Put(n, "since_meal_h", Num(b.needs.since_meal_h));
         if (b.needs.rest_by_day) Put(n, "rest_by_day", Bool(true));
+        Put(n, "morale", Num(b.needs.morale));
         Put(bj, "needs", n);
     }
     if (!b.regiment_cp.empty()) Put(bj, "regiment_cp", Str(b.regiment_cp));
@@ -594,6 +595,7 @@ inline bool LoadCampaignSaveJson(const std::string& text, CampaignSave& out, std
         b.needs.debt_h = Num(*n, "debt_h", b.needs.debt_h);
         b.needs.since_meal_h = Num(*n, "since_meal_h", b.needs.since_meal_h);
         b.needs.rest_by_day = Flag(*n, "rest_by_day");
+        b.needs.morale = Num(*n, "morale", b.needs.morale);
     }
     b.regiment_cp = Str(*bj, "regiment_cp");
     b.relay_place = Str(*bj, "relay_place");

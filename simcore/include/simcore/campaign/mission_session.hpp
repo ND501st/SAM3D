@@ -2778,7 +2778,7 @@ private:
         needs_offset_h_ = std::fmod(local0 - std::fmod(h0_, 24.0) + 48.0, 24.0);
         const double now = LocalOfCampaign(h0_);
         double from = std::floor((now - needs_rules_.sleep_to_h) / 24.0) * 24.0 + needs_rules_.sleep_to_h;  // the last reveille
-        crew_needs_ = CrewNeeds{0.0, 0.0, 0.0, false};
+        crew_needs_ = CrewNeeds{0.0, 0.0, 0.0, false, needs_rules_.morale_start};
         if (d.battery != nullptr && d.battery->has_needs) {
             crew_needs_ = d.battery->needs;
             from = std::min(now, LocalOfCampaign(d.battery->campaign_h));
@@ -2787,7 +2787,17 @@ private:
         LiveThrough(crew_needs_, needs_rules_, from, now, false, Alarms(from, now));
         needs_at_h_ = now;
         needs_on_ = true;
+        morale_raids_ = campaign_->ObservedRaids().size();  // what came before the session is in the morale it starts with
+        morale_lost_ = VehiclesLost();
+        morale_kills_ = campaign_->KillsByPlayer();
         ApplyNeeds();
+    }
+    int VehiclesLost() const {
+        int n = 0;
+        if (runner_->GetBattery() != nullptr) {
+            for (const Battery::Vehicle& v : runner_->GetBattery()->Vehicles()) n += v.destroyed ? 1 : 0;
+        }
+        return n;
     }
     void StepNeeds() {
         const double now = LocalOfCampaign(h0_ + runner_->Time() / 3600.0);
@@ -2806,6 +2816,15 @@ private:
         }
         LiveThrough(crew_needs_, needs_rules_, needs_at_h_, now, driving, Alarms(needs_at_h_, now));
         needs_at_h_ = now;
+        // What happened to the battery since (19.2's morale): the raids near it, its vehicles struck out, its kills.
+        int raids = 0;
+        const std::vector<airwar::ObservedRaid>& seen = campaign_->ObservedRaids();
+        for (; morale_raids_ < seen.size(); ++morale_raids_) raids += seen[morale_raids_].near_battery ? 1 : 0;
+        const int lost = VehiclesLost();
+        const int kills = campaign_->KillsByPlayer();
+        MoraleEvents(crew_needs_, needs_rules_, raids, std::max(0, lost - morale_lost_), std::max(0, kills - morale_kills_));
+        morale_lost_ = lost;
+        morale_kills_ = kills;
         ApplyNeeds();
     }
     void ApplyNeeds() {
@@ -3226,6 +3245,8 @@ private:
     NeedsRules needs_rules_;        // 19.2: the crews' needs (crew_needs.hpp)
     CrewNeeds crew_needs_;
     bool needs_on_ = false, needs_said_ = false;
+    std::size_t morale_raids_ = 0;  // the raids counted, and the vehicles lost and aircraft downed counted (19.2's morale)
+    int morale_lost_ = 0, morale_kills_ = 0;
     int needs_reports_ = 0;
     double needs_offset_h_ = 0.0;   // campaign hours to hours from the first day's local midnight
     double needs_at_h_ = 0.0;       // lived through to here (those hours)
