@@ -3827,7 +3827,7 @@ private:
             if (gap_h >= 0.0) {
                 ++patterns_.double_taps;
                 patterns_.double_tap_gap_h = std::max(patterns_.double_tap_gap_h, gap_h);
-                if (patterns_.double_taps == kDoubleTapsTold) {
+                if (patterns_.double_taps == kDoubleTapsTold && data_.tuning.Get("analysts.mode") >= 1.0) {
                     Log("own_intel", "analysts", "The enemy strikes his targets again: twice now a second raid on the same object within " +
                                                      std::to_string(static_cast<long long>(std::llround(patterns_.double_tap_gap_h * 60.0))) +
                                                      " min of the first.", true);
@@ -3911,8 +3911,10 @@ private:
         const int aim = AimSeen(observed_, data_.theatre.objects, data_.faction.aims, now_h_, kAimWindowH, kAimRaids, kAimShare);
         if (aim >= 0 && aim != told_aim_) {
             told_aim_ = aim;
-            Log("own_intel", "analysts", "By the raids of the last two days the enemy is " + data_.faction.aims[static_cast<std::size_t>(aim)].estimate + ".",
-                true);
+            if (data_.tuning.Get("analysts.mode") >= 1.0) {
+                Log("own_intel", "analysts", "By the raids of the last two days the enemy is " + data_.faction.aims[static_cast<std::size_t>(aim)].estimate + ".",
+                    true);
+            }
         }
     }
 

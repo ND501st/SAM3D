@@ -1019,6 +1019,7 @@ struct TuningTable {
             {"roles.mode", 0.0},                // 13.3: the worth of what a loss would cut (0: off until balanced, 13.8)
             {"roles.worth_weight", 1.0},        // added to a candidate's worth per unit of supply its loss would cut
             {"reach.mode", 1.0},                // 0: before roadmap 21.1 (a save made before it has no key)
+            {"analysts.mode", 1.0},             // 13.1, 18.3: the analysts' lines on war aims and double taps (0: a save before them)
             {"reach.march_seen_per_h", 0.3},    // the chance of a pilot's report of it each hour on the road
             {"reach.march_seen_sigma_m", 2000.0},  // the report's error
             {"reach.march_seen_delay_h", 1.0},  // from the sighting to the enemy's intelligence (the debrief)

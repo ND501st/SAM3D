@@ -47,6 +47,8 @@
 // superiority) and replays with reach.mode 0.
 // A save without "roles_mode" was made before roadmap 13.3 (the worth of what a loss would cut) and replays with
 // roles.mode 0.
+// A save without "analysts_mode" was made before our analysts said the enemy's war aim (13.1) and his double taps
+// (18.3) and replays with analysts.mode 0: its journal as it was.
 // A save without "ad_strategy_mode" was made before track F's F4.1 (our air defence commanders' sector priorities,
 // docs/fronts/04_AIR_DEFENCE_STRATEGY.md) and replays with ad_strategy.mode 0, as it was played: the priorities are our
 // side's pipeline's, rebuilt from the campaign's history on a load. From track F's F4.2 a save at ad_strategy.mode 1 holds
@@ -531,6 +533,7 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
     Put(root, "ad_strategy_mode", Num(c.Data().tuning.Get("ad_strategy.mode")));
     Put(root, "reach_mode", Num(c.Data().tuning.Get("reach.mode")));
     Put(root, "roles_mode", Num(c.Data().tuning.Get("roles.mode")));
+    Put(root, "analysts_mode", Num(c.Data().tuning.Get("analysts.mode")));
     Put(root, "clock", Str(c.Clock()));
     json::Value actions = Arr();
     for (const CampaignAction& a : c.Actions()) {
@@ -686,6 +689,8 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
     const double reach_mode = r.Number(root, "reach_mode", 0.0);
     // And the worth of what a loss would cut (roadmap 13.3): a save made before it has no key.
     const double roles_mode = r.Number(root, "roles_mode", 0.0);
+    // And our analysts' lines on the war's aim and the double taps (13.1, 18.3).
+    const double analysts_mode = r.Number(root, "analysts_mode", 0.0);
     const std::string theatre = r.String(root, "theatre_file");
     const std::string faction = r.String(root, "faction_file");
     const unsigned seed = static_cast<unsigned>(r.Number(root, "seed", 1.0));
@@ -801,6 +806,7 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
     data.tuning.values["ad_strategy.mode"] = ad_strategy_mode;
     data.tuning.values["reach.mode"] = reach_mode;
     data.tuning.values["roles.mode"] = roles_mode;
+    data.tuning.values["analysts.mode"] = analysts_mode;
     AirCampaign c;
 
     if (!c.Init(data, seed, error)) return false;
