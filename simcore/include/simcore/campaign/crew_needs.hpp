@@ -3,7 +3,7 @@
 // The crew's needs (roadmap 19.2, docs/campaign/06_THE_CREW_AS_PEOPLE.md section 3), first form: how long they have been
 // awake, the sleep they are owed and the hours since a meal, carried through the campaign from task to task, and what they
 // do to the pace of their work: one factor on every delay and chance, as stress is. In the field they sleep in the night's
-// routine window, less a night raid near the battery, and eat at the meal hours; on duty in a session they do not sleep.
+// routine window, less a night raid near the battery, and eat at the meal hours; while the battery drives they do not.
 // Rules from data/gameplay/crew_needs.json (game values until research step 19.0 finds sourced figures).
 //
 // Hours are counted from local midnight of the war's first day, so local_h = fmod(t, 24).
@@ -23,7 +23,7 @@ struct NeedsRules {
     double awake_free_h = 16.0;  // awake this long without slowing
     double awake_per_h = 0.04;   // slower by this a further hour awake
     double sleep_need_h = 7.0;   // a day's
-    double debt_free_h = 2.0;
+    double debt_free_h = 5.5;  // an ordinary day owes about this by its evening
     double debt_per_h = 0.03;    // slower by this an hour of sleep owed
     double meal_free_h = 6.0;
     double meal_per_h = 0.02;    // slower by this a further hour without a meal

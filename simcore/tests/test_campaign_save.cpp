@@ -294,7 +294,7 @@ SC_TEST("crew needs (19.2): sleep owed, meals and the night, by hand: what they 
     SC_EXPECT_NEAR(n.awake_h, 16.0, 1e-9);
     SC_EXPECT_NEAR(n.since_meal_h, 2.0, 1e-9);
     SC_EXPECT_NEAR(n.debt_h, 16.0 * 7.0 / 24.0, 1e-9);
-    SC_EXPECT_NEAR(campaign::NeedsFactor(n, r, 21.0), 1.0 + (16.0 * 7.0 / 24.0 - 2.0) * 0.03, 1e-9);
+    SC_EXPECT_NEAR(campaign::NeedsFactor(n, r, 21.0), 1.0, 1e-9);  // an ordinary day's owed sleep slows nobody
     // Then the night's window (22-05) asleep: awake again from 05, the debt paid down by 7 h x 0.85.
     campaign::LiveThrough(n, r, 21.0, 29.0, false);
     SC_EXPECT_NEAR(n.awake_h, 0.0, 1e-9);
@@ -309,7 +309,7 @@ SC_TEST("crew needs (19.2): sleep owed, meals and the night, by hand: what they 
     campaign::CrewNeeds d{0.0, 0.0, 0.0};
     campaign::LiveThrough(d, r, 5.0, 35.0, true);
     SC_EXPECT_NEAR(d.awake_h, 30.0, 1e-9);
-    const double f = 1.0 + (30.0 - 16.0) * 0.04 + (30.0 * 7.0 / 24.0 - 2.0) * 0.03 + std::max(0.0, d.since_meal_h - 6.0) * 0.02;
+    const double f = 1.0 + (30.0 - 16.0) * 0.04 + (30.0 * 7.0 / 24.0 - 5.5) * 0.03 + std::max(0.0, d.since_meal_h - 6.0) * 0.02;
     SC_EXPECT_NEAR(campaign::NeedsFactor(d, r, 35.0), std::min(2.0, f), 1e-9);
     SC_EXPECT(campaign::NeedsFactor(d, r, 28.0) > campaign::NeedsFactor(d, r, 35.0));  // the low hours
     SC_EXPECT(campaign::NeedsWords(d, r).find("awake 30 h") == 0 && campaign::NeedsWords(campaign::CrewNeeds(), r).empty());
@@ -333,7 +333,7 @@ SC_TEST("crew needs (19.2): the campaign's session carries them, slows the crews
     SC_EXPECT(a.NeedsOn() && a.Runner().NeedsFactor() >= 1.0);
     const double awake0 = a.Needs().awake_h;
     SC_EXPECT(awake0 > 0.0);  // awake since the morning's reveille
-    for (int i = 0; i < 600; ++i) a.Step(1.0);
+    for (int i = 0; i < 1200; ++i) a.Step(0.5);
     const campaign::BatteryState s = a.BatteryNow();
     SC_EXPECT(s.has_needs && s.needs.awake_h >= awake0);
     // A save from a tired evening: the resumed crews slower, the save read back.
