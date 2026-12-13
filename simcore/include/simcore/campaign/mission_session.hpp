@@ -2841,6 +2841,7 @@ private:
         if (runner_->GetBattery() == nullptr) return;
         for (const Battery::Vehicle& v : runner_->GetBattery()->Vehicles()) {
             if (v.def.kind != BatteryVehicleKind::Launcher || v.def.own || v.def.callsign.empty()) continue;
+            if (osa_ && v.def.callsign == osa_callsign_) continue;  // the player's Osa beside the post: nobody speaks for it
             runner_->SayOnBatteryNet(v.def.callsign, "Comrade captain, the crews: " + words + ". Expect slower work.", kTiredSaidS);
             needs_reports_++;
             return;
