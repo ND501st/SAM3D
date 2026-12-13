@@ -408,6 +408,10 @@ SC_TEST("crew experience (19.4): the battery's crews rise a class for every thre
     a.Runner().SetCrewExperience(9);
     SC_EXPECT(a.Runner().CrewExperience() == 4);
     for (const ScenarioCrew& c : a.Runner().Def().crew) SC_EXPECT(c.skill.empty() || c.skill == "master");
+    a.Step(0.1);  // the battery's fire up: the launchers' crews quicker with it
+    a.Runner().SetCrewExperience(2);
+    SC_EXPECT(a.Runner().GetBatteryFire() == nullptr || a.Runner().GetBatteryFire()->Shooters().empty() ||
+              a.Runner().GetBatteryFire()->Shooters().front().time_scale < 1.0);
     a.Runner().SetCrewExperience(0);
     for (std::size_t i = 0; i < own.size(); ++i) SC_EXPECT(a.Runner().Def().crew[i].skill == own[i].skill);
 }

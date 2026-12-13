@@ -476,6 +476,7 @@ public:
                 crew_[i].SetSkill(sk, def_.seed * 7919u + static_cast<unsigned>(i) * 104729u + 17u);
             }
         }
+        FireExperience();
     }
     int CrewExperience() const { return experience_steps_; }
     const AcmiWriter& Acmi() const { return acmi_; }
@@ -17788,6 +17789,7 @@ private:
             battery_fire_ = std::make_unique<BatteryFire>(tuning, reach);
             battery_fire_->SetGround(&world_.GetTerrain(), &world_.Frame());  // they see as our Osa does (roadmap R6)
             battery_fire_->SetNeedsFactor(needs_factor_);
+            FireExperience();
             battery_fire_->SetAutonomous(def_.battery_commander == "none" || (!c2_ && !post_));
             battery_fire_rng_.seed(def_.seed * 4099u + 7u);
         }
@@ -19612,6 +19614,14 @@ private:
     };
     static constexpr double kStressFallS = 40.0;
     double needs_factor_ = 1.0;  // 19.2: the crew's needs on the pace of their work (SetNeedsFactor)
+    // The launchers' crews carry the battery's experience as the crews at the posts do: their times by the tier's
+    // reaction against the reference class2's (battery_fire.hpp).
+    void FireExperience() {
+        if (!battery_fire_ || !def_.has_skills) return;
+        const SkillTier* ref = def_.skills.Find("class2");
+        const SkillTier* now = def_.skills.Find(experience_steps_ <= 0 ? "class2" : experience_steps_ == 1 ? "class1" : "master");
+        if (ref != nullptr && now != nullptr && ref->reaction_s > 0.0) battery_fire_->SetCrewTimeScale(now->reaction_s / ref->reaction_s);
+    }
     int experience_steps_ = 0;   // the crews' experience above the scenario's tiers (SetCrewExperience)
     std::vector<std::string> base_skills_;
     static constexpr double kNearBurstM = 500.0;  // an ARM bursting within this of the vehicle: felt by everyone in it
