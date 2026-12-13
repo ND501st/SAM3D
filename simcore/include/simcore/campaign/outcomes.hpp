@@ -15,7 +15,8 @@
 //     phase's threshold); and (track F, F6.2, docs/fronts/06_BALANCE.md section 4) the enemy's air front in the battery's
 //     sector: the hours its gates stood shut only for the battery's entry (with every other gate open, they would have
 //     held without it), the air front's delay the battery bought, and the steps it made there meanwhile.
-// Left: each package planned again without the battery's entry (what was added for it).
+//   - What was added for the battery (roadmap 13.6, outcomes.replan): each package planned again without its entry, so the
+//     SEAD, decoys, ARMs, aircraft and route it brought for the battery show as the difference.
 #pragma once
 
 #include <algorithm>
