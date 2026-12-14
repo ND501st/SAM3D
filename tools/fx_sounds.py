@@ -3,9 +3,9 @@ afterburner, rocket motors, gun bursts, sonic booms, cluster ripples, fire and t
 
     python tools/fx_sounds.py [--out art/fx/sounds] [--only NAME ...] [--spectrograms [DIR]] [--check]
 
-Every sample is synthesised here from seeded noise (numpy only), so the project owns them and a rerun gives the same
-files: 48 kHz, 16-bit, mono (the game places each sound in the world itself). A sound's loudness in the world is not in
-the file: every file peaks at -1 dBFS, and the level at its reference distance is in data/fx/effects.json; the game
+Seeded synthesis and the recordings in art/fx/recorded/PROVENANCE.md produce repeatable files with numpy alone.
+They are 48 kHz, 16-bit, mono (the game places each sound in the world itself). A sound's loudness in the world is not in
+the file: every file peaks at -1 dBFS, and the level at its reference distance is in data/fx/sounds.json. The game
 delays, Doppler-shifts, filters and mixes it (simcore/fx/acoustics.hpp). The list of files, which of them loop and
 their lengths is written beside them (sounds.json; tools/ue_make_fx_assets.py sets looping from it).
 
@@ -60,6 +60,11 @@ def time_axis(n):
 
 def rms(x):
     return float(np.sqrt(np.mean(np.square(x)))) if len(x) else 0.0
+
+
+def unit_rms(x):
+    """Balance independent layers by energy before setting the final peak."""
+    return x / max(rms(x), 1e-12)
 
 
 def fit(x, n):
@@ -402,68 +407,65 @@ def loop_tones(n, freqs_hz):
     return [max(round(f * length_s), 1) / length_s for f in freqs_hz]
 
 
+def moving_band(n, rng, lo, hi, rate, depth_db):
+    """One band of a continuous loop, with its own irregular swells."""
+    x = bandpass(rng.normal(size=n), lo, hi, circular=True)
+    return unit_rms(x * slow_wobble(n, rng, rate, depth_db, circular=True))
+
+
 def jet_roar(name, peak_hz, harsh_db, length_s=6.0):
-    """The exhaust's mixing noise, heard from behind: a broad hump of noise (peak_hz 150-400 Hz), with the shock
-    noise of a hot, fast jet riding on it (harsh_db) and slow turbulent swells. Loops."""
+    """Low rolling exhaust with a faster, ragged edge. Keep some bite on small speakers."""
     rng = rng_for(name)
     n = seconds(length_s)
-    lp = np.log2(peak_hz)
-
-    def shape(f):
-        lf = np.log2(f)
-        hump = np.where(lf < lp, -10.0 * np.abs(lp - lf) ** 1.2, -6.5 * (lf - lp))
-        shock = harsh_db * np.exp(-((lf - np.log2(1600.0)) / 1.1) ** 2)
-        return hump + shock
-    x = shaped_noise(n, rng, shape, circular=True)
-    x *= slow_wobble(n, rng, 1.5, 1.5, circular=True) * slow_wobble(n, rng, 7.0, 0.8, circular=True)
-    return finish_loop(x)
+    roll = moving_band(n, rng, 38, peak_hz, 1.1, 4.5)
+    # Two broad resonances swell independently. They give the pass a shifting, throaty
+    # middle without baking a second flyby's pitch sweep into the loop.
+    body = moving_band(n, rng, 1.10 * peak_hz, 2.5 * peak_hz, 3.6, 6.0)
+    throat = moving_band(n, rng, 2.2 * peak_hz, 3.8 * peak_hz, 6.2, 8.0)
+    throat = unit_rms(bandpass(throat, 2.2 * peak_hz, 3.8 * peak_hz, order=4, circular=True))
+    edge = moving_band(n, rng, 520, 2450, 11.0, 6.0)
+    # Let the high end break up on the louder crests instead of a constant sheet of hiss.
+    grit = edge * (0.68 + 0.32 * np.abs(roll))
+    x = 0.52 * roll + 0.82 * body + 0.91 * throat + 0.38 * 10 ** (harsh_db / 20.0) * grit
+    return finish_loop(np.tanh(0.23 * x))
 
 
 def jet_whine(name, shaft_hz, blade_pass_hz, length_s=4.0):
-    """The front of a jet engine: the fan's blade-pass tone and its harmonics, and the buzz-saw tones (the shaft's
-    harmonics, from supersonic fan tips), wavering a little together, over a thin hiss. Loops."""
+    """Intake rush with a little engine colour. The moving source adds Doppler in the game."""
     rng = rng_for(name)
     n = seconds(length_s)
-    # The engine's speed wanders by about 0.2 % (zero mean over the loop, so every tone still ends on a whole cycle).
-    w = lowpass(rng.normal(size=n), 0.7, circular=True)
-    w = (w - w.mean()) / max(np.std(w), 1e-12)
-    wander = 1.0 + 0.002 * w
-    phase_base = 2 * np.pi * (np.cumsum(wander) - wander[0]) / SR
-    x = np.zeros(n)
-    blade = loop_tones(n, [blade_pass_hz * k for k in (1, 2, 3)])
-    for f, amp in zip(blade, (1.0, 0.35, 0.12)):
-        x += amp * np.sin(f * phase_base + rng.uniform(0, 2 * np.pi))
-    for f in loop_tones(n, [shaft_hz * h for h in range(6, 28)]):
-        x += rng.uniform(0.02, 0.12) * np.sin(f * phase_base + rng.uniform(0, 2 * np.pi))
-    hiss = bandpass(rng.normal(size=n), blade_pass_hz * 0.7, blade_pass_hz * 1.5, circular=True)
-    x = x / np.abs(x).max() + 0.25 * hiss / max(np.abs(hiss).max(), 1e-9)
-    x *= slow_wobble(n, rng, 2.0, 1.0, circular=True)
-    return finish_loop(x)
+    rush = moving_band(n, rng, 1.3 * shaft_hz, 5 * shaft_hz, 2.0, 4.0)
+    breath = moving_band(n, rng, 0.68 * blade_pass_hz, 1.33 * blade_pass_hz, 5.0, 3.0)
+    # One shared speed drift with zero net phase error at the wrap.
+    drift = lowpass(rng.normal(size=n), 1.2, circular=True)
+    phase = 2 * np.pi * (time_axis(n) + 0.007 * np.cumsum(unit_rms(drift - drift.mean())) / SR)
+    tones = np.zeros(n)
+    for f in loop_tones(n, [shaft_hz * h for h in (2, 3, 4, 5)] + [blade_pass_hz]):
+        tones += np.sin(f * phase + rng.uniform(0, 2 * np.pi)) * slow_wobble(n, rng, 3, 5, circular=True)
+    return finish_loop(rush + 0.53 * breath + 0.39 * unit_rms(tones))
 
 
 def afterburner(name, length_s=4.0):
     """An afterburner's roar: lower and rougher than military power, crackling and popping. Loops."""
     rng = rng_for(name)
     n = seconds(length_s)
-    roar = shaped_noise(n, rng, lambda f: np.where(f < 120, -8 * np.log2(120 / f), -5.5 * np.log2(f / 120)), circular=True)
-    crack = highpass(crackle(n, rng, 160.0, 0.6, circular=True), 400.0, circular=True)
-    x = roar / np.abs(roar).max() + 0.45 * crack / np.abs(crack).max()
-    x *= slow_wobble(n, rng, 4.0, 2.0, circular=True)
-    return finish_loop(soft_clip(x / np.abs(x).max(), 1.5))
+    roll = moving_band(n, rng, 34, 118, 2.0, 4)
+    tear = moving_band(n, rng, 160, 940, 8.0, 5)
+    pops = crackle(n, rng, 180.0, 0.9, circular=True)
+    grit = unit_rms(bandpass(pops, 155, 2800, circular=True))
+    return finish_loop(np.tanh(0.32 * (roll + 0.62 * tear + 0.34 * grit)))
 
 
 def rocket_motor(name, peak_hz, length_s=3.0):
-    """A solid rocket motor's exhaust: a harsh broadband roar peaking high (a small, very fast jet) with heavy crackle.
-    Loops."""
+    """A rougher, more percussive exhaust than the aircraft, with a low rolling floor."""
     rng = rng_for(name)
     n = seconds(length_s)
-    lp = np.log2(peak_hz)
-    roar = shaped_noise(n, rng, lambda f: np.where(np.log2(f) < lp, -9.0 * (lp - np.log2(f)), -4.5 * (np.log2(f) - lp)),
-                        circular=True)
-    crack = highpass(crackle(n, rng, 400.0, 0.35, circular=True), 600.0, circular=True)
-    x = roar / np.abs(roar).max() + 0.6 * crack / np.abs(crack).max()
-    x *= slow_wobble(n, rng, 9.0, 1.5, circular=True)
-    return finish_loop(soft_clip(x / np.abs(x).max(), 2.0))
+    body = moving_band(n, rng, 0.27 * peak_hz, peak_hz, 3, 4)
+    rasp = moving_band(n, rng, peak_hz, 5.4 * peak_hz, 14, 5)
+    rumble = moving_band(n, rng, 40, 148, 5, 5)
+    pops = crackle(n, rng, 400.0, 0.65, circular=True)
+    grit = unit_rms(bandpass(pops, 220, 4700, circular=True))
+    return finish_loop(np.tanh(0.27 * (body + 0.86 * rasp + 0.93 * rumble + 0.46 * grit)))
 
 
 def propeller(name, blade_hz, harmonics=12, length_s=4.0):
@@ -502,9 +504,14 @@ def gun_shot(rng, calibre_mm, n):
     gun's body ringing briefly, and the mechanism's clank."""
     scale = calibre_mm / 23.0
     blast = lowpass(friedlander(n, 0.0011 * scale, b=1.3), 9000.0 / scale, order=1)
-    body = bandpass(rng.normal(size=n), 120.0 / scale, 3500.0) * envelope(n, 0.0008, 0.05 * scale ** 0.7)
+    # Stagger the short bass and midrange decays. The different takes overlap through the loop.
+    body = bandpass(rng.normal(size=n), 145.0 / scale, 1590.0 / scale) * envelope(n, 0.0006, 0.046 * scale)
+    knock = bandpass(rng.normal(size=n), 74.0 / scale, 310.0 / scale) * envelope(n, 0.001, 0.092 * scale)
     clank = bandpass(rng.normal(size=n), 1500.0, 6000.0) * envelope(n, 0.0005, 0.012)
-    return blast / np.abs(blast).max() + 0.45 * body / np.abs(body).max() + 0.08 * clank / np.abs(clank).max()
+    # The short shared transient keeps a rhythm even when the longer layers overlap.
+    snap = np.sin(2 * np.pi * (245.0 / scale) * time_axis(n)) * envelope(n, 0.00015, 0.008 * scale)
+    return (normalise(blast) + 0.5 * snap + 0.46 * normalise(body)
+            + 0.26 * normalise(knock) + 0.13 * normalise(clank))
 
 
 def gun_burst_loop(name, calibre_mm, rounds_per_s, length_s=3.0):
@@ -516,24 +523,30 @@ def gun_burst_loop(name, calibre_mm, rounds_per_s, length_s=3.0):
     n = int(round(count * SR / rounds_per_s))
     period = n / count
     shot_n = seconds(0.25)
-    shots = [gun_shot(rng, calibre_mm, shot_n) for _ in range(6)]
+    shots = [gun_shot(rng, calibre_mm, shot_n) for _ in range(16)]
     out = np.zeros(n + 2 * shot_n)
     for i in range(count):
         at = int(round(i * period + rng.uniform(-0.04, 0.04) * period)) % n
         out[at:at + shot_n] += rng.uniform(0.75, 1.0) * shots[rng.integers(len(shots))]
     out = wrap_round(out, n)
-    bed = lowpass(rng.normal(size=n), 600.0, circular=True) * slow_wobble(n, rng, 1.0, 2.0, circular=True)
-    out += 0.3 * rms(out) * bed / max(rms(bed), 1e-12)
-    return finish_loop(soft_clip(out / np.abs(out).max(), 1.6))
+    # Early reflections stay inside the loop. The diffuse wash continues into the separate tail.
+    early = lowpass(out, 1350, circular=True)
+    bed = moving_band(n, rng, 46, 245, 5, 4)
+    out += 0.16 * np.roll(early, seconds(0.037)) + 0.085 * np.roll(early, seconds(0.081))
+    out += 0.23 * rms(out) * bed
+    out *= slow_wobble(n, rng, 8.0, 2.0, circular=True)
+    return finish_loop(soft_clip(normalise(out, 0.0), 1.65))
 
 
-def gun_burst_tail(name, calibre_mm):
+def gun_burst_tail(name):
     """What follows the last round: the echo of the burst off the country, rolling away."""
     rng = rng_for(name)
     n = seconds(2.5)
-    x = gun_shot(rng, calibre_mm, n) * 0.4
-    x += 0.8 * outdoor_tail(n, rng, 1.8, 700.0)
-    x = echoes(x, rng, 4, 0.15, 1.2, 0.5, 600.0)
+    # Start with the residual sound of a burst, avoiding a false extra strike on release.
+    x = bandpass(rng.normal(size=n), 75.0, 520.0) * envelope(n, 0.001, 1.55)
+    scatter = bandpass(rng.normal(size=n), 310.0, 1600.0) * envelope(n, 0.0005, 0.56)
+    x += 0.42 * scatter * slow_wobble(n, rng, 30, 5)
+    x = echoes(x, rng, 6, 0.09, 0.72, 0.36, 530)
     return finish_one_shot(x, 0.3)
 
 
@@ -542,8 +555,9 @@ def gun_single(name, calibre_mm):
     rng = rng_for(name)
     n = seconds(2.0)
     x = gun_shot(rng, calibre_mm, n)
-    x += 0.2 * outdoor_tail(n, rng, 1.4, 500.0)
-    x = echoes(x, rng, 3, 0.2, 1.0, 0.3, 700.0)
+    x += 0.28 * normalise(outdoor_tail(n, rng, 1.55, 390))
+    x += 0.16 * normalise(outdoor_tail(n, rng, 0.54, 1800))
+    x = echoes(x, rng, 7, 0.068, 0.63, 0.21, 760)
     return finish_one_shot(soft_clip(x / np.abs(x).max(), 1.4), 0.3)
 
 
@@ -558,25 +572,27 @@ def bullet_crack(name):
 
 # ---------------------------------------------------------------- one-shots
 def missile_launch(name):
-    """A SAM leaving its launcher: the igniter's crack, the motor's roar coming up in a quarter second, a few seconds of
-    the boost going away (the game then plays the motor's loop, Doppler-shifted, where the missile is)."""
+    """A short launch cue with a sharp front and a receding wash. The moving loop plays separately."""
     rng = rng_for(name)
     n = seconds(3.5)
     t = time_axis(n)
-    roar = rocket_motor(name + '_roar', 700.0)
+    roar = rocket_motor(name + '_roar', 325.0)
     roar = np.tile(roar, int(np.ceil(n / len(roar))))[:n]
-    # going away fast: 500 m off within 2 s, 1 km within 3 s (spreading alone takes 30 dB off the roar)
-    env = np.minimum(t / 0.25, 1.0) * np.exp(-np.maximum(t - 0.5, 0.0) / 0.65)
-    ignite = fit(airburst(name + '_ignite', 0.4), n) * 0.9
-    thump = lowpass(rng.normal(size=n), 150.0) * envelope(n, 0.01, 0.8)
-    x = roar * env + ignite + 0.6 * thump / np.abs(thump).max()
+    # A short, dry front followed by a wider swell. The top dies away first.
+    env = np.minimum(t / 0.15, 1.0) * np.exp(-np.maximum(t - 0.32, 0.0) / 0.60)
+    low = lowpass(roar, 425)
+    wash = low + (roar - low) * np.exp(-t / 0.66)
+    ignite = fit(airburst(name + '_ignite', 0.4), n)
+    thump = bandpass(rng.normal(size=n), 47.0, 180.0) * envelope(n, 0.006, 0.69)
+    x = 0.86 * wash * env + ignite + 0.69 * normalise(thump)
+    x = echoes(x, rng, 3, 0.075, 0.34, 0.25, 630)
     return finish_one_shot(soft_clip(x / np.abs(x).max(), 1.5), 0.5)
 
 
 def bomb_rush(name):
     """A bomb's fall heard in its last seconds: a rushing, tearing air noise rising in pitch and loudness; it ends
     loud, on the impact (the explosion covers its end). Short overlapping frames of band-passed noise, their centre
-    rising from 300 Hz to 1.8 kHz (Hann windows at half overlap sum to one: no flutter)."""
+    rising from 210 Hz to 1.1 kHz (Hann windows at half overlap sum to one: no flutter)."""
     rng = rng_for(name)
     n = seconds(3.0)
     t = time_axis(n)
@@ -587,11 +603,12 @@ def bomb_rush(name):
     acc = np.zeros(n + 2 * frame)
     for a in range(0, n + frame, hop):
         u = min(max((a - hop) / n, 0.0), 1.0)
-        f = 300.0 + 1500.0 * u ** 2
+        f = 210.0 + 890.0 * u ** 2
         seg = bandpass(noise[a:a + frame], f * 0.6, f * 1.6)
         acc[a:a + frame] += seg / max(rms(seg), 1e-12) * window          # every frame as loud: the envelope rules
     x = acc[frame:frame + n]                                             # the first frames only ramp the sum up
-    x = lowpass(x, 6000.0) * (0.15 + (t / t[-1]) ** 3)
+    gust = bandpass(rng.normal(size=n), 70, 340) * slow_wobble(n, rng, 6, 5)
+    x = (lowpass(x, 4000.0) + 0.62 * unit_rms(gust)) * (0.15 + (t / t[-1]) ** 3)
     return normalise(fade(x, 0.002, 0.02))
 
 
@@ -677,6 +694,22 @@ def recorded_loop(file, flatten=False, lowpass_hz=None):
     return finish_loop(x)
 
 
+def rotor_loop(file, distant=False):
+    """Keep the pulse of the recording. The lake take needs less turbine and background hiss."""
+    x = recorded(file)
+    if distant:
+        # The distant take has a very audible sweep above the rotor. Keep the soft underlying beat.
+        x = lowpass(x, 365.0, order=4, circular=True)
+        # Let a softened pulse carry across the crossfade, with whole cycles at the wrap.
+        phase = 2 * np.pi * loop_tones(len(x), [11.7])[0] * time_axis(len(x))
+        x *= 1.0 + 0.35 * np.cos(phase) + 0.11 * np.cos(2 * phase)
+    else:
+        # Bring out the low part of each existing slap, without a second, drifting pulse train.
+        body = bandpass(x, 78.0, 182.0, circular=True)
+        x = x + 0.50 * rms(x) * unit_rms(body)
+    return finish_loop(flatten_level(x))
+
+
 def blast_tail(file, start_s=3.0, length_s=11.0, decay_db_per_s=3.0, lowpass_hz=700.0):
     """The rolling of a far blast from the NPS thunder (after its first crack and peal): the rain's hiss under it
     filtered off (above 2 kHz it is all rain, 50 dB down), a gentle fade in to slip under the synthesised far blast's
@@ -743,7 +776,7 @@ def match_db(rec, rec_pitch, recorded_at_m, synth, synth_pitch, at_m):
     return heard_rms_db(synth, synth_pitch, at_m) - heard_rms_db(rec, rec_pitch, at_m, recorded_at_m)
 
 
-# The sounds and their files. The data (data/fx/effects.json) says which plays for what, at what level and distance.
+# The sounds and their files. The data (data/fx/sounds.json) says which plays for what, at what level and distance.
 #   kind  one_shot: starts at once, decays to silence     loop: one period of a seamless loop
 #         riser: starts at once, ends loud on the event that cuts it (a bomb's rush ends in its explosion)
 #         tail: comes in softly under another sound and decays to silence (a far blast's recorded roll)
@@ -772,13 +805,13 @@ SOUNDS = {
     'S_FX_Sonic_Boom_Short': one(lambda n: sonic_boom(n, 0.10)),
     'S_FX_Sonic_Boom_Long': one(lambda n: sonic_boom(n, 0.20)),
     # engines (loops)
-    'S_FX_Jet_Roar_Turbojet': loop(lambda n: jet_roar(n, 320.0, 5.0)),        # MiG-21, F-4: hot, harsh
-    'S_FX_Jet_Roar_Turbofan': loop(lambda n: jet_roar(n, 220.0, 2.0)),        # F-15, F-16, Tornado
-    'S_FX_Jet_Whine_Turbojet': loop(lambda n: jet_whine(n, 190.0, 4200.0)),
-    'S_FX_Jet_Whine_Turbofan': loop(lambda n: jet_whine(n, 140.0, 2600.0)),
+    'S_FX_Jet_Roar_Turbojet': loop(lambda n: jet_roar(n, 183.0, 5.0)),
+    'S_FX_Jet_Roar_Turbofan': loop(lambda n: jet_roar(n, 124.0, 0.0)),
+    'S_FX_Jet_Whine_Turbojet': loop(lambda n: jet_whine(n, 165.0, 1280.0)),
+    'S_FX_Jet_Whine_Turbofan': loop(lambda n: jet_whine(n, 115.0, 870.0)),
     'S_FX_Afterburner': loop(lambda n: afterburner(n)),
-    'S_FX_Rocket_Motor_Small': loop(lambda n: rocket_motor(n, 900.0)),        # SAMs, air-to-air, air-to-ground missiles
-    'S_FX_Rocket_Motor_Large': loop(lambda n: rocket_motor(n, 450.0)),        # Kh-22, large boosters
+    'S_FX_Rocket_Motor_Small': loop(lambda n: rocket_motor(n, 390.0)),        # SAMs, air-to-air, air-to-ground missiles
+    'S_FX_Rocket_Motor_Large': loop(lambda n: rocket_motor(n, 215.0)),        # Kh-22, large boosters
     'S_FX_Prop_Turboprop': loop(lambda n: propeller(n, 95.0)),
     'S_FX_Rotor_Helicopter': loop(lambda n: propeller(n, 19.0, harmonics=40)),
     'S_FX_Fire_Loop': loop(lambda n: fire(n)),
@@ -787,7 +820,7 @@ SOUNDS = {
     'S_FX_Gun_23mm_Twin': loop(lambda n: gun_burst_loop(n, 23.0, 30.0), 30.0),      # ZU-23-2
     'S_FX_Gun_20mm_Gatling': loop(lambda n: gun_burst_loop(n, 20.0, 100.0), 100.0),  # M61: 6000 rounds/min
     'S_FX_Gun_30mm_Gatling': loop(lambda n: gun_burst_loop(n, 30.0, 65.0), 65.0),   # GAU-8, GSh-6-30
-    'S_FX_Gun_Burst_Tail': one(lambda n: gun_burst_tail(n, 23.0)),
+    'S_FX_Gun_Burst_Tail': one(lambda n: gun_burst_tail(n)),
     'S_FX_Gun_57mm_Single': one(lambda n: gun_single(n, 57.0)),             # S-60
     'S_FX_Bullet_Crack': one(lambda n: bullet_crack(n)),
     # one-shots
@@ -800,8 +833,8 @@ SOUNDS = {
     'S_FX_Rec_Jet_Far': Sound(lambda n: recorded_loop('S_FXR_Jet_Military_Far_NPS_Loop'), 'loop', None, True),
     'S_FX_Rec_Jet_Heavy': Sound(lambda n: recorded_loop('S_FXR_Jet_Heavy_SOFIA_Takeoff_Loop'), 'loop', None, True),
     'S_FX_Rec_Prop_Turboprop': Sound(lambda n: recorded_loop('S_FXR_Prop_Turboprop_An24_Loop'), 'loop', None, True),
-    'S_FX_Rec_Rotor_Near': Sound(lambda n: recorded_loop('S_FXR_Rotor_Chinook_Loop', flatten=True), 'loop', None, True),
-    'S_FX_Rec_Rotor_Far': Sound(lambda n: recorded_loop('S_FXR_Rotor_Heli_Far_Lake_Loop', flatten=True), 'loop', None, True),
+    'S_FX_Rec_Rotor_Near': Sound(lambda n: rotor_loop('S_FXR_Rotor_Chinook_Loop'), 'loop', None, True),
+    'S_FX_Rec_Rotor_Far': Sound(lambda n: rotor_loop('S_FXR_Rotor_Heli_Far_Lake_Loop', distant=True), 'loop', None, True),
     'S_FX_Rec_Rocket_Motor_Far': Sound(lambda n: recorded_loop('S_FXR_Rocket_AtlasV_Far_SDO_Loop'), 'loop', None, True),
     'S_FX_Rec_Rocket_Motor_Large': Sound(lambda n: recorded_loop('S_FXR_Rocket_StaticFire_SLS_Loop'), 'loop', None, True),
     'S_FX_Rec_Rocket_Motor_Far_Large': Sound(lambda n: recorded_loop('S_FXR_Rocket_Shuttle_Far_STS131_Loop'), 'loop', None,

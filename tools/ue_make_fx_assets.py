@@ -5,6 +5,9 @@ Imports art/fx/textures/*.png (tools/fx_textures.py) into /Game/SAM3D/FX/Texture
 looping, and builds the materials in /Game/SAM3D/FX/Materials (rebuilt from nothing when they exist). USimFxSubsystem
 loads them by these names and falls back to the engine's basic shape material when one is missing.
 
+Set SAM3D_FX_SOUNDS_ONLY to 1 for an audio-only rebuild, or to a comma-separated list of WAV stems to replace
+only those sounds. With the variable unset, the normal full FX rebuild runs.
+
 Headless, with the editor closed (from PowerShell):
     & 'D:\\UE_5.8\\Engine\\Binaries\\Win64\\UnrealEditor-Cmd.exe' C:\\dev\\SAM3D\\unreal\\SAM3D\\SAM3D.uproject `
         -run=pythonscript -script=C:\\dev\\SAM3D\\tools\\ue_make_fx_assets.py -unattended -nullrhi
@@ -218,10 +221,17 @@ def import_textures(repo):
         made(path)
 
 
-def import_sounds(repo):
+def import_sounds(repo, only=None):
     lib = unreal.EditorAssetLibrary
     sounds_dir = os.path.join(repo, 'art', 'fx', 'sounds')
     files = sorted(glob.glob(os.path.join(sounds_dir, '*.wav')))
+    if only:
+        by_name = {os.path.splitext(os.path.basename(f))[0]: f for f in files}
+        missing = only - by_name.keys()
+        if missing:
+            fail('missing FX sounds: ' + ', '.join(sorted(missing)))
+            return
+        files = [by_name[name] for name in sorted(only)]
     if not files:
         fail('no art/fx/sounds/*.wav (run tools/fx_sounds.py)')
         return
@@ -229,8 +239,17 @@ def import_sounds(repo):
     loops, from_manifest = loop_names(sounds_dir, names)
     if not from_manifest:
         print('FX WARNING: no art/fx/sounds/sounds.json: loops chosen by name')
-    import_files(files, SND)
-    for name in names:
+    for f in files:
+        with open(f, 'rb') as src:
+            header = src.read(12)
+        if header[:4] != b'RIFF' or header[8:] != b'WAVE':
+            fail('expected WAV audio in %s (check Git LFS)' % f)
+            return
+    tasks = import_files(files, SND)
+    for name, task in zip(names, tasks):
+        if not task.get_editor_property('imported_object_paths'):
+            fail('no assets imported for %s.wav' % name)
+            continue
         path = SND + '/' + name
         wave = unreal.load_asset(path)
         if wave is None:
@@ -694,17 +713,22 @@ def verify():
 def main():
     repo = repo_root()
     print('FX assets from ' + repo)
-    for step in (import_textures, import_sounds):
-        try:
-            step(repo)
-        except Exception as e:  # noqa: BLE001
-            fail('%s: %s' % (step.__name__, e))
-    for make in (make_smoke, make_additive, make_ribbon, make_munition, make_scorch):
-        try:
-            make()
-        except Exception as e:  # noqa: BLE001
-            fail('%s: %s' % (make.__name__, e))
-    verify()
+    sounds_only = os.environ.get('SAM3D_FX_SOUNDS_ONLY', '').strip()
+    if sounds_only:
+        names = {n.strip() for n in sounds_only.split(',')}
+        import_sounds(repo, None if sounds_only == '1' else names)
+    else:
+        for step in (import_textures, import_sounds):
+            try:
+                step(repo)
+            except Exception as e:  # noqa: BLE001
+                fail('%s: %s' % (step.__name__, e))
+        for make in (make_smoke, make_additive, make_ribbon, make_munition, make_scorch):
+            try:
+                make()
+            except Exception as e:  # noqa: BLE001
+                fail('%s: %s' % (make.__name__, e))
+        verify()
     if FAILURES:
         unreal.log_error('FX ASSETS FAILED: %d problem(s); first: %s' % (len(FAILURES), FAILURES[0]))
     else:

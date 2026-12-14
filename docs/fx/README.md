@@ -363,10 +363,17 @@ that much air, so it is low-passed only for `distance - recorded_at_m`. Its leve
 it stands for, heard at the match distance through the air (`match_db`, checked by `fx_sounds.py --check`).
 Recordings play as steady loops: far jets (fighters), the heavy jet, the turboprop, the helicopter near and far, and
 the rockets' far roar (small and large) and the large rocket's body. The near fighter roar, the small rocket's near
-layer, the whines, the afterburner, near blasts, booms, the bullet crack and fire stay synthesized. Every blast class
+layer, the intakes, the afterburner, near blasts, booms, the bullet crack and fire stay synthesized. Every blast class
 over 3 kg of charge (the classes up to 50 kg, up to 250 kg and the largest) has a `tail` (`S_FX_Rec_Blast_Tail`, a thunder roll), played `tail_delay_s` after the blast,
 `tail_db` under it, weighted by the far side of the crossfade. An aircraft shot down adds `S_FX_Fireball_Roar`
 (`events.fireball`).
+
+**December 2026 mix.** The `Jet_Whine` asset names now hold a soft intake rush. On fighters and small jets
+that layer fades out with distance, leaving the exhaust and, for fighters, the NPS recording. The heavy jet,
+turboprop and both helicopter profiles get their engine sound from the recordings alone. The AH-1 and AB 212
+use `helicopter_slow`. Both profiles keep the pulse audible at a distance. The launch, motor, rush and gun
+samples retain the same event bindings, durations and loop flags. Recheck recording gains after editing a
+synthesized reference, even when the recording itself has stayed the same.
 
 The weapons' sound follows the picture. A gun pass fires the same bursts as the drawing:
 `SimFxLogic::GunBursts(seed = the event's seq)`, with the burst and pause lengths from `effects.json`'s guns. Within a
@@ -422,6 +429,13 @@ a smoke column take its place). Vehicle models are not changed.
   made from the public-domain and CC0 recordings and pictures in `art/fx/recorded/` (each listed with its licence and
   processing in its `PROVENANCE.md`; no other licence is taken).
 * `tools/ue_make_fx_assets.py` imports them and builds the materials under `/Game/SAM3D/FX`.
+
+To update just the sounds, run the editor command in `tools/ue_make_fx_assets.py` with the environment
+variable `SAM3D_FX_SOUNDS_ONLY` set to `1` or a comma-separated list of WAV stems. This skips textures
+and materials. Check for `FX ASSETS OK` and inspect the resulting SoundWave assets before packaging.
+Changing WAVs alone leaves the existing Unreal assets in place. Use the matching `data/fx/sounds.json`
+with the new files. The generator and its checks run outside Unreal with `python tools/fx_sounds.py`
+and `python tools/fx_sounds.py --check`.
 
 ## 7. Known limitations
 
