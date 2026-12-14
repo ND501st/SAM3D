@@ -4,6 +4,8 @@ One issue owner and one reviewer. Give a reviewer a pinned revision, a short rep
 
 ## First changes
 
+- Pending menu, mission, lesson and campaign travel draws a status message on the outgoing HUD. Check that the frame is visible before a blocking load, including restart and resume. This does not measure readiness or shorten loading.
+
 - The first tour ends with review and restart choices. Its counter is a position, never a grade. A skip breakdown needs authoritative data distinguishing a skipped page from a demonstration or a repeated visit.
 - Menu descriptions avoid development filenames. The developer footer is opt-in with `-SimDevHints`. Input bindings are unchanged.
 - The key guide measures two columns and wraps text before drawing. Test at 1280×720, 1920×1080 and 2560×1440 with long view names and Cyrillic. Confirm the right column, final line and neighbouring overlays stay legible.

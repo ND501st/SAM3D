@@ -1,5 +1,6 @@
 #include "SimCabinHUD.h"
 
+#include "SimTravelCard.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "GameFramework/PlayerController.h"
@@ -12,6 +13,10 @@
 void ASimCabinHUD::DrawHUD()
 {
 	Super::DrawHUD();
+	if (SimTravelCard::DrawPending(*this, Canvas))
+	{
+		return;
+	}
 	GuideBottom = 0.0f;
 	APlayerController* OwnerPc = GetOwningPlayerController();
 	USimWorldSubsystem* Sim = GetWorld() != nullptr ? GetWorld()->GetSubsystem<USimWorldSubsystem>() : nullptr;

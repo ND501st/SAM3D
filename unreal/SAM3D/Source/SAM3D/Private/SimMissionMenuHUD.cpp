@@ -1,5 +1,6 @@
 #include "SimMissionMenuHUD.h"
 
+#include "SimTravelCard.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -1204,6 +1205,10 @@ void ASimMissionMenuHUD::DrawCard(const FItem& Item, float X, float Y, float W, 
 void ASimMissionMenuHUD::DrawHUD()
 {
 	Super::DrawHUD();
+	if (SimTravelCard::DrawPending(*this, Canvas))
+	{
+		return;
+	}
 	if (Canvas == nullptr || GEngine == nullptr)
 	{
 		return;
