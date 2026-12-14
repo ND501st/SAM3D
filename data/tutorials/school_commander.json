@@ -147,7 +147,7 @@
     {
       "id": "a1_crew", "title": "A-1 to ВС: to the crew", "control": "intercom.a1", "position": 1,
       "lines": ["Now give the target to your crew: first your A-1 back to ВС."],
-      "why": "The drill: the designation goes to the crew on the intercom, and on ВС nothing you say to them goes out on the battery net (docs/crew/12_COMMUNICATIONS.md §3).",
+      "why": "The drill: the designation goes to the crew on the intercom, and on ВС nothing you say to them goes out on the battery net.",
       "hint": "Right click on the A-1's knob: one position back."
     },
     {

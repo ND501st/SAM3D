@@ -1,7 +1,7 @@
 {
   "scenario_id": "osa_crew_practice",
   "name": "Osa-AK crew practice: the NPC commander runs the crew (take any seat)",
-  "description": "A fictional practice shoot for the crew half of the game (docs/crew/). The vehicle stands at a halt, cold. No triggers give orders: the NPC vehicle commander runs the crew by doctrine (К бою, search, take the target, prepare, launch), the crew speaks its drill on the intercom, and whoever waits on another seat reminds it. Take any seat (the player's seat gets its orders, the others depend on him), or take the commander's seat and give the orders yourself.",
+  "description": "A fictional practice shoot for the crew half of the game. The vehicle stands at a halt, cold. No triggers give orders: the NPC vehicle commander runs the crew by doctrine (К бою, search, take the target, prepare, launch), the crew speaks its drill on the intercom, and whoever waits on another seat reminds it. Take any seat (the player's seat gets its orders, the others depend on him), or take the commander's seat and give the orders yourself.",
   "source": "sam3d",
   "confidence": "estimate",
   "notes": "Fictional. Flat plain. The drone's numbers are PLACEHOLDERS. The crew's tiers are a mixed crew of the kind a campaign starts with (docs/crew/05_SKILL.md).",

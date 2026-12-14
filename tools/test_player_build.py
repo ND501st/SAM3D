@@ -27,10 +27,10 @@ class PlayerBuildTests(unittest.TestCase):
             entry = {"file": "one.json", "tutorial": "steps.json"}
             files = {"scenarios/missions.json": {"groups": [{"missions": [entry]}]},
                      "one.json": {"description": "See data/steps.json"},
-                     "steps.json": {"steps": [{"id": "a"}, {"id": "a"}]}}
+                     "steps.json": {"steps": [{"id": "a", "why": "See docs/crew/"}, {"id": "a"}]}}
             for name, data in files.items():
                 (base / name).write_text(json.dumps(data), encoding="utf-8")
-            self.assertEqual(len(checks.menu(base)["issues"]), 2)
+            self.assertEqual(len(checks.menu(base)["issues"]), 3)
 
     def test_strict_install_cannot_pass_on_placeholders(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -8,7 +8,7 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-INTERNAL = re.compile(r"\.(?:json|cpp|hpp|md)\b", re.I)
+INTERNAL = re.compile(r"\.(?:json|cpp|hpp|md)\b|\b(?:docs|tools|simcore|data)[/\\]", re.I)
 CLOCK = re.compile(r"^\[(\d{4}\.\d\d\.\d\d-\d\d\.\d\d\.\d\d:\d{3})\]")
 
 
@@ -30,7 +30,13 @@ def menu(data):
                     issues.append(f"{path.name} exposes a development filename")
             if item.get("tutorial"):
                 tutorials += 1
-                steps = load(data / item["tutorial"])["steps"]
+                lesson = load(data / item["tutorial"])
+                steps = lesson["steps"]
+                for step in steps:
+                    fields = [step.get(k, "") for k in ("chapter", "title", "why", "hint")]
+                    fields.extend(step.get("lines", []))
+                    if any(INTERNAL.search(value) for value in fields):
+                        issues.append(f"{item['tutorial']} step {step.get('id')} exposes a development path")
                 ids = [step.get("id") for step in steps]
                 if not steps or not all(ids) or len(ids) != len(set(ids)):
                     issues.append(f"{item['tutorial']} needs nonempty, unique step IDs")

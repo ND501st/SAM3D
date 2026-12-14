@@ -126,7 +126,7 @@
       "id": "end", "chapter": "Done", "title": "End of the tour",
       "lines": [
         "You reached the end of the tour. If you skipped anything, use Backspace to review it or restart to practise.",
-        "For another lesson, choose Training from the main menu.",
+        "For another lesson, choose Training, then Tutorial from the main menu.",
         "Press Esc, then M to return to the main menu."
       ]
     }

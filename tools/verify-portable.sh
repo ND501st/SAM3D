@@ -17,4 +17,5 @@ echo "Revision $(git rev-parse HEAD)"
 "$py" -m unittest discover -s tools -p test_player_build.py
 "$py" tools/check_citations.py
 git diff --check
+git diff --cached --check
 echo "Portable validation passed. Installed art, engine and native builds are outside this check."
