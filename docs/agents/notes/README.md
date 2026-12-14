@@ -1,0 +1,15 @@
+# Shared project notes
+
+Durable lessons for every agent working on SAM3D (Claude Code, Codex and others), one lesson per file. Read the list
+before starting work; add a note when a lesson will help future work, and link it here.
+
+Rules: project knowledge only. This repository is public, so no machine, account, path or other private setup details.
+Status belongs in `docs/HANDOFF.md` and `docs/DEVELOPMENT_ROADMAP.md`, rules for every task in `AGENTS.md`.
+
+| Note | Lesson |
+|---|---|
+| [stacked-pr-merge-order.md](stacked-pr-merge-order.md) | Retarget the next stacked PR to `main` before deleting a merged base branch |
+| [header-check-before-full-build.md](header-check-before-full-build.md) | Build `simcore_header_check` first after header edits |
+| [coverage-gaps-vs-npc-baseline.md](coverage-gaps-vs-npc-baseline.md) | A new `helper_coverage` gap may be the NPC row improving; compare with HEAD's rows |
+| [written-sources-over-game-art.md](written-sources-over-game-art.md) | Settle written-source vs game-material conflicts for the written source; note both |
+| [cold-war-period-not-modern.md](cold-war-period-not-modern.md) | Tactics, weapons and C2 as of 1985; later wars only as flagged hindsight |
