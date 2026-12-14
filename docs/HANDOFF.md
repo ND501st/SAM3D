@@ -13,6 +13,29 @@ sections 4 and 5); the shared agent instructions are `AGENTS.md`. Sections 8-16 
 
 ---
 
+## Aircraft and effects audio · 14 December 2026
+
+Codex, local branch `codex/aircraft-sound` from `main` at fc09ece. The [mix notes](fx/README.md#42-usimfxaudio)
+and [recording credits](../art/fx/recorded/PROVENANCE.md) cover the revised jet and rotor profiles, the two
+helicopter speeds, the launch, motor, rush and gun effects. Keep the 17 changed WAVs in `art/fx/sounds/` together
+with `data/fx/sounds.json`. The generator, import mode and tests are in `tools/fx_sounds.py`,
+`tools/ue_make_fx_assets.py` and `tools/test_fx_tools.py`. No simulation or C++ changes.
+
+The Mac pass checked the field recordings and offline mixes. Windows regenerated only the 17 changed WAVs
+at 9004b84. All 17 SHA-256 values matched their Git LFS pointers. The other 24 WAVs stayed unchanged.
+The 41-sound bank check and all 37 FX tool tests passed.
+
+UE 5.8 Win64 Development built successfully. The scoped import reported `FX ASSETS OK`. After import, the
+editor's `UAssetImportData::UpdateFilenameOnly` API set the source filenames relative to each package.
+Use this step again after a fresh absolute-path import. A separate editor process resolved all 17 paths
+to their matching WAVs and verified 13 loops and four one-shots. The stored MD5 values match the files.
+All eight `SAM3D.Fx.Audio` tests passed. These processes disabled AllToolsets, GameFeaturesToolset and
+GameFeatures for the run only to avoid an unrelated editor validation error.
+
+The non-realtime stereo mixer rendered short excerpts of all 17 sounds in sequence. Waveform checks
+matched each to its source. Listen to full passes, loop transitions and overlapping sounds outdoors
+and inside the cabin before packaging.
+
 ## Current status and next steps
 
 *Moved from `CLAUDE.md` on 14 Dec 2026; keep it current here.*

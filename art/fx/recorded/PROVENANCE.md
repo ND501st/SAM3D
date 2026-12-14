@@ -239,7 +239,7 @@ Doppler in the passes); `USimFxAudio` adds these again, so use them as far layer
 * Stay synthesized: the guns (the 23 mm recordings are CC BY), the near blasts, sonic booms, bullet crack, fire,
   debris, bomb rush, flare pop.
 
-**Sounds in use (1 Nov 2026).** `tools/fx_sounds.py` makes nine bank sounds `S_FX_Rec_*` from these files
+**Sounds in use (14 Dec 2026).** `tools/fx_sounds.py` makes nine bank sounds `S_FX_Rec_*` from these files
 (written to `art/fx/sounds/` with the synthesized ones), and `data/fx/sounds.json` plays them. Its `"recordings"`
 block gives each sound's file, the distance it was heard at (`recorded_at_m`, an estimate from the source's
 description and its spectrum, so the game dulls it only by the distance beyond that) and its level match. Each
@@ -250,14 +250,20 @@ levels.
 | Bank sound | From | Processing | Plays as |
 |---|---|---|---|
 | `S_FX_Rec_Jet_Far` | `S_FXR_Jet_Military_Far_NPS_Loop` | as cut | the far layer of the `turbojet` and `turbofan` profiles (fighters), crossfaded from the synthesized near roar between 600 m and 2.5 km |
-| `S_FX_Rec_Jet_Heavy` | `S_FXR_Jet_Heavy_SOFIA_Takeoff_Loop` | as cut | the `heavy_jet` roar at every distance (the synthesized whine stays, near only) |
+| `S_FX_Rec_Jet_Heavy` | `S_FXR_Jet_Heavy_SOFIA_Takeoff_Loop` | as cut | the whole `heavy_jet` sound at every distance |
 | `S_FX_Rec_Prop_Turboprop` | `S_FXR_Prop_Turboprop_An24_Loop` | as cut | the `turboprop` profile |
-| `S_FX_Rec_Rotor_Near` | `S_FXR_Rotor_Chinook_Loop` | level flattened (1 s RMS windows, circular, so it still loops) | the `helicopter` near layer, pitch 1.4 |
-| `S_FX_Rec_Rotor_Far` | `S_FXR_Rotor_Heli_Far_Lake_Loop` | level flattened (a 6 dB swell taken out) | the `helicopter` far layer |
+| `S_FX_Rec_Rotor_Near` | `S_FXR_Rotor_Chinook_Loop` | reinforce 78–182 Hz, then flatten with a circular 1 s RMS window | near rotor at 1.14× or 0.96× for `helicopter_slow` |
+| `S_FX_Rec_Rotor_Far` | `S_FXR_Rotor_Heli_Far_Lake_Loop` | circular 365 Hz low-pass, soft rhythmic emphasis and 1 s RMS levelling | far rotor at 1× or 0.90× for `helicopter_slow` |
 | `S_FX_Rec_Rocket_Motor_Far` | `S_FXR_Rocket_AtlasV_Far_SDO_Loop` | as cut | the `rocket_small` far layer, pitch 1.8 (the near layer stays synthesized) |
 | `S_FX_Rec_Rocket_Motor_Large` | `S_FXR_Rocket_StaticFire_SLS_Loop` | as cut | the `rocket_large` near layer, pitch 1.3 |
 | `S_FX_Rec_Rocket_Motor_Far_Large` | `S_FXR_Rocket_Shuttle_Far_STS131_Loop` | as cut | the `rocket_large` far layer, pitch 1.2 |
 | `S_FX_Rec_Blast_Tail` | `S_FXR_Thunder_Roll_NPS` | 11 s from 3.0 s (after the crack), low-pass 700 Hz (4th order: takes out the rain hiss above 2 kHz), a further -3 dB/s, 0.5 s fade-in | the rolling tail of every blast over 3 kg (the classes up to 50 kg, up to 250 kg and the largest), from 0.8-1.2 s after the blast, 12-6 dB under it, on the far side of the crossfade only |
+
+For the December mix, the [Draken passes](https://commons.wikimedia.org/wiki/File:WWS_SaabJ35DDraken8211passingtwotimes.ogg)
+and [CF-18 manoeuvres](https://commons.wikimedia.org/wiki/File:Canadian_CF_18_maneuvers.wav) from
+[`LOOK.md` §16.2](../../../docs/fx/LOOK.md#162-sounds) served as listening references only.
+The fighter samples remain original synthesis and the NPS jet. The two rotor speeds are listening choices.
+Both use the same field takes and make no claim to reproduce a particular airframe.
 
 Not used: the two flybys (`S_FXR_Prop_Turboprop_An24_Pass_Far`, `S_FXR_Rotor_Chinook_Pass_Far`). They carry their
 own Doppler and their own approach and departure. No event marks a far pass, and the loops already move with the

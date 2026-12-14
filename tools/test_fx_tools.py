@@ -237,6 +237,54 @@ def test_the_committed_sounds_keep_every_rule():
     assert S.check_dir(SOUNDS) == []
 
 
+def test_intake_stays_broad_and_close_on_approach():
+    with open(S.BANK, encoding='utf-8') as f:
+        profiles = json.load(f)['profiles']
+    for key in ('turbojet_fighter', 'turbofan_fighter', 'cruise_turbojet'):
+        layers = profiles[key]['layers']
+        intake = next(layer for layer in layers if layer['directivity'] == 'whine')
+        roar = next(layer for layer in layers if layer['sample'].startswith('S_FX_Jet_Roar_'))
+        assert intake['band'] == 'near'
+        assert intake['level_db_1m'] <= roar['level_db_1m'] - 16
+        # At maximum game pitch, check for a narrow whistle even before the air filter.
+        x = S.pitched(S.read_wav(os.path.join(SOUNDS, intake['sample'] + '.wav'))[0], 2.0)
+        power = np.abs(np.fft.rfft(x)) ** 2
+        freq = np.fft.rfftfreq(len(x), 1 / SR)
+        bins = np.bincount((freq / 100).astype(int), weights=power)
+        assert bins[20:].max() < 0.08 * power.sum(), key
+
+
+def test_rotor_and_transport_profiles_use_only_their_recordings():
+    with open(S.BANK, encoding='utf-8') as f:
+        bank = json.load(f)
+    models = bank['models']
+    profiles = bank['profiles']
+    assert models['ah1s'] == models['ab212']
+    assert models['mi8'] == models['mi24'] == bank['archetypes']['helicopter']
+    pitches = []
+    for model in ('ah1s', 'mi8'):
+        layers = profiles[models[model]]['layers']
+        assert {layer['band']: layer['sample'] for layer in layers} == {
+            'near': 'S_FX_Rec_Rotor_Near', 'far': 'S_FX_Rec_Rotor_Far'}
+        pitches.append(next(layer['pitch'] for layer in layers if layer['band'] == 'near'))
+        for layer in layers:
+            matches = bank['recordings'][layer['sample']]['matches']
+            assert any(m['profile'] == models[model] for m in matches)
+    assert 0.85 < pitches[0] < pitches[1] < 1.2
+    far = S.read_wav(os.path.join(SOUNDS, 'S_FX_Rec_Rotor_Far.wav'))[0]
+    assert S.spectral_centroid_hz(far) < 350.0
+    for key in ('heavy_jet', 'turboprop'):
+        assert all(layer['sample'] in bank['recordings'] for layer in profiles[key]['layers'])
+
+
+def test_audio_only_import_selects_wavs_without_rebuilding_art(monkeypatch):
+    imports = []
+    monkeypatch.setenv('SAM3D_FX_SOUNDS_ONLY', 'S_FX_Afterburner, S_FX_Gun_Burst_Tail')
+    monkeypatch.setattr(U, 'import_sounds', lambda repo, only: imports.append((repo, only)))
+    U.main()
+    assert imports == [(REPO, {'S_FX_Afterburner', 'S_FX_Gun_Burst_Tail'})]
+
+
 def test_the_engine_script_loops_the_same_sounds():
     loops, from_manifest = U.loop_names(SOUNDS, list(S.SOUNDS))
     assert from_manifest and loops == S.LOOPS
