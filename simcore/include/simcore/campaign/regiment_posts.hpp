@@ -5,9 +5,11 @@
 // The 15th SAM Regiment keeps a command post (КП) and a rear post (ТПУ), no alternate КП in 1985; the 7th Division a КП
 // with its air defence control point and, in defence, an alternate КП (ЗКП) (pl_rssp_1980 §§ 60, 62). Each is one
 // RegimentPosts: its commander sites each post on his map against his battle formation (command/post_siting.hpp's
-// ChooseSite: behind his batteries or regiments, within their radios' reach, apart from its pair, the SAM regiment's КП
-// near the division's) with a reserve area for each (§ 71), and moves them, never on the truth but on what reached him:
-// - his batteries have moved (a new task's area): the posts follow, so that his batteries stay within reach;
+// ChooseSite: behind his batteries or regiments, within their radios' reach, clear of their firing positions by an
+// attack's threat, apart from its pair, the SAM regiment's КП near the division's) with a reserve area for each (§ 71),
+// and moves them, never on the truth but on what reached him:
+// - his batteries have moved (a new task's area), or one has taken a position by a post: the posts follow, so that his
+//   batteries stay within reach and a strike on one is not on a post;
 // - the superior's post the КП stands near is moving: it moves at the same time (§ 83);
 // - a post has stood its time at one place (it would be found);
 // - an air attack has been reported close to a post (it is found, or soon will be): it goes to its reserve area.
@@ -88,6 +90,9 @@ struct RegimentPost {
 // The regiment's battle formation as its commander has it: his batteries' positions and the direction of the enemy.
 struct PostFormation {
     std::vector<Vec3> batteries;
+    // The firing positions among them, which the posts keep clear of (moves.threat_m): a battery resting by a post (at the
+    // regiment's rear) is not one.
+    std::vector<Vec3> positions;
     Vec3 away{0.0, -1.0, 0.0};
     double (*front_m)(const void* ctx, const Vec3& p) = nullptr;
     const void* front_ctx = nullptr;
@@ -145,13 +150,24 @@ public:
         }
     }
     // Standing where a save had them (the session resumed).
-    // With the formation, each one's reserve area chosen again and the superior's post it stands near noted.
+    // With the formation, each one's reserve area chosen again and the superior's post it stands near noted. One the save
+    // has by a battery's position (sited before the posts kept clear of them) is sited again at once.
     void Restore(const std::vector<RegimentPost>& posts, const PostFormation* f = nullptr) {
         posts_ = posts;
         if (f == nullptr) return;
         for (RegimentPost& p : posts_) {
             const command::PostSitingRule* rule = data_.Find(p.post);
             if (rule == nullptr) continue;
+            if (p.stage == PostStage::Open && ByBattery(*f, p.at)) {
+                const command::Site s = SiteFor(*rule, *f, nullptr);
+                if (s.found) {
+                    p.at = s.at;
+                    if (make_place_) p.anchor = make_place_(p.post, s.at, p.name);
+                    p.sited_for = f->Centre();
+                    p.reach_ok = true;
+                    p.reason = "sited again clear of the batteries' positions, " + s.why;
+                }
+            }
             NearFor(*rule, *f, p, p.at);
             ChooseReserve(*rule, *f, p, p.at);
         }
@@ -215,6 +231,10 @@ public:
             if (why == PostMoveWhy::None && !f.batteries.empty() && mv.formation_moved_m > 0.0 && (Flat(centre, p.sited_for) > mv.formation_moved_m || (!reach && p.reach_ok))) {
                 why = PostMoveWhy::Formation;
                 reason = reach ? "the batteries have moved on" : "a battery is out of its radios' reach";
+            }
+            if (why == PostMoveWhy::None && ByBattery(f, p.at)) {
+                why = PostMoveWhy::Formation;
+                reason = "a battery has taken a position by it";
             }
             Vec3 sup;
             if (why == PostMoveWhy::None && !rule->near_post.empty() && superior_ && superior_(rule->near_post, sup) && NearPossible(*rule, f, sup) &&
@@ -322,6 +342,16 @@ private:
     static constexpr double kSuperiorMovedM = 1000.0;  // the superior's post this far from where it was: it has moved
     static double Flat(const Vec3& a, const Vec3& b) { return std::hypot(a.x - b.x, a.y - b.y); }
 
+    // A place within an attack's threat of a battery's firing position (moves.threat_m): an attack on the battery would
+    // move the post too, so the commander keeps his posts clear of them.
+    bool ByBattery(const PostFormation& f, const Vec3& at) const {
+        if (!(data_.moves.threat_m > 0.0)) return false;
+        for (const Vec3& b : f.positions) {
+            if (Flat(b, at) < data_.moves.threat_m) return true;
+        }
+        return false;
+    }
+
     // A site near the superior's post keeps every battery within the post's reach (else the КП stands by its batteries).
     bool NearPossible(const command::PostSitingRule& rule, const PostFormation& f, const Vec3& sup) const {
         if (!std::isfinite(rule.near_max_m)) return true;
@@ -428,6 +458,8 @@ private:
         ask.centre = f.Centre();
         ask.away = f.away;
         ask.batteries = f.batteries;
+        ask.keep_off = f.positions;
+        ask.keep_off_m = data_.moves.threat_m;
         ask.front_m = f.front_m;
         ask.front_ctx = f.front_ctx;
         if (!rule.apart_from.empty()) {

@@ -18,7 +18,7 @@ namespace {
 
 const std::string kData = SIMCORE_DATA_DIR;
 
-bool LoadRunner(const std::string& rel, std::unique_ptr<ScenarioRunner>& out, bool briefings) {
+bool LoadRunner(const std::string& rel, std::unique_ptr<ScenarioRunner>& out, bool briefings, double walk_max_s = -1.0) {
     ScenarioDef def;
     ConsoleData console;
     std::string e;
@@ -30,6 +30,7 @@ bool LoadRunner(const std::string& rel, std::unique_ptr<ScenarioRunner>& out, bo
         std::printf("    %s\n", e.c_str());
         return false;
     }
+    if (walk_max_s >= 0.0) def.briefings.battery.walk_max_s = walk_max_s;
     out = std::make_unique<ScenarioRunner>(std::move(def), std::move(console));
     return true;
 }
@@ -70,7 +71,7 @@ SC_TEST("code table (O3): past its end, without the next, the crew stays on its 
 
 SC_TEST("combat order (O3): in person the vehicle commanders are called, the order said item by item, the cards handed") {
     std::unique_ptr<ScenarioRunner> r;
-    if (!LoadRunner("scenarios/pu12m_mission_cover.json", r, true)) {
+    if (!LoadRunner("scenarios/pu12m_mission_cover.json", r, true, 1.0e6)) {  // PLACEHOLDER: any walk near enough
         SC_EXPECT(false);
         return;
     }
@@ -107,6 +108,50 @@ SC_TEST("combat order (O3): away from his post he waits, then gives it by radio 
     SC_EXPECT(HasPaper(*r, "21:commander", "Notes of the combat order") && !HasPaper(*r, "21:commander", "Sector card"));
     SC_EXPECT(r->TakeRadioOrders() == 1 && r->TakeRadioOrders() == 0);
     SC_EXPECT(Lines(*r, "battery_order") == 0);
+}
+
+SC_TEST("combat order (O3): a battery spread farther than the data's walk is given the order by radio, not called on foot") {
+    // The mission's battery stands 1.3 km spread round the post: a walk over of more than the data's ten minutes.
+    std::unique_ptr<ScenarioRunner> r;
+    if (!LoadRunner("scenarios/pu12m_mission_cover.json", r, true)) {
+        SC_EXPECT(false);
+        return;
+    }
+    while (r->CombatOrderWay() == campaign::OrderWay::Default && r->Time() < 3.0 * 3600.0 && !r->Finished()) r->Step(0.5);
+    SC_EXPECT(r->CombatOrderWay() == campaign::OrderWay::Radio);
+    SC_EXPECT(r->CurrentGathering().id == 0);  // nobody called over
+    for (int i = 0; i < 4; ++i) r->Step(0.5);
+    const command::SectorCard* c = r->SectorCardOf("21");
+    SC_EXPECT(c != nullptr && c->written);
+}
+
+SC_TEST("combat order (O3): in person he waits for a commander on his way over, at most the data's wait, then begins") {
+    for (const bool arrives : {true, false}) {
+        std::unique_ptr<ScenarioRunner> r;
+        if (!LoadRunner("scenarios/pu12m_mission_cover.json", r, true, 1.0e6)) {  // PLACEHOLDER: any walk near enough
+            SC_EXPECT(false);
+            return;
+        }
+        while (r->CombatOrderWay() == campaign::OrderWay::Default && r->Time() < 3.0 * 3600.0 && !r->Finished()) r->Step(0.5);
+        SC_EXPECT(campaign::InPerson(r->CombatOrderWay()));
+        const double end0 = r->CurrentGathering().end_s;
+        const double first0 = end0 - static_cast<double>(r->Briefings().battery.items.size()) * r->Briefings().battery.line_s;
+        const double wait_s = r->Briefings().battery.wait_s;
+        // The commander of 21 seen walking over: nothing said at the order's time, nor two minutes after.
+        r->ComingToGathering("21", true);
+        while (r->Time() < first0 + 120.0 && !r->Finished()) r->Step(0.5);
+        SC_EXPECT(Lines(*r, "battery_order") == 0 && r->SectorCardOf("21") == nullptr);
+        SC_EXPECT(r->CurrentGathering().held_s > 100.0 && r->CurrentGathering().end_s > end0 + 100.0);
+        if (arrives) r->ComingToGathering("21", false);  // he is there: the order begins
+        const double stop_s = first0 + wait_s + 120.0;
+        while (r->Time() < stop_s && !r->Finished()) r->Step(0.5);
+        SC_EXPECT(Lines(*r, "battery_order") == static_cast<int>(r->Briefings().battery.items.size()));
+        SC_EXPECT(r->CurrentGathering().held_s <= wait_s + 1e-6);
+        if (!arrives) SC_EXPECT(r->CurrentGathering().held_s > wait_s - 1.0);  // never came: he began after the wait
+        const command::SectorCard* c = r->SectorCardOf("21");
+        SC_EXPECT(c != nullptr && !c->written && c->given_s > end0 + 100.0);
+        SC_EXPECT(r->Debrief().find("waits for the commander of 21") != std::string::npos);
+    }
 }
 
 SC_TEST("crew briefing (O3): the vehicle commander with a card briefs his crew on the intercom; whoever hears it knows it") {

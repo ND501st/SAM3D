@@ -1,6 +1,7 @@
 // The crews' voice paths and the battery's nets (docs/crew/12_COMMUNICATIONS.md): headsets and boxes (voice_comms.hpp),
 // the radio data, jamming, the spare frequency, radio silence and lines (radio_nets.hpp), the talk tables
 // (talk_tables.hpp), and what the PU-12M and the Osa do with them (scenario_runner.hpp).
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -275,6 +276,36 @@ SC_TEST("journal: dictation: the message's words printed, its digit groups boxes
     SC_EXPECT(j.BeginDraft(42.0));
     j.Forget(80.0, 30.0);
     SC_EXPECT(j.Forgotten() == 1 && j.Draft() != nullptr && j.Waiting().empty());
+}
+
+SC_TEST("journal: the recent page is found without reading the whole war's: a message written late, the first entry that may be recent, the newest report") {
+    RadioJournal j;
+    const double heard[] = {10.0, 50.0, 30.0, 70.0};  // the third heard before the second, written after it
+    for (int i = 0; i < 4; ++i) {
+        j.Heard(heard[i], "air picture", "Regiment", "00" + std::to_string(20 + i) + ": square 4173", 20 + i);
+        SC_EXPECT(j.WriteNext(100.0 + 10.0 * i, 1.0));  // on the page at 101, 111, 121, 131
+    }
+    SC_EXPECT(j.FirstHeardSince(0.0) == 0u && j.FirstHeardSince(20.0) == 1u && j.FirstHeardSince(40.0) == 1u);
+    SC_EXPECT(j.FirstHeardSince(60.0) == 3u && j.FirstHeardSince(80.0) == 4u);
+    for (double since : {0.0, 25.0, 45.0, 65.0, 90.0}) {  // every entry before it was heard earlier
+        for (std::size_t i = 0; i < j.FirstHeardSince(since); ++i) SC_EXPECT(j.Written()[i].heard_s < since);
+    }
+    SC_EXPECT(j.AirReport(22, 25.0, 200.0) != nullptr && j.AirReport(22, 31.0, 200.0) == nullptr);  // the late one
+    SC_EXPECT(j.AirReport(23, 0.0, 130.0) == nullptr && j.AirReport(23, 0.0, 131.0) != nullptr);    // legible at 131
+    SC_EXPECT(!j.AnyByHand());
+    // the page: the newest rows of what is legible, as before
+    for (double t : {50.0, 105.0, 125.0, 200.0}) {
+        for (std::size_t rows : {0u, 1u, 3u, 10u}) {
+            const std::vector<RadioJournalEntry> legible = j.Legible(t);
+            const std::vector<std::string> page = j.Page(t, rows);
+            const std::size_t shown = std::min(rows, legible.size());
+            SC_EXPECT(page.size() == 2u + shown + (legible.empty() ? 1u : 0u));
+            if (shown > 0) SC_EXPECT(page.back().find(legible.back().text) != std::string::npos);
+            if (shown > 1) SC_EXPECT(page[2].find(legible[legible.size() - shown].text) != std::string::npos);
+        }
+    }
+    j.Heard(140.0, "air picture", "Regiment", "0030: square 4173", 30);
+    SC_EXPECT(j.BeginDraft(140.0) && j.Finish(141.0, true) && j.AnyByHand());
 }
 
 SC_TEST("post: a player radiotelephonist takes reports down by hand; a wrong digit on the page is a wrong track on the board") {
@@ -624,6 +655,38 @@ SC_TEST("plotter: he calls each new target to the commander aloud (art. 23); the
     u->PlayerPlotAt(g.number, g.contact.position.x, g.contact.position.y, 200000.0 / 0.17);
     Steps(*u, 130.0);
     SC_EXPECT(u->PlotReportsMissed() >= 1 && u->Debrief().find("not reported to the commander") != std::string::npos);
+}
+
+SC_TEST("plotter: reading the board as it is written (each mark once), he calls a target new once, its turn, and lost once its marks stop") {
+    std::string t = ReadFile(kData + "/scenarios/pu12m_deploy.json");
+    t = ReplaceOnce(t, "\"inputs\": { \"vehicle_stopped\": true }", "\"inputs\": { \"vehicle_stopped\": true }, \"readiness\": \"deployed\"");
+    // south to 50 km out, then east: a turn on the board; past its last point far out it leaves, its marks stop
+    t = ReplaceOnce(t, "\"waypoints\": [ { \"east_m\": 5000, \"north_m\": -60000, \"up_m\": 2000 } ]",
+                    "\"waypoints\": [ { \"east_m\": 5000, \"north_m\": 50000, \"up_m\": 2000 }, { \"east_m\": 60000, \"north_m\": 50000, \"up_m\": 2000 } ]");
+    t = ReplaceOnce(t, "\"end\": { \"time_limit_s\": 1500 }", "\"end\": { \"time_limit_s\": 1500, \"when_targets_gone\": false }");
+    std::unique_ptr<ScenarioRunner> r = LoadText(t);
+    SC_EXPECT(r != nullptr);
+    if (!r) return;
+    Steps(*r, 1450.0);
+    int number = 0;
+    double last_s = -1.0;
+    for (const BoardMark& m : r->Board()->Marks()) {
+        if (m.target_id != "t1") continue;
+        number = m.number;
+        last_s = std::max(last_s, m.time_s);
+    }
+    SC_EXPECT(number > 0 && last_s > 0.0 && r->Time() - last_s > 180.0);  // its marks stopped more than plot_lost_s ago
+    char n[8];
+    std::snprintf(n, sizeof(n), "%04d", number);
+    int news = 0, turns = 0, losts = 0;
+    for (const SpokenCallout& s : r->Callouts()->Log()) {
+        if (s.ru.find(n) == std::string::npos) continue;
+        news += s.id == "plot_new" ? 1 : 0;
+        turns += s.id == "plot_turn" ? 1 : 0;
+        losts += s.id == "plot_lost" ? 1 : 0;
+    }
+    std::printf("    target %s: new %d, turned %d, lost %d (last mark at %.0f s)\n", n, news, turns, losts, last_s);
+    SC_EXPECT(news == 1 && turns >= 1 && losts == 1);
 }
 
 SC_TEST("march: the battery's orders go by flags on the march; radio again once it repels an attack (voenizdat_osa_1991)") {

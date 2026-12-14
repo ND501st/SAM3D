@@ -449,7 +449,9 @@ SC_TEST("regiment (F4.4): the division's withdrawal reaches the regiment, its or
     const Battery::Vehicle* head = r.GetBattery()->Find(r.Def().battery_giver);
     SC_EXPECT(south != nullptr && head != nullptr);
     if (south != nullptr && head != nullptr) {
-        SC_EXPECT(std::hypot(head->position.x - south->at.east_m, head->position.y - south->at.north_m) < 1000.0);
+        // At its spot in the new area, about a kilometre off the area's anchor (1000.1 m now that a vehicle ends on its
+        // spot rather than half a metre short of it).
+        SC_EXPECT(std::hypot(head->position.x - south->at.east_m, head->position.y - south->at.north_m) < 1100.0);
     }
     std::printf("    the order heard %.1f min after the fact reached the regiment; ready at the new position %.0f min after\n", (g.heard_s - g.fact_s) / 60.0,
                 (r.TaskReadyS() - given) / 60.0);

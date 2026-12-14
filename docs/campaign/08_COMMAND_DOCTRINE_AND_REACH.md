@@ -112,6 +112,8 @@ person who decided (`05` §11).
    replacement after a wreck). A person who took over may keep the post.
 3. **The alternate post takes over**, and the main post is rebuilt or moved.
 4. **Units merged**: two damaged batteries become one; vehicles and crews are reassigned; the regiment re-tasks.
+   Built in first form (roadmap 21.6): the regiment reads the battery's report, and a battery with two launchers fit or
+   fewer takes a neighbour as weak; the battery whose post works is kept, the other's launchers drive over to it.
 5. **New orders** confirm or replace what was improvised.
 
 ### 3.4 The player in it

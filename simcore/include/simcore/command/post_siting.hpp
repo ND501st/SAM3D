@@ -118,6 +118,10 @@ struct SiteAsk {
     Vec3 was;
     std::vector<Vec3> avoid;     // places believed known to the enemy (old sites, an attack's point)
     double avoid_m = 2000.0;
+    // The batteries' firing positions it keeps clear of, by keep_off_m: an attack on a battery there would be on the post
+    // too (and move it, data's moves.threat_m).
+    std::vector<Vec3> keep_off;
+    double keep_off_m = 0.0;
     // A ring it must stand in, looked for round its centre instead of the wanted depth: near a superior's post, or a
     // reserve area round the main one.
     bool has_ring = false;
@@ -228,7 +232,8 @@ private:
 }  // namespace detail
 
 // The best place for `rule`'s post against `ask` on `ground`: the limits kept (every battery within reach, apart from its
-// pair, shifted from where it stood, the front far enough ahead, on dry open or wooded ground), then the most woods round
+// pair, shifted from where it stood, clear of the batteries' positions, the front far enough ahead, on dry open or wooded
+// ground), then the most woods round
 // it, a road within reach, villages and junctions kept clear, nearest the wanted point, away from the places the enemy is
 // believed to know. Deterministic: the grid is walked in one order and ties keep the first.
 inline Site ChooseSite(const PostSitingRule& rule, const SiteAsk& ask, const SitingGround& ground) {
@@ -262,7 +267,7 @@ inline Site ChooseSite(const PostSitingRule& rule, const SiteAsk& ask, const Sit
     const detail::LocalGround local(ground, want.x - r - 200.0, want.y - r - 200.0, want.x + r + 200.0, want.y + r + 200.0);
     const int n = static_cast<int>(std::ceil(r / step));
     double best_score = -std::numeric_limits<double>::infinity();
-    int kept = 0, refused_reach = 0, refused_apart = 0, refused_ground = 0, refused_front = 0, refused_shift = 0;
+    int kept = 0, refused_reach = 0, refused_apart = 0, refused_ground = 0, refused_front = 0, refused_shift = 0, refused_battery = 0;
     for (int j = -n; j <= n; ++j) {
         for (int i = -n; i <= n; ++i) {
             const double e = want.x + i * step, nn = want.y + j * step;
@@ -288,6 +293,12 @@ inline Site ChooseSite(const PostSitingRule& rule, const SiteAsk& ask, const Sit
             }
             if (ask.has_was && std::hypot(ask.was.x - e, ask.was.y - nn) < rule.shift_min_m) {
                 ++refused_shift;
+                continue;
+            }
+            bool by_battery = false;
+            for (const Vec3& b : ask.keep_off) by_battery = by_battery || std::hypot(b.x - e, b.y - nn) < ask.keep_off_m;
+            if (by_battery) {
+                ++refused_battery;
                 continue;
             }
             if (ask.front_m != nullptr) {
@@ -343,7 +354,8 @@ inline Site ChooseSite(const PostSitingRule& rule, const SiteAsk& ask, const Sit
     if (!best.found) {
         best.at = want;
         best.why = "no place kept the rule (" + std::to_string(kept) + " kept but none scored, " + std::to_string(refused_reach) + " out of the batteries' reach, " + std::to_string(refused_apart) +
-                   " too near or far from its pair or ring, " + std::to_string(refused_shift) + " too near where it stood, " + std::to_string(refused_front) +
+                   " too near or far from its pair or ring, " + std::to_string(refused_shift) + " too near where it stood, " + std::to_string(refused_battery) +
+                   " by a battery's position, " + std::to_string(refused_front) +
                    " too near the front, " + std::to_string(refused_ground) + " on water, marsh or in a village): the wanted point";
         return best;
     }

@@ -290,11 +290,16 @@ public:
                 const Procedure* p_before = h.member.IsBusy() ? &h.member.Tracker().GetProcedure() : nullptr;
                 ProcedureStep step_before;
                 if (p_before != nullptr && index_before < p_before->steps.size()) step_before = p_before->steps[index_before];
+                // A step whose switch is already there is passed, not made: no move to advise (the owner's campaign, 2 Dec
+                // 2026: «Расстопорить АПУ» advised again and again with the АПУ unlocked).
+                const ControlDef* def_before = step_before.control_id.empty() ? nullptr : ghost.panel.Find(step_before.control_id);
+                const bool there_before = def_before != nullptr && def_before->kind != ControlKind::Momentary &&
+                                          ghost.panel.Get(step_before.control_id) == step_before.value;
                 h.member.Update(dt, ghost.panel, &ghost.equipment);
                 const bool moved = !proc_before.empty() &&
                                    (!h.member.IsBusy() || h.member.Tracker().GetProcedure().id != proc_before ||
                                     h.member.Tracker().NextIndex() != index_before);
-                if (moved && !step_before.control_id.empty()) {
+                if (moved && !step_before.control_id.empty() && !there_before) {
                     const bool loose = proc_before.compare(0, 6, "loose:") == 0;
                     out.actions.push_back({h.station, step_before.control_id, step_before.value, loose ? std::string() : proc_before,
                                            index_before, step_before.description, t});

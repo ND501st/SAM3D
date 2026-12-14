@@ -427,7 +427,8 @@ struct FuelSource {
 
 struct FuelDef {
     double tank_l = 0.0;
-    double reserve_fraction = 0.0;
+    double reserve_fraction = 0.0;  // the power is cut at this much of the tank: the rest is kept for driving
+    double request_fraction = -1.0;  // the crew asks for fuel at this much (< 0: at the reserve)
     std::vector<FuelSource> sources;
     std::string stopped_input;
     std::string refuel_input;  // the TZM alongside
@@ -1094,11 +1095,11 @@ protected:  // the helpers are shared with the scenario loader (scenario.hpp)
         const std::string fp = "fuel";
         FuelDef& d = out.fuel;
         const Equipment& eq = out.equipment;
-        if (!Keys(*f, fp, {"tank_l", "reserve_fraction", "sources", "stopped_input", "refuel_input", "refuel_input_alt", "refuel_lpm",
+        if (!Keys(*f, fp, {"tank_l", "reserve_fraction", "request_fraction", "sources", "stopped_input", "refuel_input", "refuel_input_alt", "refuel_lpm",
                            "power_cut_input", "source", "confidence", "notes"}) ||
             !Provenance(*f, fp) || !RefInput(*f, fp, "stopped_input", eq, d.stopped_input) ||
             !RefInput(*f, fp, "refuel_input", eq, d.refuel_input) || !RefInput(*f, fp, "refuel_input_alt", eq, d.refuel_input_alt) || !RefInput(*f, fp, "power_cut_input", eq, d.power_cut_input) ||
-            !OptionalNumber(*f, fp, "refuel_lpm", d.refuel_lpm)) {
+            !OptionalNumber(*f, fp, "refuel_lpm", d.refuel_lpm) || !OptionalNumber(*f, fp, "request_fraction", d.request_fraction)) {
             return false;
         }
         if (d.stopped_input.empty()) return Fail(Join(fp, "stopped_input"), "required");
@@ -1107,6 +1108,9 @@ protected:  // the helpers are shared with the scenario loader (scenario.hpp)
         }
         if (!(d.tank_l > 0.0)) return Fail(Join(fp, "tank_l"), "must be > 0");
         if (d.reserve_fraction < 0.0 || d.reserve_fraction >= 1.0) return Fail(Join(fp, "reserve_fraction"), "from 0 up to (not including) 1");
+        if (d.request_fraction >= 0.0 && (d.request_fraction < d.reserve_fraction || d.request_fraction >= 1.0)) {
+            return Fail(Join(fp, "request_fraction"), "from reserve_fraction up to (not including) 1");
+        }
         if (d.refuel_lpm < 0.0) return Fail(Join(fp, "refuel_lpm"), "must be >= 0");
         if (d.refuel_lpm > 0.0 && d.refuel_input.empty()) return Fail(Join(fp, "refuel_lpm"), "needs refuel_input");
         const json::Value* srcs = OptionalArray(*f, fp, "sources");

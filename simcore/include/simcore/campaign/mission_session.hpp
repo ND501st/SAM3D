@@ -183,6 +183,7 @@ public:
         if (osa_) {
             runner_->SetExternalLauncher(osa_callsign_);
             osa_->ServeFrom(runner_->MutableBattery(), osa_callsign_);  // its TZM and fuel truck are the post's battery's
+            osa_->LinkOrdersTo(runner_.get(), osa_callsign_);           // the battery's orders reach its crew
         }
         faction_ = d.faction;
         if (regiment_) {  // O7: the regiment's places are the session's anchors
@@ -311,6 +312,7 @@ public:
         StepBriefings();
         FollowRegiment();
         FollowSuccession();
+        FollowMerge();
         StepPosts();
         StepGroundUnits(false);
         PumpFronts();
@@ -375,6 +377,30 @@ public:
             if (!h.name.empty()) Note("the battery's new commander, " + h.rank + " " + h.name + ", holds the post");
         }
     }
+    // 21.6, units merged (08 section 3.3, 4): the regiment reads the battery's last report, not the truth. A battery that
+    // reported battery_orders.json's merge_at_most_launchers fit or fewer is merged with the weakest of the regiment's
+    // fighting neighbours as weak (its launchers by the war's damage), so long as the two make no more than a battery's
+    // four. The battery whose post works is the one kept: here, ours. Once a report; a neighbour once.
+    void FollowMerge() {
+        ScenarioRunner& r = *runner_;
+        const int fit = r.ReportedLaunchers();
+        if (fit < 0 || r.LastReportS() <= merge_read_s_) return;
+        merge_read_s_ = r.LastReportS();
+        const double at_most = r.Def().battery_orders_def.merge_at_most_launchers;
+        if (static_cast<double>(fit) > at_most || r.PostCommandLost()) return;
+        const ScenarioNeighbour* best = nullptr;
+        for (const ScenarioNeighbour& nb : r.Neighbours()) {
+            if (!nb.fights || nb.launchers <= 0 || static_cast<double>(nb.launchers) > at_most || fit + nb.launchers > kBatteryLaunchers) continue;
+            if (best == nullptr || nb.launchers < best->launchers) best = &nb;
+        }
+        if (best == nullptr) return;
+        const std::string id = best->id, name = best->name;
+        const int theirs = best->launchers;
+        char why[160];
+        std::snprintf(why, sizeof(why), "the battery reported %d launchers fit, %s has %d", fit, name.c_str(), theirs);
+        if (r.MergeNeighbour(id, why)) Note("the regiment merges " + name + " into the battery: " + why);
+    }
+    static constexpr int kBatteryLaunchers = 4;  // an Osa battery's four launchers (wrk)
     std::string BatteryCommanderPost() const {
         if (!net_) return std::string();
         for (const command::Position& p : net_->Data().positions) {
@@ -1736,13 +1762,16 @@ private:
         PostFormation f;
         const Vec3 ours = OurBatteryAt();
         f.batteries.push_back(ours);
+        if (!OursAtRest()) f.positions.push_back(ours);
         if (campaign_) {
             const airwar::TheatreDef& th = campaign_->Data().theatre;
             for (const std::string& id : posts_data_.batteries) {
                 for (std::size_t i = 0; i < th.objects.size(); ++i) {
                     if (th.objects[i].id != id) continue;
                     const Vec3 at = FromTheatre(campaign_->Truth()[i].pos);
-                    if (std::hypot(at.x - ours.x, at.y - ours.y) <= posts_data_.formation_m) f.batteries.push_back(at);
+                    if (std::hypot(at.x - ours.x, at.y - ours.y) > posts_data_.formation_m) continue;
+                    f.batteries.push_back(at);
+                    f.positions.push_back(at);
                 }
             }
         }
@@ -1778,6 +1807,14 @@ private:
         }
         const Vec3 c = BatteryCentre();
         return Vec3{c.x, c.y, 0.0};
+    }
+    // The battery relieved and gone to rest at the regiment's rear (on its way there, resting, or rested and not yet given
+    // another task): not a firing position the posts keep clear of, for it rests by the ТПУ. Before it sets off it stands
+    // at its firing position still.
+    bool OursAtRest() const {
+        const ScenarioRunner& r = *runner_;
+        if (!r.HasTask() || relief_d_.task.id.empty() || r.Task().id != relief_d_.task.id) return false;
+        return relief_state_ == Relief::None || rest_until_s_ >= 0.0 || posts_march_to_ == r.Task().main;
     }
     // A post's drive between two places on the roads (the staff's cars), else across country.
     double PostDriveS(const Vec3& a, const Vec3& b) const {
@@ -1966,6 +2003,7 @@ private:
         for (const std::string& cs : osa.TakeCommandTaken()) post.ExternalTookCommand(cs);
         for (const std::string& cs : post.TakeCommandTaken()) osa.HearCommandTaken(cs);
         for (int to : post.TakeBatteryNetOrders()) osa.HearBatteryNetOrder(to);
+        osa.HearLinkedOrderEvents(post.TakeLinkedOrderEvents());  // «К маршу!» and the rest, to its commander
         for (const EmissionRegime& er : post.TakeBatteryEmissionOrders()) osa.HearBatteryEmissionOrder(er);
         for (const std::string& az : osa.TakeArmAttackReports()) post.HearArmAttackReport(osa_callsign_, az);
         for (int number : osa.TakeReadbacks()) post.HearReadback(osa_callsign_, number);
@@ -1986,6 +2024,13 @@ private:
             if (const Battery::Vehicle* v = b->Find(osa_callsign_)) {
                 const Vec3 d = v->position - osa.UnitPosition();
                 if (d.HorizontalLength() > 1.0) osa.SetUnitPosition(v->position);
+                // Its hull faces the way it drives, and moving it is not halted: the halt's Qc and orientation go with the
+                // move, and the crew chief surveys again at the next halt. Before, the march carried it with
+                // vehicle_stopped still set, the first halt's Qc 00-00 kept for ever, and the gyro set to it never agreed
+                // with the hull's new heading: «Ориентировать машину!» every two minutes (the owner's campaign, 2 Dec 2026).
+                if (v->speed_mps > 0.1) osa.SetUnitHeading(v->heading_deg);
+                ConsoleData& oc = osa.Console();
+                if (oc.equipment.HasInput("vehicle_stopped")) oc.equipment.SetInput("vehicle_stopped", v->speed_mps <= 0.1);
             }
         }
         // Track O, O4: the fire mode said on the net; the spot its commander chose (the post's battery drives it there), its
@@ -2001,8 +2046,10 @@ private:
         const double near_m = std::max(brief_.battery.gather_m, 1.0);
         if (g.id != gathering_seen_ && g.end_s >= 0.0) {
             gathering_seen_ = g.id;
-            osa.GoToGathering(g.at, "the combat order " + g.way);
+            osa.GoToGathering(g.at, "the combat order " + g.way, g.call_from, g.call);
         }
+        // He is seen coming: the battery commander waits for him (capped) before he begins.
+        post.ComingToGathering(osa_callsign_, g.end_s >= 0.0 && osa.CommanderGoingToGathering() && !osa.CommanderNear(g.at, near_m));
         const std::vector<SceneLine>& lines = post.SceneLines();
         for (; scene_seen_ < lines.size(); ++scene_seen_) {
             const SceneLine& sl = lines[scene_seen_];
@@ -2549,6 +2596,7 @@ private:
     int sent_on_ = 0;               // times he found the post gone from where he believed it
     std::string posts_march_to_;    // the task's area the battery has set off for ("" not on its way to one)
     static constexpr double kPostOverlandMps = 5.0;  // sam3d: a post's vehicles with no mobility class known
+    double merge_read_s_ = -1.0;        // 21.6: the battery's report the regiment last read for a merge
     double fell_recorded_s_ = -1.0;     // 21.6: the runner's commander's fall recorded in the chain
     double arrived_recorded_s_ = -1.0;  // and his replacement's arrival
     double cp_overland_s_ = -1.0;  // O6: across country, the reckoned arrival (< 0: by the roads, or not moving)

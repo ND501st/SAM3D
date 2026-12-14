@@ -366,6 +366,7 @@ struct LauncherStatus {
     int missiles = -1;        // -1: not reported
     int target_number = 0;    // the target it reported (0: none)
     double reported_s = -1.0; // when the post last heard from it
+    bool out_of_action = false; // 21.6: reported struck (its ТЕХ. СОСТОЯНИЕ lamp lit); no longer counted ready
 };
 // A launcher's full load: the 9A33's two packs of three (battery_fire.hpp's launchers start with it).
 constexpr int kLauncherFullLoad = 6;
@@ -377,7 +378,7 @@ struct BoardLamps {
     bool ready = false;        // ГОТОВ
     bool sees = false;         // ВИЖУ: on a target
     bool fired = false;        // ВЫП.: launched
-    bool fault = false;        // ТЕХ. СОСТОЯНИЕ (РПК, БЧ, ШАССИ): a fault reported (none modelled: dark)
+    bool fault = false;        // ТЕХ. СОСТОЯНИЕ (РПК, БЧ, ШАССИ): a fault reported (21.6: struck out of action)
 };
 inline BoardLamps BoardLampsOf(const LauncherStatus& s, int full_load = kLauncherFullLoad) {
     BoardLamps b;
@@ -389,6 +390,8 @@ inline BoardLamps BoardLampsOf(const LauncherStatus& s, int full_load = kLaunche
     b.ready = s.state == LauncherStatus::State::Ready;
     b.sees = s.state == LauncherStatus::State::Engaging;
     b.fired = s.state == LauncherStatus::State::Launched;
+    b.fault = s.out_of_action;
+    if (s.out_of_action) b.ready = b.sees = false;
     return b;
 }
 

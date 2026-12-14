@@ -90,6 +90,24 @@ SC_TEST("pu12: the board is written once a minute, each target keeping its numbe
     SC_EXPECT(b.Marks().size() == 3);  // the history stays on the board
 }
 
+SC_TEST("pu12: the recent marks are found without reading the whole board: a mark relayed late, the first that may be recent, the newest time") {
+    PlottingBoard b(Exact(), Vec3{}, 1);
+    SC_EXPECT(b.LatestTime() < -1e8 && b.FirstSince(0.0) == 0u);
+    SC_EXPECT(b.Update(0.0, {At("a", 0.0, 40000.0, 1000.0)}));
+    SC_EXPECT(b.Update(60.0, {At("a", 0.0, 38000.0, 1000.0)}));
+    BoardMark late = b.Marks().front();  // a designation of a mark made at 30 s, relayed after the one at 60 s
+    late.time_s = 30.0;
+    b.Relay(late, 90.0, 95.0);
+    SC_EXPECT(b.Update(120.0, {At("a", 0.0, 36000.0, 1000.0)}));
+    SC_EXPECT(b.Marks().size() == 4u);  // made at 0, 60, 30, 120
+    SC_EXPECT(b.FirstSince(-1.0) == 0u && b.FirstSince(20.0) == 1u && b.FirstSince(45.0) == 1u);
+    SC_EXPECT(b.FirstSince(61.0) == 3u && b.FirstSince(121.0) == 4u);
+    for (double since : {-1.0, 20.0, 45.0, 61.0, 121.0}) {  // every mark before it was made earlier
+        for (std::size_t i = 0; i < b.FirstSince(since); ++i) SC_EXPECT(b.Marks()[i].time_s < since);
+    }
+    SC_EXPECT_NEAR(b.LatestTime(), 120.0, 1e-12);
+}
+
 SC_TEST("pu12: the notation reads as the manual's example: 6201 16/51, one own plane at 15-50 mils, 35 km") {
     // samsim_osa p20: "One own plane, direction 15-50 angular mil, range 35km, height 1,600m": 6201, 16 over 51.
     PlottingBoard b(Exact(), Vec3{}, 1);

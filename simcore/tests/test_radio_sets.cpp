@@ -620,3 +620,37 @@ SC_TEST("radio sets (21.6): the battery commander killed: the first launcher's c
     for (const RadioJournalEntry& e : r.Journal().Waiting()) written = written || e.said.find("Командование батареей принял Captain Benes") != std::string::npos;
     SC_EXPECT(written);
 }
+
+SC_TEST("radio sets (21.6): a bomb puts launcher 22 out of action: its crew reports it on the battery net, the post's board marks it, it fires no more and the battery's reports count it out") {
+    ScenarioDef def;
+    ConsoleData console;
+    std::string error;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_battery.json", kData, def, console, &error));
+    def.time_limit_s = 4000.0;
+    def.end_when_targets_gone = false;
+    ScenarioRunner r(std::move(def), std::move(console));
+    while (!r.Finished() && r.ReportedLaunchers() < 0 && r.Time() < 3000.0) r.Step(0.1);
+    const int before = r.ReportedLaunchers();
+    SC_EXPECT(before > 0);
+    SC_EXPECT(r.StrikeBatteryVehicle("22", "test", "bombs"));
+    SC_EXPECT(!r.StrikeBatteryVehicle("22", "test", "bombs") && !r.StrikeBatteryVehicle("nobody", "test", "bombs"));
+    const double struck_s = r.Time();
+    while (!r.Finished() && r.Time() < struck_s + 300.0) r.Step(0.1);
+    bool said = false;
+    for (const auto& m : r.RadioLog()) said = said || (m.time_s >= struck_s - 0.5 && m.net == "battery net" && m.text.find("я 22: машина поражена") != std::string::npos);
+    const LauncherStatus* row = nullptr;
+    int fit = 0;
+    for (const LauncherStatus& l : r.StatusBoards()) {
+        if (l.callsign == "22") row = &l;
+        if (!l.out_of_action && l.state != LauncherStatus::State::Empty) ++fit;
+    }
+    bool deployed = true;
+    for (const BatteryFire::Shooter& sh : r.GetBatteryFire()->Shooters()) {
+        if (sh.callsign == "22") deployed = sh.deployed;
+    }
+    std::printf("    reported %d fit, launcher 22 struck at %.0f s: said %d, its row out of action %d, %d fit on the board\n", before, struck_s, said ? 1 : 0,
+                row != nullptr && row->out_of_action ? 1 : 0, fit);
+    SC_EXPECT(said && row != nullptr && row->out_of_action && BoardLampsOf(*row).fault && !BoardLampsOf(*row).ready);
+    SC_EXPECT(!deployed && r.VehicleOutOfAction("22") && r.VehiclesStruck() == 1);
+    SC_EXPECT(fit == before - 1);
+}

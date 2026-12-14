@@ -1012,6 +1012,7 @@ private:
                 burnt = true;
                 AddDamage(m_.own_object, v.first == "PU-12" ? 0.15 : 0.2);
                 Log(r, a.target_id, "bombs: vehicle " + v.first + " of the battery is hit", at_t);
+                r.StrikeBatteryVehicle(v.first, a.target_id, a.helicopter ? "rockets" : "bombs");  // 21.6: out of action in the session
             }
         }
         // Dummies.
@@ -1118,6 +1119,7 @@ private:
                 case 1:
                     AddDamage(m_.own_object, what == "PU-12" ? 0.15 : 0.2);
                     Log(r, a.target_id, how + ": vehicle " + what + " of the battery is hit");
+                    r.StrikeBatteryVehicle(what, a.target_id, how);  // 21.6: out of action in the session
                     break;
                 case 2:
                     if (std::find(decoys_hit_.begin(), decoys_hit_.end(), what) == decoys_hit_.end()) {

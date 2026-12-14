@@ -135,7 +135,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "SAM3D|Cabin")
 	bool GetDisplayView(int32 Display, int32& OutStation, FVector& OutCentre, FString& OutLabel) const;
 
-	/** The control or lamp a world-space segment hits first; INDEX_NONE if none. */
+	/** The control or lamp a world-space segment hits first; else the small one it passes within a hair of; INDEX_NONE if none. */
 	UFUNCTION(BlueprintCallable, Category = "SAM3D|Cabin")
 	int32 TraceItem(const FVector& WorldStart, const FVector& WorldEnd) const;
 
@@ -229,6 +229,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "SAM3D|Cabin")
 	FString GetItemControl(int32 Item) const { return Items.IsValidIndex(Item) ? Items[Item].ControlId : FString(); }
 
+	/** The item of the guard or lock an item's control sits behind (a cover, a wheel's lock), INDEX_NONE if none. */
+	UFUNCTION(BlueprintPure, Category = "SAM3D|Cabin")
+	int32 GetItemGuard(int32 Item) const;
+
 	/** A station's console id (e.g. "senior_operator"); "" if there is no such station. */
 	UFUNCTION(BlueprintPure, Category = "SAM3D|Cabin")
 	FString GetStationId(int32 Station) const;
@@ -241,6 +245,11 @@ public:
 	bool IsCabinHidden() const { return bHidden; }
 
 private:
+	/** TraceItem's near miss: parts no bigger than this (bounds radius, cm) are taken when the line passes within their
+	 *  size and PickSlackRad of their centre (about a degree: a toggle's lever, a jack, a small button). */
+	static constexpr double SmallPartCm = 4.0;
+	static constexpr double PickSlackRad = 0.0175;
+
 	bool Build(const USimWorldSubsystem* Sim);
 	void BuildControl(const USimWorldSubsystem* Sim, int32 LayoutIndex);
 	void BuildLamp(const USimWorldSubsystem* Sim, int32 LayoutIndex);
