@@ -1,4 +1,7 @@
 #include "SimEntityActor.h"
+#include "SimFlightArt.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Kismet/GameplayStatics.h"
 
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -68,6 +71,7 @@ bool ASimEntityActor::UseBasicModel(const FString& ModelId)
 	{
 		return false;
 	}
+	FlightArt.Reset();
 	for (TObjectPtr<UStaticMeshComponent>& Old : ModelParts)
 	{
 		if (Old != nullptr)
@@ -202,6 +206,7 @@ void ASimEntityActor::DarkenAsWreck()
 
 void ASimEntityActor::FollowWreck(const USimWorldSubsystem& Sim)
 {
+	FlightArt.Reset();
 #if SIM_ENTITY_HAS_FX_SUBSYSTEM
 	const USimFxSubsystem* Fx = GetWorld() != nullptr ? GetWorld()->GetSubsystem<USimFxSubsystem>() : nullptr;
 	FVector Loc;
@@ -296,6 +301,22 @@ void ASimEntityActor::Tick(float DeltaSeconds)
 			At = GroundBelow(At, *Sim);
 		}
 		SetActorLocationAndRotation(At, State->Rotation);
+		if (!State->bIsGround && !State->bIsMissile && ModelParts.Num()==1 && ModelParts[0] && ModelParts[0]->GetStaticMesh())
+		{
+			const auto* Camera = UGameplayStatics::GetPlayerCameraManager(this,0);
+			const double Range = FlightArt ? 55000.0 : 44000.0;
+			if (Camera && FVector::DistSquared(Camera->GetCameraLocation(),At) < Range*Range)
+			{
+				if (!FlightArt) FlightArt = MakeShared<FSimFlightArt>(ModelParts[0].Get());
+				bool bFiring = false;
+#if SIM_ENTITY_HAS_FX_SUBSYSTEM
+				if (const auto* ArtFx = MyWorld->GetSubsystem<USimFxSubsystem>())
+					bFiring = ArtFx->HasGunFlash(EntityId);
+#endif
+				FlightArt->Update(Sim->GetSimTimeSeconds(),State->Velocity.Size()*.01,State->Rotation,bFiring);
+			}
+			else FlightArt.Reset();
+		}
 		if (Mast != nullptr)
 		{
 			// a battery's post raises its mast and sets the AB-1 out when it deploys, at the mast's own pace

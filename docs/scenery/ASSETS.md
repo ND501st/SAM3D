@@ -81,7 +81,7 @@ Each model is a downloadable Sketchfab model under CC-BY 4.0, listed with what i
 2. **Prepare** in Blender: `blender --background --python tools/blender/sketchfab_prepare.py -- --all`. Joined into one
    mesh, turned nose to +x (a model posed at an angle in its file straightened by its plane of symmetry), scaled to the
    game's `length_m` (a helicopter's fuselage, without the main rotor's overhanging blades), its origin put on the
-   fuselage's or body's axis at the middle of its length, the landing gear removed from aircraft that fly with it up,
+   fuselage's or body's axis at the middle of its length, retractable gear stowed for flight,
    look-alike materials merged, decimated (60,000 triangles an aircraft, 6,000 a munition) and textures capped (2,048
    and 1,024 px). It writes `SM_SF_<Name>.glb` and `check.png` (side, top and front with the origin's axes): look at
    every one before importing.
@@ -99,9 +99,29 @@ size has not been agreed. A machine without them draws the basic shapes and the 
 whose face counts match those games' models) were not taken: their CC-BY is not the uploader's to give. No free model
 was found for the BQM-74, Saab 105, G-2 Galeb or UTVA-75; they keep their basic shapes, as does every ground vehicle and
 every munition not listed below. Known flaws: the An-26 is drawn by an An-24 and the Il-20 by an Il-18 (the same
-airframes without the role's fit); the RC-135 by the KC-135R; liveries and markings are the models' own (US, Soviet,
-Swedish, German, Aeroflot), not the war's factions; helicopters keep their gear (most are fixed) and their rotors are
-still.
+airframes without the role's fit); the RC-135 by the KC-135R. The Mi-24 uses a gear-up exterior. The other helicopters keep fixed wheels or skids.
+
+The game applies [1984-85 paint and faction markings](AIRCRAFT_PAINT.md) by model ID. This lets multiple operators
+share a mesh. Rebuild the material with tools/flight/ue_flight_paint.py when editing the shader.
+
+### Aircraft in flight
+
+The 28 imported airframes serve 41 model IDs. In the Blender manifest, `gear_zones_m` selects loose pieces of
+deployed gear in the oriented source. `flight_panels` closes exposed wells using two measured profiles per band in
+the final model frame. These are fixed flight exteriors. The original downloads remain untouched.
+
+The importer enables CPU access on aircraft. Within 440 m of the player camera, SimFlightArt reads LOD 0 once
+and separates connected rotor and propeller blades into rigid components. The Mi-24 and AH-1 also have cosmetic
+spin during the existing firing effect. Welded control surfaces bend with airspeed and changes of heading and pitch.
+These animations are visual approximations and have no effect on flight dynamics. Beyond 550 m the original
+component resumes drawing with its usual four LODs. The two distances prevent repeated swaps at the threshold.
+
+For replacement art, check the pivot, axis and trailing edge measurements in SimFlightArt.cpp and the outlet
+coordinates in FSimFxWorld::NozzlesOf. Outlet locations are local centimetres. Both the mesh fix and aircraft
+rotation are applied before drawing. Exhaust measurements belong to the mesh, so variants share the same anchors.
+
+Run `tools/ue_check_flight_art.py` in the rebuilt editor using the command in that file. It checks the 28 local
+imports for four LODs, CPU access, triangle conservation and movement between sample poses.
 
 ## Credits
 

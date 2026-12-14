@@ -4,6 +4,8 @@
 #include "SimFxImpl.h"
 
 #include "SimBasicModels.h"
+#include "SimMapAssets.h"
+#include "Engine/StaticMesh.h"
 #include "SimMunitionModels.h"
 #include "SimWorldSubsystem.h"
 
@@ -508,10 +510,62 @@ const TArray<FVector>& FSimFxWorld::NozzlesOf(const FString& Model)
 		return *Found;
 	}
 	TArray<FVector> Out;
+	// Imported flight meshes: outlet centres measured on LOD 0, in asset centimetres.
+	// Each lateral entry represents a mirrored pair. Resolve aliases through the actual mesh.
+	FTransform Fix;
+	if (const UStaticMesh* Mesh = FSimMapAssets::ModelMesh(Model, Fix))
+	{
+		struct FOutlet { FName MeshName; int32 X, Side, Z; bool bBurner; int32 CentreY = 0; };
+		static const FOutlet Outlets[] = {
+			{TEXT("SM_SF_MiG21"), -602, 0, -45, true},
+			{TEXT("SM_SF_MiG23MLD"), -775, 0, -16, true},
+			{TEXT("SM_SF_MiG27"), -744, 0, 17, true},
+			{TEXT("SM_SF_MiG25"), -905, 74, -27, true},
+			{TEXT("SM_SF_Su24"), -987, 58, -6, true},
+			{TEXT("SM_SF_Su25"), -377, 78, -69, false},
+			{TEXT("SM_SF_Su17"), -822, 0, 3, true},
+			{TEXT("SM_SF_Yak28P"), -443, 222, -80, true, -17},
+			{TEXT("SM_SF_L39"), -561, 0, 0, false},
+			{TEXT("SM_SF_An24"), 205, 449, 2, false},
+			{TEXT("SM_SF_Il18"), 200, 468, -67, false},
+			{TEXT("SM_SF_Il18"), 294, 962, 57, false},
+			{TEXT("SM_SF_A50"), 182, 572, -163, false},
+			{TEXT("SM_SF_A50"), -22, 934, -163, false},
+			{TEXT("SM_SF_F4"), -595, 58, -14, true},
+			{TEXT("SM_SF_F16"), -685, 0, 6, true},
+			{TEXT("SM_SF_F111"), -923, 77, -5, true},
+			{TEXT("SM_SF_Tornado"), -620, 54, 6, true},
+			{TEXT("SM_SF_A10"), -511, 141, 124, false},
+			{TEXT("SM_SF_F15"), -819, 69, -17, true, 1},
+			{TEXT("SM_SF_E3"), 90, 996, -366, false},
+			{TEXT("SM_SF_E3"), -355, 1581, -287, false},
+			{TEXT("SM_SF_KC135R"), 275, 1008, -148, false},
+			{TEXT("SM_SF_KC135R"), -145, 1598, -85, false},
+			{TEXT("SM_SF_J35"), -763, 0, 5, true},
+		};
+		for (const FOutlet& O : Outlets)
+		{
+			if (Mesh->GetFName() != O.MeshName) continue;
+			if (!O.bBurner) DryModels.Add(Model);
+			Out.Add(Fix.TransformPosition(FVector(O.X, O.CentreY + O.Side, O.Z)));
+			if (O.Side) Out.Add(Fix.TransformPosition(FVector(O.X, O.CentreY - O.Side, O.Z)));
+		}
+		// Piston aircraft and helicopters have no jet plume.
+		if (!Out.IsEmpty() || Mesh->GetName().StartsWith(TEXT("SM_SF_")))
+		{
+			return NozzleCache.Add(Model, Out);
+		}
+	}
 	const simcore::scenery::ModelLibrary* Lib = FSimBasicModels::Library();
 	const simcore::scenery::ModelDef* M = Lib != nullptr ? Lib->Find(std::string(TCHAR_TO_UTF8(*Model))) : nullptr;
 	if (M != nullptr && M->archetype == "jet")
 	{
+		// Basic aircraft without an imported mesh retain their own geometric exhausts.
+		if (Model == TEXT("galeb") || Model == TEXT("saab105") || Model == TEXT("a10a") ||
+			Model == TEXT("su25") || Model == TEXT("l39") || M->length_m > 30.)
+		{
+			DryModels.Add(Model);
+		}
 		// The engines are the cylinders along the body after the fuselage (simcore/scenery/basic_models.hpp: the jet's
 		// nozzles at the tail, or an airliner's pods under the wings); the nozzle is each one's back end.
 		for (size_t I = 1; I < M->parts.size(); ++I)
@@ -525,10 +579,15 @@ const TArray<FVector>& FSimFxWorld::NozzlesOf(const FString& Model)
 	}
 	else if (M != nullptr && M->archetype == "prop")
 	{
-		// Turboprops: the nacelles on the wings, at a sixth of the span out each side.
-		for (const double Side : {-1.0, 1.0})
+		DryModels.Add(Model);
+		// The short discs at the front of these models are propellers. Only the
+		// longer nacelle cylinders supply trail anchors. A piston single has none.
+		for (const auto& P : M->parts)
 		{
-			Out.Add(FVector(-0.1 * M->length_m * 100.0, Side * M->span_m * 0.17 * 100.0, 0.0));
+			if (P.shape == simcore::scenery::Shape::Cylinder && P.axis == 'x' && P.size.z > .1 * M->length_m)
+			{
+				Out.Add(FVector(P.at.x - .5 * P.size.z, P.at.y, P.at.z) * 100.);
+			}
 		}
 	}
 	return NozzleCache.Add(Model, Out);
@@ -3272,6 +3331,7 @@ void FSimFxWorld::UpdateAircraft()
 				A.Id = S.Id;
 				A.Model = S.Model;
 				A.Nozzles = NozzlesOf(S.Model);
+				A.bHasBurner = !DryModels.Contains(S.Model);
 				A.NextEvalT = -1.0;
 				const simcore::scenery::ModelLibrary* Lib = FSimBasicModels::Library();
 				const simcore::scenery::ModelDef* Def = Lib != nullptr ? Lib->Find(std::string(TCHAR_TO_UTF8(*S.Model))) : nullptr;
@@ -3289,8 +3349,8 @@ void FSimFxWorld::UpdateAircraft()
 			{
 				continue;
 			}
-			const FVector Fwd = VelU / (SpeedMps * 100.0);
-			const FRotator Rot = Fwd.Rotation();
+			const FRotator Rot = S.Rotation;
+			const FVector Fwd = Rot.Vector();
 			const Vec3 Enu = ToE(Pos);
 			const double Alt = AltitudeOf(Enu);
 			if (Now >= A.NextEvalT)
@@ -3333,7 +3393,7 @@ void FSimFxWorld::UpdateAircraft()
 			// Afterburner: supersonic or climbing hard.
 			const double SoundMps = Runner->GetWeather().Air(Alt).speed_of_sound_mps;
 			const double Climb = (ToE(Pos + VelU) - Enu).z;
-			if (SpeedMps > AB.Mach * SoundMps || Climb > AB.ClimbMps)
+			if (A.bHasBurner && (SpeedMps > AB.Mach * SoundMps || Climb > AB.ClimbMps))
 			{
 				// By day a short pale-orange flame, nearly lost in the sunlight; at night 5-8 m, orange (Soviet engines) or
 				// blue-violet (the F100's), with its shock diamonds bright knots along it (LOOK 13).
@@ -3406,8 +3466,12 @@ void FSimFxWorld::UpdateAircraft()
 				{
 					// The flame's light from its middle, well aft of the nozzles: 8 m from the aircraft's centre it sat inside
 					// the tail and lit the nozzle's rim as a ring and the fin as a hard block (the coordinator's look of 1 Nov).
-					const FVector Nozzle = Pos + Rot.RotateVector(A.Nozzles[0]);
-					AddLight(Nozzle - Fwd * (100.0 * AB.LightAftM), NightColour, AB.LightLumens, 100.0 * AB.LightRadiusM);
+					for (const FVector& N : A.Nozzles)
+					{
+						const FVector Nozzle = Pos + Rot.RotateVector(N);
+						AddLight(Nozzle - Fwd * (100.0 * AB.LightAftM), NightColour,
+							AB.LightLumens / A.Nozzles.Num(), 100.0 * AB.LightRadiusM);
+					}
 				}
 			}
 		}

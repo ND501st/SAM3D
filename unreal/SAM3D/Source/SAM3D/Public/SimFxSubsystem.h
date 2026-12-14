@@ -46,6 +46,8 @@ public:
 	 *  where the impact explosion and its smoke take its place). Location in Unreal cm, at the render time. */
 	bool GetWreckPose(int32 EntityId, FVector& OutLocation, FRotator& OutRotation, bool& bOutVisible) const;
 
+	bool HasGunFlash(int32 EntityId) const;
+
 	/** A second view the effects must look right in (the TV sight's scene capture), set each frame it is seen. Field of
 	 *  view horizontal in degrees, the picture's width in pixels. A view not set for a moment counts no more. */
 	void SetAuxView(FName Key, const FVector& Location, const FRotator& Rotation, float FovDeg, float WidthPx, bool bActive);
