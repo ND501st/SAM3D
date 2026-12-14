@@ -86,6 +86,8 @@ def import_one(spec):
     # Interchange builds Nanite by default; these meshes have translucent glass (canopies), which Nanite does not draw,
     # and LODs are what they need.
     nanite = mesh.get_editor_property('nanite_settings')
+    if spec.get('models'):
+        mesh.set_editor_property('allow_cpu_access', True)  # close-up animated sections
     was_nanite = nanite.enabled
     nanite.enabled = False
     mesh.set_editor_property('nanite_settings', nanite)

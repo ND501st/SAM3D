@@ -1,4 +1,5 @@
 #include "SimBasicModels.h"
+#include "SimEditorScripting.h"
 
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -170,6 +171,10 @@ int32 FSimBasicModels::Build(const FString& ModelId, USceneComponent* Parent, TA
 		C->SetCastShadow(true);
 		C->SetupAttachment(Parent);
 		C->SetRelativeTransform(Fix);
+		if (!Override)
+		{
+			USimEditorScripting::ApplyFlightPaint(C, ModelId);
+		}
 		if (Override != nullptr)
 		{
 			if (UMaterialInterface* Mat = ColourMaterial(*Override))

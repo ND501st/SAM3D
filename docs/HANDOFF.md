@@ -589,3 +589,5 @@ Also:
 
 390 simcore tests. Next: a person plays the missions on the map (the crew half and the command half), then the PU-12M
 as a seat.
+
+14 Dec 2026 | Aircraft art in feature/finish-oct21. Rebuild the local third-party packages with the updated importer. See docs/scenery/ASSETS.md and docs/scenery/AIRCRAFT_PAINT.md. Updated 28 local imports and 41 variant finishes, engine effects and close-range animation. Editor build, mesh and material checks and offscreen base colour review passed. Check motion and exhaust in a live flight before release. Keep local third-party content out of git.

@@ -1,0 +1,86 @@
+// Inputs are in local centimetres. Use the airframe frame for continuous paint across
+// UV seams. Retain the glTF texture's fine detail but discard its livery colours.
+float3 p = LocalPos * .01;
+float3 n = abs(normalize(cross(ddx(p),ddy(p))+1.e-8));
+float3 q = p/max(Profile.z,1.0);
+float2 v = float2(q.x+.23*q.z, q.y+1.28*q.z);
+float2 warp = .075*float2(sin(13*v.y+4*v.x),cos(11*v.x-3*v.y));
+v += warp + .018*float2(sin(32*v.x+14*v.y),cos(38*v.y-17*v.x));
+float field = .54*sin(12*v.x+2.5*v.y)+.31*sin(15*v.y-8*v.x)+.15*cos(22*v.y+16*v.x);
+float feather = max(.045, fwidth(field)*.66);
+float3 paint = lerp(LightTint,DarkTint,smoothstep(-feather,feather,field));
+paint = lerp(paint,Accent,smoothstep(.57-feather,.57+feather,-field));
+float below = 1-smoothstep(-.067,-.043,q.z);
+if(Profile.x==1) paint=lerp(paint,Belly,below);
+if(Profile.x==2) paint=lerp(LightTint,DarkTint,smoothstep(-.04,.04,q.z+.045*field));
+if(Profile.x==3) paint=lerp(LightTint,DarkTint,smoothstep(-.04,.04,q.z+.01)*smoothstep(.03,.07,.46-q.x+.06*field));
+if(Profile.x==4) paint=lerp(Belly,LightTint,smoothstep(-.009,.002,q.z-Detail.x));
+if(Profile.x==5) paint=lerp(paint,Belly,1-smoothstep(-.012,.012,q.z-Detail.x));
+if(Profile.x==6) paint=lerp(LightTint,DarkTint,smoothstep(-.1,.1,field+.2));
+float3 old = Texture2DSample(Original,OriginalSampler,UV).rgb;
+float lum=dot(old,float3(.213,.715,.072));
+float3 blur=Texture2DSampleBias(Original,OriginalSampler,UV,2.7).rgb;
+float fine=clamp((lum-dot(blur,float3(.213,.715,.072)))*1.8,-.29,.22);
+float wear=frac(sin(dot(floor(p.xy*74+p.z*63),float2(22.7,37.2)))*3125.7)-.5;
+paint *= (.99+fine+.045*wear+.035*field);
+float black = 1-smoothstep(.004,.026,lum);
+paint = lerp(paint,old*.52+.012,black*.92);
+if (q.x>Detail.y && abs(q.y)<.14) paint=lerp(paint,float3(.028,.035,.039),.88);
+// Keep exposed running gear and the rotor disc out of the camouflage.
+bool helicopter = Wing.z < .01;
+bool biplane = Wing.x > 0 && Wing.y > Profile.z;
+if (helicopter || biplane) {
+    float3 charcoal = float3(.026,.031,.032) * (1+fine);
+    float gear = biplane ? -1.91 : -.229*Profile.z;
+    if (p.z<gear || (biplane && p.x>5.9)) paint=charcoal;
+    if (helicopter && (p.z>.127*Profile.z || (p.z>.65 && abs(p.y)>1.48)))
+        paint=lerp(paint,charcoal,.93);
+}
+// Local planar stamps. World derivatives select side or wing, avoiding projection
+// through the stabilizer onto the fuselage. Keep stamps off the spinning props.
+float2 sideUV=(p.xz-Badge.xy)/Badge.z;
+float2 wingUV=(float2(p.x,abs(p.y))-Wing.xy)/max(.01,Wing.z);
+float onSide=step(.48,n.y)*step(abs(p.y),Profile.z*.245);
+float onWing=step(.65,n.z)*step(.01,Wing.z);
+if(biplane && p.z<0) onWing=0;
+if(!biplane && q.z<-.036) onWing=0;
+float2 u = sideUV;
+float mask=onSide;
+if(onWing>0 && length(wingUV)<1.55) {u=wingUV.yx;mask=onWing;}
+float r=length(u);
+float aa=clamp(fwidth(r),.012,.24);
+float3 red=float3(.52,.032,.024), cream=float3(.71,.70,.59), blue=float3(.025,.066,.145);
+float a=abs(frac(atan2(u.x+1.e-7,u.y)/1.25663706+.5)-.5)*1.25663706;
+float star=r*cos(1.25663706-a)/.30901699;
+float3 ink=cream;
+float cut=r;
+if(Profile.y==1) {
+    ink=lerp(cream,red,step(.79,r));
+    ink=lerp(ink,blue,step(.68,r)*step(r,.79));
+    ink=lerp(ink,red,step(star,.64));
+}
+if(Profile.y==2) {
+    cut=star;
+    ink=lerp(red,cream,step(.86,star));
+    ink=lerp(ink,red,step(.96,star));
+}
+if(Profile.y==3) {
+    cut=min(r,max(abs(u.x)/1.85,abs(u.y)/.36));
+    float3 dark=float3(.036,.049,.058);
+    float3 pale=float3(.36,.40,.41);
+    ink=lerp(dark,pale,step(star,.88));
+    if(abs(u.x)>.96 && abs(u.x)<1.74 && abs(u.y)<.245) ink=abs(u.y)<.08?dark:pale;
+}
+if(Profile.y==4) ink=lerp(blue,red,step(r,.52));
+if(Profile.y==5) {
+    ink=red;
+    if (u.y>-.40 && u.y<.77-1.67*abs(u.x)) ink=cream;
+}
+if(Profile.y==6) {
+    cut=max(abs(u.x),abs(u.y));
+    float slash=abs(u.x-.38*u.y);
+    ink=lerp(float3(.08,.095,.055),float3(.82,.63,.145),step(abs(slash-.31),.16));
+}
+float opacity=mask*(1-smoothstep(1-aa,1+aa,cut));
+paint=lerp(paint,ink*(.96+fine*.42),opacity*.95);
+return max(paint,.004);

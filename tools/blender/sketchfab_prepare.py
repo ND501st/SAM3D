@@ -20,9 +20,8 @@ tools/sketchfab_fetch.py) is on this machine (SAM3D_SKETCHFAB_ART names another 
    "blade_band" everything in that share of the height below the top), and put the origin at the middle of the fuselage
    or the body: x at the middle of its length, y on its plane of symmetry, z on the fuselage's axis from the vertices
    in a slab across the middle (not the bounding box, which the fin lifts), a munition's on the line of its nose's tip;
-4. for an aircraft that flies with its gear up, "gear_clear_m": delete the loose parts whose bottom lies within that
-   height of the tyres' bottoms and no longer than "gear_part_m" (a quarter of the length if not given), then place it
-   again (a nose probe may go too);
+4. For static flight meshes, omit exposed undercarriage in the reviewed gear_zones_m only. Already stowed gear,
+   fixed wheels, skids and low fuselage surfaces outside the bays stay intact.
 5. merge the materials that look the same (the same images and colour), bring it under its triangle budget ("max_tris",
    a collapse decimate) and its textures under "texture_px";
 6. write art/thirdparty/sketchfab/<id>/SM_<Name>.glb (what tools/ue_import_sketchfab.py imports) and a check render,
@@ -182,24 +181,62 @@ def keep_parts(obj, keep):
     return len(doomed)
 
 
-def drop_gear(obj, clear_m, max_part_m):
-    """Delete the loose parts (tyres, struts, doors) whose lowest point lies within `clear_m` of the aircraft's lowest
-    point (the tyres' bottoms, metres) and that are no longer or wider than `max_part_m`: the gear, down in the file, in
-    an aircraft that flies with it up. A strut that reaches up into the wing goes whole, by its bottom."""
+def stow_gear(obj, zones, length_m):
+    """Cull loose deployed parts inside each bay in the oriented, scaled source frame.
+    A zone gives centre X range, absolute centre Y range, bottom cutoff, optional top cutoff (metres).
+    Size guards protect the airframe. This produces a static in-flight exterior, without animated gear.
+    """
     bm = bmesh.new()
     bm.from_mesh(obj.data)
-    floor = min(v.co.z for v in bm.verts) + clear_m
     doomed = []
     for part in loose_parts(bm):
-        xs = [p.co.x for p in part]
-        ys = [p.co.y for p in part]
-        if min(p.co.z for p in part) < floor and max(xs) - min(xs) <= max_part_m and max(ys) - min(ys) <= max_part_m:
-            doomed += part
-    n = len(doomed)
+        xs, ys, zs = zip(*(v.co[:] for v in part))
+        if max(xs) - min(xs) >= .27 * length_m or max(ys) - min(ys) >= .22 * length_m:
+            continue
+        x = (min(xs) + max(xs)) / 2
+        y = abs(min(ys) + max(ys)) / 2
+        for x0, x1, y0, y1, bottom, *top in zones:
+            if x0 <= x <= x1 and y0 <= y <= y1 and min(zs) < bottom and (not top or max(zs) < top[0]):
+                doomed.extend(part)
+                break
+    count = len(doomed)
     bmesh.ops.delete(bm, geom=doomed, context='VERTS')
     bm.to_mesh(obj.data)
     bm.free()
-    return n
+    return count
+
+
+def close_bays(obj, panels):
+    """Build closed door skins from two transverse profiles measured at each bay lip.
+    Metres in the final flight frame. Y is mirrored for Blender. Keep the lip just
+    proud of the skin to avoid coplanar flicker. Preserve the source material UVs.
+    """
+    mat = bpy.data.materials.new('FlightPanel')
+    mat.diffuse_color = (*panels['color'], 1)
+    mat.roughness = .67
+    obj.data.materials.append(mat)
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    for x0, x1, y0, y1, rear, front in panels['bands']:
+        assert len(rear) == len(front) >= 2
+        for side in ([1, -1] if panels['mirror'] else [1]):
+            rows = []
+            for x, profile in [(x0, rear), (x1, front)]:
+                row = []
+                for j, z in enumerate(profile):
+                    t = j / (len(profile)-1)
+                    y = panels['center'] + side * (y0 + t * (y1-y0))
+                    row.append(bm.verts.new((x, -y, z-.006)))
+                rows.append(row)
+            for j in range(len(rear)-1):
+                verts = [rows[0][j], rows[1][j], rows[1][j+1], rows[0][j+1]]
+                face = bm.faces.new(verts if side > 0 else verts[::-1])
+                face.material_index = len(obj.data.materials)-1
+                face.smooth = True
+    bm.normal_update()
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
 
 
 def straighten(obj, spec):
@@ -446,13 +483,15 @@ def prepare(spec, lengths, probe=False):
     blades = blade_free_x(obj, band)[2] if rotor else 0
     scale = place(obj, length_m, axis_from_nose=key.startswith('munition:'), without_blades=rotor, blade_band=band)
     gear = 0
-    if spec.get('gear_clear_m') is not None:
-        gear = drop_gear(obj, spec['gear_clear_m'], spec.get('gear_part_m', 0.25 * length_m))
+    if spec.get('gear_zones_m'):
+        gear = stow_gear(obj, spec['gear_zones_m'], length_m)
         # A probe at the nose or the tail may go with the gear: placed again, to the game's length about the middle.
         scale *= place(obj, length_m, axis_from_nose=key.startswith('munition:'), without_blades=rotor, blade_band=band)
     mats_before, _ = merge_materials(obj)
     tris = decimate(obj, spec.get('max_tris', 60000))
     shrink_textures(spec.get('texture_px', 2048))
+    if spec.get('flight_panels'):
+        close_bays(obj, spec['flight_panels'])
     # Clean normals after the joins and the decimate.
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)

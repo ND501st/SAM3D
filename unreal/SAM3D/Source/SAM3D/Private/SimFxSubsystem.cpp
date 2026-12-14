@@ -1629,6 +1629,16 @@ void USimFxSubsystem::ClearEffects()
 	}
 }
 
+bool USimFxSubsystem::HasGunFlash(int32 EntityId) const
+{
+	if (!Fx.IsValid()) return false;
+	for (const auto& Run : Fx->GunRuns)
+	{
+		if (Run.SourceId == EntityId && Fx->Now >= Run.StartT && Fx->Now < Run.FireEndT) return true;
+	}
+	return false;
+}
+
 bool USimFxSubsystem::GetWreckPose(int32 EntityId, FVector& OutLocation, FRotator& OutRotation, bool& bOutVisible) const
 {
 	if (!Fx.IsValid())

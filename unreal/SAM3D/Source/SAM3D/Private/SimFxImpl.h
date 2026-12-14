@@ -387,6 +387,7 @@ struct FSimFxAircraftFx
 	int32 Ribbons[4] = {-1, -1, -1, -1};
 	FVector LastPoint[4];
 	double SpanM = 10.0;          // its wingspan: the vortex pair 0.78 span apart, the Crow rings every 8.6 spans (LOOK 12)
+	bool bHasBurner = false;
 	bool bBlueFlame = false;      // an engine whose afterburner shows blue at night (LOOK 13)
 	double LastPointT = -1.0;
 	bool bSeen = false;
@@ -497,6 +498,7 @@ public:
 	// Each munition held by pointer: the effects keep pointers to them while the cache grows.
 	TMap<FString, TUniquePtr<FSimFxMunition>> MunitionCache;
 	TMap<FString, TArray<FVector>> NozzleCache;
+	TSet<FString> DryModels;
 	uint64 NextKey = 1;
 	std::mt19937 Rng{0x5A3D};
 

@@ -109,5 +109,6 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> ModelParts;
 
+	TSharedPtr<class FSimFlightArt> FlightArt;
 	FString BasicModel;
 };
