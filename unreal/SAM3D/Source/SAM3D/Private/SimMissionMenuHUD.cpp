@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
+#include "InputKeyEventArgs.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
@@ -30,6 +31,14 @@ namespace
 	{
 		const TCHAR* MapLevel = TEXT("/Game/Maps/KesmarkRange");
 		return FPackageName::DoesPackageExist(MapLevel) ? FString(MapLevel) : UGameplayStatics::GetCurrentLevelName(WorldContext, true);
+	}
+
+	// Use the very same rectangles for drawing and hit testing. The row bounds
+	// exclude the six-pixel gap below each entry.
+	FBox2D PagingBox(const FBox2D& Edge, bool bAbove)
+	{
+		const double Y = bAbove ? Edge.Min.Y - 28.0 : Edge.Max.Y + 6.0;
+		return FBox2D(FVector2D(Edge.Max.X - 136.0, Y), FVector2D(Edge.Max.X, Y + 24.0));
 	}
 
 	// The groups under Training (the rest are under Missions).
@@ -1071,19 +1080,48 @@ void ASimMissionMenuHUD::HandleInput()
 		return;
 	}
 	// The mouse: hovering highlights, a click chooses (a setting turns), the Back button goes back.
-	float Mx = 0.0f;
-	float My = 0.0f;
-	if (!Pc->GetMousePosition(Mx, My))
+	FVector2D Mouse(-1.0, -1.0);
+	Pc->GetMousePosition(Mouse.X, Mouse.Y);
+#if WITH_DEV_AUTOMATION_TESTS
+	// The opt-in paging test supplies a pointer in canvas pixels without moving the system mouse.
+	if (!TestFolder.IsEmpty() && TestPick == TEXT("paging"))
 	{
-		return;
+		Mouse = FVector2D(-1.0, -1.0);
+		if (TestStep == 2 || TestStep == 3)
+		{
+			for (int32 I = 0; I < ItemBoxes.Num(); ++I)
+			{
+				const int32 Edge = TestStep == 2 ? ItemBoxes.Num() - 1 - I : I;
+				if (ItemBoxes[Edge].bIsValid)
+				{
+					Mouse = PagingBox(ItemBoxes[Edge], TestStep == 3).GetCenter();
+					break;
+				}
+			}
+		}
+		else if ((TestStep == 4 || TestStep == 5) && ItemBoxes.IsValidIndex(2))
+		{
+			Mouse = ItemBoxes[2].GetCenter();
+		}
 	}
-	const FVector2D Mouse(Mx, My);
+#endif
 	const bool bMoved = !Mouse.Equals(LastMouse, 0.5f);
 	LastMouse = Mouse;
 	int32 Under = INDEX_NONE;
+	int32 First = INDEX_NONE;
+	int32 Last = INDEX_NONE;
 	for (int32 I = 0; I < ItemBoxes.Num() && I < Items.Num(); ++I)
 	{
-		if (ItemBoxes[I].bIsValid && ItemBoxes[I].IsInside(Mouse))
+		if (!ItemBoxes[I].bIsValid)
+		{
+			continue;
+		}
+		if (First == INDEX_NONE)
+		{
+			First = I;
+		}
+		Last = I;
+		if (ItemBoxes[I].IsInside(Mouse))
 		{
 			Under = I;
 		}
@@ -1092,7 +1130,35 @@ void ASimMissionMenuHUD::HandleInput()
 	{
 		At = Under;
 	}
-	if (Pc->WasInputKeyJustPressed(EKeys::LeftMouseButton))
+	const bool bClick = Pc->WasInputKeyJustPressed(EKeys::LeftMouseButton);
+	if (First != INDEX_NONE && ItemBoxes.Num() == Items.Num())
+	{
+		const int32 Rows = Last - First + 1;
+		const bool bAbove = First > 0 && PagingBox(ItemBoxes[First], true).IsInside(Mouse);
+		const bool bBelow = Last + 1 < Items.Num() && PagingBox(ItemBoxes[Last], false).IsInside(Mouse);
+		const bool bPrevious = (bClick && bAbove) || (First > 0 && Pc->WasInputKeyJustPressed(EKeys::PageUp));
+		const bool bNext = (bClick && bBelow) || (Last + 1 < Items.Num() && Pc->WasInputKeyJustPressed(EKeys::PageDown));
+		if (bPrevious || bNext)
+		{
+			Scroll = FMath::Clamp(First + (bPrevious ? -Rows : Rows), 0, Items.Num() - Rows);
+			At = bPrevious ? Scroll : Last + 1;
+			Note.Reset();
+			return;
+		}
+		const FBox2D List(ItemBoxes[First].Min, ItemBoxes[Last].Max);
+		const int32 Wheel = (Pc->WasInputKeyJustPressed(EKeys::MouseScrollDown) ? 1 : 0)
+			- (Pc->WasInputKeyJustPressed(EKeys::MouseScrollUp) ? 1 : 0);
+		if (!bClick && Wheel != 0 && (List.IsInside(Mouse) || bAbove || bBelow))
+		{
+			// Keep focus on the same visible row so DrawHUD won't undo the scroll.
+			Scroll = FMath::Clamp(First + Wheel, 0, Items.Num() - Rows);
+			const int32 Focus = Under != INDEX_NONE ? Under : FMath::Clamp(At, First, Last);
+			At = Scroll + (Focus - First);
+			Note.Reset();
+			return;
+		}
+	}
+	if (bClick)
 	{
 		if (BackBox.bIsValid && BackBox.IsInside(Mouse))
 		{
@@ -1293,13 +1359,20 @@ void ASimMissionMenuHUD::DrawHUD()
 		}
 		Y += RowH;
 	}
+	auto DrawPaging = [&](int32 Edge, bool bAbove)
+	{
+		const FBox2D Box = PagingBox(ItemBoxes[Edge], bAbove);
+		const bool bHover = Box.IsInside(LastMouse);
+		DrawRect(FLinearColor(0.09f, 0.10f, 0.085f, 0.98f), Box.Min.X, Box.Min.Y, Box.GetSize().X, Box.GetSize().Y);
+		DrawText(bAbove ? TEXT("PgUp   More above") : TEXT("PgDn   More below"), bHover ? Amber : Paper, Box.Min.X + 8.0, Box.Min.Y + 4.0, Small);
+	};
 	if (Scroll > 0)
 	{
-		DrawText(TEXT("more above"), Faint, Margin + ListW - 90.0f, Top - 22.0f, Small);
+		DrawPaging(Scroll, true);
 	}
 	if (Scroll + Visible < Items.Num())
 	{
-		DrawText(TEXT("more below"), Faint, Margin + ListW - 90.0f, Y, Small);
+		DrawPaging(Scroll + Visible - 1, false);
 	}
 	if (!Note.IsEmpty())
 	{
@@ -1351,6 +1424,48 @@ void ASimMissionMenuHUD::DrawHUD()
 void ASimMissionMenuHUD::RunScriptedCheck(float DeltaSeconds)
 {
 	TestClock += DeltaSeconds;
+#if WITH_DEV_AUTOMATION_TESTS
+	// Run with -SimMenuTest=<local folder> -SimMenuPick=paging at 1280x720.
+	// Test the actual controller and HUD without entering a lesson or touching a save.
+	if (TestPick == TEXT("paging"))
+	{
+		if (TestClock < (TestStep == 0 ? 4.0f : 0.5f))
+		{
+			return;
+		}
+		TestClock = 0.0f;
+		if (TestStep == 0)
+		{
+			bTrainingSection = true;
+			GroupId = TEXT("tutorial");
+			Push(EPage::Missions);
+			++TestStep;
+			return;
+		}
+		const FKey Inputs[] = { EKeys::LeftMouseButton, EKeys::LeftMouseButton, EKeys::MouseScrollDown,
+			EKeys::MouseScrollUp, EKeys::PageDown, EKeys::PageUp };
+		const int32 Expected[] = { 0, 3, 0, 1, 0, 3, 0 };
+		UE_LOG(LogSAM3D, Log, TEXT("Menu paging step %d scroll %d focus %d"), TestStep, Scroll, Highlight());
+		if (!PlayerOwner || CurrentPage() != EPage::Missions || Scroll != Expected[TestStep - 1] ||
+			!ItemBoxes.IsValidIndex(Highlight()) || !ItemBoxes[Highlight()].bIsValid)
+		{
+			UE_LOG(LogSAM3D, Error, TEXT("Menu paging failed at step %d"), TestStep);
+			FGenericPlatformMisc::RequestExit(false);
+			return;
+		}
+		if (TestStep > static_cast<int32>(UE_ARRAY_COUNT(Inputs)))
+		{
+			UE_LOG(LogSAM3D, Log, TEXT("Menu paging passed"));
+			FGenericPlatformMisc::RequestExit(false);
+			return;
+		}
+		const FKey Input = Inputs[TestStep - 1];
+		++TestStep;
+		PlayerOwner->InputKey(FInputKeyEventArgs::CreateSimulated(Input, IE_Pressed, 1.0f));
+		PlayerOwner->InputKey(FInputKeyEventArgs::CreateSimulated(Input, IE_Released, 0.0f));
+		return;
+	}
+#endif
 	if (TestStep == 0 && TestClock >= 4.0f)
 	{
 		FScreenshotRequest::RequestScreenshot(FPaths::Combine(TestFolder, TEXT("menu.png")), false, false);
