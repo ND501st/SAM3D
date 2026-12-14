@@ -137,7 +137,11 @@ telescopic boom, box root with a luffing cylinder, stowed down the centreline on
 **6+1 levers and three gauges**, drawing with labels under СТРЕЛА and ДОМКРАТЫ), a seat fixed on the crane column for the
 operator, folded-out striped walkways, stabilisers behind the front wheels with round foot pads, the container racks on
 two levels with a three-lug gripper, the rear deck's service-fluid bay (in place of the turbine's), and the cab with a
-third seat. The BTR-60PB-PU12 is covered by WWP G041 (`g123`): a possible source for the PU-12M, to acquire.
+third seat. The BTR-60PB-PU12 is covered by WWP G041 (`g123`): a possible source for the PU-12M.
+
+**14 December update.** The [source register](../SOURCES.md) records low-resolution G041 publisher previews
+(pp. 78–87). The full volume remains unverified here. See the [cabin art review](CABIN_ART_REVIEW_2026-12.md)
+for the limits of those previews as evidence about upholstery.
 
 ## 6. Differences found between vehicles (so one exterior needs variants)
 
