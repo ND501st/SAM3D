@@ -123,11 +123,11 @@
       "hint": "Shift+Z."
     },
     {
-      "id": "end", "chapter": "Done", "title": "Ready for the seats",
+      "id": "end", "chapter": "Done", "title": "End of the tour",
       "lines": [
-        "You can look around, move between the seats and work every kind of control.",
-        "Next, the seat lessons, in the order the drill runs: 1 the driver (the power), 2 the operator (the equipment and the range), 3 the senior operator (the search), 4 the deputy commander (the orientation and the launch), 5 the commander (the orders).",
-        "Esc, then M: the missions menu."
+        "You reached the end of the tour. If you skipped anything, use Backspace to review it or restart to practise.",
+        "For another lesson, choose Training from the main menu.",
+        "Press Esc, then M to return to the main menu."
       ]
     }
   ]

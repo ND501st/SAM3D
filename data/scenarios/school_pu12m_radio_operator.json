@@ -1,7 +1,7 @@
 {
   "scenario_id": "school_pu12m_radio_operator",
   "name": "PU-12M lesson 2: the radiotelephone operator",
-  "description": "A step-by-step lesson in the radiotelephone operator's seat of the PU-12M, the battery's command post, with the lesson's guide (data/tutorials/school_pu12m_radio_operator.json) on the screen: the seat, its equipment and what each control does, then your part of deploying the post: the radios, the mast and the power to the equipment, one switch at a time, each highlighted, the next only once it is done.",
+  "description": "A step-by-step lesson in the radiotelephone operator's seat of the PU-12M, the battery's command post, with the lesson's guide on the screen: the seat, its equipment and what each control does, then your part of deploying the post: the radios, the mast and the power to the equipment, one switch at a time, each highlighted, the next only once it is done.",
   "source": "sam3d",
   "confidence": "estimate",
   "notes": "Fictional. The Kesmark range (as the Osa's seat lessons), the PU-12M at a halt. No crew_commander: the lesson gives the battery commander's orders (simcore/tutorial.hpp on_start) when the learner isn't him. Crew class 1. The targets' numbers are PLACEHOLDERS, held on cue. The regiment's post and its P-19 as in pu12m_deploy.json.",

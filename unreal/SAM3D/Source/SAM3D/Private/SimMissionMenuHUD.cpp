@@ -1331,7 +1331,7 @@ void ASimMissionMenuHUD::DrawHUD()
 	Keys += Stack.Num() > 1 ? TEXT("    Esc back") : TEXT("    Q quit");
 	Keys += TEXT("    H helper    F faults");
 	DrawText(Keys, Dim, Margin + (Stack.Num() > 1 ? 140.0f : 0.0f), Fy + 9.0f, Small);
-	if (bMain)
+	if (bMain && FParse::Param(FCommandLine::Get(), TEXT("SimDevHints")))
 	{
 		const FString Dev = TEXT("Shift+1-4 / Shift+C: the air war's staff screen (developer)");
 		float Dw = 0.0f;

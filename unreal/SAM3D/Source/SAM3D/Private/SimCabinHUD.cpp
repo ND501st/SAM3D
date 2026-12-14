@@ -760,7 +760,7 @@ void ASimCabinHUD::DrawGuide(USimWorldSubsystem* Sim, const ASimOsaVehicle* Vehi
 		StatusColor = Green;
 		break;
 	case ESimTutorialPhase::End:
-		Status = TEXT("Lesson done.   Esc: the menu (R restarts, M the missions)");
+		Status = TEXT("End of lesson.   Esc to pause, then R to restart or M for the main menu.");
 		StatusColor = Green;
 		break;
 	default:
@@ -907,32 +907,71 @@ void ASimCabinHUD::DrawKeys(const ASimOsaVehicle* Vehicle)
 		{TEXT("PU-12M seats"), {TEXT("[ ] then 1-5   a board target to a launcher (commander)"),
 		TEXT("Wheel over the board   the number to write (plotter)"), TEXT("Click on the board   write it there (plotter)")}},
 	};
-	const float W = FMath::Min(1180.0f, Canvas->ClipX - 40.0f);
+	// Measure both columns before painting. Keep one baseline and a shared font size.
+	const float W = FMath::Max(1.0f, FMath::Min(1400.0f, Canvas->ClipX - 40.0f));
 	const float X = (Canvas->ClipX - W) * 0.5f;
-	const float Y0 = FMath::Max(20.0f, Canvas->ClipY * 0.08f);
-	DrawRect(FLinearColor(0.015f, 0.02f, 0.015f, 0.88f), X, Y0, W, FMath::Min(Canvas->ClipY - Y0 - 20.0f, 600.0f));
-	DrawText(TEXT("Keys   (G closes)"), Amber, X + 16.0f, Y0 + 10.0f, Medium);
-	auto Column = [&](const TArray<FGroup>& Groups, float Cx)
+	const float ColWidth = FMath::Max(1.0f, W * 0.5f - 32.0f);
+	const float Available = FMath::Max(1.0f, Canvas->ClipY - 40.0f);
+	struct FKeyLine
 	{
-		float Y = Y0 + 44.0f;
-		for (const FGroup& G : Groups)
-		{
-			DrawText(G.Title, Amber, Cx, Y, Small);
-			Y += 18.0f;
-			for (const TCHAR* L : G.Lines)
-			{
-				DrawText(L, Paper, Cx + 8.0f, Y, Small);
-				Y += 16.0f;
-			}
-			Y += 8.0f;
-		}
+		FString Text;
+		float OffsetX;
+		float OffsetY;
+		bool bHeading;
 	};
-	Column(Left, X + 16.0f);
-	Column(Right, X + W * 0.52f);
+	TArray<FKeyLine> Rows;
+	auto LayoutColumn = [&](const TArray<FGroup>& Groups, float Offset, float Scale)
+	{
+		float Y = 42.0f;
+		const float Advance = LineHeight(Small, Scale);
+		for (const FGroup& Group : Groups)
+		{
+			for (const FString& TitleLine : Wrap(Group.Title, ColWidth, Small, Scale))
+			{
+				Rows.Add({TitleLine, Offset, Y, true});
+				Y += Advance;
+			}
+			for (const TCHAR* Label : Group.Lines)
+			{
+				for (const FString& Part : Wrap(Label, ColWidth - 8.0f, Small, Scale))
+				{
+					Rows.Add({Part, Offset + 8.0f, Y, false});
+					Y += Advance;
+				}
+			}
+			Y += 6.0f * Scale;
+		}
+		return Y + 8.0f;
+	};
+	float Scale = 1.0f;
+	float Height = 0.0f;
+	for (int32 Attempt = 0; Attempt < 4; ++Attempt)
+	{
+		Rows.Reset();
+		const float LeftHeight = LayoutColumn(Left, 16.0f, Scale);
+		const float RightHeight = LayoutColumn(Right, W * 0.5f + 16.0f, Scale);
+		Height = FMath::Max(LeftHeight, RightHeight);
+		if (Height <= Available || Attempt == 3)
+		{
+			break;
+		}
+		Scale *= FMath::Max(1.0f, Available - 50.0f) / (Height - 50.0f);
+	}
+	const float Y0 = FMath::Max(0.0f, (Canvas->ClipY - Height) * 0.5f);
+	DrawRect(FLinearColor(0.015f, 0.02f, 0.015f, 0.88f), X, Y0, W, Height);
+	DrawText(TEXT("Keys   (G closes)"), Amber, X + 16.0f, Y0 + 10.0f, Medium);
+	for (const FKeyLine& Row : Rows)
+	{
+		DrawText(Row.Text, Row.bHeading ? Amber : Paper, X + Row.OffsetX, Y0 + Row.OffsetY, Small, Scale);
+	}
 	if (Vehicle->GetViews() != nullptr)
 	{
-		DrawText(FString::Printf(TEXT("Now: %s"), *Vehicle->GetViews()->GetViewLabel()), FLinearColor(0.55f, 0.95f, 0.65f), X + W * 0.52f,
-			Y0 + 10.0f, Small);
+		const FString CurrentView = FString::Printf(TEXT("Now: %s"), *Vehicle->GetViews()->GetViewLabel());
+		float TextWidth = 0.0f;
+		float TextHeight = 0.0f;
+		GetTextSize(CurrentView, TextWidth, TextHeight, Small);
+		const float ViewScale = FMath::Min(1.0f, ColWidth / FMath::Max(1.0f, TextWidth));
+		DrawText(CurrentView, FLinearColor(0.55f, 0.95f, 0.65f), X + W * 0.5f + 16.0f, Y0 + 10.0f, Small, ViewScale);
 	}
 }
 
@@ -1017,7 +1056,7 @@ void ASimCabinHUD::DrawMissionMenu(USimWorldSubsystem* Sim, const ASimOsaVehicle
 	}
 	else
 	{
-		const TCHAR* Lines[] = {TEXT("Enter  back to the mission"), TEXT("R      restart the mission"), TEXT("M      the missions"), TEXT("Q      quit"),
+		const TCHAR* Lines[] = {TEXT("Enter  back to the mission"), TEXT("R      restart the mission"), TEXT("M      main menu"), TEXT("Q      quit"),
 			TEXT("G      every key")};
 		for (int32 I = 0; I < 5; ++I)
 		{

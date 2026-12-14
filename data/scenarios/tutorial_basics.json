@@ -1,7 +1,7 @@
 {
   "scenario_id": "tutorial_basics",
   "name": "Start here: the camera, the cabin and the controls",
-  "description": "The first lesson (data/tutorials/basics.json): turn the camera, the views on F1 to F11, into the cabin and from seat to seat, then your hands on the panels: a switch, a selector, a lock and a hand wheel, the keys card and time. Nothing to fight; a pair of our MiG-21s patrols to the north. Fictional.",
+  "description": "Explore the camera and cabin at your own pace. Try changing views and seats, open the key guide and practise controlling time. You can repeat the tour whenever you like.",
   "source": "sam3d",
   "confidence": "estimate",
   "notes": "Fictional. The Kesmark range, the Osa cold at a halt, no orders. The MiG-21 pair is our own (they answer the IFF). PLACEHOLDER aircraft numbers.",
