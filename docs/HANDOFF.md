@@ -1,5 +1,6 @@
 # SAM3D — Handoff for the next AI model
 
+*14 Dec 2026 · [Osa finish and version check](research/OSA_FINISH_REVIEW_2026-12.md). Verify the source and Unreal import before comparison. The newer study supersedes the first pass for Osa finishes.*
 *14 Dec 2026 · [Cabin art review](research/CABIN_ART_REVIEW_2026-12.md). Codex and Astra checked upholstery and archived lighting with Claude. Retain the baseline pending matched captures. No art edits.*
 *3D interior work (5 Oct 2026): see `docs/INTERIOR_HANDOFF.md` first.*
 *Electromagnetic layer — radar, ESM, EW, C2 (7 Oct 2026, branch `feature/em-environment`): see `docs/EM_HANDOFF.md`.*

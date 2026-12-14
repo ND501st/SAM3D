@@ -2,7 +2,9 @@
 
 14 December 2026 · SAM3D source baseline `b10244ca73331ae6bf7638a0f4d9d34825bbb3d3`
 
-**Keep both interiors as the baseline.** The best Osa candidate is one small study of fabric drape and polished cushion edges. The PU-12M needs a repeatable rendering comparison before any art changes. This review covers upholstery, decorative finishes, lighting and evidence quality. Controls, equipment geometry and operating procedures are outside its scope.
+**Follow-up.** The [Osa finish and version study](OSA_FINISH_REVIEW_2026-12.md) supersedes this initial recommendation for Osa surfaces.
+
+**Initial recommendation.** Keep both interiors as the baseline. The best Osa candidate is one small study of fabric drape and polished cushion edges. The PU-12M needs a repeatable rendering comparison before any art changes. This review covers upholstery, decorative finishes, lighting and evidence quality. Controls, equipment geometry and operating procedures are outside its scope.
 
 ## Osa
 
