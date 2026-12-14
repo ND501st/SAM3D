@@ -65,6 +65,15 @@ def matches_import(source, package):
     return {x.lower() for x in entries} == {expected}
 
 
+def import_pairs():
+    """Pairs include the original source and the two upholstery meshes and new maps."""
+    for mesh in ("SM_OsaHull", "SM_CabSeat", "SM_OperatorSeat"):
+        yield SOURCE.replace("SM_OsaHull", mesh), PACKAGE.replace("SM_OsaHull", mesh)
+    for key in ("WeaveN", "RubberN", "OsaWear"):
+        yield ("art/cabin_textures/T_Cabin_" + key + ".png",
+               "unreal/SAM3D/Content/SAM3D/Cabin/Textures/T_Cabin_" + key + ".uasset")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
@@ -86,10 +95,15 @@ def main():
             print(f"{reason}  {name}")
         if bad or changed:
             return 1
-        if not matches_import(root / SOURCE, root / PACKAGE):
-            print("Missing or mismatched Unreal import digest.")
-            return 1
-        print("Verified source and Unreal import. No rendering or build check performed.")
+        count = 0
+        for src, pkg in import_pairs():
+            if src not in expected and pkg not in expected:
+                continue  # the original baseline predates the new maps
+            if src not in expected or pkg not in expected or not matches_import(root / src, root / pkg):
+                print("Missing or mismatched Unreal import digest for " + src)
+                return 1
+            count += 1
+        print(f"Verified {count} Unreal imports. No rendering or build check performed.")
         return 0
     except (OSError, subprocess.CalledProcessError, ValueError, TypeError) as exc:
         print(str(exc), file=sys.stderr)

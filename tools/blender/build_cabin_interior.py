@@ -31,6 +31,12 @@ import sys
 
 import bmesh
 import bpy
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cabin_finish as surface
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import cabin_surface
 from mathutils import Matrix, Vector
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -373,6 +379,8 @@ def circle(cx, cy, r, seg=32):
 
 # Viewport colours for the preview only; Unreal assigns MI_Cabin_<name> by slot name.
 PREVIEW = {
+    'Osa_Aisle': (.25, .25, .24), 'Osa_Mat': (.055, .055, .052), 'Osa_Pad': (.16, .18, .08),
+    'Osa_Cloth': (.35, .30, .17), 'Osa_Binding': (.23, .20, .105),
     'Paint_Interior': (0.62, 0.64, 0.6), 'Paint_Rack': (0.45, 0.47, 0.47), 'Paint_Bench': (0.16, 0.19, 0.15),
     'Paint_Equipment': (0.2, 0.24, 0.18), 'Paint_Radio': (0.33, 0.35, 0.36), 'Floor_Steel': (0.25, 0.25, 0.24),
     'Rubber_Mat': (0.06, 0.06, 0.06), 'Rubber_Black': (0.03, 0.03, 0.03), 'Vinyl_Olive': (0.16, 0.18, 0.08),
@@ -406,6 +414,9 @@ def material(name):
             if name.startswith('Lamp'):
                 bsdf.inputs['Emission Color'].default_value = (*PREVIEW[name], 1.0)
                 bsdf.inputs['Emission Strength'].default_value = 3.0
+            if name in cabin_surface.FINISH:
+                texture_root = os.path.join(REPO, 'art', 'cabin_textures')
+                cabin_surface.preview(m, name, texture_root, cabin_surface.FINISH[name])
     return m
 
 
@@ -414,6 +425,8 @@ def material(name):
 def finish(b, bevel=0.0, sharp_deg=35.0, reuse=False):
     """Turn a Builder into an object: UVs (box projection, 1 unit = 1 m), smoothing, an optional edge bevel, origin at
     the centre of its bounding box. Returns the object; its body-frame centre and size go in the manifest."""
+    if b.name in ('SM_CabSeat', 'SM_OperatorSeat'):
+        surface.preserve_envelope(b)
     bm = b.bm
     # every part is a closed shell (no welding: two solids that touch would share a four-face edge, which upsets the
     # distance-field builder); face normals outwards
@@ -422,12 +435,18 @@ def finish(b, bevel=0.0, sharp_deg=35.0, reuse=False):
     bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
     bm.normal_update()
     uv = bm.loops.layers.uv.verify()
+    aisle = b.materials.index('Osa_Aisle') if 'Osa_Aisle' in b.materials else -1
     for f in bm.faces:
         n = f.normal
         ax = max(range(3), key=lambda i: abs(n[i]))
+        if f.material_index == aisle and n.z <= .05:
+            f.material_index = b.materials.index('Floor_Steel')
         for loop in f.loops:
             co = loop.vert.co
-            if ax == 0:      # faces looking forward/back: (left, up)
+            if f.material_index == aisle:
+                # Unique patch of the contact mask. FBX/UE flip V at import.
+                loop[uv].uv = ((co.x+.10)/3.2, (co.y+.95)/3.2)
+            elif ax == 0:      # faces looking forward/back: (left, up)
                 loop[uv].uv = (co.y if n.x > 0 else -co.y, co.z)
             elif ax == 1:    # faces looking left/right
                 loop[uv].uv = (-co.x if n.y > 0 else co.x, co.z)
@@ -605,25 +624,12 @@ def build_floor_parts(b, shell):
     the housings. Every part a closed solid."""
     f = shell['floor']
     pl = f['plinth_aft_right']
-    b.prism_y([tuple(p) for p in pl['section_xz_m']], pl['y_from_m'], pl['y_to_m'], 'Paint_Interior')
+    surface.shoulder(b, pl['section_xz_m'], pl['y_from_m'], pl['y_to_m'])
     st = f['step_forward_right']
     b.box(st['x_from_m'], st['x_to_m'], st['y_from_m'], st['y_to_m'], FLOOR_Z, st['z_top_m'], 'Metal_Dark')
     no = f['nosing_cab_right']
     b.box(no['x_from_m'], no['x_to_m'], no['y_from_m'], no['y_to_m'], FLOOR_Z, no['z_top_m'], 'Metal_Steel')
-    sp = f['spine']
-    x0, x1, y0, y1, z = sp['x_from_m'], sp['x_to_m'], sp['y_from_m'], sp['y_to_m'], sp['z_top_m']
-    step = sp['forward_step']
-    top_at = lambda y: z if y < step['y_m'] else step['z_top_m']        # two levels: the depth maps (section 31)
-    ch = sp['channel']
-    for a, c, drop in ((x0, ch['x_from_m'], 0.0), (ch['x_from_m'], ch['x_to_m'], ch['drop_m']), (ch['x_to_m'], x1, 0.0)):      # a pressed channel down the walkway
-        b.box(a, c, y0, step['y_m'], FLOOR_Z - 0.002, z - drop, 'Floor_Steel')
-        b.box(a, c, step['y_m'], y1, FLOOR_Z - 0.002, (step['z_top_m'] if a >= step['x_from_m'] else z) - drop, 'Floor_Steel')      # the step is only right of the channel's left edge
-    r0, r1 = sorted(x1 - (x1 - x0) * k for k in sp['ribbed_from_right'])
-    for x in (r0, r1):                                                  # the ridges bounding the ribbed band
-        b.box(x - 0.012, x + 0.012, y0, step['y_m'], z - 0.001, z + 0.006, 'Floor_Steel')
-        b.box(x - 0.012, x + 0.012, step['y_m'], y1, step['z_top_m'] - 0.001, step['z_top_m'] + 0.006, 'Floor_Steel')
-    for y in sp['rib_y_m']:
-        b.box(r0 + 0.012, r1 - 0.012, y - 0.02, y + 0.02, top_at(y) - 0.001, top_at(y) + 0.005, 'Floor_Steel')
+    surface.pressed_floor(b, f['spine'], FLOOR_Z - .002)
     tr = f['trough_right']
     gap0, gap1 = tr['gap_y_m']
     b.box(tr['x_from_m'], tr['x_to_m'], tr['y_from_m'], gap0, FLOOR_Z - 0.002, tr['z_top_m'], 'Metal_Dark')
@@ -821,11 +827,11 @@ def cab_floor_trace():
 
 def ribbed_mat(b, x0, x1, y0, y1, z, pitch):
     """A rubber mat with ribs across it, lying on z (g082-b, g083-a)."""
-    b.box(x0, x1, y0, y1, z, z + 0.005, 'Rubber_Mat')
+    b.box(x0, x1, y0, y1, z, z + 0.005, 'Osa_Mat')
     n = int((y1 - y0) / pitch)
     for i in range(n):
         y = y0 + (i + 0.5) * (y1 - y0) / n
-        b.box(x0 + 0.004, x1 - 0.004, y - pitch * 0.28, y + pitch * 0.28, z + 0.005, z + 0.009, 'Rubber_Mat')
+        b.box(x0 + 0.004, x1 - 0.004, y - pitch * 0.28, y + pitch * 0.28, z + 0.005, z + 0.009, 'Osa_Mat')
 
 
 def build_cab_floor(b):
@@ -833,9 +839,8 @@ def build_cab_floor(b):
     F = cab_floor_trace()
     deck = FLOOR_Z + F.STEP_M
     gap0, gap1 = F.GAP_X
-    for x0, x1 in ((F.DECK_X[0], gap0), (gap1, F.DECK_X[1])):
-        b.box(x0, x1, F.DECK_AFT_Y, F.DECK_FORE_Y, FLOOR_Z - 0.002, deck, 'Paint_Interior')
-    b.box(gap0, gap1, F.DECK_AFT_Y, F.GAP_AFT_Y, FLOOR_Z - 0.002, deck, 'Paint_Interior')
+    surface.plinth(b, F, FLOOR_Z-.002, deck)
+    surface.gathered_lining(b)
     b.box(F.DECK_X[0], F.DECK_X[1], F.DECK_AFT_Y - 0.012, F.DECK_AFT_Y + 0.004, deck - 0.03, deck + 0.004, 'Metal_Steel')     # the edge
     # the hull's red lead shows through the opening between the seats (g083-a)
     b.box(gap0, gap1, F.GAP_AFT_Y, F.DECK_FORE_Y, FLOOR_Z, FLOOR_Z + 0.002, 'Paint_Red')
@@ -862,8 +867,8 @@ def build_cab_floor(b):
     # the wheel housings along the turned-in corners; a plate closes the top back to the wall
     y0, y1 = F.ARCH_Y
     sec = [(x, FLOOR_Z + h_) for x, h_ in F.ARCH_SECTION]
-    b.prism_y(sec, y0, y1, 'Paint_Interior')
-    b.prism_y([(-x, z) for x, z in reversed(sec)], y0, y1, 'Paint_Interior')
+    surface.shoulder(b, sec, y0, y1)
+    surface.shoulder(b, [(-x, z) for x, z in sec], y0, y1)
     xo, zo = sec[2]
     wall1 = WALL_X - (WALL_X - BOW_X) * (y1 - CAB_Y) / (BOW_Y - CAB_Y)
     wall0 = WALL_X - (WALL_X - BOW_X) * (y0 - CAB_Y) / (BOW_Y - CAB_Y)
@@ -1927,7 +1932,8 @@ def build_operator_seat():
         """A point on the back: x across, s_ up from the hinge, t behind the pad's face (towards the aisle)."""
         return hinge + Vector((x, 0, 0)) + up * s_ - face * t
 
-    b.rounded_box(at(0, e + ph / 2, 0), (pw, ph, pt_), 0.06, 'Vinyl_Olive', v=up, seg=5)                               # the pad (grows towards the aisle)
+    surface.cushion(b, at(0, e+ph/2, -pt_/2), Vector((1, 0, 0)), up, face,
+                    (pw, ph, pt_), .06, phase=2.4)
     ring = rrect(0, 0, pw - 0.014, ph - 0.014, 0.055, 5)                                                                # its rolled edge on the face
     b.tube([tuple(at(x, e + ph / 2 + y, 0.006)) for x, y in ring + ring[:1]], 0.008, 'Vinyl_Olive', seg=6)
     for k in range(7):                                                                                                  # domed studs on its sides near the shell
@@ -1942,8 +1948,8 @@ def build_operator_seat():
     for k in range(-3, 4):                                                                                              # rivets along the rim
         for s_ in (e + 0.012, e + ph - 0.008):
             b.cylinder(tuple(at(k * 0.075, s_, sh + 0.035)), tuple(at(k * 0.075, s_, sh + 0.05)), 0.006, 'Metal_Steel', seg=8, smooth=False)
-    b.rounded_box(at(0, e + ph * 0.45, sh + 0.047), (pw - 0.12, ph - 0.16, 0.06), 0.03, 'Canvas', v=up, seg=3)       # the gas-mask bag on its back
-    b.rounded_box(at(0, e + ph * 0.62, sh + 0.105), (pw - 0.22, 0.15, 0.022), 0.012, 'Canvas', v=up, seg=3)           # the bag's flap
+    surface.pouch(b, at(0, e+ph*.45, sh+.058), Vector((1, 0, 0)), up, -face,
+                  (pw-.12, ph-.16, .078), (0., ph*.17, pw-.22, .15))
     b.tube([tuple(at(x, s_, sh + h)) for x, s_, h in ((-0.2, ph - 0.02, 0.04), (-0.19, ph - 0.04, 0.1), (-0.08, ph - 0.07, 0.13), (0.08, ph - 0.07, 0.13),
                                                       (0.19, ph - 0.04, 0.1), (0.2, ph - 0.02, 0.04))], 0.011, 'Metal_Steel')   # the hoop over the bag (g094-d)
     knee = at(0, 0.0, sh + 0.02)                                                                                        # the shell's foot, where the frame takes it
@@ -1955,7 +1961,8 @@ def build_operator_seat():
         b.tube([(x, -0.2, -0.02), tuple(foot.lerp(knee + Vector((x, 0, 0)), 0.55))], 0.01, 'Paint_Rack', seg=8)
         b.box(x - 0.02, x + 0.02, pivot.y - 0.01, pivot.y + 0.03, pivot.z - 0.04, pivot.z + 0.04, 'Paint_Rack')
     for x in (-0.17, 0.17):                                                                                             # the webbing from the shell to the bench's foot
-        b.tube([tuple(at(x, ph * 0.3, sh + 0.06)), tuple(knee + Vector((x, -0.04, -0.15))), (x * 1.1, pivot.y - 0.03, pivot.z - 0.05)], 0.01, 'Canvas', seg=6)
+        surface.webbing(b, at(x, ph*.3, sh+.06), knee+Vector((x, -.04, -.15)),
+                        Vector((x*1.1, pivot.y-.03, pivot.z-.05)), 1 if x > 0 else -1)
     return finish(b, reuse=True)
 
 
@@ -2479,6 +2486,9 @@ def export_mesh(obj):
     loose = [v for v in bm.verts if not v.link_faces]
     if loose:
         bmesh.ops.delete(bm, geom=loose, context='VERTS')
+    if obj.name == 'SM_OsaHull':
+        # Dissolving slivers can reintroduce n-gons after the triangulate modifier.
+        bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
     bm.to_mesh(me)
     bm.free()
     return me

@@ -9,6 +9,7 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cab_seat_trace as T
+import cabin_finish as surface
 from build_cabin_interior import rrect
 
 MM = 0.001
@@ -55,8 +56,7 @@ def build_cushion(b):
     r = T.CORNER_MM * MM
     c = Vector((0.0, yc, 0.0))
     # the pad, crowned; the pan under it; the rim
-    b.rounded_box(c + Vector((0, 0, -0.040)), (w, d, 0.060), r, PAD, seg=5)
-    b.rounded_box(c + Vector((0, 0, -0.004)), (w - 0.09, d - 0.09, 0.012), r * 0.8, PAD, seg=5)
+    surface.cushion(b, c, U, Vector((0, 1, 0)), Vector((0, 0, 1)), (w, d, .070), r)
     b.rounded_box(c + Vector((0, 0, -0.088)), (w, d, 0.016), r, PAN, seg=5)
     b.tube(ring(c + Vector((0, 0, -0.071)), Vector((1, 0, 0)), Vector((0, 1, 0)), w + 0.002, d + 0.002, r), 0.0065, PAD, seg=8)
     # the rim's domed rivets, along the front and the sides (g088-a)
@@ -73,8 +73,8 @@ def build_back(b):
     w, h = T.W_MM * MM, T.H_MM * MM
     mid = P(T.W_MM / 2, T.H_MM / 2)
     # the pad: an upholstered block, its front crowned
-    b.rounded_box(P(T.W_MM / 2, T.H_MM / 2, (T.Z['pad_rear'] + T.Z['pad_front'] + 10.0) / 2.0), (w, h, 0.060), r, PAD, u=U, v=V, seg=5)
-    b.rounded_box(P(T.W_MM / 2, T.H_MM / 2, T.Z['pad_front'] + 7.0), (w - 0.09, h - 0.09, 0.014), r * 0.8, PAD, u=U, v=V, seg=5)
+    surface.cushion(b, P(T.W_MM/2, T.H_MM/2, T.Z['pad_front']), U, V, -N,
+                    (w, h, (T.Z['pad_rear']-T.Z['pad_front'])*MM), r, phase=1.7)
     # the pan, its rear face at depth 0
     o = rrect(0.0, 0.0, w, h, r, seg=5)
     b.slab(mid, U, V, o, [], abs(T.Z['pad_rear']) * MM, PAN)
@@ -144,13 +144,10 @@ def build_stand(b, stand_m):
 def build_bag(b):
     x0, y0, x1, y1 = T.BAG
     d = T.Z['hoop'] + T.HOOP_R_MM + T.BAG_THICK_MM / 2.0
-    b.rounded_box(P((x0 + x1) / 2, (y0 + y1) / 2, d), ((x1 - x0) * MM, (y1 - y0) * MM, T.BAG_THICK_MM * MM), 0.05, 'Canvas', u=U, v=V, seg=4)
     fx0, fy0, fx1, fy1 = T.FLAP
-    fc = ((fx0 + fx1) / 2, (fy0 + fy1) / 2)
-    outer = d + T.BAG_THICK_MM / 2.0
-    b.rounded_box(P(fc[0], fc[1], outer + 2.0), ((fx1 - fx0) * MM, (fy1 - fy0) * MM, 0.006), 0.03, 'Canvas', u=U, v=V, seg=4)
-    sx0, sy0, sx1, sy1 = T.STRAP
-    b.obox(P((sx0 + sx1) / 2, (sy0 + sy1) / 2, outer + 7.0), U, V, N, ((sx1 - sx0) * MM, (sy1 - sy0) * MM, 0.004), 'Vinyl_Brown')
+    x, y = (x0+x1)/2, (y0+y1)/2
+    surface.pouch(b, P(x, y, d), U, V, N, ((x1-x0)*MM, (y1-y0)*MM, T.BAG_THICK_MM*MM),
+                  (((fx0+fx1)/2-x)*MM, (y-(fy0+fy1)/2)*MM, (fx1-fx0)*MM, (fy1-fy0)*MM), tab=True)
 
 
 def build(B, finish, stand_m):

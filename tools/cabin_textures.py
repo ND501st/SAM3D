@@ -90,6 +90,55 @@ def normal_map(height, strength):
     return Image.fromarray(np.clip(rgb * 255.0 + 0.5, 0, 255).astype(np.uint8), 'RGB')
 
 
+def finish_maps(n=1024):
+    """Seeded linear height fields and a unique wear mask for the Osa art only."""
+    y, x = np.mgrid[0:n, 0:n].astype(np.float32) / n
+    # A crossing swaps the over/under yarn. Even counts keep opposite edges periodic.
+    a = np.pi*(88*x + .09*np.sin(2*np.pi*7*y))
+    b = np.pi*(72*y + .07*np.sin(2*np.pi*5*x))
+    warp, weft = np.cos(a)**2, np.cos(b)**2
+    over = .5+.5*np.cos(a)*np.cos(b)
+    cloth = (.42+.58*over)*warp + (1-.58*over)*weft + .24*tile_noise(n, .45, 31, lo=130)
+    # Fine, non-directional detail only. Relief on the mats comes from their actual mesh.
+    rubber = tile_noise(n, .48, 32, lo=65, hi=330) + .6*tile_noise(n, 1., 33, lo=20, hi=58)
+    # Packed floor mask. Same bounds as the unique UVs in build_cabin_interior.finish.
+    forward, right = x*3.2-.10, y*3.2-2.25
+    broad = tile_noise(n, 1.4, 34, lo=4, hi=56)
+    chips = tile_noise(n, .7, 35, lo=48, hi=380)
+    def band(centre, width):
+        return np.exp(-((right-centre)/width)**2)
+    sweep = band(.27+.068*np.sin(4*forward), .147)+.67*band(-.16+.036*np.sin(6*forward), .12)
+    polish = np.clip(sweep*(.38+.85*broad)+.10*chips, 0, 1)
+    pale = np.clip(3.9*(.68*broad+.32*chips-.54), 0, 1)*polish
+    dirt = (.72*band(.081, .068)+.36*band(.485, .03)+.42*band(-.038, .021))*(.5*chips+.7*broad)
+    # Scuffs broken by paint chips, with natural variation along the path.
+    rng = np.random.default_rng(171)
+    for _ in range(83):
+        start = rng.uniform(.14, 2.69)
+        across = rng.choice([-.14, .29])+rng.normal(0, .072)
+        length = rng.uniform(.018, .11)
+        mark = band(across+(forward-start)*rng.uniform(-.55, .55), rng.uniform(.0018, .007))
+        mark *= np.exp(-((forward-start)/length)**2)*chips
+        if rng.random() < .72:
+            pale += mark
+        else:
+            dirt += mark
+    mask = np.clip(np.stack([pale, polish, dirt], axis=-1), 0., 1.)
+    return {'T_Cabin_WeaveN': normal_map(cloth, 3.1),
+            'T_Cabin_RubberN': normal_map(rubber, 2.7),
+            'T_Cabin_OsaWear': Image.fromarray((mask*255+.5).astype(np.uint8))}
+
+
+def bake_finish(out_dir):
+    maps = finish_maps()
+    for name, image in maps.items():
+        image.save(os.path.join(out_dir, name+'.png'))
+    return list(maps)
+
+
+
+
+
 def bake_details(out_dir):
     n = 1024
     grime = np.stack([tile_noise(n, 1.6, 1, lo=2), tile_noise(n, 1.1, 2, lo=6), tile_noise(n, 0.4, 3, lo=60)], axis=-1)
@@ -110,7 +159,7 @@ def bake_details(out_dir):
     grain = np.asarray(Image.fromarray((grain * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2)),
                        dtype=np.float32) / 255.0
     normal_map(grain + tile_noise(n, 1.5, 9, lo=4, hi=40) * 0.5, 5.0).save(os.path.join(out_dir, 'T_Cabin_VinylN.png'))
-    return ['T_Cabin_Grime', 'T_Cabin_PaintN', 'T_Cabin_RibN', 'T_Cabin_VinylN']
+    return ['T_Cabin_Grime', 'T_Cabin_PaintN', 'T_Cabin_RibN', 'T_Cabin_VinylN'] + bake_finish(out_dir)
 
 
 # ---------------------------------------------------------------------------------------------- panel faces

@@ -6,6 +6,8 @@ crash the editor's mesh builder). Run the art builders first:
     "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" --background --python tools/blender/build_cabin_interior.py
     python tools/cabin_textures.py
     python tools/ue_import_cabin_interior.py              # everything
+    python tools/ue_import_cabin_interior.py textures --only T_Cabin_WeaveN,T_Cabin_RubberN,T_Cabin_OsaWear
+    python tools/ue_import_cabin_interior.py finish       # dedicated Osa instances after their maps
     python tools/ue_import_cabin_interior.py textures materials   # or some of: textures materials meshes
     python tools/ue_import_cabin_interior.py meshes --only SM_RadioR123M   # only the named meshes (comma-separated)
     python tools/ue_import_cabin_interior.py textures --only T_Panel_fo_panel   # or only the named textures
@@ -28,6 +30,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from cabin_surface import FINISH  # noqa: E402
 from ue_remote import Editor  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -60,6 +63,7 @@ MATERIALS = {
     'Lamp_Blue': ((0.05, 0.12, 0.35), 0.25, 0.0, 0.0, 'PaintN', 0.0, 1.0, (0.12, 0.3, 1.0, 1.5)),
     'Duct_Grey': ((0.19, 0.19, 0.18), 0.78, 0.0, 0.5, 'PaintN', 0.3, 2.0, None),
     'Grate_Rubber': ((0.045, 0.024, 0.014), 0.8, 0.0, 0.5, 'PaintN', 0.3, 2.0, None),
+    **FINISH,
     'Canvas': ((0.14, 0.13, 0.07), 0.9, 0.0, 0.5, 'VinylN', 0.4, 6.0, None),
     'Paint_Letters': ((0.5, 0.48, 0.42), 0.5, 0.0, 0.1, 'PaintN', 0.05, 4.0, None),   # engraved letters filled cream
     'Paint_Ivory': ((0.5, 0.45, 0.31), 0.45, 0.0, 0.15, 'PaintN', 0.05, 4.0, None),   # SŁ-2M's cream lamp and button mounts (samsim_panels)
@@ -119,7 +123,7 @@ def textures():
             tex.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_NORMALMAP)
             tex.set_editor_property('srgb', False)
             tex.set_editor_property('flip_green_channel', True)   # baked green-up (OpenGL)
-        elif name == 'T_Cabin_Grime':
+        elif name in ('T_Cabin_Grime', 'T_Cabin_OsaWear'):
             tex.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_MASKS)
             tex.set_editor_property('srgb', False)
         else:
@@ -151,8 +155,8 @@ def new_material(name):
     return tools.create_asset(name, MAT, unreal.Material, unreal.MaterialFactoryNew())
 
 
-def master():
-    m = new_material('M_CabinPBR')
+def master(aisle=False):
+    m = new_material('M_CabinAisle' if aisle else 'M_CabinPBR')
     m.set_editor_property('blend_mode', unreal.BlendMode.BLEND_OPAQUE)
     m.set_editor_property('two_sided', False)
     m.set_editor_property('used_with_nanite', True)  # the cabin's meshes are Nanite: without it the game draws the default
@@ -221,6 +225,25 @@ def master():
     link(r1, '', r2, 'A'); link(g25, '', r2, 'B')
     rs = expr(m, unreal.MaterialExpressionSaturate, -130, 250)
     mel.connect_material_expressions(r2, '', rs, '')
+    if aisle:
+        # Use one packed mask only on the aisle. R = pale abrasion, G = polish, B = dirt.
+        mask = expr(m, unreal.MaterialExpressionTextureSampleParameter2D, -680, 970, parameter_name='ContactMask',
+                    texture=unreal.load_asset(TEX + '/T_Cabin_OsaWear'),
+                    sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+        link(uv, '', mask, 'UVs')
+
+        def add_response(source, channel, amount, x, y):
+            scale = expr(m, unreal.MaterialExpressionMultiply, x, y, const_b=amount)
+            link(mask, channel, scale, 'A')
+            result = expr(m, unreal.MaterialExpressionAdd, x+150, y)
+            link(source, '', result, 'A')
+            link(scale, '', result, 'B')
+            return result
+
+        lighter = add_response(bc, 'R', .088, 0, -600)
+        bc = add_response(lighter, 'B', -.068, 300, -600)
+        polish = add_response(rs, 'G', -.22, 0, 650)
+        rs = add_response(polish, 'B', .08, 300, 650)
     mel.connect_material_property(bc, '', unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(rs, '', unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(metal, '', unreal.MaterialProperty.MP_METALLIC)
@@ -259,10 +282,16 @@ def instance(name, parent):
 
 
 def materials():
-    pbr = master()
-    gl = glass()
+    # 'finish' is a selective import for the five decorative instances. Leave shared assets untouched.
+    selective = 'finish' in STEPS
+    pbr = unreal.load_asset(MAT + '/M_CabinPBR') if selective else master()
+    aisle = master(aisle=True)
     for name, (col, rough, metal, grime, normal, nstr, tiling, emis) in MATERIALS.items():
-        mi = instance('MI_Cabin_' + name, pbr)
+        if selective and not name.startswith('Osa_'):
+            continue
+        mi = instance('MI_Cabin_' + name, aisle if name == 'Osa_Aisle' else pbr)
+        if name == 'Osa_Aisle':
+            mel.set_material_instance_scalar_parameter_value(mi, 'GrimeTiling', 1.92)
         mel.set_material_instance_vector_parameter_value(mi, 'Color', unreal.LinearColor(col[0], col[1], col[2], 1))
         mel.set_material_instance_scalar_parameter_value(mi, 'Roughness', rough)
         mel.set_material_instance_scalar_parameter_value(mi, 'Metallic', metal)
@@ -275,10 +304,16 @@ def materials():
                 unreal.LinearColor(emis[0] * emis[3], emis[1] * emis[3], emis[2] * emis[3], 1))
         mel.update_material_instance(mi)
         lib.save_asset(mi.get_path_name())
-    g = instance('MI_Cabin_Glass', gl)
+    if selective:
+        return
+    g = instance('MI_Cabin_Glass', glass())
     mel.update_material_instance(g)
     lib.save_asset(g.get_path_name())
     print('materials', len(MATERIALS) + 3)
+
+
+def finish():
+    materials()
 
 
 def meshes():
@@ -353,8 +388,10 @@ def main():
         only = [n for n in args[i + 1].split(',') if n]
         args = args[:i] + args[i + 2:]
     steps = args or ['textures', 'materials', 'meshes']
+    if 'finish' in steps and 'materials' in steps:
+        sys.exit('choose finish or materials, since materials already includes finish')
     for s in steps:
-        if s not in ('textures', 'materials', 'meshes'):
+        if s not in ('textures', 'materials', 'meshes', 'finish'):
             sys.exit('unknown step ' + s)
     if 'meshes' in steps and not glob.glob(os.path.join(REPO, 'art', 'cabin_interior', 'SM_*.fbx')):
         sys.exit('no meshes: run tools/blender/build_cabin_interior.py first')
