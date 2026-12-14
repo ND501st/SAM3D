@@ -46,7 +46,7 @@ def solid(b, mat, xs, ys, sample):
         prev = row
 
 
-def shoulder(b, section, start, end):
+def shoulder(b, section, start, end, lining=None):
     """Roll both exposed end rims into their end faces instead of cutting straight across."""
     sec = softened(section)
     idx = b.mat('Paint_Interior')
@@ -60,7 +60,16 @@ def shoulder(b, section, start, end):
         shift = radius*(1-cos(angle))
         squeeze = .057*(1-sin(angle))
         y = start+shift if j < 5 else end-shift
-        ring = [b.bm.verts.new((y, -(x+(cx-x)*squeeze), z+(cz-z)*squeeze)) for x, z in sec]
+        ring = []
+        for k, (x, z) in enumerate(sec):
+            side = x+(cx-x)*squeeze
+            height = z+(cz-z)*squeeze
+            if lining is not None:
+                if k in (1, 2):
+                    side = (1 if x > 0 else -1)*(lining(y)+.003)
+                if k < 2:
+                    height = z-.002
+            ring.append(b.bm.verts.new((y, -side, height)))
         if rings:
             prev = rings[-1]
             for i in range(len(ring)):
@@ -269,13 +278,13 @@ def gathered_lining(b):
     def cloth(x, y):
         t = .5*(1+y)
         tie = exp(-((t-.26)/.088)**2)
-        u = .053*(1-.61*tie)*x + .005*sin(4*t)
-        phase = x*15.3 + 1.4*t + .78*sin(5*t+2*x)
-        v = (.012*sin(phase)+.004*sin(27*x-5*t))*(1-.56*tie)
+        u = .053*(1-.61*tie)*x+.006*sin(5*t)+.003*sin(6*x+8*t)*(1-tie)
+        phase = x*11.8+2.3*t+1.26*sin(7*t+1.9*x)+.61*sin(3*x-3*t)
+        v = (.012*sin(phase)+.004*sin(22*x-7*t)+.004*cos(11*t+2*x))*(1-.56*tie)
         z = height*t + (.012*sin(8*x)+.006*cos(3*x))*(1-t)**6
         p = centre + Vector((u, v, z))
         return p-Vector((0, .002, 0)), p+Vector((0, .002, 0))
 
-    solid(b, 'Osa_Cloth', grid(34), grid(22), cloth)
+    solid(b, 'Osa_Cloth', grid(32), grid(24), cloth)
     b.rounded_box(centre+Vector((.004, 0, .26*height)), (.056, .026, .026), .011,
                   'Osa_Binding', seg=4)

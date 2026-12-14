@@ -19,10 +19,10 @@ For an editor rebuild use the texture and finish steps at the top of `tools/ue_i
 
 | Export | November triangles | Revised triangles |
 |---|---:|---:|
-| Floor and lining in SM_OsaHull | 80,044 | 97,782 |
+| Floor and lining in SM_OsaHull | 80,044 | 98,542 |
 | SM_CabSeat | 6,624 | 16,056 |
 | SM_OperatorSeat | 2,088 | 8,860 |
 
-The three bounds and pivots match at the precision of the manifest. Reimported FBX and evaluated, cleaned Blender source agree on polygon counts, material names and vertex positions in both directions. Twenty-seven other Blender mesh objects kept their names and vertex counts. Both seats are closed. The full pre-existing hull export has 146 non-manifold edges before and after. None occur on the new dedicated surface slots. This is not a global cleanup of the remaining artwork. The increased triangle count needs profiling with the full scene.
+A reverse-angle editor check showed a gap under the front return. The rim now follows the wall continuously on both sides. A fixed-camera material comparison at two distances showed a dotted second pattern with the old rib normal. The fine grain preserves the single set of geometric ribs.\n\nThe three bounds and pivots match at the precision of the manifest. Reimported FBX and evaluated, cleaned Blender source agree on polygon counts, material names and vertex positions in both directions. Twenty-seven other Blender mesh objects kept their names and vertex counts. Both seats are closed. The full pre-existing hull export has 146 non-manifold edges before and after. None occur on the new dedicated surface slots. This is not a global cleanup of the remaining artwork. The increased triangle count needs profiling with the full scene.
 
 Close-up renders use isolated lighting. Removed upper faces can leave misleading angular fragments in low section views. Check intact surfaces before changing them. A production game session, frame-time comparison and moving camera test remain separate from the editor asset checks. No controls, gameplay, simulation code, collision settings or placement data changed.

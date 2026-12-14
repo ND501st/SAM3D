@@ -864,17 +864,16 @@ def build_cab_floor(b):
     # the footwell: one wide mat, then the floor rising to the toes
     ribbed_mat(b, F.FOOT_MAT_X[0], F.FOOT_MAT_X[1], F.FOOT_MAT_Y[0], F.FOOT_MAT_Y[1], FLOOR_Z, F.RIB_PITCH_M)
     b.prism([(BOW_Y, FLOOR_Z - 0.002), (F.TOE_Y, FLOOR_Z - 0.002), (BOW_Y, FLOOR_Z + F.TOE_RISE_M)], -BOW_X, BOW_X, 'Floor_Steel')
-    # the wheel housings along the turned-in corners; a plate closes the top back to the wall
+    # Run the rolled painted return continuously to the taper of the side lining.
+    # A separate flat cap used to cast a detached triangular shadow at its end.
     y0, y1 = F.ARCH_Y
-    sec = [(x, FLOOR_Z + h_) for x, h_ in F.ARCH_SECTION]
-    surface.shoulder(b, sec, y0, y1)
-    surface.shoulder(b, [(-x, z) for x, z in sec], y0, y1)
-    xo, zo = sec[2]
-    wall1 = WALL_X - (WALL_X - BOW_X) * (y1 - CAB_Y) / (BOW_Y - CAB_Y)
-    wall0 = WALL_X - (WALL_X - BOW_X) * (y0 - CAB_Y) / (BOW_Y - CAB_Y)
-    for s in (1, -1):
-        cap = [(s * xo, y0), (s * xo, y1), (s * wall1, y1), (s * wall0, y0)]
-        b.slab((0, 0, zo), Vector((1, 0, 0)), Vector((0, 1, 0)), cap if s > 0 else list(reversed(cap)), [], 0.006, 'Paint_Interior')
+
+    def lining(y):
+        return WALL_X - (WALL_X - BOW_X) * (y-CAB_Y) / (BOW_Y-CAB_Y)
+
+    for sign in (-1, 1):
+        sec = [(sign*x, FLOOR_Z+h) for x, h in F.ARCH_SECTION]
+        surface.shoulder(b, sec, y0, y1, lining)
 
 
 def build_hull():
