@@ -448,6 +448,79 @@ SC_TEST("radio sets (21.5): the regiment's net silent ten minutes, the radiotele
     SC_EXPECT(written);
 }
 
+SC_TEST("radio sets (17.3): a regiment's message never receipted on the R-111 is brought to the post by a man in a vehicle, and known there") {
+    ScenarioDef def;
+    ConsoleData console;
+    std::string error;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_battery.json", kData, def, console, &error));
+    if (!error.empty()) std::printf("    %s\n", error.c_str());
+    def.time_limit_s = 4.0 * 3600.0;
+    def.end_when_targets_gone = false;
+    C2Outage off;
+    off.from_s = 60.0;
+    off.to_s = 1e18;
+    off.reason = "test: the regiment's net silent from here on";
+    def.post_regiment.outages.push_back(off);
+    ScenarioRunner r(std::move(def), std::move(console));
+    while (!r.Finished() && r.Time() < 90.0) r.Step(0.1);
+    SC_EXPECT(r.GetBattery() != nullptr && r.GetBattery()->GetMarchSearch() == Battery::MarchSearch::Turns);
+    const int before = r.RegimentMessagesBrought();
+    SC_EXPECT(r.RegimentTellsMarchSearch(10.0));
+    const double told_s = r.Time() + 10.0;
+    // The scenario's own regiment messages that fall in the silence come the same way, before or after ours.
+    while (!r.Finished() && r.Time() < 3.0 * 3600.0 && r.GetBattery()->GetMarchSearch() != Battery::MarchSearch::Warned) r.Step(0.5);
+    std::printf("    said from %.0f s, never heard; brought in person at %.0f s, %d messages so\n", told_s, r.Time(),
+                r.RegimentMessagesBrought() - before);
+    SC_EXPECT(r.RegimentMessagesBrought() > before);
+    SC_EXPECT(r.Time() > told_s + 2.0 * 120.0);  // said three times first, two minutes apart
+    SC_EXPECT(r.GetBattery()->GetMarchSearch() == Battery::MarchSearch::Warned);
+    bool radio = false;
+    for (const auto& m : r.RadioLog()) radio = radio || (m.net == "regiment net" && m.text.find("anti-radiation") != std::string::npos);
+    SC_EXPECT(!radio);  // never on the air at the post
+    bool written = false;
+    for (const RadioJournalEntry& e : r.Journal().Written()) written = written || (e.net == "in person" && e.said.find("anti-radiation") != std::string::npos);
+    for (const RadioJournalEntry& e : r.Journal().Waiting()) written = written || (e.net == "in person" && e.said.find("anti-radiation") != std::string::npos);
+    SC_EXPECT(written);
+}
+
+SC_TEST("radio sets (18.1): a raid's combat report goes up on the R-111 once the regiment's post receives it, compiled when sent") {
+    ScenarioDef def;
+    ConsoleData console;
+    std::string error;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_battery.json", kData, def, console, &error));
+    if (!error.empty()) std::printf("    %s\n", error.c_str());
+    def.time_limit_s = 2400.0;
+    def.end_when_targets_gone = false;
+    C2Outage off;
+    off.from_s = 400.0;
+    off.to_s = 1500.0;
+    off.reason = "test: the regiment's posts silent";
+    def.post_regiment.outages.push_back(off);
+    ScenarioRunner r(std::move(def), std::move(console));
+    bool due_silent = false, due_heard = false;
+    while (!r.Finished() && r.Time() < 2000.0) {
+        r.Step(0.1);
+        if (!due_silent && r.Time() >= 600.0) due_silent = r.CombatReportDue(1, 0.0);
+        if (!due_heard && r.Time() >= 1800.0) due_heard = r.CombatReportDue(2, 1500.0);
+    }
+    const ScenarioRunner::CombatReportSent* a = r.CombatReportOf(1);
+    const ScenarioRunner::CombatReportSent* b = r.CombatReportOf(2);
+    SC_EXPECT(due_silent && due_heard && a != nullptr && b != nullptr);
+    if (a == nullptr || b == nullptr) return;
+    std::printf("    due at %.0f s in the silence, sent at %.0f s by %s; due at %.0f s, sent at %.0f s\n", a->due_s, a->sent_s, a->via.c_str(), b->due_s,
+                b->sent_s);
+    SC_EXPECT(a->sent_s >= 1500.0 && a->sent_s < 1620.0);  // held through the silence, sent once the regiment receives again
+    SC_EXPECT(a->via == "regiment net" && b->via == "regiment net");
+    SC_EXPECT(b->sent_s >= 1800.0 && b->sent_s < 1815.0);  // in contact: at once
+    SC_EXPECT_NEAR(a->report.to_s, a->sent_s, 1e-9);       // the records as they stood when sent
+    SC_EXPECT_NEAR(b->report.from_s, 1500.0, 1e-9);
+    SC_EXPECT(!r.CombatReportPending());
+    int said = 0;
+    for (const auto& m : r.RadioLog()) said += m.net == "regiment net" && m.text.find("донесение") != std::string::npos ? 1 : 0;
+    SC_EXPECT(said == 2);
+    SC_EXPECT(r.CombatReportDue(1, 0.0) && r.CombatReports().size() == 2);  // the same raid's report is not due twice
+}
+
 SC_TEST("radio sets (21.5): twenty minutes more without the regiment, the report goes by a man in a vehicle; the post there has it, struck out of action it is not found") {
     for (const bool struck : {false, true}) {
         ScenarioDef def;
@@ -619,4 +692,38 @@ SC_TEST("radio sets (21.6): the battery commander killed: the first launcher's c
     for (const RadioJournalEntry& e : r.Journal().Written()) written = written || e.said.find("Командование батареей принял Captain Benes") != std::string::npos;
     for (const RadioJournalEntry& e : r.Journal().Waiting()) written = written || e.said.find("Командование батареей принял Captain Benes") != std::string::npos;
     SC_EXPECT(written);
+}
+
+SC_TEST("radio sets (21.6): a bomb puts launcher 22 out of action: its crew reports it on the battery net, the post's board marks it, it fires no more and the battery's reports count it out") {
+    ScenarioDef def;
+    ConsoleData console;
+    std::string error;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_battery.json", kData, def, console, &error));
+    def.time_limit_s = 4000.0;
+    def.end_when_targets_gone = false;
+    ScenarioRunner r(std::move(def), std::move(console));
+    while (!r.Finished() && r.ReportedLaunchers() < 0 && r.Time() < 3000.0) r.Step(0.1);
+    const int before = r.ReportedLaunchers();
+    SC_EXPECT(before > 0);
+    SC_EXPECT(r.StrikeBatteryVehicle("22", "test", "bombs"));
+    SC_EXPECT(!r.StrikeBatteryVehicle("22", "test", "bombs") && !r.StrikeBatteryVehicle("nobody", "test", "bombs"));
+    const double struck_s = r.Time();
+    while (!r.Finished() && r.Time() < struck_s + 300.0) r.Step(0.1);
+    bool said = false;
+    for (const auto& m : r.RadioLog()) said = said || (m.time_s >= struck_s - 0.5 && m.net == "battery net" && m.text.find("я 22: машина поражена") != std::string::npos);
+    const LauncherStatus* row = nullptr;
+    int fit = 0;
+    for (const LauncherStatus& l : r.StatusBoards()) {
+        if (l.callsign == "22") row = &l;
+        if (!l.out_of_action && l.state != LauncherStatus::State::Empty) ++fit;
+    }
+    bool deployed = true;
+    for (const BatteryFire::Shooter& sh : r.GetBatteryFire()->Shooters()) {
+        if (sh.callsign == "22") deployed = sh.deployed;
+    }
+    std::printf("    reported %d fit, launcher 22 struck at %.0f s: said %d, its row out of action %d, %d fit on the board\n", before, struck_s, said ? 1 : 0,
+                row != nullptr && row->out_of_action ? 1 : 0, fit);
+    SC_EXPECT(said && row != nullptr && row->out_of_action && BoardLampsOf(*row).fault && !BoardLampsOf(*row).ready);
+    SC_EXPECT(!deployed && r.VehicleOutOfAction("22") && r.VehiclesStruck() == 1);
+    SC_EXPECT(fit == before - 1);
 }

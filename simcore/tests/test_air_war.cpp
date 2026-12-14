@@ -173,6 +173,61 @@ SC_TEST("air war: the planner's habits show in the raids (dawn raider vs dusk ra
     SC_EXPECT(CountAt(dusk, DayPart::Dusk) > CountAt(dusk, DayPart::Dawn));
 }
 
+SC_TEST("air war (16.4): each faction's packages as its file has them: the neutral without jammers or SEAD, the Pact's recce ahead, NATO's decoys first") {
+    const auto at_target = [](const Flight& f) {
+        for (const RoutePoint& r : f.route) {
+            if (r.tag == "target") return r.t_h;
+        }
+        return -1.0;
+    };
+    const auto first_main = [&](const Package& p) {  // the main flights' earliest time over the target
+        double t = 1e18;
+        for (const Flight& f : p.flights) {
+            const double ft = at_target(f);
+            if ((f.role == FlightRole::Strike || f.role == FlightRole::Dead) && ft >= 0.0) t = std::min(t, ft);
+        }
+        return t;
+    };
+    int neutral = 0;
+    for (unsigned seed = 1; seed <= 4; ++seed) {
+        for (const Package& p : PlanDays(Load("neutral"), seed, 3.0)) {
+            ++neutral;
+            SC_EXPECT(!p.Has(FlightRole::Sead) && !p.Has(FlightRole::Jammer) && !p.Has(FlightRole::Decoy));
+        }
+    }
+    int strikes = 0, led = 0, led_ahead = 0;
+    const AirWarData pact = Load("warsaw_pact");
+    for (unsigned seed = 1; seed <= 8; ++seed) {
+        for (const Package& p : PlanDays(pact, seed, 2.0)) {
+            if (p.kind != MissionKind::Strike) continue;
+            ++strikes;
+            for (const Flight& f : p.flights) {
+                if (f.role != FlightRole::Recce || at_target(f) < 0.0) continue;
+                ++led;
+                led_ahead += at_target(f) < first_main(p) ? 1 : 0;
+                break;
+            }
+        }
+    }
+    int dead = 0, decoyed = 0, decoys_first = 0;
+    const AirWarData nato = Load("nato");
+    for (unsigned seed = 1; seed <= 8; ++seed) {
+        for (const Package& p : PlanDays(nato, seed, 2.0)) {
+            if (p.kind != MissionKind::Dead) continue;
+            ++dead;
+            for (const Flight& f : p.flights) {
+                if (f.role != FlightRole::Decoy || at_target(f) < 0.0) continue;
+                ++decoyed;
+                decoys_first += at_target(f) < first_main(p) ? 1 : 0;
+                break;
+            }
+        }
+    }
+    std::printf("    neutral %d packages; the Pact's strikes %d, %d with a recce lead (%d ahead of the strikers); NATO's DEAD %d, %d with decoys (%d first)\n",
+                neutral, strikes, led, led_ahead, dead, decoyed, decoys_first);
+    SC_EXPECT(neutral > 0 && strikes > 0 && led > 0 && led_ahead == led && dead > 0 && decoyed > 0 && decoys_first == decoyed);
+}
+
 SC_TEST("air war: each adversary flies its own kind of war") {
     // Rebels: no SEAD, no DEAD, no jammers; small packages; only light aircraft and helicopters.
     {
@@ -1434,6 +1489,297 @@ SC_TEST("air war: a cruise missile salvo through the battery's sector is a scena
     SC_EXPECT(struck == 0 || o.delivered);
 }
 
+SC_TEST("air war (16.1): a played raid's recce photographs what its track passes near, and they reach its staff only if it gets home") {
+    // An RF-4C at 7 km, above the Osa's reach, straight over battery 21 from 60 km west to 60 km east.
+    AirWarData d = Load("nato");
+    AirCampaign c;
+    SC_EXPECT(c.Init(d, 3u));
+    const std::string battery = d.theatre.objects[static_cast<std::size_t>(c.PlayerIndex())].id;
+    const Vec3 at = c.Truth()[static_cast<std::size_t>(c.PlayerIndex())].pos;
+    Package p;
+    p.id = 78;
+    p.kind = MissionKind::Recce;
+    p.part = DayPart::Day;
+    p.target_object = battery;
+    p.target_label = "the battery";
+    p.entry = "W3";
+    p.exit = "W3";
+    p.tot_h = 2.0;
+    Flight fl;
+    fl.callsign = "Snoop 30";
+    fl.role = FlightRole::Recce;
+    fl.aircraft = "rf4c";
+    fl.count = 1;
+    fl.profile = Profile::Medium;
+    const double leg_h = 60000.0 / 250.0 / 3600.0;
+    fl.route = {{at + Vec3{-60000.0, 0.0, 0.0}, 7000.0, 2.0 - leg_h, "entry"}, {at, 7000.0, 2.0, "target"},
+                {at + Vec3{60000.0, 0.0, 0.0}, 7000.0, 2.0 + leg_h, "exit"}};
+    fl.release_index = 1;
+    fl.aim_pos = at;
+    p.flights = {fl};
+    RaidScenarioBuilder builder;
+    c.Posture().nets = false;  // in the open first: its camera's chance alone
+    const RaidScenario rs = builder.Build(c, p);
+    c.Posture().nets = true;
+    const RaidScenario netted = builder.Build(c, p);
+    SC_EXPECT(rs.ok && rs.manifest.aircraft.size() == 1 && netted.ok);
+    if (!rs.ok || rs.manifest.aircraft.size() != 1 || !netted.ok) return;
+    // Played to its end; `down_after_s` past its time over the battery our side destroys it (< 0: never).
+    const auto play = [&](const AirWarData& data, unsigned seed, double down_after_s, const RaidScenario& scen) {
+        const std::string recce = scen.manifest.aircraft[0].target_id;
+        ScenarioDef def;
+        ConsoleData console;
+        std::string e;
+        SC_EXPECT(LoadScenario(scen.json_text, kData, def, console, &e));
+        ScenarioRunner runner(std::move(def), std::move(console));
+        MissionBridge bridge(scen.manifest, data, seed);
+        double over_s = -1.0;
+        bool downed = false;
+        while (!runner.Finished() && !bridge.UnitDestroyed() && runner.Time() < rs.manifest.end_s + 60.0) {
+            runner.Step(0.1);
+            bridge.Step(runner);
+            if (!runner.TargetAlive(recce)) continue;
+            const Vec3 pos = runner.TargetPosition(recce);
+            const Vec3 unit = runner.UnitPosition();
+            if (over_s < 0.0 && std::hypot(pos.x - unit.x, pos.y - unit.y) < 1000.0) over_s = runner.Time();
+            if (down_after_s >= 0.0 && over_s >= 0.0 && !downed && runner.Time() > over_s + down_after_s) downed = runner.DestroyTarget(recce, "a test");
+        }
+        return bridge.Finish(runner);
+    };
+    const auto has = [](const PackageOutcome& o, const std::string& id) {
+        return std::find(o.recce_seen.begin(), o.recce_seen.end(), id) != o.recce_seen.end();
+    };
+    // Out of the Osa's reach; a neighbour on its way may still take it (then it brings nothing home either).
+    int runs_home = 0, home = 0, lost = 0, lost_noted = 0, lost_by = 0, old_lost = 0;
+    for (unsigned seed = 1; seed <= 8; ++seed) {
+        const PackageOutcome o = play(c.Data(), seed, -1.0, rs);
+        if (o.losses.empty()) {
+            ++runs_home;
+            home += has(o, battery) ? 1 : 0;
+        } else {
+            SC_EXPECT(o.recce_seen.empty());
+        }
+        const PackageOutcome x = play(c.Data(), seed, 60.0, rs);
+        SC_EXPECT(!x.losses.empty());
+        lost += x.recce_seen.empty() ? 0 : 1;
+        for (const std::string& n : x.notes) lost_noted += n.find("its photographs lost") != std::string::npos ? 1 : 0;
+        lost_by += static_cast<int>(x.photos_lost_by.size());
+    }
+    // Before 16.1: the battery, once it reached its release point, shot down or not.
+    AirWarData before = c.Data();
+    before.tuning.values["intel.recce_home"] = 0.0;
+    for (unsigned seed = 1; seed <= 3; ++seed) old_lost += has(play(before, seed, 60.0, rs), battery) ? 1 : 0;
+    // Under its camouflage nets, standing at its prepared place: the abstract resolver's 0.6 on the chance, the same draws.
+    int netted_home = 0, netted_runs = 0;
+    for (unsigned seed = 1; seed <= 8; ++seed) {
+        const PackageOutcome o = play(c.Data(), seed, -1.0, netted);
+        if (!o.losses.empty()) continue;
+        ++netted_runs;
+        netted_home += has(o, battery) ? 1 : 0;
+    }
+    std::printf("    a recce over the battery at 7 km: photographed it %d of %d home (under its nets %d of %d), %d of 8 shot down past it (%d noted); "
+                "before 16.1 %d of 3\n",
+                home, runs_home, netted_home, netted_runs, lost, lost_noted, old_lost);
+    SC_EXPECT(runs_home >= 4 && home * 10 >= runs_home * 6);  // its camera's 0.85 right over it
+    SC_EXPECT(netted_runs == runs_home && netted_home <= home);  // 0.51: never photographed where in the open it was not
+    SC_EXPECT(lost == 0 && lost_noted >= 4 && lost_by == lost_noted);
+    SC_EXPECT(old_lost >= 1);
+}
+
+SC_TEST("air war (16.1): an abstract recce's photographs reach its staff only if it gets home; the draws as before") {
+    AirWarData d = Load("nato");
+    AirCampaign base;
+    base.Init(d, 1);
+    const std::string battery = d.theatre.objects[static_cast<std::size_t>(base.PlayerIndex())].id;
+    const Vec3 at = base.Truth()[static_cast<std::size_t>(base.PlayerIndex())].pos;
+    const Vec3 s125 = base.Truth()[static_cast<std::size_t>(d.theatre.IndexOf("kecel_s125"))].pos;
+    const Vec3 s75 = base.Truth()[static_cast<std::size_t>(d.theatre.IndexOf("varosd_s75"))].pos;
+    // Over the battery to photograph it, then home over the S-125 and the S-75.
+    const auto run = [&](const AirWarData& data, int seed) {
+        std::vector<ObjectState> truth = base.Truth();
+        BatteryPosture posture;
+        AirStaff staff;
+        Rng rs(9);
+        staff.Build(data, rs, 0.0);
+        Package p;
+        p.id = 1;
+        p.kind = MissionKind::Recce;
+        p.part = DayPart::Day;
+        p.target_object = battery;
+        Flight fl;
+        fl.callsign = "Snoop 31";
+        fl.role = FlightRole::Recce;
+        fl.aircraft = "rf4c";
+        fl.count = 1;
+        fl.profile = Profile::Medium;
+        fl.route = {{at + Vec3{-30000.0, 0.0, 0.0}, 4000.0, 0.0, "entry"}, {at, 4000.0, 0.1, "target"}, {s125, 4000.0, 0.2, "egress"},
+                    {s75, 4000.0, 0.3, "egress"}, {s75 + Vec3{0.0, 40000.0, 0.0}, 4000.0, 0.4, "exit"}};
+        fl.release_index = 1;
+        fl.aim_pos = at;
+        p.flights = {fl};
+        Rng rng(static_cast<std::uint64_t>(seed));
+        ResolveContext rc;
+        rc.data = &data;
+        rc.truth = &truth;
+        rc.posture = &posture;
+        rc.staff = &staff;
+        rc.rng = &rng;
+        Resolver r;
+        return r.Resolve(p, rc);
+    };
+    AirWarData before = d;
+    before.tuning.values["intel.recce_home"] = 0.0;
+    int lost_with = 0, home_with = 0, same = 0;
+    for (int seed = 1; seed <= 80; ++seed) {
+        const PackageOutcome o = run(d, seed);
+        const PackageOutcome x = run(before, seed);
+        same += o.losses.size() == x.losses.size() ? 1 : 0;
+        bool noted = false;
+        for (const std::string& n : o.notes) noted = noted || n.find("lost with its photographs") != std::string::npos;
+        if (o.losses.empty()) {
+            SC_EXPECT(o.recce_seen == x.recce_seen);  // home: what it photographed, as before
+            home_with += o.recce_seen.empty() ? 0 : 1;
+        } else {
+            SC_EXPECT(o.recce_seen.empty());
+            SC_EXPECT(noted == !x.recce_seen.empty());  // it had photographs, before 16.1 delivered all the same
+            lost_with += noted ? 1 : 0;
+        }
+    }
+    std::printf("    an abstract recce over the battery and home past an S-125 and an S-75: %d of 80 home with photographs, %d lost with them\n",
+                home_with, lost_with);
+    SC_EXPECT(same == 80);
+    SC_EXPECT(home_with > 0 && lost_with > 0);
+}
+
+SC_TEST("air war (16.1): at night a recce photographs little with a daylight camera, and less than by day with a night fit") {
+    AirWarData d = Load("nato");
+    const AircraftType* rf4c = d.faction.Aircraft("rf4c");
+    SC_EXPECT(rf4c != nullptr && (rf4c->night || rf4c->all_weather));
+    if (rf4c == nullptr) return;
+    SC_EXPECT_NEAR(RecceNightFactor(false, *rf4c, d.tuning), 1.0, 1e-12);
+    SC_EXPECT_NEAR(RecceNightFactor(true, *rf4c, d.tuning), d.tuning.Get("intel.recce_night_capable"), 1e-12);
+    AirWarData daylight = d;  // the same aircraft with a daylight camera only
+    for (AircraftType& a : daylight.faction.aircraft) {
+        if (a.id == "rf4c") a.night = a.all_weather = false;
+    }
+    SC_EXPECT_NEAR(RecceNightFactor(true, *daylight.faction.Aircraft("rf4c"), d.tuning), d.tuning.Get("intel.recce_night"), 1e-12);
+    AirCampaign base;
+    base.Init(d, 1);
+    const std::string battery = d.theatre.objects[static_cast<std::size_t>(base.PlayerIndex())].id;
+    const Vec3 at = base.Truth()[static_cast<std::size_t>(base.PlayerIndex())].pos;
+    // Over the battery and straight on out, far from any defence, so that every run comes home.
+    const auto photos = [&](const AirWarData& data, DayPart part) {
+        int n = 0;
+        for (int seed = 1; seed <= 200; ++seed) {
+            std::vector<ObjectState> truth = base.Truth();
+            BatteryPosture posture;
+            AirStaff staff;
+            Rng rs(9);
+            staff.Build(data, rs, 0.0);
+            Package p;
+            p.id = 1;
+            p.kind = MissionKind::Recce;
+            p.part = part;
+            p.target_object = battery;
+            Flight fl;
+            fl.callsign = "Snoop 31";
+            fl.role = FlightRole::Recce;
+            fl.aircraft = "rf4c";
+            fl.count = 1;
+            fl.profile = Profile::Medium;
+            fl.route = {{at + Vec3{-30000.0, 0.0, 0.0}, 4000.0, 0.0, "entry"}, {at, 4000.0, 0.1, "target"}, {at + Vec3{-30000.0, 0.0, 0.0}, 4000.0, 0.2, "exit"}};
+            fl.release_index = 1;
+            fl.aim_pos = at;
+            p.flights = {fl};
+            Rng rng(static_cast<std::uint64_t>(seed));
+            ResolveContext rc;
+            rc.data = &data;
+            rc.truth = &truth;
+            rc.posture = &posture;
+            rc.staff = &staff;
+            rc.rng = &rng;
+            Resolver r;
+            const PackageOutcome o = r.Resolve(p, rc);
+            if (!o.losses.empty()) continue;
+            n += std::find(o.recce_seen.begin(), o.recce_seen.end(), battery) != o.recce_seen.end() ? 1 : 0;
+        }
+        return n;
+    };
+    const int day = photos(d, DayPart::Day), night_fit = photos(d, DayPart::Night), night_camera = photos(daylight, DayPart::Night);
+    std::printf("    the battery photographed in 200 runs: by day %d, at night with the RF-4C's night fit %d, with a daylight camera %d\n", day,
+                night_fit, night_camera);
+    SC_EXPECT(day > 0 && night_fit < day && night_camera < night_fit);
+    SC_EXPECT(night_camera * 3 < day);
+}
+
+SC_TEST("air war (21.1): under the enemy's air superiority a battery marching by day is seen; in the air operation, or by night, not") {
+    AirWarData d = Load("warsaw_pact");
+    d.tuning.values["reach.march_seen_per_h"] = 1.0;  // seen each hour on the road, for the test
+    std::string e;
+    AirCampaign c;
+    SC_EXPECT(c.Init(d, 3u, &e));
+    auto run_to = [](AirCampaign& k, double h) {
+        while (k.Now() < h - 1e-9) {
+            if (k.Advance(h)) k.SkipPlayerMission();
+        }
+    };
+    const std::size_t me = static_cast<std::size_t>(c.PlayerIndex());
+    const double ten = 10.0 - d.theatre.start_hour;  // 10:00 on the first day, in campaign hours
+    auto march = [&](double from_h, double hours) {
+        run_to(c, from_h);
+        const Vec3 at = c.Truth()[me].pos;
+        c.RelocateBattery(at + Vec3{-6000.0, 4000.0, 0.0}, hours);
+        run_to(c, from_h + hours + 0.5);
+        return c.MarchSightings();
+    };
+    // The Pact's air operation (its first two days) flies no air superiority: a march by day is not seen.
+    SC_EXPECT(!c.AirSuperiority());
+    SC_EXPECT(march(ten, 3.0) == 0);
+    // Its support of the front does: three hours on the road by day on the third day, three pilots' reports.
+    run_to(c, 48.0 + ten);
+    SC_EXPECT(c.AirSuperiority());
+    const int by_day = march(48.0 + ten, 3.0);
+    std::printf("    the third day's march by day seen %d times\n", by_day);
+    SC_EXPECT(by_day == 3);
+    bool logged = false;
+    for (const JournalEntry& j : c.Journal()) logged = logged || (j.kind == "intel" && !j.visible && j.text.find("SAM launchers seen on the road") == 0);
+    SC_EXPECT(logged);
+    // By night (from 23:00) none.
+    SC_EXPECT(march(48.0 + 13.0 + ten, 3.0) == by_day);
+    // A campaign saved before 21.1 replays without it (reach.mode 0, the save's "reach_mode").
+    SC_EXPECT(SaveCampaignJson(c, "air_war/theatre_pannonia.json", "air_war/faction_warsaw_pact.json").find("\"reach_mode\"") != std::string::npos);
+    AirWarData before = d;
+    before.tuning.values["reach.mode"] = 0.0;
+    AirCampaign old;
+    SC_EXPECT(old.Init(before, 3u, &e));
+    run_to(old, 48.0 + ten);
+    old.RelocateBattery(old.Truth()[me].pos + Vec3{-6000.0, 4000.0, 0.0}, 3.0);
+    run_to(old, 48.0 + ten + 3.5);
+    SC_EXPECT(old.MarchSightings() == 0);
+}
+
+SC_TEST("air war (18.3): the analysts' double taps: a second raid the warning net saw on the same object within the hour") {
+    std::vector<ObservedRaid> seen(3);
+    seen[0].h = 10.0;
+    seen[0].target_object = 4;
+    seen[1].h = 10.2;
+    seen[1].target_object = 7;
+    seen[2].h = 12.0;
+    seen[2].target_object = 4;
+    ObservedRaid r;
+    r.h = 10.6;
+    r.target_object = 4;
+    SC_EXPECT_NEAR(DoubleTapGapH(seen, r, 1.0), 0.6, 1e-9);  // 36 min after the raid at 10:00; the one at 12:00 is after it
+    r.h = 11.5;
+    SC_EXPECT(DoubleTapGapH(seen, r, 1.0) < 0.0);            // 90 min: not within the hour
+    r.target_object = -1;
+    r.h = 10.3;
+    SC_EXPECT(DoubleTapGapH(seen, r, 1.0) < 0.0);            // an empty field is nobody's object
+    r.target_object = 7;
+    SC_EXPECT_NEAR(DoubleTapGapH(seen, r, 1.0), 0.1, 1e-9);
+    SC_EXPECT(DoubleTapGapH(seen, seen[0], 1.0) < 0.0);      // a raid is not its own second
+}
+
 SC_TEST("air war (18.1): our side's journal says of a played raid what the battery reported from its records, not what happened") {
     const AirWarData d = Load("warsaw_pact");
     AirCampaign c;
@@ -1486,6 +1832,73 @@ SC_TEST("air war (18.1): our side's journal says of a played raid what the batte
     bool same = loaded.Journal().size() == c.Journal().size();
     for (std::size_t i = 0; same && i < c.Journal().size(); ++i) same = loaded.Journal()[i].text == c.Journal()[i].text;
     SC_EXPECT(same);
+}
+
+SC_TEST("air war (18.1): a played raid back with its battery's report still due: our side counts the neighbours' kills, then the report when the post sends it") {
+    const AirWarData d = Load("warsaw_pact");
+    AirCampaign c;
+    SC_EXPECT(c.Init(d, 21));
+    bool pending = false;
+    for (int k = 0; k < 96 && !pending; ++k) {
+        pending = c.Advance(c.Now() + 1.0);
+        if (pending && c.PlayerMission()->Missiles() > 0) {  // aircraft wanted: a raid of cruise missiles is counted as they fell
+            c.SkipPlayerMission();
+            pending = false;
+        }
+    }
+    SC_EXPECT(pending);
+    if (!pending) return;
+    const Package& p = *c.PlayerMission();
+    const int id = p.id;
+    int flight = -1;
+    for (std::size_t i = 0; i < p.flights.size() && flight < 0; ++i) {
+        const AircraftType* a = d.faction.Aircraft(p.flights[i].aircraft);
+        if (a != nullptr && !a->drone) flight = static_cast<int>(i);
+    }
+    SC_EXPECT(flight >= 0);
+    PackageOutcome o;
+    o.package_id = id;
+    o.played = true;
+    LossRecord l;
+    l.flight = flight;
+    l.by = d.theatre.objects[static_cast<std::size_t>(c.PlayerIndex())].id;
+    o.losses.push_back(l);  // the truth: one down to the battery
+    o.radars_suppressed.push_back(l.by);  // ...and its radar silenced by an ARM (18.5: our side counts it from the report)
+    o.report_due = true;
+    const bool armed_before = c.ArmsExpected();
+    const std::size_t from = c.Journal().size();
+    c.CompletePlayerMission(o, c.Now() + 0.25);
+    const std::string said = "the battery reports 1 destroyed of 2 targets plotted in its sector, 2 missiles fired.";
+    const auto says = [&](const std::vector<JournalEntry>& journal, const std::string& what) {
+        for (std::size_t i = from; i < journal.size(); ++i) {
+            if (journal[i].visible && journal[i].text.find(what) != std::string::npos) return true;
+        }
+        return false;
+    };
+    const auto lost = [&](const AirCampaign& camp) {
+        for (const ObservedRaid& r : camp.ObservedRaids()) {
+            if (r.package == id) return r.lost;
+        }
+        return -1;
+    };
+    SC_EXPECT(!says(c.Journal(), "the battery reports"));  // not in yet
+    SC_EXPECT(lost(c) == 0);                                // the warning net's count: nothing reported down
+    if (!armed_before) SC_EXPECT(!c.ArmsExpected());        // nor the ARM attack: the report has not come
+    SC_EXPECT(c.NoteBatteryReport(id, 1, 2, 2, 1));
+    SC_EXPECT(!c.NoteBatteryReport(id, 1, 2, 2));  // once
+    SC_EXPECT(!c.NoteBatteryReport(-5, 1, 2, 2));  // no such package
+    SC_EXPECT(says(c.Journal(), said));
+    SC_EXPECT(lost(c) == 1);
+    SC_EXPECT(c.ArmsExpected());  // the ARM launch its launcher reported
+    if (!armed_before) SC_EXPECT(says(c.Journal(), "the regiment orders the batteries to the ARM drill"));
+    // The report is an action of its own: the loaded campaign has it at the same place.
+    const std::string text = SaveCampaignJson(c, "air_war/theatre_pannonia.json", "air_war/faction_warsaw_pact.json");
+    AirCampaign loaded;
+    std::string e;
+    SC_EXPECT(LoadCampaignJson(text, kData, loaded, &e));
+    if (!e.empty()) std::printf("    %s\n", e.c_str());
+    SC_EXPECT(says(loaded.Journal(), said) && lost(loaded) == 1 && loaded.ArmsExpected());
+    SC_EXPECT(loaded.Journal().size() == c.Journal().size());
 }
 
 // ---------------------------------------------------------------- track F, F2.4: the planner reads the air front
@@ -1613,4 +2026,88 @@ SC_TEST("air front (F2.4): close support, helicopter raids and harassment reach 
     SC_EXPECT(!BeyondHeloUmbrella(target, entry, pc.air_front, um));
     deep[0] = 0.0;
     SC_EXPECT(BeyondHeloUmbrella(target, entry, pc.air_front, um) == BeyondHeloUmbrella(target, entry, off, um));
+}
+
+SC_TEST("air war (13.1): each faction's war aims, and our analysts' estimate of them from the raids our side saw") {
+    for (const char* f : {"rebels", "neutral", "warsaw_pact", "nato"}) {
+        const AirWarData d = Load(f);
+        SC_EXPECT(!d.faction.aims.empty());
+    }
+    const AirWarData d = Load("nato");
+    SC_EXPECT(d.faction.aims.size() == 3);
+    // By hand: four raids on our radars and SAM sites and one on a bridge in two days: the rollback's aim.
+    std::vector<TheatreObject> objects(3);
+    objects[0].kind = ObjectKind::SamSite;
+    objects[1].kind = ObjectKind::Bridge;
+    objects[2].kind = ObjectKind::Troops;
+    std::vector<ObservedRaid> seen;
+    auto raid = [&seen](double h, int object) {
+        ObservedRaid r;
+        r.h = h;
+        r.target_object = object;
+        seen.push_back(r);
+    };
+    raid(1.0, 2);  // older than the two days at 60
+    raid(20.0, 0);
+    raid(30.0, 0);
+    raid(40.0, 0);
+    SC_EXPECT(AimSeen(seen, objects, d.faction.aims, 60.0, 48.0, 4, 0.5) == -1);  // too few yet
+    raid(50.0, 1);
+    SC_EXPECT(AimSeen(seen, objects, d.faction.aims, 60.0, 48.0, 4, 0.5) == 0);
+    raid(55.0, 1);
+    raid(56.0, 1);
+    raid(57.0, 1);  // now four of the seven on bridges: interdiction
+    SC_EXPECT(AimSeen(seen, objects, d.faction.aims, 60.0, 48.0, 4, 0.5) == 1);
+    // In a campaign: the Pact's air operation shows in our analysts' estimate, and the debrief tells the aims.
+    const AirWarData p = Load("warsaw_pact");
+    AirCampaign c;
+    std::string e;
+    SC_EXPECT(c.Init(p, 2u, &e));
+    while (c.Now() < 48.0 - 1e-9) {
+        if (c.Advance(48.0)) c.SkipPlayerMission();
+    }
+    SC_EXPECT(c.ToldAim() != nullptr && c.ToldAim()->phases.front() == "air_operation");
+    bool told = false;
+    for (const JournalEntry& j : c.Journal()) told = told || (j.visible && j.text.find("the enemy is carrying out an air operation") != std::string::npos);
+    SC_EXPECT(told);
+    SC_EXPECT(c.EnemyMind().find("War aim: Take the air in two days") != std::string::npos);
+}
+
+SC_TEST("air war (13.2): what our objects support: a dependant's supply the best of its alternatives, and what a loss would cut") {
+    const AirWarData d = Load("warsaw_pact");
+    SC_EXPECT(!d.theatre.dependants.empty());
+    const DependantDef* north = nullptr;
+    for (const DependantDef& x : d.theatre.dependants) north = x.id == "north_supply" ? &x : north;
+    SC_EXPECT(north != nullptr);
+    if (north == nullptr) return;
+    // By hand: both bridges whole, the road carries all; the road down, the rail's 0.6; the road half worked, the rail's.
+    std::map<std::string, double> f = {{"kesmark_road_bridge", 1.0}, {"kesmark_rail_bridge", 1.0}};
+    const auto working = [&f](const std::string& id) { return f.count(id) > 0 ? f.at(id) : 1.0; };
+    SC_EXPECT_NEAR(SupplyShare(*north, working), 1.0, 1e-12);
+    SC_EXPECT_NEAR(SupplyShare(*north, working, "kesmark_road_bridge"), 0.6, 1e-12);
+    const DependantDef* most = nullptr;
+    SC_EXPECT_NEAR(SupplyCut(d.theatre.dependants, "kesmark_road_bridge", working, &most), 0.7 * 0.4, 1e-12);
+    SC_EXPECT(most == north);
+    SC_EXPECT_NEAR(SupplyCut(d.theatre.dependants, "kesmark_rail_bridge", working), 0.0, 1e-12);  // the road carries it all
+    f["kesmark_road_bridge"] = 0.0;                                                               // the road down: the rail counts
+    SC_EXPECT_NEAR(SupplyCut(d.theatre.dependants, "kesmark_rail_bridge", working), 0.7 * 0.6, 1e-12);
+    // The nation's extends the tuned theatre: both lists, its own objects checked.
+    AirWarData n;
+    std::string e;
+    SC_EXPECT(LoadAirWarData(kData, "air_war/theatre_pannonia_nation.json", "air_war/faction_nato.json", n, &e));
+    SC_EXPECT(n.theatre.dependants.size() == d.theatre.dependants.size() + 4);
+}
+
+SC_TEST("air war (13.3): with roles.mode 1 the enemy's packages say what a loss would cut; a save carries the switch") {
+    AirWarData d = Load("warsaw_pact");
+    d.tuning.values["roles.mode"] = 1.0;
+    AirCampaign c;
+    const std::vector<Package> ps = PlanDays(d, 4u, 3.0, &c);
+    int said = 0;
+    for (const Package& p : ps) {
+        for (const std::string& w : p.rationale) said += w.find("goes short") != std::string::npos ? 1 : 0;
+    }
+    std::printf("    %d of %zu packages say what goes short\n", said, ps.size());
+    SC_EXPECT(said > 0);
+    SC_EXPECT(SaveCampaignJson(c, "air_war/theatre_pannonia.json", "air_war/faction_warsaw_pact.json").find("\"roles_mode\"") != std::string::npos);
 }

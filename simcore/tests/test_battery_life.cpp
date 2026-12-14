@@ -299,6 +299,73 @@ SC_TEST("battery life (G3.5): a vehicle breaks down on the march; the maintenanc
     for (const Battery::Vehicle& v : calm.Vehicles()) SC_EXPECT(!v.broken);
 }
 
+SC_TEST("battery life (G3.5, 21.6): a broken-down vehicle struck while the maintenance vehicle comes is never repaired; the maintenance vehicle struck, its crew mends it alone") {
+    BatteryTactics tactics = Tactics();
+    tactics.breakdown_per_100km = 1.0;
+    tactics.repair_s = 600.0;
+    std::vector<BatteryVehicleDef> defs;
+    auto add = [&defs](const char* id, BatteryVehicleKind k, double n) {
+        BatteryVehicleDef d;
+        d.id = id;
+        d.callsign = id;
+        d.kind = k;
+        d.start = Vec3{0.0, n, 0.0};
+        defs.push_back(d);
+    };
+    add("21", BatteryVehicleKind::Launcher, 0.0);
+    add("22", BatteryVehicleKind::Launcher, -60.0);
+    add("23", BatteryVehicleKind::Launcher, -120.0);
+    add("24", BatteryVehicleKind::Launcher, -180.0);
+    add("TZM", BatteryVehicleKind::Reload, -240.0);
+    add("MTO", BatteryVehicleKind::Maintenance, -300.0);
+    BatteryOrder o;
+    o.kind = BatteryOrder::Kind::March;
+    o.route = {Vec3{0.0, 0.0, 0.0}, Vec3{0.0, 120000.0, 0.0}};
+    // Struck: the broken-down one (the fixer on its way to it), or the fixer itself.
+    int struck_broken = 0, struck_fixer = 0;
+    for (int which = 0; which < 2; ++which) {
+        for (std::uint64_t seed = 1; seed <= 12; ++seed) {
+            Battery b(tactics, defs);
+            b.SetDriveOwn(true);
+            b.SetBreakdownSeed(seed);
+            b.Order(o, 0.0);
+            std::string broken;
+            double struck_s = -1.0, repaired_s = -1.0;
+            bool came = false;
+            for (double t = 0.0; t < 7200.0; t += 0.5) {
+                b.Step(t + 0.5, 0.5);
+                for (const Battery::Event& x : b.TakeEvents()) {
+                    const std::string to = "to ";
+                    if (struck_s < 0.0 && x.who == "MTO" && x.text.rfind(to, 0) == 0 && x.text.find(", to repair it") != std::string::npos) {
+                        broken = x.text.substr(3, x.text.find(',') - 3);
+                        struck_s = x.t;
+                        SC_EXPECT(b.Strike(which == 0 ? broken : std::string("MTO"), x.t, "bombs"));
+                    }
+                    if (!broken.empty() && x.who == "MTO" && x.text.rfind("stops with " + broken, 0) == 0) came = true;
+                    if (!broken.empty() && x.who == broken && x.text.rfind("repaired", 0) == 0 && repaired_s < 0.0) repaired_s = x.t;
+                }
+            }
+            if (broken.empty()) continue;
+            const Battery::Vehicle* v = b.Find(broken);
+            const Battery::Vehicle* m = b.Find("MTO");
+            if (v == nullptr || m == nullptr) continue;
+            if (which == 0) {
+                ++struck_broken;
+                SC_EXPECT(!came && repaired_s < 0.0);  // nothing to repair: it stays out of action
+                SC_EXPECT(v->destroyed && v->broken && !v->deployed);
+                SC_EXPECT(m->helping != broken);  // it may have gone on to another that broke down since
+            } else {
+                if (struck_s + tactics.repair_s + 1.0 > 7200.0) continue;  // not due within the march
+                ++struck_fixer;
+                SC_EXPECT(!came && m->destroyed);
+                SC_EXPECT(repaired_s >= 0.0 && std::fabs(repaired_s - struck_s - tactics.repair_s) < 1.0);
+            }
+        }
+    }
+    std::printf("    struck while the fixer came: the broken-down one %d times, the fixer %d times\n", struck_broken, struck_fixer);
+    SC_EXPECT(struck_broken >= 1 && struck_fixer >= 1);
+}
+
 // ---------------------------------------------------------------------------------------------- G4
 
 SC_TEST("battery life (G4): a battery area laid at every Osa battery's prepared position keeps the textbook's rules on the ground") {
@@ -599,6 +666,53 @@ SC_TEST("battery life (17.4): no way on: the bridge he finds is the last way ove
     SC_EXPECT(!tr.back.Uses("b_ralje@rava") && tr.back.found);
 }
 
+SC_TEST("battery life (13.4): the technical battery struck: its station tests at its working share; out of action it issues nothing, the TZM back with what it had") {
+    LogisticsValues v;
+    std::string e;
+    SC_EXPECT(LoadLogisticsValues(kData, "campaign/logistics.json", v, &e));
+    TechnicalBattery whole, half, out;
+    whole.Init(v, 0, 24);
+    half.Init(v, 0, 24);
+    half.SetWorking(0.5);
+    out.Init(v, 6, 24);
+    out.SetWorking(0.2);
+    whole.Step(3600.0);
+    half.Step(3600.0);
+    out.Step(3600.0);
+    std::printf("    in an hour the station tests %d whole, %d at half its working; out of action %d\n", whole.Tested(), half.Tested(), out.Tested() - 6);
+    const int off = half.Tested() * 2 - whole.Tested();
+    SC_EXPECT(whole.Tested() >= 2 && off >= -1 && off <= 1);
+    SC_EXPECT(out.OutOfAction() && out.Tested() == 6 && out.Untested() == 24 && !out.TakeTested());
+    out.SetWorking(1.0);
+    SC_EXPECT(!out.OutOfAction() && out.TakeTested() && out.Tested() == 5);
+    // The TZM at a siding out of action: back with nothing, his chief saying why.
+    TechnicalBattery down;
+    down.Init(v, 24, 0);
+    down.SetWorking(0.1);
+    TzmRun run;
+    const TzmTrace tr = RunTzm(run, down, Overlay(), Overlay());
+    SC_EXPECT(run.Home() && run.SidingDown() && !run.SidingEmpty() && run.Aboard() == 0 && down.Tested() == 24);
+    bool said = false;
+    for (const StockEvent& x : run.Events()) said = said || x.text.find("out of action: nothing issued") != std::string::npos;
+    SC_EXPECT(said && tr.stop_s < 0.0);
+}
+
+SC_TEST("battery life (18.4): the rear's train held short of a bridge down brings nothing; given a way round, it comes in at its new time") {
+    LogisticsValues v;
+    std::string e;
+    SC_EXPECT(LoadLogisticsValues(kData, "campaign/logistics.json", v, &e));
+    SC_EXPECT_NEAR(v.train_when_below, 24.0, 1e-9);
+    TechnicalBattery tb;
+    tb.Init(v, 0, 0);
+    tb.TrainDue(0.0, 3600.0);
+    SC_EXPECT(tb.Reschedule(0, TechnicalBattery::kHeld) && !tb.Reschedule(1, 100.0));
+    SC_EXPECT(tb.Step(7200.0) == 0 && tb.Untested() == 0 && tb.TrainsDue() == 1);
+    SC_EXPECT(tb.Reschedule(0, 9000.0));
+    SC_EXPECT(tb.Step(8999.0) == 0 && tb.Step(9000.0) == 1 && tb.Untested() + tb.Tested() == static_cast<int>(v.train_missiles));
+    SC_EXPECT(!tb.Reschedule(0, 10000.0) && tb.TrainsDue() == 0);  // in: nothing to move
+    SC_EXPECT(tb.Destroy(0.5) == static_cast<int>(v.train_missiles) / 2);
+}
+
 SC_TEST("battery life (17.4): no way back: he waits short of the bridge he found and goes home once he sees it open again; an empty siding sends him back with what it had") {
     const NavWorld& w = TheWorld();
     LogisticsValues v;
@@ -665,6 +779,60 @@ SC_TEST("battery life (17.4): no way back: he waits short of the bridge he found
     std::printf("    five at the siding: back with %d at %.0f s; a train due at 7200 s: back with %d at %.0f s\n", few_run.Aboard(), few_run.BackS(),
                 waits.Aboard(), waits.BackS());
     SC_EXPECT(waits.Home() && waits.Aboard() == 12 && !waits.SidingEmpty() && waits.BackS() > 7200.0 + back.time_s);
+}
+
+SC_TEST("battery life (17.4): the ATZ's run to a fuel depot: out on the roads, filled at its pump's rate, back full; a bridge found down, round it") {
+    const NavWorld& w = TheWorld();
+    const Mobility* truck = w.mobility.Find("truck");
+    SC_EXPECT(truck != nullptr && w.anchors.Find("kesmark_depot") != nullptr);
+    if (truck == nullptr || w.anchors.Find("kesmark_depot") == nullptr) return;
+    const Route out = Between("bty21_cp", "kesmark_depot", "truck");
+    const Route back = Between("kesmark_depot", "bty21_cp", "truck");
+    SC_EXPECT(out.found && back.found);
+    // Generic numbers for the test: a 3800 l truck with 500 l left, its pump at 250 l/min.
+    const double capacity_l = 3800.0, fill_lpm = 250.0, left_l = 500.0;
+    const auto run_it = [&](SupplyRun& run, const Overlay& told, const Overlay& truth) {
+        Mover m;
+        std::string e;
+        if (!run.StartFuel(w.graph, *truck, "ATZ", w.anchors.Find("bty21_cp")->at, w.anchors.Find("kesmark_depot")->at, "the Kesmark depot", left_l,
+                           capacity_l, fill_lpm, told, false, 0.0, m, &e)) {
+            std::printf("    cannot start: %s\n", e.c_str());
+            return;
+        }
+        for (double t = 1.0; t <= 12.0 * 3600.0 && !run.Finished(); t += 1.0) {
+            Movers::Advance(m, t, 1.0);
+            run.Step(t, w.graph, truth, m);
+        }
+    };
+    SupplyRun run;
+    run_it(run, Overlay(), Overlay());
+    const double fill_s = (capacity_l - left_l) / fill_lpm * 60.0;
+    std::printf("    the road %.1f min each way, the pump %.1f min; at the depot %.0f s, back %.0f s\n", out.time_s / 60.0, fill_s / 60.0, run.AtSidingS(),
+                run.BackS());
+    SC_EXPECT(run.Kind() == SupplyRun::Load::Fuel && run.Destination() == "the Kesmark depot");
+    SC_EXPECT(run.Home() && run.CannotWhy().empty() && std::fabs(run.LitresAboard() - capacity_l) < 1e-6);
+    SC_EXPECT(run.Aboard() == 0);  // no missiles on a fuel run
+    SC_EXPECT(std::fabs(run.AtSidingS() - run.LeftS() - out.time_s) < 2.0);
+    SC_EXPECT(std::fabs(run.BackS() - run.LeftS() - (out.time_s + fill_s + back.time_s)) < 2.0);
+    bool set_off = false, at = false, home = false;
+    for (const StockEvent& x : run.Events()) {
+        set_off = set_off || x.text.find("sets off for the Kesmark depot") != std::string::npos;
+        at = at || x.text.find("at the Kesmark depot") != std::string::npos;
+        home = home || x.text.find("back at the battery with 3800 l") != std::string::npos;
+    }
+    SC_EXPECT(set_off && at && home);
+    // A bridge on its way that he was not told of: he stops short of it, finds his way round, and is back later, still full.
+    std::string bridge;
+    for (const std::string& c : out.crossings) bridge = bridge.empty() ? c : bridge;
+    if (bridge.empty()) return;  // a way with no bridge on it: nothing to find
+    Overlay truth;
+    truth.Cut("wreck:test", bridge, 0.0);
+    SupplyRun round;
+    run_it(round, Overlay(), truth);
+    std::printf("    %s down: back at %.0f s with %.0f l, %zu found\n", bridge.c_str(), round.BackS(), round.LitresAboard(), round.Found().size());
+    if (!round.CannotWhy().empty()) return;  // no way round: the TZM's tests have that case
+    SC_EXPECT(round.Home() && round.Found().size() == 1 && std::fabs(round.LitresAboard() - capacity_l) < 1e-6);
+    SC_EXPECT(round.BackS() > run.BackS());
 }
 
 // ---------------------------------------------------------------------------------------------- G8

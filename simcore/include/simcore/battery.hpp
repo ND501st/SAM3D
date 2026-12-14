@@ -60,10 +60,17 @@ struct BatteryTactics {
     double alongside_offset_m = 8.0;
     double tzm_capacity = 12.0;
     double tzm_fuel_l = 600.0;  // the fuel a TZM carries for the launchers (apart from its missiles)
+    double tzm_fuel_low_l = 150.0;  // less than this on a TZM and the battery commander sends it to the technical battery for fuel
     double fuel_truck_capacity_l = 3800.0;
+    double fuel_truck_low_l = 1900.0;   // less than this on the fuel truck and the battery commander sends it to a fuel depot
+    double fuel_truck_fill_lpm = 250.0; // its pump filling its own tank at the depot
     double slot_tolerance_m = 15.0;
     double breakdown_per_100km = 0.0;  // a fault on the march, each vehicle, per 100 km (0: none; G3.5, a fixed chance while G6 is on hold)
     double repair_s = 1800.0;          // a fault on the march repaired where it stands (by the maintenance vehicle when it has one)
+    // On the march part of the launchers search on the move, the rest with their power off (Battery::SearchesOnMarch):
+    // each turn this long, this many at a time (0: every launcher searches the whole march, as before).
+    double march_search_turn_s = 0.0;
+    double march_searchers = 1.0;
 };
 
 enum class BatteryVehicleKind { Launcher, Reload, CommandPost, Maintenance, Fuel };
@@ -104,6 +111,10 @@ struct BatteryVehicleDef {
     double stock = -1.0;  // a TZM's missiles (a fuel truck's litres) at the start; < 0: the tactics' full load
     double fuel_l = -1.0; // a TZM's fuel for the launchers at the start; < 0: the tactics' full load
     int missiles = -1;    // a launcher's missiles at the start (a campaign's session resumed: track O, O1); < 0: a full load
+    // A campaign's session resumed (battery_state.hpp): struck out of action before the save (Battery::Strike), and the
+    // neighbour a launcher was merged from (roadmap 21.6; "": the battery's own).
+    bool destroyed = false;
+    std::string merged_from;
 };
 
 // A point of a march plan on the column's route (nav/march.hpp): the start point, a halt, a regulation point, a river
@@ -205,7 +216,9 @@ public:
         // Optional: the board's warning time (board_reading.hpp).
         const std::pair<const char*, double*> optional[] = {
             {"warning_s", &t.warning_s}, {"zone_edge_m", &t.zone_edge_m}, {"short_halt_in_column_m", &t.short_halt_in_column_m},
-            {"halt_interval_max_s", &t.halt_interval_max_s}, {"breakdown_per_100km", &t.breakdown_per_100km}, {"repair_s", &t.repair_s}};
+            {"halt_interval_max_s", &t.halt_interval_max_s}, {"breakdown_per_100km", &t.breakdown_per_100km}, {"repair_s", &t.repair_s},
+            {"tzm_fuel_low_l", &t.tzm_fuel_low_l}, {"fuel_truck_low_l", &t.fuel_truck_low_l}, {"fuel_truck_fill_lpm", &t.fuel_truck_fill_lpm},
+            {"march_search_turn_s", &t.march_search_turn_s}, {"march_searchers", &t.march_searchers}};
         for (const auto& f : optional) {
             const std::string p = Join("tactics", f.first);
             const json::Value* v = b->Find(f.first);
@@ -316,6 +329,9 @@ public:
         // launchers split singly over villages): it takes no part in the battery's moves and formations, and deploys
         // where it stands once its run on the roads (as `away`, a mover of the session) has brought it there.
         bool detached = false;
+        // Roadmap 21.6: struck out of action by the enemy (a bomb, a pass: Strike). It never moves, fires or is repaired in
+        // the session; it stays where it was hit (`broken` too, so every move and service passes it by).
+        bool destroyed = false;
     };
 
     struct Event {
@@ -341,6 +357,11 @@ public:
             if (d.kind == BatteryVehicleKind::Reload) v.stock = d.stock >= 0.0 ? d.stock : tactics_.tzm_capacity;
             if (d.kind == BatteryVehicleKind::Reload) v.fuel_l = d.fuel_l >= 0.0 ? d.fuel_l : tactics_.tzm_fuel_l;
             if (d.kind == BatteryVehicleKind::Fuel) v.stock = d.stock >= 0.0 ? d.stock : tactics_.fuel_truck_capacity_l;
+            if (d.destroyed) {  // struck before the save: out of action from the start, as Strike left it
+                v.destroyed = true;
+                v.broken = true;
+                v.broken_why = "out of action (struck)";
+            }
             rank_.push_back(vehicles_.size());
             vehicles_.push_back(v);
         }
@@ -357,6 +378,42 @@ public:
     const EmissionRegime& Regime() const { return regime_; }
     int RegimeOrders() const { return regime_orders_; }
     bool AirThreat() const { return air_threat_; }
+    // Whether a launcher searches on the move now: «на марше часть расчетов боевых машин может вести радиолокационную
+    // разведку с использованием СОЦ» (voenizdat_osa_1991 p233), and the range of p17 counts 2 h of the turbine in a
+    // 250 km march, so most of the way a launcher drives with its power off. The march order names the launchers in their
+    // order of march; from its time each turn of `march_search_turn_s` passes the search to the next `march_searchers`.
+    // The turns hold under a raid warning that stands for hours (the column opened, p232): a crew searches out of its
+    // turn only for a target near (the caller's: ScenarioRunner::OwnSearchesOnMarch). With the doctrine's search only
+    // when warned (21.3, `MarchSearch::Warned`) no launcher in the turns searches while `warned` is false. True for a
+    // vehicle not in the turns (by its id or call sign), and with the turns off (0).
+    bool SearchesOnMarch(const std::string& id, double t, bool warned = true) const {
+        if (march_ordered_s_ < 0.0) return true;
+        std::string key = id;
+        for (const Vehicle& v : vehicles_) {
+            if (v.def.callsign == id) key = v.def.id;
+        }
+        const std::size_t n = march_roster_.size();
+        std::size_t at = n;
+        for (std::size_t i = 0; i < n; ++i) {
+            if (march_roster_[i] == key) at = i;
+        }
+        if (at == n) return true;
+        if (march_search_ == MarchSearch::Warned && !warned) return false;
+        if (tactics_.march_search_turn_s <= 0.0) return true;
+        const std::size_t at_once = static_cast<std::size_t>(std::max(1.0, std::round(tactics_.march_searchers)));
+        if (at_once >= n) return true;
+        const double turns = std::floor(std::max(0.0, t - march_ordered_s_) / tactics_.march_search_turn_s);
+        const std::size_t first = static_cast<std::size_t>(std::fmod(turns * static_cast<double>(at_once), static_cast<double>(n)));
+        return (at + n - first) % n < at_once;
+    }
+    // The launchers in the march's turns, in their order of march (empty: no march ordered yet).
+    const std::vector<std::string>& MarchRoster() const { return march_roster_; }
+    // 21.3, the doctrine against this enemy (data/campaign/doctrine.json), given with the battery commander's march
+    // orders: the launchers search on the march in their turns (Turns), or in their turns only under a raid warning, their
+    // equipment off otherwise (Warned: against an enemy whose ELINT finds a radar on the road).
+    enum class MarchSearch { Turns, Warned };
+    void SetMarchSearch(MarchSearch m) { march_search_ = m; }
+    MarchSearch GetMarchSearch() const { return march_search_; }
     double Spacing() const { return air_threat_ ? tactics_.threat_spacing_m : tactics_.march_spacing_m; }
     const Vehicle* Find(const std::string& id) const {
         for (const Vehicle& v : vehicles_)
@@ -416,6 +473,7 @@ public:
         leave_s_ = seconds;
         emplacement_s_ = seconds;
         for (Vehicle& v : vehicles_) {
+            if (v.destroyed) continue;  // struck out of action: never set up again
             v.deployed = true;
             v.dug_in = true;
         }
@@ -469,7 +527,7 @@ public:
     // fuel truck loaded full again.
     void RestAndRepair(double t) {
         for (Vehicle& v : vehicles_) {
-            if (v.broken) {
+            if (v.broken && !v.destroyed) {  // a vehicle struck out of action is no fault to mend
                 v.broken = false;
                 v.broken_why.clear();
                 v.repair_at_s = -1.0;
@@ -499,6 +557,11 @@ public:
     void SetStock(const std::string& id, double stock) {
         for (Vehicle& v : vehicles_)
             if (v.def.id == id) v.stock = std::max(0.0, stock);
+    }
+    // A TZM's fuel for the launchers (filled at the technical battery on its run).
+    void SetTzmFuel(const std::string& id, double litres) {
+        for (Vehicle& v : vehicles_)
+            if (v.def.id == id && v.def.kind == BatteryVehicleKind::Reload) v.fuel_l = std::max(0.0, litres);
     }
     // The vehicle the battery commander rides in: while it is absent (its crew still stowing) the column does not form.
     void SetLeader(const std::string& id) { leader_ = id; }
@@ -551,6 +614,47 @@ public:
         return false;
     }
 
+    // Roadmap 21.6: a vehicle struck out of action where it stands (`why`: the weapon). False for none, or one already.
+    bool Strike(const std::string& id, double t, const std::string& why) {
+        for (Vehicle& v : vehicles_) {
+            if (v.def.id != id || v.destroyed) continue;
+            v.destroyed = true;
+            v.broken = true;
+            v.broken_why = "out of action (" + why + ")";
+            v.repair_at_s = -1.0;
+            // The maintenance vehicle struck on its way to a broken-down one, or while repairing it: that one's own crew
+            // mends it alone, as when no fixer was free (MarchWear).
+            for (Vehicle& x : vehicles_) {
+                if (!v.helping.empty() && x.def.id == v.helping && x.broken && !x.destroyed) x.repair_at_s = t + tactics_.repair_s;
+            }
+            v.helping.clear();
+            v.catching = false;
+            v.deployed = false;
+            v.deploy_done_s = -1.0;
+            v.speed_mps = 0.0;
+            v.goal = v.position;
+            v.stock = v.def.kind == BatteryVehicleKind::Reload || v.def.kind == BatteryVehicleKind::Fuel ? 0.0 : v.stock;
+            events_.push_back({t, v.def.callsign, "struck: " + why + ", out of action"});
+            return true;
+        }
+        return false;
+    }
+    // Roadmap 21.6, units merged: a vehicle of another battery made one of this one's, standing at `at`, away on its run
+    // here (it joins on arrival: SetAway, Join). Last in the column. False for an id the battery has already.
+    bool AddVehicle(const BatteryVehicleDef& d, const Vec3& at, double t) {
+        if (Find(d.id) != nullptr) return false;
+        Vehicle v;
+        v.def = d;
+        v.position = at;
+        v.goal = at;
+        v.away = true;
+        v.absent = true;
+        v.dug_in = false;
+        rank_.push_back(vehicles_.size());
+        vehicles_.push_back(v);
+        events_.push_back({t, d.callsign, "joins the battery from another: on its way"});
+        return true;
+    }
     // A vehicle breaks down where it stands: it stops, and the column goes on without it.
     void Breakdown(const std::string& id, double t, const std::string& why) {
         for (Vehicle& v : vehicles_) {
@@ -624,6 +728,7 @@ public:
                 for (const BatteryMarchPoint& p : points_) passings_.push_back({p.kind, p.name, -1.0, -1.0});
                 next_point_ = 0;
                 SetOrderOfMarch(o.order);
+                MarchTurns(t);
                 BuildArcs();
                 lead_s_ = Spacing() * static_cast<double>(vehicles_.size() - 1);
                 mode_ = Mode::Forming;
@@ -1035,6 +1140,19 @@ private:
     }
 
     // The order of march by vehicle id: each named vehicle in its place, the others after them as listed.
+    // The march order's turns at searching on the move: the launchers in the column, in their order of march.
+    void MarchTurns(double t) {
+        march_ordered_s_ = t;
+        std::vector<std::pair<std::size_t, std::string>> in_order;
+        for (std::size_t k = 0; k < vehicles_.size(); ++k) {
+            const Vehicle& v = vehicles_[k];
+            if (v.def.kind != BatteryVehicleKind::Launcher || v.detached || v.destroyed) continue;
+            in_order.emplace_back(rank_[k], v.def.id);
+        }
+        std::sort(in_order.begin(), in_order.end());
+        march_roster_.clear();
+        for (const auto& r : in_order) march_roster_.push_back(r.second);
+    }
     void SetOrderOfMarch(const std::vector<std::string>& order) {
         std::size_t place = 0;
         std::vector<bool> placed(vehicles_.size(), false);
@@ -1277,7 +1395,19 @@ private:
         d.z = 0.0;
         const double dist = d.Length();
         if (dist < 0.5) {
-            v.speed_mps = 0.0;
+            // Close enough: onto the goal (on the road never backwards). A goal that moves (the slot behind the vehicle
+            // ahead in a column) is followed at its own speed, never stop-and-go: with a stop here, a step shorter than half
+            // a metre over the column's speed (the game's 0.05 s) stopped the vehicle every other step, and its driver
+            // reported «Стою!» all through the march (the owner's campaign, 2 Dec 2026).
+            const double hd = DegToRad(v.heading_deg);
+            const bool behind = on_road && dist > 1.0e-3 && Dot(Vec3{std::sin(hd), std::cos(hd), 0.0}, d / dist) < 0.0;
+            if (behind || dt <= 0.0) {
+                v.speed_mps = 0.0;
+                return;
+            }
+            v.position.x = v.goal.x;
+            v.position.y = v.goal.y;
+            v.speed_mps = dist > 0.02 ? dist / dt : 0.0;  // a goal's last centimetres are no move
             return;
         }
         v.wanted_mps = speed;
@@ -1303,6 +1433,9 @@ private:
     std::vector<Vehicle> vehicles_;
     Mode mode_ = Mode::Waiting;
     bool air_threat_ = false;
+    double march_ordered_s_ = -1.0;          // the last march order (its turns at searching count from it)
+    MarchSearch march_search_ = MarchSearch::Turns;
+    std::vector<std::string> march_roster_;  // the launchers in those turns, in their order of march
     EmissionRegime regime_;
     EmissionRegime before_silence_;
     int regime_orders_ = 0;
@@ -1352,7 +1485,7 @@ private:
             for (Vehicle& c : vehicles_) {
                 if (c.def.id == m.helping) v = &c;
             }
-            if (v == nullptr || !v->broken) {
+            if (v == nullptr || !v->broken || v->destroyed) {  // mended, or struck out of action: nothing to repair
                 m.helping.clear();
                 continue;
             }
@@ -1368,7 +1501,7 @@ private:
         }
         for (std::size_t k = 0; k < vehicles_.size(); ++k) {
             Vehicle& v = vehicles_[k];
-            if (!v.broken || v.repair_at_s < 0.0 || t < v.repair_at_s) continue;
+            if (!v.broken || v.destroyed || v.repair_at_s < 0.0 || t < v.repair_at_s) continue;
             v.broken = false;
             v.broken_why.clear();
             v.repair_at_s = -1.0;

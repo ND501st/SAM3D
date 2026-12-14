@@ -84,6 +84,8 @@ struct SAM3D_API FSimCabinItem
 	uint8 LookKind = 0;
 	double LookWidthM = 0.0;
 	double LookHeightM = 0.0;
+	/** A toggle's lever length (m; 0: the 3 cm default). */
+	double LeverM = 0.0;
 
 	/** Shown with the cabin parts library's meshes (art/cabin_parts) rather than engine basic shapes. */
 	bool bParts = false;
@@ -94,6 +96,21 @@ struct SAM3D_API FSimCabinItem
 
 	/** A lamp's filament brightness, 0..1, easing towards lit or dark. */
 	float Glow = 0.0f;
+
+	/** Hit areas the cabin's traces find and nothing draws: an in_mesh control's (its part is the shell mesh's own), or
+	 *  one at each of a control's own buttons (simcore::CabinButton), the position each sets in HitPositions (INDEX_NONE:
+	 *  a plain click). An item with hits is traced only through them. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> Hits;
+
+	TArray<int32> HitPositions;
+
+	/** Nothing of it is drawn (look in_mesh): its hits are all there is. */
+	bool bHitOnly = false;
+
+	/** The position a drawn button shows pressed in: 1, or that of the control's own button the drawn cap stands on
+	 *  (ПРОХОД ПОД МОСТОМ's drawn ВКЛ. is its position 0; its ВЫКЛ. beside it is a fixture). */
+	int32 DrawnPosition = 1;
 };
 
 /**
@@ -135,9 +152,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "SAM3D|Cabin")
 	bool GetDisplayView(int32 Display, int32& OutStation, FVector& OutCentre, FString& OutLabel) const;
 
-	/** The control or lamp a world-space segment hits first; INDEX_NONE if none. */
+	/** The control or lamp a world-space segment hits first; else the small one it passes within a hair of; INDEX_NONE if none. */
 	UFUNCTION(BlueprintCallable, Category = "SAM3D|Cabin")
 	int32 TraceItem(const FVector& WorldStart, const FVector& WorldEnd) const;
+
+	/**
+	 * One pass of TraceItem: the item a segment hits first (bNearMiss false: a lamp gives way to a control just behind it,
+	 * its lens on the control's button), or the small control it passes within a hair of (true; lamps aren't taken). The
+	 * position the button hit sets, INDEX_NONE for a plain click (simcore::CabinButton).
+	 */
+	int32 TracePick(const FVector& WorldStart, const FVector& WorldEnd, bool bNearMiss, int32& OutPosition) const;
+
+	/** The item has a button that sets this position. */
+	bool HasButton(int32 Item, int32 Position) const;
 
 	/**
 	 * Where a ray meets the plotting board's face (wherever its hinge has it): its point in metres from the board's centre
@@ -159,6 +186,9 @@ public:
 	/** Label and current state, e.g. "ПОИСК: ВКЛ". */
 	UFUNCTION(BlueprintPure, Category = "SAM3D|Cabin")
 	FString DescribeItem(int32 Item) const;
+
+	/** DescribeItem, and the button under the cross when it sets a position of its own ("ПРИВОД βн ...: ОТКЛ.  [ВКЛ. button]"). */
+	FString DescribeItemAt(int32 Item, int32 Position) const;
 
 	UFUNCTION(BlueprintPure, Category = "SAM3D|Cabin")
 	bool IsWheel(int32 Item) const;
@@ -189,6 +219,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "SAM3D|Cabin")
 	ESimPlayerActionResult ClickItem(int32 Item, int32 Direction);
 
+	/** ClickItem on one of the control's own buttons: it asks for Position (the button's), if the item has such a button;
+	 *  INDEX_NONE is a plain click. */
+	ESimPlayerActionResult ClickItemAt(int32 Item, int32 Direction, int32 Position);
+
 	/** True for a spring lever (a switch held off its rest only while the hand is on it: ВЛЕВО — ВПРАВО). */
 	UFUNCTION(BlueprintPure, Category = "SAM3D|Cabin")
 	bool IsSpringLever(int32 Item) const;
@@ -208,7 +242,11 @@ public:
 	/** The training overlay (docs/crew/08_TRAINING_AND_ASSISTANCE.md) and the lessons: the control (or lamp) to look at
 	 *  pulses green, and a small lamp lights it, so it shows in a dark corner of the cabin ("" for none). */
 	UFUNCTION(BlueprintCallable, Category = "SAM3D|Cabin")
-	void SetAdvisedControl(const FString& ControlId) { AdvisedControl = ControlId; }
+	void SetAdvisedControl(const FString& ControlId) { AdvisedControl = ControlId; AdvisedPosition = INDEX_NONE; }
+
+	/** The advised control and the position it is to be set to: a control with a button for it is shown (and aimed at)
+	 *  by that button. */
+	void SetAdvisedControlAt(const FString& ControlId, int32 Position) { AdvisedControl = ControlId; AdvisedPosition = Position; }
 
 	/**
 	 * Where a lesson's highlight is in the world (simcore/tutorial.hpp): a control, lamp, display or panel of the layout by
@@ -229,6 +267,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "SAM3D|Cabin")
 	FString GetItemControl(int32 Item) const { return Items.IsValidIndex(Item) ? Items[Item].ControlId : FString(); }
 
+	/** The item of the guard or lock an item's control sits behind (a cover, a wheel's lock), INDEX_NONE if none. */
+	UFUNCTION(BlueprintPure, Category = "SAM3D|Cabin")
+	int32 GetItemGuard(int32 Item) const;
+
 	/** A station's console id (e.g. "senior_operator"); "" if there is no such station. */
 	UFUNCTION(BlueprintPure, Category = "SAM3D|Cabin")
 	FString GetStationId(int32 Station) const;
@@ -241,6 +283,18 @@ public:
 	bool IsCabinHidden() const { return bHidden; }
 
 private:
+	/** TraceItem's near miss: parts no bigger than this (bounds radius, cm) are taken when the line passes within their
+	 *  size and PickSlackRad of their centre (about a degree: a toggle's lever, a jack, a small button). */
+	static constexpr double SmallPartCm = 4.0;
+	static constexpr double PickSlackRad = 0.0175;
+	/** A lamp hit first gives way to a control hit within this much behind it (cm): its lens on the control's button, or
+	 *  just in front of it (SAM3D's figure). */
+	static constexpr double LampGiveWayCm = 1.5;
+
+	/** The item's guard, if it is shut over the button whose hit `Hit` is (its place within the hit's half-width), else
+	 *  INDEX_NONE: TracePick gives the click to the cover the hand meets. */
+	int32 ShutGuardOver(int32 Item, const UStaticMeshComponent* Hit) const;
+
 	bool Build(const USimWorldSubsystem* Sim);
 	void BuildControl(const USimWorldSubsystem* Sim, int32 LayoutIndex);
 	void BuildLamp(const USimWorldSubsystem* Sim, int32 LayoutIndex);
@@ -374,6 +428,11 @@ private:
 	const simcore::CabinLayout* BuiltLayout = nullptr;
 	int32 HighlightedItem = INDEX_NONE;
 	FString AdvisedControl;
+	int32 AdvisedPosition = INDEX_NONE;
+
+	/** A hit area nothing draws (FSimCabinItem::Hits), standing out of the face at At by its size: a disc WidthM across,
+	 *  or a box [WidthM, HeightM] where they differ. */
+	void AddHit(FSimCabinItem& Item, const FVector& At, double WidthM, double HeightM, int32 Position);
 	bool bHidden = false;
 	bool bHiddenApplied = false;
 };

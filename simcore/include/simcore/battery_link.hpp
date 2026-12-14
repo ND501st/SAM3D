@@ -60,6 +60,7 @@ public:
         osa_ = std::make_unique<ScenarioRunner>(std::move(osa_def), std::move(osa_console));
         post_ = std::make_unique<ScenarioRunner>(std::move(post_def), std::move(post_console));
         post_->SetExternalLauncher(callsign_);
+        osa_->LinkOrdersTo(post_.get(), callsign_);  // the battery's orders on the post's net reach its crew
     }
     BatteryLink(const BatteryLink&) = delete;
     BatteryLink& operator=(const BatteryLink&) = delete;
@@ -95,10 +96,15 @@ private:
             pending_until_s_ = d.end_s + kPendingS;
         }
         osa_->SetPostNetUp(post_->PostBatteryNetUp());
+        post_->SetExternalOnNet(callsign_, osa_->HearsBatteryNet());  // 21.5: the post's clock for it
+        for (const auto& m : post_->TakeMessengerTold()) {
+            if (m.first == callsign_) osa_->HearMessengerFromPost(m.second);
+        }
         osa_->HearPostOutOfAction(post_->PostCommandLost());  // 21.5: the next senior
         for (const std::string& cs : osa_->TakeCommandTaken()) post_->ExternalTookCommand(cs);
         for (const std::string& cs : post_->TakeCommandTaken()) osa_->HearCommandTaken(cs);
         for (int to : post_->TakeBatteryNetOrders()) osa_->HearBatteryNetOrder(to);  // the spare frequency (or back)
+        osa_->HearLinkedOrderEvents(post_->TakeLinkedOrderEvents());  // the battery's orders on its net
         for (const EmissionRegime& r : post_->TakeBatteryEmissionOrders()) osa_->HearBatteryEmissionOrder(r);  // the emission regime
         for (const std::string& az : osa_->TakeArmAttackReports()) post_->HearArmAttackReport(callsign_, az);  // an ARM attack
         for (int number : osa_->TakeReadbacks()) post_->HearReadback(callsign_, number);

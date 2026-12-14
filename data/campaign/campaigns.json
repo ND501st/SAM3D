@@ -11,6 +11,7 @@
   "seed": 6,
   "briefings": "campaign/briefings.json",
   "post_siting": "command/post_siting.json",
+  "needs": "gameplay/crew_needs.json",
   "adversaries": [
     {
       "id": "rebels",

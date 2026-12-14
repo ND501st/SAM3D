@@ -55,6 +55,8 @@ struct BatteryOrderDef {
     double urgent_s = 1800.0;   // less than this to the ready-by: the order goes by radio in short form
     double line_s = 6.0;
     double gather_m = 30.0;     // the vehicle commanders stand this far from the giver (the map table, the spot)
+    double walk_max_s = 600.0;  // the farthest commander's walk over longer than this: the order goes by radio
+    double wait_s = 600.0;      // he waits no longer than this for a commander on his way over
     std::vector<BriefingItem> items;
     std::string radio_en;       // the short form said on the battery net
 };
@@ -155,9 +157,10 @@ public:
             return false;
         }
         BatteryOrderDef& bo = out.battery;
-        if (!Keys(*b, "battery_order", {"urgent_s", "line_s", "gather_m", "items", "radio_en", "radio_source", "notes"}) ||
+        if (!Keys(*b, "battery_order", {"urgent_s", "line_s", "gather_m", "walk_max_s", "wait_s", "items", "radio_en", "radio_source", "notes"}) ||
             !Value(*b, "battery_order", "urgent_s", bo.urgent_s) || !Value(*b, "battery_order", "line_s", bo.line_s) ||
-            !Value(*b, "battery_order", "gather_m", bo.gather_m) || !Items(*b, "battery_order", false, bo.items) ||
+            !Value(*b, "battery_order", "gather_m", bo.gather_m) || !Value(*b, "battery_order", "walk_max_s", bo.walk_max_s) ||
+            !Value(*b, "battery_order", "wait_s", bo.wait_s) || !Items(*b, "battery_order", false, bo.items) ||
             !RequireString(*b, "battery_order", "radio_en", bo.radio_en)) {
             return false;
         }

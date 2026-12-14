@@ -43,6 +43,7 @@ struct LogisticsValues {
     double request_answer_s = 1800.0;
     double train_kmh = 40.0;
     double train_missiles = 48.0;
+    double train_when_below = 24.0;  // the technical battery's stock at which the regiment orders the rear's next train
 };
 
 namespace detail {
@@ -58,9 +59,9 @@ public:
             {"reload_launcher_s", &out.reload_launcher_s}, {"tests_per_h", &out.tests_per_h},
             {"load_tzm_s_per_missile", &out.load_tzm_s_per_missile}, {"request_when_short", &out.request_when_short},
             {"request_answer_s", &out.request_answer_s},   {"train_kmh", &out.train_kmh},
-            {"train_missiles", &out.train_missiles}};
+            {"train_missiles", &out.train_missiles}, {"train_when_below", &out.train_when_below}};
         if (!Keys(*values, "values", {"launcher_missiles", "tzm_missiles", "reload_launcher_s", "tests_per_h", "load_tzm_s_per_missile",
-                                      "request_when_short", "request_answer_s", "train_kmh", "train_missiles"})) {
+                                      "request_when_short", "request_answer_s", "train_kmh", "train_missiles", "train_when_below"})) {
             return false;
         }
         for (const auto& e : each) {
@@ -140,6 +141,13 @@ public:
         if (rail_s < 0.0) return;
         trains_.push_back(depart_s + rail_s);
     }
+    // A train on its way given a new time in (a way round, or held with kHeld); false if it is in already or no such train.
+    bool Reschedule(std::size_t i, double arrive_s) {
+        if (i >= trains_.size() || trains_[i] < 0.0) return false;
+        trains_[i] = arrive_s;
+        return true;
+    }
+    static constexpr double kHeld = 1e18;  // a train held short of a bridge down, with no way round yet
     // To time t: the trains in (how many came this step), then the station tests what it has at its rate.
     int Step(double t) {
         const double dt = std::max(0.0, t - last_s_);
@@ -153,8 +161,10 @@ public:
                 ++in;
             }
         }
-        if (untested_ > 0) {
-            testing_ += dt * v_.tests_per_h / 3600.0;
+        if (untested_ > 0 && OutOfAction()) {
+            // struck: nothing tested while it is out of action (what it had begun waits)
+        } else if (untested_ > 0) {
+            testing_ += dt * v_.tests_per_h * working_ / 3600.0;
             while (testing_ >= 1.0 && untested_ > 0) {
                 testing_ -= 1.0;
                 --untested_;
@@ -165,9 +175,24 @@ public:
         }
         return in;
     }
-    // One tested missile onto the crane's hook; false: none tested yet.
+    // The war's damage to it (roadmap 13.4): its station tests at its working share, and at or below kOutOfAction it
+    // tests and issues nothing.
+    void SetWorking(double share) { working_ = std::max(0.0, std::min(1.0, share)); }
+    double Working() const { return working_; }
+    bool OutOfAction() const { return working_ <= kOutOfAction; }
+    static constexpr double kOutOfAction = 0.3;  // sam3d: as the session's posts' (campaign/mission_session.hpp kStandsAbove)
+    // A strike's share of what it holds destroyed, tested and untested alike (13.4); returns how many.
+    int Destroy(double share) {
+        share = std::max(0.0, std::min(1.0, share));
+        const int t = static_cast<int>(std::lround(tested_ * share));
+        const int u = static_cast<int>(std::lround(untested_ * share));
+        tested_ -= t;
+        untested_ -= u;
+        return t + u;
+    }
+    // One tested missile onto the crane's hook; false: none tested yet, or none issued (out of action).
     bool TakeTested() {
-        if (tested_ <= 0) return false;
+        if (tested_ <= 0 || OutOfAction()) return false;
         --tested_;
         return true;
     }
@@ -185,6 +210,7 @@ private:
     int tested_ = 0;
     int untested_ = 0;
     double testing_ = 0.0;
+    double working_ = 1.0;
     std::vector<double> trains_;
     std::vector<double> train_in_;
     double last_s_ = 0.0;
@@ -452,27 +478,101 @@ private:
 // he comes back with what he has; he plans the way back there, on what he now believes. The caller moves the mover
 // (Movers::Advance headless, the session's movers in a session, before or after the run's step); the run reads where it
 // is.
-class TzmRun {
+//
+// The fuel truck's run (the ATZ, roadmap 17.4) is the same run on the roads to a fuel depot (StartFuel): there it fills
+// its tank with its own pump to the full load and drives back. The depot's own stocks are not modelled yet (it always
+// has fuel to give).
+class SupplyRun {
 public:
     enum class Leg { Out, Stopped, Loading, Back, Done };
+    enum class Load { Missiles, Fuel };
 
     // From `home` to the `siding` with `aboard` on the TZM, on the overlay its chief was `told` of. False, with why, when
     // there is no way on it; else `out` is the mover on its first leg (its level left as it was).
     bool Start(const nav::RoadGraph& g, const nav::Mobility& cls, const LogisticsValues& v, const std::string& tzm_id, const MapPoint& home,
                const MapPoint& siding, int aboard, const nav::Overlay& told, bool night, double t, nav::Mover& out, std::string* why = nullptr) {
         v_ = v;
-        cls_ = cls;
-        id_ = tzm_id;
-        home_ = home;
-        siding_at_ = siding;
+        load_ = Load::Missiles;
+        dest_ = "the technical battery";
         aboard_ = aboard;
+        return Begin(g, cls, tzm_id, home, siding, told, night, t, out, "with " + std::to_string(aboard_) + " aboard", why);
+    }
+    // The fuel truck from `home` to the fuel depot at `depot` (named `depot_name` in his reports) with `litres` aboard: there
+    // it fills to `capacity_l` at `fill_lpm` and drives back. False, with why, when there is no way there.
+    bool StartFuel(const nav::RoadGraph& g, const nav::Mobility& cls, const std::string& atz_id, const MapPoint& home, const MapPoint& depot,
+                   const std::string& depot_name, double litres, double capacity_l, double fill_lpm, const nav::Overlay& told, bool night,
+                   double t, nav::Mover& out, std::string* why = nullptr) {
+        load_ = Load::Fuel;
+        aboard_ = 0;
+        dest_ = depot_name.empty() ? std::string("the fuel depot") : depot_name;
+        litres_ = std::max(0.0, litres);
+        capacity_l_ = std::max(litres_, capacity_l);
+        fill_lpm_ = fill_lpm > 0.0 ? fill_lpm : 1.0;
+        return Begin(g, cls, atz_id, home, depot, told, night, t, out, "with " + Litres(litres_) + " aboard", why);
+    }
+
+    // The battery has moved (roadmap 17.4): its commander told him its new place on the net, `home`. On his way back he
+    // plans again from where he is, on what he believes; out, loading or stopped, his way back is planned to it when he
+    // comes to it; back already at the place the battery left (the run finished), he goes on to it. With no way there he
+    // waits where he is and looks again after each time at the map.
+    void NewHome(const MapPoint& home, double t, const nav::RoadGraph& g, nav::Mover& m) {
+        home_ = home;
+        events_.push_back({t, id_, "told the battery's new place: back there"});
+        if (leg_ != Leg::Back && leg_ != Leg::Done) return;
+        const MapPoint here = m.route.path.empty() ? home : nav::PointAlong(m.route, m.arc_m);
+        const nav::Route r = Plan(g, here, home_, t);
+        back_s_ = -1.0;
+        if (!r.found) {
+            WaitForAWay(t, m, "no way to the battery's new place: waits where he is");
+            return;
+        }
+        stuck_ = false;
+        leg_ = going_ = Leg::Back;
+        Follow(m, r, t, t);
+        events_.push_back({t, id_, "on to the battery's new place: " + std::to_string(static_cast<int>(std::lround(r.time_s / 60.0))) + " min"});
+    }
+
+    void Step(double t, const nav::RoadGraph& g, const nav::Overlay& truth, TechnicalBattery& siding, nav::Mover& m) { StepWith(t, g, truth, &siding, m); }
+    // A fuel run: no siding to draw on.
+    void Step(double t, const nav::RoadGraph& g, const nav::Overlay& truth, nav::Mover& m) { StepWith(t, g, truth, nullptr, m); }
+
+    Leg GetLeg() const { return leg_; }
+    Load Kind() const { return load_; }
+    bool Finished() const { return leg_ == Leg::Done; }
+    bool Home() const { return leg_ == Leg::Done && back_s_ >= 0.0; }  // back at the battery (not stuck out on the roads)
+    int Aboard() const { return aboard_; }
+    double LitresAboard() const { return litres_; }  // a fuel run's litres on the truck
+    const std::string& Destination() const { return dest_; }
+    const std::string& CannotWhy() const { return cannot_; }  // "" while he can, or came back loaded
+    bool Stuck() const { return stuck_; }                      // no way back: waiting where he is for one
+    // The fuel depot he fills at destroyed, in the truth (roadmap 13.4: the war's damage, set by the session each step):
+    // there, nothing to fill, he comes back with what he has. Whether he found it so.
+    void SetDepotDown(bool down) { depot_down_ = down; }
+    bool DepotWasDown() const { return depot_was_down_; }
+    bool SidingEmpty() const { return siding_empty_; }         // the technical battery had too few for him
+    bool SidingDown() const { return siding_down_; }           // ... it was out of action, struck (13.4)
+    const nav::Overlay& Believed() const { return believed_; }  // his: what he was told, and what he found
+    const std::vector<nav::OverlayEntry>& Found() const { return found_; }  // the crossings he found down on the way
+    const std::vector<StockEvent>& Events() const { return events_; }
+    double LeftS() const { return left_s_; }
+    double AtSidingS() const { return at_siding_s_; }  // at the technical battery (a fuel run: at the depot)
+    double BackS() const { return back_s_; }
+
+private:
+    static std::string Litres(double l) { return std::to_string(static_cast<long long>(std::llround(l))) + " l"; }
+    bool Begin(const nav::RoadGraph& g, const nav::Mobility& cls, const std::string& id, const MapPoint& home, const MapPoint& to,
+               const nav::Overlay& told, bool night, double t, nav::Mover& out, const std::string& with, std::string* why) {
+        cls_ = cls;
+        id_ = id;
+        home_ = home;
+        siding_at_ = to;
         believed_ = told;
         found_.clear();
         night_ = night;
-        stuck_ = siding_empty_ = false;
-        const nav::Route r = Plan(g, home, siding, t);
+        stuck_ = siding_empty_ = siding_down_ = false;
+        const nav::Route r = Plan(g, home, to, t);
         if (!r.found) {
-            if (why != nullptr) *why = r.why.empty() ? "no way to the technical battery" : r.why;
+            if (why != nullptr) *why = r.why.empty() ? "no way to " + dest_ : r.why;
             return false;
         }
         leg_ = going_ = Leg::Out;
@@ -480,15 +580,14 @@ public:
         left_s_ = t;
         at_siding_s_ = back_s_ = replan_at_ = -1.0;
         crane_ = waiting_ = false;
-        out.id = tzm_id;
+        out.id = id;
         out.kind = "vehicle";
         out.mobility = cls.id;
         Follow(out, r, t, t);
-        events_.push_back({t, id_, "sets off for the technical battery with " + std::to_string(aboard_) + " aboard"});
+        events_.push_back({t, id_, "sets off for " + dest_ + " " + with});
         return true;
     }
-
-    void Step(double t, const nav::RoadGraph& g, const nav::Overlay& truth, TechnicalBattery& siding, nav::Mover& m) {
+    void StepWith(double t, const nav::RoadGraph& g, const nav::Overlay& truth, TechnicalBattery* siding, nav::Mover& m) {
         switch (leg_) {
             case Leg::Out:
             case Leg::Back:
@@ -502,28 +601,12 @@ public:
                 if (t + 1e-9 >= replan_at_) Replan(t, g, truth, m);
                 break;
             case Leg::Loading:
-                Load(t, g, siding, m);
+                LoadAt(t, g, siding, m);
                 break;
             case Leg::Done:
                 break;
         }
     }
-
-    Leg GetLeg() const { return leg_; }
-    bool Finished() const { return leg_ == Leg::Done; }
-    bool Home() const { return leg_ == Leg::Done && back_s_ >= 0.0; }  // back at the battery (not stuck out on the roads)
-    int Aboard() const { return aboard_; }
-    const std::string& CannotWhy() const { return cannot_; }  // "" while he can, or came back loaded
-    bool Stuck() const { return stuck_; }                      // no way back: waiting where he is for one
-    bool SidingEmpty() const { return siding_empty_; }         // the technical battery had too few for him
-    const nav::Overlay& Believed() const { return believed_; }  // his: what he was told, and what he found
-    const std::vector<nav::OverlayEntry>& Found() const { return found_; }  // the crossings he found down on the way
-    const std::vector<StockEvent>& Events() const { return events_; }
-    double LeftS() const { return left_s_; }
-    double AtSidingS() const { return at_siding_s_; }
-    double BackS() const { return back_s_; }
-
-private:
     nav::Route Plan(const nav::RoadGraph& g, const MapPoint& from, const MapPoint& to, double t) const {
         nav::RouteRequest q;
         q.from = from;
@@ -531,7 +614,7 @@ private:
         q.mobility = &cls_;
         q.h = t / 3600.0;
         q.night = night_;
-        q.swim = false;  // loaded, the TZM keeps out of the water (sam3d: the class swims empty)
+        q.swim = false;  // loaded, the TZM keeps out of the water (sam3d: the class swims empty); a truck cannot swim
         return g.Find(q, believed_);
     }
     // The mover on a new route, moving since `depart_s` (<= t): the time to t counted here, so Movers::Advance adds only
@@ -587,7 +670,7 @@ private:
             cannot_ = "every way is cut";
             going_ = Leg::Back;
             r = Plan(g, here, home_, t);
-            events_.push_back({t, id_, "no way on to the technical battery: back to the battery"});
+            events_.push_back({t, id_, "no way on to " + dest_ + ": back to the battery"});
         }
         if (!r.found) {
             WaitForAWay(t, m, "no way back to the battery: waits where he is");
@@ -620,23 +703,60 @@ private:
             events_.push_back({t, id_, "the bridge " + e.crossing + " stands open again"});
         }
     }
-    void Arrive(double t, const nav::RoadGraph& g, TechnicalBattery& siding, nav::Mover& m) {
+    void Arrive(double t, const nav::RoadGraph& g, TechnicalBattery* siding, nav::Mover& m) {
         const double at = m.arrived_s >= 0.0 ? m.arrived_s : t;
         if (leg_ == Leg::Out) {
             leg_ = Leg::Loading;
             at_siding_s_ = at;
             crane_free_s_ = at;
-            events_.push_back({t, id_, "at the technical battery"});
-            Load(t, g, siding, m);
+            events_.push_back({t, id_, "at " + dest_});
+            LoadAt(t, g, siding, m);
             return;
         }
         leg_ = Leg::Done;
         back_s_ = at;
-        events_.push_back({t, id_, cannot_.empty() ? "back at the battery with " + std::to_string(aboard_) : "back at the battery: " + cannot_});
+        const std::string with = load_ == Load::Fuel ? Litres(litres_) : std::to_string(aboard_);
+        events_.push_back({t, id_, cannot_.empty() ? "back at the battery with " + with : "back at the battery: " + cannot_});
+    }
+    void LoadAt(double t, const nav::RoadGraph& g, TechnicalBattery* siding, nav::Mover& m) {
+        if (load_ == Load::Fuel) {
+            Fill(t, g, m);
+        } else if (siding != nullptr) {
+            LoadMissiles(t, g, *siding, m);
+        }
+    }
+    // The fuel truck at the depot: its own pump fills the tank to the full load at its rate from when it came; full, he
+    // plans the way back.
+    void Fill(double t, const nav::RoadGraph& g, nav::Mover& m) {
+        if (depot_down_) {
+            depot_was_down_ = true;
+            cannot_ = "the fuel depot is destroyed";
+            const nav::Route back = Plan(g, siding_at_, home_, t);
+            if (!back.found) {
+                WaitForAWay(t, m, "the fuel depot is destroyed; no way back to the battery: waits at " + dest_);
+                return;
+            }
+            leg_ = going_ = Leg::Back;
+            Follow(m, back, t, t);
+            events_.push_back({t, id_, dest_ + " destroyed: nothing to fill, back to the battery with " + Litres(litres_)});
+            return;
+        }
+        const double full_s = at_siding_s_ + (capacity_l_ - litres_) / fill_lpm_ * 60.0;
+        if (t + 1e-9 < full_s) return;
+        litres_ = capacity_l_;
+        crane_free_s_ = full_s;
+        const nav::Route r = Plan(g, siding_at_, home_, t);
+        if (!r.found) {
+            WaitForAWay(t, m, "filled, " + Litres(litres_) + "; no way back to the battery: waits at " + dest_);
+            return;
+        }
+        leg_ = going_ = Leg::Back;
+        Follow(m, r, std::min(t, crane_free_s_), t);
+        events_.push_back({t, id_, "filled, " + Litres(litres_) + ", back to the battery"});
     }
     // One crane: a tested missile onto the hook, onto the TZM after the loading time; waits for the station when none is
     // tested. Full, he plans the way back.
-    void Load(double t, const nav::RoadGraph& g, TechnicalBattery& siding, nav::Mover& m) {
+    void LoadMissiles(double t, const nav::RoadGraph& g, TechnicalBattery& siding, nav::Mover& m) {
         const int full = static_cast<int>(v_.tzm_missiles);
         for (;;) {
             if (crane_) {
@@ -647,6 +767,11 @@ private:
             }
             if (aboard_ >= full) break;
             if (!siding.TakeTested()) {
+                if (siding.OutOfAction()) {  // struck (13.4): back with what he has
+                    if (!siding_down_) events_.push_back({t, id_, "the technical battery is out of action: nothing issued"});
+                    siding_down_ = true;
+                    break;
+                }
                 if (siding.Untested() > 0 || siding.TrainsDue() > 0) {
                     waiting_ = true;
                     return;
@@ -670,12 +795,17 @@ private:
     }
 
     LogisticsValues v_;
+    Load load_ = Load::Missiles;
+    std::string dest_ = "the technical battery";  // where he goes, as he names it
     nav::Mobility cls_;
     nav::ColumnMarchSettings s_;
     std::string id_;
     MapPoint home_;
-    MapPoint siding_at_;
+    MapPoint siding_at_;  // the technical battery's siding, or the fuel depot
     int aboard_ = 0;
+    double litres_ = 0.0;      // a fuel run: on the truck
+    double capacity_l_ = 0.0;  // its full load
+    double fill_lpm_ = 1.0;    // its pump's rate filling it at the depot
     nav::Overlay believed_;
     std::vector<nav::OverlayEntry> found_;
     bool night_ = false;
@@ -683,7 +813,10 @@ private:
     Leg going_ = Leg::Done;  // the leg he is on while stopped
     std::string cannot_;
     bool stuck_ = false;         // no way back: waiting where he is
+    bool depot_down_ = false;    // the depot destroyed in the truth now
+    bool depot_was_down_ = false;
     bool siding_empty_ = false;  // came away with what the siding had
+    bool siding_down_ = false;   // came away: the siding out of action
     double left_s_ = -1.0;
     double at_siding_s_ = -1.0;
     double back_s_ = -1.0;
@@ -696,6 +829,9 @@ private:
     std::size_t look_from_ = 0;
     std::vector<StockEvent> events_;
 };
+
+// The TZM's run, as it was first built (roadmap 17.4).
+using TzmRun = SupplyRun;
 
 }  // namespace campaign
 }  // namespace simcore

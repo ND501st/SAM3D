@@ -43,6 +43,14 @@
 // A save without "ground_mode" was made before track F's F3.3 (the ground war at U0 moving the line of contact,
 // docs/fronts/03_GROUND_WAR.md) and replays with ground.mode 0, as it was played. The ground war has no player action:
 // a load rebuilds it by the replay.
+// A save without "reach_mode" was made before roadmap 21.1 (the battery seen on the march under the enemy's air
+// superiority) and replays with reach.mode 0.
+// A save without "roles_mode" was made before roadmap 13.3 (the worth of what a loss would cut) and replays with
+// roles.mode 0.
+// A save without "rebuild_mode" was made before roadmap 13.5 (the division's engineer teams) and replays with
+// rebuild.mode 0.
+// A save without "analysts_mode" was made before our analysts said the enemy's war aim (13.1) and his double taps
+// (18.3) and replays with analysts.mode 0: its journal as it was.
 // A save without "ad_strategy_mode" was made before track F's F4.1 (our air defence commanders' sector priorities,
 // docs/fronts/04_AIR_DEFENCE_STRATEGY.md) and replays with ad_strategy.mode 0, as it was played: the priorities are our
 // side's pipeline's, rebuilt from the campaign's history on a load. From track F's F4.2 a save at ad_strategy.mode 1 holds
@@ -144,6 +152,7 @@ inline json::Value OutcomeJson(const PackageOutcome& o) {
     Put(v, "fired", Strings(o.fired));
     Put(v, "missiles_downed", Strings(o.missiles_downed));
     Put(v, "recce_seen", Strings(o.recce_seen));
+    Put(v, "photos_lost_by", Strings(o.photos_lost_by));
     Put(v, "missiles_spent", Num(o.missiles_spent));
     std::vector<std::pair<std::string, double>> by;
     for (const auto& m : o.missiles_by) by.push_back({m.first, static_cast<double>(m.second)});
@@ -257,6 +266,8 @@ inline json::Value OutcomeJson(const PackageOutcome& o) {
     Put(v, "reported_destroyed", Num(o.reported_destroyed));
     Put(v, "reported_missiles", Num(o.reported_missiles));
     Put(v, "reported_targets", Num(o.reported_targets));
+    Put(v, "reported_arms", Num(o.reported_arms));
+    Put(v, "report_due", Bool(o.report_due));
     return v;
 }
 
@@ -381,6 +392,7 @@ public:
         o.fired = Strings(v, "fired");
         o.missiles_downed = Strings(v, "missiles_downed");
         o.recce_seen = Strings(v, "recce_seen");
+        o.photos_lost_by = Strings(v, "photos_lost_by");
         o.missiles_spent = Int(v, "missiles_spent");
         for (const auto& m : Pairs(v, "missiles_by")) o.missiles_by.push_back({m.first, static_cast<int>(std::lround(m.second))});
         o.arms_fired = Int(v, "arms_fired");
@@ -484,6 +496,8 @@ public:
         o.reported_destroyed = Int(v, "reported_destroyed");
         o.reported_missiles = Int(v, "reported_missiles");
         o.reported_targets = Int(v, "reported_targets");
+        o.reported_arms = Int(v, "reported_arms");
+        o.report_due = Boolean(v, "report_due");
         return o;
     }
 
@@ -519,6 +533,10 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
     Put(root, "air_front_mode", Num(c.Data().tuning.Get("air_front.mode")));
     Put(root, "ground_mode", Num(c.Data().tuning.Get("ground.mode")));
     Put(root, "ad_strategy_mode", Num(c.Data().tuning.Get("ad_strategy.mode")));
+    Put(root, "reach_mode", Num(c.Data().tuning.Get("reach.mode")));
+    Put(root, "roles_mode", Num(c.Data().tuning.Get("roles.mode")));
+    Put(root, "analysts_mode", Num(c.Data().tuning.Get("analysts.mode")));
+    Put(root, "rebuild_mode", Num(c.Data().tuning.Get("rebuild.mode")));
     Put(root, "clock", Str(c.Clock()));
     json::Value actions = Arr();
     for (const CampaignAction& a : c.Actions()) {
@@ -578,6 +596,14 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
                 Put(x, "kind", Str("post_attack"));
                 Put(x, "post", Str(a.what));
                 Put(x, "by", Str(a.by));
+                break;
+            case CampaignAction::Kind::BatteryReport:
+                Put(x, "kind", Str("battery_report"));
+                Put(x, "package_id", Num(a.package_id));
+                Put(x, "destroyed", Num(a.outcome.reported_destroyed));
+                Put(x, "missiles", Num(a.outcome.reported_missiles));
+                Put(x, "targets", Num(a.outcome.reported_targets));
+                Put(x, "arms", Num(a.outcome.reported_arms));
                 break;
             case CampaignAction::Kind::OwnPost:
                 Put(x, "kind", Str("own_post"));
@@ -662,6 +688,13 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
     const double ground_mode = r.Number(root, "ground_mode", 0.0);
     // And our air defence commanders' sector priorities (track F, F4.1): a save made before them has no key.
     const double ad_strategy_mode = r.Number(root, "ad_strategy_mode", 0.0);
+    // And the battery seen on the march (roadmap 21.1): a save made before it has no key.
+    const double reach_mode = r.Number(root, "reach_mode", 0.0);
+    // And the worth of what a loss would cut (roadmap 13.3): a save made before it has no key.
+    const double roles_mode = r.Number(root, "roles_mode", 0.0);
+    // And our analysts' lines on the war's aim and the double taps (13.1, 18.3).
+    const double analysts_mode = r.Number(root, "analysts_mode", 0.0);
+    const double rebuild_mode = r.Number(root, "rebuild_mode", 0.0);  // 13.5
     const std::string theatre = r.String(root, "theatre_file");
     const std::string faction = r.String(root, "faction_file");
     const unsigned seed = static_cast<unsigned>(r.Number(root, "seed", 1.0));
@@ -704,6 +737,14 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
                 a.kind = CampaignAction::Kind::PostAttack;
                 a.what = r.String(x, "post");
                 a.by = r.String(x, "by");
+            } else if (kind == "battery_report") {
+                a.kind = CampaignAction::Kind::BatteryReport;
+                a.package_id = r.Int(x, "package_id", -1);
+                a.outcome.reported = true;
+                a.outcome.reported_destroyed = r.Int(x, "destroyed", 0);
+                a.outcome.reported_missiles = r.Int(x, "missiles", 0);
+                a.outcome.reported_targets = r.Int(x, "targets", 0);
+                a.outcome.reported_arms = r.Int(x, "arms", 0);
             } else if (kind == "own_post") {
                 a.kind = CampaignAction::Kind::OwnPost;
                 a.what = r.String(x, "post");
@@ -767,6 +808,10 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
     data.tuning.values["air_front.mode"] = air_front_mode;
     data.tuning.values["ground.mode"] = ground_mode;
     data.tuning.values["ad_strategy.mode"] = ad_strategy_mode;
+    data.tuning.values["reach.mode"] = reach_mode;
+    data.tuning.values["roles.mode"] = roles_mode;
+    data.tuning.values["analysts.mode"] = analysts_mode;
+    data.tuning.values["rebuild.mode"] = rebuild_mode;
     AirCampaign c;
 
     if (!c.Init(data, seed, error)) return false;

@@ -266,6 +266,11 @@ struct RegimentMessage {
     std::string road_crossing;  // the crossing on the session's roads ("" none)
     bool road_down = false;
     std::string road_entry;     // the entry's id (the bridge's damage it stands for)
+    // A fuel depot of the battery's (roadmap 13.4) destroyed, or issuing fuel again: heard, the battery commander has it so.
+    std::string depot;          // its place's id ("" none)
+    bool depot_down = false;
+    int siding = -1;            // the regiment's technical battery: 1 out of action, 0 issuing again (-1 none; 13.4)
+    int train = 0;              // a train from the rear in at the technical battery with this many missiles (18.4)
     int own_air_notice = 0;     // a notice of our aircraft (roadmap B10): its number among the session's, from 1 (0 none)
     // The sky's sharing in the battery's sector (track F, F4.4): heard, the battery's plan of cooperation is told it.
     int sharing = -1;           // 0 by zones, 1 one zone by height (command::CooperationMethod); -1 none
@@ -275,6 +280,15 @@ struct RegimentMessage {
     std::string control_place;
     std::string control_name;
     double control_e_m = 0.0, control_n_m = 0.0;
+    // Our doctrine changed by the regiment's picture (roadmap 21.3): heard, the battery commander's marches search only
+    // under a raid warning (Battery::MarchSearch::Warned).
+    bool march_search_warned = false;
+    // The enemy strikes his targets again soon after (roadmap 18.3, the analysts' double taps): heard, the battery
+    // commander holds the covered troops' warning this long after a raid's last is out of reach (0: none).
+    double covered_hold_s = 0.0;
+    // The quietest part of the day by the regiment's threat estimate (roadmap 21.2): a LightPhase (0 day, 1 dawn, 2 dusk,
+    // 3 night); heard, the battery commander's marches wait for it (-1: none).
+    int march_quiet = -1;
 };
 
 struct RadioPlan {

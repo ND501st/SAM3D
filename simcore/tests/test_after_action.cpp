@@ -104,6 +104,14 @@ SC_TEST("after action (P9): the combat report from the records: raids by time, f
     SC_EXPECT(burning.destroyed == 0 && burning.damaged == 1 && burning.missiles == 1);
     SC_EXPECT(bt.find("Targets hit and flying on: 1 (0012 by 21)") != std::string::npos);
     SC_EXPECT(taken.damaged == 0 && ReportText(taken, Clock).find("hit and flying on") == std::string::npos);
+    // Roadmap 18.5: an ARM launch a launcher reported, as he wrote it: counted, and said in the report; no kill, no launch.
+    LogEntry arm{230.0, "22", "arm", 0};
+    arm.text = "azimuth 45-00";
+    const std::vector<LogEntry> armed = {{200.0, "21", "launch", 12}, arm};
+    const CombatReport ar = CompileReport("Battery 21", 0.0, 600.0, {Air(60.0, "0012 — кратко")}, {}, armed, v);
+    SC_EXPECT(ar.arm_attacks == 1 && ar.missiles == 1 && ar.destroyed == 0);
+    SC_EXPECT(ReportText(ar, Clock).find("Anti-radiation missile launches reported: 1 (22 azimuth 45-00).") != std::string::npos);
+    SC_EXPECT(taken.arm_attacks == 0 && ReportText(taken, Clock).find("Anti-radiation") == std::string::npos);
 }
 
 SC_TEST("after action (P9): the regiment checks the records against the radar company's log; the mark; the trust") {

@@ -589,7 +589,14 @@ FString ASimOsaVehicle::HandleLesson(APlayerController* Pc, USimWorldSubsystem* 
 	// The step's control pulses in the cabin (while it waits too: the learner finds it ahead), or a tour step's control
 	// or lamp; the ghost hand reaches for it from the lesson's seat when it is time.
 	const bool bAction = Step.Phase == ESimTutorialPhase::Act || Step.Phase == ESimTutorialPhase::Wait;
-	Cabin->SetAdvisedControl(bAction && !Step.Control.IsEmpty() ? Step.Control : Step.Look);
+	if (bAction && !Step.Control.IsEmpty())
+	{
+		Cabin->SetAdvisedControlAt(Step.Control, Step.Position);  // a control worked by its own buttons shows the one to press
+	}
+	else
+	{
+		Cabin->SetAdvisedControl(Step.Look);
+	}
 	RunLessonAutoplay(Sim, Step, DeltaSeconds);
 	// The ghost hand is the last of the growing hints (with the card's "Press L"): a demonstration for a learner who
 	// hasn't found the control in 25 s. From the start it would cover the very control and its label.
@@ -665,8 +672,11 @@ void ASimOsaVehicle::LookAtLessonTarget()
 	// is nearly edge-on, 1.5 m off, and its switches hide one another.
 	const FVector At = GetActorTransform().InverseTransformPosition(World);
 	const int32 TargetItem = Cabin->FindItem(Target);
-	// Out of reach, or behind him past the head's turn (the PU-12M driver's input board at his back).
-	const bool bBehind = FMath::Abs(FRotator::NormalizeAxis((At - Eye).Rotation().Yaw - View.Yaw)) > 130.0;
+	// Out of reach, or behind him past the head's turn (the PU-12M driver's input board at his back, a metre off). What is
+	// within a seated arm's reach he turns to on his seat, up to the seated turn: stood 70 cm off the Osa operator's 0096
+	// door (147 degrees round, 0.8 m off), his own seat's back stood between him and its buttons.
+	const double Round = FMath::Abs(FRotator::NormalizeAxis((At - Eye).Rotation().Yaw - View.Yaw));
+	const bool bBehind = Round > ((At - Eye).Size() <= SeatedReachCm ? SeatedTurnDeg : 130.0);
 	const bool bOwnFar = TargetItem != INDEX_NONE && Cabin->GetItemStation(TargetItem) == Cabin->GetStationId(Station) &&
 		((At - Eye).Size() > 0.9 * CabinReachCm || bBehind);
 	FVector Front = At + GetActorTransform().InverseTransformVectorNoScale(Facing).GetSafeNormal() * 70.0;
@@ -674,7 +684,8 @@ void ASimOsaVehicle::LookAtLessonTarget()
 	StandOffset = bOwnFar ? Front - Eye : FVector::ZeroVector;
 	StandStation = bOwnFar ? Station : INDEX_NONE;
 	const FRotator Want = (At - Eye - StandOffset).Rotation();
-	LookYawDeg = FMath::Clamp(FRotator::NormalizeAxis(Want.Yaw - View.Yaw), -135.0, 135.0);
+	const double Turn = bOwnFar ? 180.0 : SeatedTurnDeg;  // stood up in front of it, he turns as he likes
+	LookYawDeg = FMath::Clamp(FRotator::NormalizeAxis(Want.Yaw - View.Yaw), -Turn, Turn);
 	LookPitchDeg = FMath::Clamp(FRotator::NormalizeAxis(Want.Pitch - View.Pitch), -70.0, 60.0);
 	ApplyStationView();
 	Sim->NoteTutorialEvent(TEXT("look"));
@@ -789,6 +800,16 @@ void ASimOsaVehicle::RunLessonAutoplay(USimWorldSubsystem* Sim, const FSimTutori
 				UE_LOG(LogSAM3D, Warning, TEXT("Lesson autoplay: step %d '%s': after L the cross isn't on %s (on: %s)"), Step.Number, *Step.Title,
 					*Step.Control, HoveredItem == INDEX_NONE ? TEXT("nothing in reach") : *Cabin->GetItemControl(HoveredItem));
 			}
+			else if (Cabin->HasButton(Want, Step.Position) && HoveredButton != Step.Position)
+			{
+				// A control worked by its own buttons: the cross must be on the one the step presses (ВКЛ., not ОТКЛ.).
+				UE_LOG(LogSAM3D, Warning, TEXT("Lesson autoplay: step %d '%s': after L the cross is on %s but not its button for %d (on: %s)"),
+					Step.Number, *Step.Title, *Step.Control, Step.Position, *Cabin->DescribeItemAt(HoveredItem, HoveredButton));
+			}
+			else
+			{
+				UE_LOG(LogSAM3D, Log, TEXT("Lesson autoplay: step %d: the cross is on %s"), Step.Number, *Cabin->DescribeItemAt(HoveredItem, HoveredButton));
+			}
 		}
 		if (Step.bWheel)
 		{
@@ -807,7 +828,7 @@ void ASimOsaVehicle::RunLessonAutoplay(USimWorldSubsystem* Sim, const FSimTutori
 			const int32 Item = Cabin->FindItem(Step.Control);
 			if (Item != INDEX_NONE && Sim->GetTutorialRefusal(Step.Control).IsEmpty())
 			{
-				ShowFeedback(ClickOrGoOut(Item, Step.Position >= Step.CurrentPosition ? 1 : -1));
+				ShowFeedback(ClickOrGoOut(Item, Step.Position >= Step.CurrentPosition ? 1 : -1, Step.Position));  // its own button, if it has one
 			}
 			++AutoClicks;
 			return;
@@ -1041,7 +1062,7 @@ void ASimOsaVehicle::HandleCrew(APlayerController* Pc, USimWorldSubsystem* Sim, 
 			Help = Sim->GetHelp(StationId);
 			// The move's control pulses in the cabin, a waiting one too (the player finds it ahead), as a lesson's does.
 			const FSimHelpStep* Top = HelpTop();
-			Cabin->SetAdvisedControl(Top != nullptr ? Top->Control : FString());
+			Cabin->SetAdvisedControlAt(Top != nullptr ? Top->Control : FString(), Top != nullptr ? Top->Position : INDEX_NONE);
 		}
 	}
 	LastVerdict = Sim->GetLastMoveVerdict(StationId);
@@ -1380,6 +1401,14 @@ void ASimOsaVehicle::SayMenuEntry(int32 Entry, USimWorldSubsystem* Sim)
 	FeedbackText = FString::Printf(TEXT("%s %s%s"), E.bOrder ? TEXT("Order:") : TEXT("Report:"), *E.Ru, bOk ? TEXT("") : *NotNow);
 	FeedbackSecondsLeft = 3.0f;
 	bMenuOpen = false;
+	// Track O, O3: «Я к командиру батареи»: he goes himself, led over the ground to where the battery commander gathers
+	// his vehicle commanders (no teleport); there at the order's end, he gets his card.
+	const simcore::ScenarioRunner* R = Sim->GetScenarioRunner();
+	if (bOk && E.Id == TEXT("order_to_gathering") && R != nullptr && GoBody(Sim, R->PlaceGoal("gathering")))
+	{
+		FeedbackText = TEXT("Out to the battery commander for the combat order");
+		FeedbackSecondsLeft = 4.0f;
+	}
 }
 
 FString ASimOsaVehicle::AdvisedMenuLine(const USimWorldSubsystem* Sim) const
@@ -1475,20 +1504,19 @@ void ASimOsaVehicle::UpdateSim(USimWorldSubsystem* Sim)
 		// the hull follows the simulation's unit and never writes its own place back. Two writers made the Osa's place
 		// jump between the hull and the battery every frame, and the TZM beside it lose it and come alongside again and
 		// again (the owner's campaign, 27 Nov 2026).
+		// Its heading and whether it is halted are the simulation's too (MissionSession::SyncOsa, from the battery's
+		// vehicle): written from here, the hull's standing speed kept it "halted" all through a march, so the first
+		// halt's Qc was never cleared and the gyro never agreed with the new heading (the owner's campaign, 2 Dec 2026).
 		const FVector At = Sim->GetUnitLocation();
 		const FVector Here = GetActorLocation();
 		const FVector2D Moved(At.X - Here.X, At.Y - Here.Y);
-		if (Moved.Size() > 10.0)  // more than 10 cm
+		const double Yaw = Sim->HeadingToYawDeg(At, Sim->GetUnitHeading());
+		if (Moved.Size() > 10.0 || FMath::Abs(FMath::FindDeltaAngleDegrees(HeadingDeg, Yaw)) > 0.05)  // 10 cm, or turned
 		{
-			if (Moved.Size() > 50.0 && Moved.Size() < 5000.0)
-			{
-				HeadingDeg = FMath::RadiansToDegrees(FMath::Atan2(Moved.Y, Moved.X));  // it drove there: it faces the way it went
-			}
+			HeadingDeg = Yaw;
 			SetActorLocation(FVector(At.X, At.Y, Here.Z));
 			FollowGround();
 		}
-		Sim->SetUnitHeading(Sim->YawToHeadingDeg(GetActorLocation(), HeadingDeg));
-		Sim->SetSimInput(StoppedInput, FMath::Abs(SpeedMps) < StoppedBelowMps);
 		return;
 	}
 	// The sim unit sits about 3 m above the ground, where the antennas are.
@@ -2313,8 +2341,10 @@ void ASimOsaVehicle::HandleCabin(float DeltaSeconds, APlayerController* Pc)
 	}
 	else
 	{
-		// Head and shoulders: far enough round to reach the distribution cabinet behind the rear seat.
-		LookYawDeg = FMath::Clamp(LookYawDeg + Dx * CabinLookDegPerMouseUnit, -135.0, 135.0);
+		// Head and shoulders turned in the seat: far enough round to see and reach the distribution cabinet behind the rear
+		// seat (0096-9M2 is 139-158 degrees round from the operator's eye). Stood up at his own panel, he turns as he likes.
+		const double Turn = StandStation == Station ? 180.0 : SeatedTurnDeg;
+		LookYawDeg = FMath::Clamp(LookYawDeg + Dx * CabinLookDegPerMouseUnit, -Turn, Turn);
 		LookPitchDeg = FMath::Clamp(LookPitchDeg + Dy * CabinLookDegPerMouseUnit, -70.0, 60.0);
 		if (bWatchReturn && (Dx != 0.0f || Dy != 0.0f))
 		{
@@ -2340,15 +2370,27 @@ void ASimOsaVehicle::HandleCabin(float DeltaSeconds, APlayerController* Pc)
 	// An arm's length for anything; further for this seat's own controls, which the crewman stands and steps to.
 	const FVector Start = CabinCamera->GetComponentLocation();
 	const FVector Forward = CabinCamera->GetForwardVector();
-	int32 Reached = Cabin->TraceItem(Start, Start + Forward * CabinReachCm);
-	if (Reached == INDEX_NONE && !StationId.IsEmpty())
+	// What the cross is on comes first, near or (his own) far; only then the small control it passes a hair from: a near
+	// miss at arm's length must not take a click meant for the seat's own switch the cross is on further off.
+	int32 Button = INDEX_NONE;
+	int32 Reached = INDEX_NONE;
+	for (const bool bNearMiss : {false, true})
 	{
-		const int32 Far = Cabin->TraceItem(Start, Start + Forward * StandingReachCm);
-		Reached = Far != INDEX_NONE && Cabin->GetItemStation(Far) == StationId ? Far : INDEX_NONE;
+		Reached = Cabin->TracePick(Start, Start + Forward * CabinReachCm, bNearMiss, Button);
+		if (Reached == INDEX_NONE && !StationId.IsEmpty())
+		{
+			const int32 Far = Cabin->TracePick(Start, Start + Forward * StandingReachCm, bNearMiss, Button);
+			Reached = Far != INDEX_NONE && Cabin->GetItemStation(Far) == StationId ? Far : INDEX_NONE;
+		}
+		if (Reached != INDEX_NONE)
+		{
+			break;
+		}
 	}
 	HoveredItem = DraggedWheel != INDEX_NONE ? DraggedWheel : Reached;
+	HoveredButton = DraggedWheel != INDEX_NONE || Reached == INDEX_NONE ? INDEX_NONE : Button;
 	Cabin->SetHighlightedItem(HoveredItem);
-	HoverText = Cabin->DescribeItem(HoveredItem);
+	HoverText = Cabin->DescribeItemAt(HoveredItem, HoveredButton);
 	if (DraggedWheel == INDEX_NONE && AutoplayFolder.IsEmpty())
 	{
 		HandleBoard(Pc, Start, Forward);
@@ -2396,6 +2438,25 @@ void ASimOsaVehicle::HandleCabin(float DeltaSeconds, APlayerController* Pc)
 	}
 	if (Cabin->IsWheel(HoveredItem))
 	{
+		// A right click on a wheel works its lock (SAM Simulator's way, samsim_osa p22): the collar on АЗИМУТ's hub is
+		// small and sits in the wheel, so a click aimed at it found the wheel (the owner's campaign, 2 Dec 2026).
+		const int32 Lock = Cabin->GetItemGuard(HoveredItem);
+		if (Lock != INDEX_NONE && Pc->WasInputKeyJustPressed(EKeys::RightMouseButton))
+		{
+			const FString LockRefusal = LessonSim != nullptr ? LessonSim->GetTutorialRefusal(Cabin->GetItemControl(Lock)) : FString();
+			if (!LockRefusal.IsEmpty())
+			{
+				FeedbackText = LockRefusal;
+				FeedbackSecondsLeft = 3.0f;
+			}
+			else
+			{
+				const bool bLocked = LessonSim != nullptr && LessonSim->GetScenarioRunner() != nullptr &&
+									 LessonSim->GetScenarioRunner()->Console().panel.Get(TCHAR_TO_UTF8(*Cabin->GetItemControl(Lock))) < 1;
+				ShowFeedback(ClickOrGoOut(Lock, bLocked ? 1 : -1));
+			}
+			return;
+		}
 		if (Pc->WasInputKeyJustPressed(EKeys::LeftMouseButton))
 		{
 			if (Refusal.IsEmpty())
@@ -2429,7 +2490,7 @@ void ASimOsaVehicle::HandleCabin(float DeltaSeconds, APlayerController* Pc)
 	}
 	else if (bLeft || bRight)
 	{
-		const ESimPlayerActionResult Result = ClickOrGoOut(HoveredItem, bLeft ? 1 : -1);
+		const ESimPlayerActionResult Result = ClickOrGoOut(HoveredItem, bLeft ? 1 : -1, HoveredButton);
 		ShowFeedback(Result);
 		if (Cabin->IsSpringLever(HoveredItem) && Result != ESimPlayerActionResult::Blocked &&
 			Result != ESimPlayerActionResult::NotYet && Result != ESimPlayerActionResult::Invalid)
@@ -2464,7 +2525,8 @@ bool ASimOsaVehicle::LookAnglesTo(const FVector& World, double& OutYawDeg, doubl
 	}
 	const FVector Stand = StandStation == Station ? StandOffset : FVector::ZeroVector;
 	const FRotator Want = (GetActorTransform().InverseTransformPosition(World) - Eye - Stand).Rotation();
-	OutYawDeg = FMath::Clamp(FRotator::NormalizeAxis(Want.Yaw - View.Yaw), -135.0, 135.0);
+	const double Turn = StandStation == Station ? 180.0 : SeatedTurnDeg;
+	OutYawDeg = FMath::Clamp(FRotator::NormalizeAxis(Want.Yaw - View.Yaw), -Turn, Turn);
 	OutPitchDeg = FMath::Clamp(FRotator::NormalizeAxis(Want.Pitch - View.Pitch), -70.0, 60.0);
 	return true;
 }
@@ -2693,7 +2755,7 @@ FString ASimOsaVehicle::GetBodyText() const
 	switch (Body)
 	{
 	case EBodyMode::Cabin: return TEXT("On your feet inside");
-	case EBodyMode::Guided: return TEXT("On your way");
+	case EBodyMode::Guided: return TEXT("On your way (X stop, F back)");
 	case EBodyMode::Hull: return TEXT("On the roof");
 	case EBodyMode::Ground: return TEXT("On the ground");
 	default: return FString();
@@ -2896,6 +2958,33 @@ void ASimOsaVehicle::Climb(USimWorldSubsystem* Sim)
 	}
 }
 
+bool ASimOsaVehicle::StopGuided(USimWorldSubsystem* Sim)
+{
+	const simcore::ScenarioRunner* R = Sim != nullptr ? Sim->GetScenarioRunner() : nullptr;
+	const simcore::CrewMover* M = R != nullptr ? R->Mover(ToStdS(StationId)) : nullptr;
+	if (M == nullptr)
+	{
+		return false;
+	}
+	const simcore::MoverView V = M->View(R->Pose());
+	// Only on his feet on the ground: a climb out or in, a way down by the wheels, ends first.
+	if (V.place != simcore::BodyPlace::Ground || (V.leg_active && V.leg != simcore::LegKind::GroundWalk))
+	{
+		FeedbackText = TEXT("Not now: you stop once you are on the ground (F turns you back)");
+		FeedbackSecondsLeft = 3.0f;
+		return false;
+	}
+	Body = EBodyMode::Ground;
+	OutFeet = FromBodyM(V.feet_m);
+	OutFeet.Z = GroundZ(OutFeet);
+	BodyYawDeg = FRotator::NormalizeAxis(FMath::RadiansToDegrees(V.yaw_m) + BodyYawDeg);
+	HoverText.Reset();
+	ReportBody(Sim);  // he stands here: the way he was led is dropped
+	FeedbackText = TEXT("You stopped: W A S D to walk, F by a wheel climbs up");
+	FeedbackSecondsLeft = 3.0f;
+	return true;
+}
+
 void ASimOsaVehicle::FollowGuide(USimWorldSubsystem* Sim, float DeltaSeconds)
 {
 	const simcore::ScenarioRunner* R = Sim != nullptr ? Sim->GetScenarioRunner() : nullptr;
@@ -2927,7 +3016,7 @@ void ASimOsaVehicle::FollowGuide(USimWorldSubsystem* Sim, float DeltaSeconds)
 		Eye.Z += Stand;
 	}
 	CabinCamera->SetRelativeLocationAndRotation(Eye, FRotator(BodyPitchDeg, FMath::RadiansToDegrees(V.yaw_m) + BodyYawDeg, 0.0));
-	HoverText = FString::Printf(TEXT("%s"), *ToFS(simcore::ToString(V.leg)));
+	HoverText = FString::Printf(TEXT("%s   (X stop here, F back to your seat)"), *ToFS(simcore::ToString(V.leg)));
 	if (M->Moving())
 	{
 		return;
@@ -2979,7 +3068,7 @@ void ASimOsaVehicle::FollowGuide(USimWorldSubsystem* Sim, float DeltaSeconds)
 		const int32 Item = Cabin->FindItem(PendingJob);
 		if (V.place == simcore::BodyPlace::Ground && Item != INDEX_NONE)
 		{
-			ShowFeedback(Cabin->ClickItem(Item, PendingJobDirection));
+			ShowFeedback(Cabin->ClickItemAt(Item, PendingJobDirection, PendingJobPosition));
 		}
 		PendingJob.Reset();
 	}
@@ -3018,7 +3107,7 @@ void ASimOsaVehicle::ReportBody(USimWorldSubsystem* Sim)
 	Sim->ReportPlayerBody(StationId, Place, Feet, FMath::DegreesToRadians(YawDeg));
 }
 
-ESimPlayerActionResult ASimOsaVehicle::ClickOrGoOut(int32 Item, int32 Direction)
+ESimPlayerActionResult ASimOsaVehicle::ClickOrGoOut(int32 Item, int32 Direction, int32 Position)
 {
 	USimWorldSubsystem* Sim = GetWorld() != nullptr ? GetWorld()->GetSubsystem<USimWorldSubsystem>() : nullptr;
 	const simcore::ScenarioRunner* R = Sim != nullptr ? Sim->GetScenarioRunner() : nullptr;
@@ -3033,6 +3122,7 @@ ESimPlayerActionResult ASimOsaVehicle::ClickOrGoOut(int32 Item, int32 Direction)
 			// worked (a line's cable paid out on the way, at its pace).
 			PendingJob = Control;
 			PendingJobDirection = Direction;
+			PendingJobPosition = Position;
 			const simcore::VehiclePlace* P = R->Vehicle()->Place(Place);
 			const int32 Line = simcore::LinePlace(Place);
 			if (GoBody(Sim, R->PlaceGoal(Place)))
@@ -3046,7 +3136,7 @@ ESimPlayerActionResult ASimOsaVehicle::ClickOrGoOut(int32 Item, int32 Direction)
 			return ESimPlayerActionResult::Blocked;
 		}
 	}
-	return Cabin->ClickItem(Item, Direction);
+	return Cabin->ClickItemAt(Item, Direction, Position);
 }
 
 void ASimOsaVehicle::UpdateJobMarkers(USimWorldSubsystem* Sim)
@@ -3104,6 +3194,20 @@ void ASimOsaVehicle::HandleOutside(float DeltaSeconds, APlayerController* Pc, US
 		TakeMenuMouse(Dx, Dy);
 		BodyYawDeg = FMath::Clamp(BodyYawDeg + Dx * CabinLookDegPerMouseUnit, -120.0, 120.0);
 		BodyPitchDeg = FMath::Clamp(BodyPitchDeg + Dy * CabinLookDegPerMouseUnit, -70.0, 60.0);
+		// Led along a way he can still change his mind: X stops him where he is, F turns him back to his seat (the
+		// owner's campaign, 3 Dec 2026: led off to the battery commander's for half an hour with no way back).
+		if (!bMenuOpen && Pc->WasInputKeyJustPressed(StandKey) && StopGuided(Sim))
+		{
+			return;
+		}
+		if (!bMenuOpen && Pc->WasInputKeyJustPressed(ClimbKey) && Sim != nullptr)
+		{
+			if (GoBody(Sim, simcore::MoveGoal::Seat()))
+			{
+				FeedbackText = TEXT("Back to your seat");
+				FeedbackSecondsLeft = 3.0f;
+			}
+		}
 		FollowGuide(Sim, DeltaSeconds);
 		return;
 	}

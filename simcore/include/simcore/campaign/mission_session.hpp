@@ -56,6 +56,9 @@
 #include "simcore/command/situation_map.hpp"
 #include "simcore/campaign/battery_plan.hpp"
 #include "simcore/campaign/battery_state.hpp"
+#include "simcore/campaign/air_situation.hpp"
+#include "simcore/campaign/crew_needs.hpp"
+#include "simcore/campaign/doctrine.hpp"
 #include "simcore/campaign/outcomes.hpp"
 #include "simcore/campaign/briefings.hpp"
 #include "simcore/campaign/regiment.hpp"
@@ -116,6 +119,9 @@ struct MissionSessionDef {
     // "" none: its command post stands at its briefings' place, moved only by a task that names another, O6). Needs the
     // regiment's tasking and the session's roads.
     std::string post_siting;
+    // The crews' sleep and food carried through the campaign and slowing their work (roadmap 19.2, campaign/crew_needs.hpp's
+    // rules, relative to the data folder; "" none). Needs the war.
+    std::string needs;
 };
 
 class MissionSession {
@@ -183,8 +189,20 @@ public:
         if (osa_) {
             runner_->SetExternalLauncher(osa_callsign_);
             osa_->ServeFrom(runner_->MutableBattery(), osa_callsign_);  // its TZM and fuel truck are the post's battery's
+            osa_->LinkOrdersTo(runner_.get(), osa_callsign_);           // the battery's orders reach its crew
         }
         faction_ = d.faction;
+        if (!d.faction.empty()) {  // 21.3: our doctrine against this enemy, with the battery commander's march orders
+            Doctrine doc;
+            if (!LoadDoctrine(data_dir, kDoctrineFile, doc, &e)) return fail(e);
+            if (const DoctrineProfile* p = doc.Find(d.faction)) {
+                doctrine_ = *p;
+                has_doctrine_ = true;
+                runner_->SetMarchSearch(p->march_search);
+                runner_->SetNightMarches(p->night_marches);
+                if (osa_) osa_->SetMarchSearch(p->march_search);
+            }
+        }
         if (regiment_) {  // O7: the regiment's places are the session's anchors
             regiment_->SetPlaces(
                 [this](const std::string& id, Vec3& out) {
@@ -290,12 +308,23 @@ public:
         live_ = std::make_unique<airwar::LivePackages>(*campaign_, data_dir, h0_, fmt);
         SetUpIntercept(data_dir, war, seed);
         outcomes_.Check(CheckSuppression(*campaign_, h0_));
+        outcomes_.SetInUseAt(campaign_->Data().tuning.Get("logistics.bridge_open"));  // a rebuild covered ends there
         JoinOurPosts();
         JoinOurBridges();
+        JoinOurDepots();
+        JoinOurNeighbours();
+        FollowDoctrine(true);
+        FollowReturns(true);
+        FollowAim(true);
         seed_ = seed;
         u2_radius_m_ = d.u2_radius_m;
+        if (!d.needs.empty()) {
+            if (!LoadNeedsRules(data_dir, d.needs, needs_rules_, &e)) return fail(e);
+            StartNeeds(d);
+        }
         StartGroundUnits();
         SitePosts(d);
+        if (campaign_) FollowExperience();
         return true;
     }
 
@@ -311,6 +340,7 @@ public:
         StepBriefings();
         FollowRegiment();
         FollowSuccession();
+        FollowMerge();
         StepPosts();
         StepGroundUnits(false);
         PumpFronts();
@@ -320,6 +350,13 @@ public:
         KeepOutcomes(dt);
         if (campaign_) FollowOurPosts(false);
         if (campaign_) FollowOurBridges(false);
+        if (campaign_) FollowOurDepots(false);
+        if (campaign_) FollowOurNeighbours();
+        if (campaign_) FollowDoctrine(false);
+        if (campaign_) FollowReturns(false);
+        if (campaign_) FollowAim(false);
+        if (needs_on_) StepNeeds();
+        if (campaign_) FollowExperience();
         if (regiment_ && runner_->Time() + 1e-9 >= next_decide_s_) {
             next_decide_s_ = runner_->Time() + kDecideEveryS;
             // The evening briefing (O1): held once the sky is clear of the enemy's packages, the campaign's seam taken there
@@ -335,6 +372,7 @@ public:
             if (watch_.Bound()) watch_.Fill(pic, campaign_->Now());
             FillStanding(pic);
             FillO7(pic);
+            FollowThreat(pic);
             PostsDecide(pic);
             RegimentDecides(pic, briefing);
             if (briefing) task_seen_given_s_ = runner_->Def().task_given_s;  // decided again on a load of the briefing's
@@ -375,6 +413,39 @@ public:
             if (!h.name.empty()) Note("the battery's new commander, " + h.rank + " " + h.name + ", holds the post");
         }
     }
+    // 21.6, units merged (08 section 3.3, 4): the regiment reads the battery's last report, not the truth. A battery that
+    // reported battery_orders.json's merge_at_most_launchers fit or fewer is merged with the weakest of the regiment's
+    // fighting neighbours as weak (its launchers as its own last report gave them), so long as the two make no more than a
+    // battery's four. The battery whose post works is the one kept: here, ours. Read again on each report, ours or a
+    // neighbour's; a neighbour once.
+    void FollowMerge() {
+        ScenarioRunner& r = *runner_;
+        const int fit = r.ReportedLaunchers();
+        const double heard = std::max(r.LastReportS(), r.LastNeighbourReportS());  // ours, or a neighbour's of its own
+        if (fit < 0 || r.LastReportS() < 0.0 || heard <= merge_read_s_) return;
+        merge_read_s_ = heard;
+        const double at_most = r.Def().battery_orders_def.merge_at_most_launchers;
+        if (static_cast<double>(fit) > at_most || r.PostCommandLost()) return;
+        // Each neighbour as its own reports gave it to the regiment, never the truth.
+        const ScenarioNeighbour* best = nullptr;
+        int best_has = 0;
+        for (const ScenarioNeighbour& nb : r.Neighbours()) {
+            const int has = r.ReportedNeighbourLaunchers(nb.id);
+            if (!nb.fights || has <= 0 || static_cast<double>(has) > at_most || fit + has > kBatteryLaunchers) continue;
+            if (std::find(r.Merged().begin(), r.Merged().end(), nb.id) != r.Merged().end()) continue;
+            if (best == nullptr || has < best_has) {
+                best = &nb;
+                best_has = has;
+            }
+        }
+        if (best == nullptr) return;
+        const std::string id = best->id, name = best->name;
+        const int theirs = best_has;
+        char why[160];
+        std::snprintf(why, sizeof(why), "the battery reported %d launchers fit, %s has %d", fit, name.c_str(), theirs);
+        if (r.MergeNeighbour(id, why)) Note("the regiment merges " + name + " into the battery: " + why);
+    }
+    static constexpr int kBatteryLaunchers = 4;  // an Osa battery's four launchers (wrk)
     std::string BatteryCommanderPost() const {
         if (!net_) return std::string();
         for (const command::Position& p : net_->Data().positions) {
@@ -481,6 +552,7 @@ public:
     }
     double RegimentOverlandS() const { return cp_overland_s_; }
     const airwar::AirCampaign* Campaign() const { return campaign_.get(); }
+    airwar::AirCampaign* MutableCampaign() { return campaign_.get(); }
     const airwar::LivePackages* Packages() const { return live_.get(); }
     const RegimentTasking* Regiment() const { return regiment_.get(); }
     RegimentTasking* Regiment() { return regiment_.get(); }  // a test's own map of the front (SetPlaceDepth)
@@ -597,17 +669,23 @@ public:
         s.local_h = r.Def().clock.LocalHourAt(t);
         s.day_of_year = r.Def().clock.DayOfYearAt(t);
         s.own = r.UnitPosition();
+        s.merged = r.Merged();
         if (const Battery* b = r.GetBattery()) {
             bool all = true;
             for (const Battery::Vehicle& v : b->Vehicles()) {
-                if (v.def.own) continue;
+                if (v.def.own) {
+                    s.own_destroyed = v.destroyed;
+                    continue;
+                }
                 SavedVehicle sv;
                 sv.id = v.def.id;
                 sv.position = v.position;
+                sv.destroyed = v.destroyed;
+                sv.merged_from = v.def.merged_from;
                 if (v.def.kind == BatteryVehicleKind::Reload || v.def.kind == BatteryVehicleKind::Fuel) sv.stock = v.stock;
                 if (v.def.kind == BatteryVehicleKind::Reload) sv.fuel_l = v.fuel_l;
                 if (v.def.kind == BatteryVehicleKind::Launcher) {
-                    all = all && v.deployed;
+                    all = all && (v.deployed || v.destroyed);  // one struck out of action never sets up again
                     if (const BatteryFire* f = r.GetBatteryFire()) {
                         for (const BatteryFire::Shooter& sh : f->Shooters()) {
                             if (sh.callsign == v.def.id) sv.missiles = sh.missiles;
@@ -628,6 +706,8 @@ public:
         s.at = at_;
         s.arrived_h = arrived_h_ >= kNeverH ? -1.0 : arrived_h_;
         s.crew_grades = CrewGradesAll();  // O5: his marks for his crews, as his log has them
+        s.has_needs = needs_on_;
+        s.needs = crew_needs_;
         s.regiment_cp = posts_on_ ? std::string() : CpPlace();  // O6: a move it is on is made again from there
         if (posts_on_) {  // the regiment's posts (and the division's), each open where it stands or is going to
             std::vector<RegimentPost> all = posts_.Posts();
@@ -696,8 +776,48 @@ public:
         bool told = false;     // near the battery: the regiment tells it
         bool open = true;      // as the session has it now
         int downs = 0;
+        double down_s = -1.0;  // the session's second it last went down (14.6: the regiment's word on its rebuild)
     };
     const std::vector<OurBridge>& OurBridges() const { return bridges_; }
+    // The battery's fuel depots that are theatre objects (roadmap 13.4): followed each minute like the bridges.
+    struct OurDepot {
+        std::string place;  // the session's place, the theatre object's id
+        std::string name;
+        bool open = true;
+    };
+    const std::vector<OurDepot>& OurDepots() const { return depots_; }
+    // The regiment's other Osa batteries near ours (roadmap 21.6): fighting neighbours of the session (the runner's
+    // battery fire model) with the launchers and missiles the war leaves them, followed each minute.
+    struct OurNeighbour {
+        std::string object;     // the theatre object
+        std::string name;
+        std::size_t index = 0;  // the object's place in the theatre
+        Vec3 at;                // where it stood when joined (the session's ENU)
+        int launchers = 0;      // fit, as last set
+        bool gone = false;      // on the march or at another position when last looked
+    };
+    const std::vector<OurNeighbour>& OurNeighbours() const { return nb_; }
+    // 21.3: our doctrine's profile against this enemy (null: no war, or none for it).
+    const DoctrineProfile* OurDoctrine() const { return has_doctrine_ ? &doctrine_ : nullptr; }
+    // The war's object that is the regiment's technical battery at the session's siding ("" none near it), as followed.
+    const std::string& SidingObject() const { return siding_object_; }
+    // The rear's trains to it (roadmap 18.4, 20.6): each ordered on the country's railways from the scenario's rear depot
+    // round the bridges the war has down, once the technical battery holds train_when_below or less.
+    struct RearTrain {
+        double ordered_s = 0.0;
+        double depart_s = 0.0;
+        double arrive_s = 0.0;
+        double length_m = 0.0;
+        std::vector<std::string> crossings;  // the rail bridges it crosses
+        bool told = false;                   // the regiment's word to the battery that it is in
+        int index = -1;                      // the runner's
+        std::vector<MapPoint> path;          // its way on the railways, from where it last set off
+        double set_off_s = 0.0;              // when it set off on that way
+        double held_s = -1.0;                // since when held short of a bridge down (< 0: running)
+        int rerouted = 0;                    // ways round taken under way
+    };
+    const std::vector<RearTrain>& RearTrains() const { return trains_; }
+    const std::string& RearObject() const { return rear_object_; }
     // Our radio intercept service in the session (roadmap B9): what its posts wrote of the enemy's calls, for the debrief only.
     bool InterceptOn() const { return intercept_on_; }
     const command::InterceptDesk& Desk() const { return desk_; }
@@ -715,7 +835,7 @@ public:
         std::string d = runner_->Debrief();
         if (!campaign_ && outcomes_.Assets().empty()) return d;
         const SuppressionCheck now = campaign_ ? CheckSuppression(*campaign_, campaign_->Now()) : SuppressionCheck();
-        d += "\n" + outcomes_.Text(campaign_ ? &now : nullptr);
+        d += "\n" + outcomes_.Text(campaign_ ? &now : nullptr, campaign_ ? &campaign_->CostOfBattery() : nullptr);
         return d + FrontsDebrief();
     }
     // The map `post` holds (track O, O2; command/held_map.hpp): the runner's part (the regiment's task as it reached him,
@@ -1098,6 +1218,24 @@ private:
             }
             if (r.TaskReadyS() >= 0.0) outcomes_.Covered(covered_place_, dt, Function(covered_object_));
         }
+        // A covered march (14.6): its column ready at the end against the plan's ready-by, its vehicles struck on the way.
+        if (r.HasTask() && r.Def().task.kind == TaskKind::CoverMarch && r.TaskPlan().planned) {
+            const std::string& task = r.Def().task.id;
+            if (task != column_task_) {
+                column_task_ = task;
+                column_struck0_ = r.VehiclesStruck();
+                const nav::Anchor* a = r.Nav() != nullptr ? r.Nav()->GetAnchors().Find(r.TaskPlan().to_place) : nullptr;
+                outcomes_.Column(task, a != nullptr ? a->name : r.TaskPlan().to_place, r.TaskPlan().ready_by_s);
+            }
+            outcomes_.ColumnStruck(task, r.VehiclesStruck() - column_struck0_);
+            if (r.TaskReadyS() >= 0.0) outcomes_.ColumnReady(task, r.TaskReadyS());
+        }
+        // The troops covered (14.6): each raid near them once over, warned or not, under the place the task covers.
+        const std::vector<ScenarioRunner::CoveredRaid>& raids = r.CoveredRaids();
+        for (; troops_raids_seen_ < raids.size() && raids[troops_raids_seen_].end_s >= 0.0; ++troops_raids_seen_) {
+            const ScenarioRunner::CoveredRaid& c = raids[troops_raids_seen_];
+            if (!covered_place_.empty()) outcomes_.TroopsRaid(covered_place_, c.warned_s >= 0.0, c.warned_s - c.inside_s);
+        }
         if (!campaign_) return;
         if (r.Time() + 1e-9 >= next_seen_s_) {  // the raids resolved off the scene count too
             next_seen_s_ = r.Time() + kDecideEveryS;
@@ -1131,6 +1269,7 @@ private:
     static constexpr double kObjectReportS = 1200.0;  // sam3d: its keepers report up, the regiment passes it on
     double Function(const std::string& object) const { return campaign_ && !object.empty() ? ObjectFunction(*campaign_, object) : 1.0; }
     static constexpr double kDecideEveryS = 60.0;
+    std::size_t troops_raids_seen_ = 0;  // the runner's raids near the covered troops put in the ledger
     static constexpr double kFrontsEveryS = 300.0;  // sam3d: the pipeline read every 5 min of the session (F4.4)
     static constexpr double kNeverH = 1e18;
 
@@ -1736,13 +1875,16 @@ private:
         PostFormation f;
         const Vec3 ours = OurBatteryAt();
         f.batteries.push_back(ours);
+        if (!OursAtRest()) f.positions.push_back(ours);
         if (campaign_) {
             const airwar::TheatreDef& th = campaign_->Data().theatre;
             for (const std::string& id : posts_data_.batteries) {
                 for (std::size_t i = 0; i < th.objects.size(); ++i) {
                     if (th.objects[i].id != id) continue;
                     const Vec3 at = FromTheatre(campaign_->Truth()[i].pos);
-                    if (std::hypot(at.x - ours.x, at.y - ours.y) <= posts_data_.formation_m) f.batteries.push_back(at);
+                    if (std::hypot(at.x - ours.x, at.y - ours.y) > posts_data_.formation_m) continue;
+                    f.batteries.push_back(at);
+                    f.positions.push_back(at);
                 }
             }
         }
@@ -1778,6 +1920,14 @@ private:
         }
         const Vec3 c = BatteryCentre();
         return Vec3{c.x, c.y, 0.0};
+    }
+    // The battery relieved and gone to rest at the regiment's rear (on its way there, resting, or rested and not yet given
+    // another task): not a firing position the posts keep clear of, for it rests by the ТПУ. Before it sets off it stands
+    // at its firing position still.
+    bool OursAtRest() const {
+        const ScenarioRunner& r = *runner_;
+        if (!r.HasTask() || relief_d_.task.id.empty() || r.Task().id != relief_d_.task.id) return false;
+        return relief_state_ == Relief::None || rest_until_s_ >= 0.0 || posts_march_to_ == r.Task().main;
     }
     // A post's drive between two places on the roads (the staff's cars), else across country.
     double PostDriveS(const Vec3& a, const Vec3& b) const {
@@ -1962,10 +2112,15 @@ private:
             if (d.callsign == osa_callsign_) osa.RelayDesignation(d.mark, d.start_s, d.end_s);
         }
         osa.SetPostNetUp(post.PostBatteryNetUp());
+        post.SetExternalOnNet(osa_callsign_, osa.HearsBatteryNet());  // 21.5: the post's clock for it
+        for (const auto& m : post.TakeMessengerTold()) {
+            if (m.first == osa_callsign_) osa.HearMessengerFromPost(m.second);
+        }
         osa.HearPostOutOfAction(post.PostCommandLost());  // 21.5: the next senior
         for (const std::string& cs : osa.TakeCommandTaken()) post.ExternalTookCommand(cs);
         for (const std::string& cs : post.TakeCommandTaken()) osa.HearCommandTaken(cs);
         for (int to : post.TakeBatteryNetOrders()) osa.HearBatteryNetOrder(to);
+        osa.HearLinkedOrderEvents(post.TakeLinkedOrderEvents());  // «К маршу!» and the rest, to its commander
         for (const EmissionRegime& er : post.TakeBatteryEmissionOrders()) osa.HearBatteryEmissionOrder(er);
         for (const std::string& az : osa.TakeArmAttackReports()) post.HearArmAttackReport(osa_callsign_, az);
         for (int number : osa.TakeReadbacks()) post.HearReadback(osa_callsign_, number);
@@ -1986,6 +2141,13 @@ private:
             if (const Battery::Vehicle* v = b->Find(osa_callsign_)) {
                 const Vec3 d = v->position - osa.UnitPosition();
                 if (d.HorizontalLength() > 1.0) osa.SetUnitPosition(v->position);
+                // Its hull faces the way it drives, and moving it is not halted: the halt's Qc and orientation go with the
+                // move, and the crew chief surveys again at the next halt. Before, the march carried it with
+                // vehicle_stopped still set, the first halt's Qc 00-00 kept for ever, and the gyro set to it never agreed
+                // with the hull's new heading: «Ориентировать машину!» every two minutes (the owner's campaign, 2 Dec 2026).
+                if (v->speed_mps > 0.1) osa.SetUnitHeading(v->heading_deg);
+                ConsoleData& oc = osa.Console();
+                if (oc.equipment.HasInput("vehicle_stopped")) oc.equipment.SetInput("vehicle_stopped", v->speed_mps <= 0.1);
             }
         }
         // Track O, O4: the fire mode said on the net; the spot its commander chose (the post's battery drives it there), its
@@ -2001,8 +2163,10 @@ private:
         const double near_m = std::max(brief_.battery.gather_m, 1.0);
         if (g.id != gathering_seen_ && g.end_s >= 0.0) {
             gathering_seen_ = g.id;
-            osa.GoToGathering(g.at, "the combat order " + g.way);
+            osa.GoToGathering(g.at, "the combat order " + g.way, g.call_from, g.call);
         }
+        // He is seen coming: the battery commander waits for him (capped) before he begins.
+        post.ComingToGathering(osa_callsign_, g.end_s >= 0.0 && osa.CommanderGoingToGathering() && !osa.CommanderNear(g.at, near_m));
         const std::vector<SceneLine>& lines = post.SceneLines();
         for (; scene_seen_ < lines.size(); ++scene_seen_) {
             const SceneLine& sl = lines[scene_seen_];
@@ -2083,9 +2247,45 @@ private:
             if (p.has_counterattack_at) p.counterattack_at = FromTheatre(p.counterattack_at);
             if (p.has_threatened_at) p.threatened_at = FromTheatre(p.threatened_at);
         }
+        FillRebuilds(p);
         p.ready_report_h = in_line_h_;
         p.missiles_reported = r.LastReportMissiles();
         radar_word_.Fill(p, p.now_h);  // our radars off the air as their reports and their silence told the regiment
+    }
+    // 14.6: the session's road bridges down and being rebuilt, as the regiment has them: the word that one is down reaches
+    // it as the word it passes to the battery does (kRegimentTellsS after), and the engineers' expected end is the war's
+    // repair rule with full means (air_war/campaign.hpp's Repair: a wreck back at repair.restored_function after its
+    // repair_h, then 1 / repair_h an hour) to the supply lines' bridge_open. One the war never repairs is no rebuild.
+    void FillRebuilds(RegimentPicture& p) const {
+        if (!campaign_) return;
+        const airwar::AirWarData& d = campaign_->Data();
+        const double open_at = d.tuning.Get("logistics.bridge_open");
+        const double restored = d.tuning.Get("repair.restored_function");
+        for (const OurBridge& b : bridges_) {
+            if (b.open || b.down_s < 0.0) continue;
+            const airwar::TheatreObject& o = d.theatre.objects[b.index];
+            const airwar::ObjectState& st = campaign_->Truth()[b.index];
+            if (o.repair_h <= 0.0) continue;
+            RegimentPicture::Rebuild x;
+            x.object = b.object;
+            x.name = b.name;
+            if (const nav::SessionNav* nav = runner_->Nav()) {  // the place standing at it (the chain's, kesmark_bridges)
+                for (const nav::Anchor& a : nav->GetAnchors().All()) {
+                    if (a.theatre_object == b.object && x.place.empty()) x.place = a.id;
+                }
+            }
+            x.at = FromTheatre(st.pos);
+            x.down_h = h0_ + b.down_s / 3600.0;
+            x.reached_h = x.down_h + kRegimentTellsS / 3600.0;
+            if (x.reached_h > p.now_h + 1e-9) continue;  // the word not at the regiment yet
+            double f = st.function, done = p.now_h;
+            if (f <= 0.0 && st.wrecked_h >= 0.0) {
+                done = std::max(p.now_h, st.wrecked_h + o.repair_h);
+                f = restored;
+            }
+            x.done_h = done + std::max(0.0, open_at - f) * o.repair_h;
+            p.rebuilds.push_back(x);
+        }
     }
     // The battery's first ready report at a position since it last rested is when it went into line there.
     void FollowReadyReports() {
@@ -2399,6 +2599,7 @@ private:
             b.open = open;
             if (!open) {
                 ++b.downs;
+                b.down_s = runner_->Time();
                 const double wrecked_h = campaign_->Truth()[b.index].wrecked_h;
                 // One entry for each time down: a bridge back in use before its repair is done keeps its wreck hour.
                 b.entry = (wrecked_h >= 0.0 ? "wreck:" + b.object + ":" + std::to_string(static_cast<long long>(std::llround(wrecked_h * 100.0))) + ":"
@@ -2411,11 +2612,448 @@ private:
             }
         }
     }
+    // The regiment's other Osa batteries within kNeighboursM, joined at the start as fighting neighbours of the session
+    // (a raid's neighbours, raid_scenario.hpp, as the runner fights them: ScenarioRunner::AddFightingNeighbour); one the
+    // scenario has already is followed as it is.
+    void JoinOurNeighbours() {
+        ScenarioRunner& r = *runner_;
+        const airwar::TheatreDef& th = campaign_->Data().theatre;
+        const Vec3 centre = BatteryCentre();
+        for (std::size_t i = 0; i < th.objects.size(); ++i) {
+            const airwar::TheatreObject& o = th.objects[i];
+            if (!o.defence.present || o.defence.system != "osa" || o.player || o.decoy) continue;
+            const airwar::ObjectState& st = campaign_->Truth()[i];
+            const Vec3 at = FromTheatre(st.pos);
+            if (std::hypot(at.x - centre.x, at.y - centre.y) >= kNeighboursM) continue;
+            OurNeighbour n;
+            n.object = o.id;
+            n.name = o.name;
+            n.index = i;
+            n.at = at;
+            const ScenarioNeighbour* had = nullptr;
+            for (const ScenarioNeighbour& s : r.Neighbours()) {
+                if (s.id == o.id) had = &s;
+            }
+            if (had != nullptr) {  // the scenario's own (or a session resumed): followed from what it has
+                n.launchers = had->launchers;
+                if (had->fights) nb_.push_back(n);
+                continue;
+            }
+            ScenarioNeighbour nb;
+            nb.id = o.id;
+            nb.name = o.name;
+            nb.system = o.defence.system;
+            nb.position = at;
+            nb.radius_m = o.defence.radius_m;
+            nb.fights = true;
+            nb.launchers = n.launchers = NeighbourFit(n, st);
+            nb.missiles = st.missiles < 0 ? -1 : std::min(kNeighbourMissiles, st.missiles);
+            if (r.AddFightingNeighbour(nb)) nb_.push_back(n);
+        }
+    }
+    // Its launchers fit by the war's damage (four at full function, as a raid's neighbour), none on the march or moved
+    // from where it was joined (a mobile unit gone to another of its positions); and, while no package is in the session,
+    // its missiles ready as the war's stocks have them (spent in the session's raids, resupplied by the war's logistics).
+    void FollowOurNeighbours() {
+        if (runner_->Time() + 1e-9 < next_neighbours_s_) return;
+        next_neighbours_s_ = runner_->Time() + kDecideEveryS;
+        const bool quiet = !(live_ && live_->Active());
+        for (OurNeighbour& n : nb_) {
+            const airwar::ObjectState& st = campaign_->Truth()[n.index];
+            const int fit = NeighbourFit(n, st);
+            const int stock = st.missiles < 0 ? -1 : std::min(kNeighbourMissiles, st.missiles);
+            const int have = runner_->NeighbourMissiles(n.object);
+            // What its fit launchers can hold of the stock (six each) against what they hold.
+            const bool restock = quiet && stock >= 0 && have >= 0 && std::min(stock, 6 * fit) != have;
+            const Vec3 now = FromTheatre(st.pos);
+            const bool gone = st.march != 0 || std::hypot(now.x - n.at.x, now.y - n.at.y) > kNeighbourMovedM;
+            if (fit == n.launchers && !restock) {
+                n.gone = gone;
+                continue;
+            }
+            const std::string why = fit < n.launchers ? (st.march != 0 ? "on the march" : gone ? "gone to another position" : "struck")
+                                    : fit > n.launchers ? (n.gone && !gone ? "back at its position" : "repaired")
+                                                        : "its missiles as the war's stocks have them";
+            if (!runner_->SetNeighbourStrength(n.object, fit, restock ? stock : -1, why)) continue;
+            if (fit != n.launchers) Note(n.name + ": " + std::to_string(fit) + " launchers fit (" + why + ")");
+            n.launchers = fit;
+            n.gone = gone;
+        }
+    }
+    // Our doctrine changed by the regiment's picture (roadmap 21.3): once our side has seen the enemy fire ARMs at our
+    // radars, a column searching in its turns searches only under a raid warning; the regiment says so on its command net
+    // (known before the session: so from its start).
+    void FollowDoctrine(bool start) {
+        if (!has_doctrine_ || doctrine_.march_search != Battery::MarchSearch::Turns || !campaign_->ArmsExpected()) return;
+        doctrine_.march_search = Battery::MarchSearch::Warned;
+        doctrine_.reason = "the enemy fires anti-radiation missiles: the column searches only under a raid warning";
+        if (start) {
+            runner_->SetMarchSearch(Battery::MarchSearch::Warned);
+        } else if (!runner_->RegimentTellsMarchSearch(kRegimentTellsS)) {
+            Note("not told (no R-111 in the session): the column's search only under a raid warning");
+            return;
+        }
+        Note("the regiment's doctrine: " + doctrine_.reason);
+    }
+    // Our threat estimate (roadmap 21.2) from the raids the regiment holds: where the doctrine does not hold the columns
+    // for the dark, once enough raids have come the regiment tells the battery the quietest part of the day for its
+    // marches, and again when that changes.
+    void FollowThreat(const RegimentPicture& pic) {
+        if (!campaign_) return;
+        const Vec3 at = BatteryCentre();
+        threat_ = EstimateThreat(pic, campaign_->Data().theatre, pic.now_h, kThreatWindowH, &at, kNeighboursM);
+        if ((has_doctrine_ && doctrine_.night_marches) || !threat_.Known(kThreatEnough)) return;
+        const int quiet = static_cast<int>(threat_.Quietest());
+        if (quiet == told_quiet_) return;
+        told_quiet_ = quiet;
+        // airwar::DayPart (night, dawn, day, dusk) to the runner's LightPhase (day, dawn, dusk, night).
+        const LightPhase phase[] = {LightPhase::Night, LightPhase::Dawn, LightPhase::Day, LightPhase::Dusk};
+        if (!runner_->RegimentTellsQuiet(phase[quiet], threat_.Words(), kRegimentTellsS)) {
+            Note("not told (no R-111 in the session): the quietest part of the day by the regiment's estimate");
+            return;
+        }
+        Note("the regiment's threat estimate: " + threat_.Words() + "; the battery to march by " + airwar::DayPartName(threat_.Quietest()));
+    }
+    const ThreatEstimate& Threat() const { return threat_; }
+    static constexpr double kThreatWindowH = 72.0;  // sam3d: the last three days' raids
+    static constexpr int kThreatEnough = 6;         // sam3d: as many before the regiment calls the hours
+    // The analysts' double taps (roadmap 18.3): once they hold that the enemy strikes his targets again soon after, the
+    // regiment tells the battery to hold the covered troops' warning that long after a raid (known before the session:
+    // from its start).
+    void FollowReturns(bool start) {
+        const double hold_s = campaign_->ReturnsHoldS();
+        if (returns_told_ || hold_s <= 0.0) return;
+        returns_told_ = true;
+        if (start) {
+            runner_->SetCoveredHold(hold_s);
+        } else if (!runner_->RegimentTellsReturns(hold_s, kRegimentTellsS)) {
+            Note("not told (no R-111 in the session): the enemy strikes again soon after a raid");
+            return;
+        }
+        Note("the regiment's analysts: the enemy strikes his targets again; the covered troops' warning held " +
+             std::to_string(static_cast<long long>(std::llround(hold_s / 60.0))) + " min after a raid");
+    }
+    // The enemy's aim by our analysts' reading of his raids (roadmap 13.1, 18.2): told the battery on the regiment's net,
+    // and again when the reading changes (known before the session: soon after its start).
+    void FollowAim(bool start) {
+        if (!campaign_) return;
+        const airwar::WarAim* aim = campaign_->ToldAim();
+        if (aim == nullptr || aim->estimate == aim_told_) return;
+        aim_told_ = aim->estimate;
+        if (!runner_->RegimentTellsAim(aim_told_, start ? kToldAtStartS + 30.0 : kRegimentTellsS)) {
+            Note("not told (no R-111 in the session): the enemy is " + aim_told_);
+            return;
+        }
+        Note("the regiment's analysts: the enemy is " + aim_told_);
+    }
+    // The crews' experience (pillar 5, docs/campaign/06 section 5): the air war counts a tier up for every three aircraft
+    // the battery downs (AirCampaign::CrewProgress, from the class2 it starts at); the crews at their posts carry it.
+    void FollowExperience() {
+        static const char* const tiers[] = {"recruit", "class3", "class2", "class1", "master"};
+        const std::string tier = campaign_->CrewTier();
+        int k = 2;
+        for (int t = 0; t < 5; ++t) k = tier == tiers[t] ? t : k;
+        const int steps = k > 2 ? k - 2 : 0;
+        if (steps == runner_->CrewExperience()) return;
+        runner_->SetCrewExperience(steps);
+        if (osa_) osa_->SetCrewExperience(steps);
+        Note("the battery's experience shows: its crews work " + std::to_string(steps) + (steps == 1 ? " class" : " classes") + " higher");
+    }
+    // The crews' needs (roadmap 19.2): at the start as the save had them, lived through to now, else rested at this
+    // morning's end of sleep; stepped a quarter of an hour at a time with the war's night raids near the battery, the crews
+    // awake while any vehicle of the battery drives, else sleeping in the routine's night.
+    double LocalOfCampaign(double campaign_h) const { return campaign_h + needs_offset_h_; }
+    std::vector<double> Alarms(double from_h, double to_h) const {
+        std::vector<double> out;
+        for (const airwar::ObservedRaid& o : campaign_->ObservedRaids()) {
+            const double t = LocalOfCampaign(o.h);
+            if (o.near_battery && t >= from_h - needs_rules_.raid_h && t <= to_h) out.push_back(t);
+        }
+        return out;
+    }
+    void StartNeeds(const MissionSessionDef& d) {
+        if (!campaign_) return;
+        const double local0 = runner_->Def().clock.LocalHourAt(0.0);
+        needs_offset_h_ = std::fmod(local0 - std::fmod(h0_, 24.0) + 48.0, 24.0);
+        const double now = LocalOfCampaign(h0_);
+        double from = std::floor((now - needs_rules_.sleep_to_h) / 24.0) * 24.0 + needs_rules_.sleep_to_h;  // the last reveille
+        crew_needs_ = CrewNeeds{0.0, 0.0, 0.0, false, needs_rules_.morale_start};
+        if (d.battery != nullptr && d.battery->has_needs) {
+            crew_needs_ = d.battery->needs;
+            from = std::min(now, LocalOfCampaign(d.battery->campaign_h));
+        }
+        from = std::max(0.0, from);
+        LiveThrough(crew_needs_, needs_rules_, from, now, false, Alarms(from, now));
+        needs_at_h_ = now;
+        needs_on_ = true;
+        morale_raids_ = campaign_->ObservedRaids().size();  // what came before the session is in the morale it starts with
+        morale_lost_ = VehiclesLost();
+        morale_kills_ = campaign_->KillsByPlayer();
+        ApplyNeeds();
+    }
+    int VehiclesLost() const {
+        int n = 0;
+        if (runner_->GetBattery() != nullptr) {
+            for (const Battery::Vehicle& v : runner_->GetBattery()->Vehicles()) n += v.destroyed ? 1 : 0;
+        }
+        return n;
+    }
+    void StepNeeds() {
+        const double now = LocalOfCampaign(h0_ + runner_->Time() / 3600.0);
+        if (now < needs_at_h_ + 0.25) return;
+        bool driving = false;
+        if (runner_->GetBattery() != nullptr) {
+            for (const Battery::Vehicle& v : runner_->GetBattery()->Vehicles()) driving = driving || v.speed_mps > 0.5;
+        }
+        // The regiment's word of the enemy's quiet part (21.2), once heard: quiet by day means he comes by night, and the
+        // battery rests by day.
+        const int quiet = runner_->MarchQuiet();
+        if (quiet >= 0 && crew_needs_.rest_by_day != (quiet == static_cast<int>(LightPhase::Day))) {
+            crew_needs_.rest_by_day = !crew_needs_.rest_by_day;
+            Note(crew_needs_.rest_by_day ? "the battery rests by day from now: the enemy comes by night"
+                                         : "the battery rests by night again");
+        }
+        LiveThrough(crew_needs_, needs_rules_, needs_at_h_, now, driving, Alarms(needs_at_h_, now));
+        needs_at_h_ = now;
+        // What happened to the battery since (19.2's morale): the raids near it, its vehicles struck out, its kills.
+        int raids = 0;
+        const std::vector<airwar::ObservedRaid>& seen = campaign_->ObservedRaids();
+        for (; morale_raids_ < seen.size(); ++morale_raids_) raids += seen[morale_raids_].near_battery ? 1 : 0;
+        const int lost = VehiclesLost();
+        const int kills = campaign_->KillsByPlayer();
+        MoraleEvents(crew_needs_, needs_rules_, raids, std::max(0, lost - morale_lost_), std::max(0, kills - morale_kills_));
+        morale_lost_ = lost;
+        morale_kills_ = kills;
+        ApplyNeeds();
+    }
+    void ApplyNeeds() {
+        const double f = NeedsFactor(crew_needs_, needs_rules_, needs_at_h_);
+        runner_->SetNeedsFactor(f);
+        if (osa_) osa_->SetNeedsFactor(f);
+        const std::string words = NeedsWords(crew_needs_, needs_rules_);
+        if (!needs_said_ && !words.empty() && f >= needs_rules_.report_at) {
+            SayTired(words);
+            needs_said_ = true;
+        } else if (needs_said_ && f <= needs_rules_.rested_at) {
+            needs_said_ = false;
+        }
+    }
+    // Needs heard, not shown (roadmap 19.6): a launcher's commander reports his men to the battery commander on the
+    // battery net, once when their work is slowed enough to say (report_at), and again only after they have rested.
+    void SayTired(const std::string& words) {
+        Note("the battery's crews are tired: " + words + " (their work slowed)");
+        if (runner_->GetBattery() == nullptr) return;
+        for (const Battery::Vehicle& v : runner_->GetBattery()->Vehicles()) {
+            if (v.def.kind != BatteryVehicleKind::Launcher || v.def.own || v.def.callsign.empty()) continue;
+            if (osa_ && v.def.callsign == osa_callsign_) continue;  // the player's Osa beside the post: nobody speaks for it
+            runner_->SayOnBatteryNet(v.def.callsign, "Comrade captain, the crews: " + words + ". Expect slower work.", kTiredSaidS);
+            needs_reports_++;
+            return;
+        }
+    }
+
+public:
+    static constexpr double kTiredSaidS = 45.0;  // the report comes on the net this long after the needs cross the line
+    int TiredReports() const { return needs_reports_; }
+    const std::string& AimTold() const { return aim_told_; }  // the analysts' reading last passed to the battery
+    const CrewNeeds& Needs() const { return crew_needs_; }
+    bool NeedsOn() const { return needs_on_; }
+
+private:
+    int NeighbourFit(const OurNeighbour& n, const airwar::ObjectState& st) const {
+        const Vec3 now = FromTheatre(st.pos);
+        if (st.march != 0 || std::hypot(now.x - n.at.x, now.y - n.at.y) > kNeighbourMovedM) return 0;
+        return std::max(0, std::min(4, static_cast<int>(std::lround(4.0 * st.function))));
+    }
+    // The battery's fuel depots (supply.fuel_depots) that are objects of the war's theatre, joined at the start and followed
+    // each minute: one worked below kStandsAbove is destroyed in the session's truth at once (the ATZ there finds nothing to
+    // fill), and the regiment tells the battery a while after (the depot's people report to the rear, the rear to the
+    // regiment: sam3d, as a bridge's word).
+    void JoinOurDepots() {
+        const airwar::TheatreDef& th = campaign_->Data().theatre;
+        for (const std::string& id : runner_->Def().fuel_depots) {
+            const int i = th.IndexOf(id);
+            if (i < 0) continue;
+            OurDepot d;
+            d.place = id;
+            d.name = th.objects[static_cast<std::size_t>(i)].name;
+            depots_.push_back(d);
+        }
+        // The technical battery: the war's depot nearest the siding's place, within kSidingObjectM.
+        if (const nav::SessionNav* nav = runner_->Nav()) {
+            if (const nav::Anchor* a = nav->GetAnchors().Find(runner_->Def().supply_siding)) {
+                double best = kSidingObjectM;
+                for (std::size_t i = 0; i < th.objects.size(); ++i) {
+                    if (th.objects[i].kind != airwar::ObjectKind::Depot) continue;
+                    const Vec3 at = FromTheatre(campaign_->Truth()[i].pos);
+                    const double d = std::hypot(at.x - a->at.east_m, at.y - a->at.north_m);
+                    if (d >= best) continue;
+                    best = d;
+                    siding_object_ = th.objects[i].id;
+                }
+            }
+        }
+        if (!siding_object_.empty()) siding_function_ = Function(siding_object_);  // the stock at the start is the day's, after it
+        const std::string& rear = runner_->Def().supply_rear;
+        if (!siding_object_.empty() && !rear.empty() && th.IndexOf(rear) >= 0 && campaign_->Data().country) rear_object_ = rear;
+        if (!rear.empty() && rear_object_.empty()) Note("the rear's trains: no rail way from '" + rear + "' to the technical battery in the war");
+        FollowOurDepots(true);
+    }
+    // The rear's trains (18.4): their arrivals told the battery by the regiment, and the next ordered when the stock is low.
+    CountryRoute RailRoute(const MapPoint& from) const {
+        const airwar::AirWarData& d = campaign_->Data();
+        const Vec3 to = campaign_->Truth()[static_cast<std::size_t>(d.theatre.IndexOf(siding_object_))].pos;
+        return d.country->Network(CountryNet::Rail).Route(from, MapPoint{to.x, to.y}, campaign_->Supply().Cut(), d.tuning.Get("logistics.snap_m"));
+    }
+    // Where a train is s_m along its way (theatre ENU), and how far along its way a point is (m).
+    static MapPoint AlongPath(const std::vector<MapPoint>& path, double s_m) {
+        double at = 0.0;
+        for (std::size_t k = 1; k < path.size(); ++k) {
+            const double seg = std::hypot(path[k].east_m - path[k - 1].east_m, path[k].north_m - path[k - 1].north_m);
+            if (s_m <= at + seg && seg > 0.0) {
+                const double f = (s_m - at) / seg;
+                return MapPoint{path[k - 1].east_m + (path[k].east_m - path[k - 1].east_m) * f, path[k - 1].north_m + (path[k].north_m - path[k - 1].north_m) * f};
+            }
+            at += seg;
+        }
+        return path.empty() ? MapPoint{} : path.back();
+    }
+    static double DistanceAlong(const std::vector<MapPoint>& path, const MapPoint& p) {
+        double at = 0.0, best = 1e18, best_at = 0.0;
+        for (std::size_t k = 1; k < path.size(); ++k) {
+            const Vec3 a{path[k - 1].east_m, path[k - 1].north_m, 0.0}, b{path[k].east_m, path[k].north_m, 0.0};
+            const double seg = std::hypot(b.x - a.x, b.y - a.y);
+            const double dd = airwar::SegmentDistance2d(Vec3{p.east_m, p.north_m, 0.0}, a, b);
+            if (dd < best) {
+                best = dd;
+                const double f = seg > 0.0 ? std::max(0.0, std::min(1.0, ((p.east_m - a.x) * (b.x - a.x) + (p.north_m - a.y) * (b.y - a.y)) / (seg * seg))) : 0.0;
+                best_at = at + f * seg;
+            }
+            at += seg;
+        }
+        return best_at;
+    }
+    // 18.4: a rail bridge down ahead of a train on its way: it stops short of it and goes round from there by the
+    // railways, or waits there until a way is open again (the bridge repaired). The battery hears only that it is in.
+    void FollowTrainsOnTheirWay() {
+        const std::set<std::string>& cut = campaign_->Supply().Cut();
+        const double now = runner_->Time();
+        const double mps = runner_->Def().logistics.train_kmh / 3.6;
+        for (RearTrain& t : trains_) {
+            if (t.index < 0 || t.told || t.path.empty() || now < t.set_off_s || now >= t.arrive_s) continue;
+            const bool was_held = t.held_s >= 0.0;
+            MapPoint here = t.path.front();
+            if (!was_held) {
+                const double gone_m = (now - t.set_off_s) * mps;
+                bool ahead = false;
+                for (const std::string& c : t.crossings) {
+                    if (cut.count(c) == 0) continue;
+                    const CountryCrossing* x = campaign_->Data().country->Crossing(c);
+                    ahead = ahead || x == nullptr || DistanceAlong(t.path, x->at) > gone_m;
+                }
+                if (!ahead) continue;
+                here = AlongPath(t.path, gone_m);
+            }
+            const CountryRoute r = RailRoute(here);
+            if (!r.found) {
+                if (!was_held) {
+                    t.held_s = now;
+                    t.path = std::vector<MapPoint>{here};
+                    t.arrive_s = campaign::TechnicalBattery::kHeld;
+                    runner_->SidingTrainReschedule(t.index, t.arrive_s);
+                    Note("the rear's train held short of a rail bridge down: no way round");
+                }
+                continue;
+            }
+            t.held_s = -1.0;
+            t.path = r.path;
+            t.crossings = r.crossings;
+            t.set_off_s = now;
+            t.arrive_s = now + r.length_m / mps;
+            ++t.rerouted;
+            runner_->SidingTrainReschedule(t.index, t.arrive_s);
+            char text[200];
+            std::snprintf(text, sizeof(text), "the rear's train %s: %.0f km more by rail, in at %.1f h", was_held ? "on its way again" : "round a rail bridge down",
+                          r.length_m / 1000.0, t.arrive_s / 3600.0);
+            Note(text);
+        }
+    }
+    void FollowRearTrains(bool start) {
+        if (rear_object_.empty()) return;
+        FollowTrainsOnTheirWay();
+        const int in = runner_->SidingTrainsIn();
+        const int missiles = static_cast<int>(runner_->Def().logistics.train_missiles);
+        for (RearTrain& t : trains_) {
+            if (t.told || trains_told_ >= in) continue;
+            t.told = true;
+            ++trains_told_;
+            if (!runner_->RegimentTellsTrain(missiles, start ? kToldAtStartS : kRegimentTellsS)) Note("not told (no R-111 in the session): a train in at the technical battery");
+        }
+        const campaign::LogisticsValues& v = runner_->Def().logistics;
+        if (runner_->SidingTrainsDue() > 0 || runner_->SidingStock() > static_cast<int>(v.train_when_below) ||
+            runner_->SidingWorking() <= campaign::TechnicalBattery::kOutOfAction) {
+            return;
+        }
+        const airwar::AirWarData& d = campaign_->Data();
+        const Vec3 from = campaign_->Truth()[static_cast<std::size_t>(d.theatre.IndexOf(rear_object_))].pos;
+        const CountryRoute r = RailRoute(MapPoint{from.x, from.y});
+        if (!r.found) {
+            if (!rail_cut_noted_) Note("the rear's train to the technical battery: no way through on the railways");
+            rail_cut_noted_ = true;
+            return;
+        }
+        rail_cut_noted_ = false;
+        RearTrain t;
+        t.ordered_s = runner_->Time();
+        t.depart_s = t.ordered_s + v.request_answer_s;
+        t.length_m = r.length_m;
+        t.arrive_s = t.depart_s + r.length_m / (v.train_kmh / 3.6);
+        t.crossings = r.crossings;
+        t.path = r.path;
+        t.set_off_s = t.depart_s;
+        t.index = runner_->SidingTrainDue(t.depart_s, t.arrive_s - t.depart_s);
+        char text[200];
+        std::snprintf(text, sizeof(text), "the regiment orders the rear's train: %.0f km by rail, %d bridges, in at %.1f h", r.length_m / 1000.0,
+                      static_cast<int>(r.crossings.size()), t.arrive_s / 3600.0);
+        Note(text);
+        trains_.push_back(t);
+    }
+    void FollowOurDepots(bool start) {
+        if (!start && runner_->Time() + 1e-9 < next_depots_s_) return;
+        next_depots_s_ = runner_->Time() + kDecideEveryS;
+        for (OurDepot& d : depots_) {
+            const bool open = Function(d.place) > kStandsAbove;
+            if (open == d.open) continue;
+            d.open = open;
+            if (!runner_->SetDepotDown(d.place, !open)) continue;
+            if (!runner_->RegimentTellsDepot(d.place, d.name, !open, start ? kToldAtStartS : kRegimentTellsS)) {
+                Note("not told (no R-111 in the session): the fuel depot at " + d.name + (open ? " is issuing again" : " is destroyed"));
+            }
+        }
+        if (siding_object_.empty()) return;
+        const double share = Function(siding_object_);
+        // Each share of its working lost destroys that share of what it holds (sam3d): what the trains must replace.
+        if (share < siding_function_ - 1e-9) runner_->SidingDestroyed(siding_function_ - share);
+        siding_function_ = share;
+        FollowRearTrains(start);
+        if (!runner_->SetSidingWorking(share)) return;
+        const bool open = share > campaign::TechnicalBattery::kOutOfAction;
+        if (open == siding_open_) return;
+        siding_open_ = open;
+        if (!runner_->RegimentTellsSiding(!open, start ? kToldAtStartS : kRegimentTellsS)) {
+            Note(std::string("not told (no R-111 in the session): the technical battery ") + (open ? "issuing again" : "out of action"));
+        }
+    }
+    static constexpr double kSidingObjectM = 1500.0;  // sam3d: the war's technical battery this near the session's siding
     static constexpr double kBridgeOnCrossingM = 100.0;  // sam3d: a bridge on the road crossing this near (the rail bridges lie
                                                          // kilometres from any but the capital's, 134 m from its road bridge)
     static constexpr double kRegimentRoadsM = 50000.0;   // sam3d: the bridges the regiment tells the battery of, this near it
     static constexpr double kStandsAbove = 0.3;      // as raid_scenario.hpp's: at or below it a post is out of action
     static constexpr double kOurRadarsM = 250000.0;  // as raid_scenario.hpp's: the regiment's radars this near the battery
+    static constexpr double kNeighboursM = 60000.0;     // sam3d: the regiment's other batteries this near ours fight in the session
+                                                        // (the raids in the session come within 70 km: scenario.clip_m)
+    static constexpr double kNeighbourMovedM = 500.0;   // sam3d: one this far from where it was joined has gone elsewhere
+    static constexpr int kNeighbourMissiles = 24;       // a battery's four launchers' six (raid_scenario.hpp's cap)
     static constexpr double kRadarUpM = 2.0;         // as raid_scenario.hpp's radar positions
     static constexpr double kToldAtStartS = 90.0;    // sam3d: after the regiment's first word to the battery
     static constexpr double kRegimentTellsS = 180.0; // sam3d: the radar company reports up, the regiment passes it on
@@ -2549,6 +3187,7 @@ private:
     int sent_on_ = 0;               // times he found the post gone from where he believed it
     std::string posts_march_to_;    // the task's area the battery has set off for ("" not on its way to one)
     static constexpr double kPostOverlandMps = 5.0;  // sam3d: a post's vehicles with no mobility class known
+    double merge_read_s_ = -1.0;        // 21.6: the battery's report the regiment last read for a merge
     double fell_recorded_s_ = -1.0;     // 21.6: the runner's commander's fall recorded in the chain
     double arrived_recorded_s_ = -1.0;  // and his replacement's arrival
     double cp_overland_s_ = -1.0;  // O6: across country, the reckoned arrival (< 0: by the roads, or not moving)
@@ -2575,7 +3214,21 @@ private:
     double relief_fact_s_ = -1.0;
     double rest_until_s_ = -1.0;
     std::vector<OurBridge> bridges_;
+    std::vector<OurNeighbour> nb_;
+    DoctrineProfile doctrine_;
+    bool has_doctrine_ = false;
+    static constexpr const char* kDoctrineFile = "campaign/doctrine.json";
+    double next_neighbours_s_ = 0.0;
     double next_bridges_s_ = 0.0;
+    std::vector<OurDepot> depots_;
+    double next_depots_s_ = 0.0;
+    std::string siding_object_;
+    bool siding_open_ = true;
+    double siding_function_ = 1.0;
+    std::string rear_object_;
+    std::vector<RearTrain> trains_;
+    int trains_told_ = 0;
+    bool rail_cut_noted_ = false;
     std::vector<std::string> notes_;
     unsigned seed_ = 1;
     groundwar::SessionUnits units_;      // F5.2: U2
@@ -2590,6 +3243,20 @@ private:
     int glows_ = 0;
     OutcomeLedger outcomes_;
     std::string covered_place_;     // the task's covered place the ledger has
+    std::string column_task_;       // the covered march the ledger has (14.6)
+    int column_struck0_ = 0;        // the battery's vehicles struck before its order
+    bool returns_told_ = false;     // 18.3: the analysts' double taps passed to the battery
+    std::string aim_told_;          // 13.1: the analysts' reading of the enemy's aim passed to the battery
+    NeedsRules needs_rules_;        // 19.2: the crews' needs (crew_needs.hpp)
+    CrewNeeds crew_needs_;
+    bool needs_on_ = false, needs_said_ = false;
+    std::size_t morale_raids_ = 0;  // the raids counted, and the vehicles lost and aircraft downed counted (19.2's morale)
+    int morale_lost_ = 0, morale_kills_ = 0;
+    int needs_reports_ = 0;
+    double needs_offset_h_ = 0.0;   // campaign hours to hours from the first day's local midnight
+    double needs_at_h_ = 0.0;       // lived through to here (those hours)
+    ThreatEstimate threat_;         // 21.2: the regiment's, at its last decision
+    int told_quiet_ = -1;           // ... the quietest part of the day told the battery (an airwar::DayPart; < 0: none)
     std::string covered_object_;    // its theatre object
     std::string covered_name_;      // its name, as the regiment says it
     int covered_band_ = -1;         // its state as the battery was last told (CoveredBand), -1 no covered object

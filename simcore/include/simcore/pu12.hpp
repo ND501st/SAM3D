@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cmath>
+#include <algorithm>
 #include <cstddef>
 #include <cstdio>
 #include <fstream>
@@ -223,7 +224,7 @@ public:
     void Relay(const BoardMark& m, double start_s, double end_s) {
         if (m.stamp > stamp_) stamp_ = m.stamp;
         plotted_ = true;
-        marks_.push_back(m);
+        AddMark(m);
         Message msg;
         msg.mark = m;
         msg.start_s = start_s;
@@ -261,7 +262,7 @@ public:
             m.height_hm = static_cast<int>(std::lround(c.altitude_m / 100.0));
             m.type = c.type;
             m.formation = c.formation;
-            marks_.push_back(m);
+            AddMark(m);
             const Vec3 to_battery = c.position - centre_;
             if (def_.designation_range_m > 0.0 && to_battery.HorizontalLength() <= def_.designation_range_m) Queue(t, m);
         }
@@ -294,7 +295,7 @@ public:
         m.height_hm = static_cast<int>(std::lround(c.altitude_m / 100.0));
         m.type = c.type;
         m.formation = c.formation;
-        marks_.push_back(m);
+        AddMark(m);
         last_plot_s_ = t;
         return m;
     }
@@ -395,6 +396,13 @@ public:
     std::size_t MessageCount() const { return messages_.size(); }
 
     const std::vector<BoardMark>& Marks() const { return marks_; }
+    // The first of Marks() from which on one may have been made at `since_s` or later: every mark before it was made
+    // earlier. A reader of the recent board starts here, so the whole war's marks are not read every step.
+    std::size_t FirstSince(double since_s) const {
+        return static_cast<std::size_t>(std::lower_bound(time_max_.begin(), time_max_.end(), since_s) - time_max_.begin());
+    }
+    // The newest mark's time (-1e9 with none).
+    double LatestTime() const { return time_max_.empty() ? -1e9 : time_max_.back(); }
     const PlottingBoardDef& Def() const { return def_; }
     int Stamp() const { return stamp_; }
 
@@ -502,7 +510,12 @@ private:
     bool plotted_ = false;
     double next_s_ = 0.0;
     int stamp_ = 0;
+    void AddMark(const BoardMark& m) {
+        time_max_.push_back(time_max_.empty() ? m.time_s : std::max(time_max_.back(), m.time_s));
+        marks_.push_back(m);
+    }
     std::vector<BoardMark> marks_;
+    std::vector<double> time_max_;  // the latest time_s among marks_[0..i]
     std::vector<Message> messages_;
     VoiceChannel own_channel_;
     VoiceChannel* channel_ = nullptr;

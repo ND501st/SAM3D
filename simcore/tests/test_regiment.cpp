@@ -6,6 +6,7 @@
 #include <string>
 
 #include "simcore/air_war.hpp"
+#include "simcore/campaign/air_situation.hpp"
 #include "simcore/campaign/mission_session.hpp"
 #include "simcore/campaign/regiment.hpp"
 #include "test_framework.hpp"
@@ -31,7 +32,8 @@ SC_TEST("regiment (14.2): the tasking rules load, each with its reason, and the 
     std::string e;
     SC_EXPECT(campaign::LoadTaskingRules(kData, "campaign/tasking.json", rules, &e));
     SC_EXPECT_NEAR(rules.briefing_hour, 19.0, 1e-9);
-    SC_EXPECT(rules.rules.size() == 20);  // and F4.4's four: test_regiment's F4.4 tests; O5's two: test_summing_up; O7's twelve: test_redeploy
+    SC_EXPECT(rules.rules.size() == 22);  // and F4.4's four: test_regiment's F4.4 tests; O5's two: test_summing_up; O7's twelve, 18.3's
+                                          // corridor and 14.6's rebuild: test_redeploy
     if (rules.rules.size() < 2) return;
     const campaign::TaskingRule& cover = rules.rules[0];
     const campaign::TaskingRule& move = rules.rules[1];
@@ -449,7 +451,9 @@ SC_TEST("regiment (F4.4): the division's withdrawal reaches the regiment, its or
     const Battery::Vehicle* head = r.GetBattery()->Find(r.Def().battery_giver);
     SC_EXPECT(south != nullptr && head != nullptr);
     if (south != nullptr && head != nullptr) {
-        SC_EXPECT(std::hypot(head->position.x - south->at.east_m, head->position.y - south->at.north_m) < 1000.0);
+        // At its spot in the new area, about a kilometre off the area's anchor (1000.1 m now that a vehicle ends on its
+        // spot rather than half a metre short of it).
+        SC_EXPECT(std::hypot(head->position.x - south->at.east_m, head->position.y - south->at.north_m) < 1100.0);
     }
     std::printf("    the order heard %.1f min after the fact reached the regiment; ready at the new position %.0f min after\n", (g.heard_s - g.fact_s) / 60.0,
                 (r.TaskReadyS() - given) / 60.0);
@@ -464,4 +468,35 @@ SC_TEST("regiment (F4.4): the division's withdrawal reaches the regiment, its or
     while (!r.Finished() && r.SharingHeardS() < 0.0 && r.Time() < told + 1800.0) s.Step(0.1);
     SC_EXPECT(r.SharingHeardS() >= told && r.SharingChanges() == 1 && r.Task().own_air.method == command::CooperationMethod::OneZone);
     SC_EXPECT(s.TasksGiven().size() == 2 && s.TasksGiven().back().heard_s >= told);
+}
+
+SC_TEST("threat estimate (21.2): the raids that reached the regiment over the last days, by the part of the day over their targets") {
+    airwar::TheatreDef th;
+    th.start_hour = 6.0;  // campaign hour 0 is 06:00; no day of the year: the fixed buckets (night 21-4, dawn 4-7, day 7-18, dusk 18-21)
+    campaign::RegimentPicture pic;
+    auto raid = [&pic](double h, double reached_h, double east_m) {
+        campaign::RegimentPicture::Raid r;
+        r.h = h;
+        r.reached_h = reached_h;
+        r.at = Vec3{east_m, 0.0, 0.0};
+        pic.raids.push_back(r);
+    };
+    raid(16.0, 16.2, 1000.0);   // 22:00 day 1: night
+    raid(20.0, 20.1, 5000.0);   // 02:00: night
+    raid(23.0, 23.1, 90000.0);  // 05:00: dawn, far off
+    raid(37.0, 37.2, 2000.0);   // 19:00 day 2: dusk
+    raid(9.0, 9.1, 0.0);        // 15:00 day 1: day, but beyond a 30 h window at 40
+    raid(39.0, 41.0, 0.0);      // 21:00 day 2, not yet reached the regiment at 40
+    const Vec3 battery{0.0, 0.0, 0.0};
+    const campaign::ThreatEstimate e = campaign::EstimateThreat(pic, th, 40.0, 30.0, &battery, 40000.0);
+    SC_EXPECT(e.raids == 4 && e.close_by == 3);
+    SC_EXPECT(e.by_part[static_cast<int>(airwar::DayPart::Night)] == 2 && e.by_part[static_cast<int>(airwar::DayPart::Dawn)] == 1 &&
+              e.by_part[static_cast<int>(airwar::DayPart::Day)] == 0 && e.by_part[static_cast<int>(airwar::DayPart::Dusk)] == 1);
+    SC_EXPECT(e.Words() == "2 by night, 1 at dawn, 0 by day, 1 at dusk");
+    SC_EXPECT(e.Quietest() == airwar::DayPart::Day && e.Known(4) && !e.Known(6));
+    // None by night or by day: the longer window, the night.
+    campaign::ThreatEstimate t;
+    t.by_part[static_cast<int>(airwar::DayPart::Dawn)] = 3;
+    t.by_part[static_cast<int>(airwar::DayPart::Dusk)] = 2;
+    SC_EXPECT(t.Quietest() == airwar::DayPart::Night);
 }

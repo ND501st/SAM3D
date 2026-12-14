@@ -416,3 +416,47 @@ SC_TEST("ground floor: an aircraft past its last waypoint, flying on down its li
     SC_EXPECT(least >= -1e-6 && least < 50.0);  // it came down to the ground and was held over it
     SC_EXPECT(r.TerrainStrikes() == 0);
 }
+
+SC_TEST("the long gone leave the world: an aircraft flown on past its last waypoint far out is taken out, not shot down") {
+    ScenarioDef def;
+    ConsoleData console;
+    if (!LoadScenario("scenarios/osa_practice.json", def, console)) return;
+    ScenarioRunner r(std::move(def), std::move(console));
+    const LocalFrame& frame = r.GetWorld().Frame();
+    // 47 km east of the unit and flying away: past its last waypoint in seconds, then a minute on (a campaign package's
+    // aircraft leaving the scenario's circle, which flew on for the rest of the war, the owner's campaign, 2 Dec 2026).
+    ScenarioTarget t;
+    t.id = t.name = "flying home";
+    t.type = "Air+FixedWing";
+    const Vec3 u = r.UnitPosition();
+    t.start = GroundPointInFrame(frame, u.x + 47000.0, u.y, r.GroundHeightAt(u.x + 47000.0, u.y) + 1500.0);
+    t.waypoints = {GroundPointInFrame(frame, u.x + 49000.0, u.y, r.GroundHeightAt(u.x + 49000.0, u.y) + 1500.0)};
+    t.speed_mps = 250.0;
+    t.max_turn_rate_rad_s = DegToRad(4.0);
+    std::string why;
+    SC_EXPECT(r.AddTargets({t}, "test", &why));
+    auto in_world = [&r, &t]() {
+        for (const Aircraft& a : r.GetWorld().AircraftList()) {
+            if (a.name == t.name) return true;
+        }
+        return false;
+    };
+    bool seen = false;
+    double left_s = -1.0;
+    while (r.Time() < 120.0 && !r.Finished()) {
+        r.Step(0.1);
+        seen = seen || in_world();
+        if (seen && left_s < 0.0 && !in_world()) left_s = r.Time();
+    }
+    int kills = 0;
+    for (const DebriefEntry& e : r.Log().Entries()) {
+        if (e.what == t.id && (e.kind == DebriefEntry::Kind::Hit || e.detail.compare(0, 9, "destroyed") == 0)) ++kills;
+    }
+    const Vec3 last = r.TargetPosition(t.id);
+    std::printf("    out of the world at %.1f s, last seen %.0f km from the unit; %d kills of it\n", left_s,
+                std::hypot(last.x - u.x, last.y - u.y) / 1000.0, kills);
+    SC_EXPECT(seen && left_s > 60.0 && left_s < 80.0);  // a minute gone, then five seconds off the sensors
+    SC_EXPECT(r.TargetAppeared(t.id) && !r.TargetAlive(t.id));
+    SC_EXPECT(kills == 0);
+    SC_EXPECT(std::hypot(last.x - u.x, last.y - u.y) > 45000.0);  // where it left, not the frame's origin
+}

@@ -74,18 +74,25 @@ std::string Cell(const std::vector<double>& v, int decimals = 0) {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::printf("usage: crew_balance <data dir> [seeds=10] [scenario file ...]\n");
+        std::printf("usage: crew_balance <data dir> [seeds=10] [--needs factor] [scenario file ...]\n");
         return 2;
     }
     const std::string data = argv[1];
     const unsigned seeds = argc > 2 ? static_cast<unsigned>(std::atoi(argv[2])) : 10u;
     std::vector<std::string> scenarios;
-    for (int i = 3; i < argc; ++i) scenarios.push_back(argv[i]);
+    double needs = 1.0;  // the crews' needs on the pace of their work (roadmap 19.7; campaign/crew_needs.hpp)
+    for (int i = 3; i < argc; ++i) {
+        if (std::string(argv[i]) == "--needs" && i + 1 < argc) {
+            needs = std::atof(argv[++i]);
+            continue;
+        }
+        scenarios.push_back(argv[i]);
+    }
     if (scenarios.empty()) scenarios = {"scenarios/osa_crew_practice.json", "scenarios/osa_battery_fight.json", "scenarios/osa_mission_march.json"};
     const char* tiers[] = {"master", "class1", "class2", "class3", "recruit"};
     for (const std::string& file : scenarios) {
         const std::string text = ReadAll(data + "/" + file);
-        std::printf("\n%s (%u seeds per tier)\n\n", file.c_str(), seeds);
+        std::printf("\n%s (%u seeds per tier, needs x%.2f)\n\n", file.c_str(), seeds, needs > 1.0 ? needs : 1.0);
         std::printf("| Tier | К бою s (ideal) | First echo to launch s | Launch after the chart's ideal s | Slower than the norm | Launches | Hits | Faults | Out of order | Slips | Forgotten | Reminders |\n");
         std::printf("|---|---|---|---|---|---|---|---|---|---|---|---|\n");
         for (const char* tier : tiers) {
@@ -101,6 +108,7 @@ int main(int argc, char** argv) {
                 }
                 const double limit = def.time_limit_s;
                 ScenarioRunner r(std::move(def), std::move(console));
+                if (needs > 1.0) r.SetNeedsFactor(needs);
                 double seen = -1.0, launched = -1.0;
                 while (!r.Finished() && r.Time() < limit + 1.0) {
                     r.Step(0.1);

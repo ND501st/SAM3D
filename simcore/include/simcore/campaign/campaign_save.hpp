@@ -63,6 +63,7 @@ struct CampaignsData {
     unsigned seed = 1;     // a new campaign's war
     std::string briefings; // O3: the orders as people give them ("" none)
     std::string post_siting;  // the regiment's posts sited and moved by its commander ("" the briefings' fixed place)
+    std::string needs;        // the crews' needs by these rules (19.2, crew_needs.hpp; "" none)
     std::vector<CampaignAdversary> adversaries;
     const CampaignAdversary* Find(const std::string& id) const {
         for (const CampaignAdversary& a : adversaries) {
@@ -108,6 +109,7 @@ inline bool LoadCampaignsData(const std::string& data_dir, const std::string& re
     out.seed = static_cast<unsigned>(Num(root, "seed", 1.0));
     out.briefings = Str(root, "briefings");
     out.post_siting = Str(root, "post_siting");
+    out.needs = Str(root, "needs");
     if (out.theatre.empty() || out.tasking.empty()) return fail("needs \"theatre\" and \"tasking\"");
     if (!(out.days > 0.0)) return fail("days: > 0");
     const json::Value* list = root.Find("adversaries");
@@ -276,6 +278,7 @@ struct CampaignSave {
     std::string air_war;    // air_war/save.hpp's text
     std::string briefings;     // O3 ("" none)
     std::string post_siting;   // the regiment's posts ("" none)
+    std::string needs;         // 19.2: the crews' needs' rules ("" none)
     std::string osa_mission;   // O3: the Osa beside the post ("" none)
     std::string osa_callsign;
     RegimentStanding standing; // O5: the regiment's marks for the battery and its trust in its reports
@@ -432,6 +435,7 @@ inline std::string CampaignSaveJson(const CampaignSave& s) {
     Put(root, "seat", Str(s.seat));
     if (!s.briefings.empty()) Put(root, "briefings", Str(s.briefings));
     if (!s.post_siting.empty()) Put(root, "post_siting", Str(s.post_siting));
+    if (!s.needs.empty()) Put(root, "needs", Str(s.needs));
     if (!s.osa_mission.empty()) Put(root, "osa_mission", Str(s.osa_mission));
     if (!s.osa_callsign.empty()) Put(root, "osa_callsign", Str(s.osa_callsign));
     const BatteryState& b = s.battery;
@@ -442,7 +446,13 @@ inline std::string CampaignSaveJson(const CampaignSave& s) {
     json::Value own = Arr();
     for (double c : {b.own.x, b.own.y, b.own.z}) Push(own, Num(c));
     Put(bj, "own_enu_m", own);
+    if (b.own_destroyed) Put(bj, "own_destroyed", Bool(true));
     Put(bj, "deployed", Bool(b.deployed));
+    if (!b.merged.empty()) {
+        json::Value ms = Arr();
+        for (const std::string& m : b.merged) Push(ms, Str(m));
+        Put(bj, "merged", ms);
+    }
     json::Value vs = Arr();
     for (const SavedVehicle& v : b.vehicles) {
         json::Value x = Obj();
@@ -453,6 +463,8 @@ inline std::string CampaignSaveJson(const CampaignSave& s) {
         Put(x, "missiles", Num(v.missiles));
         Put(x, "stock", Num(v.stock));
         Put(x, "fuel_l", Num(v.fuel_l));
+        if (v.destroyed) Put(x, "destroyed", Bool(true));
+        if (!v.merged_from.empty()) Put(x, "merged_from", Str(v.merged_from));
         Push(vs, x);
     }
     Put(bj, "vehicles", vs);
@@ -463,6 +475,15 @@ inline std::string CampaignSaveJson(const CampaignSave& s) {
     Put(bj, "at", Str(b.at));
     Put(bj, "arrived_h", Num(b.arrived_h));
     if (!b.crew_grades.empty()) Put(bj, "crew_grades", save_json::CrewGradesJson(b.crew_grades));
+    if (b.has_needs) {  // 19.2
+        json::Value n = Obj();
+        Put(n, "awake_h", Num(b.needs.awake_h));
+        Put(n, "debt_h", Num(b.needs.debt_h));
+        Put(n, "since_meal_h", Num(b.needs.since_meal_h));
+        if (b.needs.rest_by_day) Put(n, "rest_by_day", Bool(true));
+        Put(n, "morale", Num(b.needs.morale));
+        Put(bj, "needs", n);
+    }
     if (!b.regiment_cp.empty()) Put(bj, "regiment_cp", Str(b.regiment_cp));
     if (b.regiment.present) Put(bj, "regiment", save_json::RegimentMemoryJson(b.regiment));
     if (!b.relay_place.empty()) {  // O7: the rest place's post that relays
@@ -521,6 +542,7 @@ inline bool LoadCampaignSaveJson(const std::string& text, CampaignSave& out, std
     out.seat = Str(root, "seat");
     out.briefings = Str(root, "briefings");
     out.post_siting = Str(root, "post_siting");
+    out.needs = Str(root, "needs");
     out.osa_mission = Str(root, "osa_mission");
     out.osa_callsign = Str(root, "osa_callsign");
     if (out.adversary.empty() || out.mission.empty()) return fail("no adversary or mission");
@@ -537,7 +559,11 @@ inline bool LoadCampaignSaveJson(const std::string& text, CampaignSave& out, std
         return true;
     };
     if (!vec(bj->Find("own_enu_m"), b.own)) return fail("battery.own_enu_m");
+    b.own_destroyed = Flag(*bj, "own_destroyed");
     b.deployed = Flag(*bj, "deployed", true);
+    if (const json::Value* ms = bj->Find("merged")) {
+        for (const json::Value& m : ms->items) b.merged.push_back(m.string);
+    }
     if (const json::Value* vs = bj->Find("vehicles")) {
         for (const json::Value& x : vs->items) {
             SavedVehicle v;
@@ -546,6 +572,8 @@ inline bool LoadCampaignSaveJson(const std::string& text, CampaignSave& out, std
             v.missiles = static_cast<int>(Num(x, "missiles", -1.0));
             v.stock = Num(x, "stock", -1.0);
             v.fuel_l = Num(x, "fuel_l", -1.0);
+            v.destroyed = Flag(x, "destroyed");
+            v.merged_from = Str(x, "merged_from");
             b.vehicles.push_back(v);
         }
     }
@@ -561,6 +589,14 @@ inline bool LoadCampaignSaveJson(const std::string& text, CampaignSave& out, std
     b.at = Str(*bj, "at");
     b.arrived_h = Num(*bj, "arrived_h", -1.0);
     if (const json::Value* g = bj->Find("crew_grades")) save_json::ReadCrewGrades(*g, b.crew_grades);
+    if (const json::Value* n = bj->Find("needs")) {
+        b.has_needs = true;
+        b.needs.awake_h = Num(*n, "awake_h", b.needs.awake_h);
+        b.needs.debt_h = Num(*n, "debt_h", b.needs.debt_h);
+        b.needs.since_meal_h = Num(*n, "since_meal_h", b.needs.since_meal_h);
+        b.needs.rest_by_day = Flag(*n, "rest_by_day");
+        b.needs.morale = Num(*n, "morale", b.needs.morale);
+    }
     b.regiment_cp = Str(*bj, "regiment_cp");
     b.relay_place = Str(*bj, "relay_place");
     b.relay_via = Str(*bj, "relay_via");
@@ -614,6 +650,7 @@ inline bool NewCampaign(const CampaignsData& c, const std::string& adversary, co
     def.seams = true;
     def.briefings = c.briefings;
     def.post_siting = c.post_siting;
+    def.needs = c.needs;
     if (!a->osa_mission.empty()) {
         def.osa_scenario = data_dir + "/" + a->osa_mission;
         def.osa_callsign = a->osa_callsign;
@@ -627,6 +664,7 @@ inline bool NewCampaign(const CampaignsData& c, const std::string& adversary, co
     header.seat = seat;
     header.briefings = c.briefings;
     header.post_siting = c.post_siting;
+    header.needs = c.needs;
     header.osa_mission = a->osa_mission;
     header.osa_callsign = a->osa_callsign;
     return true;
@@ -647,6 +685,7 @@ inline MissionSessionDef ResumeCampaign(const CampaignSave& save, const std::str
     def.briefing_due = save.kind == "briefing";
     def.briefings = save.briefings;
     def.post_siting = save.post_siting;
+    def.needs = save.needs;
     def.standing = &save.standing;  // O5
     if (!save.osa_mission.empty()) {
         def.osa_scenario = data_dir + "/" + save.osa_mission;

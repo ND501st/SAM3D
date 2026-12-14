@@ -1,5 +1,6 @@
 // The game's campaign saved at its seams and resumed (track O, O1): simcore/campaign/battery_state.hpp,
 // simcore/campaign/campaign_save.hpp and MissionSession's resume path.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <sstream>
@@ -93,6 +94,56 @@ SC_TEST("campaign save (O1): a held task is ready from the start; its sectors ar
             if (sh.callsign == sv.id) SC_EXPECT(sh.missiles == 3);
         }
     }
+}
+
+SC_TEST("campaign save (O1): a save from before the battery had its ATZ: the ATZ joins it beside the TZM as saved, full") {
+    ScenarioDef def;
+    ConsoleData console;
+    std::string e;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_mission_cover.json", kData, def, console, &e));
+    campaign::BatteryState st;
+    st.present = true;
+    st.local_h = 21.5;
+    st.day_of_year = def.clock.day_of_year + 1;
+    st.own = def.unit_position + Vec3{3000.0, 1000.0, 0.0};
+    Vec3 tzm_at;
+    for (const BatteryVehicleDef& v : def.battery_vehicles) {
+        if (v.own || v.kind == BatteryVehicleKind::Fuel) continue;  // the old save has no ATZ
+        campaign::SavedVehicle sv;
+        sv.id = v.id;
+        sv.position = v.start + Vec3{3000.0, 1000.0, 0.0};
+        if (v.kind == BatteryVehicleKind::Reload) {
+            sv.stock = 7.0;
+            tzm_at = sv.position;
+        }
+        st.vehicles.push_back(sv);
+    }
+    campaign::ApplyBatteryState(def, st);
+    ScenarioRunner r(std::move(def), std::move(console));
+    const Battery::Vehicle* atz = FindVehicle(r, "ATZ");
+    const Battery::Vehicle* tzm = FindVehicle(r, "TZM");
+    SC_EXPECT(atz != nullptr && tzm != nullptr);
+    if (atz == nullptr || tzm == nullptr) return;
+    const double off = std::hypot(atz->position.x - tzm_at.x, atz->position.y - tzm_at.y);
+    std::printf("    the ATZ %.0f m from the TZM as saved, %.0f l aboard\n", off, atz->stock);
+    SC_EXPECT_NEAR(off, campaign::kUnsavedBesideM, 1.0);
+    SC_EXPECT_NEAR(atz->stock, r.GetBattery()->Tactics().fuel_truck_capacity_l, 1e-9);
+    SC_EXPECT_NEAR(tzm->stock, 7.0, 1e-9);
+    // A save that has it keeps what it had.
+    campaign::BatteryState again = st;
+    campaign::SavedVehicle a;
+    a.id = "ATZ";
+    a.position = tzm_at + Vec3{0.0, 200.0, 0.0};
+    a.stock = 1234.0;
+    again.vehicles.push_back(a);
+    ScenarioDef def2;
+    ConsoleData console2;
+    SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_mission_cover.json", kData, def2, console2, &e));
+    campaign::ApplyBatteryState(def2, again);
+    ScenarioRunner r2(std::move(def2), std::move(console2));
+    atz = FindVehicle(r2, "ATZ");
+    SC_EXPECT(atz != nullptr && std::hypot(atz->position.x - a.position.x, atz->position.y - a.position.y) < 1.0);
+    if (atz != nullptr) SC_EXPECT_NEAR(atz->stock, 1234.0, 1e-9);
 }
 
 SC_TEST("campaign save (O1): the rebels' campaign saved in the evening comes back to the same war, battery and hour") {
@@ -231,3 +282,138 @@ SC_TEST("campaign save (O7): the rest place's post that relays by its line is ca
     SC_EXPECT(campaign::LoadCampaignSaveJson(campaign::CampaignSaveJson(s), back, &e));
     SC_EXPECT(back.battery.relay_place.empty() && back.battery.relay_via.empty());
 }
+
+SC_TEST("crew needs (19.2): sleep owed, meals and the night, by hand: what they multiply the crews' work by") {
+    campaign::NeedsRules r;
+    std::string e;
+    SC_EXPECT(campaign::LoadNeedsRules(kData, "gameplay/crew_needs.json", r, &e));
+    if (!e.empty()) std::printf("    %s\n", e.c_str());
+    // From reveille at 05:00, rested and unfed, to 21:00: 16 h awake, fed at 07, 13 and 19, owed 16 h x 7/24.
+    campaign::CrewNeeds n{0.0, 0.0, 0.0, false, 0.7};
+    campaign::LiveThrough(n, r, 5.0, 21.0, false);
+    SC_EXPECT_NEAR(n.awake_h, 16.0, 1e-9);
+    SC_EXPECT_NEAR(n.since_meal_h, 2.0, 1e-9);
+    SC_EXPECT_NEAR(n.debt_h, 16.0 * 7.0 / 24.0, 1e-9);
+    SC_EXPECT_NEAR(campaign::NeedsFactor(n, r, 21.0), 1.0, 1e-9);  // an ordinary day's owed sleep slows nobody
+    // Then the night's window (22-05) asleep: awake again from 05, the debt paid down by 7 h x 0.85.
+    campaign::LiveThrough(n, r, 21.0, 29.0, false);
+    SC_EXPECT_NEAR(n.awake_h, 0.0, 1e-9);
+    const double owed = 16.0 * 7.0 / 24.0 + 8.0 * 7.0 / 24.0 - 7.0 * 0.85;
+    SC_EXPECT_NEAR(n.debt_h, owed, 1e-9);
+    // A raid at 02:00 costs an hour of the night (10 h owed, so that neither night pays it all off).
+    campaign::CrewNeeds a = campaign::CrewNeeds{0.0, 10.0, 0.0, false, 0.7}, b = a;
+    campaign::LiveThrough(a, r, 22.0, 29.0, false);
+    campaign::LiveThrough(b, r, 22.0, 29.0, false, {26.0});
+    SC_EXPECT_NEAR(b.debt_h - a.debt_h, 0.85, 1e-9);
+    // Rest moved to the day (the enemy by night): asleep 09-16 at 0.6 of its worth, awake the night.
+    campaign::CrewNeeds day{0.0, 3.0, 0.0, true, 0.7};
+    campaign::LiveThrough(day, r, 5.0, 29.0, false);
+    SC_EXPECT_NEAR(day.debt_h, 3.0 + 24.0 * 7.0 / 24.0 - 7.0 * 0.6, 1e-9);
+    SC_EXPECT_NEAR(day.awake_h, 13.0, 1e-9);        // up since 16:00
+    SC_EXPECT_NEAR(day.since_meal_h, 6.0, 1e-9);    // fed at 16 and 23, not at the sleepers' 13
+    // On duty all night and day: 30 h awake, no sleep; at 04:00 the body's low: slower, up to the cap.
+    // Morale: two vehicles lost and five raids near: 0.7 - 0.3 - 0.05 = 0.35, under the 0.5 it starts to slow at; a kill lifts
+    // it; a day heals 0.05 of what is lost.
+    campaign::CrewNeeds m;
+    campaign::MoraleEvents(m, r, 5, 2, 0);
+    SC_EXPECT_NEAR(m.morale, 0.35, 1e-9);
+    SC_EXPECT_NEAR(campaign::NeedsFactor(campaign::CrewNeeds{0.0, 0.0, 0.0, false, 0.35}, r, 12.0), 1.0 + 0.15 * 0.6, 1e-9);
+    SC_EXPECT(campaign::NeedsWords(m, r).find("shaken") != std::string::npos);
+    campaign::MoraleEvents(m, r, 0, 0, 1);
+    SC_EXPECT_NEAR(m.morale, 0.4, 1e-9);
+    campaign::LiveThrough(m, r, 5.0, 29.0, false);
+    SC_EXPECT_NEAR(m.morale, 0.45, 1e-9);
+    campaign::CrewNeeds d{0.0, 0.0, 0.0, false, 0.7};
+    campaign::LiveThrough(d, r, 5.0, 35.0, true);
+    SC_EXPECT_NEAR(d.awake_h, 30.0, 1e-9);
+    const double f = 1.0 + (30.0 - 16.0) * 0.04 + (30.0 * 7.0 / 24.0 - 5.5) * 0.03 + std::max(0.0, d.since_meal_h - 6.0) * 0.02;
+    SC_EXPECT_NEAR(campaign::NeedsFactor(d, r, 35.0), std::min(2.0, f), 1e-9);
+    SC_EXPECT(campaign::NeedsFactor(d, r, 28.0) > campaign::NeedsFactor(d, r, 35.0));  // the low hours
+    SC_EXPECT(campaign::NeedsWords(d, r).find("awake 30 h") == 0 && campaign::NeedsWords(campaign::CrewNeeds(), r).empty());
+}
+
+SC_TEST("crew needs (19.2): the campaign's session carries them, slows the crews by them and saves them") {
+    campaign::CampaignsData cd;
+    std::string e;
+    SC_EXPECT(campaign::LoadCampaignsData(kData, "campaign/campaigns.json", cd, &e));
+    SC_EXPECT(cd.needs == "gameplay/crew_needs.json");
+    campaign::MissionSessionDef md;
+    campaign::CampaignSave header;
+    SC_EXPECT(campaign::NewCampaign(cd, "rebels", kData, "battery_commander", md, header, &e));
+    SC_EXPECT(md.needs == cd.needs && header.needs == cd.needs);
+    campaign::MissionSession a;
+    SC_EXPECT(a.Start(md, kData, &e));
+    if (a.Campaign() == nullptr) {
+        std::printf("    %s\n", e.c_str());
+        return;
+    }
+    SC_EXPECT(a.NeedsOn() && a.Runner().NeedsFactor() >= 1.0);
+    const double awake0 = a.Needs().awake_h;
+    SC_EXPECT(awake0 > 0.0);  // awake since the morning's reveille
+    for (int i = 0; i < 1200; ++i) a.Step(0.5);
+    const campaign::BatteryState s = a.BatteryNow();
+    SC_EXPECT(s.has_needs && s.needs.awake_h >= awake0);
+    // A save from a tired evening: the resumed crews slower, the save read back.
+    campaign::CampaignSave saved = header;
+    saved.battery = s;
+    saved.battery.needs.debt_h = 20.0;
+    saved.kind = "briefing";
+    saved.adversary = "rebels";
+    saved.air_war = airwar::SaveCampaignJson(*a.Campaign(), a.TheatreFile(), a.FactionFile());
+    campaign::CampaignSave loaded;
+    SC_EXPECT(campaign::LoadCampaignSaveJson(campaign::CampaignSaveJson(saved), loaded, &e));
+    SC_EXPECT(loaded.needs == cd.needs && loaded.battery.has_needs);
+    SC_EXPECT_NEAR(loaded.battery.needs.debt_h, 20.0, 1e-9);
+    // Resumed tired: the crews slowed, and a vehicle commander says so on the battery net (heard, not shown).
+    campaign::MissionSession b;
+    SC_EXPECT(b.Start(campaign::ResumeCampaign(loaded, kData), kData, &e));
+    if (b.Campaign() == nullptr) {
+        std::printf("    %s\n", e.c_str());
+        return;
+    }
+    SC_EXPECT(b.Runner().NeedsFactor() > 1.0 && b.TiredReports() == 1);
+    b.Step(0.1);  // the launchers' crews too, once the battery's fire is up
+    SC_EXPECT(b.Runner().GetBatteryFire() == nullptr || b.Runner().GetBatteryFire()->NeedsFactor() == b.Runner().NeedsFactor());
+    bool heard = false;
+    for (int i = 0; i < 1200 && !heard; ++i) {
+        b.Step(0.1);
+        for (const ScenarioRunner::RadioMessage& x : b.Runner().RadioLog()) heard = heard || (x.net == "battery net" && x.text.find("Expect slower work") != std::string::npos);
+    }
+    SC_EXPECT(heard);
+}
+
+SC_TEST("crew experience (19.4): the battery's crews rise a class for every three aircraft it downs, in the campaign's session") {
+    campaign::CampaignsData cd;
+    std::string e;
+    SC_EXPECT(campaign::LoadCampaignsData(kData, "campaign/campaigns.json", cd, &e));
+    campaign::MissionSessionDef md;
+    campaign::CampaignSave header;
+    SC_EXPECT(campaign::NewCampaign(cd, "rebels", kData, "battery_commander", md, header, &e));
+    campaign::MissionSession a;
+    SC_EXPECT(a.Start(md, kData, &e));
+    if (a.Campaign() == nullptr) {
+        std::printf("    %s\n", e.c_str());
+        return;
+    }
+    const std::vector<ScenarioCrew> own = a.Runner().Def().crew;
+    SC_EXPECT(!own.empty() && a.Runner().CrewExperience() == 0);
+    a.MutableCampaign()->SetCrewTier("class1");  // one step above the class2 the battery starts at
+    a.Step(0.1);
+    SC_EXPECT(a.Runner().CrewExperience() == 1);
+    bool raised = false;
+    for (std::size_t i = 0; i < own.size(); ++i) {
+        if (own[i].skill == "class2") raised = raised || a.Runner().Def().crew[i].skill == "class1";
+        if (own[i].skill == "class3") raised = raised || a.Runner().Def().crew[i].skill == "class2";
+    }
+    SC_EXPECT(raised);
+    a.Runner().SetCrewExperience(9);
+    SC_EXPECT(a.Runner().CrewExperience() == 4);
+    for (const ScenarioCrew& c : a.Runner().Def().crew) SC_EXPECT(c.skill.empty() || c.skill == "master");
+    a.Step(0.1);  // the battery's fire up: the launchers' crews quicker with it
+    a.Runner().SetCrewExperience(2);
+    SC_EXPECT(a.Runner().GetBatteryFire() == nullptr || a.Runner().GetBatteryFire()->Shooters().empty() ||
+              a.Runner().GetBatteryFire()->Shooters().front().time_scale < 1.0);
+    a.Runner().SetCrewExperience(0);
+    for (std::size_t i = 0; i < own.size(); ++i) SC_EXPECT(a.Runner().Def().crew[i].skill == own[i].skill);
+}
+

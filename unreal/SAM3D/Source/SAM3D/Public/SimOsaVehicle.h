@@ -195,6 +195,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SAM3D|Cabin")
 	double StandingReachCm = 220.0;
 
+	/** How far round a seated crewman turns his head and shoulders (degrees either way): 0096-9M2 behind the operator's
+	 *  seat is 139-158 degrees round from his eye (SAM3D's figure, measured on the cabin data). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SAM3D|Cabin")
+	double SeatedTurnDeg = 165.0;
+
+	/** A control of his seat's this near his eye (cm) he works turned on his seat up to SeatedTurnDeg; further, past 130
+	 *  degrees he gets up for it (the 0096-9M2's buttons are 0.75-0.85 m off; SAM3D's figure). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SAM3D|Cabin")
+	double SeatedReachCm = 90.0;
+
 	/** HUD drawn for the possessing player (crosshair and control names in the cabin). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SAM3D|Cabin")
 	TSubclassOf<class AHUD> CabinHUDClass;
@@ -539,6 +549,7 @@ private:
 	/** A job's switch clicked inside (the AB-1's, the PAB-2's case): he is walked out to it and works it there. */
 	FString PendingJob;
 	int32 PendingJobDirection = 1;
+	int32 PendingJobPosition = INDEX_NONE;
 	/** The body seen from outside: the hull shown, the closed compartment hidden, the daylight in. */
 	bool bOutsideLook = false;
 	/** The job objects on the ground (the AB-1 set, the aiming circle), by place id. */
@@ -563,11 +574,13 @@ private:
 	bool GoBody(USimWorldSubsystem* Sim, const simcore::MoveGoal& Goal);
 	/** The led walk's camera, and what he becomes when it ends. */
 	void FollowGuide(USimWorldSubsystem* Sim, float DeltaSeconds);
+	/** X while led: he stops where he stands on the ground and walks on himself; false (FeedbackText says why) mid-climb. */
+	bool StopGuided(USimWorldSubsystem* Sim);
 	/** The body's place and feet to simcore (and the server). */
 	void ReportBody(USimWorldSubsystem* Sim);
 	void SetOutsideLook(bool bOutside);
 	/** A cabin control clicked: a job outside walks him out to it first; anything else is clicked. */
-	ESimPlayerActionResult ClickOrGoOut(int32 Item, int32 Direction);
+	ESimPlayerActionResult ClickOrGoOut(int32 Item, int32 Direction, int32 Position = INDEX_NONE);
 	void UpdateJobMarkers(USimWorldSubsystem* Sim);
 	/** The vehicle's frame (cm) <-> simcore's body frame (m: x right, y forward, z up). */
 	static simcore::Vec3 ToBodyM(const FVector& VehicleCm) { return simcore::Vec3{VehicleCm.Y / 100.0, VehicleCm.X / 100.0, VehicleCm.Z / 100.0}; }
@@ -646,6 +659,8 @@ private:
 	double LookYawDeg = 0.0;
 	double LookPitchDeg = 0.0;
 	int32 HoveredItem = INDEX_NONE;
+	/** The hovered control's own button under the cross (the position it sets), INDEX_NONE for a plain click. */
+	int32 HoveredButton = INDEX_NONE;
 	int32 DraggedWheel = INDEX_NONE;
 	/** A spring lever held by a mouse button (ВЛЕВО — ВПРАВО): let go when that button comes up. */
 	int32 HeldLever = INDEX_NONE;

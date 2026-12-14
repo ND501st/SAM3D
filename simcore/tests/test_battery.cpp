@@ -175,6 +175,59 @@ SC_TEST("battery: a halt every 3.5 h on the march, up to 1 h long, by day or nig
     }
 }
 
+SC_TEST("battery: on the march the launchers search on the move in turns, one at a time, under a raid warning too (voenizdat_osa_1991 p233)") {
+    BatteryTactics tac = Tactics();
+    SC_EXPECT_NEAR(tac.march_search_turn_s, 1800.0, 1e-9);
+    SC_EXPECT_NEAR(tac.march_searchers, 1.0, 1e-9);
+    Battery b(tac, Vehicles());
+    b.SetDriveOwn(true);
+    double t = 100.0;
+    const std::vector<std::string> launchers = {"21", "22", "23", "24"};
+    for (const std::string& id : launchers) SC_EXPECT(b.SearchesOnMarch(id, t));  // no march ordered yet
+    b.Order(MarchNorth(400.0), t);
+    SC_EXPECT(b.MarchRoster() == launchers);  // the TZM and the post are not in the turns
+    // Each half hour from the order the next launcher in the order of march takes the search; the others drive with
+    // their power off. After the fourth, the first again.
+    for (int turn = 0; turn < 6; ++turn) {
+        const double at = t + 1800.0 * turn + 900.0;
+        int searching = 0;
+        for (std::size_t i = 0; i < launchers.size(); ++i) {
+            const bool on = b.SearchesOnMarch(launchers[i], at);
+            searching += on ? 1 : 0;
+            SC_EXPECT(on == (i == static_cast<std::size_t>(turn % 4)));
+        }
+        SC_EXPECT(searching == 1);
+    }
+    SC_EXPECT(b.SearchesOnMarch("TZM", t + 2000.0) && b.SearchesOnMarch("PU-12", t + 2000.0));
+    // A raid warning standing for hours opens the column; the turns hold (a crew searches out of its turn only for a
+    // target near it: the runner's). A call sign finds its launcher's turn as its id does.
+    b.SetAirThreat(true, t + 2000.0);
+    SC_EXPECT(!b.SearchesOnMarch("21", t + 2100.0) && b.SearchesOnMarch("22", t + 2100.0));
+    const Battery::Vehicle* second = b.Find("22");
+    if (second != nullptr) SC_EXPECT(b.SearchesOnMarch(second->def.callsign, t + 2100.0) && !b.SearchesOnMarch(second->def.callsign, t + 4000.0));
+    // The doctrine's search only when warned (21.3, against an enemy whose ELINT finds a radar on the road): with no
+    // warning no launcher in the turns searches; warned, the turns as before. The TZM and the post are not in the turns.
+    b.SetMarchSearch(Battery::MarchSearch::Warned);
+    for (const std::string& id : launchers) SC_EXPECT(!b.SearchesOnMarch(id, t + 2100.0, false));
+    SC_EXPECT(!b.SearchesOnMarch("21", t + 2100.0, true) && b.SearchesOnMarch("22", t + 2100.0, true));
+    SC_EXPECT(b.SearchesOnMarch("TZM", t + 2100.0, false));
+    b.SetMarchSearch(Battery::MarchSearch::Turns);
+    SC_EXPECT(b.SearchesOnMarch("22", t + 2100.0, false));  // the turns hold, warning or not
+    // Two at a time: the pairs take turns.
+    BatteryTactics two = tac;
+    two.march_searchers = 2.0;
+    Battery b2(two, Vehicles());
+    b2.Order(MarchNorth(400.0), 0.0);
+    SC_EXPECT(b2.SearchesOnMarch("21", 10.0) && b2.SearchesOnMarch("22", 10.0) && !b2.SearchesOnMarch("23", 10.0));
+    SC_EXPECT(!b2.SearchesOnMarch("21", 1810.0) && b2.SearchesOnMarch("23", 1810.0) && b2.SearchesOnMarch("24", 1810.0));
+    // The turns off: every launcher searches the whole march, as before.
+    BatteryTactics off = tac;
+    off.march_search_turn_s = 0.0;
+    Battery b3(off, Vehicles());
+    b3.Order(MarchNorth(400.0), 0.0);
+    for (const std::string& id : launchers) SC_EXPECT(b3.SearchesOnMarch(id, 5000.0));
+}
+
 namespace {
 
 std::string BatteryScenario(const std::string& extra_trigger) {

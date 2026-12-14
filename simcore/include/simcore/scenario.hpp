@@ -428,8 +428,14 @@ struct ScenarioDef {
     bool has_supply = false;
     campaign::LogisticsValues logistics;
     std::string supply_siding = "tech_battery";
+    // "rear_depot": the war's object the rear's trains to the technical battery load at (a mission session routes them on
+    // the country's railways, roadmap 18.4; "" none).
+    std::string supply_rear;
     int siding_tested = 0;    // at the technical battery at the start (the day's situation)
     int siding_untested = 0;
+    // "fuel_depots": the places on the roads the battery's fuel truck (the ATZ) fills at; the battery commander sends it to
+    // the nearest on the roads he knows (empty: no ATZ runs).
+    std::vector<std::string> fuel_depots;
     // The regiment's task to the battery (roadmap 14.1, 14.3; campaign/battery_task.hpp, battery_plan.hpp): "task":
     // {"file": ..., "given_s": ..., "means": "radio" | "in_person"}. The battery commander plans it by the textbook's
     // sequence (data/campaign/battery_plan.json) and the battery's orders follow from his plan.
@@ -3023,8 +3029,9 @@ private:
         const std::string p = "supply";
         std::string file = "campaign/logistics.json", error;
         double tested = 0.0, untested = 0.0;
-        if (!s->Is(json::Type::Object) || !Keys(*s, p, {"logistics", "siding", "tested", "untested", "notes"}) ||
+        if (!s->Is(json::Type::Object) || !Keys(*s, p, {"logistics", "siding", "tested", "untested", "fuel_depots", "rear_depot", "notes"}) ||
             !OptionalString(*s, p, "logistics", file) || !OptionalString(*s, p, "siding", out.supply_siding) ||
+            !OptionalString(*s, p, "rear_depot", out.supply_rear) ||
             !OptionalNumber(*s, p, "tested", tested) || !OptionalNumber(*s, p, "untested", untested)) {
             return message_.empty() ? Fail(p, "expected an object") : false;
         }
@@ -3037,6 +3044,18 @@ private:
             for (const BatteryVehicleDef& v : out.battery_vehicles) tzm = tzm || (v.id == c.vehicle && v.kind == BatteryVehicleKind::Reload);
         }
         if (!tzm) return Fail(p, "the battery needs a TZM whose commander hears its orders (battery.by_means)");
+        // The ATZ's depots (roadmap 17.4): each a place on the roads, and a fuel truck on the battery net to send there.
+        out.fuel_depots.clear();
+        if (!StringList(*s, p, "fuel_depots", out.fuel_depots, [&out](const std::string& id) {
+                return out.nav->GetAnchors().Find(id) != nullptr ? std::string() : "no place called '" + id + "' on the roads";
+            })) {
+            return false;
+        }
+        bool atz = false;
+        for (const command::OrderVehicle& c : out.battery_crews) {
+            for (const BatteryVehicleDef& v : out.battery_vehicles) atz = atz || (v.id == c.vehicle && v.kind == BatteryVehicleKind::Fuel);
+        }
+        if (!out.fuel_depots.empty() && !atz) return Fail(Join(p, "fuel_depots"), "the battery needs a fuel truck whose driver hears its orders (battery.by_means)");
         out.siding_tested = static_cast<int>(tested);
         out.siding_untested = static_cast<int>(untested);
         out.has_supply = true;

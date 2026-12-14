@@ -21,10 +21,15 @@ LAYOUT = json.loads((REPO / "data" / "cabins" / "osa_ak.json").read_text(encodin
 
 # panel id -> trace module
 FACES = {"gyro_panel": "sl1m_trace", "sp2m_panel": "sp2m_trace", "sl3m_panel": "sl3m_trace", "sp1m_panel": "sp1m_trace",
-         "sp3m_panel": "sp3m_trace"}
+         "sp3m_panel": "sp3m_trace", "pwr_cabinet": "cabinet0096_trace"}
 # parts an item may stand on: plates and fields that carry other parts (the OR-11M's field of openings holds its lamps)
 CARRIERS = {"black_panel", "sockets", "plate", "nameplate", "latch_plate", "data_plate", "bar", "divider", "block", "frame",
             "dial_block", "label", "text", "rule", "panel", "cover_frame"}
+# a face's own parts that carry an item at their tip or on their top (0096's lamp holders carry the lamps' lenses, its
+# capsules the buttons and toggles)
+FACE_CARRIERS = {"pwr_cabinet": {"knob", "capsule"}}
+# faces whose CONTROL_MM is the part each control is (cabinet0096_trace's CONTROL_READ), not a place the mesh never modelled
+PLACES_ARE_PARTS = {"pwr_cabinet"}
 TOL_MM = 0.6
 
 
@@ -89,13 +94,15 @@ def test_every_game_part_has_its_item_at_its_centre(panel):
 @pytest.mark.parametrize("panel", sorted(FACES))
 def test_no_item_stands_on_a_part_the_mesh_draws(panel):
     T, parts = _trace(panel)
-    places = getattr(T, "CONTROL_MM", {})
+    # A place the trace never modelled (CONTROL_MM) is kept clear by the trace's own test; but where a face's CONTROL_MM
+    # names the part each control is (the 0096's, PLACES_ARE_PARTS), the item stands on that part and is checked here.
+    places = {} if panel in PLACES_ARE_PARTS else getattr(T, "CONTROL_MM", {})
     for item, at in _items(panel):
         if item in places:
-            continue                    # the trace's own test keeps its places clear
+            continue
         x, y = _to_mm(T, *at)
         for p in parts:
-            if p.get("game") or p["kind"] in CARRIERS or p["kind"] == "screw":
+            if p.get("game") or p["kind"] in CARRIERS or p["kind"] in FACE_CARRIERS.get(panel, ()) or p["kind"] == "screw":
                 continue
             assert not _covers(p, x, y), (panel, item, (round(x, 1), round(y, 1)), p["kind"], _centre(p))
 

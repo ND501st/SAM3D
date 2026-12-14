@@ -294,6 +294,10 @@
       "notes": "The last step (ПУСК) is the deputy's; the task is the armed circuit." },
     { "id": "silent", "name": "Radars silent", "conditions": [ { "subsystem": "soc_transmitter", "is": "off" }, { "subsystem": "ssc_transmitter", "is": "off" } ], "source": "sam3d", "confidence": "estimate" },
     { "id": "stowed", "name": "Stowed for the march", "conditions": [ { "subsystem": "apu_free", "is": "off" }, { "subsystem": "ssc_transmitter", "is": "off" }, { "subsystem": "soc_transmitter", "is": "off" }, { "subsystem": "tov_camera", "is": "off" } ], "source": "sam3d", "confidence": "estimate" },
+    { "id": "cold_on_march", "name": "Out of its turn on the march: the search off and the turbine shut down",
+      "conditions": [ { "subsystem": "soc_transmitter", "is": "off" }, { "subsystem": "gta", "is": "off" } ],
+      "source": "voenizdat_osa_1991 p233 (part of the crews search on the march, in turns); p17 (the turbine's 2 h in a 250 km march); mon_2112_80 p20 (the GTA the only supply on the move)", "confidence": "medium",
+      "notes": "Not 'cold': its power off is met by shedding the loads with the turbine still burning fuel (the playtest's 8.4)." },
     { "id": "cold", "name": "Everything off", "conditions": [ { "subsystem": "power", "is": "off" }, { "subsystem": "hv_ready", "is": "off" } ], "source": "sam3d", "confidence": "estimate" }
   ],
 
@@ -324,7 +328,7 @@
     { "input": "range_pulled", "set_by": "engagement model (the EM tracking radar's range gate taken by a repeater)", "seats": ["operator"], "needs": [],
       "knowledge": "The target's mark and the jamming pulse splitting on the range indicator", "source": "voenizdat_osa_1991 p80-81, p258-259", "confidence": "high" },
     { "input": "launch_hold", "set_by": "launcher", "seats": [], "needs": [], "knowledge": "The pair's launch interval", "source": "samsim_thread (ePap)", "confidence": "medium" },
-    { "input": "fuel_power_cut", "set_by": "fuel model", "seats": ["driver"], "needs": [], "knowledge": "Refuel before the tank runs dry (order_refuel)", "source": "sam3d", "confidence": "estimate" },
+    { "input": "fuel_power_cut", "unmet_ru": "топливо на исходе, остаток — на марш", "unmet_en": "low on fuel, the rest is kept for driving", "set_by": "fuel model", "seats": ["driver"], "needs": [], "knowledge": "Refuel before the tank runs dry (order_refuel)", "source": "sam3d", "confidence": "estimate" },
     { "input": "tzm_alongside", "unmet_ru": "ТЗМ не подошла", "unmet_en": "The TZM isn't alongside", "set_by": "battery (the TZM)", "seats": ["commander"], "needs": [], "knowledge": "Requested on the battery net (request_tzm)", "source": "sam3d", "confidence": "estimate" },
     { "input": "fuel_truck_alongside", "unmet_ru": "Заправщик не подошёл", "unmet_en": "The fuel truck isn't alongside", "set_by": "battery (the fuel truck)", "seats": ["commander"], "needs": [], "knowledge": "Requested on the battery net", "source": "sam3d", "confidence": "estimate" },
     { "input": "external_power", "unmet_ru": "Внешнего питания нет", "unmet_en": "No external power", "set_by": "prepared position", "seats": [], "needs": [], "knowledge": "The grid at a prepared position", "source": "sam3d", "confidence": "estimate" },

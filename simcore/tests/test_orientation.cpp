@@ -354,6 +354,53 @@ SC_TEST("orientation: a player commander starts his compass work from the crew m
     SC_EXPECT(owed(*k, 1));  // the helper has him out to set it up
 }
 
+SC_TEST("orientation: the power lost loses the halt's orientation: the NPC commander has it oriented again, and so does a player's order") {
+    // The owner's campaign (1 Dec 2026): after the fuel's power cut «Ориентировать машину!» was skipped as done, again and
+    // again, the halt's orientation kept though the gyro had lost its heading.
+    auto r = Load(Osa("", 50.0, "", true));
+    SC_EXPECT(r != nullptr);
+    if (!r) return;
+    const ConsoleData& c = r->Console();
+    r->GiveCrewOrder("order_k_boyu");
+    for (int i = 0; i < 12000 && !r->OrientedAtHalt(); ++i) r->Step(0.1);
+    SC_EXPECT(r->OrientedAtHalt() && r->Engagement().Oriented());
+    Run(*r, 30.0, 0.1);
+    const auto power_cycle = [&](const char* who) {
+        r->Console().panel.Set("pwr.gta", 0);  // the turbine stopped: no power
+        Run(*r, 5.0, 0.1);
+        SC_EXPECT(!c.equipment.IsReady("power") && !r->Engagement().Oriented());
+        SC_EXPECT(!r->OrientedAtHalt() && c.equipment.GetInput("qc_known"));  // the Qc stays: the vehicle has not moved
+        SC_EXPECT(r->GiveCrewOrder("order_gta"));  // the driver starts it again and erects the gyro (АРРЕТИР.)
+        for (int i = 0; i < 6000 && !c.equipment.IsReady("gyro_erected"); ++i) r->Step(0.1);
+        SC_EXPECT(c.equipment.IsReady("gyro_erected"));
+        std::printf("    %s: the gyro up again at %.0f s\n", who, r->Time());
+    };
+    power_cycle("the NPC commander");
+    for (int i = 0; i < 6000 && !r->OrientedAtHalt(); ++i) r->Step(0.1);
+    SC_EXPECT(r->OrientedAtHalt() && r->Engagement().Oriented());  // he ordered it himself
+    // A player in his seat: his order has the deputy orient it again.
+    Run(*r, 30.0, 0.1);
+    SC_EXPECT(r->TakeSeat("commander", "player"));
+    power_cycle("the player");
+    SC_EXPECT(!r->OrientedAtHalt());
+    ScenarioRunner::OrderCheck why;
+    SC_EXPECT(r->TryCrewOrder("order_orient", &why));
+    for (int i = 0; i < 6000 && !r->OrientedAtHalt(); ++i) r->Step(0.1);
+    std::printf("    the player's order: oriented again at %.0f s\n", r->Time());
+    SC_EXPECT(r->OrientedAtHalt() && r->Engagement().Oriented());
+    // Oriented, his order is carried out again (the gyro drifts over a long halt), not skipped.
+    const auto drills = [&] {
+        int n = 0;
+        for (const DebriefEntry& d : r->Log().Entries()) n += d.kind == DebriefEntry::Kind::Started && d.what == "orient_vehicle" ? 1 : 0;
+        return n;
+    };
+    const int before = drills();
+    SC_EXPECT(r->TryCrewOrder("order_orient", &why));
+    Run(*r, 3.0, 0.1);
+    std::printf("    orient_vehicle drills started: %d, then %d\n", before, drills());
+    SC_EXPECT(drills() > before);
+}
+
 SC_TEST("orientation: МК — ГПК — АК off ГПК loses the gyro's heading; back at ГПК it must be oriented again (voenizdat_osa_1991 p50)") {
     auto r = Load(Osa("deployed", 45.0, "", false));
     SC_EXPECT(r != nullptr);

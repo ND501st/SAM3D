@@ -276,7 +276,8 @@ def knob(b, p):
 def knob_green(b, p):
     H = p['h']
     lathe(b, p['c'], 0.0, [(12.4, 0.0), (12.4, H - 4.0), (10.5, H - 3.0), (9.0, H - 3.0)], DARK, seg=18)
-    lathe(b, p['c'], H - 3.0, [(8.8, 0.0), (8.0, 1.8), (5.0, 3.0), (0.0, 3.4)], GREEN, seg=16)
+    if not p.get('game'):                                                                               # the cabin draws a game lamp's lens
+        lathe(b, p['c'], H - 3.0, [(8.8, 0.0), (8.0, 1.8), (5.0, 3.0), (0.0, 3.4)], GREEN, seg=16)
 
 
 def lamp_ring(b, p):
@@ -312,6 +313,8 @@ def capsule(b, p):
 
 def cap_button(b, p):
     h0 = T.Z['capsule'] + 0.7
+    if p.get('game'):
+        return                                                                                          # the cabin draws a game button, its white ring too
     lathe(b, p['c'], h0, [(9.0, 0.0), (9.0, 0.3), (7.6, 0.3)], WHITE, seg=16)
     lathe(b, p['c'], h0, [(6.8, 0.0), (6.8, p['h'] - h0 - 3.0), (5.0, p['h'] - h0 - 0.8), (0.0, p['h'] - h0)], RED, seg=14)
 
@@ -325,12 +328,17 @@ def cap_toggle(b, p):
     c = p['c']
     h0 = T.Z['capsule'] + 0.7
     lathe(b, c, h0, [(8.0, 0.0), (8.0, 0.3), (6.8, 0.3)], WHITE, seg=14)
+    if p.get('game'):
+        return                                                                                          # the cabin draws a game toggle: its nut and lever
     lathe(b, c, h0, [(6.0, 0.0), (6.0, 2.0), (4.5, 3.0), (0.0, 3.0)], STEEL, seg=12)
     lever(b, c, (c[0], c[1] + 6.5), h0 + 2.5, p['h'])
 
 
 def tov(b, p):
     c = p['c']
+    if p.get('game'):                                                                                   # the cabin draws a game toggle's nut,
+        lathe(b, c, 0.0, [(11.0, 0.0), (11.0, 2.5), (8.5, 3.2), (0.0, 3.2)], STEEL, seg=18)            # bushing and lever on its flange
+        return
     lathe(b, c, 0.0, [(11.0, 0.0), (11.0, 2.5), (8.5, 3.2), (6.5, 3.2), (6.5, 5.0), (4.5, 5.5), (0.0, 5.5)], STEEL, seg=18)
     lever(b, c, p['tip'], 5.0, 15.0)
 

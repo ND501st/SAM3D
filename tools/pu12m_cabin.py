@@ -136,7 +136,7 @@ class Layout:
         return uv
 
     # -- items on panels ----------------------------------------------------------------------------------------
-    def control(self, cid, panel, at, style=None, look=None, units_per_turn=None, watch=None):
+    def control(self, cid, panel, at, style=None, look=None, units_per_turn=None, watch=None, notes=None):
         c = {'control': cid, 'panel': panel, 'at_m': [r4(at[0]), r4(at[1])]}
         if style:
             c['style'] = style
@@ -146,6 +146,8 @@ class Layout:
             c['watch'] = watch
         if look:
             c['look'] = look
+        if notes:
+            c['notes'] = notes
         self.controls.append(c)
 
     def lamp(self, lid, label, panel, at, color, lit_when, source, confidence='low', notes=None, look=None):
@@ -259,9 +261,11 @@ def build():
         L.lamp('scv_' + sub, lab, p, (u, 0.065), 'white', ready(sub),
                'valka_pu12 (ŠČV input board), ru_pu12_text (supply from the set, the G-290B or a 220 V network); the '
                'lamps are sam3d', look={'kind': 'legend', 'size_m': 0.024, 'label': lab})
-    L.lamp('ab1_running', 'АГРЕГАТ РАБОТАЕТ', p, (0.04, -0.05), 'green', ready('ab1'),
-           'flak11 (PU12-0: the AB1-P30M1 set, 220 V 50 Hz); the lamp is sam3d')
-    L.lamp('ab1_starting', 'ЗАПУСК', p, (0.005, -0.05), 'amber', warming('ab1'), 'sam3d (the set running up)')
+    # Each lamp 10 mm across (its bezel 14 mm), clear of the latch of line 1's reel between them (22 mm).
+    L.lamp('ab1_running', 'АГРЕГАТ РАБОТАЕТ', p, (0.045, -0.05), 'green', ready('ab1'),
+           'flak11 (PU12-0: the AB1-P30M1 set, 220 V 50 Hz); the lamp is sam3d', look={'kind': 'lamp', 'size_m': 0.010})
+    L.lamp('ab1_starting', 'ЗАПУСК', p, (0.005, -0.05), 'amber', warming('ab1'), 'sam3d (the set running up)',
+           look={'kind': 'lamp', 'size_m': 0.010})
     L.lamp('scv_220', '220 В', p, (-0.07, -0.065), 'red', ready('power_220'), 'sam3d (220 V on the board)')
     L.nameplate(p, (0.06, 0.08), 'ЩВ', 0.04)
 
@@ -358,7 +362,9 @@ def build():
     L.control('dt2.range', p, (0.04, -0.01), 'wheel', {'kind': 'knob', 'size_m': 0.045, 'color': 'black'}, units_per_turn=0.25,
               watch='it45')
     # СЪЁМ: the echo under the marker taken off (p19_to; the key is SAM3D's).
-    L.control('dt2.take_off', p, (0.0, 0.02), 'button', {'kind': 'button', 'size_m': 0.016, 'color': 'ivory', 'label': 'СЪЁМ'})
+    L.control('dt2.take_off', p, (0.0, -0.045), 'button', {'kind': 'button', 'size_m': 0.016, 'color': 'ivory', 'label': 'СЪЁМ'},
+              notes="Below and between the wheels, 53 mm from each knob, clear of the battery commander's line of sight past "
+                    "them: SAM3D's layout (the DT-2's has no source).")
     L.nameplate(p, (-0.04, 0.045), 'АЗ', 0.025)
     L.nameplate(p, (0.04, 0.045), 'Д', 0.025)
     L.nameplate(p, (0.0, -0.065), 'ДТ-2', 0.04)
@@ -664,8 +670,9 @@ def radio_lamps(L, p, sub):
     src = 'r123m_training (after switching on, the табло and dial lamps light; warm the set up for 10 min before calling)'
     L.lamp(sub + '_ready', 'R-123M %s: готова' % sub.upper(), p, (0.1462, -0.0183), 'green', ready(sub), src,
            notes='Lit when the set is warm and can receive. The real set has табло lamps showing the sub-band; this lamp '
-                 'is SAM3D\'s (as on the Osa\'s sets).')
-    L.lamp(sub + '_warm', 'R-123M %s: прогрев' % sub.upper(), p, (0.1767, -0.0183), 'amber', warming(sub), src)
+                 'is SAM3D\'s (as on the Osa\'s sets).', look={'kind': 'lamp', 'size_m': 0.011})
+    L.lamp(sub + '_warm', 'R-123M %s: прогрев' % sub.upper(), p, (0.1767, -0.0183), 'amber', warming(sub), src,
+           look={'kind': 'lamp', 'size_m': 0.011})
 
 
 def status_board(L, did, label, station, iid, name, item_no, where):
@@ -828,9 +835,10 @@ def pvs_box(L, p, box, station, sockets_at):
     L.control(box + '.call', p, (0.0, -0.035), 'button', {'kind': 'button', 'size_m': 0.012, 'color': 'black', 'label': 'РТК'})
     L.control('headset.' + station, p, sockets_at, 'toggle', {'kind': 'jack', 'size_m': 0.028, 'color': 'chrome', 'label': 'ШЛЕМОФОН'})
     for n in (1, 2, 3, 4):
-        L.lamp('%s_rst%d' % (box, n), 'РСТ-%d' % n, p, (0.0 + 0.02 * (n - 1), 0.045), 'amber', RST_LIT[n], RST_SRC, 'medium')
+        L.lamp('%s_rst%d' % (box, n), 'РСТ-%d' % n, p, (0.0 + 0.02 * (n - 1), 0.045), 'amber', RST_LIT[n], RST_SRC, 'medium',
+               look={'kind': 'lamp', 'size_m': 0.010})
     L.lamp(box + '_called', 'ВЫЗОВ', p, (0.075, 0.045), 'red', [{'input': box + '_call', 'is': True}],
-           'rwd_mb3 (an orange lamp on each PVS box); lit while the RTK-1 calls it (SAM3D)', 'low')
+           'rwd_mb3 (an orange lamp on each PVS box); lit while the RTK-1 calls it (SAM3D)', 'low', look={'kind': 'lamp', 'size_m': 0.010})
 
 
 def document(L, pid, label, station, iid, at, kind_of, notes):
@@ -917,7 +925,8 @@ def rtk1(L):
     line_src = 'flak11 (PU12-1: five telephone lines and an acoustic signal on the RTK-1); rwd_mb3 (a lamp over each line\'s lever)'
     for n, x in enumerate((270, 302, 334, 366, 398), 1):
         L.control('rtk1.line%d' % n, p, at(x, 140), 'toggle', {'kind': 'lever', 'size_m': 0.02, 'color': 'black', 'label': str(n)})
-        L.lamp('rtk1_line%d' % n, 'ЛИНИЯ %d' % n, p, at(x, 60), 'red', [{'input': 'line%d_call' % n, 'is': True}], line_src, 'medium')
+        L.lamp('rtk1_line%d' % n, 'ЛИНИЯ %d' % n, p, at(x, 60), 'red', [{'input': 'line%d_call' % n, 'is': True}], line_src, 'medium',
+               look={'kind': 'lamp', 'size_m': 0.016})
     for n, x in enumerate((105, 140, 175, 210), 1):
         L.lamp('rtk1_rst%d' % n, 'РСТ-%d' % n, p, at(x, 160), 'amber', RST_LIT[n], RST_SRC, 'medium',
                look={'kind': 'legend', 'size_m': 0.026, 'label': 'РСТ-%d' % n})

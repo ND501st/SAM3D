@@ -5,6 +5,11 @@
   "tier": "superior",
   "description": "A superior air force: a daily air tasking order, packages built around strike flights with suppression, stand-off jamming, decoys and escorts, a long and methodical campaign to roll back the air defences, then interdiction and support of the land battle. Strong ELINT, satellites and reconnaissance; coalition politics, a low tolerance for losses and prisoners, and anti-radiation missiles in short supply.",
   "front": "nato",
+  "aims": [
+    {"text": "Win air superiority: roll back the air defences", "estimate": "rolling back our air defences", "phases": ["rollback"], "kinds": ["ew_radar", "sam_site", "aaa", "airfield"]},
+    {"text": "Isolate the battlefield: bridges, junctions, depots, airfields", "estimate": "isolating the battlefield: our bridges, junctions and depots", "phases": ["interdiction"], "kinds": ["bridge", "rail_junction", "depot", "airfield", "materials_depot", "convoy", "train", "column"]},
+    {"text": "Support the land battle", "estimate": "supporting his land battle: our troops", "phases": ["air_land"], "kinds": ["troops", "column"]}
+  ],
   "source": "usaf_ato_doctrine and wiki_ato (the daily tasking order and its cycle); jsead_1982 and jp3_01_4_1995 (SEAD: campaign, localized and opportune suppression); afmag_1989_slam (hunter-killer teams, the three ways of jamming, HARM in short supply); decoys (decoy drones before the strike, the Bekaa 1982); every number not named there is a game value",
   "confidence": "medium",
   "notes": "Composite and fictional: the units are not real NATO units. Aircraft types are period types named for flavour; every aircraft number is a PLACEHOLDER (docs/air_war/01_FACTIONS.md).",
@@ -195,9 +200,11 @@
         "until_iads": 0.45, "notes": "Until the intelligence believes fewer than 45% of the air defences still work. Interdiction and support from the first day at a reduced share (roadmap B11, docs/air_battle/10_FACTIONS.md section 9.2): the Bekaa's suppress-then-strike in the same raid (lambeth_1984), JSEAD doctrine by 1982 (jsead_1982); that NATO in 1985 would fly both from day 1 a SAM3D inference (factions_cases.md section 1); the shares game values. apportion_mode0: the shares a save made before it keeps." },
       { "id": "interdiction", "name": "interdiction: bridges, junctions, depots, airfields",
         "apportion": {"strike": 0.37, "dead": 0.1, "hunter": 0.1, "recce": 0.1, "bda": 0.1, "cas": 0.1, "helo_raid": 0.05, "missile": 0.06, "armed_recce": 0.08},
-        "until_day": 12 },
+        "until_day": 12, "air_superiority": true,
+        "notes": "air_superiority: after the rollback it flies where it likes, and a battery moving by day may be seen (docs/campaign/08 section 1, a design reading)." },
       { "id": "air_land", "name": "support of the land battle",
-        "apportion": {"cas": 0.3, "strike": 0.24, "helo_raid": 0.1, "hunter": 0.1, "dead": 0.05, "recce": 0.1, "bda": 0.05, "missile": 0.03, "armed_recce": 0.06} }
+        "apportion": {"cas": 0.3, "strike": 0.24, "helo_raid": 0.1, "hunter": 0.1, "dead": 0.05, "recce": 0.1, "bda": 0.05, "missile": 0.03, "armed_recce": 0.06}, "air_superiority": true,
+        "notes": "air_superiority: as the interdiction's." }
     ],
     "packages": {
       "armed_recce": {"main_flights": 1, "flight_size": 2, "aircraft": ["a10a", "f16a", "f4e"], "sead_per_threat": 0.5, "sead_max": 2, "escort_ratio": 0.25, "profiles": ["low", "medium"], "medium_below_iads": 0.45, "day_parts": ["day", "dawn", "dusk"], "notes": "Armed reconnaissance of the supply roads and railways: pairs searching a stretch behind the line and attacking what they find (the follow-on forces attack, adopted November 1984: wiki_fofa)."},

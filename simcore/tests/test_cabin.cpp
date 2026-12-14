@@ -1329,6 +1329,14 @@ SC_TEST("cabin: SL-2M's guards are hinged lids and a lever: one angle per positi
     }
     const CabinControl* fire = layout.FindControl("fire.cover");
     SC_EXPECT(fire != nullptr && fire->auto_placed && !fire->has_flap);
+    // A stand-in is sized to what it guards: ПРОВЕРКА ЦЕПЕЙ's (12 mm) about 26 x 30 mm, clear of the trim 54 mm below.
+    const CabinControl* check_cover = layout.FindControl("fire.check_cover");
+    SC_EXPECT(check_cover != nullptr && check_cover->auto_placed);
+    if (check_cover != nullptr) {
+        SC_EXPECT_NEAR(check_cover->look.width_m, 2.2 * 0.012, 1e-9);
+        SC_EXPECT_NEAR(check_cover->look.height_m, 2.5 * 0.012, 1e-9);
+        SC_EXPECT(check_cover->look.height_m / 2.0 < 0.054);
+    }
 
     SC_EXPECT(LoadCabin(Small(R"(, "controls": [ { "control": "soc.hv_cover", "panel": "p", "at_m": [0, 0],
         "flap": { "parts": [ { "part": "SM_CoverHv" } ], "hinge_m": [0.01, 0], "axis_deg": -90, "angles_deg": [0, 110] } } ])"), console, layout));
@@ -1387,5 +1395,134 @@ SC_TEST("cabin: a potentiometer turns between its stops through 270 degrees, a h
                            "tov.bright", "fo.el_bright"}) {
         const CabinControl* c = layout.FindControl(id);
         SC_EXPECT(c != nullptr && c->potentiometer);
+    }
+}
+
+SC_TEST("cabin: a control's own buttons each set their position; a lift seats a part off the face; a toggle's lever length") {
+    ConsoleData console;
+    SC_EXPECT(LoadOsaConsole(console));
+    const ControlDef* beam = console.panel.Find("soc.beam");
+    const ControlDef* search = console.panel.Find("soc.search");
+    SC_EXPECT(beam != nullptr && search != nullptr);
+    if (beam == nullptr || search == nullptr) return;
+    // A button asks for its own position: ОТКЛ. on a switch that is off leaves it off (a plain click flips it); II from
+    // АВТ. I-II is one press, not three steps back.
+    SC_EXPECT(CabinClickTarget(*search, 0, 1, 0) == 0);
+    SC_EXPECT(CabinClickTarget(*search, 0, 1, 1) == 1);
+    SC_EXPECT(CabinClickTarget(*search, 1, -1, 1) == 1);
+    SC_EXPECT(CabinClickTarget(*search, 0, 1) == 1);  // no button: it flips, as before
+    SC_EXPECT(CabinClickTarget(*beam, 4, 1, 1) == 1);
+    SC_EXPECT(CabinClickTarget(*beam, 4, 1) == 4);    // a plain click still steps and stops at the end
+    SC_EXPECT(CabinClickTarget(*beam, 0, 1, 7) == 1);  // a position it hasn't: a plain click
+    // Loaded with their places, sizes and labels (the label defaults to the position's).
+    CabinLayout layout;
+    std::string error;
+    SC_EXPECT(LoadCabin(Small(R"(, "controls": [ { "control": "soc.beam", "panel": "p", "at_m": [0, 0.1],
+        "look": { "kind": "in_mesh", "size_m": 0.012, "lift_m": -0.004 },
+        "buttons": [ { "position": 0, "at_m": [0, 0.13] }, { "position": 1, "at_m": [0, 0.1], "size_m": 0.02, "lift_m": 0.003 },
+                     { "position": 4, "at_m": [0, -0.05], "label": "I-II" } ] } ])"), console, layout, &error));
+    if (!error.empty()) std::printf("    %s\n", error.c_str());
+    const CabinControl* c = layout.FindControl("soc.beam");
+    SC_EXPECT(c != nullptr && c->buttons.size() == 3);
+    if (c != nullptr && c->buttons.size() == 3) {
+        SC_EXPECT(c->ButtonFor(0) != nullptr && c->ButtonFor(0)->label == "I" && c->ButtonFor(2) == nullptr);
+        SC_EXPECT(c->ButtonFor(4) != nullptr && c->ButtonFor(4)->label == "I-II");
+        SC_EXPECT_NEAR(c->ButtonFor(1)->width_m, 0.02, 1e-12);
+        // The panel faces east (+x) from x = -1: a lift moves the point along its normal, in or out.
+        const CabinPanel* p = layout.FindPanel("p");
+        SC_EXPECT(Near(layout.PositionOf(*c), p->PointAt(0.0, 0.1) + p->Normal() * -0.004));
+        SC_EXPECT(Near(layout.PositionOf(*c, *c->ButtonFor(1)), p->PointAt(0.0, 0.1) + p->Normal() * 0.003));
+        SC_EXPECT_NEAR(layout.PositionOf(*c, *c->ButtonFor(1)).x, -1.0 + 0.003, 1e-9);
+    }
+    // Checked on load.
+    const std::string head = R"(, "controls": [ { "control": "soc.beam", "panel": "p", "at_m": [0, 0], "buttons": )";
+    SC_EXPECT(ErrorContains(Small(head + R"([ { "position": 5, "at_m": [0, 0] } ] } ])"), "buttons[0].position: a position of"));
+    SC_EXPECT(ErrorContains(Small(head + R"([ { "at_m": [0, 0] } ] } ])"), "buttons[0].position: a position of"));
+    SC_EXPECT(ErrorContains(Small(head + R"([ { "position": 1, "at_m": [0, 0] }, { "position": 1, "at_m": [0, 0.1] } ] } ])"),
+                            "buttons[1].position: a second button"));
+    SC_EXPECT(ErrorContains(Small(head + R"([ { "position": 1, "at_m": [0.9, 0] } ] } ])"), "buttons[0].at_m: off panel"));
+    SC_EXPECT(ErrorContains(Small(head + R"([] } ])"), "at least one button"));
+    SC_EXPECT(ErrorContains(Small(head + R"([ { "position": 1, "at_m": [0, 0], "colour": "red" } ] } ])"), "buttons[0]"));
+    // Not on a push-button or a wheel: they are pressed or turned, not set.
+    SC_EXPECT(ErrorContains(Small(R"(, "controls": [ { "control": "soc.gain", "panel": "p", "at_m": [0, 0],
+                                      "buttons": [ { "position": 1, "at_m": [0, 0] } ] } ])"),
+                            "for a switch or selector set by a click"));
+    // A lift within 5 cm of the face; a lever length on a toggle look only.
+    SC_EXPECT(ErrorContains(Small(R"(, "controls": [ { "control": "soc.mti", "panel": "p", "at_m": [0, 0],
+                                      "look": { "kind": "toggle", "lift_m": 0.06 } } ])"), "look.lift_m: within 5 cm"));
+    SC_EXPECT(ErrorContains(Small(R"(, "controls": [ { "control": "soc.mti", "panel": "p", "at_m": [0, 0],
+                                      "look": { "kind": "button", "lever_m": 0.01 } } ])"), "look.lever_m: for toggle looks only"));
+    CabinLayout lever;
+    SC_EXPECT(LoadCabin(Small(R"(, "controls": [ { "control": "soc.mti", "panel": "p", "at_m": [0, 0],
+                                      "look": { "kind": "toggle", "size_m": 0.011, "lever_m": 0.01, "lift_m": -0.0077 } } ])"),
+                        console, lever, &error));
+    SC_EXPECT(lever.controls.size() == 1 && lever.controls[0].look.lever_m == 0.01 && lever.controls[0].look.lift_m == -0.0077);
+    // The Osa's layout: the 0096's five pairs have a button for each of their two positions, and ЛУЧ one for each of five.
+    CabinLayout osa;
+    SC_EXPECT(LoadCabinFile(kData + "/cabins/osa_ak.json", console, osa, &error));
+    for (const char* id : {"pwr.equipment", "stab.power", "drv.az", "drv.el", "pwr.phase"}) {
+        const CabinControl* pair = osa.FindControl(id);
+        SC_EXPECT(pair != nullptr && pair->buttons.size() == 2 && pair->ButtonFor(0) != nullptr && pair->ButtonFor(1) != nullptr);
+    }
+    const CabinControl* luch = osa.FindControl("soc.beam");
+    SC_EXPECT(luch != nullptr && luch->buttons.size() == 5);
+    // A pair whose ВКЛ. is drawn and its ВЫКЛ. (ОТКЛ.) a fixture beside it: ПОИСК, ВЫСОКОЕ, ПЕРЕДАТЧИК, БОРТ СПК; ПРОХОД ПОД
+    // МОСТОМ's drawn button is its position 0.
+    for (const auto& pair : {std::make_pair("soc.search", 1), std::make_pair("soc.hv", 1), std::make_pair("ssc.tx", 1),
+                             std::make_pair("fo.bort_spk", 1), std::make_pair("apu.stow", 0)}) {
+        const CabinControl* c2 = osa.FindControl(pair.first);
+        SC_EXPECT(c2 != nullptr && c2->buttons.size() == 2);
+        if (c2 == nullptr || c2->buttons.size() != 2) continue;
+        const CabinButton* drawn = c2->ButtonFor(pair.second);
+        const CabinButton* other = c2->ButtonFor(1 - pair.second);
+        SC_EXPECT(drawn != nullptr && other != nullptr);
+        if (drawn == nullptr || other == nullptr) continue;
+        SC_EXPECT_NEAR(drawn->u_m, c2->u_m, 1e-9);
+        SC_EXPECT_NEAR(drawn->v_m, c2->v_m, 1e-9);
+        SC_EXPECT(std::hypot(other->u_m - c2->u_m, other->v_m - c2->v_m) > 0.02);  // a button of its own, not on the drawn one
+    }
+}
+
+SC_TEST("cabin: a control's own buttons are only for a switch set by a click, within their sizes; a lamp's lift") {
+    ConsoleData console;
+    SC_EXPECT(LoadOsaConsole(console));
+    const ControlDef* slew = console.panel.Find("ssc.slew");     // a spring lever
+    const ControlDef* filter = console.panel.Find("tov.filter");  // a button that steps a wheel round
+    const ControlDef* key = console.panel.Find("fo.key");         // a key, turned a notch at a time
+    SC_EXPECT(slew != nullptr && filter != nullptr && key != nullptr);
+    if (slew == nullptr || filter == nullptr || key == nullptr) return;
+    // `asked` is ignored where a click cannot set a position straight: the plain click's result.
+    SC_EXPECT(CabinClickTarget(*slew, 1, 1, 2) == CabinClickTarget(*slew, 1, 1));
+    SC_EXPECT(CabinClickTarget(*slew, 1, -1, 0) == CabinClickTarget(*slew, 1, -1));
+    SC_EXPECT(CabinClickTarget(*filter, 0, 1, 2) == CabinClickTarget(*filter, 0, 1));
+    SC_EXPECT(CabinClickTarget(*key, 0, 1, key->positions - 1) == CabinClickTarget(*key, 0, 1));
+    // Refused on load: on a spring lever or a push-button, with a flap of its own, too big, lifted too far.
+    const std::string one = R"("buttons": [ { "position": 1, "at_m": [0, 0] } ])";
+    SC_EXPECT(ErrorContains(Small(R"(, "controls": [ { "control": "ssc.slew", "panel": "p", "at_m": [0, 0], )" + one + " } ]"),
+                            "for a switch or selector set by a click"));
+    SC_EXPECT(ErrorContains(Small(R"(, "controls": [ { "control": "iff.query", "panel": "p", "at_m": [0, 0], )" + one + " } ]"),
+                            "for a switch or selector set by a click"));
+    SC_EXPECT(ErrorContains(Small(R"(, "controls": [ { "control": "soc.hv_cover", "panel": "p", "at_m": [0, 0],
+        "flap": { "parts": [ { "part": "SM_CoverHv" } ], "hinge_m": [0.01, 0], "axis_deg": -90, "angles_deg": [0, 110] }, )" + one +
+                                  " } ]"),
+                            "not with a flap or a bar"));
+    const std::string head = R"(, "controls": [ { "control": "soc.search", "panel": "p", "at_m": [0, 0], "buttons": )";
+    SC_EXPECT(ErrorContains(Small(head + R"([ { "position": 1, "at_m": [0, 0], "size_m": 0.2 } ] } ])"), "buttons[0].size_m: from 0 to 0.1 m"));
+    SC_EXPECT(ErrorContains(Small(head + R"([ { "position": 1, "at_m": [0, 0], "lift_m": 0.06 } ] } ])"),
+                            "buttons[0].lift_m: within 5 cm of the face"));
+    SC_EXPECT(ErrorContains(Small(R"(, "controls": [ { "control": "soc.mti", "panel": "p", "at_m": [0, 0],
+                                      "look": { "kind": "toggle", "lever_m": 0.2 } } ])"), "look.lever_m: from 0 to 0.1 m"));
+    // A lamp's look lifts it off the face as a control's does.
+    CabinLayout layout;
+    std::string error;
+    SC_EXPECT(LoadCabin(Small(R"(, "lamps": [ { "id": "l", "label": "L", "panel": "p", "at_m": [0.05, 0.02], "color": "red",
+        "lit_when": [ { "input": "target_in_zone", "is": true } ], "source": "s", "confidence": "high",
+        "look": { "kind": "lamp", "size_m": 0.012, "lift_m": -0.0054 } } ])"), console, layout, &error));
+    if (!error.empty()) std::printf("    %s\n", error.c_str());
+    const CabinLamp* lamp = layout.lamps.size() == 1 ? &layout.lamps[0] : nullptr;
+    const CabinPanel* p = layout.FindPanel("p");
+    SC_EXPECT(lamp != nullptr && p != nullptr);
+    if (lamp != nullptr && p != nullptr) {
+        SC_EXPECT(Near(layout.PositionOf(*lamp), p->PointAt(0.05, 0.02) + p->Normal() * -0.0054));
     }
 }

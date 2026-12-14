@@ -91,6 +91,14 @@
       "friendly_fighters": 0.4
     }
   ],
+  "dependants": [
+    {"id": "north_supply", "name": "the northern group's supply over the Kesmark river", "value": 0.7, "supplied_by": [{"object": "kesmark_road_bridge"}, {"object": "kesmark_rail_bridge", "share": 0.6}], "notes": "the rail bridge carries part of it (a game value)"},
+    {"id": "south_supply", "name": "the southern group's supply", "value": 0.7, "supplied_by": [{"object": "southern_depot"}]},
+    {"id": "sw_road", "name": "the south-western group's supply road over the border river", "value": 0.7, "supplied_by": [{"object": "lenta_bridge"}]},
+    {"id": "sw_stocks", "name": "the south-western group's forward stocks", "value": 0.5, "supplied_by": [{"object": "sw_depot"}]},
+    {"id": "west_rail", "name": "the western group's railhead", "value": 0.7, "supplied_by": [{"object": "cegled_junction"}]},
+    {"id": "power", "name": "the capital's and the works' power", "value": 0.6, "supplied_by": [{"object": "paksany_power"}]}
+  ],
   "supply_lines": [
     {"id": "south_road", "name": "The southern group's supply road", "from": "southern_depot", "to": "group_south", "net": "road", "column": "convoy", "columns": 4, "vehicles": 20, "carries": "ammunition and fuel", "speed_kmh": 25, "load_h": 4, "delivery": 0.045, "value": 0.4, "hardness": 0.2, "replace_h": 24, "prior_known": 0.6, "source": "fm100_2_3", "confidence": "estimate", "notes": "a column of 30 to 40 trucks: half a materiel support battalion's ammunition or fuel company (fm100_2_3 p. 4-90: 60 Ural-375 cargo trucks, 80 fuel trucks of 5,200 l)"},
     {"id": "north_road", "name": "The northern group's supply road over the Kesmark bridge", "from": "kesmark_depot", "to": "group_north", "via": ["kesmark_road_bridge"], "net": "road", "column": "convoy", "columns": 5, "vehicles": 22, "carries": "fuel and ammunition", "speed_kmh": 25, "load_h": 4, "delivery": 0.073, "value": 0.45, "hardness": 0.2, "replace_h": 24, "prior_known": 0.6, "source": "fm100_2_3", "confidence": "estimate", "notes": "a column of 30 to 40 trucks: half a materiel support battalion's ammunition or fuel company (fm100_2_3 p. 4-90: 60 Ural-375 cargo trucks, 80 fuel trucks of 5,200 l)"},

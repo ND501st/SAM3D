@@ -44,6 +44,7 @@
 #include "simcore/air_war/logistics.hpp"
 #include "simcore/air_war/officers.hpp"
 #include "simcore/air_war/planner.hpp"
+#include "simcore/air_war/rebuild.hpp"
 #include "simcore/air_war/resolve.hpp"
 #include "simcore/air_war/state.hpp"
 #include "simcore/air_war/types.hpp"
@@ -81,6 +82,7 @@ struct ObservedRaid {
     bool low = false;
     bool helicopters = false;
     int target_object = -1;
+    int package = -1;  // the package's id (a battery's report of it adds its kills when it comes: 18.1)
 };
 
 // One thing the player did to the campaign, in order: what a save keeps (the campaign is deterministic for its seed,
@@ -108,7 +110,9 @@ struct CampaignAction {
     // the post had it, `in_step` as UnitMove's (else the caller's, GiveFighterCover).
     // OwnPost: one of our command posts moved by its commander in a session (track O: the division's КП with its air
     // defence control point): `what` the object, `by` "road" (closed and on the road: at no place) or "there" (open at `to`).
-    enum class Kind { Advance, Relocate, Skip, Complete, Transmit, Take, Report, PostAttack, UnitMove, FighterCover, OwnPost };
+    // BatteryReport: the battery's combat report of a played package, reached the regiment after the package came back
+    // (roadmap 18.1): `package_id`, the report's numbers in `outcome`'s reported_*.
+    enum class Kind { Advance, Relocate, Skip, Complete, Transmit, Take, Report, PostAttack, UnitMove, FighterCover, OwnPost, BatteryReport };
     Kind kind = Kind::Advance;
     BatteryPosture posture;  // the battery's posture when it was done
     double until_h = 0.0;    // Advance
@@ -136,9 +140,46 @@ struct RaidPatterns {
     int feints = 0;
     int decoy_waves = 0;
     int aircraft = 0;
-    int double_taps = 0;
+    int double_taps = 0;           // raids the warning net saw strike one of our objects again soon after (18.3)
+    double double_tap_gap_h = 0.0; // the longest gap among them
     int arm_attacks = 0;  // our radars hit, or made to go silent, by anti-radiation missiles (their sites report it)
 };
+
+// Our analysts' double taps (roadmap 18.3): a raid on one of our objects that the warning net saw struck within
+// `within_h` before it: the shortest such gap (h), else < 0.
+inline double DoubleTapGapH(const std::vector<ObservedRaid>& seen, const ObservedRaid& r, double within_h) {
+    if (r.target_object < 0) return -1.0;
+    double gap = -1.0;
+    for (const ObservedRaid& o : seen) {
+        if (&o == &r || o.target_object != r.target_object) continue;
+        const double g = r.h - o.h;
+        if (g > 1e-9 && g <= within_h && (gap < 0.0 || g < gap)) gap = g;
+    }
+    return gap;
+}
+
+// Which of the enemy's war aims the raids our side saw point to (roadmap 13.1, 18.2): the aim whose kinds of target took
+// the largest share of the raids on our objects in the `window_h` before `now_h`, with at least `min_raids` of them and
+// `min_share`; a tie goes to the aim of fewer kinds, then the first. -1: none shows.
+inline int AimSeen(const std::vector<ObservedRaid>& seen, const std::vector<TheatreObject>& objects, const std::vector<WarAim>& aims,
+                   double now_h, double window_h, int min_raids, double min_share) {
+    int raids = 0;
+    std::vector<int> on(aims.size(), 0);
+    for (const ObservedRaid& r : seen) {
+        if (r.target_object < 0 || static_cast<std::size_t>(r.target_object) >= objects.size() || r.h > now_h || r.h < now_h - window_h) continue;
+        ++raids;
+        const ObjectKind k = objects[static_cast<std::size_t>(r.target_object)].kind;
+        for (std::size_t i = 0; i < aims.size(); ++i) on[i] += aims[i].Targets(k) ? 1 : 0;
+    }
+    if (raids < min_raids) return -1;
+    int best = -1;
+    for (std::size_t i = 0; i < aims.size(); ++i) {
+        const std::size_t b = static_cast<std::size_t>(std::max(best, 0));
+        if (on[i] < min_share * raids || on[i] == 0) continue;
+        if (best < 0 || on[i] > on[b] || (on[i] == on[b] && aims[i].kinds.size() < aims[b].kinds.size())) best = static_cast<int>(i);
+    }
+    return best;
+}
 
 // What the air war did with the ground war's units (track F, F3.7; docs/fronts/03_GROUND_WAR.md section 6), counted only
 // with the ground war on: the enemy's strikes on our tied troops objects and what they took off their units, march
@@ -182,6 +223,7 @@ public:
     bool Init(const AirWarData& data, unsigned seed, std::string* error = nullptr) {
         data_ = data;
         ground_.reset();
+        rebuild_.Reset();
 
         seed_ = seed;
         actions_.clear();
@@ -364,6 +406,30 @@ public:
         ApplyReport(a);
     }
 
+    // The battery's combat report of a played package, sent by its post after the package came back (roadmap 18.1): our
+    // side's journal states it now and counts its kills with the raid's. Recorded. False: no such package back with its
+    // report due.
+    bool NoteBatteryReport(int package_id, int destroyed, int targets, int missiles, int arms = 0) {
+        Package* p = nullptr;
+        for (Package& q : packages_) {
+            if (q.id == package_id) p = &q;
+        }
+        if (p == nullptr || reports_in_.count(package_id) > 0) return false;
+        CampaignAction& a = Record(CampaignAction::Kind::BatteryReport);
+        a.package_id = package_id;
+        a.outcome.reported = true;
+        a.outcome.reported_destroyed = destroyed;
+        a.outcome.reported_targets = targets;
+        a.outcome.reported_missiles = missiles;
+        a.outcome.reported_arms = arms;
+        reports_in_.insert(package_id);
+        LogBatteryReport(*p, destroyed, targets, missiles);
+        CountArmAttacks(arms);  // 18.5: the ARM attacks its launchers reported
+        for (ObservedRaid& r : observed_) {
+            if (r.package == package_id && p->Missiles() == 0) r.lost += destroyed;  // cruise missiles: counted as they fell
+        }
+        return true;
+    }
     // An enemy air control post struck from outside the campaign's own processes (a session's strike on it, a call for
     // fire: roadmap S2): out now, back after its kind's reconstitution. Recorded. False: no such post, or out already.
     bool StrikePost(const std::string& post_id, const std::string& by) {
@@ -416,6 +482,11 @@ public:
     int AirborneCount() const { return static_cast<int>(airborne_.size()); }
 
 private:
+    void LogBatteryReport(const Package& p, int destroyed, int targets, int missiles) {
+        Log("player_mission", "result", "Mission against '" + p.name + "' flown: the battery reports " + std::to_string(destroyed) + " destroyed of " +
+                                            std::to_string(targets) + " targets plotted in its sector, " + std::to_string(missiles) +
+                                            (missiles == 1 ? " missile" : " missiles") + " fired.", true);
+    }
     void CompletePlayed(Package& p, const PackageOutcome& outcome, double from_h, double end_h) {
         p.played = true;
         for (const LossRecord& l : outcome.losses) {
@@ -435,11 +506,9 @@ private:
         CrewProgress(kills + missiles_down);
         if (outcome.reported) {
             // Our side knows what the battery's records say (roadmap 18.1), not what happened.
-            Log("player_mission", "result", "Mission against '" + p.name + "' flown: the battery reports " +
-                                                std::to_string(outcome.reported_destroyed) + " destroyed of " +
-                                                std::to_string(outcome.reported_targets) + " targets plotted in its sector, " +
-                                                std::to_string(outcome.reported_missiles) + (outcome.reported_missiles == 1 ? " missile" : " missiles") +
-                                                " fired.", true);
+            LogBatteryReport(p, outcome.reported_destroyed, outcome.reported_targets, outcome.reported_missiles);
+        } else if (outcome.report_due) {
+            // Its report comes when the post sends it (NoteBatteryReport).
         } else {
             Log("player_mission", "result", "Mission against '" + p.name + "' flown: " +
                                                 (p.Missiles() > 0 ? std::to_string(outcome.missiles_downed.size()) + " of " + std::to_string(p.Missiles()) + " cruise missiles"
@@ -519,9 +588,19 @@ public:
         marching_ = true;
         march_to_ = to;
         march_until_h_ = now_h_ + a.march_h;
+        march_from_ = truth_[static_cast<std::size_t>(player_)].pos;
+        march_from_h_ = now_h_;
         Log("own_intel", "battery", "The battery is on the march to its new position, " + std::to_string(static_cast<int>(a.march_h * 60.0 + 0.5)) +
                                         " minutes by the roads.", true);
     }
+    // The enemy flies where it likes (roadmap 21.1): its doctrine's phase now says so (after the Pact's air operation,
+    // NATO's rollback).
+    bool AirSuperiority() const {
+        const std::vector<PhaseDef>& ph = data_.faction.doctrine.phases;
+        return phase_ >= 0 && static_cast<std::size_t>(phase_) < ph.size() && ph[static_cast<std::size_t>(phase_)].air_superiority;
+    }
+    // The pilots' reports of the battery seen on the road by day under it, so far.
+    int MarchSightings() const { return march_sightings_; }
     // On the march to a new position (G9.5): where to, and the hour it arrives.
     bool Marching() const { return marching_; }
     const Vec3& MarchTo() const { return march_to_; }
@@ -599,6 +678,10 @@ public:
                     NoteReport(a.package_id, a.flight, a.what, a.to, a.sigma_m, a.observed_h, a.from);
                     break;
                 case CampaignAction::Kind::PostAttack: StrikePost(a.what, a.by); break;
+                case CampaignAction::Kind::BatteryReport:
+                    NoteBatteryReport(a.package_id, a.outcome.reported_destroyed, a.outcome.reported_targets, a.outcome.reported_missiles,
+                                      a.outcome.reported_arms);
+                    break;
                 case CampaignAction::Kind::OwnPost: MoveOwnPost(a.what, a.by, a.to); break;
                 case CampaignAction::Kind::Complete:
                     if (a.package_id >= 0) {
@@ -800,6 +883,7 @@ public:
     const std::vector<ObjectState>& Truth() const { return truth_; }
     const std::vector<SquadronState>& Squadrons() const { return squadrons_; }
     const PoliticsState& Politics() const { return politics_; }
+    const RebuildWorks& Rebuilding() const { return rebuild_; }  // 13.5
     double ArmStock() const { return arm_stock_; }
     // Cruise missiles of a type left to the enemy (0 for a type not in service in the war's year).
     // The enemy's support orbits as of the last plan, the support sorties flown, and the aircraft arrived in its build-up
@@ -825,6 +909,9 @@ public:
     }
     int PlayerIndex() const { return player_; }
     const std::vector<int>& Dummies() const { return dummies_; }
+    // What the battery's believed threat has cost the enemy in its plans so far (roadmap 13.6; outcomes.replan): from the
+    // truth's side, for the reveal only.
+    const BatteryCost& CostOfBattery() const { return battery_cost_; }
     // Where the battery has been: (campaign hour, position) from the start, one entry per move (the information
     // pipeline's battery post follows it: simcore/command/air_war_feed.hpp).
     const std::vector<std::pair<double, Vec3>>& BatteryTrack() const { return battery_track_; }
@@ -863,6 +950,14 @@ public:
     // Our radars have come under ARM attack in this war: the batteries fight under the ARM drill from then on (the
     // scenario doctrine's arm_threat, voenizdat_osa_1991 pp262-264).
     bool ArmsExpected() const { return patterns_.arm_attacks > 0; }
+    // 18.3: once the analysts hold that the enemy comes back to his targets, the hold the regiment orders on the covered
+    // troops' warning after a raid: the longest gap seen, rounded up to 5 min (s; 0: not yet).
+    double ReturnsHoldS() const {
+        if (patterns_.double_taps < kDoubleTapsTold) return 0.0;
+        return std::ceil(patterns_.double_tap_gap_h * 60.0 / 5.0 - 1e-9) * 5.0 * 60.0;
+    }
+    static constexpr double kDoubleTapWithinH = 1.0;  // sam3d: a second raid on the object within the hour
+    static constexpr int kDoubleTapsTold = 2;         // sam3d: twice, and the analysts call it a habit
 
     // How well the enemy knows where the player's battery is, 0..1 (the XCOM "knowledge" of the player).
     double EnemyKnowledgeOfBattery() const {
@@ -918,6 +1013,17 @@ public:
     std::string EnemyMind() const {
         std::ostringstream s;
         s << "The enemy air staff (" << data_.faction.name << "), " << Clock() << "\n";
+        for (const WarAim& a : data_.faction.aims) {  // what it fought for (13.1)
+            const std::vector<PhaseDef>& ps = data_.faction.doctrine.phases;
+            s << "  War aim: " << a.text << " (";
+            for (std::size_t i = 0; i < a.phases.size(); ++i) {
+                for (std::size_t j = 0; j < ps.size(); ++j) {
+                    if (ps[j].id != a.phases[i]) continue;
+                    s << (i > 0 ? ", " : "") << ps[j].name << (static_cast<int>(j) == phase_ ? ", now" : "");
+                }
+            }
+            s << ").\n";
+        }
         for (std::size_t i = 0; i < staff_.officers.size(); ++i) {
             const Officer& o = staff_.officers[i];
             s << "  " << StaffRoleName(o.def.role) << (o.def.squadron.empty() ? "" : " " + o.def.squadron) << ": " << o.Title()
@@ -968,6 +1074,11 @@ private:
     bool ok_ = false;
     double now_h_ = 0.0;
     bool marching_ = false;  // the player's battery on the march to a new position (G9.5)
+    Vec3 march_from_;        // where it set out from, and when (21.1)
+    double march_from_h_ = 0.0;
+    int march_sightings_ = 0;
+    int told_aim_ = -1;      // our analysts' last estimate of the enemy's aim (13.1)
+    RebuildWorks rebuild_;   // the division's engineer teams (13.5, rebuild.mode)
     Vec3 march_to_;
     double march_until_h_ = 0.0;
     int day_ = 1;
@@ -980,6 +1091,7 @@ private:
     double next_plan_h_ = 0.0;
     std::vector<ObjectState> truth_;
     int player_ = -1;
+    BatteryCost battery_cost_;  // the plans without the battery, compared (roadmap 13.6)
     std::vector<int> dummies_;
     std::vector<std::pair<double, Vec3>> battery_track_;  // (campaign hour, where the battery went), from the start
     std::vector<SquadronState> squadrons_;
@@ -1069,6 +1181,7 @@ private:
         return actions_.back();
     }
     std::vector<ObservedRaid> observed_;
+    std::set<int> reports_in_;  // packages whose battery's report came after them (18.1)
 
     void Log(const std::string& kind, const std::string& who, const std::string& text, bool visible) {
         journal_.push_back({now_h_, kind, who, text, visible});
@@ -1238,6 +1351,7 @@ private:
             StepGround(t1);  // after the hour's air results, before the next plan reads the line (F3.3)
             TroopsSync();    // the tied troops from their units; overrun, escapes and the FSCL on the line moved (F3.7)
         }
+        SeenOnTheMarch(t0, t1);
         now_h_ = t1;
         if (marching_ && now_h_ + 1e-9 >= march_until_h_) {  // the march's end: at the new position
             marching_ = false;
@@ -1245,6 +1359,37 @@ private:
         }
         if (moves_on_ || fighters_on_) StepUnitMoves();  // our units' moves and fighters on orders: stages, orders heard (F4.2, F4.3)
         return false;
+    }
+
+    // The enemy's reach (roadmap 21.1, docs/campaign/08 section 1): under its air superiority a battery moving by day may
+    // be seen; each hour on the road a pilot's report of it, by the aircraft crossing the area, where it is along its way
+    // with the report's error, in the enemy's intelligence after the debrief's delay. Drawn from a fork of its own keyed
+    // by the hour, so the campaign's stream is as it was.
+    void SeenOnTheMarch(double t0, double t1) {
+        if (!marching_ || t1 <= t0 || data_.tuning.Get("reach.mode") < 1.0 || !AirSuperiority() ||
+            TheatrePartAt(data_.theatre, data_.theatre.start_hour + t0) != DayPart::Day) {
+            return;
+        }
+        Rng r = c2_root_.Fork(0x5EE40000000ull + static_cast<std::uint64_t>(std::llround(t0 * 60.0)));
+        if (!r.Chance(std::min(1.0, data_.tuning.Get("reach.march_seen_per_h") * (t1 - t0)))) return;
+        const double span = march_until_h_ - march_from_h_;
+        const double f = span > 0.0 ? std::max(0.0, std::min(1.0, (0.5 * (t0 + t1) - march_from_h_) / span)) : 1.0;
+        const double sigma = data_.tuning.Get("reach.march_seen_sigma_m");
+        const TheatreObject& o = data_.theatre.objects[static_cast<std::size_t>(player_)];
+        IntelReport rep;
+        rep.observed_h = t0;
+        rep.arrive_h = t0 + data_.tuning.Get("reach.march_seen_delay_h");
+        rep.source = IntelSource::PilotReport;
+        rep.object_id = o.id;
+        rep.kind = o.kind;
+        rep.pos = march_from_ + (march_to_ - march_from_) * f + Vec3{r.Normal(0.0, sigma * 0.7), r.Normal(0.0, sigma * 0.7), 0.0};
+        rep.sigma_m = sigma;
+        rep.exists = 0.7;
+        rep.label = "SAM launchers on the road";
+        rep.move_mps = o.move_mps;
+        intel_.Queue(rep);
+        ++march_sightings_;
+        Log("intel", "pilot reports", "SAM launchers seen on the road by day (" + FormatHour(t0, data_.theatre.start_hour) + ")", false);
     }
 
     // An on-call package the posts launched while a session is flying a raid: it enters that session too, whatever the
@@ -1376,8 +1521,14 @@ private:
                                dd.on_call_fraction);
             }
         }
+        // The same cycle planned again without the player's battery in the picture (roadmap 14.6, 13.6), on copies taken
+        // before the plan spends anything: the war itself is untouched and replays to the bit.
+        std::unique_ptr<WithoutBatteryCopies> without(new WithoutBatteryCopies());
+        const bool replan = CopiesWithoutBattery(pc, *without);
         Planner planner;
         std::vector<Package> plan = planner.Plan(pc);
+        if (replan) CompareWithoutBattery(plan, without->plan);
+        without.reset();
         int planned = 0;
         for (Package& p : plan) {
             ExploitCorridor(p);
@@ -1557,6 +1708,141 @@ private:
             }
         }
         return false;
+    }
+
+    // ------------------------------------------------------------------ the plan without the battery (roadmap 14.6, 13.6)
+
+    // What the planner changes, copied before the real plan spends anything, the player's battery taken out of the copied
+    // picture; the copied context points at them. Never moved once filled.
+    struct WithoutBatteryCopies {
+        AirStaff staff;
+        IntelPicture intel;
+        std::vector<SquadronState> squadrons;
+        PoliticsState politics;
+        double arm_stock = 0.0;
+        std::map<std::string, double> missile_stock;
+        Rng rng;
+        int next_id = 0;
+        std::vector<JournalEntry> journal;  // the planner only writes its lines: they are thrown away
+        double tanker_left = 0.0;
+        PlanContext pc;
+        std::vector<Package> plan;
+    };
+    // The cycle planned on the copies, without the battery's entry (and the reports on their way about it). False when
+    // off (outcomes.replan 0) or when the battery is not in the picture: the plan would be the same one.
+    bool CopiesWithoutBattery(const PlanContext& pc, WithoutBatteryCopies& w) {
+        if (data_.tuning.Get("outcomes.replan") < 1.0 || player_ < 0) return false;
+        const std::string own = data_.theatre.objects[static_cast<std::size_t>(player_)].id;
+        if (intel_.Find(own) == nullptr) return false;
+        w.staff = staff_;
+        w.intel = intel_;
+        w.intel.entries.erase(std::remove_if(w.intel.entries.begin(), w.intel.entries.end(), [&own](const IntelEntry& e) { return e.key == own; }),
+                              w.intel.entries.end());
+        w.intel.pending.erase(std::remove_if(w.intel.pending.begin(), w.intel.pending.end(), [&own](const IntelReport& r) { return r.object_id == own; }),
+                              w.intel.pending.end());
+        w.squadrons = squadrons_;
+        w.politics = politics_;
+        w.arm_stock = arm_stock_;
+        w.missile_stock = missile_stock_;
+        w.rng = rng_;
+        w.next_id = next_package_id_;
+        w.tanker_left = pc.tanker_receivers != nullptr ? *pc.tanker_receivers : 0.0;
+        w.pc = pc;
+        w.pc.staff = &w.staff;
+        w.pc.intel = &w.intel;
+        w.pc.squadrons = &w.squadrons;
+        w.pc.politics = &w.politics;
+        w.pc.arm_stock = &w.arm_stock;
+        w.pc.missile_stock = &w.missile_stock;
+        w.pc.rng = &w.rng;
+        w.pc.next_id = &w.next_id;
+        w.pc.journal = &w.journal;
+        w.pc.tanker_receivers = pc.tanker_receivers != nullptr ? &w.tanker_left : nullptr;
+        Planner planner;
+        w.plan = planner.Plan(w.pc);
+        return true;
+    }
+    // The real plan against the one without the battery: each package is paired with one of the same kind against the
+    // same believed target. A package that touches the battery keeps its counterpart's numbers; one with none was planned
+    // only for the battery; one planned without it that would have touched it, and has none, the battery denied; one that
+    // would have passed by it and was routed clear of it, it re-routed.
+    void CompareWithoutBattery(std::vector<Package>& plan, const std::vector<Package>& without) {
+        BatteryCost& c = battery_cost_;
+        ++c.cycles;
+        std::vector<int> pair(plan.size(), -1);
+        std::vector<bool> taken(without.size(), false);
+        for (std::size_t i = 0; i < plan.size(); ++i) {
+            for (std::size_t k = 0; k < without.size(); ++k) {
+                if (taken[k] || without[k].kind != plan[i].kind || without[k].target_key != plan[i].target_key) continue;
+                taken[k] = true;
+                pair[i] = static_cast<int>(k);
+                break;
+            }
+        }
+        const auto note = [&c, this](const std::string& line) {
+            c.notes.push_back(FormatHour(now_h_, data_.theatre.start_hour) + " " + line);
+            if (c.notes.size() > 40) c.notes.erase(c.notes.begin());
+        };
+        const auto said = [](const Package& p) {
+            return "'" + p.name + "', " + MissionKindName(p.kind) + " on " + p.target_label + ": " + std::to_string(p.Aircraft()) + " aircraft";
+        };
+        for (std::size_t i = 0; i < plan.size(); ++i) {
+            Package& p = plan[i];
+            const bool touches = TouchesPlayer(p);
+            const Package* q = pair[i] >= 0 ? &without[static_cast<std::size_t>(pair[i])] : nullptr;
+            if (!touches) {
+                if (q != nullptr && TouchesPlayer(*q)) {
+                    ++c.routed_clear;
+                    c.route_km += p.MainRouteKm() - q->MainRouteKm();
+                    note(said(p) + ", routed clear of the battery (" + Km1(p.MainRouteKm() - q->MainRouteKm()) + " further)");
+                }
+                continue;
+            }
+            ++c.packages;
+            Package::WithoutBattery& w = p.without_battery;
+            w.known = true;
+            if (q == nullptr) {
+                ++c.only_for_it;
+                c.only_aircraft += p.Aircraft();
+                note(said(p) + ", planned only for the battery");
+                continue;
+            }
+            w.planned = true;
+            w.aircraft = q->Aircraft();
+            w.suppression = q->Suppression();
+            w.jammers = q->Count(FlightRole::Jammer);
+            w.decoys = q->Count(FlightRole::Decoy);
+            w.escorts = q->Escorts();
+            w.arms = q->ArmsCarried();
+            w.route_km = q->MainRouteKm();
+            w.profile = q->profile;
+            c.aircraft += p.Aircraft() - w.aircraft;
+            c.suppression += p.Suppression() - w.suppression;
+            c.jammers += p.Count(FlightRole::Jammer) - w.jammers;
+            c.decoys += p.Count(FlightRole::Decoy) - w.decoys;
+            c.escorts += p.Escorts() - w.escorts;
+            c.arms += p.ArmsCarried() - w.arms;
+            c.route_km += p.MainRouteKm() - w.route_km;
+            if (p.profile != w.profile) ++c.profile_changed;
+            if (p.Aircraft() != w.aircraft || p.Suppression() != w.suppression || p.ArmsCarried() != w.arms || p.profile != w.profile ||
+                std::fabs(p.MainRouteKm() - w.route_km) >= 1.0) {
+                note(said(p) + ", " + std::to_string(p.Suppression()) + " suppressing, " + std::to_string(p.ArmsCarried()) + " ARMs, " +
+                     ProfileName(p.profile) + "; without the battery " + std::to_string(w.aircraft) + " aircraft, " + std::to_string(w.suppression) +
+                     " suppressing, " + std::to_string(w.arms) + " ARMs, " + ProfileName(w.profile) + ", " + Km1(w.route_km - p.MainRouteKm()) +
+                     " on its route");
+            }
+        }
+        for (std::size_t k = 0; k < without.size(); ++k) {
+            if (taken[k] || !TouchesPlayer(without[k])) continue;
+            ++c.denied;
+            c.denied_aircraft += without[k].Aircraft();
+            note(said(without[k]) + ", would have come without the battery; not planned");
+        }
+    }
+    static std::string Km1(double km) {
+        char b[48];
+        std::snprintf(b, sizeof(b), "%+.0f km", km);
+        return b;
     }
 
     // ------------------------------------------------------------------ in the air (roadmap B5)
@@ -1750,6 +2036,11 @@ private:
         const TuningTable& tune = data_.tuning;
         p.resolved = true;
         if (fighters_on_) LearnFighterCover(p);  // its pilots' debrief: what it met of our fighters there (F4.3)
+        if (data_.tuning.Get("rebuild.mode") >= 1.0) {  // 13.5: engineers at a site the raid struck are hit
+            std::vector<RebuildNews> news;
+            for (const auto& d : o.damage) rebuild_.Struck(data_.theatre.IndexOf(d.first), p.tot_h, now_h_, data_.tuning, news);
+            TellRebuild(news);
+        }
         // The truth.
         if (!o.truth_applied) {
             for (const auto& d : o.damage) {
@@ -3480,7 +3771,7 @@ private:
     // from its records (roadmap 18.1), its reported kills and the neighbours' as they happened (their records are not
     // kept); otherwise the truth.
     int CountedDown(const PackageOutcome& o, int lost, bool missiles) const {
-        if (!o.played || !o.reported) return missiles ? static_cast<int>(o.missiles_downed.size()) : lost;
+        if (!o.played || (!o.reported && !o.report_due)) return missiles ? static_cast<int>(o.missiles_downed.size()) : lost;
         const std::string& own = data_.theatre.objects[static_cast<std::size_t>(player_)].id;
         int theirs = 0;
         if (missiles) {
@@ -3488,7 +3779,30 @@ private:
         } else {
             for (const LossRecord& l : o.losses) theirs += l.by != own ? 1 : 0;
         }
-        return theirs + o.reported_destroyed;
+        return theirs + (o.reported ? o.reported_destroyed : 0);  // a report still due adds its kills when it comes
+    }
+
+    // ARM attacks on our radars as our side counts them: for a played mission whose battery reported from its records
+    // (roadmap 18.5), the others' radars hit or silenced as they happened and the battery's from its report (the ARM
+    // launches its launchers reported; a report still due adds them when it comes); otherwise the truth.
+    int CountedArms(const PackageOutcome& o) const {
+        const int truth = static_cast<int>(o.radars_killed.size() + o.radars_suppressed.size());
+        if (!o.played || (!o.reported && !o.report_due)) return truth;
+        const std::string& own = data_.theatre.objects[static_cast<std::size_t>(player_)].id;
+        int theirs = 0;
+        for (const std::string& id : o.radars_killed) theirs += id != own ? 1 : 0;
+        for (const std::string& id : o.radars_suppressed) theirs += id != own ? 1 : 0;
+        return theirs + (o.reported ? o.reported_arms : 0);
+    }
+    // ARM attacks counted: the first brings the regiment's order of the ARM drill.
+    void CountArmAttacks(int n) {
+        if (n <= 0) return;
+        const bool first_arms = patterns_.arm_attacks == 0;
+        patterns_.arm_attacks += n;
+        if (first_arms) {
+            Log("own_intel", "regiment", "The enemy has fired anti-radiation missiles at our radars: the regiment orders the "
+                                         "batteries to the ARM drill (least emission, silence after its signs).", true);
+        }
     }
 
     void ObserveRaid(const Package& p, const PackageOutcome& o, int lost) {
@@ -3516,14 +3830,20 @@ private:
             r.low = p.profile == Profile::Low;
             for (const Flight& fl : p.flights) r.helicopters = r.helicopters || fl.role == FlightRole::Helicopter;
             r.target_object = ti;
+            r.package = p.id;
+            const double gap_h = DoubleTapGapH(observed_, r, kDoubleTapWithinH);
             observed_.push_back(r);
+            if (gap_h >= 0.0) {
+                ++patterns_.double_taps;
+                patterns_.double_tap_gap_h = std::max(patterns_.double_tap_gap_h, gap_h);
+                if (patterns_.double_taps == kDoubleTapsTold && data_.tuning.Get("analysts.mode") >= 1.0) {
+                    Log("own_intel", "analysts", "The enemy strikes his targets again: twice now a second raid on the same object within " +
+                                                     std::to_string(static_cast<long long>(std::llround(patterns_.double_tap_gap_h * 60.0))) +
+                                                     " min of the first.", true);
+                }
+            }
         }
-        const bool first_arms = patterns_.arm_attacks == 0;
-        patterns_.arm_attacks += static_cast<int>(o.radars_killed.size() + o.radars_suppressed.size());
-        if (first_arms && patterns_.arm_attacks > 0) {
-            Log("own_intel", "regiment", "The enemy has fired anti-radiation missiles at our radars: the regiment orders the "
-                                         "batteries to the ARM drill (least emission, silence after its signs).", true);
-        }
+        CountArmAttacks(CountedArms(o));
         ++patterns_.packages;
         ++patterns_.by_part[static_cast<int>(p.part)];
         ++patterns_.by_entry[p.entry];
@@ -3597,14 +3917,55 @@ private:
         std::string est = k > 0.6 ? "probably knows" : (k > 0.3 ? "may know" : "is unlikely to know");
         Log("own_intel", "intelligence", "Day " + std::to_string(day_) + ": the enemy " + est + " the battery's position" +
                                             (k > 0.6 ? ": consider moving it." : "."), true);
+        const int aim = AimSeen(observed_, data_.theatre.objects, data_.faction.aims, now_h_, kAimWindowH, kAimRaids, kAimShare);
+        if (aim >= 0 && aim != told_aim_) {
+            told_aim_ = aim;
+            if (data_.tuning.Get("analysts.mode") >= 1.0) {
+                Log("own_intel", "analysts", "By the raids of the last two days the enemy is " + data_.faction.aims[static_cast<std::size_t>(aim)].estimate + ".",
+                    true);
+            }
+        }
     }
+
+public:
+    // Our analysts' last estimate of the enemy's aim (13.1), or null.
+    const WarAim* ToldAim() const { return told_aim_ >= 0 ? &data_.faction.aims[static_cast<std::size_t>(told_aim_)] : nullptr; }
+    static constexpr double kAimWindowH = 48.0;  // sam3d: the raids of the last two days
+    static constexpr int kAimRaids = 4;          // ... at least as many on our objects
+    static constexpr double kAimShare = 0.5;     // ... most of them on the aim's kinds
+
+private:
 
     // ------------------------------------------------------------------ the player's side repairs and moves
 
     // Damage is repaired in the field at 1/repair_h of the whole an hour. A wrecked object (function 0) has nothing left
     // to repair: it is out until a replacement comes (a span, a battery from the reserve, new vehicles), repair_h after
     // it was wrecked, and comes back at `repair.restored_function`, a makeshift that the field repair then completes.
+    // What our side hears of the engineers' work (13.5).
+    void TellRebuild(const std::vector<RebuildNews>& news) {
+        for (const RebuildNews& n : news) {
+            const std::string& name = data_.theatre.objects[static_cast<std::size_t>(n.object)].name;
+            switch (n.kind) {
+                case RebuildNews::Kind::Sent:
+                    Log("own_intel", "engineers", "An engineer team goes to " + name + ": open again in about " +
+                                                      std::to_string(static_cast<int>(n.hours + 0.999)) + " h.", true);
+                    break;
+                case RebuildNews::Kind::Opened:
+                    Log("own_intel", "engineers", name + " is open again, a makeshift.", true);
+                    break;
+                case RebuildNews::Kind::TeamLost:
+                    Log("own_intel", "engineers", "The raid on " + name + " hit the engineers at work there: the team is lost for now.", true);
+                    break;
+            }
+        }
+    }
     void Repair(double dt) {
+        const bool engineers = data_.tuning.Get("rebuild.mode") >= 1.0;
+        if (engineers) {  // 13.5: the wrecked structures wait for a team (rebuild.hpp)
+            std::vector<RebuildNews> news;
+            rebuild_.Step(now_h_, dt, data_.theatre.objects, truth_, data_.tuning, news);
+            TellRebuild(news);
+        }
         const double restored = data_.tuning.Get("repair.restored_function");
         const double needs_supply = data_.tuning.Get("logistics.repair_needs_supply");
         for (std::size_t i = 0; i < truth_.size(); ++i) {
@@ -3614,6 +3975,7 @@ private:
             if (st.overrun || (ground_on_ && ground_war_.TieOf(i) >= 0)) continue;  // the enemy's; or its unit's strength (F3.7)
             if (st.function < 1.0 && o.repair_h > 0.0) {
                 if (st.function <= 0.0 && st.wrecked_h >= 0.0) {
+                    if (engineers && NeedsEngineers(o.kind)) continue;
                     if (now_h_ + dt >= st.wrecked_h + o.repair_h) st.function = restored;
                 } else {
                     st.function = std::min(1.0, st.function + dt / o.repair_h);

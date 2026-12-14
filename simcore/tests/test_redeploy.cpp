@@ -101,10 +101,10 @@ campaign::RegimentPicture::Raid Raid(double reached_h, const Vec3& at, const std
 
 SC_TEST("redeploy (O7): the eight situations and O6's three moves load as rules, each sourced, the officer's traits with them") {
     const campaign::TaskingRules rules = Rules();
-    SC_EXPECT(rules.rules.size() == 20);
+    SC_EXPECT(rules.rules.size() == 22);
     for (const char* id : {"cut_off_withdraw", "contact_lost_roving", "loan_over", "worn_relieved", "help_elsewhere", "detach_for_object",
                            "rebels_singles", "helicopter_ambush", "deep_strike_cover", "second_echelon_to_threat", "cover_first_echelon",
-                           "bounds_forward"}) {
+                           "bounds_forward", "corridor_ambush", "cover_rebuild"}) {
         const campaign::TaskingRule* r = RuleOf(rules, id);
         SC_EXPECT(r != nullptr);
         if (r != nullptr) SC_EXPECT(r->ready_in_s > 0.0 && !r->reason.empty());
@@ -201,6 +201,55 @@ SC_TEST("redeploy (O7): an object struck again and again gets one launcher detac
     campaign::RegimentTasking nato = Regiment(Only("detach_for_object"));
     p.adversary = "nato";
     SC_EXPECT(!nato.Decide(p, &holds, 0.0, true).give);
+}
+
+SC_TEST("redeploy (14.6): a bridge of ours down and being rebuilt near a prepared place: the battery covers the rebuild until its end, then the task comes back") {
+    campaign::RegimentTasking rgt = Regiment(Only("cover_rebuild"));
+    const campaign::BatteryTask holds = Bridges();
+    const auto rebuild = [](const Vec3& at, double reached_h, double done_h) {
+        campaign::RegimentPicture::Rebuild x;
+        x.object = "b_horka";
+        x.name = "the Horka road bridge";
+        x.at = at;
+        x.down_h = reached_h - 0.05;
+        x.reached_h = reached_h;
+        x.done_h = done_h;
+        return x;
+    };
+    // At the battery's own place: it covers it where it stands. Far from every place: nobody to send. Done before the march
+    // would end: not worth the move. Not yet worked on by the staff: not yet.
+    campaign::RegimentPicture p = At(30.0, "nato");
+    p.rebuilds.push_back(rebuild(Vec3{800.0, 300.0, 0.0}, 28.0, 60.0));
+    p.rebuilds.push_back(rebuild(Vec3{60000.0, 60000.0, 0.0}, 28.0, 60.0));
+    p.rebuilds.push_back(rebuild(Vec3{4500.0, 4200.0, 0.0}, 28.0, 31.0));
+    p.rebuilds.push_back(rebuild(Vec3{4500.0, 4200.0, 0.0}, 29.9, 60.0));
+    SC_EXPECT(!rgt.Decide(p, &holds, 0.0, true).give);
+    // The staff has worked on the word: the battery to the place nearest the bridge, to cover its rebuild until its end.
+    p.now_h = 30.5;
+    campaign::TaskingDecision d = rgt.Decide(p, &holds, 0.0, true);
+    SC_EXPECT(d.give && d.rule == "cover_rebuild");
+    SC_EXPECT(d.task.kind == campaign::TaskKind::CoverRebuild && d.task.main == "horka" && d.task.covered == "horka" && d.task.detached.empty());
+    SC_EXPECT_NEAR(d.task.lasts_s, (60.0 - 30.5) * 3600.0, 1e-6);
+    SC_EXPECT(d.task.task_text.find("rebuild of the Horka road bridge") != std::string::npos);
+    SC_EXPECT(!d.task.reasons.empty() && d.task.reasons.front().find("expect it done in 30 h") != std::string::npos);
+    SC_EXPECT(rgt.TemporaryTask() == d.task.id);
+    SC_EXPECT_NEAR(rgt.TemporaryUntilH(), 60.0, 1e-9);
+    // Held: nothing more until the rebuild is done; then the task held before.
+    SC_EXPECT(!rgt.Decide(p, &d.task, 0.0, true).give);
+    const campaign::TaskingDecision back = rgt.Decide(At(60.5, "nato"), &d.task, 0.0, true);
+    SC_EXPECT(back.give && back.rule == "loan_over" && back.task.id == holds.id);
+    // The rebels' raids move nothing with this commander (the rule's weight).
+    campaign::RegimentTasking rebels = Regiment(Only("cover_rebuild"));
+    p.adversary = "rebels";
+    SC_EXPECT(!rebels.Decide(p, &holds, 0.0, true).give);
+    // A bridge with a place of its own (the chain's kesmark_bridges): the task covers the work there, from the prepared
+    // place nearest it (the outcome ledger counts the rebuild under cover at the bridge).
+    campaign::RegimentTasking named = Regiment(Only("cover_rebuild"));
+    campaign::RegimentPicture q = At(30.5, "nato");
+    q.rebuilds.push_back(rebuild(Vec3{4500.0, 4200.0, 0.0}, 28.0, 60.0));
+    q.rebuilds.back().place = "horka_bridge";
+    const campaign::TaskingDecision dn = named.Decide(q, &holds, 0.0, true);
+    SC_EXPECT(dn.give && dn.task.main == "horka" && dn.task.covered == "horka_bridge");
 }
 
 SC_TEST("redeploy (O7, situation 2): a battery long in line or short of missiles is relieved by the reserve, once per report") {
@@ -373,6 +422,51 @@ SC_TEST("redeploy (O7, situation 5): helicopters again and again by one way: an 
     SC_EXPECT(d.give && d.task.kind == campaign::TaskKind::Ambush && d.task.main == "vrbice_crossroads" && d.task.reserve.size() == 2);
     SC_EXPECT(d.task.emission == "silent" && d.task.task_text.find("the Rava valley") != std::string::npos);
     SC_EXPECT_NEAR(rgt.TemporaryUntilH(), 64.0, 1e-9);
+}
+
+SC_TEST("regiment's picture (18.2-18.3): the analysts name a corridor, aircraft four times by one way in: an ambush on it, nearest the way they flew") {
+    campaign::RegimentTasking rgt = Regiment(Only("corridor_ambush"));
+    const campaign::BatteryTask holds = Bridges();
+    campaign::RegimentPicture p = At(60.0, "nato");
+    const auto raid = [](double h, const std::string& entry, const Vec3& from, bool helicopters) {
+        campaign::RegimentPicture::Raid r = Raid(h, Vec3{0.0, 0.0, 0.0}, "", helicopters, entry);
+        r.entry_at = from;
+        r.has_entry_at = true;
+        return r;
+    };
+    const Vec3 nw{-40000.0, 20000.0, 0.0};
+    for (int i = 0; i < 3; ++i) p.raids.push_back(raid(30.0 + 5.0 * i, "the north-west", nw, false));
+    p.raids.push_back(raid(46.0, "the north-west", nw, true));  // helicopters: not the aircraft's corridor
+    p.raids.push_back(raid(47.0, "the south", Vec3{0.0, -40000.0, 0.0}, false));
+    SC_EXPECT(!rgt.Decide(p, &holds, 0.0, true).give);  // three by one way: not yet a corridor
+    p.raids.push_back(raid(50.0, "the north-west", nw, false));
+    const campaign::TaskingDecision d = rgt.Decide(p, &holds, 0.0, true);
+    SC_EXPECT(d.give && d.task.kind == campaign::TaskKind::Ambush);
+    // The way from (-40, 20) km to the bridges passes 0.9 km from the Lazne woods, 4.5 km from the Vrbice crossroads and
+    // 8.9 km from the Rava marshes.
+    SC_EXPECT(d.task.main == "lazne_woods" && d.task.reserve.size() == 2);
+    if (d.task.reserve.size() == 2) SC_EXPECT(d.task.reserve[0] == "vrbice_crossroads" && d.task.reserve[1] == "rava_marshes");
+    SC_EXPECT(d.task.emission == "silent" && d.task.task_text.find("the north-west") != std::string::npos);
+    // Against NATO it roves between its points (voenizdat_osa_1991 p238's roaming crew); a rule that roves against nobody
+    // lies at the main point.
+    SC_EXPECT(d.task.roving && d.task.task_text.find("roving between") != std::string::npos && d.task.short_ru.find("кочующая") != std::string::npos);
+    {
+        campaign::TaskingRules still = Only("corridor_ambush");
+        for (campaign::TaskingRule& r : still.rules) r.roving_against.clear();
+        campaign::RegimentTasking fixed = Regiment(still);
+        const campaign::TaskingDecision f = fixed.Decide(p, &holds, 0.0, true);
+        SC_EXPECT(f.give && !f.task.roving && f.task.task_text.find("roving") == std::string::npos);
+    }
+    bool counted = false;
+    for (const std::string& w : d.task.reasons) counted = counted || w.find("4 raids by aircraft reported from the north-west") != std::string::npos;
+    SC_EXPECT(counted);
+    // Past the window the old raids no longer name it.
+    campaign::RegimentTasking later = Regiment(Only("corridor_ambush"));
+    campaign::RegimentPicture q = p;
+    q.now_h = 117.0;  // the window from 45 h: one raid by the north-west left in it
+    SC_EXPECT(!later.Decide(q, &holds, 0.0, true).give);
+    const campaign::TaskingRules all = Rules();
+    SC_EXPECT(RuleOf(all, "corridor_ambush") != nullptr && RuleOf(all, "corridor_ambush")->min_raids == 4);
 }
 
 SC_TEST("redeploy (O7, situation 4): against the rebels' helicopters the launchers go singly to the villages, on their own") {

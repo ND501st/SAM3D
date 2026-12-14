@@ -62,7 +62,9 @@ are not always undoable.
 `sam3d.TimeScale <x>` (console variable; also `USimWorldSubsystem::SetTimeScale`) runs sim time faster or slower than
 real time, from 0.25 to 32. A cold start takes minutes (roadmap 6.2: 3.8 min switch-on, 3.0 min function check), so
 `sam3d.TimeScale 8` gets through it in under a minute. The sim stays on its fixed step; only how many steps a frame
-runs changes.
+runs changes. A frame spends at most `sam3d.StepBudgetMs` (30 ms by default, 8 to 250) stepping it: past that the
+frame's remaining sim time is let go, so time compression and the campaign's wait (`sam3d.WaitScale`) run as fast as the
+machine allows and the game keeps drawing and answering keys.
 
 ## Cabin audio
 

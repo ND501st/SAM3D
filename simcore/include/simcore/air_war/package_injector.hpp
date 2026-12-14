@@ -196,7 +196,8 @@ public:
         int lost = 0;
         int reports = 0;                   // its pilots' sightings sent to the posts
         std::vector<int> release_flights;  // its flights whose release point was in the session (indices into its flights)
-        PackageOutcome outcome;            // as handed back to the campaign (once out)
+        PackageOutcome outcome;            // as handed back to the campaign (once out); reported_* once its report came
+        double report_s = -1.0;            // when the post's combat report of it reached the regiment (18.1; < 0: not)
         // Roadmap S2.
         int orders = 0;                    // the posts' orders said to its flights
         int orders_unheard = 0;            // ... and not heard by the leader
@@ -231,6 +232,7 @@ public:
                 ++k;
             }
         }
+        ReportsIn(r);
         Orders(r);
         for (Live& l : live_) {
             if (!l.landing) FacMarks(r, l);
@@ -289,16 +291,6 @@ public:
     const MissionBridge* Bridge() const { return live_.empty() ? nullptr : live_.front().bridge.get(); }
     std::size_t InSession() const { return live_.size(); }
 
-    // The battery's report of a package from its records since it came in (roadmap 18.1): what our side's journal says
-    // of it. Without a post (the Osa's crew writes no journal) nothing: our side takes the truth.
-    static void ReportedFromRecords(const ScenarioRunner& r, double from_s, PackageOutcome& o) {
-        campaign::CombatReport rep;
-        if (!r.ReportFromRecords(rep, "The battery", from_s)) return;
-        o.reported = true;
-        o.reported_destroyed = rep.destroyed;
-        o.reported_missiles = rep.missiles;
-        o.reported_targets = static_cast<int>(rep.targets.size());
-    }
     const std::vector<Played>& PlayedPackages() const { return played_; }
     const std::vector<OrderNote>& OrdersGiven() const { return order_notes_; }  // the posts' orders said in the session (S2)
     const std::vector<std::string>& Notes() const { return notes_; }  // packages that could not come in, gear left out
@@ -336,13 +328,33 @@ private:
         if (r.Time() < l.bridge->FallingUntil()) return false;
         Played& pl = played_[l.played];
         PackageOutcome o = l.bridge->Finish(r);
-        ReportedFromRecords(r, pl.in_s, o);
+        // Its combat report (roadmap 18.1): due at the post now, from the records since it came in; the campaign has it
+        // once the post has sent it (ReportsIn). Without a post nothing is due: our side takes the truth.
+        o.report_due = r.CombatReportDue(pl.package_id, pl.in_s);
         if (heard_source_) o.heard = heard_source_(pl.in_s, r.Time());  // what our intercept posts logged (B9)
         c_->CompleteLiveMission(pl.package_id, o, HourOf(r.Time()));
         pl.out_s = r.Time();
         pl.lost = o.Lost();
         pl.outcome = o;
         return true;
+    }
+
+    // The post's combat reports sent since (roadmap 18.1): each package's, as compiled when sent, to the campaign.
+    void ReportsIn(const ScenarioRunner& r) {
+        for (const ScenarioRunner::CombatReportSent& c : r.CombatReports()) {
+            if (c.sent_s < 0.0) continue;
+            for (Played& pl : played_) {
+                if (pl.package_id != c.key || pl.report_s >= 0.0 || pl.out_s < 0.0) continue;
+                pl.report_s = c.sent_s;
+                pl.outcome.reported = true;
+                pl.outcome.reported_destroyed = c.report.destroyed;
+                pl.outcome.reported_missiles = c.report.missiles;
+                pl.outcome.reported_targets = static_cast<int>(c.report.targets.size());
+                pl.outcome.reported_arms = c.report.arm_attacks;
+                c_->NoteBatteryReport(c.key, pl.outcome.reported_destroyed, pl.outcome.reported_targets, pl.outcome.reported_missiles,
+                                      pl.outcome.reported_arms);
+            }
+        }
     }
 
     // A pilot of the package saw a launch (B3's sightings): his flight reports it to the posts (05 §4.7), from where he is,

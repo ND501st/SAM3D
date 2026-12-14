@@ -227,6 +227,10 @@ a time (the campaign keeps one pending, so one due meanwhile waits), the campaig
   It is logged as theirs, and heard on the net or seen. A neighbour at full detail is a later choice (`battery_fire.hpp`
   already fights the battery's own other launchers). **Heard on the net, built 31 Oct 2026**: the regiment tells the
   battery each neighbour's kill on its command net by the board's number, and the post wipes the mark on hearing it.
+  **The regiment's other Osa batteries at full detail, 13 Dec 2026** (21.6): within 40 km of ours they fight in the
+  session's battery fire model with the launchers the war's damage leaves them (struck, repaired, on the march), and
+  their missiles as the war's stocks have them between packages; a package's outcome counts their launches since it
+  came in.
 - **Our fighters**: friendly aircraft in the battery's sky by the task's coordination (the corridor and its times),
   written as targets that answer IFF. The fighter regiment's notices reach the battery through the pipeline (its duty
   officer is already a post), and friendly fire follows from stale codes or a notice that never arrived.
@@ -309,8 +313,22 @@ session that released nothing, shot down first or broken away. Freedom of action
 session, with what it brought (suppression, jammers, decoys, escorts, cruise missiles), the ARMs it fired, its aircraft
 and missiles downed by the battery and by our others, its release flights and the enemy's own reasons from its plan;
 and the enemy's phase checked at the start and at the debrief (`IntelPicture::BelievedIadsShare` with and without the
-battery's entry, against the phase's `until_iads`). Not yet: the package planned again without the battery's entry,
-the rebuilds, troops and columns covered, the consequences that did not follow.
+battery's entry, against the phase's `until_iads`). Not yet: the rebuilds, troops and columns covered, the
+consequences that did not follow.
+
+**Planned again without the battery (13 Dec 2026).** Each planning cycle in which the battery is in the enemy's
+picture, the air war plans the same cycle a second time on copies of everything the planner spends (staff, picture,
+squadrons, stocks, random stream, tankers), the battery's entry and the reports on their way about it taken out of the
+copied picture, and throws the copies away (`AirCampaign::CopiesWithoutBattery`, the tuning's `outcomes.replan`, on by
+default). The war itself is untouched: a campaign with it replays a save made without it to the bit. The two plans are
+paired package by package (the same mission kind against the same believed target): a package near the battery keeps its
+counterpart's numbers (`Package::without_battery`: aircraft, suppression, jamming, decoys, escorts, ARMs carried, height,
+the main flights' route); one with no counterpart was planned only for the battery (every package against the battery
+itself); one planned without it that would have come near it, and has no counterpart, the battery denied; one that would
+have passed near it and was routed clear of it, it re-routed. The campaign keeps the sums (`AirCampaign::CostOfBattery`,
+net over the packages planned either way) and a line for each package that differs; the debrief prints them with each
+played package's counterpart (`BatteryCostText`, `PackageLedger::without_*`), and the reveal shows them. On-call
+packages (the alert pools' diverts and hunters) are not planned again.
 
 During the campaign our side sees only what its reports show: SEAD in the raids, raids that turned back, the heights
 they came at. The regiment's picture can infer part of the ledger from those (§11). The whole ledger is shown at the

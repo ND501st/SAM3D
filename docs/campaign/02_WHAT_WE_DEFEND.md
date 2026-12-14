@@ -63,6 +63,12 @@ rebuild takes time, resources, logistics and manpower, and each of them is a tar
 - **The air war's repair rule** (field repair at `1 / repair_h` an hour; a wreck out until its replacement comes, then
   back at `repair.restored_function`) becomes a job's progress with full means, slower or stopped with less.
 
+**Built, first form (13 Dec 2026; `simcore/air_war/rebuild.hpp`, under `rebuild.mode`, off until balanced):** two
+engineer teams take the wrecked structures by priority (crossings, the railway, power, the materials, fuel, airfields),
+fetch materials from a materials depot still standing and drive there before working the job's hours; a raid on the
+site while a team works there takes it for a day; with no materials left the work takes three times as long. Not yet:
+the kinds of teams as objects with bases to strike, temporary fixes, and the way there over the roads and their bridges.
+
 **What stays thin** is everything else (decision B4):
 
 - **No economy.** Each dependant has a supply share, the best of its supports' working shares along its alternatives

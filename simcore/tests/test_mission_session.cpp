@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "simcore/air_war.hpp"
+#include "simcore/campaign/campaign_save.hpp"
 #include "simcore/campaign/mission_session.hpp"
 #include "test_framework.hpp"
 
@@ -31,6 +32,55 @@ SC_TEST("mission session (15.2): a battery mission without a war is the scenario
     md.scenario = kData + "/scenarios/osa_practice.json";
     md.faction = "nato";
     SC_EXPECT(!s.Start(md, kData, &e) && e.find("clock_start") != std::string::npos);
+}
+
+SC_TEST("mission session (21.6): the regiment's other Osa batteries near ours fight in the session with the launchers the war leaves them") {
+    campaign::MissionSessionDef md;
+    md.scenario = kData + "/scenarios/pu12m_mission_cover.json";
+    md.faction = "warsaw_pact";
+    md.seed = 1;
+    md.day = 3;
+    campaign::MissionSession s;
+    std::string e;
+    SC_EXPECT(s.Start(md, kData, &e));
+    const airwar::AirCampaign* c = s.Campaign();
+    SC_EXPECT(c != nullptr);
+    if (c == nullptr) return;
+    const ScenarioRunner& r = s.Runner();
+    const campaign::MissionSession::OurNeighbour* n22 = nullptr;
+    for (const campaign::MissionSession::OurNeighbour& n : s.OurNeighbours()) n22 = n.object == "osa_22" ? &n : n22;
+    if (n22 == nullptr) {  // where the war has the regiment's Osa batteries, ours among them
+        const airwar::TheatreDef& th = c->Data().theatre;
+        for (std::size_t i = 0; i < th.objects.size(); ++i) {
+            if (!th.objects[i].defence.present || th.objects[i].defence.system != "osa") continue;
+            const airwar::ObjectState& st = c->Truth()[i];
+            std::printf("    %s: at %.0f, %.0f in the theatre, march %d, function %.2f%s\n", th.objects[i].id.c_str(), st.pos.x, st.pos.y, st.march,
+                        st.function, static_cast<int>(i) == c->PlayerIndex() ? " (ours)" : "");
+        }
+        for (const ScenarioNeighbour& x : r.Neighbours()) std::printf("    the runner's neighbour %s, fights %d\n", x.id.c_str(), x.fights ? 1 : 0);
+        std::printf("    %d neighbours joined\n", static_cast<int>(s.OurNeighbours().size()));
+    }
+    SC_EXPECT(n22 != nullptr);
+    if (n22 == nullptr) return;
+    const airwar::ObjectState& st = c->Truth()[n22->index];
+    const int fit = st.march != 0 ? 0 : std::max(0, std::min(4, static_cast<int>(std::lround(4.0 * st.function))));
+    const ScenarioNeighbour* nb = nullptr;
+    for (const ScenarioNeighbour& x : r.Neighbours()) nb = x.id == "osa_22" ? &x : nb;
+    std::printf("    %s on day 3: function %.2f, %d launchers fit, %d missiles in the war's stocks\n", n22->name.c_str(), st.function, fit, st.missiles);
+    SC_EXPECT(nb != nullptr && nb->fights && nb->launchers == fit && n22->launchers == fit);
+    SC_EXPECT(r.NeighbourFights("osa_22"));  // the mission bridge leaves its chances to the runner's battery fire model
+    // 21.3: our doctrine against the Pact, with the battery commander's march orders: the column searches only when warned.
+    SC_EXPECT(s.OurDoctrine() != nullptr && s.OurDoctrine()->march_search == Battery::MarchSearch::Warned);
+    SC_EXPECT(r.GetBattery() != nullptr && r.GetBattery()->GetMarchSearch() == Battery::MarchSearch::Warned);
+    SC_EXPECT(r.NightMarches());
+    for (const campaign::MissionSession::OurNeighbour& n : s.OurNeighbours()) SC_EXPECT(n.object != c->Data().theatre.objects[static_cast<std::size_t>(c->PlayerIndex())].id);
+    // 13.1: what our analysts read of the Pact's aim by day 3 is told the battery on the regiment's net.
+    SC_EXPECT(c->ToldAim() != nullptr && s.AimTold() == c->ToldAim()->estimate);
+    bool said = false;
+    ScenarioRunner& run = s.Runner();
+    while (!run.Finished() && run.Time() < 180.0) s.Step(0.5);
+    for (const ScenarioRunner::RadioMessage& m : run.RadioLog()) said = said || m.text.find("by our analysts the enemy is") != std::string::npos;
+    SC_EXPECT(said);
 }
 
 SC_TEST("mission session (15.2): the bridges mission with the Pact's air war on its clock: a package comes in on the march, the arrival is the campaign's") {
@@ -167,13 +217,23 @@ SC_TEST("mission session (15.2): the bridges mission with the Pact's air war on 
         SC_EXPECT(l.released + l.Prevented() == l.release_flights);
     }
     // Our side's journal says of each package back what the battery's records reported (18.1): the post's combat report
-    // from the package's coming in, its kills as the commander's log has them, never the truth.
+    // from the package's coming in, sent up on the R-111 once the raid was over, its kills as the commander's log had them
+    // when sent, never the truth.
     for (std::size_t i = 0; i < back; ++i) {
         const airwar::LivePackages::Played& p = live.PlayedPackages()[i];
-        SC_EXPECT(p.outcome.reported);
+        SC_EXPECT(p.outcome.report_due);
+        SC_EXPECT(p.outcome.reported || p.out_s > r.Time() - 600.0);  // the last one back may still be on its way up
+        if (!p.outcome.reported) continue;
+        // Sent within minutes of the raid's end, or, back while the battery was on the march (its radios silent), of its
+        // report ready at the position.
+        std::printf("    package %d back at %.0f s, the battery ready at %.0f s, its combat report sent at %.0f s\n", p.package_id, p.out_s,
+                    r.TaskReadyS(), p.report_s);
+        SC_EXPECT(p.report_s >= p.out_s && p.report_s < std::max(p.out_s, r.TaskReadyS()) + 600.0);
+        const ScenarioRunner::CombatReportSent* sent = r.CombatReportOf(p.package_id);
+        SC_EXPECT(sent != nullptr && sent->sent_s == p.report_s);
         int claimed = 0;
         for (const campaign::LogEntry& le : r.CommanderLog()) {
-            if (le.time_s < p.in_s || le.time_s > p.out_s) continue;
+            if (le.time_s < p.in_s || le.time_s > p.report_s) continue;
             claimed += le.kind == "destroyed" ? 1 : le.kind == "not destroyed" ? -1 : 0;
         }
         SC_EXPECT(p.outcome.reported_destroyed == std::max(0, claimed));
@@ -342,10 +402,16 @@ SC_TEST("neighbours' kills (17.1): the regiment tells the battery a target a nei
     std::string e;
     SC_EXPECT(LoadScenarioFile(kData + "/scenarios/pu12m_battery.json", kData, def, console, &e));
     ScenarioRunner r(std::move(def), std::move(console));
-    std::string target;
+    std::string target, unplotted;
     int number = 0;
     while (r.Time() < 900.0 && target.empty()) {
         r.Step(0.1);
+        for (const ScenarioTarget& t : r.Def().targets) {  // the first in the sky with no mark yet: a neighbour's word of it
+            if (!unplotted.empty() || !r.TargetAppeared(t.id) || r.Post() == nullptr) continue;
+            bool marked = false;
+            for (const BoardMark& m : r.Post()->Board().Marks()) marked = marked || m.target_id == t.id;
+            if (!marked && r.RegimentTellsDestroyed(t.id, "battery 23", 5.0)) unplotted = t.id;
+        }
         for (const BoardMark& m : r.PostBoard()) {
             if (m.number > 0 && !m.group_centre) {
                 target = m.target_id;
@@ -372,6 +438,26 @@ SC_TEST("neighbours' kills (17.1): the regiment tells the battery a target a nei
                 wiped ? "wiped" : "still on the board");
     SC_EXPECT(heard);
     SC_EXPECT(wiped);
+    // A target in the sky the post had not plotted when the word came: told by the square, heard all the same.
+    SC_EXPECT(!unplotted.empty());
+    bool by_square = false;
+    for (const DebriefEntry& entry : r.Log().Entries()) {
+        by_square = by_square || (entry.what == "regiment net" && entry.detail.rfind("heard", 0) == 0 &&
+                                  entry.detail.find("a target destroyed by battery 23, ") != std::string::npos);
+    }
+    SC_EXPECT(by_square);
+    // 21.3: our doctrine changed by the regiment's picture, heard on the R-111: the battery's marches search only when warned.
+    SC_EXPECT(r.GetBattery() != nullptr && r.GetBattery()->GetMarchSearch() == Battery::MarchSearch::Turns);
+    SC_EXPECT(r.RegimentTellsMarchSearch(5.0));
+    const double doctrine_s = r.Time();
+    while (r.Time() < doctrine_s + 120.0 && r.GetBattery()->GetMarchSearch() == Battery::MarchSearch::Turns) r.Step(0.1);
+    SC_EXPECT(r.GetBattery()->GetMarchSearch() == Battery::MarchSearch::Warned);
+    // 21.2: the regiment's threat estimate, heard: the battery commander's marches wait for the quietest part of the day.
+    SC_EXPECT(r.MarchQuiet() < 0);
+    SC_EXPECT(r.RegimentTellsQuiet(LightPhase::Night, "0 by night, 3 at dawn, 4 by day, 2 at dusk", 5.0));
+    const double quiet_s = r.Time();
+    while (r.Time() < quiet_s + 120.0 && r.MarchQuiet() < 0) r.Step(0.1);
+    SC_EXPECT(r.MarchQuiet() == static_cast<int>(LightPhase::Night));
 }
 
 namespace {
@@ -392,6 +478,17 @@ bool QuietSupplyMission(double hours, ScenarioDef& def, ConsoleData& console) {
         if (v.kind == BatteryVehicleKind::Reload) v.stock = 0.0;
     }
     return true;
+}
+
+// The battery without its ATZ (as before it had one): the TZM is the launchers' only fuel.
+void DropAtz(ScenarioDef& def) {
+    def.fuel_depots.clear();
+    def.battery_vehicles.erase(std::remove_if(def.battery_vehicles.begin(), def.battery_vehicles.end(),
+                                              [](const BatteryVehicleDef& v) { return v.kind == BatteryVehicleKind::Fuel; }),
+                               def.battery_vehicles.end());
+    def.battery_crews.erase(std::remove_if(def.battery_crews.begin(), def.battery_crews.end(),
+                                           [](const command::OrderVehicle& c) { return c.vehicle == "ATZ"; }),
+                            def.battery_crews.end());
 }
 
 }  // namespace
@@ -440,6 +537,143 @@ SC_TEST("supply in the session (17.4): the NPC commander orders the empty TZM to
     SC_EXPECT(said);
     // A second order now: refused, the TZM full by what its chief reported.
     SC_EXPECT(!r.OrderTzmRun("Battery commander"));
+}
+
+SC_TEST("supply in the session (17.4): the battery moves while the TZM is out: told the new place on the net, its chief comes back there, after the battery") {
+    ScenarioDef def;
+    ConsoleData console;
+    SC_EXPECT(QuietSupplyMission(10.0, def, console));
+    ScenarioRunner r(std::move(def), std::move(console));
+    // Out on its run, at the siding loading.
+    while (!r.Finished() && (r.GetTzmRun() == nullptr || r.GetTzmRun()->AtSidingS() < 0.0)) r.Step(0.5);
+    const campaign::TzmRun* run = r.GetTzmRun();
+    SC_EXPECT(run != nullptr && run->AtSidingS() >= 0.0);
+    if (run == nullptr) return;
+    const Battery* b = r.GetBattery();
+    const Vec3 left_from = b->Find("TZM")->position;
+    SC_EXPECT(b->Find("TZM")->away);
+    // The battery commander marches the battery to a place 3-20 km off, the first his roads reach.
+    const Vec3 at = b->Own() != nullptr ? b->Own()->position : left_from;
+    std::string place;
+    for (const nav::Anchor& a : r.Nav()->GetAnchors().All()) {
+        const double d = std::hypot(a.at.east_m - at.x, a.at.north_m - at.y);
+        if (a.kind != "place" || d < 3000.0 || d > 20000.0) continue;
+        BatteryOrder o;
+        o.kind = BatteryOrder::Kind::March;
+        o.to_place = a.id;
+        o.at_s = r.Time();
+        SC_EXPECT(r.OrderBattery(o));
+        if (b->Route().size() >= 2) {
+            place = a.id;
+            break;
+        }
+    }
+    SC_EXPECT(!place.empty());
+    if (place.empty()) return;
+    const Vec3 to = b->Route().back();
+    const command::BatteryOrderNet* net = r.GetBatteryOrders();
+    int word = -1;
+    for (std::size_t i = 0; net != nullptr && i < net->Book().Orders().size(); ++i) {
+        if (net->Book().Orders()[i].kind == "supply_new_place") word = static_cast<int>(i);
+    }
+    SC_EXPECT(word >= 0);
+    if (word < 0) return;
+    SC_EXPECT(net->Sent(word, "TZM"));
+    // Back: with the battery at its new place, after it.
+    double back_s = -1.0;
+    Battery::Mode mode_back = Battery::Mode::Marching;
+    while (!r.Finished() && back_s < 0.0) {
+        r.Step(0.5);
+        const Battery::Vehicle* z = b->Find("TZM");
+        if (z != nullptr && !z->away) {
+            back_s = r.Time();
+            mode_back = b->CurrentMode();
+        }
+    }
+    const Battery::Vehicle* tzm = b->Find("TZM");
+    SC_EXPECT(back_s > 0.0 && tzm != nullptr);
+    if (tzm == nullptr) return;
+    std::printf("    the TZM left from (%.0f, %.0f), the battery marched to %s (%.0f, %.0f); back at %.0f s at (%.0f, %.0f)\n", left_from.x, left_from.y,
+                place.c_str(), to.x, to.y, back_s, tzm->position.x, tzm->position.y);
+    SC_EXPECT(std::hypot(tzm->position.x - to.x, tzm->position.y - to.y) < 1.0);
+    SC_EXPECT(std::hypot(tzm->position.x - left_from.x, tzm->position.y - left_from.y) > 2500.0);
+    SC_EXPECT(mode_back != Battery::Mode::Forming && mode_back != Battery::Mode::Marching && mode_back != Battery::Mode::Halted);
+    SC_EXPECT(std::fabs(tzm->stock - 12.0) < 1e-9);
+    bool told = false;
+    for (const campaign::StockEvent& e : run->Events()) told = told || e.text.find("told the battery's new place") != std::string::npos;
+    SC_EXPECT(told);
+    // The word heard, read back, carried out and reported; the run's own report too.
+    for (int i = 0; i < 600 && !(net->Reported(word, "TZM") && r.TzmReckoned() == 12); ++i) r.Step(0.5);
+    SC_EXPECT(net->Heard(word, "TZM") && net->RepeatedBack(word, "TZM") && net->Reported(word, "TZM"));
+    SC_EXPECT(r.TzmReckoned() == 12);
+}
+
+SC_TEST("supply in the session (17.4): the battery's march ends short of the place the TZM was told: told again, it comes to the battery where it stands") {
+    ScenarioDef def;
+    ConsoleData console;
+    SC_EXPECT(QuietSupplyMission(10.0, def, console));
+    ScenarioRunner r(std::move(def), std::move(console));
+    while (!r.Finished() && (r.GetTzmRun() == nullptr || r.GetTzmRun()->AtSidingS() < 0.0)) r.Step(0.5);
+    const Battery* b = r.GetBattery();
+    SC_EXPECT(r.GetTzmRun() != nullptr && b != nullptr && b->Find("TZM") != nullptr && b->Find("TZM")->away);
+    if (r.GetTzmRun() == nullptr || b == nullptr) return;
+    const Battery::Vehicle* post = b->Find(r.Def().battery_giver);
+    if (post == nullptr) post = b->Own();
+    SC_EXPECT(post != nullptr);
+    if (post == nullptr) return;
+    // A march to a place 9-25 km off, the first the commander's roads reach.
+    const Vec3 start = post->position;
+    std::string place;
+    for (const nav::Anchor& a : r.Nav()->GetAnchors().All()) {
+        const double d = std::hypot(a.at.east_m - start.x, a.at.north_m - start.y);
+        if (a.kind != "place" || d < 9000.0 || d > 25000.0) continue;
+        BatteryOrder o;
+        o.kind = BatteryOrder::Kind::March;
+        o.to_place = a.id;
+        o.at_s = r.Time();
+        SC_EXPECT(r.OrderBattery(o));
+        if (b->Route().size() >= 2) {
+            place = a.id;
+            break;
+        }
+    }
+    SC_EXPECT(!place.empty());
+    if (place.empty()) return;
+    const Vec3 to = b->Route().back();
+    // Some 4 km on, the commander deploys the battery where it is: the march is over short of its place.
+    while (!r.Finished() && std::hypot(post->position.x - start.x, post->position.y - start.y) < 4000.0) r.Step(0.5);
+    BatteryOrder stop;
+    stop.kind = BatteryOrder::Kind::CombatFormation;
+    stop.covered = post->position;
+    stop.at_s = r.Time();
+    SC_EXPECT(r.OrderBattery(stop));
+    const command::BatteryOrderNet* net = r.GetBatteryOrders();
+    std::vector<int> words;
+    double back_s = -1.0;
+    Vec3 post_at;
+    while (!r.Finished() && back_s < 0.0) {
+        r.Step(0.5);
+        words.clear();
+        for (std::size_t i = 0; net != nullptr && i < net->Book().Orders().size(); ++i) {
+            if (net->Book().Orders()[i].kind == "supply_new_place") words.push_back(static_cast<int>(i));
+        }
+        const Battery::Vehicle* z = b->Find("TZM");
+        if (z != nullptr && !z->away) {
+            back_s = r.Time();
+            post_at = post->position;
+        }
+    }
+    const Battery::Vehicle* tzm = b->Find("TZM");
+    SC_EXPECT(back_s > 0.0 && tzm != nullptr && words.size() == 2);
+    if (tzm == nullptr || words.size() != 2) return;
+    std::printf("    the march to %s (%.0f, %.0f) stopped at (%.0f, %.0f); the TZM back at %.0f s at (%.0f, %.0f)\n", place.c_str(), to.x, to.y,
+                post_at.x, post_at.y, back_s, tzm->position.x, tzm->position.y);
+    SC_EXPECT(std::hypot(tzm->position.x - post_at.x, tzm->position.y - post_at.y) < 3000.0);
+    SC_EXPECT(std::hypot(tzm->position.x - to.x, tzm->position.y - to.y) > 3000.0);
+    SC_EXPECT(net->Sent(words[0], "TZM") && net->Sent(words[1], "TZM"));
+    SC_EXPECT(net->Book().Orders()[static_cast<std::size_t>(words[1])].words.find("не дойдя") != std::string::npos);
+    for (int i = 0; i < 600 && !(net->Reported(words[0], "TZM") && net->Reported(words[1], "TZM")); ++i) r.Step(0.5);
+    SC_EXPECT(net->Reported(words[0], "TZM") && net->Reported(words[1], "TZM"));
 }
 
 SC_TEST("supply in the session (17.4): a bridge down nobody told of: the TZM stops short of it, goes round, and the commander learns it from the chief's report") {
@@ -531,10 +765,64 @@ SC_TEST("supply in the session (17.4): the TZM's run is longer the day the war h
         plan_s[later ? 1 : 0] = way.time_s;
         std::printf("    day %d: the bridge %s; the TZM's way %.0f min\n", day, down ? "wrecked, the regiment told" : "standing", way.time_s / 60.0);
         SC_EXPECT(told == later);
+        // 14.6: the regiment has its rebuild, from the word it passed on, with the engineers' expected end.
+        const campaign::RegimentPicture pic = s.RegimentHolds();
+        const campaign::RegimentPicture::Rebuild* rebuild = nullptr;
+        for (const campaign::RegimentPicture::Rebuild& x : pic.rebuilds) rebuild = x.object == "kesmark_road_bridge" ? &x : rebuild;
+        SC_EXPECT((rebuild != nullptr) == later);
+        if (rebuild != nullptr) {
+            std::printf("    the regiment has its rebuild: down %.2f h, told %.2f h, expected done %.1f h (now %.2f h)\n", rebuild->down_h, rebuild->reached_h,
+                        rebuild->done_h, pic.now_h);
+            SC_EXPECT_NEAR(rebuild->reached_h - rebuild->down_h, 180.0 / 3600.0, 1e-9);
+            SC_EXPECT(rebuild->place == "kesmark_bridges");  // the chain's place at the bridge, what a task to cover it covers
+            SC_EXPECT(rebuild->done_h > pic.now_h && rebuild->done_h <= pic.now_h + 96.0 * 1.2 + 1e-9);  // a wreck: 96 h, then 0.5 to 0.7
+        }
         SC_EXPECT((r.RoadsBelieved().Down("b_ralje@rava", r.Time() / 3600.0) != nullptr) == later);
         SC_EXPECT(way.found && way.Uses("b_ralje@rava") == !later);
     }
     SC_EXPECT(plan_s[1] > 5.0 * plan_s[0]);
+}
+
+SC_TEST("supply in the session (13.4): the technical battery struck: the TZM back with what it had, its chief says so, and the commander sends it no more") {
+    ScenarioDef def;
+    ConsoleData console;
+    SC_EXPECT(QuietSupplyMission(4.0, def, console));
+    ScenarioDef told_def = def;
+    ConsoleData told_console = console;
+    {
+        ScenarioRunner r(std::move(def), std::move(console));
+        SC_EXPECT(r.SetSidingWorking(0.1));
+        SC_EXPECT(!r.SidingBelievedDown());  // nobody told him
+        double back_s = -1.0;
+        int aboard = -1;
+        while (!r.Finished() && (back_s < 0.0 || r.Time() < back_s + 1800.0)) {
+            r.Step(0.5);
+            if (back_s < 0.0 && r.GetTzmRun() != nullptr && r.GetTzmRun()->Finished() && r.SidingBelievedDown()) {
+                back_s = r.Time();
+                aboard = r.GetTzmRun()->Aboard();
+            }
+        }
+        SC_EXPECT(back_s > 0.0 && r.GetTzmRun() != nullptr && r.GetTzmRun()->SidingDown() && aboard == 0);
+        bool said = false;
+        for (const ScenarioRunner::RadioMessage& x : r.RadioLog()) said = said || x.text.find("Техническая батарея разбита") != std::string::npos;
+        SC_EXPECT(said);
+        int runs = 0;
+        const command::BatteryOrderNet* net = r.GetBatteryOrders();
+        for (std::size_t i = 0; net != nullptr && i < net->Book().Orders().size(); ++i) runs += net->Book().Orders()[i].kind == "tzm_run" ? 1 : 0;
+        std::printf("    the TZM back from the struck technical battery at %.0f s with %d; %d run ordered\n", back_s, aboard, runs);
+        SC_EXPECT(runs == 1);
+    }
+    // Told by the regiment first: no run at all.
+    {
+        ScenarioRunner r(std::move(told_def), std::move(told_console));
+        SC_EXPECT(r.RegimentTellsSiding(true, 1.0));
+        while (!r.Finished() && r.Time() < 1800.0) r.Step(0.5);
+        SC_EXPECT(r.SidingBelievedDown());
+        int runs = 0;
+        const command::BatteryOrderNet* net = r.GetBatteryOrders();
+        for (std::size_t i = 0; net != nullptr && i < net->Book().Orders().size(); ++i) runs += net->Book().Orders()[i].kind == "tzm_run" ? 1 : 0;
+        SC_EXPECT(runs <= 1);  // the commander may have sent it before the regiment's word was heard
+    }
 }
 
 SC_TEST("supply in the session (17.4): the siding short: the TZM back with what it had, its chief says so, and the commander sends it no more") {
@@ -562,6 +850,256 @@ SC_TEST("supply in the session (17.4): the siding short: the TZM back with what 
     SC_EXPECT(said && orders == 1);
 }
 
+SC_TEST("supply in the session (17.4): with no ATZ, the TZM short of fuel for the launchers goes to the technical battery for it and comes back full") {
+    // The owner's campaign (11 Dec 2026): the TZM's fuel for the launchers went into the player's Osa in the first ten
+    // hours, its runs were for missiles only, and only a relief three days on filled it again: the day-2 save had it dry,
+    // and the Osa's power stayed cut. A battery with its ATZ refuels from that instead (the next tests).
+    ScenarioDef def;
+    ConsoleData console;
+    SC_EXPECT(QuietSupplyMission(3.0, def, console));
+    DropAtz(def);
+    for (BatteryVehicleDef& v : def.battery_vehicles) {
+        if (v.kind != BatteryVehicleKind::Reload) continue;
+        v.stock = 12.0;   // its missiles full: no run for them
+        v.fuel_l = 40.0;  // its fuel for the launchers all but gone
+    }
+    ScenarioRunner r(std::move(def), std::move(console));
+    const double full_l = r.GetBattery()->Tactics().tzm_fuel_l;
+    SC_EXPECT_NEAR(r.TzmFuelReckoned(), 40.0, 1e-9);  // he knows what it started with
+    while (!r.Finished() && (r.GetTzmRun() == nullptr || !r.GetTzmRun()->Finished())) r.Step(0.5);
+    const campaign::TzmRun* run = r.GetTzmRun();
+    SC_EXPECT(run != nullptr);
+    if (run == nullptr) return;
+    while (!r.Finished() && r.TzmFuelReckoned() < full_l - 1e-6 && r.Time() < run->BackS() + 120.0) r.Step(0.5);  // the chief's report
+    const Battery::Vehicle* tzm = r.GetBattery()->Find("TZM");
+    SC_EXPECT(tzm != nullptr);
+    if (tzm == nullptr) return;
+    std::printf("    sent at %.0f s, back at %.0f s with %.0f missiles and %.0f l (full %.0f l); reckoned %.0f l\n", run->LeftS(), run->BackS(),
+                tzm->stock, tzm->fuel_l, full_l, r.TzmFuelReckoned());
+    SC_EXPECT_NEAR(tzm->fuel_l, full_l, 1e-6);
+    SC_EXPECT_NEAR(tzm->stock, 12.0, 1e-9);
+    SC_EXPECT_NEAR(r.TzmFuelReckoned(), full_l, 1e-6);
+    // The order said what it was for.
+    bool for_fuel = false;
+    for (const ScenarioRunner::RadioMessage& x : r.RadioLog()) for_fuel = for_fuel || (x.net == "battery net" && x.text.find("за горючим") != std::string::npos);
+    SC_EXPECT(for_fuel);
+    // Full of both by what its chief reported: no second run.
+    SC_EXPECT(!r.OrderTzmRun("Battery commander"));
+}
+
+SC_TEST("supply in the session (17.4): with the ATZ at the battery the launchers' fuel is its: the TZM short of fuel is not sent for it") {
+    ScenarioDef def;
+    ConsoleData console;
+    SC_EXPECT(QuietSupplyMission(1.0, def, console));
+    for (BatteryVehicleDef& v : def.battery_vehicles) {
+        if (v.kind != BatteryVehicleKind::Reload) continue;
+        v.stock = 12.0;
+        v.fuel_l = 40.0;
+    }
+    ScenarioRunner r(std::move(def), std::move(console));
+    SC_EXPECT(r.AtzServes() && !r.AtzShort());
+    while (!r.Finished() && r.Time() < 3600.0) r.Step(0.5);
+    int runs = 0;
+    const command::BatteryOrderNet* net = r.GetBatteryOrders();
+    for (std::size_t i = 0; net != nullptr && i < net->Book().Orders().size(); ++i) {
+        runs += net->Book().Orders()[i].kind == "tzm_run" || net->Book().Orders()[i].kind == "atz_run" ? 1 : 0;
+    }
+    const Battery::Vehicle* tzm = r.GetBattery()->Find("TZM");
+    SC_EXPECT(runs == 0 && tzm != nullptr && !tzm->away);
+}
+
+SC_TEST("supply in the session (17.4): the ATZ under half its load: the commander sends it to the nearest fuel depot on the battery net; it fills there and comes back full") {
+    ScenarioDef def;
+    ConsoleData console;
+    SC_EXPECT(QuietSupplyMission(3.0, def, console));
+    SC_EXPECT(def.fuel_depots.size() == 4);
+    const double left_l = 500.0;
+    for (BatteryVehicleDef& v : def.battery_vehicles) {
+        if (v.kind == BatteryVehicleKind::Reload) v.stock = 12.0;  // the TZM full: no run of its own
+        if (v.kind == BatteryVehicleKind::Fuel) v.stock = left_l;  // the ATZ all but empty
+    }
+    ScenarioRunner r(std::move(def), std::move(console));
+    const BatteryTactics& t = r.GetBattery()->Tactics();
+    SC_EXPECT_NEAR(r.AtzReckoned(), left_l, 1e-9);  // he knows what it started with
+    SC_EXPECT(r.AtzShort());
+    std::string depot;
+    const nav::Route way = r.PlanAtzRun(&depot);
+    SC_EXPECT(way.found && depot == "kesmark_depot");  // the nearest of the four on the roads, from the bridges
+    while (!r.Finished() && (r.GetAtzRun() == nullptr || !r.GetAtzRun()->Finished() || r.AtzReckoned() < t.fuel_truck_capacity_l - 1e-6)) {
+        r.Step(0.5);
+    }
+    const campaign::SupplyRun* run = r.GetAtzRun();
+    SC_EXPECT(run != nullptr);
+    if (run == nullptr) return;
+    // The order on the battery net: the driver heard it, read it back, carried it out and reported; no run for the TZM.
+    const command::BatteryOrderNet* net = r.GetBatteryOrders();
+    int order = -1, tzm_runs = 0;
+    for (std::size_t i = 0; net != nullptr && i < net->Book().Orders().size(); ++i) {
+        if (net->Book().Orders()[i].kind == "atz_run") order = static_cast<int>(i);
+        tzm_runs += net->Book().Orders()[i].kind == "tzm_run" ? 1 : 0;
+    }
+    SC_EXPECT(order >= 0 && tzm_runs == 0);
+    if (order >= 0) SC_EXPECT(net->RepeatedBack(order, "ATZ") && net->Reported(order, "ATZ"));
+    // On the roads to the depot and back at the roads' times, with its pump's time between.
+    const double fill_s = (t.fuel_truck_capacity_l - left_l) / t.fuel_truck_fill_lpm * 60.0;
+    std::printf("    left %.0f s, at %s %.0f s, back %.0f s (the plan %.0f s each way, the pump %.0f s)\n", run->LeftS(), run->Destination().c_str(),
+                run->AtSidingS(), run->BackS(), way.time_s, fill_s);
+    SC_EXPECT(r.AtzDepot() == "kesmark_depot" && run->Kind() == campaign::SupplyRun::Load::Fuel);
+    SC_EXPECT(std::fabs(run->AtSidingS() - run->LeftS() - way.time_s) < 2.0);
+    SC_EXPECT(std::fabs(run->BackS() - run->AtSidingS() - fill_s - way.time_s) < 4.0);
+    const Battery::Vehicle* atz = r.GetBattery()->Find("ATZ");
+    SC_EXPECT(atz != nullptr && !atz->away && std::fabs(atz->stock - t.fuel_truck_capacity_l) < 1e-6);
+    SC_EXPECT_NEAR(r.AtzReckoned(), t.fuel_truck_capacity_l, 1e-6);
+    const nav::Mover* m = r.Nav()->GetMovers().Find("ATZ");
+    SC_EXPECT(m != nullptr && m->level == nav::MoverLevel::M0);  // the battery's vehicle again
+    bool ordered = false, said = false;
+    for (const ScenarioRunner::RadioMessage& x : r.RadioLog()) {
+        ordered = ordered || (x.net == "battery net" && x.text.find("за горючим") != std::string::npos);
+        said = said || (x.net == "battery net" && x.text.find("горючего 3800 литров") != std::string::npos);
+    }
+    SC_EXPECT(ordered && said);
+    // The run in the post's log, as the debrief and the playtest read it.
+    bool logged = false;
+    for (const DebriefEntry& x : r.Log().Entries()) logged = logged || (x.what == "ATZ run" && x.detail.find("sets off for") != std::string::npos);
+    SC_EXPECT(logged);
+    // Full by what its driver reported: a second order refused.
+    SC_EXPECT(!r.OrderAtzRun("Battery commander"));
+}
+
+SC_TEST("supply in the session (13.4): a fuel depot the war destroyed: the ATZ finds nothing to fill and says so; told by the regiment, the commander sends it elsewhere") {
+    ScenarioDef def;
+    ConsoleData console;
+    SC_EXPECT(QuietSupplyMission(10.0, def, console));
+    const double left_l = 500.0;
+    for (BatteryVehicleDef& v : def.battery_vehicles) {
+        if (v.kind == BatteryVehicleKind::Reload) v.stock = 12.0;
+        if (v.kind == BatteryVehicleKind::Fuel) v.stock = left_l;
+    }
+    ScenarioDef told_def = def;
+    ConsoleData told_console = console;
+    // Destroyed, and nobody told the battery: the ATZ goes there and back with what it had.
+    {
+        ScenarioRunner r(std::move(def), std::move(console));
+        SC_EXPECT(!r.SetDepotDown("no_such_depot", true));
+        SC_EXPECT(r.SetDepotDown("kesmark_depot", true));
+        SC_EXPECT(!r.SetDepotDown("kesmark_depot", true));  // down already
+        SC_EXPECT(r.DepotDown("kesmark_depot") && !r.DepotBelievedDown("kesmark_depot"));
+        std::string depot;
+        SC_EXPECT(r.PlanAtzRun(&depot).found && depot == "kesmark_depot");  // he does not know
+        while (!r.Finished() && !r.DepotBelievedDown("kesmark_depot")) r.Step(0.5);
+        const campaign::SupplyRun* run = r.GetAtzRun();
+        SC_EXPECT(run != nullptr && run->DepotWasDown() && run->Finished());
+        if (run == nullptr) return;
+        SC_EXPECT(std::fabs(run->LitresAboard() - left_l) < 1e-6 && std::fabs(r.AtzReckoned() - left_l) < 1e-6);
+        bool said = false;
+        for (const ScenarioRunner::RadioMessage& x : r.RadioLog()) said = said || x.text.find("склад ГСМ разрушен") != std::string::npos;
+        SC_EXPECT(said);
+        // Still under half: the next run goes to another depot (the first run's record replaced by it).
+        const double back_l = run->LitresAboard(), back_s = run->BackS();
+        while (!r.Finished() && (r.AtzDepot() == "kesmark_depot" || r.GetAtzRun() == nullptr || r.GetAtzRun()->DepotWasDown())) r.Step(0.5);
+        std::printf("    the ATZ back from the destroyed Kesmark depot with %.0f l at %.0f s; sent next to %s\n", back_l, back_s, r.AtzDepot().c_str());
+        SC_EXPECT(!r.AtzDepot().empty() && r.AtzDepot() != "kesmark_depot");
+    }
+    // Told by the regiment on its net: heard at the post, the commander plans the run to another depot.
+    {
+        ScenarioRunner r(std::move(told_def), std::move(told_console));
+        SC_EXPECT(r.RegimentTellsDepot("kesmark_depot", "Kesmark", true, 5.0));
+        while (!r.Finished() && r.Time() < 900.0 && !r.DepotBelievedDown("kesmark_depot")) r.Step(0.5);
+        SC_EXPECT(r.DepotBelievedDown("kesmark_depot") && !r.DepotDown("kesmark_depot"));
+        std::string depot;
+        SC_EXPECT(r.PlanAtzRun(&depot).found && !depot.empty() && depot != "kesmark_depot");
+        SC_EXPECT(r.RegimentTellsDepot("kesmark_depot", "Kesmark", false, 5.0));
+        while (!r.Finished() && r.Time() < 1800.0 && r.DepotBelievedDown("kesmark_depot")) r.Step(0.5);
+        SC_EXPECT(!r.DepotBelievedDown("kesmark_depot"));
+    }
+}
+
+SC_TEST("mission session (13.4): the battery's fuel depots that are the war's objects are followed, the session's truth as the war has them") {
+    campaign::CampaignsData cd;
+    std::string e;
+    SC_EXPECT(campaign::LoadCampaignsData(kData, "campaign/campaigns.json", cd, &e));
+    campaign::MissionSessionDef md;
+    campaign::CampaignSave header;
+    SC_EXPECT(campaign::NewCampaign(cd, "nato", kData, "osa:commander", md, header, &e));
+    campaign::MissionSession s;
+    SC_EXPECT(s.Start(md, kData, &e));
+    if (s.Campaign() == nullptr) return;
+    const ScenarioRunner& r = s.Runner();
+    int joined = 0;
+    for (const campaign::MissionSession::OurDepot& d : s.OurDepots()) {
+        ++joined;
+        SC_EXPECT(std::find(r.Def().fuel_depots.begin(), r.Def().fuel_depots.end(), d.place) != r.Def().fuel_depots.end());
+        SC_EXPECT(r.DepotDown(d.place) == !d.open);
+    }
+    std::printf("    %d of the session's %d fuel depots are the war's objects; the technical battery '%s', working %.2f\n", joined,
+                static_cast<int>(r.Def().fuel_depots.size()), s.SidingObject().c_str(), r.SidingWorking());
+    SC_EXPECT(joined >= 3);
+    SC_EXPECT(s.SidingObject() == "sam15_tech");
+    SC_EXPECT(std::fabs(r.SidingWorking() - campaign::ObjectFunction(*s.Campaign(), "sam15_tech")) < 1e-9);
+}
+
+SC_TEST("mission session (18.4): the technical battery low, the regiment orders the rear's train on the railways; in, the regiment tells the battery") {
+    campaign::CampaignsData cd;
+    std::string e;
+    SC_EXPECT(campaign::LoadCampaignsData(kData, "campaign/campaigns.json", cd, &e));
+    campaign::MissionSessionDef md;
+    campaign::CampaignSave header;
+    SC_EXPECT(campaign::NewCampaign(cd, "nato", kData, "osa:commander", md, header, &e));
+    campaign::MissionSession s;
+    SC_EXPECT(s.Start(md, kData, &e));
+    if (s.Campaign() == nullptr) return;
+    ScenarioRunner& r = s.Runner();
+    SC_EXPECT(s.RearObject() == "central_missile_depot" && s.SidingObject() == "sam15_tech");
+    SC_EXPECT(r.SidingStock() == 48 && s.RearTrains().empty());  // 24 tested, 24 untested: above half a train
+    // A strike's share of it: 36 of the 48 destroyed, 12 left.
+    SC_EXPECT(r.SidingDestroyed(0.75) == 36 && r.SidingStock() == 12);
+    while (r.Time() < 120.0 && !r.Finished()) s.Step(0.5);
+    SC_EXPECT(s.RearTrains().size() == 1);
+    if (s.RearTrains().size() != 1) return;
+    const campaign::MissionSession::RearTrain t = s.RearTrains().front();
+    const campaign::LogisticsValues& v = r.Def().logistics;
+    std::printf("    the rear's train ordered at %.0f s: %.0f km by rail, %d bridges, leaves at %.0f s, in at %.1f h\n", t.ordered_s, t.length_m / 1000.0,
+                static_cast<int>(t.crossings.size()), t.depart_s, t.arrive_s / 3600.0);
+    SC_EXPECT(t.length_m > 10000.0 && std::fabs(t.depart_s - t.ordered_s - v.request_answer_s) < 1e-6);
+    SC_EXPECT(std::fabs(t.arrive_s - t.depart_s - t.length_m / (v.train_kmh / 3.6)) < 1.0);
+    SC_EXPECT(r.SidingTrainsDue() == 1);
+    const double w0 = r.SidingWorking();
+    while (r.Time() < 1800.0 && !r.Finished()) s.Step(1.0);
+    SC_EXPECT(s.RearTrains().size() == 1);  // one on its way: no second ordered
+    while (r.Time() < t.arrive_s + 600.0 && !r.Finished() && r.Time() < 12.0 * 3600.0) s.Step(1.0);
+    SC_EXPECT(r.SidingTrainsIn() == 1 && r.SidingTrainsDue() == 0);
+    std::printf("    in: the technical battery holds %d (working %.2f, %.2f when ordered)\n", r.SidingStock(), r.SidingWorking(), w0);
+    if (std::fabs(r.SidingWorking() - w0) < 1e-9) SC_EXPECT(r.SidingStock() >= 12 + 48 - 24);  // the TZM may have taken loads meanwhile
+    bool told = false;
+    for (const DebriefEntry& x : r.Log().Entries()) {
+        told = told || (x.what == "regiment net" && x.detail.rfind("heard", 0) == 0 && x.detail.find("a train from the rear is in") != std::string::npos);
+    }
+    SC_EXPECT(told && s.RearTrains().front().told);
+}
+
+SC_TEST("supply in the session (17.4): a scenario's fuel depots are places on the roads, and need a fuel truck in the battery") {
+    std::string text;
+    SC_EXPECT(simcore::detail::ReadTextFile(kData + "/scenarios/pu12m_mission_cover.json", text));
+    const auto load = [&text](const std::string& from, const std::string& to, std::string& e) {
+        std::string t = text;
+        const std::size_t at = t.find(from);
+        if (at == std::string::npos) {
+            e = "no " + from + " in the scenario";
+            return false;
+        }
+        t.replace(at, from.size(), to);
+        ScenarioDef def;
+        ConsoleData console;
+        return LoadScenario(t, kData, def, console, &e);
+    };
+    std::string e;
+    SC_EXPECT(!load("\"kesmark_depot\"", "\"no_such_depot\"", e) && e.find("no place called 'no_such_depot'") != std::string::npos);
+    std::printf("    %s\n", e.c_str());
+    e.clear();
+    SC_EXPECT(!load("\"kind\": \"fuel\"", "\"kind\": \"maintenance\"", e) && e.find("fuel truck") != std::string::npos);
+    std::printf("    %s\n", e.c_str());
+}
+
 SC_TEST("supply in the session (17.4): the battery's march while the TZM is away is not its march: no order to it, no «к маршу готов» from the roads") {
     ScenarioDef def;
     ConsoleData console;
@@ -577,9 +1115,10 @@ SC_TEST("supply in the session (17.4): the battery's march while the TZM is away
     o.route = {at, {at.x + 2000.0, at.y, at.z}};
     SC_EXPECT(r.OrderBattery(o));
     const command::BatteryOrderNet* net = r.GetBatteryOrders();
-    const int march = net != nullptr ? static_cast<int>(net->Book().Orders().size()) - 1 : -1;
+    int march = -1;  // the march's order (the TZM is told the new place after it, an order of its own)
+    for (std::size_t i = 0; net != nullptr && i < net->Book().Orders().size(); ++i) march = net->Book().Orders()[i].kind == "march" ? static_cast<int>(i) : march;
     while (!r.Finished() && r.Time() < 900.0) r.Step(0.5);
-    SC_EXPECT(march >= 0 && net->Book().Orders()[static_cast<std::size_t>(march)].kind != "tzm_run");
+    SC_EXPECT(march >= 0);
     bool others = false;
     std::string tzm_call = "TZM";
     for (const command::OrderVehicle& c : net->Vehicles()) {
@@ -596,7 +1135,7 @@ SC_TEST("supply in the session (17.4): the battery's march while the TZM is away
     SC_EXPECT(tzm != nullptr && tzm->away && !tzm->absent);
 }
 
-SC_TEST("mission session (O3): the Osa beside the post is refuelled by the post's battery, from the TZM's fuel, not its missiles") {
+SC_TEST("mission session (O3): the Osa beside the post is refuelled by the post's battery, from its ATZ, not the TZM") {
     campaign::MissionSessionDef d;
     d.scenario = kData + "/scenarios/pu12m_mission_cover.json";
     d.briefings = "campaign/briefings.json";
@@ -633,13 +1172,20 @@ SC_TEST("mission session (O3): the Osa beside the post is refuelled by the post'
     }
     std::printf("    asked %d, served by the post's %s, refilled %d at %.0f s\n", asked ? 1 : 0, server.c_str(), refilled ? 1 : 0, post.Time());
     SC_EXPECT(asked && served_by_post && refilled);
+    SC_EXPECT(server == "ATZ");  // the fuel truck, while it has a launcher's refuel aboard (the TZM only without one)
     // The Osa's own scenario's TZM never left.
     for (const Battery::Vehicle& v : osa.GetBattery()->Vehicles()) SC_EXPECT(v.serving.empty());
-    const Battery::Vehicle* tzm = post.GetBattery()->Find(server);
-    SC_EXPECT(tzm != nullptr);
-    if (tzm != nullptr && tzm->def.kind == BatteryVehicleKind::Reload) {
-        SC_EXPECT_NEAR(tzm->stock, missiles_before, 1e-9);  // its missiles untouched
-        SC_EXPECT(tzm->fuel_l < 600.0 - 100.0);             // its own fuel handed over
+    const Battery::Vehicle* by = post.GetBattery()->Find(server);
+    SC_EXPECT(by != nullptr);
+    if (by != nullptr && by->def.kind == BatteryVehicleKind::Reload) {
+        SC_EXPECT_NEAR(by->stock, missiles_before, 1e-9);  // its missiles untouched
+        SC_EXPECT(by->fuel_l < 600.0 - 100.0);             // its own fuel handed over
+    }
+    if (by != nullptr && by->def.kind == BatteryVehicleKind::Fuel) {
+        SC_EXPECT(by->stock < post.GetBattery()->Tactics().fuel_truck_capacity_l - 100.0);  // its load handed over
+    }
+    if (const Battery::Vehicle* tzm = post.GetBattery()->Find("TZM")) {
+        SC_EXPECT_NEAR(tzm->fuel_l, post.GetBattery()->Tactics().tzm_fuel_l, 1e-9);  // the TZM's fuel untouched
     }
     // The crew saw it come alongside.
     bool seen = false;
@@ -662,7 +1208,7 @@ SC_TEST("mission session (O3): the launchers answer on the battery net in turn, 
     std::vector<double> spoken;
     while (r.Time() < 3600.0 && !r.Finished()) {
         s.Step(0.2);
-        for (const char* v : {"21", "22", "23", "24", "TZM"}) {
+        for (const char* v : {"21", "22", "23", "24", "TZM", "ATZ"}) {
             const command::BatteryOrderNet::Word* w = net->LastFrom(v);
             if (w == nullptr || w->mean != "radio_voice") continue;
             auto it = last.find(v);
@@ -692,7 +1238,7 @@ SC_TEST("mission session (O3): the launchers answer on the battery net in turn, 
     }
     for (const RadioJournalEntry& j : r.Journal().Written()) {
         if (j.from == "Battery commander") continue;
-        for (const char* v : {"21", "22", "23", "24", "TZM"}) written += j.from == v ? 1 : 0;
+        for (const char* v : {"21", "22", "23", "24", "TZM", "ATZ"}) written += j.from == v ? 1 : 0;
         brief += j.brief ? 1 : 0;
     }
     int reported = 0, logged = 0;

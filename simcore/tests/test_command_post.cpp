@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "simcore/command_post.hpp"
+#include "simcore/helper.hpp"
 #include "test_framework.hpp"
 
 using namespace simcore;
@@ -899,4 +900,64 @@ SC_TEST("command post scenario: the telecode comes by wire on ПРОВОД past 
     r.PlayerSet("rk1.rx", 3);
     for (int i = 0; i < 5; ++i) r.Step(0.1);
     SC_EXPECT(!r.Console().equipment.IsReady("telecode_reception"));
+}
+
+SC_TEST("command post scenario: a player battery commander stowing is not owed the imitated echo; an echo taken off settles its СЪЁМ") {
+    // The game window (11 Dec 2026): at «Свернуть!» the stow drill put the ФР block at КОНТРОЛЬ, the imitated echo came on
+    // the tube, and the helper showed the player СЪЁМ on it after it was off, until the duty lapsed: 30 s of presses
+    // headless, 16 game minutes at the game's x16, the ASPD-U's switching off and the battery's march waiting on it.
+    {
+        ScenarioDef def;
+        ConsoleData console;
+        std::string error;
+        SC_EXPECT(LoadScenario(CabledRadarScenario(150, -200), SIMCORE_DATA_DIR, def, console, &error));
+        ScenarioRunner r(std::move(def), std::move(console));
+        r.TakeSeat("battery_commander", "Player");
+        HelpFollower f("battery_commander");
+        for (int i = 0; i < 20; ++i) r.Step(0.05);
+        SC_EXPECT(r.GiveCrewOrder("order_stow"));
+        const double ordered_s = r.Time();
+        SC_EXPECT(r.Console().panel.Get("aspd.power") == 1);
+        int presses = 0;
+        double off_s = -1.0;
+        while (r.Time() < 120.0 && off_s < 0.0) {
+            r.Step(0.05);
+            const HelpStep* m = f.Update(r);
+            if (m != nullptr && m->control == "dt2.take_off") ++presses;
+            if (r.Console().panel.Get("aspd.power") == 0) off_s = r.Time();  // the stow drill's ASPD-U off, after its ФР at КОНТРОЛЬ
+        }
+        std::printf("    the ASPD-U off %.1f s after «Свернуть!»; СЪЁМ pressed %d time(s)\n", off_s - ordered_s, presses);
+        SC_EXPECT(off_s > 0.0 && off_s - ordered_s < 5.0);
+        SC_EXPECT(presses == 0);
+    }
+    // A cabled radar's echo: the player takes it off with the marker, and СЪЁМ is owed no longer.
+    {
+        std::string t = CabledRadarScenario(150, -200);
+        t = ReplaceOnce(t, "\"targets\": [",
+                        "\"targets\": [ { \"id\": \"own\", \"name\": \"Own transport (placeholder)\", \"type\": \"Air+FixedWing\", \"class\": \"transport\", "
+                        "\"iff\": \"friend\", \"start\": { \"east_m\": -20000, \"north_m\": 30000, \"up_m\": 3000 }, \"waypoints\": [ { \"east_m\": 20000, "
+                        "\"north_m\": 30000, \"up_m\": 3000 } ], \"speed_mps\": 120, \"rcs_m2\": 10, \"appear_at_s\": 0 },");
+        ScenarioDef def;
+        ConsoleData console;
+        std::string error;
+        SC_EXPECT(LoadScenario(t, SIMCORE_DATA_DIR, def, console, &error));
+        ScenarioRunner r(std::move(def), std::move(console));
+        r.TakeSeat("battery_commander", "Player");
+        r.Step(0.1);
+        r.PlayerSet("fr.scale", 2);  // М100: both targets on the tube
+        HelpFollower f("battery_commander");
+        int held = 0, after = 0;
+        double all_s = -1.0;
+        while (r.Time() < 120.0 && (all_s < 0.0 || r.Time() < all_s + 10.0)) {
+            r.Step(0.05);
+            const HelpStep* m = f.Update(r);
+            if (all_s >= 0.0 && m != nullptr && m->control == "dt2.take_off") ++after;
+            held = 0;
+            for (const AspdTrack& k : r.Post()->Tracks()) held += k.primary ? 1 : 0;
+            if (all_s < 0.0 && held == 2) all_s = r.Time();
+        }
+        std::printf("    both echoes taken off by %.1f s; СЪЁМ pressed %d time(s) in the 10 s after\n", all_s, after);
+        SC_EXPECT(all_s > 0.0 && held == 2);
+        SC_EXPECT(after == 0);
+    }
 }

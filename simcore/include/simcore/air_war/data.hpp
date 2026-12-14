@@ -175,6 +175,45 @@ struct FrontDef {
     std::vector<SectorDef> sectors;  // runs of the line (track F, air_front_def.hpp); none: one sector the line's length
 };
 
+// What our objects support (roadmap 13.2, docs/campaign/05_THE_SYSTEMS.md section 2): a dependant and its alternatives of
+// supply, each an object with the share it carries alone; its supply is the best of them at its working share.
+struct SupplyAlternative {
+    std::string object;
+    double share = 1.0;
+};
+struct DependantDef {
+    std::string id;
+    std::string name;     // in words: "the northern group's supply over the river"
+    double value = 0.5;   // what its supply is worth
+    std::vector<SupplyAlternative> by;
+};
+// A dependant's supply with each object's working share `working` (by id), without the object `without` when named.
+template <class Working>
+double SupplyShare(const DependantDef& d, const Working& working, const std::string& without = std::string()) {
+    double share = 0.0;
+    for (const SupplyAlternative& a : d.by) {
+        if (a.object == without) continue;
+        share = std::max(share, a.share * std::max(0.0, std::min(1.0, working(a.object))));
+    }
+    return share;
+}
+// What losing the object `object` would cut (13.3): over the dependants it serves, each one's value times the supply it
+// would lose without it, as `working` has the objects; `most` (when given) the dependant it would cut most.
+template <class Working>
+double SupplyCut(const std::vector<DependantDef>& deps, const std::string& object, const Working& working, const DependantDef** most = nullptr) {
+    double cut = 0.0, top = 0.0;
+    for (const DependantDef& d : deps) {
+        if (std::none_of(d.by.begin(), d.by.end(), [&object](const SupplyAlternative& a) { return a.object == object; })) continue;
+        const double c = d.value * std::max(0.0, SupplyShare(d, working) - SupplyShare(d, working, object));
+        cut += c;
+        if (most != nullptr && c > top) {
+            top = c;
+            *most = &d;
+        }
+    }
+    return cut;
+}
+
 struct TheatreDef {
     std::string id;
     std::string name;
@@ -199,6 +238,7 @@ struct TheatreDef {
     std::vector<FrontDef> fronts;
     std::vector<TheatreObject> objects;  // a supply line's columns among them, after the written objects
     std::vector<SupplyLineDef> supply_lines;
+    std::vector<DependantDef> dependants;  // what our objects support (13.2)
     std::string country_map;  // the country's map its supply lines follow (data/maps/, simcore/country_map.hpp); "" none
     // The map its points are places of (roadmap F1): its objects, prepared positions and fronts' lines, entry points,
     // bases, battery positions and missile launch points name a place ("at") and stand at its point. "" none: they carry east_km and north_km
@@ -491,6 +531,9 @@ struct PhaseDef {
     int until_day = 0;                     // > 0: the phase ends after this campaign day
     double until_iads = -1.0;              // >= 0: ends when the believed working air defences fall below this share
     double tempo = 1.0;                    // the sortie rate in this phase, times the doctrine's (> 1: a surge)
+    // It flies where it likes in this phase (roadmap 21.1; docs/campaign/08 §1: after the air operation or the rollback):
+    // a battery moving by day may be seen by its aircraft.
+    bool air_superiority = false;
     // The shares a campaign saved before roadmap B11 was planned with (hot_phase.mode 0; 10_FACTIONS.md §9.2), normalised.
     bool has_apportion_mode0 = false;
     double apportion_mode0[kMissionKinds] = {};
@@ -809,6 +852,16 @@ struct OwnAdDef {
     std::string iff = "Mode 4 failed";
 };
 
+// What a faction fights for (roadmap 13.1, docs/campaign/01_WAR_AIMS_AND_TARGETS.md section 2): the truth in words for the
+// debrief's reveal, the words our analysts would use of it, the phases it drives and the kinds of target it goes for.
+struct WarAim {
+    std::string text;
+    std::string estimate;
+    std::vector<std::string> phases;
+    std::vector<ObjectKind> kinds;
+    bool Targets(ObjectKind k) const { return std::find(kinds.begin(), kinds.end(), k) != kinds.end(); }
+};
+
 struct FactionDef {
     OwnAdDef own_ad;
     std::string id;
@@ -818,6 +871,7 @@ struct FactionDef {
     std::string description;
     std::string front;  // the theatre front it attacks across (faction id in theatre.fronts)
     DoctrineDef doctrine;
+    std::vector<WarAim> aims;  // what it fights for (13.1; none: not said)
     IntelDef intel;
     LogisticsDef logistics;
     PoliticsDef politics;
@@ -960,6 +1014,23 @@ struct TuningTable {
             {"utility.min_effect", 0.05},
             {"utility.missile_cost", 0.4},      // per cruise missile spent, at a full stock (scarcer, dearer)
             // the enemy's jamming of our voice nets (air_war/comms_jamming.hpp)
+            // the enemy's reach (roadmap 21.1, docs/campaign/08 section 1): a battery moving by day under its air
+            // superiority seen by the aircraft crossing the area (sam3d game values)
+            {"roles.mode", 0.0},                // 13.3: the worth of what a loss would cut (0: off until balanced, 13.8)
+            {"roles.worth_weight", 1.0},        // added to a candidate's worth per unit of supply its loss would cut
+            {"reach.mode", 1.0},                // 0: before roadmap 21.1 (a save made before it has no key)
+            {"analysts.mode", 1.0},             // 13.1, 18.3: the analysts' lines on war aims and double taps (0: a save before them)
+            // rebuilding what was wrecked (roadmap 13.5, air_war/rebuild.hpp; sam3d game values)
+            {"rebuild.mode", 0.0},              // 1: the division's engineer teams rebuild the structures (0: off until balanced, 13.8)
+            {"rebuild.teams", 2.0},             // how many the division has
+            {"rebuild.road_mps", 5.6},          // an engineer column by road
+            {"rebuild.detour", 1.3},            // the road's length against the straight line
+            {"rebuild.materials_min", 0.3},     // a materials depot under this much function has nothing to give
+            {"rebuild.no_materials_factor", 3.0},  // with none left, the work takes this many times as long
+            {"rebuild.team_lost_h", 24.0},      // a team hit at a site is gone this long
+            {"reach.march_seen_per_h", 0.3},    // the chance of a pilot's report of it each hour on the road
+            {"reach.march_seen_sigma_m", 2000.0},  // the report's error
+            {"reach.march_seen_delay_h", 1.0},  // from the sighting to the enemy's intelligence (the debrief)
             {"comms_jam.capture_k", 2.0},       // J/S at which an FM receiver is captured: strong
             {"comms_jam.weak_js", 0.5},         // J/S from which words are lost: weak
             {"comms_jam.terrain_n", 3.0},       // the distance law's exponent for the ground between
@@ -1074,6 +1145,13 @@ struct TuningTable {
             {"intel.claim_destroy_when_off", 0.5},
             {"intel.launch_sighting_m", 20000.0},
             {"intel.recce_corridor_m", 12000.0},
+            // A recce's photographs reach its staff only once it is home (roadmap 16.1): 1 (0: at its release point, a save
+            // made before 16.1).
+            {"intel.recce_home", 1.0},
+            // At night a recce photographs with this share of its chance by day: a daylight camera with its photoflash
+            // cartridges only, or a type with a night or all-weather fit (roadmap 16.1, logistics.hpp RecceNightFactor).
+            {"intel.recce_night", 0.15},
+            {"intel.recce_night_capable", 0.7},
             {"intel.suspect_after_loss", 0.5},
             // learning (roadmap S7, docs/air_war/09_BALANCE.md section 22): 1 the losses nobody saw explained as a suspected
             // defence where the flight was last heard of, and the sympathisers' reports of our mobile air defence; 0 before
@@ -1114,6 +1192,9 @@ struct TuningTable {
             {"pacing.min_gap_h", 3.0},
             {"pacing.max_per_day", 3.0},
             {"pacing.sector_m", 10000.0},
+            // the player's outcomes (roadmap 14.6, 13.6): each cycle planned again without the player's battery in the
+            // picture, on copies, to measure what its believed threat cost (1); 0 off
+            {"outcomes.replan", 1.0},
             // raid scenarios
             {"scenario.clip_m", 70000.0},
             {"scenario.prep_s", 150.0},
@@ -1303,7 +1384,7 @@ public:
     bool LoadTheatre(const json::Value& root, TheatreDef& out, const TheatreDef* base = nullptr) {
         if (!Keys(root, "", {"theatre_id", "name", "description", "source", "confidence", "notes", "extends", "remove", "country",
                              "origin", "ground_height_m", "start_hour", "year", "date", "dated_from_light_mode", "utc_offset_h", "fronts",
-                             "objects", "supply_lines", "country_map", "place_map"})) {
+                             "objects", "supply_lines", "country_map", "place_map", "dependants"})) {
             return false;
         }
         if (root.Find("extends") != nullptr && base == nullptr) {
@@ -1357,7 +1438,8 @@ public:
             out.objects.push_back(std::move(ob));
         }
         if (players != 1) return Fail("objects", "exactly one object must be the player's battery (\"player\": true)");
-        return OptionalString(root, "", "country_map", out.country_map) && LoadSupplyLines(root, out) && MakeColumns(out);
+        return OptionalString(root, "", "country_map", out.country_map) && LoadSupplyLines(root, out) && MakeColumns(out) &&
+               LoadDependants(root, out);
     }
 
     // "date": "1985-10-15" (its year the war's "year"), "utc_offset_h": the theatre's clock ahead of UTC (R7);
@@ -1427,10 +1509,54 @@ public:
         int players = 0;
         for (const TheatreObject& o : out.objects) players += o.player ? 1 : 0;
         if (players != 1) return Fail("objects", "exactly one object must be the player's battery (\"player\": true)");
-        return OptionalString(root, "", "country_map", out.country_map) && LoadSupplyLines(root, out) && MakeColumns(out);
+        return OptionalString(root, "", "country_map", out.country_map) && LoadSupplyLines(root, out) && MakeColumns(out) &&
+               LoadDependants(root, out);
     }
 
     // The supply lines (an extending theatre's replace the base's of the same id, or are added).
+    // "dependants" (roadmap 13.2): optional; an extending theatre's are added, one with a base's id replacing it. Each
+    // alternative an object of the theatre (the written ones and the columns).
+    bool LoadDependants(const json::Value& root, TheatreDef& out) {
+        if (const json::Value* list = OptionalArray(root, "", "dependants")) {
+            for (std::size_t i = 0; i < list->items.size(); ++i) {
+                const json::Value& v = list->items[i];
+                const std::string p = Index("dependants", i);
+                DependantDef d;
+                std::string notes;
+                if (!Keys(v, p, {"id", "name", "value", "supplied_by", "notes"}) || !RequireString(v, p, "id", d.id) ||
+                    !RequireString(v, p, "name", d.name) || !Num(v, p, "value", d.value, 0.0, 1.0) || !OptionalString(v, p, "notes", notes)) {
+                    return false;
+                }
+                const json::Value* by = v.Find("supplied_by");
+                if (by == nullptr || !by->Is(json::Type::Array) || by->items.empty()) return Fail(Join(p, "supplied_by"), "a list, at least one");
+                for (std::size_t k = 0; k < by->items.size(); ++k) {
+                    const std::string ap = Index(Join(p, "supplied_by"), k);
+                    SupplyAlternative a;
+                    if (!Keys(by->items[k], ap, {"object", "share"}) || !RequireString(by->items[k], ap, "object", a.object) ||
+                        !Num(by->items[k], ap, "share", a.share, 0.01, 1.0)) {
+                        return false;
+                    }
+                    d.by.push_back(a);
+                }
+                bool replaced = false;
+                for (DependantDef& b : out.dependants) {
+                    if (b.id != d.id) continue;
+                    b = d;
+                    replaced = true;
+                }
+                if (!replaced) out.dependants.push_back(std::move(d));
+            }
+        } else if (!message_.empty()) {
+            return false;
+        }
+        for (const DependantDef& d : out.dependants) {
+            for (const SupplyAlternative& a : d.by) {
+                if (out.IndexOf(a.object) < 0) return Fail("dependants", "'" + d.id + "' is supplied by no object '" + a.object + "'");
+            }
+        }
+        return true;
+    }
+
     bool LoadSupplyLines(const json::Value& root, TheatreDef& out) {
         const json::Value* lines = OptionalArray(root, "", "supply_lines");
         if (lines == nullptr) return message_.empty();
@@ -1685,7 +1811,7 @@ public:
         if (!Keys(root, "", {"faction_id", "name", "short_name", "tier", "description", "front", "source", "confidence",
                              "notes", "em_libraries", "callsigns", "doctrine", "intelligence", "logistics", "politics",
                              "aircraft", "squadrons", "officer_pool", "officers", "comms_jamming", "flights", "radio", "c2",
-                             "opportunity_rules", "hot_phase", "own_ad", "air_front"}) ||
+                             "opportunity_rules", "hot_phase", "own_ad", "air_front", "aims"}) ||
             !RequireString(root, "", "faction_id", out.id) || !RequireString(root, "", "name", out.name) ||
             !OptionalString(root, "", "short_name", out.short_name) || !RequireString(root, "", "tier", tier) ||
             !OptionalString(root, "", "description", out.description) || !RequireString(root, "", "front", out.front) ||
@@ -1713,7 +1839,7 @@ public:
         if (!LoadAircraft(root, out) || !LoadSquadrons(root, out) || !LoadDoctrine(root, out) || !LoadIntel(root, out) ||
             !LoadLogistics(root, out) || !LoadPolitics(root, out) || !LoadPool(root, out) || !LoadOfficers(root, out) ||
             !LoadCommsJamming(root, out) || !LoadFormations(root, out) || !LoadRadioBlock(root, out) || !LoadC2Block(root, out) ||
-            !LoadAirFrontBlock(root, out)) {
+            !LoadAirFrontBlock(root, out) || !LoadAims(root, out)) {
             return false;
         }
         if (const json::Value* op = root.Find("opportunity_rules")) {
@@ -1721,6 +1847,37 @@ public:
             if (!LoadOpportunityRules(*op, out.opportunity, &why)) return Fail("opportunity_rules", why);
         }
         return LoadHotPhaseBlock(root, out);
+    }
+
+    // The "aims" list (roadmap 13.1): optional; each with its words, its phases (of the doctrine) and target kinds.
+    bool LoadAims(const json::Value& root, FactionDef& out) {
+        const json::Value* list = root.Find("aims");
+        if (list == nullptr) return true;
+        if (!list->Is(json::Type::Array)) return Fail("aims", "expected a list");
+        for (std::size_t i = 0; i < list->items.size(); ++i) {
+            const json::Value& v = list->items[i];
+            const std::string p = "aims[" + std::to_string(i) + "]";
+            WarAim a;
+            std::vector<std::string> kinds;
+            if (!Keys(v, p, {"text", "estimate", "phases", "kinds", "notes"}) || !RequireString(v, p, "text", a.text) ||
+                !RequireString(v, p, "estimate", a.estimate) || !StringList(v, p, "phases", a.phases) || !StringList(v, p, "kinds", kinds)) {
+                return false;
+            }
+            for (const std::string& ph : a.phases) {
+                const std::vector<PhaseDef>& ps = out.doctrine.phases;
+                if (std::none_of(ps.begin(), ps.end(), [&ph](const PhaseDef& x) { return x.id == ph; })) {
+                    return Fail(Join(p, "phases"), "no phase '" + ph + "' in the doctrine");
+                }
+            }
+            for (const std::string& k : kinds) {
+                ObjectKind kind;
+                if (!ParseObjectKind(k, kind)) return Fail(Join(p, "kinds"), "unknown object kind '" + k + "'");
+                a.kinds.push_back(kind);
+            }
+            if (a.phases.empty() || a.kinds.empty()) return Fail(p, "at least one phase and one kind");
+            out.aims.push_back(std::move(a));
+        }
+        return true;
     }
 
     // The "air_front" block (track F, F2.3; docs/fronts/02_AIR_FRONT.md §3 and §6): optional (without it the faction's air
@@ -2448,10 +2605,11 @@ public:
             const json::Value& ph = phases->items[i];
             const std::string pp = Index(Join(p, "phases"), i);
             PhaseDef phase;
-            if (!Keys(ph, pp, {"id", "name", "apportion", "apportion_mode0", "until_day", "until_iads", "tempo", "notes"}) ||
+            if (!Keys(ph, pp, {"id", "name", "apportion", "apportion_mode0", "until_day", "until_iads", "tempo", "air_superiority", "notes"}) ||
                 !RequireString(ph, pp, "id", phase.id) || !RequireString(ph, pp, "name", phase.name) ||
                 !Int(ph, pp, "until_day", phase.until_day, 0, 1000) || !Num(ph, pp, "until_iads", phase.until_iads, -1.0, 1.0) ||
-                !Num(ph, pp, "tempo", phase.tempo, 0.1, 3.0) || !OptionalString(ph, pp, "notes", phase.notes)) {
+                !Num(ph, pp, "tempo", phase.tempo, 0.1, 3.0) || !OptionalBool(ph, pp, "air_superiority", phase.air_superiority) ||
+                !OptionalString(ph, pp, "notes", phase.notes)) {
                 return false;
             }
             const json::Value* ap = ph.Find("apportion");

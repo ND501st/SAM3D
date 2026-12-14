@@ -164,11 +164,43 @@ public:
         return s;
     }
 
+    // A shooter withdrawn set up again with this many missiles (a neighbour's launcher back from repair, roadmap 21.6), or
+    // one in the fire given its missiles anew (its battery's ready rounds as the war's stocks have them). False for none.
+    bool SetUp(const std::string& callsign, int missiles) {
+        Shooter* s = Find(callsign);
+        if (s == nullptr || s->external) return false;
+        if (!s->deployed) {
+            s->deployed = true;
+            s->target.clear();
+            s->phase = Phase::Idle;
+        }
+        s->missiles = std::max(0, missiles);
+        s->asked_tzm = false;
+        return true;
+    }
+
+    // A shooter that leaves this fire (a neighbour's launcher merged into the battery, roadmap 21.6): it fires no more
+    // here. False for none.
+    bool Withdraw(const std::string& callsign) {
+        for (Shooter& s : shooters_) {
+            if (s.callsign != callsign) continue;
+            s.deployed = false;
+            s.missiles = 0;
+            s.target.clear();
+            s.phase = Phase::Idle;
+            return true;
+        }
+        return false;
+    }
+
     // Every shooter's crew at one tier: its times are the chart's times this much longer (1 = the reference crew).
     void SetCrewTimeScale(double scale) {
         time_scale_ = scale > 0.1 ? scale : 0.1;
         for (Shooter& s : shooters_) s.time_scale = time_scale_;
     }
+    // The crews' needs (campaign/crew_needs.hpp, roadmap 19.2): tired and hungry, their times are this much longer.
+    void SetNeedsFactor(double f) { needs_ = f > 1.0 ? f : 1.0; }
+    double NeedsFactor() const { return needs_; }
     // Free fire: shooters with no target take the nearest hostile in reach (and in their sector) themselves.
     void SetAutonomous(bool on) { autonomous_ = on; }
     // A launcher that has lost the battery net searches and fires on its own (pvo_bu_ix_1984: independently; wrk:
@@ -221,7 +253,7 @@ public:
         s->target = target;
         s->number = number;
         s->phase = Phase::Acquiring;
-        s->next_s = t + (chart_.radar_on_s + chart_.capture_s) * s->time_scale;
+        s->next_s = t + (chart_.radar_on_s + chart_.capture_s) * s->time_scale * needs_;
         events_.push_back({Event::Kind::Assigned, t, callsign, target, number});
         return true;
     }
@@ -255,7 +287,7 @@ public:
                 }
                 s.phase = hit_it || !alive ? Phase::Idle : Phase::Tracking;
                 if (s.phase == Phase::Idle) s.target.clear();
-                s.next_s = t + chart_.result_s * s.time_scale;
+                s.next_s = t + chart_.result_s * s.time_scale * needs_;
                 continue;
             }
             if (tg == nullptr || !tg->alive || tg->friendly) {
@@ -269,7 +301,7 @@ public:
             if (s.phase == Phase::Acquiring) {
                 if (t < s.next_s || !seen) continue;
                 s.phase = Phase::Tracking;
-                s.next_s = t + chart_.computer_s * s.time_scale;
+                s.next_s = t + chart_.computer_s * s.time_scale * needs_;
                 events_.push_back({Event::Kind::Captured, t, s.callsign, s.target, ReportNumber(s, tg)});
                 continue;
             }
@@ -286,7 +318,7 @@ public:
             if (s.phase == Phase::Tracking) {
                 if (t < s.next_s || !in_zone || s.missiles <= 0) continue;
                 s.phase = Phase::Preparing;
-                s.next_s = t + (chart_.prep_s + chart_.launch_s) * s.time_scale;
+                s.next_s = t + (chart_.prep_s + chart_.launch_s) * s.time_scale * needs_;
                 continue;
             }
             if (s.phase == Phase::Preparing) {
@@ -407,6 +439,7 @@ private:
     const Terrain* terrain_ = nullptr;
     const LocalFrame* frame_ = nullptr;
     double time_scale_ = 1.0;
+    double needs_ = 1.0;
     bool autonomous_ = false;
     std::vector<Shooter> shooters_;
     std::vector<Event> events_;

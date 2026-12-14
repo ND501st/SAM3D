@@ -132,6 +132,14 @@ struct PlanInputs {
     bool has_regiment_cp = false;
     Vec3 regiment_cp;
     double regiment_reach_m = -1.0;
+    // Columns by night (roadmap 21.3, the doctrine against this enemy): the march held for the dark when the ready-by
+    // leaves the time; `dark` says whether it is dark at a moment (the sky clock's, light.hpp). Unset: as ordered.
+    bool night_marches = false;
+    std::function<bool(double)> dark;
+    // Marches in the quietest part of the day by the regiment's threat estimate (roadmap 21.2), where the doctrine does
+    // not hold them for the dark: `quiet` says whether a moment is in it, `quiet_why` names it. Unset: as ordered.
+    std::function<bool(double)> quiet;
+    std::string quiet_why;
 };
 
 struct PlannedStep {
@@ -188,6 +196,7 @@ struct BatteryPlan {
     bool has_formation = false;
     BatteryOrder formation;   // at the march's end (or at the order, in the area): the task's formation
     std::string post_note;    // where the post stands in it, when not at the tactics' distance, and why
+    std::string march_note;   // the march held for the dark, or not and why (columns by night, 21.3)
     bool InTime() const { return late_s <= 0.0; }
     const PlannedStep* Step(const std::string& id) const {
         for (const PlannedStep& s : steps) {
@@ -203,12 +212,18 @@ inline Vec3 Toward(double deg) { return Vec3{std::sin(DegToRad(deg)), std::cos(D
 
 }  // namespace detail
 
+constexpr double kDarkStepS = 60.0;           // the dark searched a minute at a time
+constexpr double kDarkSearchS = 24.0 * 3600.0;  // over the next day
+
 // The plan for a task, from when its commander has it. `tactics` gives the formation's distances.
 inline BatteryPlan PlanBatteryTask(const BatteryTask& task, const PlanSequence& seq, const BatteryTactics& tactics, const PlanInputs& in) {
     BatteryPlan plan;
     plan.ready_by_s = in.given_s + task.ready_in_s;
-    if (task.kind == TaskKind::CoverMarch) {
-        plan.why = "covering a march: the battery marches in the covered column (not planned in this form)";
+    // Covering a march (roadmap 14.5; 03_THE_BATTERY_MISSION.md: the battery in the covered column, some launchers
+    // searching, voenizdat_osa_1991 pp. 232-239): planned as the march to the column's destination, its launchers
+    // searching in their turns on the way (BatteryTactics' march turns), the formation at its end round the covered unit.
+    if (task.kind == TaskKind::CoverMarch && task.main.empty()) {
+        plan.why = "covering a march: the column's destination (area.main) is not given";
         return plan;
     }
     Vec3 main_at, covered_at;
@@ -288,6 +303,23 @@ inline BatteryPlan PlanBatteryTask(const BatteryTask& task, const PlanSequence& 
     if (march) {
         plan.march_at_s = plan.order_s;
         plan.march_s = in.march_s;
+        // Columns by night: the first dark moment from the order, searched a minute at a time over the next day, if the
+        // battery marching then is still ready by the order (the occupation and the reserve after the march).
+        const bool by_dark = in.night_marches && in.dark;
+        const std::function<bool(double)>& window = by_dark ? in.dark : in.quiet;
+        if (window && !window(plan.order_s)) {
+            double d = -1.0;
+            for (double at = plan.order_s + kDarkStepS; at <= plan.order_s + kDarkSearchS && d < 0.0; at += kDarkStepS) {
+                if (window(at)) d = at;
+            }
+            if (d >= 0.0 && d + in.march_s + seq.occupy_s + seq.reserve_s <= plan.ready_by_s) {
+                plan.march_at_s = d;
+                plan.march_note = by_dark ? "held for the dark: columns by night" : "held for " + in.quiet_why;
+            } else {
+                plan.march_note = by_dark ? "by day: the ready-by leaves no time to wait for the dark"
+                                          : "now: the ready-by leaves no time to wait for " + in.quiet_why;
+            }
+        }
         plan.arrive_s = plan.march_at_s + in.march_s;
         plan.to_place = task.main;
     } else {
@@ -332,7 +364,19 @@ inline BatteryPlan PlanBatteryTask(const BatteryTask& task, const PlanSequence& 
             f.roving = task.roving;
             plan.has_formation = true;
             break;
-        case TaskKind::CoverMarch: break;
+        case TaskKind::CoverMarch:
+            if (!task.covered.empty()) {  // at the march's end behind the covered unit, on its axis, as covering troops
+                f.kind = BatteryOrder::Kind::CombatFormation;
+                f.axis_deg = task.axis_deg;
+                f.covered = covered_at;
+                plan.has_formation = true;
+            } else if (has_attack) {
+                f.kind = BatteryOrder::Kind::CombatFormation;
+                f.axis_deg = attack;
+                f.covered = main_at + detail::Toward(attack) * tactics.behind_covered_m;
+                plan.has_formation = true;
+            }
+            break;
     }
     // His command post's place in it (voenizdat_osa_1991 p234, p237): at the centre of the battle order or near a pair, at
     // a distance that keeps control steady. Behind the pairs by the tactics' distance, unless that takes it out of its
@@ -389,6 +433,7 @@ inline std::string PlanText(const BatteryPlan& p, const std::function<std::strin
     s += ":";
     for (const PlannedStep& st : p.steps) s += "\n" + clock(st.start_s) + "-" + clock(st.end_s) + "  " + st.en;
     if (p.march_at_s >= 0.0) s += "\n" + clock(p.march_at_s) + "  «К маршу!» to " + (name ? name(p.to_place) : p.to_place) + ", the head there at " + clock(p.arrive_s);
+    if (p.march_at_s >= 0.0 && !p.march_note.empty()) s += " (" + p.march_note + ")";
     if (!p.post_note.empty()) s += "\nIn the battle order: " + p.post_note;
     s += "\n" + clock(p.ready_s) + "  ready, by the order " + clock(p.ready_by_s);
     if (!p.InTime()) {

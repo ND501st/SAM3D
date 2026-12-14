@@ -79,6 +79,14 @@ inline double ColumnFindChance(DayPart part, Weather w, bool night_capable, cons
     return f;
 }
 
+// A reconnaissance aircraft's chance to photograph what it overflies at night, as a share of its chance by day (roadmap
+// 16.1): a daylight camera has only its photoflash cartridges; a type with a night or all-weather fit (infrared line scan,
+// side-looking radar: the aircraft's `night` or `all_weather`) loses the photographs' detail, not the object.
+inline double RecceNightFactor(bool night, const AircraftType& a, const TuningTable& tune) {
+    if (!night) return 1.0;
+    return tune.Get(a.night || a.all_weather ? "intel.recce_night_capable" : "intel.recce_night");
+}
+
 class SupplyNetwork {
 public:
     // The lines' ways at the start, and their columns spread round their rounds so they don't all leave at once.
@@ -316,6 +324,8 @@ public:
         return 1.5 * l.load_h + 2.0 * length_m / (l.speed_mps * 3600.0);
     }
     double Cycle(const AirWarData& d, std::size_t li) const { return Cycle(d, li, paths_[li].Length()); }
+    // The crossings no traffic passes now (the map's crossing ids; without a map, the bridges' object ids).
+    const std::set<std::string>& Cut() const { return cut_; }
 
 private:
     // The bridges down: a bridge carries no traffic below logistics.bridge_open (a span down, the deck holed).

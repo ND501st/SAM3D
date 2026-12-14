@@ -72,10 +72,12 @@ inline CabinStyle DefaultCabinStyle(const ControlDef& def, const ControlPanel& p
 // The position a click asks for: two-position controls flip, others step by `direction` (+1 or -1) and stop
 // at the ends, buttons press. -1 for wheels (they turn, they aren't clicked). A spring lever is held, as in SAM
 // Simulator: the left button (+1) to its first position, the right to its last (the other end if that is its rest);
-// letting go of the button lets go of the lever (ControlPanel::LetGo).
-inline int CabinClickTarget(const ControlDef& def, int current, int direction) {
+// letting go of the button lets go of the lever (ControlPanel::LetGo). A click on one of a control's own buttons
+// (CabinButton: the 0096's ВКЛ. and ОТКЛ., the SŁ-2M's five ЛУЧ) asks for that button's position, `asked`.
+inline int CabinClickTarget(const ControlDef& def, int current, int direction, int asked = -1) {
     if (def.kind == ControlKind::Continuous) return -1;
     if (def.kind == ControlKind::Momentary) return 1;
+    if (asked >= 0 && asked < def.positions && !def.cycles && !def.springs_back && !def.stepwise) return asked;
     if (def.cycles) return (current + 1) % def.positions;  // each press steps the wheel on, round to the first
     if (def.springs_back) {
         int target = direction >= 0 ? 0 : def.positions - 1;
@@ -113,7 +115,8 @@ enum class CabinLookKind {
     BarKnob,      // bakelite T-bar knob: a round boss with a bar across it, one end longer (the pointer): the R-123M's
     Dome,         // hand wheel: a domed cap in place of the dish, its crank on the dome's flank (SŁ-2M's range wheel)
     InMesh,       // a control whose part is the shell mesh's own (the 0096's pairs of ВКЛ. and ОТКЛ. buttons): nothing
-                  // is drawn for it, only its hit area is kept (controls only)
+                  // is drawn for it; an unseen hit area `size_m` across (0.02 m by default; [w, h] a box) stands at its
+                  // place, or one at each of its `buttons` (controls only)
     Text,         // engraved text standing on its own (a group's heading such as ПЕРЕДАТЧИК, "— I —"): `label`, letters
                   // `size_m` high (or [width, height] of its box), turned `angle_deg` anticlockwise (fixtures only)
     Scale,        // a printed scale round a knob: an arc of `size_m` across with a tick and a figure at each of
@@ -179,6 +182,9 @@ struct CabinLook {
     std::string shape;               // legend: "stadium" rounds a wide cap's ends (ПУСК ГОТОВ); empty: a rectangle
     int up = 1;                      // toggle: the position that stands up (SAM's photo engraves the upper legend first;
                                      // УГОЛ ЗРЕНИЯ's ШИРОКИЙ, position 0, is up)
+    double lift_m = 0.0;             // controls and lamps: drawn this far out of the panel's face (negative: in), to seat
+                                     // the part on the mesh it stands on (the 0096's capsules, СЭП's guard ring); |lift| <= 5 cm
+    double lever_m = 0.0;            // toggle: the lever's length from the bushing (0: the parts library's 3 cm)
 };
 
 // A block (one instrument unit of a console column): its plate on the panel and its type plate.
@@ -281,6 +287,18 @@ struct CabinFlap {
     }
 };
 
+// One of a control's buttons drawn apart from it, that sets a position of its own (the 0096's ВКЛ. and ОТКЛ. pairs, one
+// switch in the console; the SŁ-2M's five ЛУЧ buttons, one five-way selector): a click on it asks for that position
+// rather than stepping the control (CabinClickTarget). Its hit is `size_m` across at its place on the control's panel.
+struct CabinButton {
+    double u_m = 0.0;
+    double v_m = 0.0;
+    int position = 0;
+    double width_m = 0.0;  // 0: the control's look's size, else 2 cm
+    double lift_m = 0.0;   // its face out of the panel (negative: in), as CabinLook::lift_m
+    std::string label;     // what the hover names it; default the position's label
+};
+
 struct CabinControl {
     std::string control_id;
     std::string panel_id;
@@ -311,6 +329,17 @@ struct CabinControl {
     // A hinged part drawn in its place (CabinFlap): a guard's real cover, a wheel lock's lever.
     bool has_flap = false;
     CabinFlap flap;
+
+    // Its own buttons, each setting a position (CabinButton); empty: the control is clicked where it is drawn.
+    std::vector<CabinButton> buttons;
+
+    // The button that sets a position, or nullptr.
+    const CabinButton* ButtonFor(int position) const {
+        for (const CabinButton& b : buttons) {
+            if (b.position == position) return &b;
+        }
+        return nullptr;
+    }
 };
 
 struct CabinLamp {
@@ -688,8 +717,16 @@ struct CabinLayout {
         return nullptr;
     }
 
-    // Body-frame position of a placed control or lamp.
-    Vec3 PositionOf(const CabinControl& c) const { return FindPanel(c.panel_id)->PointAt(c.u_m, c.v_m); }
+    // Body-frame position of a placed control or lamp: on its panel, out of the face by its look's lift.
+    Vec3 PositionOf(const CabinControl& c) const {
+        const CabinPanel* p = FindPanel(c.panel_id);
+        return p->PointAt(c.u_m, c.v_m) + p->Normal() * c.look.lift_m;
+    }
+    // A control's button's face in the body frame.
+    Vec3 PositionOf(const CabinControl& c, const CabinButton& b) const {
+        const CabinPanel* p = FindPanel(c.panel_id);
+        return p->PointAt(b.u_m, b.v_m) + p->Normal() * b.lift_m;
+    }
 
     // A potentiometer's travel between its stops: the SP-series resistors behind the SŁ-2M's knobs turn through about
     // 270 degrees (SAM3D's figure for all of them; no source gives the Osa's).
@@ -713,7 +750,10 @@ struct CabinLayout {
         }
         return PositionAngleDeg(c.style, positions, position, c.look.up);
     }
-    Vec3 PositionOf(const CabinLamp& l) const { return FindPanel(l.panel_id)->PointAt(l.u_m, l.v_m); }
+    Vec3 PositionOf(const CabinLamp& l) const {
+        const CabinPanel* p = FindPanel(l.panel_id);
+        return p->PointAt(l.u_m, l.v_m) + p->Normal() * l.look.lift_m;
+    }
 
     // Which way a toggle's lever, a rotary's pointer or a key points in a position: degrees on the panel face
     // from "up the face", clockwise (towards the operator's right). Toggles: up for on (>= 1), down for off.
@@ -1035,7 +1075,7 @@ private:
             const std::string path = Index("controls", i);
             const json::Value& c = arr->items[i];
             if (!Keys(c, path, {"control", "panel", "at_m", "style", "units_per_turn", "red_dot", "look", "watch", "angles_deg", "bar",
-                                "flap", "notes"})) {
+                                "flap", "buttons", "notes"})) {
                 return false;
             }
             CabinControl item;
@@ -1116,7 +1156,49 @@ private:
                 if (!LoadFlap(*flap, Join(path, "flap"), *def, item.flap)) return false;
                 item.has_flap = true;
             }
+            if (!LoadButtons(c, path, *def, *panel, item)) return false;
             out.controls.push_back(std::move(item));
+        }
+        return true;
+    }
+
+    // A control's own buttons (CabinButton): {"position", "at_m", "size_m"?, "lift_m"?, "label"?}, one per position at most,
+    // each on the control's panel; for a switch a click can set straight (not a button, a wheel, a spring lever, a key
+    // stepped one notch at a time or a button that cycles), and not with a flap or a bar of its own.
+    bool LoadButtons(const json::Value& c, const std::string& path, const ControlDef& def, const CabinPanel& panel,
+                     CabinControl& item) {
+        const json::Value* arr = OptionalArray(c, path, "buttons");
+        if (arr == nullptr) return message_.empty();
+        const std::string bp = Join(path, "buttons");
+        if (def.kind != ControlKind::Discrete || def.springs_back || def.cycles || def.stepwise) {
+            return Fail(bp, "for a switch or selector set by a click ('" + def.id + "' is not)");
+        }
+        if (item.has_flap || item.has_bar) return Fail(bp, "not with a flap or a bar");
+        if (arr->items.empty()) return Fail(bp, "at least one button");
+        for (std::size_t k = 0; k < arr->items.size(); ++k) {
+            const std::string pp = Index(bp, k);
+            const json::Value& b = arr->items[k];
+            CabinButton button;
+            double position = -1.0;
+            if (!Keys(b, pp, {"position", "at_m", "size_m", "lift_m", "label", "notes"}) ||
+                !OptionalNumber(b, pp, "position", position) || !Number2(b, pp, "at_m", button.u_m, button.v_m) ||
+                !OptionalNumber(b, pp, "size_m", button.width_m) || !OptionalNumber(b, pp, "lift_m", button.lift_m) ||
+                !OptionalString(b, pp, "label", button.label)) {
+                return false;
+            }
+            button.position = static_cast<int>(position);
+            if (b.Find("position") == nullptr || static_cast<double>(button.position) != position || button.position < 0 ||
+                button.position >= def.positions) {
+                return Fail(Join(pp, "position"), "a position of '" + def.id + "'");
+            }
+            if (item.ButtonFor(button.position) != nullptr) return Fail(Join(pp, "position"), "a second button for it");
+            if (!panel.Contains(button.u_m, button.v_m)) return Fail(Join(pp, "at_m"), "off panel '" + panel.id + "'");
+            if (button.width_m < 0.0 || button.width_m > 0.1) return Fail(Join(pp, "size_m"), "from 0 to 0.1 m");
+            if (std::fabs(button.lift_m) > 0.05) return Fail(Join(pp, "lift_m"), "within 5 cm of the face");
+            if (button.label.empty() && static_cast<std::size_t>(button.position) < def.position_labels.size()) {
+                button.label = def.position_labels[static_cast<std::size_t>(button.position)];
+            }
+            item.buttons.push_back(std::move(button));
         }
         return true;
     }
@@ -1172,15 +1254,24 @@ private:
             const ControlDef* def = console_panel.Find(out.controls[i].control_id);
             if (def->guard_id.empty() || out.FindControl(def->guard_id) != nullptr) continue;
             CabinControl cover = out.controls[i];
+            const CabinLook guarded = cover.look;
             cover.control_id = def->guard_id;
             cover.style = DefaultCabinStyle(*console_panel.Find(def->guard_id), console_panel);
             cover.units_per_turn = 360.0;
             cover.auto_placed = true;
             cover.red_dot = -1;
             cover.look = CabinLook{};  // a cover keeps its own look, not the guarded control's
+            // A stand-in flap (no cover of its own in the data) about twice what it guards, where its look gives a size,
+            // so it hides only that (the fire panel's 50 x 70 mm one hid ОСТАТОК БАЛЛОНОВ below ПРОВЕРКА ЦЕПЕЙ): SAM3D's.
+            // Only a flap: a wheel's lock is a toggle or a key, drawn at its own size.
+            if (cover.style == CabinStyle::Cover && guarded.width_m > 0.0) {
+                cover.look.width_m = 2.2 * guarded.width_m;
+                cover.look.height_m = 2.5 * (guarded.height_m > 0.0 ? guarded.height_m : guarded.width_m);
+            }
             cover.has_bar = false;
             cover.has_flap = false;
             cover.flap = CabinFlap{};
+            cover.buttons.clear();
             out.controls.push_back(std::move(cover));
         }
         return true;
@@ -1236,7 +1327,8 @@ private:
     // A look: "kind", "size_m" (a diameter, or [width, height]), "color", "ring", "label". Fixtures carry the same keys
     // inline and need a kind; a control's or lamp's "look" may leave it out (kind default).
     bool LoadLook(const json::Value& v, const std::string& path, bool inline_keys, CabinLook& out) {
-        if (!inline_keys && !Keys(v, path, {"kind", "size_m", "color", "ring", "label", "scale", "label_at", "ink", "shape", "up"})) {
+        if (!inline_keys && !Keys(v, path, {"kind", "size_m", "color", "ring", "label", "scale", "label_at", "ink", "shape", "up",
+                                             "lift_m", "lever_m"})) {
             return false;
         }
         std::string kind;
@@ -1286,6 +1378,10 @@ private:
             }
             out.up = static_cast<int>(up->number);
         }
+        if (!OptionalNumber(v, path, "lift_m", out.lift_m) || !OptionalNumber(v, path, "lever_m", out.lever_m)) return false;
+        if (std::fabs(out.lift_m) > 0.05) return Fail(Join(path, "lift_m"), "within 5 cm of the face");
+        if (out.lever_m < 0.0 || out.lever_m > 0.1) return Fail(Join(path, "lever_m"), "from 0 to 0.1 m");
+        if (out.lever_m > 0.0 && out.kind != CabinLookKind::Toggle) return Fail(Join(path, "lever_m"), "for toggle looks only");
         if (!out.label_at.empty() && out.label_at != "above" && out.label_at != "below" && out.label_at != "left" &&
             out.label_at != "right") {
             return Fail(Join(path, "label_at"), "must be above, below, left or right");

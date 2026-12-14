@@ -31,6 +31,11 @@ above the light flak, sends reconnaissance where it likes, and turns to the brid
   where and when raids have come, how deep, at what height, built from the reports (`05` §11). Doctrine (§2) and the
   battery's schedule (`07` §5) are planned on it, not on the truth.
 
+**Built in first form (13 Dec 2026, roadmap 21.2):** `simcore/campaign/air_situation.hpp` counts the raids the warning
+net reported to the regiment over the last three days by the part of the day over their targets; once six have come,
+where the doctrine does not hold the columns for the dark, the regiment tells the battery the quietest part and the
+battery commander holds his marches for it when the ready-by leaves the time.
+
 So against the rebels there is a safe rear beyond 80 km and the days are quiet. Against the neutral the nights are.
 Against NATO after the rollback nothing is safe: moves are made at night and under nets, rest is taken in shifts, and
 maintenance is done in short windows.
@@ -62,6 +67,13 @@ against helicopters (pp. 262-266). The profiles are filled from what is found, a
 | The Noric Republic | Readiness No. 1 at dawn and dusk; nights for rest and maintenance; cover the troops and crossings near the border; ambushes once its habits show |
 | The Warsaw Pact | Survive the air operation: silence, moves, dummies, the PU-12M's designations; cover the command posts and radars; then the troops |
 | NATO | Strict emission control from the start; frequent moves by night; decoy emitters; fight silent; protect the warning radars; ambushes on the corridors the analysts name; above all survive, since a battery in being keeps NATO's SEAD busy and its rollback going (`01` §6) |
+
+**Built in first form (13 Dec 2026, roadmap 21.3)**: `data/campaign/doctrine.json` with a profile per adversary,
+read by the mission session (`simcore/campaign/doctrine.hpp`). Two items have readers so far, both design readings
+of the outlines above: the search on the march (in the march order's turns against the rebels and the neutral; only
+under a raid warning against the Pact and NATO, `Battery::MarchSearch`), and columns by night (against the Pact and
+NATO the battery commander's plan holds a march for the dark when the battery marching then is still ready by the
+order, `PlanInputs::night_marches`). The rest wait for their readers and for 21.0's sources.
 
 **Doctrine changes during a campaign** as the regiment's picture shows the enemy changing: the first ARM attack brings
 the ARM drill (built, `docs/air_war/05_EXECUTION.md` §4); night raids bring readiness at night; a battery photographed
@@ -112,6 +124,8 @@ person who decided (`05` §11).
    replacement after a wreck). A person who took over may keep the post.
 3. **The alternate post takes over**, and the main post is rebuilt or moved.
 4. **Units merged**: two damaged batteries become one; vehicles and crews are reassigned; the regiment re-tasks.
+   Built in first form (roadmap 21.6): the regiment reads the battery's report, and a battery with two launchers fit or
+   fewer takes a neighbour as weak; the battery whose post works is kept, the other's launchers drive over to it.
 5. **New orders** confirm or replace what was improvised.
 
 ### 3.4 The player in it
