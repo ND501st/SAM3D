@@ -211,6 +211,23 @@ UStaticMesh* FSimMapAssets::MeshFor(const FString& Part, int32 Variant, FTransfo
 			{
 				break;
 			}
+			// Round the square sample into a lobed crown. Use the same radial
+			// deformation for the top and skirts so their vertices stay joined.
+			if (PartStd == "canopy_mass")
+			{
+				for (auto& P : T.positions)
+				{
+					const double A = FMath::Atan2(P.y, P.x);
+					const double Radius = FMath::Sqrt(P.x * P.x + P.y * P.y);
+					if (Radius < 1e-6) continue;
+					const double Edge = FMath::Max(FMath::Abs(P.x), FMath::Abs(P.y));
+					const double Shape = 1.0 + 0.09 * FMath::Sin(5.0 * A + Variant)
+						+ 0.065 * FMath::Cos(9.0 * A - Variant) + 0.045 * FMath::Sin(13.0 * A);
+					const double Scale = FMath::Lerp(1.0, Shape * Edge / Radius, FMath::Min(1.0, 2.0 * Edge));
+					P.x *= Scale;
+					P.y *= Scale;
+				}
+			}
 			Lods.Add(MoveTemp(T));
 		}
 		if (Lods.Num() > 0)

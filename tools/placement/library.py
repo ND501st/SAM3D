@@ -108,7 +108,9 @@ class Library:
                     continue
                 if max(scale)/min(scale) > limits["max_distortion"]:
                     continue
-                cost = sum(math.log(s)**2 for s in scale) + .055 * draw(seed, k, count)
+                # Vary comparable legal fits while keeping the catalogue's hard limits.
+                variety = .21 if slot in ("house","retail","flats") else .055
+                cost = sum(math.log(s)**2 for s in scale) + variety * draw(seed, k, count)
                 scored.append((cost, k, count, scale))
         return min(scored)[1:] if scored else None
 

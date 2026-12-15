@@ -1,5 +1,13 @@
 # SAM3D — Handoff for the next AI model
 
+[Current waterfront and neighbourhoods](scenery/WATERFRONT.md) covers the surveyed river terminals, civic infill, market courts, garden boundaries, loading yards and the live catalogue audit. Counts in earlier passes describe those builds.
+
+[Current town plans and bridge closures](scenery/TOWN_PLANS.md) covers the street-first layout, new placements and in-game crossing tests.
+
+[River profiles, cliffs, fields and transport](scenery/RIVER_PASS.md) covers the current 21 watercourses and the new review cameras.
+
+**15 December 2026** · [Realism roadmap](scenery/REALISM_PASS.md) · [Whole-country landscape update](scenery/COUNTRY_PASS.md) covers the current 57 settlements, interior drainage simulation, mountain and river geography, 250 m far grid and 25 m detail patches. Earlier counts below describe prior builds.
+
 *3D interior work (5 Oct 2026): see `docs/INTERIOR_HANDOFF.md` first.*
 *Electromagnetic layer — radar, ESM, EW, C2 (7 Oct 2026, branch `feature/em-environment`): see `docs/EM_HANDOFF.md`.*
 
@@ -9,6 +17,10 @@
 sections 4 and 5); the shared agent instructions are `AGENTS.md`. Sections 8-16 are the October history.*
 
 ---
+
+## Integrated Pannonia scenery · 15 December 2026
+
+See [the runtime and regeneration steps](scenery/PANNONIA_RUNTIME.md) for the four current districts. The art and placement commits are integrated. The engine reads generated assignments and terrain-matched tunnel profiles. Entries below describe the earlier source release.
 
 ## Pannonia placement protocol · 15 December 2026
 

@@ -24,6 +24,9 @@
 #include "simcore/command/intercept.hpp"
 #include "simcore/em/comms_intercept.hpp"
 
+#include "simcore/scenery/river_port.hpp"
+#include "simcore/scenery/town_trees.hpp"
+
 int simcore_header_check_symbol() {
     simcore::World world(simcore::GeoPoint::FromDegrees(0.0, 0.0, 0.0));
     return static_cast<int>(world.Time());

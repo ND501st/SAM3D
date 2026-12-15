@@ -65,6 +65,54 @@ struct MapLineDef {
     std::string line_class;  // road: main, secondary, track; "rail"; "river"
     double width_m = 6.0;
     std::vector<MapPoint> points;
+    // Optional river stage at each vertex in metres above sea level, upstream first.
+    std::vector<double> stage_m{};
+    struct Bounds { double west, south, east, north; };
+    std::vector<Bounds> reaches{};
+
+    void IndexReaches() {
+        reaches.clear();
+        if (stage_m.empty()) return;
+        for (std::size_t i = 0; i + 1 < points.size(); i += 16) {
+            Bounds b{points[i].east_m, points[i].north_m, points[i].east_m, points[i].north_m};
+            for (std::size_t j = i + 1; j < points.size() && j <= i + 16; ++j) {
+                b.west = std::min(b.west, points[j].east_m);
+                b.east = std::max(b.east, points[j].east_m);
+                b.south = std::min(b.south, points[j].north_m);
+                b.north = std::max(b.north, points[j].north_m);
+            }
+            reaches.push_back(b);
+        }
+    }
+
+    // Returns the distance and interpolated water level on the nearest reach.
+    bool StageAt(double e, double n, double& distance, double& level, double* grade = nullptr) const {
+        bool found = false;
+        for (std::size_t k = 0; k < reaches.size(); ++k) {
+            const Bounds& b = reaches[k];
+            if (e < b.west - distance || e > b.east + distance || n < b.south - distance || n > b.north + distance) continue;
+            for (std::size_t i = 16 * k + 1; i < points.size() && i <= 16 * (k + 1); ++i) {
+                const auto& a = points[i - 1];
+                const double x = points[i].east_m - a.east_m, y = points[i].north_m - a.north_m;
+                const double u = e - a.east_m, v = n - a.north_m;
+                const double t = std::clamp((u * x + v * y) / std::max(1e-8, x * x + y * y), 0.0, 1.0);
+                const double dx = u - t * x, dy = v - t * y;
+                if (dx * dx + dy * dy >= distance * distance) continue;
+                found = true;
+                distance = std::sqrt(dx * dx + dy * dy);
+                level = stage_m[i - 1] + t * (stage_m[i] - stage_m[i - 1]);
+                if (grade) {
+                    // The triangles at a cascade also straddle the next reach.
+                    *grade = 0.0;
+                    for (std::size_t j = i > 1 ? i - 1 : i; j < points.size() && j <= i + 1; ++j) {
+                        const double length = std::hypot(points[j].east_m - points[j - 1].east_m, points[j].north_m - points[j - 1].north_m);
+                        *grade = std::max(*grade, (stage_m[j - 1] - stage_m[j]) / std::max(1.0, length));
+                    }
+                }
+            }
+        }
+        return found;
+    }
 };
 
 struct MapHillDef {
@@ -273,6 +321,12 @@ struct MapLandformDef {
     double ridged = 0.35;          // the share of ridged noise (crests and spurs) against rounded fBm
     std::vector<MapLandformRegionDef> regions;
     MapLandformDrainageDef drainage;
+    // Optional regional drainage inputs. The local bake keeps its original
+    // priority field and resolution. These are used only for the outer basin.
+    std::vector<MapRidgeDef> divides;
+    std::vector<MapLineDef> outlets;
+    std::vector<std::vector<MapPoint>> lowlands;  // closed outlines
+    std::vector<MapHillDef> towns;  // centre and built-up radius
     std::shared_ptr<const LandformBake> bake;  // set by the loader (LandformBakeFor)
 };
 
@@ -343,7 +397,8 @@ struct MapSiteDef {
 inline const std::vector<std::string>& MapSiteKinds() {
     static const std::vector<std::string> kinds = {"osa_position", "dummy_position", "gun_site", "fuel_depot", "airfield",
                                                    "sam_site", "field_post", "technical_battery", "radar_post", "barracks",
-                                                   "bunker", "tower", "factory", "station", "power_station"};
+                                                   "bunker", "tower", "factory", "station", "power_station",
+                                                   "mine", "grain_mill", "waterworks", "substation"};
     return kinds;
 }
 
@@ -387,6 +442,7 @@ struct MapDef {
     double valley_depth_m = 0.0;
     double valley_half_width_m = 500.0;
     std::vector<MapLakeDef> lakes;
+    std::shared_ptr<const LandformBake> interior;
     MapLandformDef landform;  // the hill country (terrain.landform, roadmap L11)
     MapLandUseDef land_use;   // land use on the hills' ground (data/scenery/land_use.json)
     // Lines and places.
@@ -401,6 +457,7 @@ struct MapDef {
     MapClutterDef clutter;
     MapFarmlandDef farmland;
     int farmsteads = 0;
+    int rural_stream_offset = -1;  // optional draw index to preserve a district across town revisions
     int farm_buildings_min = 2, farm_buildings_max = 4;
     std::vector<MapPolygonDef> forests;
     std::vector<MapPolygonDef> marshes;
@@ -417,6 +474,7 @@ struct MapDef {
     // The ground beyond the map proper when it is a country's: the file ("far_ground", e.g. maps/pannonia.json) and its
     // terrain, rivers and lakes as LoadMap read them (in the same frame: the file's origin is the map's). None: the map's
     // own terrain carries on out to far_m.
+    double town_buildings_per_km2 = 0.0;  // opt in to street layouts outside the district
     std::string far_ground_file;
     std::shared_ptr<const MapDef> far_ground;
     // The country's grid spacing (its "grid_km"), as the country is drawn beyond the far ground (with far_ground: its
@@ -490,6 +548,7 @@ struct MapBox {
     // ground under it does, so it stands its height over the ground across the block (a level top was buried uphill and
     // twice as tall downhill). 0 for everything else: a building's roof is level.
     double rise_e = 0.0, rise_n = 0.0;
+    int town_use = 0;  // 1 retail, 2 parish, 3 council, 4 works yard
     bool by_water = false;  // a tree row along a brook (A.3.20): alders, not the fields' poplars and black locust
     bool by_pond = false;   // a village pond's waterside tree (A.3.37): one willow, never gapped (by_water too)
     bool scrub = false;     // scrub in the open (L13, A.3.41): a lone bush, a clump or a thicket of the dressing's scrub_mix
@@ -527,6 +586,39 @@ struct MapCrossing {
     double heading_rad = 0.0;  // the line's
     double deck_m = 0.0;       // the deck's height above sea level
     double half_length_m = 0.0;
+    double width_m = 0;
+    bool rail = false;
+    std::string key{};
+    // Directed polylines from midstream to each bank. A river crossing can
+    // itself be a bend in the route, so one box cannot carry both ramps.
+    std::vector<MapPoint> approach[2]{};
+    MapPoint Centre(double station) const {
+        const auto& path=approach[station<0 ? 0 : 1];
+        MapPoint prev=at;
+        double d=std::abs(station);
+        for (std::size_t i=0; i<path.size(); ++i) {
+            const double dx=path[i].east_m-prev.east_m, dy=path[i].north_m-prev.north_m;
+            const double len=std::hypot(dx,dy);
+            if (len<1e-5) continue;
+            if (d<=len || i+1==path.size()) return {prev.east_m+dx*d/len,prev.north_m+dy*d/len};
+            d-=len;
+            prev=path[i];
+        }
+        return {at.east_m+station*std::sin(heading_rad),at.north_m+station*std::cos(heading_rad)};
+    }
+    double GapHalf() const { return std::min(16.0,half_length_m*.38); }
+    double Along(double e,double n) const {
+        return (e-at.east_m)*std::sin(heading_rad)+(n-at.north_m)*std::cos(heading_rad);
+    }
+    double Across(double e,double n) const {
+        return (e-at.east_m)*std::cos(heading_rad)-(n-at.north_m)*std::sin(heading_rad);
+    }
+    static constexpr double ramp_m = 120.0;
+    double Surface(double distance,double ground) const {
+        if (distance <= half_length_m) return deck_m;
+        const double f=Clamp((distance-half_length_m)/ramp_m,0.0,1.0);
+        return std::max(ground,deck_m+(ground-deck_m)*f);
+    }
 };
 
 struct MapLabel {
@@ -610,10 +702,15 @@ inline double DistToSegment(double px, double py, double ax, double ay, double b
     return std::hypot(px - (ax + f * dx), py - (ay + f * dy));
 }
 
-inline double DistToLine(const std::vector<MapPoint>& pts, double e, double n) {
-    double best = 1e18;
+// A caller interested only in a bank or ridge can bound the search. Discard
+// segment boxes outside that band before projecting onto a winding line.
+inline double DistToLine(const std::vector<MapPoint>& pts, double e, double n, double best = 1e18) {
     for (std::size_t i = 1; i < pts.size(); ++i) {
-        best = std::min(best, DistToSegment(e, n, pts[i - 1].east_m, pts[i - 1].north_m, pts[i].east_m, pts[i].north_m));
+        const MapPoint& a = pts[i - 1];
+        const MapPoint& b = pts[i];
+        if (std::max(a.east_m, b.east_m) < e - best || std::min(a.east_m, b.east_m) > e + best ||
+            std::max(a.north_m, b.north_m) < n - best || std::min(a.north_m, b.north_m) > n + best) continue;
+        best = std::min(best, DistToSegment(e, n, a.east_m, a.north_m, b.east_m, b.north_m));
     }
     return best;
 }
@@ -893,6 +990,13 @@ inline std::shared_ptr<const LandformBake> Bake(const MapLandformDef& l, std::ui
     std::vector<char> outlet(count, 0);
     const std::uint64_t ts = noise::Mix64(seed ^ 0x5452554E4B53ull);   // "TRUNKS"
     const std::uint64_t ss = noise::Mix64(seed ^ 0x5354454550ull);     // "STEEP"
+    // At country scale, seed the flood on the existing river valleys, lake
+    // shores and alluvial plains. The smaller Kesmark bake is independent.
+    const bool regional = !l.divides.empty();
+    std::vector<double> uplift(regional ? count : 0);
+    mapgeo::SegmentIndex water(14000.0);
+    for (const auto& river : l.outlets) water.Add(river.points, river.width_m * 0.5);
+    for (const auto& ring : l.lowlands) water.Add(ring, 0.0);
     // The trunks' slow forms: the landform's own shape at a longer wavelength, on its own stream.
     MapLandformDef slow;
     slow.wavelength_m = dr.trunk_wavelength_m;
@@ -902,11 +1006,45 @@ inline std::shared_ptr<const LandformBake> Bake(const MapLandformDef& l, std::ui
         const double e = east_of(i), n = north_of(i);
         const std::size_t u = static_cast<std::size_t>(i);
         rel[u] = LandformRelief(l, seed, e, n);
+        if (regional && rel[u] > 0.0) {
+            double dist = water.EdgeDistance(e, n, 6200.0);
+            for (const auto& ring : l.lowlands) {
+                if (mapgeo::InPolygon(ring, e, n)) { dist = 0.0; break; }
+            }
+            // Keep the floodplain low even between nodes of the coarser country grid.
+            const double reach = 2600.0 + 2100.0 * noise::Value(seed ^ 277, e, n, 7200.0);
+            const double apron = noise::Smooth(std::clamp((dist - 1450.0) / reach, 0.0, 1.0));
+            double settlement = 1.0;
+            for (const auto& town : l.towns) {
+                const double x = e - town.centre.east_m, y = n - town.centre.north_m;
+                const double radius = town.radius_m + 4400.0;
+                if (x * x + y * y >= radius * radius) continue;
+                const double t = (std::hypot(x, y) - town.radius_m - 400.0) / 4000.0;
+                settlement = std::min(settlement, 0.10 + 0.90 * noise::Smooth(std::clamp(t, 0.0, 1.0)));
+            }
+            const double edge_weight = std::min(1.0, rel[u] / (relief_full * 0.4));
+            rel[u] *= apron * settlement;
+            if (rel[u] > 0.0) {
+                // Warped divides steer the drainage before the channels are
+                // incised. Overlapping spurs meet without adding two summits.
+                const double x = e + 2150.0 * (noise::Value(seed ^ 411, e, n, 3800.0) - 0.5);
+                const double y = n + 2150.0 * (noise::Value(seed ^ 412, e, n, 3800.0) - 0.5);
+                for (const auto& ridge : l.divides) {
+                    const double d = mapgeo::DistToLine(ridge.points, x, y, ridge.half_width_m);
+                    if (d >= ridge.half_width_m) continue;
+                    const double profile = 1.0 - d / ridge.half_width_m;
+                    uplift[u] = std::max(uplift[u], ridge.height_m * profile * std::sqrt(profile));
+                }
+                const double peaks = 0.70 + 0.48 * noise::Value(seed ^ 413, e, n, 4200.0);
+                uplift[u] *= peaks * edge_weight * apron * settlement * l.exaggeration;
+            }
+        }
         const int c = i % cols, r = i / cols;
         outlet[u] = (rel[u] < 0.01 * relief_full || c == 0 || r == 0 || c == cols - 1 || r == rows - 1) ? 1 : 0;
         if (outlet[u]) continue;
         prio[u] = (1.0 - dr.trunk_share) * LandformShape(l, seed, e, n) + dr.trunk_share * LandformShape(slow, ts, e, n) +
                   dr.inland_tilt * LandformInside(l, e, n) / 20000.0;
+        if (regional) prio[u] += uplift[u] / 460.0;
         steep[u] = 1.0 - dr.steepness_spread + 2.0 * dr.steepness_spread * noise::Fbm(ss, e, n, 3000.0, 2);
     }
 
@@ -974,6 +1112,15 @@ inline std::shared_ptr<const LandformBake> Bake(const MapLandformDef& l, std::ui
         const double x = std::max(0.0, dist - floor_half);
         const double cap = rel[u] * (0.25 + 0.5 * steep[u]);
         h[u] = bed[su] + (cap > 1e-6 ? cap * (1.0 - std::exp(-dr.hillslope * x / cap)) : 0.0);
+    }
+    // Larger channels cut deeper into the parent divide. Apply this before
+    // the talus and spill passes so these flanks are included in both.
+    if (regional) {
+        for (std::size_t i = 0; i < count; ++i) {
+            if (outlet[i]) continue;
+            const double incision = 0.32 * area[i] / (area[i] + 4.0 * dr.channel_area_m2);
+            h[i] += uplift[i] * (1.0 - incision);
+        }
     }
     // Where the sides of two valleys of different heights meet, the nearer valley changes from one cell to the next and
     // the ground would step: bring the higher side down to a slope of `kTalus` at most (a chamfer pass each way, which
@@ -1083,6 +1230,14 @@ inline std::shared_ptr<const LandformBake> LandformBakeFor(const MapLandformDef&
             add(p.north_m);
         }
     }
+    const auto line = [&](const std::vector<MapPoint>& pts) {
+        key += "|";
+        for (const auto& p : pts) { add(p.east_m); add(p.north_m); }
+    };
+    for (const auto& r : l.divides) { key += "d"; add(r.height_m); add(r.half_width_m); line(r.points); }
+    for (const auto& r : l.outlets) { key += "w"; add(r.width_m); line(r.points); }
+    for (const auto& ring : l.lowlands) { key += "p"; line(ring); }
+    for (const auto& t : l.towns) { key += "t"; add(t.centre.east_m); add(t.centre.north_m); add(t.radius_m); }
     static std::mutex lock;
     static std::map<std::string, std::shared_ptr<const LandformBake>> cache;
     std::lock_guard<std::mutex> guard(lock);
@@ -1102,7 +1257,9 @@ constexpr double kRiverBedBankM = 15.0;
 // A valley's floor stays this far above the plain's base (the river runs out of the hills onto the plain).
 constexpr double kValleyFloorAbovePlainM = 15.0;
 
-inline double NaturalGround(const MapDef& d, double e, double n) {
+// Fine bank relief belongs to the district lattice, like the local road
+// grade corrections. Leave the shared analytic terrain invariant.
+inline double NaturalGround(const MapDef& d, double e, double n, bool fine_banks = false) {
     if (d.far_ground && !d.InCore(e, n)) return NaturalGround(*d.far_ground, e, n);  // beyond a district: its country's
     double h = d.base_m;
     std::uint64_t s = d.seed;
@@ -1119,27 +1276,80 @@ inline double NaturalGround(const MapDef& d, double e, double n) {
     // Ranges: across, a smooth rise to the crest; along it, peaks and saddles (two thirds to four thirds of its height).
     for (std::size_t i = 0; i < d.ridges.size(); ++i) {
         const MapRidgeDef& r = d.ridges[i];
-        const double dist = mapgeo::DistToLine(r.points, e, n);
+        const double dist = mapgeo::DistToLine(r.points, e, n, r.half_width_m);
         if (dist >= r.half_width_m) continue;
         const double across = 0.5 * (1.0 + std::cos(kPi * dist / r.half_width_m));
         const std::uint64_t rs = noise::Mix64(d.seed ^ (0x9E3779B97F4A7C15ULL * (i + 1)));
         const double along = 2.0 / 3.0 + (2.0 / 3.0) * noise::Value(rs, e, n, 1.5 * r.half_width_m);
-        h += r.height_m * across * along;
+        // Wind secondary spurs down the flanks. Fade with the parent ridge before
+        // cutting the river gorges, keeping the alluvial plain and valley floors intact.
+        const double bend = 1800.0 * (noise::Value(rs ^ 31, e, n, 4200.0) - 0.5);
+        const double spur = 1.0 - 2.0 * std::fabs(2.0 * noise::Value(rs ^ 32, e + bend, n - bend, 2400.0) - 1.0);
+        const double fold = 2.0 * noise::Value(rs ^ 33, e, n, 1100.0) - 1.0;
+        h += r.height_m * across * (along + 0.13 * spur + 0.055 * fold);
     }
     // Valleys the rivers cut through the hills: a smooth trough along their line, never below the plain they run out to.
     for (const MapRidgeDef& v : d.valleys) {
-        const double dist = mapgeo::DistToLine(v.points, e, n);
+        const double dist = mapgeo::DistToLine(v.points, e, n, v.half_width_m);
         if (dist >= v.half_width_m) continue;
         const double above_plain = std::max(0.0, h - (d.base_m + kValleyFloorAbovePlainM));
         h -= std::min(v.height_m, above_plain) * 0.5 * (1.0 + std::cos(kPi * dist / v.half_width_m));
     }
+    if (d.interior) h += d.interior->Height(e, n);
+    // Resistant beds form discontinuous scarps on the folded uplands. Offset
+    // the bedding along strike so individual outcrops end in gullies. Cut the
+    // channel afterwards so each bank descends to the same graded river.
+    if (d.interior && h > 305.0) {
+        const double rock = noise::Value(d.seed ^ 0x1d45u, e, n, 4700.0);
+        const double seam = noise::Value(d.seed ^ 0xc2a7u, e + 0.46 * n, n, 870.0);
+        const double strength = noise::Smooth(std::clamp((h - 305.0) / 390.0, 0.0, 1.0))
+                              * noise::Smooth(std::clamp((rock - 0.23) / 0.47, 0.0, 1.0));
+        const double phase = (h + 0.023 * e + 0.009 * n + 82.0 * seam) / 238.0;
+        const double band = phase - std::floor(phase);
+        const double scarp = noise::Smooth(std::clamp((band - 0.43) / 0.115, 0.0, 1.0)) - band;
+        const double spine = std::abs(2.0 * noise::Value(d.seed ^ 0xeff1u, e + 390.0 * seam, n, 680.0) - 1.0);
+        h += strength * (154.0 * scarp + 65.0 * (0.38 - spine));
+    }
+    // Confluences have a common bed. Summing the cuts leaves a pit where rivers meet.
+    double incision = 0.0;
+    double nearest = 1800.0, stage = 0.0, half = 0.0, grade = 0.0;
     for (const MapLineDef& r : d.rivers) {
-        const double dist = mapgeo::DistToLine(r.points, e, n);
-        if (dist < d.valley_half_width_m && d.valley_depth_m > 0.0) {
-            h -= d.valley_depth_m * 0.5 * (1.0 + std::cos(kPi * dist / d.valley_half_width_m));
+        if (!r.stage_m.empty()) {
+            if (r.StageAt(e, n, nearest, stage, &grade)) half = 0.5 * r.width_m;
+            continue;
         }
         const double bed = 0.5 * r.width_m + kRiverBedBankM;
-        if (dist < bed) h -= kRiverBedDepthM * noise::Smooth(1.0 - dist / bed);
+        const double dist = mapgeo::DistToLine(r.points, e, n, std::max(bed, d.valley_half_width_m));
+        double cut = 0.0;
+        if (dist < d.valley_half_width_m && d.valley_depth_m > 0.0)
+            cut = d.valley_depth_m * 0.5 * (1.0 + std::cos(kPi * dist / d.valley_half_width_m));
+        if (dist < bed) cut += kRiverBedDepthM * noise::Smooth(1.0 - dist / bed);
+        incision = std::max(incision, cut);
+    }
+    h -= incision;
+    if (half > 0.0) {
+        // A low inset floodplain fits the coarse regional triangles as well
+        // as the close river mesh. A variable rock shoulder breaks up gorges.
+        const double shore = std::max(0.0, nearest - half);
+        const double support = std::clamp(grade * 160.0, 0.0, 62.0);
+        const double weather = noise::Value(d.seed ^ 0x55f1u, e, n, 1150.0);
+        const double relief = std::max(0.0, h - stage);
+        const double canyon = noise::Smooth(std::clamp((relief - 36.0) / 240.0, 0.0, 1.0));
+        const double reach = 960.0 + 540.0 * weather;
+        const double ramp = noise::Smooth(std::clamp((shore - 170.0) / (reach - 170.0), 0.0, 1.0));
+        const double wall = noise::Smooth(std::clamp((shore - 320.0 - 260.0 * weather) / 270.0, 0.0, 1.0));
+        const double bed = stage - 2.15 - support + 1.55 * noise::Smooth(std::min(1.0, shore / 205.0));
+        const double terrace = bed + 2.2 * noise::Smooth(std::clamp((shore - 155.0) / 245.0, 0.0, 1.0));
+        h = terrace + (h - terrace) * (ramp + 0.64 * canyon * (wall - ramp));
+        // The wide regional channel compensates for 250 m sampling. In a
+        // detailed district that profile left the road down on the bed for
+        // hundreds of metres beyond the visible water. Raise a dry bank on
+        // the finer lattice, tapering the correction to zero at the seam.
+        if (fine_banks && d.far_ground && shore>0.0) {
+            const double edge=std::min({e-d.west_m,d.east_m-e,n-d.south_m,d.north_m-n});
+            const double lip=stage-2.15-support+3.0*noise::Smooth(Clamp(shore/98.0,0.0,1.0));
+            h+=std::max(0.0,lip-h)*noise::Smooth(Clamp(edge/800.0,0.0,1.0));
+        }
     }
     // Under a lake the ground lies below its level, deepening from the shore over a kilometre.
     for (const MapLakeDef& l : d.lakes) {
@@ -1498,7 +1708,12 @@ public:
     static double ClearanceOf(const MapSiteDef& s) { return SiteClearance(s); }
 
     // The river's surface where it passes (east, north).
-    double WaterHeight(double e, double n) const { return std::max(Analytic(e, n) + kBedDepthM - 0.3, GroundHeight(e, n) + 0.3); }
+    double WaterHeight(double e, double n) const {
+        double distance = 0.5, stage = 0.0;
+        const auto& rivers = def_.far_ground && !def_.InCore(e, n) ? def_.far_ground->rivers : def_.rivers;
+        for (const auto& line : rivers) if (line.StageAt(e, n, distance, stage)) return stage;
+        return std::max(Analytic(e, n) + kBedDepthM - 0.3, GroundHeight(e, n) + 0.3);
+    }
 
     // The ground as the file shapes it (relief, hills, the valley, the flattened sites), before baking.
     double Analytic(double e, double n) const {
@@ -1741,7 +1956,7 @@ private:
     }
 
     // Relief, hills and the river valley: the ground before the sites are levelled.
-    double Natural(double e, double n) const { return NaturalGround(def_, e, n); }
+    double Natural(double e, double n) const { return NaturalGround(def_, e, n, true); }
 
 public:
     // The hill country's land use at a point (A.5 step 4, MapLandUseDef): a wood on a steep side or a crest.
@@ -1783,6 +1998,8 @@ private:
 
     static double SiteClearance(const MapSiteDef& s) {
         if (s.kind == "airfield") return 0.5 * s.runway_length_m + 400.0;
+        if (s.kind == "mine") return 180.0;
+        if (s.kind == "grain_mill" || s.kind == "waterworks" || s.kind == "substation") return 110.0;
         if (s.kind == "power_station" ) return 450.0;
         if (s.kind == "osa_position" || s.kind == "factory") return 260.0;
         if (s.kind == "fuel_depot" || s.kind == "sam_site" || s.kind == "technical_battery" || s.kind == "barracks") return 220.0;
@@ -1794,7 +2011,9 @@ private:
 
     static double SiteFlatRadius(const MapSiteDef& s) {
         if (s.kind == "airfield") return 0.5 * s.runway_length_m + 600.0;
-        if (s.kind == "tower" || s.kind == "station" || s.kind == "factory" || s.kind == "barracks") return 0.0;  // in a town
+        if (s.kind == "factory") return 207.0;
+        if (s.kind == "station") return 116.0;
+        if (s.kind == "tower" || s.kind == "barracks") return 0.0;  // in a town
         return SiteClearance(s);
     }
 
@@ -2286,6 +2505,19 @@ private:
                     const double e = g.EastOf(c), n = g.NorthOf(r);
                     if (std::fabs(e) < inside && std::fabs(n) < inside) continue;
                     g.At(c, r) = NaturalGround(cg, e, n);
+                    // On the outer kilometre lattice a narrow channel can pass
+                    // between all four corners of a cell. Give it a low terrace
+                    // up to one node away, feathered out to the original banks.
+                    if (spacing < kBeyondSpacingM && std::max(std::abs(e), std::abs(n)) > def_.far_m) {
+                        double distance = 1.65 * spacing, water = 0.0, fall = 0.0;
+                        bool river = false;
+                        for (const auto& line : cg.rivers) river |= line.StageAt(e, n, distance, water, &fall);
+                        if (river) {
+                            const double weight = noise::Smooth(std::clamp(1.65 - distance / spacing, 0.0, 1.0));
+                            const double bed = water - 1.8 - std::min(100.0, 0.45 * spacing * fall);
+                            g.At(c, r) += std::min(0.0, bed - g.At(c, r)) * weight;
+                        }
+                    }
                 }
             }
         };
@@ -2376,6 +2608,15 @@ private:
                         MapLineDef c = line;
                         if (runs.size() > 1) c.id += "#" + std::to_string(k + 1);
                         c.points = runs[k];
+                        if (!line.stage_m.empty()) {
+                            c.stage_m.clear();
+                            for (const auto& q : c.points) {
+                                double distance = 1e12, level = 0.0;
+                                line.StageAt(q.east_m, q.north_m, distance, level);
+                                c.stage_m.push_back(level);
+                            }
+                            c.IndexReaches();
+                        }
                         to.push_back(std::move(c));
                     }
                 }
@@ -2533,6 +2774,8 @@ private:
     // them), after the country's lines through the areas are laid as strips and bridges. The far ground's woods give way.
     void LayDetailSettlements() {
         LayLinesOf(detail_lines_.roads, detail_lines_.railways, detail_lines_.rivers);
+        // Regional ribbons outside the detailed areas need the same spans.
+        if (def_.far_ground) LayLinesOf(def_.far_ground->roads,def_.far_ground->railways,def_.far_ground->rivers,true);
         for (const MapSettlementDef& s : def_.detail_settlements) {
             const double clear = s.radius_m + 100.0;
             std::vector<MapBox>& boxes = layout_.boxes;
@@ -2628,8 +2871,21 @@ private:
         LayLinesOf(def_.roads, def_.railways, def_.rivers);
         LayBrooks();
         LayPonds();
-        for (const MapSiteDef& s : def_.sites) LaySite(s, rng);
+        for (const MapSiteDef& s : def_.sites) {
+            // Civil works in a newly generated town cannot advance the district stream.
+            const auto* area = def_.DetailAt(s.centre.east_m, s.centre.north_m);
+            if (area && area->id.rfind("town_", 0) == 0) {
+                noise::Stream local(noise::Mix64(def_.seed ^ HashId(s.id)));
+                LaySite(s, local);
+            } else {
+                LaySite(s, rng);
+            }
+        }
         for (const MapSettlementDef& s : def_.settlements) LaySettlement(s, rng, def_.roads);
+        if (def_.rural_stream_offset >= 0) {
+            rng = noise::Stream(noise::Mix64(def_.seed ^ 0x1A70Full));
+            for (int i = 0; i < def_.rural_stream_offset; ++i) rng.Next();
+        }
         LayFarmsteads(rng);
         LayWoods(rng);
         LayMarshes();
@@ -2640,8 +2896,8 @@ private:
     }
 
     // Roads, railways and rivers as strips; a bridge wherever a road or rail crosses a river.
-    void LayLinesOf(const std::vector<MapLineDef>& roads, const std::vector<MapLineDef>& railways, const std::vector<MapLineDef>& rivers) {
-        const auto crossings_of = [this, &rivers](const MapLineDef& line, bool rail) {
+    void LayLinesOf(const std::vector<MapLineDef>& roads, const std::vector<MapLineDef>& railways, const std::vector<MapLineDef>& rivers, bool regional=false) {
+        const auto crossings_of = [this, &rivers, regional](const MapLineDef& line, bool rail) {
             for (const MapLineDef& river : rivers) {
                 for (std::size_t i = 1; i < line.points.size(); ++i) {
                     for (std::size_t j = 1; j < river.points.size(); ++j) {
@@ -2653,18 +2909,50 @@ private:
                         c.line_id = line.id;
                         c.river_id = river.id;
                         c.at = {a.east_m + (b.east_m - a.east_m) * t, a.north_m + (b.north_m - a.north_m) * t};
-                        // Two lines meeting on the river share its bridge.
+                        if (regional && LaysCountryLinesAt(c.at.east_m,c.at.north_m)) continue;
+                        // Two roads meeting on the river share a bridge. A
+                        // parallel railway always carries its own deck.
                         bool shared = false;
                         for (const MapCrossing& o : layout_.crossings) {
-                            shared = shared || std::hypot(o.at.east_m - c.at.east_m, o.at.north_m - c.at.north_m) < 30.0;
+                            shared = shared || (o.rail==rail && std::hypot(o.at.east_m - c.at.east_m, o.at.north_m - c.at.north_m) < 30.0);
                         }
                         if (shared) continue;
                         c.heading_rad = std::atan2(b.east_m - a.east_m, b.north_m - a.north_m);
                         c.deck_m = WaterHeight(c.at.east_m, c.at.north_m) + (rail ? 5.0 : 4.0);
-                        c.half_length_m = 0.5 * river.width_m + 30.0;
+                        const auto& ra=river.points[j-1];
+                        const auto& rb=river.points[j];
+                        const double dx=rb.east_m-ra.east_m,dy=rb.north_m-ra.north_m;
+                        const double skew=std::abs(dx*std::cos(c.heading_rad)-dy*std::sin(c.heading_rad))/std::max(1.0,std::hypot(dx,dy));
+                        c.half_length_m = 0.5*river.width_m/std::max(.26,skew)+30;
+                        c.width_m = rail ? 7.0 : std::max(6.0,line.width_m+2.0);
+                        c.rail = rail;
+                        for (int dir : {-1,1}) {
+                            MapPoint last=c.at;
+                            double distance=0;
+                            for (int k=static_cast<int>(i)-(dir<0 ? 1 : 0);
+                                 k>=0 && k<static_cast<int>(line.points.size()) && distance<c.half_length_m+160; k+=dir) {
+                                const auto& p=line.points[static_cast<std::size_t>(k)];
+                                const double step=std::hypot(p.east_m-last.east_m,p.north_m-last.north_m);
+                                if (step<1e-5) continue;
+                                c.approach[dir<0 ? 0 : 1].push_back(p);
+                                distance+=step;
+                                last=p;
+                            }
+                        }
+                        c.key=line.id+"@"+river.id;
+                        int ordinal=1;
+                        for (const auto& other:layout_.crossings)
+                            if (other.line_id==line.id && other.river_id==river.id) ++ordinal;
+                        if (ordinal>1) c.key+="#"+std::to_string(ordinal);
+                        // Never let the bank protrude through the approach joint.
+                        for (double sign : {-1.0,1.0}) {
+                            const double d=sign*c.half_length_m;
+                            c.deck_m=std::max(c.deck_m,GroundHeight(c.at.east_m+std::sin(c.heading_rad)*d,
+                                c.at.north_m+std::cos(c.heading_rad)*d)+.35);
+                        }
                         layout_.crossings.push_back(c);
                         {
-                            const double w = rail ? 7.0 : line.width_m + 2.0;
+                            const double w = c.width_m;
                             MapBox deck;
                             deck.part = MapPart::Bridge;
                             deck.east_m = c.at.east_m;
@@ -2682,6 +2970,7 @@ private:
         };
         for (const MapLineDef& r : roads) crossings_of(r, false);
         for (const MapLineDef& r : railways) crossings_of(r, true);
+        if (regional) return;
         for (const MapLineDef& r : roads) {
             const MapSurface s = r.line_class == "main" ? MapSurface::MainRoad : (r.line_class == "track" ? MapSurface::Track : MapSurface::Road);
             Strip(r, s, 0.25);
@@ -2695,6 +2984,35 @@ private:
         s.id = line.id;
         s.surface = surface;
         s.width_m = line.width_m;
+        // A single chord can cut through a slope break on the way into a
+        // settlement, even when neither of the authored ends is in its grid.
+        // Split only where the draped midpoint would miss by more than 15 cm.
+        // Leave bridge decks, ramps, water and the original close map intact.
+        const bool drape = surface != MapSurface::Water && def_.far_ground && def_.far_ground->interior;
+        const auto append = [&](auto&& self, const Vec3& end, int depth) -> void {
+            if (drape && !s.points.empty() && depth < 8) {
+                const Vec3 start = s.points.back();
+                const Vec3 mid = (start + end) * 0.5;
+                if (!def_.InCore(mid.x, mid.y)) {
+                    const double target = GroundHeight(mid.x, mid.y) + lift_m;
+                    if (std::fabs(mid.z - target) > 0.15) {
+                        bool bridge = false;
+                        for (const auto& cross : layout_.crossings) {
+                            if (std::hypot(mid.x - cross.at.east_m, mid.y - cross.at.north_m) < cross.half_length_m + 150.0) {
+                                bridge = true;
+                                break;
+                            }
+                        }
+                        if (!bridge) {
+                            self(self, Vec3{mid.x, mid.y, target}, depth + 1);
+                            self(self, end, depth + 1);
+                            return;
+                        }
+                    }
+                }
+            }
+            s.points.push_back(end);
+        };
         for (std::size_t i = 1; i < line.points.size(); ++i) {
             const MapPoint& a = line.points[i - 1];
             const MapPoint& b = line.points[i];
@@ -2708,17 +3026,16 @@ private:
                 const double e = a.east_m + (b.east_m - a.east_m) * f, nn = a.north_m + (b.north_m - a.north_m) * f;
                 double h = 0.0;
                 if (surface == MapSurface::Water) {
-                    h = WaterHeight(e, nn);
+                    h = line.stage_m.empty() ? WaterHeight(e, nn) : line.stage_m[i - 1] + f * (line.stage_m[i] - line.stage_m[i - 1]);
                 } else {
                     h = GroundHeight(e, nn) + lift_m;
                     for (const MapCrossing& c : layout_.crossings) {  // up onto the bridge and down again
-                        const double d = std::hypot(e - c.at.east_m, nn - c.at.north_m);
-                        constexpr double ramp = 120.0;
-                        if (d <= c.half_length_m) h = std::max(h, c.deck_m + 0.05);
-                        else if (d < c.half_length_m + ramp) h = std::max(h, c.deck_m + 0.05 - (c.deck_m - h) * (d - c.half_length_m) / ramp);
+                        if (c.rail != (surface==MapSurface::Rail) || c.line_id != line.id) continue;
+                        const double d=std::hypot(e-c.at.east_m,nn-c.at.north_m);
+                        if (d<c.half_length_m+MapCrossing::ramp_m) h=c.Surface(d,h);
                     }
                 }
-                s.points.push_back({e, nn, h});
+                append(append, Vec3{e, nn, h}, 0);
             }
         }
         layout_.strips.push_back(std::move(s));
@@ -2868,16 +3185,64 @@ private:
         } else if (s.kind == "tower") {
             Box(MapPart::Tower, e, n, 6.0, 6.0, 36.0, h);
             SiteBox(s, MapPart::House, -17.0, 0.0, 26.0, 11.0, 11.0);
-        } else if (s.kind == "factory") {
-            const int count = s.count > 0 ? s.count : 4;
-            for (int i = 0; i < count; ++i) {
-                SiteBox(s, MapPart::Industrial, (i % 3 - 1) * 90.0, (i / 3) * 70.0 - 35.0, rng.Range(60.0, 100.0), rng.Range(28.0, 40.0),
-                        rng.Range(9.0, 15.0));
+        } else if (s.kind == "mine") {
+            // Colliery headframe, winding house, washery and the loading screens.
+            SiteBox(s, MapPart::Pad, 0, 0, 232, 148, 0.4);
+            for (double side : {-6.0, 6.0}) {
+                for (double end : {-5.0, 5.0}) SiteBox(s, MapPart::Tower, 46 + end, side, 2, 2, 36);
             }
-            SiteBox(s, MapPart::Chimney, 60.0, 80.0, 5.0, 0.0, 48.0);
+            SiteBox(s, MapPart::Industrial, 46, 0, 16, 17, 8);
+            SiteBox(s, MapPart::Industrial, 46, 39, 33, 22, 12);
+            SiteBox(s, MapPart::Industrial, -26, 10, 67, 30, 21);
+            SiteBox(s, MapPart::Industrial, -76, -38, 53, 17, 10);
+            SiteBox(s, MapPart::Chimney, -58, 37, 4, 0, 43);
+        } else if (s.kind == "grain_mill") {
+            SiteBox(s, MapPart::Industrial, 0, -20, 61, 23, 13);
+            SiteBox(s, MapPart::Tower, 28, 13, 12, 14, 34);
+            for (int i = 0; i < 8; ++i) SiteBox(s, MapPart::Tank, (i % 4) * 12 - 23, (i / 4) * 12 + 8, 11, 0, 24);
+        } else if (s.kind == "waterworks") {
+            for (double x : {-23.0, 23.0}) SiteBox(s, MapPart::Tank, x, 12, 38, 0, 3.2);
+            SiteBox(s, MapPart::Industrial, 0, -29, 51, 18, 7);
+            SiteBox(s, MapPart::Tower, 40, -29, 8, 8, 24);
+        } else if (s.kind == "substation") {
+            SiteBox(s, MapPart::Pad, 0, 0, 109, 74, 0.25);
+            SiteBox(s, MapPart::Station, 0, -26, 41, 12, 5);
+            for (int i = -2; i <= 2; ++i) {
+                SiteBox(s, MapPart::Industrial, 18 * i, 4, 8, 11, 4);
+                for (double y : {-8.0, 24.0}) SiteBox(s, MapPart::Tower, 18 * i, y, 1, 1, 11);
+            }
+        } else if (s.kind == "factory") {
+            // Two production frontages, a clear central court and a rear
+            // goods street. Stagger the receiving side at older sugar works.
+            const int count=s.count>0 ? s.count : 4;
+            const bool sugar=s.id=="kesmark_sugar";
+            const bool compact=HashId(s.id)%2==0;
+            const double pitch=compact ? 49 : 56;
+            for (int i=0; i<count; ++i) {
+                const int row=i%2, bay=i/2;
+                const double along=(bay-.5*((count-1)/2))*pitch;
+                const double length=(sugar && i==0) ? 39 : (compact ? 68 : 78);
+                const double width=compact ? 38 : 32;
+                SiteBox(s,MapPart::Industrial,along+((sugar && row) ? 13 : 0),
+                        (row ? 1 : -1)*(length*.5+19),length,width,compact ? 13 : 15,kPi/2);
+            }
+            SiteBox(s,MapPart::Chimney, -126, -83, 5,0,sugar ? 56 : 42);
+            if (count<=6) SiteBox(s,MapPart::Industrial,-125, -42, 34,38,13,kPi/2);
+            const auto service = [&](const std::string& suffix,std::vector<MapPoint> path) {
+                MapLineDef lane;
+                lane.id="yard_"+s.id+suffix;
+                lane.points=std::move(path);
+                lane.width_m=6.0;
+                lines_.Add(lane.points,3.0);
+                Strip(lane,MapSurface::Road,.25);
+            };
+            service("_court",{At(s,-161,0),At(s,128,0),At(s,128,119),At(s,-143,119)});
+            service("_gate",{At(s,-161,-118),At(s,-161,0),At(s,-161,119),At(s,-143,119)});
         } else if (s.kind == "station") {
-            SiteBox(s, MapPart::Station, 0.0, -18.0, 60.0, 14.0, 10.0);
-            SiteBox(s, MapPart::Pad, 0.0, 6.0, 220.0, 6.0, 0.7);
+            SiteBox(s,MapPart::Station,0,-23,39,17,13);
+            SiteBox(s,MapPart::Pad,0,6,220,6,.7);
+            SiteBox(s,MapPart::Industrial,75,-20,29,14,8);
+            SiteBox(s,MapPart::Pad,0,-48,84,20,.12);
         } else if (s.kind == "power_station") {
             SiteBox(s, MapPart::Industrial, 0.0, 0.0, 130.0, 60.0, 36.0);
             for (int i = 0; i < 4; ++i) SiteBox(s, MapPart::Chimney, -45.0 + 30.0 * i, -60.0, 7.0, 0.0, 150.0);
@@ -2895,75 +3260,279 @@ private:
         occupied_.Take(e, n, 0.5 * std::hypot(length, width));
     }
 
-    // A town or village: houses along the roads through it (`roads`), then the blocks behind.
-    void LaySettlement(const MapSettlementDef& s, noise::Stream& rng, const std::vector<MapLineDef>& roads) {
-        const bool village = s.kind == "village";
-        const bool city = s.kind == "city";
-        const double lot = village ? 30.0 : (city ? 36.0 : 32.0);
-        int placed = 0;
-        const auto house_size = [&](double& l, double& w, double& ht) {
-            l = rng.Range(10.0, 16.0);
-            w = rng.Range(7.0, 10.0);
-            ht = rng.Range(4.5, 7.0);
-        };
-        // Houses along every road through the settlement, end on to the street.
-        for (const MapLineDef& road : roads) {
-            if (road.line_class == "track") continue;
-            for (std::size_t i = 1; i < road.points.size() && placed < s.buildings; ++i) {
-                const MapPoint& a = road.points[i - 1];
-                const MapPoint& b = road.points[i];
-                const double len = std::hypot(b.east_m - a.east_m, b.north_m - a.north_m);
-                if (mapgeo::DistToSegment(s.centre.east_m, s.centre.north_m, a.east_m, a.north_m, b.east_m, b.north_m) > s.radius_m) continue;
-                const double heading = std::atan2(b.east_m - a.east_m, b.north_m - a.north_m);
-                const double ue = std::sin(heading), un = std::cos(heading), re = un, rn = -ue;
-                for (double d = 0.5 * lot; d < len && placed < s.buildings; d += lot) {
-                    const double pe = a.east_m + ue * d, pn = a.north_m + un * d;
-                    const double r = std::hypot(pe - s.centre.east_m, pn - s.centre.north_m);
-                    if (r > s.radius_m) continue;
-                    for (double side : {1.0, -1.0}) {
-                        if (!rng.Chance(0.9 - 0.4 * r / s.radius_m)) continue;
-                        double l = 0.0, w = 0.0, ht = 0.0;
-                        house_size(l, w, ht);
-                        const double off = 0.5 * road.width_m + 7.0 + 0.5 * l;
-                        const double he = pe + side * re * off, hn = pn + side * rn * off;
-                        if (!Clear(he, hn, 0.5 * std::hypot(l, w), 0.5 * l + 4.0) || water_.Near(he, hn, 30.0)) continue;
-                        House(MapPart::House, he, hn, l, w, ht, heading + kPi / 2);
-                        if (++placed >= s.buildings) break;
-                    }
+    // A surveyed high street, inherited plots and later extensions. The same
+    // street edges reserve the ground, drive the frontage planner and render.
+    // See docs/scenery/TOWN_PLANS.md for precedents and scale assumptions.
+    void LaySettlement(const MapSettlementDef& s, noise::Stream&, const std::vector<MapLineDef>& roads) {
+        const bool village = s.kind == "village", city = s.kind == "city";
+        const auto seed = noise::Mix64(def_.seed ^ HashId(s.id));
+        noise::Stream gen(seed);
+        const double r = s.radius_m;
+        const bool colliery = s.id == "place_banska" || s.id == "place_rudava" || s.id == "place_kamenny" ||
+                              s.id == "place_podhori";
+        const bool works = colliery || s.id == "tiszavar" || s.id == "place_zelezna" || s.id == "place_novy_most" ||
+                           s.id == "place_kralovo" || s.id == "place_kamenec" || s.id == "place_starov";
+        const bool green = village && (s.id == "polany" || (seed % 3 == 1 && s.id != "vrbice"));
+        const bool market = !village && !works;
+        const double hand = (seed & 8) ? 1.0 : -1.0;
+        struct RoadEdge { MapPoint a, b; double width; };
+        std::vector<RoadEdge> trunks;
+        MapPoint origin = s.centre;
+        double bearing = s.heading_rad, best = 2*r;
+        for (const auto& road : roads) {
+            if (road.line_class == "track" || road.points.size() < 2) continue;
+            for (std::size_t i = 1; i < road.points.size(); ++i) {
+                const auto& a = road.points[i-1];
+                const auto& b = road.points[i];
+                const double de = b.east_m-a.east_m, dn = b.north_m-a.north_m;
+                const double len = std::hypot(de,dn);
+                if (len < 1.0) continue;
+                const double along = Clamp(((s.centre.east_m-a.east_m)*de+(s.centre.north_m-a.north_m)*dn)/len,0.0,len);
+                const auto at = [&](double f) { return MapPoint{a.east_m+de*f/len,a.north_m+dn*f/len}; };
+                const auto p = at(along);
+                const double d = std::hypot(p.east_m-s.centre.east_m,p.north_m-s.centre.north_m);
+                if (d > r*1.1) continue;
+                trunks.push_back({at(std::max(0.0,along-r)),at(std::min(len,along+r)),road.width_m});
+                const double cost = d + (road.line_class == "main" ? 0.0 : .06*r);
+                if (cost < best) {
+                    best = cost;
+                    origin = p;
+                    bearing = std::atan2(de,dn);
                 }
             }
         }
-        // Then the blocks behind: flats in a town's centre, houses round it; a village's second row.
-        const double grid = village ? 42.0 : (city ? 52.0 : 46.0);
-        const double sh = std::sin(s.heading_rad), ch = std::cos(s.heading_rad);
-        const int span = static_cast<int>(std::ceil(s.radius_m / grid));
-        std::vector<std::pair<int, int>> cells;
-        for (int j = -span; j <= span; ++j) {
-            for (int i = -span; i <= span; ++i) cells.push_back({i, j});
-        }
-        for (std::size_t k = cells.size(); k > 1; --k) {  // in a random order, so a short count spreads over the whole town
-            std::swap(cells[k - 1], cells[static_cast<std::size_t>(rng.Next() % k)]);
-        }
-        for (const auto& cell : cells) {
-            if (placed >= s.buildings) break;
-            const double x = cell.first * grid, y = cell.second * grid;
-            const double r = std::hypot(x, y);
-            if (r > s.radius_m) continue;
-            const double share = village ? 0.3 * (1.0 - r / s.radius_m) : 0.95 - 0.5 * r / s.radius_m;
-            if (!rng.Chance(share)) continue;
-            const double pe = s.centre.east_m + x * ch + y * sh, pn = s.centre.north_m - x * sh + y * ch;
-            const bool flats = !village && r < (city ? 0.45 : 0.3) * s.radius_m;
-            double l = 0.0, w = 0.0, ht = 0.0;
-            if (flats) {
-                l = rng.Range(40.0, 60.0);
-                w = rng.Range(11.0, 14.0);
-                ht = rng.Range(12.0, city ? 30.0 : 16.0);
-            } else {
-                house_size(l, w, ht);
+        const double sn = std::sin(bearing), cs = std::cos(bearing);
+        // A market and its rear lanes have different depths from the garden
+        // suburb and the later slab estates. Rotate the outer surveys at seams.
+        const double unit = city ? 165.0 : (village ? 115.0 : 139.0);
+        const double depth = village ? gen.Range(88,126) : (works ? 105.0 : gen.Range(78,101));
+        const double extent = std::min(.96*r, std::sqrt(s.buildings*(city ? 1370.0 : 1630.0))*0.82);
+        const double reach = village ? r*.94 : extent;
+        const double swing = gen.Range(.14,.36)*hand;
+        const double shear = works ? .015 : gen.Range(-.27,.27);
+        const double phase = gen.Range(0,6.28);
+        const auto plot = [&](int i, int j) {
+            const double v = std::abs(j) * depth;
+            const double outer = std::max(0.0,v-2*depth);
+            // Several cadastral surveys meet at an older avenue. Later
+            // streets turn in groups, retaining common junctions at the seam.
+            const double fold = (village || works ? 0.0 : 1.0) * hand;
+            const double shift = fold * (city ? 158 : 76) * (std::sin(j*.49+phase)-std::sin(phase));
+            const double x = shift + i*unit + (i == 0 ? 0 : 14*std::sin(i*1.73+phase)) + j*depth*shear +
+                             (j < 0 ? 1 : -1)*outer*swing + 6*std::sin(j*1.4);
+            const double inner = green ? 46.0 : (market ? 62.0 : depth);
+            const double turn = (city ? 112 : 60)*fold*std::sin(i*.65)*std::sin(j*.21);
+            const double stream = (village ? 21.0 : 0.0)*std::sin(i*.83+phase)*std::abs(j);
+            const double y = turn + stream + (j == 0 ? 0.0 : (j>0 ? 1 : -1) * (v - depth + inner + outer*.18)) +
+                             (j == 0 ? 0.0 : (works ? 2.0 : 10.0)*std::sin(i*.94+j*.59+phase)) +
+                             std::max(0.0,std::abs(x)-2*unit)*swing*(i>0 ? 1 : -.65);
+            return MapPoint{origin.east_m+sn*x+cs*y,origin.north_m+cs*x-sn*y};
+        };
+        struct Edge { int a,b; MapPoint p,q; double width; bool linked; };
+        std::vector<Edge> edges;
+        const int nx = std::max(2,static_cast<int>(std::ceil(reach/unit)));
+        const int ny = village ? (green ? 2 : 1) : std::max(2,static_cast<int>(std::ceil(.86*extent/depth)));
+        std::vector<int> parent(static_cast<std::size_t>((2*nx+1)*(2*ny+1)));
+        for (int i=0; i<static_cast<int>(parent.size()); ++i) parent[i]=i;
+        const auto root = [&](int i) { while (parent[i]!=i) i=parent[i]; return i; };
+        const auto node = [&](int i, int j) { return (i+nx)*(2*ny+1)+j+ny; };
+        const auto by_trunk = [](const MapPoint& p,const RoadEdge& t,double extra) {
+            return mapgeo::DistToSegment(p.east_m,p.north_m,t.a.east_m,t.a.north_m,t.b.east_m,t.b.north_m) < extra+.5*t.width;
+        };
+        const auto street = [&](int i,int j,int k,int l,double width) {
+            const auto a = plot(i,j), b = plot(k,l);
+            const double len = std::hypot(b.east_m-a.east_m,b.north_m-a.north_m);
+            const int steps = static_cast<int>(std::ceil(len/10.0));
+            if (!steps) return;
+            bool connected = trunks.empty() && ((i==0 && j==0) || (k==0 && l==0));
+            for (const auto& t : trunks) {
+                if (by_trunk(a,t,10) && by_trunk(b,t,10)) return;
+                double u=0,v=0;
+                if (by_trunk(a,t,width*.5) || by_trunk(b,t,width*.5) || mapgeo::Intersect(a,b,t.a,t.b,u,v)) connected = true;
             }
-            if (!Clear(pe, pn, 0.5 * std::hypot(l, w), 0.5 * l + 4.0) || water_.Near(pe, pn, 30.0)) continue;
-            House(flats ? MapPart::Flats : MapPart::House, pe, pn, l, w, ht, s.heading_rad + (rng.Chance(0.5) ? 0.0 : kPi / 2));
+            double prev = 0;
+            for (int f=0; f<=steps; ++f) {
+                const double e = a.east_m+(b.east_m-a.east_m)*f/steps;
+                const double n = a.north_m+(b.north_m-a.north_m)*f/steps;
+                if (std::hypot(e-s.centre.east_m,n-s.centre.north_m) > r-10 || water_.Near(e,n,18) ||
+                    !occupied_.Free(e,n,7.0) || lane_reach_.Near(e,n,5) || pond_reach_.Near(e,n,6) || WaterAt(e,n)) return;
+                const double z = GroundHeight(e,n);
+                if (f && std::abs(z-prev) > .095*len/steps) return;
+                prev=z;
+            }
+            const int from = node(i,j), to = node(k,l);
+            parent[root(from)] = root(to);
+            edges.push_back({from,to,a,b,width,connected});
+        };
+        for (int j=-ny; j<=ny; ++j) {
+            // Ends of streets follow separate land divisions on either bank.
+            const double fraction = std::abs(j)/static_cast<double>(ny);
+            const double offset = std::sin(phase+j*.84)*.21;
+            const double span = (village ? (green && std::abs(j)==1 ? .54 : .69) :
+                                 1.0-fraction*(colliery ? .63 : .36))*nx;
+            const int lo = std::max(-nx,static_cast<int>(std::round(-span + nx*offset)));
+            const int hi = std::min(nx,static_cast<int>(std::round(span + nx*offset)));
+            for (int i=lo; i<=hi; ++i) {
+                const bool central = std::abs(i)<=1 && std::abs(j)<=1;
+                if (i<hi && (j!=0 || trunks.empty()) && (!village || green || j*hand>0 || seed%3==2))
+                    street(i,j,i+1,j, village ? 3.8 : (central ? 6.2 : (j%5==0 ? 7.0 : 5.0)));
+                if (village && !green && j*hand<0 && seed%3!=2) continue;
+                if (j==ny || (green && i==0 && (j==0 || j==-1))) continue;
+                if (central || i==lo || i==hi || (i%3==0 && !village) || gen.Chance(works ? .37 : .59))
+                    street(i,j,i,j+1, village ? 3.6 : (i%4==0 ? 6.0 : 4.7));
+            }
+        }
+        std::vector<bool> linked(parent.size());
+        for (const auto& edge : edges) if (edge.linked) linked[root(edge.a)]=true;
+        std::vector<RoadEdge> frontage = trunks;
+        std::vector<const Edge*> streets;
+        mapgeo::SegmentIndex street_lines;
+        for (const auto& edge : edges) {
+            if (!linked[root(edge.a)]) continue;
+            street_lines.Add({edge.p,edge.q},.5*edge.width);
+            streets.push_back(&edge);
+            frontage.push_back({edge.p,edge.q,edge.width});
+        }
+        // Older parcels first. A row shares its building line. In the estates
+        // the long elevations face a green court, with a tower on some ends.
+        struct Lot { double e,n,h,l,w,z,priority; MapPart kind; int use; int street; };
+        std::vector<Lot> lots;
+        int index = -static_cast<int>(trunks.size());
+        for (const auto& edge : frontage) {
+            const int street_index = index++;
+            const double de=edge.b.east_m-edge.a.east_m, dn=edge.b.north_m-edge.a.north_m;
+            const double len=std::hypot(de,dn);
+            if (len < 12) continue;
+            const double h=std::atan2(de,dn);
+            for (double side : {-1.0,1.0}) {
+                const double setback = gen.Range(4.5,8.0);
+                const double mix = gen.Uniform();
+                for (double d=gen.Range(10,17); d<len-5;) {
+                    const double e=edge.a.east_m+d*de/len, n=edge.a.north_m+d*dn/len;
+                    const double u = (e-origin.east_m)*sn+(n-origin.north_m)*cs;
+                    const double v = (e-origin.east_m)*cs-(n-origin.north_m)*sn;
+                    const double dist=std::hypot(e-s.centre.east_m,n-s.centre.north_m);
+                    const bool shops = market && std::abs(v)<(city ? 315 : 110) && std::abs(u)<(city ? 485 : 250);
+                    const double quarter = std::sin((u*1.47+v)*.006+phase)+std::cos((v*1.85-u)*.004);
+                    const bool estate = v*hand > .14*extent && std::abs(u+extent*.19)<extent*.63;
+                    const bool terrace = !village && !shops && (works ? (v*hand>70 && mix<.83) :
+                        ((city || s.buildings>450) && ((estate && quarter>-.96) ||
+                          (city && v*hand<-.26*extent && quarter>.8))));
+                    double length=0,width=0,height=0,gap=0,off=0,turn=0;
+                    int use=0;
+                    if (terrace) {
+                        const bool tower = city && mix<.23 && d<22;
+                        length=tower ? 20 : (mix<.5 ? 32 : 41);
+                        width=tower ? 18 : 15;
+                        height=tower ? 28.8 : (mix<.5 ? 12.25 : 15.25);
+                        gap=length+gen.Range(9,17);
+                        off=.5*length+gen.Range(6,10);
+                    } else if (shops) {
+                        length = mix<.38 ? 10.4 : (mix<.68 ? 15.9 : 16.4);
+                        width = mix<.68 ? 10.3 : 12.1;
+                        height = mix<.38 ? 11.0 : (mix<.68 ? 8.2 : 12.0);
+                        gap = length+gen.Range(3.8,5.4);
+                        off = .5*length+4.35;
+                        use = 1;
+                    } else {
+                        const bool gable = village ? mix<.74 : mix<.28;
+                        length = gable ? gen.Range(15,17) : gen.Range(11.6,13.1);
+                        width = gable ? gen.Range(8.5,9.4) : gen.Range(10.7,11.7);
+                        height = gen.Range(6.35,7.05);
+                        turn = gable ? kPi/2 : 0;
+                        gap = gen.Range(village ? 19 : 21,village ? 24 : 28);
+                        off = length*.5+setback+gen.Range(0,1.4);
+                    }
+                    d+=gap;
+                    if (dist>r || (!shops && !terrace && gen.Chance(.08))) continue;
+                    off+=edge.width*.5;
+                    const double x=e+side*dn/len*off,y=n-side*de/len*off;
+                    const double a=(x-origin.east_m)*sn+(y-origin.north_m)*cs;
+                    const double b=(x-origin.east_m)*cs-(y-origin.north_m)*sn;
+                    if ((market || green) && std::abs(a)<unit-14 && b*hand>0 && b*hand<(green ? 44 : 59)) continue;
+                    const double priority=(shops ? -2 : (terrace ? -.3 : 0))+
+                        (.66*std::abs(a)+std::abs(b))/r + gen.Range(0,.31) +
+                        (street_index<0 ? -.36 : 0) + .15*quarter;
+                    lots.push_back({x,y,h+turn,length,width,height,priority,terrace ? MapPart::Flats : MapPart::House,use,street_index});
+                }
+            }
+        }
+        std::stable_sort(lots.begin(),lots.end(),[](const Lot& a,const Lot& b){return a.priority<b.priority;});
+        std::vector<bool> used(streets.size());
+        int placed=0;
+        bool civic=false;
+        for (int pass=0; pass<2; ++pass) for (auto lot : lots) {
+            if (placed>=s.buildings) break;
+            if (std::hypot(lot.e-s.centre.east_m,lot.n-s.centre.north_m)>r-8) continue;
+            // Place one parish building or town hall at the first viable
+            // central corner. Test its entire envelope before accepting.
+            const bool public_lot = !civic && !city && lot.kind==MapPart::House &&
+                std::hypot(lot.e-origin.east_m,lot.n-origin.north_m)<std::min(250.0,.5*r);
+            if (pass == 0 && !public_lot) continue;
+            if (pass == 0) {
+                // Shift deeper into the parcel for the wider civic building.
+                const double dee=lot.e-origin.east_m,dnn=lot.n-origin.north_m;
+                const double dir=(dee*cs-dnn*sn)>0 ? 1.0 : -1.0;
+                lot.e+=dir*cs*9.0;
+                lot.n-=dir*sn*9.0;
+                lot.l=village ? 23.5 : 29.6;
+                lot.w=village ? 9.3 : 15.6;
+                lot.z=village ? 23.8 : 20.6;
+                lot.use=village ? 2 : 3;
+            }
+            const double radius=.5*std::hypot(lot.l,lot.w);
+            if (street_lines.Near(lot.e,lot.n,radius+1.0) || !Clear(lot.e,lot.n,radius,radius+1.0) || water_.Near(lot.e,lot.n,30+radius) ||
+                pond_reach_.Near(lot.e,lot.n,radius+2) || lane_reach_.Near(lot.e,lot.n,radius+2)) continue;
+            const double si=std::sin(lot.h),co=std::cos(lot.h);
+            double low=GroundHeight(lot.e,lot.n), high=low;
+            bool dry=!WaterAt(lot.e,lot.n);
+            for (double a : {-.5,.5}) for (double b : {-.5,.5}) {
+                const double e=lot.e+si*lot.l*a+co*lot.w*b,n=lot.n+co*lot.l*a-si*lot.w*b;
+                const double z=GroundHeight(e,n);
+                low=std::min(low,z);
+                high=std::max(high,z);
+                dry = dry && !WaterAt(e,n);
+            }
+            if (!dry || high-low>std::min(1.1,.058*radius*2)) continue;
+            const auto count = layout_.boxes.size();
+            House(lot.kind,lot.e,lot.n,lot.l,lot.w,lot.z,lot.h);
+            if (layout_.boxes.size()==count) continue;
+            layout_.boxes.back().town_use=lot.use;
+            civic=civic || pass==0;
+            if (lot.street>=0) used[lot.street]=true;
             ++placed;
+        }
+        // A field behind the last occupied plot should not inherit an empty
+        // subdivision. Retain frontage edges and their shortest way out.
+        std::vector<std::vector<int>> incident(parent.size());
+        std::vector<int> queue,via(parent.size(),-1);
+        for (int i=0; i<static_cast<int>(streets.size()); ++i) {
+            const Edge& edge=*streets[i];
+            for (int corner : {edge.a,edge.b}) {
+                incident[corner].push_back(i);
+                if (edge.linked && via[corner]<0) { via[corner]=i; queue.push_back(corner); }
+            }
+        }
+        for (std::size_t it=0; it<queue.size(); ++it) {
+            const int u=queue[it];
+            for (int i : incident[u]) {
+                const Edge& edge=*streets[i];
+                const int v=edge.a==u ? edge.b : edge.a;
+                if (via[v]<0) { via[v]=i; queue.push_back(v); }
+            }
+        }
+        for (auto it=queue.rbegin(); it!=queue.rend(); ++it) {
+            for (int i : incident[*it]) if (used[i]) used[via[*it]]=true;
+        }
+        for (std::size_t i=0; i<streets.size(); ++i) {
+            if (!used[i]) continue;
+            const Edge& edge=*streets[i];
+            MapLineDef line;
+            line.id = "street_"+s.id+"_"+std::to_string(i);
+            line.width_m = edge.width;
+            line.points = {edge.p,edge.q};
+            lines_.Add(line.points,.5*edge.width);
+            Strip(line, MapSurface::Road, .25);
         }
     }
 
@@ -3050,6 +3619,41 @@ private:
             for (double y = snap(s, b); y < nn; y += b) {
                 for (double x = snap(w, b); x < e; x += b) {
                     if (mapgeo::InPolygon(f.points, x, y)) Canopy(x, y, b, seed);
+                }
+            }
+        }
+        // Break distant woodland into stands. The named forests are the most densely wooded
+        // regions. Smaller stands also follow the uplands. Sample the same grid as the copses.
+        if (def_.far_ground && !def_.far_ground->forests.empty()) {
+            const MapDef& country = *def_.far_ground;
+            const double step = def_.far_block_m;
+            for (double y = snap(country.south_m, step); y < country.north_m; y += step) {
+                for (double x = snap(country.west_m, step); x < country.east_m; x += step) {
+                    if (x > def_.west_m - step / 2 && x < def_.east_m + step / 2 &&
+                        y > def_.south_m - step / 2 && y < def_.north_m + step / 2) continue;
+                    const auto warp = [&](std::uint64_t salt) {
+                        return 8500.0 * (noise::Value(seed ^ salt, x, y, 5700.0) - 0.5)
+                             + 2400.0 * (noise::Value(seed ^ (salt + 1), x, y, 1600.0) - 0.5);
+                    };
+                    const double wx = x + warp(12), wy = y + warp(24);
+                    bool named = false;
+                    for (const MapPolygonDef& f : country.forests) {
+                        if (mapgeo::InPolygon(f.points, wx, wy)) { named = true; break; }
+                    }
+                    const double rise = Clamp((GroundHeight(x, y) - country.base_m - 25.0) / 145.0, 0.0, 1.0);
+                    const double pattern = 0.62 * noise::Value(seed ^ 41, x, y, 3600.0)
+                                         + 0.38 * noise::Value(seed ^ 42, x, y, 1100.0);
+                    // Keep alpine crests open and let gaps persist between belts of trees.
+                    const double alpine = Clamp((GroundHeight(x, y) - 1320.0) / 450.0, 0.0, 1.0);
+                    if (pattern < (named ? 0.45 : 0.89) - (named ? 0.16 : 0.32) * rise + alpine * 0.76) continue;
+                    if (NearSettlement(x, y, step) || OnFarWater(x, y, step * 0.71)) continue;
+                    bool blocked = false;
+                    for (const auto* lines : {&country.roads, &country.railways}) {
+                        for (const auto& line : *lines) {
+                            if (mapgeo::DistToLine(line.points, x, y, step + line.width_m) < step * 0.71 + line.width_m / 2) { blocked = true; break; }
+                        }
+                    }
+                    if (!blocked) Canopy(x, y, step, seed);
                 }
             }
         }
@@ -4046,7 +4650,7 @@ class MapLoader : public ConsoleLoader {
 public:
     bool Load(const json::Value& root, MapDef& out) {
         if (!Keys(root, "", {"map_id", "name", "description", "status", "source", "confidence", "notes", "origin", "seed", "extent_km",
-                             "far_km", "far_ground", "airspace", "terrain", "rivers", "roads", "railways", "settlements", "farmsteads", "farmland",
+                             "far_km", "far_ground", "town_buildings_per_km2", "airspace", "terrain", "rivers", "roads", "railways", "settlements", "farmsteads", "farmland",
                              "forests", "woods", "marshes", "lakes", "sites", "detail_settlements"}) ||
             !RequireString(root, "", "map_id", out.map_id) || !RequireString(root, "", "name", out.name) ||
             !OptionalString(root, "", "description", out.description) || !OptionalString(root, "", "far_ground", out.far_ground_file) ||
@@ -4067,6 +4671,8 @@ public:
         out.north_m = n * 1000.0;
         double far_km = 150.0;
         if (!OptionalNumber(root, "", "far_km", far_km)) return false;
+        if (!OptionalNumber(root, "", "town_buildings_per_km2", out.town_buildings_per_km2)) return false;
+        if (out.town_buildings_per_km2 < 0.0 || out.town_buildings_per_km2 > 300.0) return Fail("town_buildings_per_km2", "expected 0 to 300");
         out.far_m = far_km * 1000.0;
         if (out.far_m < std::max({std::fabs(out.west_m), out.east_m, std::fabs(out.south_m), out.north_m})) {
             return Fail("far_km", "the far ground must reach beyond the map");
@@ -4104,13 +4710,36 @@ public:
                LoadSettlements(root, "detail_settlements", out.detail_settlements) && DetailTownsInAreas(out);
     }
 
+    bool ValidateArea(const MapDef& out, const MapDetailDef& d, const std::string& p) {
+        const double w = d.centre.east_m - d.half_m, e = d.centre.east_m + d.half_m;
+        const double s = d.centre.north_m - d.half_m, n = d.centre.north_m + d.half_m;
+        const bool in_core = out.InCore(w, s) && out.InCore(e, n);
+        const bool outside_core = w >= out.east_m || e <= out.west_m || s >= out.north_m || n <= out.south_m;
+        if (!in_core && !outside_core) return Fail(p, "must lie wholly inside the map proper or wholly outside it");
+        if (std::max({std::fabs(w), std::fabs(e), std::fabs(s), std::fabs(n)}) > out.far_m) return Fail(p, "must lie inside the far ground");
+        const double coarse = in_core ? out.core_spacing_m : out.far_spacing_m;
+        const double west0 = in_core ? out.west_m : -out.far_m, south0 = in_core ? out.south_m : -out.far_m;
+        const auto on_node = [](double v0, double step) { return std::fabs(v0 / step - std::round(v0 / step)) < 1e-9; };
+        if (!on_node(w - west0, coarse) || !on_node(e - west0, coarse) || !on_node(s - south0, coarse) || !on_node(n - south0, coarse)) {
+            return Fail(p, "its edges must fall on the nodes of the ground it lies in (every " + std::to_string(static_cast<int>(coarse)) + " m)");
+        }
+        if (!on_node(coarse, d.spacing_m)) return Fail(Join(p, "spacing_m"), "must divide the spacing of the ground it lies in");
+        for (const MapDetailDef& o : out.detail) {
+            if (o.id == d.id) return Fail(Join(p, "id"), "'" + d.id + "' is listed twice");
+            if (std::fabs(o.centre.east_m - d.centre.east_m) < o.half_m + d.half_m && std::fabs(o.centre.north_m - d.centre.north_m) < o.half_m + d.half_m) {
+                return Fail(p, "overlaps the detail area '" + o.id + "'");
+            }
+        }
+        return true;
+    }
+
     // The ground another file shapes (a country's, named as a district's "far_ground"): its origin, seed, terrain, rivers
     // and lakes; and its roads and railways (imported into the district's detail areas) and its towns (their places,
     // radii and kinds: the clutter of those the district does not lay out). The rest of that file is its own loader's
     // business.
     bool LoadGround(const json::Value& root, MapDef& out) {
         if (!OriginAndSeed(root, out) || !LoadTerrain(root, out) || !LoadLines(root, "rivers", "river", out.rivers) ||
-            !LoadLakes(root, out.lakes) || !LoadLines(root, "roads", "", out.roads) || !LoadLines(root, "railways", "rail", out.railways)) {
+            !LoadPolygons(root, "forests", out.forests) || !LoadLakes(root, out.lakes) || !LoadLines(root, "roads", "", out.roads) || !LoadLines(root, "railways", "rail", out.railways)) {
             return false;
         }
         if (const json::Value* list = OptionalArray(root, "", "settlements")) {
@@ -4185,7 +4814,7 @@ protected:  // the country map's loader (simcore/country_map.hpp) reads its terr
         const json::Value* t = root.Find("terrain");
         if (t == nullptr) return Fail("terrain", "required");
         if (!Keys(*t, "terrain", {"base_m", "core_spacing_m", "far_spacing_m", "roughness_m", "relief", "hills", "ridges", "valleys", "valley",
-                                  "landform", "detail", "notes"}) ||
+                                  "landform", "interior", "detail", "notes"}) ||
             !Number(*t, "terrain", "base_m", out.base_m) || !OptionalNumber(*t, "terrain", "core_spacing_m", out.core_spacing_m) ||
             !OptionalNumber(*t, "terrain", "far_spacing_m", out.far_spacing_m) || !OptionalNumber(*t, "terrain", "roughness_m", out.roughness_m)) {
             return false;
@@ -4234,7 +4863,38 @@ protected:  // the country map's loader (simcore/country_map.hpp) reads its terr
             }
             if (out.valley_half_width_m <= 0.0) return Fail("terrain.valley.half_width_m", "must be > 0");
         }
-        return LoadLandform(*t, out.seed, out.landform);
+        if (!LoadLandform(*t, out.seed, out.landform)) return false;
+        const json::Value* basin = t->Find("interior");
+        if (!basin) return true;
+        MapLandformDef interior;
+        if (!Keys(*basin, "terrain.interior", {"landform", "divides", "lowlands", "notes"}) ||
+            !Ridges(*basin, "divides", "height_m", interior.divides) ||
+            !LoadLines(root, "rivers", "river", interior.outlets)) return false;
+        if (interior.divides.empty() || !basin->Find("landform")) return Fail("terrain.interior", "requires divides and landform");
+        std::vector<MapPolygonDef> plains, marshes;
+        std::vector<MapLakeDef> lakes;
+        if (!LoadPolygons(*basin, "lowlands", plains) || !LoadPolygons(root, "marshes", marshes) || !LoadLakes(root, lakes)) return false;
+        const auto include = [&](const auto& polygons) {
+            for (const auto& poly : polygons) {
+                interior.lowlands.push_back(poly.points);
+                interior.lowlands.back().push_back(poly.points.front());
+            }
+        };
+        include(plains);
+        include(marshes);
+        include(lakes);
+        if (const auto* towns = OptionalArray(root, "", "settlements")) {
+            for (const auto& v : towns->items) {
+                MapHillDef town;
+                double km = 0.0;
+                if (!Centre(v, "settlements", town.centre) || !Number(v, "settlements", "radius_km", km)) return false;
+                town.radius_m = 1000.0 * km;
+                interior.towns.push_back(town);
+            }
+        } else if (!Message().empty()) return false;
+        if (!LoadLandform(*basin, out.seed, interior) || !interior.bake) return false;
+        out.interior = interior.bake;
+        return true;
     }
 
     // terrain.landform (roadmap L11): {"exaggeration", "wavelength_km", "warp_km", "ridged", "regions": [{"id", "relief_m",
@@ -4274,6 +4934,22 @@ protected:  // the country map's loader (simcore/country_map.hpp) reads its terr
             out.regions.push_back(region);
         }
         if (!LoadDrainage(*l, out.drainage)) return false;
+        if (!out.divides.empty()) {
+            // A mistaken local spacing over the national extent would allocate
+            // tens of millions of flood nodes. Bound the scratch grid first.
+            double west = 1e300, east = -1e300, south = 1e300, north = -1e300;
+            for (const auto& r : out.regions) {
+                for (const auto& point : r.points) {
+                    west = std::min(west, point.east_m);
+                    east = std::max(east, point.east_m);
+                    south = std::min(south, point.north_m);
+                    north = std::max(north, point.north_m);
+                }
+            }
+            const double sp = out.drainage.spacing_m;
+            if (out.regions.empty() || ((east - west) / sp + 2) * ((north - south) / sp + 2) > 4000000.0)
+                return Fail("terrain.interior", "requires regions covering at most four million drainage nodes");
+        }
         out.bake = LandformBakeFor(out, seed);
         return true;
     }
@@ -4317,7 +4993,7 @@ protected:  // the country map's loader (simcore/country_map.hpp) reads its terr
             const std::string p = Index(key, i);
             const json::Value& l = list->items[i];
             MapLineDef line;
-            if (!Keys(l, p, {"id", "name", "class", "width_m", "points", "notes"}) || !RequireString(l, p, "id", line.id) ||
+            if (!Keys(l, p, {"id", "name", "class", "width_m", "points", "stage_m", "notes"}) || !RequireString(l, p, "id", line.id) ||
                 !OptionalString(l, p, "name", line.name) || !Points(l, p, 2, line.points)) {
                 return false;
             }
@@ -4330,6 +5006,16 @@ protected:  // the country map's loader (simcore/country_map.hpp) reads its terr
                 else if (line.line_class == "secondary") line.width_m = 6.5;
                 else if (line.line_class == "track") line.width_m = 4.0;
                 else return Fail(Join(p, "class"), "must be main, secondary or track");
+            }
+            if (const auto* levels = l.Find("stage_m")) {
+                if (line.line_class != "river" || !levels->Is(json::Type::Array) || levels->items.size() != line.points.size())
+                    return Fail(Join(p, "stage_m"), "expected one level per river vertex");
+                for (const auto& z : levels->items) {
+                    if (!z.Is(json::Type::Number) || !std::isfinite(z.number) || (!line.stage_m.empty() && z.number > line.stage_m.back()))
+                        return Fail(Join(p, "stage_m"), "river levels must be numeric and non-increasing downstream");
+                    line.stage_m.push_back(z.number);
+                }
+                line.IndexReaches();
             }
             if (!OptionalNumber(l, p, "width_m", line.width_m)) return false;
             if (line.width_m <= 0.0 || line.width_m > 400.0) return Fail(Join(p, "width_m"), "must be between 0 and 400 m");
@@ -4402,25 +5088,7 @@ protected:  // the country map's loader (simcore/country_map.hpp) reads its terr
             } else if (!Message().empty()) {
                 return false;
             }
-            const double w = d.centre.east_m - d.half_m, e = d.centre.east_m + d.half_m;
-            const double s = d.centre.north_m - d.half_m, n = d.centre.north_m + d.half_m;
-            const bool in_core = out.InCore(w, s) && out.InCore(e, n);
-            const bool outside_core = w >= out.east_m || e <= out.west_m || s >= out.north_m || n <= out.south_m;
-            if (!in_core && !outside_core) return Fail(p, "must lie wholly inside the map proper or wholly outside it");
-            if (std::max({std::fabs(w), std::fabs(e), std::fabs(s), std::fabs(n)}) > out.far_m) return Fail(p, "must lie inside the far ground");
-            const double coarse = in_core ? out.core_spacing_m : out.far_spacing_m;
-            const double west0 = in_core ? out.west_m : -out.far_m, south0 = in_core ? out.south_m : -out.far_m;
-            const auto on_node = [](double v0, double step) { return std::fabs(v0 / step - std::round(v0 / step)) < 1e-9; };
-            if (!on_node(w - west0, coarse) || !on_node(e - west0, coarse) || !on_node(s - south0, coarse) || !on_node(n - south0, coarse)) {
-                return Fail(p, "its edges must fall on the nodes of the ground it lies in (every " + std::to_string(static_cast<int>(coarse)) + " m)");
-            }
-            if (!on_node(coarse, d.spacing_m)) return Fail(Join(p, "spacing_m"), "must divide the spacing of the ground it lies in");
-            for (const MapDetailDef& o : out.detail) {
-                if (o.id == d.id) return Fail(Join(p, "id"), "'" + d.id + "' is listed twice");
-                if (std::fabs(o.centre.east_m - d.centre.east_m) < o.half_m + d.half_m && std::fabs(o.centre.north_m - d.centre.north_m) < o.half_m + d.half_m) {
-                    return Fail(p, "overlaps the detail area '" + o.id + "'");
-                }
-            }
+            if (!ValidateArea(out, d, p)) return false;
             out.detail.push_back(std::move(d));
         }
         return true;
@@ -4466,7 +5134,10 @@ protected:  // the country map's loader (simcore/country_map.hpp) reads its terr
     bool LoadFarmsteads(const json::Value& root, MapDef& out) {
         const json::Value* f = root.Find("farmsteads");
         if (f == nullptr) return true;
-        if (!Keys(*f, "farmsteads", {"count", "buildings", "notes"}) || !OptionalInt(*f, "farmsteads", "count", out.farmsteads)) return false;
+        if (!Keys(*f, "farmsteads", {"count", "buildings", "notes", "rural_stream_offset"}) ||
+            !OptionalInt(*f, "farmsteads", "count", out.farmsteads) ||
+            !OptionalInt(*f, "farmsteads", "rural_stream_offset", out.rural_stream_offset)) return false;
+        if (out.rural_stream_offset < -1 || out.rural_stream_offset > 1000000) return Fail("farmsteads.rural_stream_offset", "out of range");
         if (const json::Value* b = f->Find("buildings")) {
             if (!b->Is(json::Type::Array) || b->items.size() != 2 || !b->items[0].Is(json::Type::Number) || !b->items[1].Is(json::Type::Number)) {
                 return Fail("farmsteads.buildings", "expected [min, max]");
@@ -4784,6 +5455,50 @@ inline std::shared_ptr<const MapData> LoadMap(const std::string& data_dir, const
             if (g->Is(json::Type::Number) && g->number >= 0.1 && g->number <= 10.0) def.far_grid_m = g->number * 1000.0;
         }
         if (!extent) def.far_grid_m = 0.0;
+        if (def.town_buildings_per_km2 > 0.0) {
+            // Expand after district inheritance, so an existing district can host a town without a second mesh.
+            for (MapSettlementDef town : ground->settlements) {
+                const double x = town.centre.east_m, y = town.centre.north_m;
+                if (def.InCore(x, y)) continue;
+                const auto same = [&](const MapSettlementDef& other) { return other.id == town.id; };
+                if (std::any_of(def.detail_settlements.begin(), def.detail_settlements.end(), same)) continue;
+                const double radius = town.radius_m;
+                if (!(radius > 0.0 && radius <= 8000.0)) {
+                    if (error) *error = "map: invalid town radius for " + town.id;
+                    return nullptr;
+                }
+                if (!def.InDetail(x, y)) {
+                    MapDetailDef area;
+                    area.id = "town_" + town.id;
+                    area.centre = town.centre;
+                    area.half_m = std::ceil((radius + 400.0) / 500.0) * 500.0;
+                    area.spacing_m = 25.0;
+                    area.micro_m = 0.5;
+                    area.meso = {{460.0, 1.4}, {180.0, 0.45}};
+                    if (!loader.ValidateArea(def, area, area.id)) {
+                        if (error) *error = "map: " + loader.Message();
+                        return nullptr;
+                    }
+                    def.detail.push_back(area);
+                }
+                // Retain authored counts and random streams for the district's existing outlying towns.
+                if (std::any_of(def.settlements.begin(), def.settlements.end(), same)) continue;
+                town.buildings = static_cast<int>(std::ceil(def.town_buildings_per_km2 * kPi * radius * radius / 1e6));
+                // Turn the back streets with the closest through road.
+                double closest = radius;
+                for (const MapLineDef& road : ground->roads) {
+                    for (std::size_t j = 1; j < road.points.size(); ++j) {
+                        const MapPoint& a = road.points[j - 1];
+                        const MapPoint& b = road.points[j];
+                        const double distance = mapgeo::DistToSegment(x, y, a.east_m, a.north_m, b.east_m, b.north_m);
+                        if (distance >= closest) continue;
+                        closest = distance;
+                        town.heading_rad = std::atan2(b.east_m - a.east_m, b.north_m - a.north_m);
+                    }
+                }
+                def.detail_settlements.push_back(std::move(town));
+            }
+        }
         def.far_ground = std::move(ground);
     }
     return MapData::Build(std::move(def));

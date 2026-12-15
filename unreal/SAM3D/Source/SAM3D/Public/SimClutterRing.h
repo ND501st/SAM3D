@@ -13,6 +13,7 @@ namespace simcore
 {
 	class MapData;
 	class MapFrameLink;
+	namespace mapgeo { class SegmentIndex; }
 	namespace scenery
 	{
 		struct ClutterRules;
@@ -64,6 +65,7 @@ private:
 	void Apply(const FSimClutterBuild& Build);
 	void EmptyRing();
 
+	std::shared_ptr<const simcore::mapgeo::SegmentIndex> Paving;
 	std::shared_ptr<const simcore::MapData> Map;
 	std::shared_ptr<const simcore::MapFrameLink> Link;
 	std::shared_ptr<const simcore::scenery::CoverRaster> Cover;

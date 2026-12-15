@@ -1,5 +1,6 @@
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 #include "SimCabinComponent.h"

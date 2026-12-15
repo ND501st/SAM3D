@@ -1,0 +1,210 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pannonia • Geographic atlas</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#132c29;color:#f6f3e4;font:15px/1.5 'Segoe UI',sans-serif;display:flex;height:100dvh}aside{width:300px;padding:28px;display:flex;flex-direction:column;gap:14px;overflow:auto}h1,h2{font:36px Georgia;margin:0}h2{font-size:22px}small{font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#bfcba7}label{display:flex;align-items:center;gap:9px;cursor:pointer}select,button{border:1px solid #ffffff42;background:#22443f;color:inherit;padding:10px;border-radius:5px;font:inherit;cursor:pointer}select{width:100%}input{accent-color:#ddba74}hr{width:100%;border:0;border-top:1px solid #ffffff35}main{position:relative;flex:1;overflow:hidden;background:#d7d7c6}canvas{width:100%;height:100%;cursor:grab;touch-action:none;display:block}canvas:active{cursor:grabbing}nav,footer{position:absolute;display:flex;gap:6px;left:18px}nav{top:18px}button{min-width:42px}button:hover{background:#32665c}footer{bottom:18px;background:#132c29ed;padding:9px 14px;border-radius:5px;pointer-events:none}#info{color:#dadcc9;font-size:14px}#key{display:grid;gap:6px}#meta{margin-top:auto;color:#bfcba7;font-size:12px}
+#profile{flex-shrink:0}aside select{flex-shrink:0}#split{display:flex;flex-direction:column;gap:6px;background:#ffffff0a;padding:12px;border-radius:6px}
+#split[hidden]{display:none}#split input{width:100%;cursor:ew-resize}#split div{display:flex;justify-content:space-between;font-size:13px}
+@media(max-width:740px){body{flex-direction:column-reverse}aside{width:100%;max-height:37vh;padding:14px;gap:8px}main{min-height:63vh}h1{font-size:24px}#key{grid-template-columns:1fr 1fr}#meta,hr{display:none}}
+</style><aside><small>Geographic atlas &nbsp; / &nbsp; Relief</small><h1>Pannonia</h1><select id="river" aria-label="Trace a river"><option value="">Trace a river…</option></select>
+<div id="profile" hidden><svg viewBox="0 0 248 72" width="100%" role="img" aria-label="River surface from upstream to downstream"></svg></div><select id="place" aria-label="Find a place"></select><div id="info"></div><section id="split"><small>Compare terrain and routes</small><input id="swipe" aria-label="Share of updated terrain" type="range" min="0" max="100" value="100"><div><span>Previous</span><span>Updated</span></div></section><small>Map layers</small><div id="key"></div><div id="meta">Fictional geography • North up<br>Select a river or click its line to trace it downstream. Contours every 250 m. Drainage paths show simulated runoff, including seasonal channels. Land cover sampled at 125 m, elevation at 250 m. Zoom with the wheel. Drag to pan.</div></aside>
+<main><canvas></canvas><nav><button id="plus" aria-label="Zoom in">+</button><button id="minus" aria-label="Zoom out">−</button><button id="home">Whole country</button></nav><footer id="readout">Move across the map for elevation</footer></main>
+<script>
+const $=s=>document.querySelector(s), c=$('canvas'),ctx=c.getContext('2d'),D=MAPDATA,img=new Image,relief=new Image,heights=atob('HEIGHTS');
+const previous=new Image, oldGrid=atob('BASELINEGRID'), swipe=$('#swipe')
+const town=D.settlements,fac=D.civic,all=[...D.summits,...[...town,...fac].sort((a,b)=>a.name.localeCompare(b.name))]
+let river=null
+let x=-15,y=-20,zoom=1,w,h,scale,focus=null,drag=null
+function pos(e,n){return [w/2+(e-x)*scale,h/2-(n-y)*scale]}
+function zoomTo(k,a=w/2,b=h/2){let u=zoom;zoom=Math.max(1,Math.min(30,zoom*k));x+=(a-w/2)/scale*(1-u/zoom);y-=(b-h/2)/scale*(1-u/zoom);paint()}
+const toggles={}
+for(let label of ['Land cover','Rivers and lakes','Roads and rail','Place names','Civil works','Borders','Drainage paths']){
+ const el=document.createElement('label');el.innerHTML='<input type="checkbox" checked>'+label;$('#key').append(el);toggles[label]=el.firstChild;toggles[label].onchange=paint
+}
+for(const name of ['Land cover','Drainage paths','Civil works']) toggles[name].checked=false
+swipe.oninput=paint
+function path(p,color,size,fill){ctx.beginPath();p.forEach(([e,n],i)=>ctx[i?'lineTo':'moveTo'](...pos(e,n)));ctx.strokeStyle=color;ctx.lineWidth=size;ctx.stroke();if(fill){ctx.fillStyle=fill;ctx.fill()}}
+function altitude(e,n,grid=heights){let i=2*(Math.floor((140-n)*4)*1320+Math.floor((e+180)*4));return e>=-180&&e<150&&n<=140&&n>-180?(grid.charCodeAt(i)+grid.charCodeAt(i+1)*256)+' m':'—'}
+function select(t){
+ river=null;$('#river').value='';$('#profile').hidden=true
+ focus=t;x=t?t.east_km:-15;y=t?t.north_km:-20;zoom=t?(t.height?5:t.kind=='capital'?6:14):1;$('#place').value=String(all.indexOf(t))
+ if(t?.height){
+  toggles['Land cover'].checked=false
+  swipe.value=100
+  $('#info').textContent='Highest sample  •  '+t.height.toLocaleString('en')+' m'+(oldGrid?'  •  previously '+altitude(x,y,oldGrid)+' here':'')
+  paint();return
+ }
+ $('#info').textContent=t?((t.population?t.kind+'  •  '+t.population.toLocaleString('en')+' people':t.kind.replaceAll('_',' '))+'  •  '+altitude(x,y)):''+D.settlements.length+' settlements, '+D.civic.length+' civilian sites and '+D.rivers.length+' rivers. Select a range or settlement to explore.';paint()
+}
+$('#place').add(new Option('Whole country','-1'));all.forEach((t,i)=>$('#place').add(new Option(t.name,i)));$('#place').onchange=e=>select(all[+e.target.value])
+// Profiles use water levels. Terrain under a channel can be several metres lower.
+for(const r of [...D.rivers].sort((a,b)=>a.name.localeCompare(b.name))) $('#river').add(new Option(r.name,r.id))
+$('#river').onchange=e=>trace(D.rivers.find(a=>a.id===e.target.value))
+function trace(r){
+ if(!r)return select(null)
+ focus=null;river=r;$('#place').value='-1';$('#river').value=r.id
+ toggles['Rivers and lakes'].checked=true;swipe.value=100
+ const xs=r.points.map(p=>p[0]),ys=r.points.map(p=>p[1])
+ x=(Math.min(...xs)+Math.max(...xs))/2;y=(Math.min(...ys)+Math.max(...ys))/2
+ const base=Math.min(w/330,h/320)
+ zoom=Math.max(1,Math.min(22,.85*w/base/(Math.max(...xs)-Math.min(...xs)),.82*h/base/(Math.max(...ys)-Math.min(...ys))))
+ const z=r.stage_m,dist=[0]
+ for(let i=1;i<z.length;i++)dist.push(dist.at(-1)+Math.hypot(xs[i]-xs[i-1],ys[i]-ys[i-1]))
+ const profile=z.map((t,i)=>[4+240*dist[i]/dist.at(-1),6+43*(z[0]-t)/Math.max(1,z[0]-z.at(-1))])
+ $('#profile').hidden=false
+ $('#profile svg').innerHTML='<path d="M4,51 L'+profile.join(' ')+' L244,51Z" fill="#457d80"/><polyline points="'+profile.join(' ')+'" stroke="#97d9e7" stroke-width="2" fill="none"/><g font-size="12" fill="#eee5c8"><text x="3" y="68">'+z[0]+' m</text><text x="244" text-anchor="end" y="68">'+z.at(-1)+' m</text></g>'
+ $('#info').textContent=r.name+'  •  '+dist.at(-1).toFixed(1)+' km. '+r.notes+'  Fall '+(z[0]-z.at(-1)).toFixed(1)+' m.'
+ paint()
+}
+function flow(r,active){
+ const a=r.points.map(p=>pos(...p))
+ const stroke=active?3.6:Math.max(1.1,r.width_m*.025,scale*r.width_m/1000)
+ path(r.points,active?'#003d59':'#206287',stroke)
+ let next=active?24:45
+ for(let j=1;j<a.length;j++){
+  const [u,v]=a[j-1],dx=a[j][0]-u,dy=a[j][1]-v,length=Math.hypot(dx,dy)
+  if(!length)continue
+  for(;next<length;next+=active?68:115){
+   if(r.stage_m[j]===r.stage_m[j-1])continue
+   ctx.save();ctx.translate(u+dx*next/length,v+dy*next/length);ctx.rotate(Math.atan2(dy,dx))
+   ctx.beginPath();ctx.moveTo(-5,-4);ctx.lineTo(5,0);ctx.lineTo(-5,4);ctx.lineTo(-2,0);ctx.closePath()
+   ctx.strokeStyle=active?'#00364d':'#f1ebcb';ctx.lineWidth=1.8;ctx.stroke();ctx.fillStyle=active?'#fff3bf':'#124d73';ctx.fill();ctx.restore()
+  }
+  next-=length
+ }
+ if(!active)return
+ for(let i of [0,a.length-1]){
+  const [u,v]=a[i]
+  ctx.fillStyle=i?'#084760':'#e2fff7';ctx.strokeStyle=i?'#f4f6dd':'#084760'
+  ctx.beginPath();ctx.arc(u,v,6,0,Math.PI*2);ctx.lineWidth=2;ctx.fill();ctx.stroke()
+ }
+}
+function paint(){
+ w=c.clientWidth;h=c.clientHeight;let dp=devicePixelRatio;c.width=w*dp;c.height=h*dp;ctx.scale(dp,dp);scale=Math.min(w/330,h/320)*zoom
+ let [l,t]=pos(-180,140);let pic=toggles['Land cover'].checked?img:relief;if(pic.naturalWidth)ctx.drawImage(pic,l,t,330*scale,320*scale)
+ const compare=pic===relief && previous.naturalWidth>0
+ $('#split').hidden=!compare
+ const divider=compare?w*(1-swipe.value/100):0
+ if(divider>0){
+  ctx.save();ctx.beginPath();ctx.rect(0,0,divider,h);ctx.clip()
+  ctx.drawImage(previous,l,t,330*scale,320*scale)
+  if(D.previous){
+   if(toggles['Roads and rail'].checked){
+    for(const a of D.previous.roads){path(a.points,'#53382488',zoom>2?3:1.7);path(a.points,a.class=='main'?'#ffe5a3':'#fff0ce',zoom>2?1.8:.8)}
+    ctx.setLineDash([4,3]);for(const a of D.previous.railways)path(a.points,'#302b29b0',1.4);ctx.setLineDash([])
+   }
+   if(toggles['Rivers and lakes'].checked){
+    for(const a of D.previous.rivers)path(a.points,'#206287',Math.max(1.1,a.width_m*.025,scale*a.width_m/1000))
+    for(const a of D.previous.lakes)path(a.points,'#206287',1,'#467f99')
+   }
+  }
+  ctx.restore()
+ }
+ if(toggles['Drainage paths'].checked){
+  ctx.save();ctx.beginPath();ctx.rect(divider,0,w-divider,h);ctx.clip()
+  for(const branch of D.drainage)path(branch,'#12646fb5',Math.min(2,0.65+zoom*0.09))
+  ctx.restore()
+ }
+ if(toggles.Borders.checked){path([...D.outline.points,D.outline.points[0]],'#1e3629',2.8);path([...D.outline.points,D.outline.points[0]],'#fff2bf',1.3)}
+ ctx.save()
+ if(divider>0&&D.previous){ctx.beginPath();ctx.rect(divider,0,w-divider,h);ctx.clip()}
+ if(toggles['Roads and rail'].checked){
+ for(let a of D.roads){path(a.points,'#53382488',zoom>2?3:1.7);path(a.points,a.class=='main'?'#ffe5a3':'#fff0ce',zoom>2?1.8:.8)}
+ ctx.setLineDash([4,3]);for(let a of D.railways)path(a.points,'#302b29b0',1.4);ctx.setLineDash([])
+ }
+ if(toggles['Rivers and lakes'].checked){
+  for(const r of D.rivers)if(r!==river)flow(r,false)
+  for(const a of D.lakes)path(a.points,'#206287',1,'#467f99')
+  if(river)flow(river,true)
+ }
+ ctx.restore()
+ if(divider>0&&divider<w){ctx.fillStyle='#fff6cd';ctx.fillRect(divider-1,0,2,h)}
+ if(toggles['Roads and rail'].checked&&zoom>2){
+  for(const b of D.tunnels||[]){
+   const [a,z]=b.points.map(p=>pos(...p))
+   if(a[0]<divider)continue
+   path(b.points,'#fff1d3',5);ctx.setLineDash([4,3]);path(b.points,'#48362a',3);ctx.setLineDash([])
+   for(const p of [a,z]){ctx.beginPath();ctx.arc(...p,4,0,Math.PI*2);ctx.fillStyle='#251f18';ctx.fill()}
+   if(zoom>7){
+    const rail=b.id==='r_northeast'
+    ctx.font='bold 13px Segoe UI';ctx.fillStyle='#fffce8';ctx.lineWidth=3;ctx.strokeStyle='#182e24'
+    const label=(rail?'Rail':'Road')+' tunnel  '+(b.length_m/1000).toFixed(2)+' km'
+    const y=(a[1]+z[1])/2+(rail?-15:23)
+    ctx.strokeText(label,a[0]-15,y);ctx.fillText(label,a[0]-15,y)
+   }
+  }
+ }
+ const occupied=[]
+ function caption(name,u,v,font){ctx.font=font;let right=u+ctx.measureText(name).width
+ if(occupied.some(b=>right>b[0]&&u<b[1]&&Math.abs(v-b[2])<17))return
+ occupied.push([u,right,v]);ctx.lineWidth=3;ctx.strokeStyle='#17281ee8';ctx.fillStyle='#fff9df';ctx.strokeText(name,u,v);ctx.fillText(name,u,v)}
+ if(river&&toggles['Rivers and lakes'].checked){
+  for(const i of [0,river.points.length-1]){
+   const [u,v]=pos(...river.points[i])
+   const label=(i?'Outlet':river.id==='siro_outlet'?'Lake Siro':['tisava','rava'].includes(river.id)?'Inflow':'Source')+'  '+river.stage_m[i]+' m'
+   caption(label,u>w-160?u-142:u+11,Math.min(h-14,Math.max(20,v+5)),'bold 14px Segoe UI')
+  }
+ }
+ if(!river&&toggles['Rivers and lakes'].checked&&toggles['Place names'].checked){
+  for(const a of D.rivers){
+   if(zoom<1.6&&a.width_m<40)continue
+   const [u,v]=pos(...a.points[Math.floor(a.points.length*.53)])
+   if(u>divider+3&&u<w-80&&v>22&&v<h-8)caption(a.name,u+6,v-5,'italic bold 15px Georgia')
+  }
+ }
+ if(pic===relief){
+  const [e,n,z]=D.summit,[u,v]=pos(e,n)
+  ctx.fillStyle='#192f29';ctx.beginPath();ctx.moveTo(u,v-7);ctx.lineTo(u+6,v+4);ctx.lineTo(u-6,v+4);ctx.fill()
+  caption(z.toLocaleString('en')+' m',u+9,v+2,'bold 14px Segoe UI')
+ }
+ for(let a of [...town,...fac]){
+ let works=!a.population;if(works&&!toggles['Civil works'].checked)continue
+ let [u,v]=pos(a.east_km,a.north_km);if(u<0||u>w||v<0||v>h)continue
+ let major=!a.id.startsWith('place_')&&a.kind!='village'
+ if(works){ctx.fillStyle='#873515';ctx.strokeStyle='#fff4df';ctx.lineWidth=1;ctx.fillRect(u-3,v-3,6,6);ctx.strokeRect(u-3,v-3,6,6)}
+ else{ctx.beginPath();ctx.arc(u,v,Math.max(major?4:2,Math.min(11,a.radius_km*scale*.45)),0,Math.PI*2);ctx.fillStyle=major?'#15352d':'#f4e6bc';ctx.fill();ctx.strokeStyle=major?'#fff4df':'#334234';ctx.lineWidth=1.3;ctx.stroke()}
+ if(toggles['Place names'].checked&&(major||zoom>(works?6:1.6)))caption(a.name,u+8,v-6,major?'bold 14px Segoe UI':'12px Segoe UI')
+ }
+ if(pic===relief)for(const peak of D.summits){
+  const [u,v]=pos(peak.east_km,peak.north_km)
+  if(u<divider||u>w||v<0||v>h)continue
+  ctx.fillStyle='#f9e6bc';ctx.strokeStyle='#462f1c';ctx.lineWidth=1.5
+  ctx.beginPath();ctx.moveTo(u,v-7);ctx.lineTo(u+6,v+4);ctx.lineTo(u-6,v+4);ctx.closePath();ctx.fill();ctx.stroke()
+  if(toggles['Place names'].checked){
+   const text=peak.name+(zoom>1.5?'  '+peak.height+' m':''), font='italic bold 14px Georgia'
+   ctx.font=font
+   const width=ctx.measureText(text).width
+   const left=u-9-width, right=u+9
+   const side=right+width<w&&peak.name!=='Vesna Divide'?right:left
+   caption(text,side,v+3,font)
+  }
+ }
+ if(divider>0&&divider<w){
+  ctx.fillStyle='#fff5cc';ctx.fillRect(divider-1,0,2,h)
+  ctx.fillStyle='#142f2d';ctx.font='12px Segoe UI'
+  for(const [tag,dx] of [['Previous',-75],['Updated',5]]){
+   ctx.fillStyle='#142f2d';ctx.fillRect(divider+dx,72,70,24)
+   ctx.fillStyle='#fff5cc';ctx.fillText(tag,divider+dx+11,88)
+  }
+ }
+ if(focus){let [u,v]=pos(focus.east_km,focus.north_km);ctx.beginPath();ctx.arc(u,v,15,0,Math.PI*2);ctx.strokeStyle='#ffce70';ctx.lineWidth=3;ctx.stroke()}
+ let km=scale<4?25:scale<10?10:scale<23?5:1;ctx.fillStyle='#16312b';ctx.fillRect(w-40-km*scale,24,km*scale,4);ctx.font='bold 13px Segoe UI';ctx.fillText(km+' km',w-40-km*scale,46)
+}
+c.onwheel=e=>{e.preventDefault();zoomTo(Math.exp(-e.deltaY*.0014),e.offsetX,e.offsetY)}
+c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);drag=[e.offsetX,e.offsetY,x,y]}
+c.onpointermove=e=>{let a=e.offsetX,b=e.offsetY;if(drag){x=drag[2]-(a-drag[0])/scale;y=drag[3]+(b-drag[1])/scale;paint()}
+let east=x+(a-w/2)/scale,north=y-(b-h/2)/scale;$('#readout').textContent=(oldGrid&&!$('#split').hidden?'Previous  '+altitude(east,north,oldGrid)+'   →   Updated  ':'Elevation  ')+altitude(east,north)}
+c.onpointerup=e=>{if(drag&&Math.hypot(drag[0]-e.offsetX,drag[1]-e.offsetY)<6){let best=12,b=null;for(let a of all){if(a.height?toggles['Land cover'].checked:!a.population&&!toggles['Civil works'].checked)continue;let [u,v]=pos(a.east_km,a.north_km),s=Math.hypot(u-e.offsetX,v-e.offsetY);if(s<best){best=s;b=a}}if(b)select(b)
+ else if(toggles['Rivers and lakes'].checked){
+  let pick=null
+  for(const r of D.rivers)for(let i=1;i<r.points.length;i++){
+   const [u,v]=pos(...r.points[i-1]),[p,q]=pos(...r.points[i]),dx=p-u,dy=q-v
+   const t=Math.max(0,Math.min(1,((e.offsetX-u)*dx+(e.offsetY-v)*dy)/(dx*dx+dy*dy)))
+   const d=Math.hypot(u+t*dx-e.offsetX,v+t*dy-e.offsetY)
+   if(d<best){best=d;pick=r}
+  }
+  if(pick)trace(pick)
+ }
+ }drag=null};c.onpointercancel=()=>drag=null
+$('#plus').onclick=()=>zoomTo(1.6);$('#minus').onclick=()=>zoomTo(1/1.6);$('#home').onclick=()=>select(null)
+previous.onload=img.onload=relief.onload=paint;if(oldGrid)previous.src='data:image/jpeg;base64,BASELINEJPEG';img.src='data:image/jpeg;base64,COVERIMAGE';relief.src='data:image/jpeg;base64,RELIEFIMAGE';window.onresize=paint;select(null)
+</script></html>

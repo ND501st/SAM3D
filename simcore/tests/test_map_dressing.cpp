@@ -211,11 +211,11 @@ SC_TEST("map dressing: the trees are planted the same each time, within budget, 
     for (const MapBox& b : m->Layout().boxes) {
         if (b.part != MapPart::Canopy) continue;
         ++canopy;
-        whole += m->InDetail(b.east_m, b.north_m) ? 1 : 0;
+        whole += b.length_m <= m->Def().block_m && m->InDetail(b.east_m, b.north_m) ? 1 : 0;
     }
     for (const CanopyMass& c : d.masses) {
         far_masses += c.length_m > 300.0 ? 1 : 0;
-        SC_EXPECT(!m->InDetail(c.east_m, c.north_m));
+        SC_EXPECT(!m->InDetail(c.east_m, c.north_m) || c.length_m > m->Def().block_m);
         SC_EXPECT(c.variant < kCanopyMassVariants);
     }
     SC_EXPECT(d.masses.size() == canopy - whole);

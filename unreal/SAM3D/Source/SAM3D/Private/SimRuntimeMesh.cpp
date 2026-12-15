@@ -27,7 +27,7 @@ namespace
 }
 
 UStaticMesh* FSimRuntimeMesh::Build(const TArray<simcore::scenery::TriMesh>& Lods, const FString& Name, UMaterialInterface* Material,
-	TArrayView<const float> ScreenSizes, FName SlotName)
+	TArrayView<const float> ScreenSizes, FName SlotName, const TArray<TArray<FVector3f>>* Coordinates)
 {
 	if (Lods.Num() == 0 || Lods[0].Empty())
 	{
@@ -48,7 +48,8 @@ UStaticMesh* FSimRuntimeMesh::Build(const TArray<simcore::scenery::TriMesh>& Lod
 		TVertexInstanceAttributesRef<float> Signs = Attributes.GetVertexInstanceBinormalSigns();
 		TVertexInstanceAttributesRef<FVector4f> Colours = Attributes.GetVertexInstanceColors();
 		TVertexInstanceAttributesRef<FVector2f> Uvs = Attributes.GetVertexInstanceUVs();
-		if (Uvs.GetNumChannels() < 1)
+		if (Coordinates) Uvs.SetNumChannels(2);
+		else if (Uvs.GetNumChannels() < 1)
 		{
 			Uvs.SetNumChannels(1);
 		}
@@ -87,7 +88,13 @@ UStaticMesh* FSimRuntimeMesh::Build(const TArray<simcore::scenery::TriMesh>& Lod
 				C = FVector4f(SimRuntimeLinearAsStored(Lin[0]), SimRuntimeLinearAsStored(Lin[1]), SimRuntimeLinearAsStored(Lin[2]), 1.0f);
 			}
 			Colours[VI] = C;
-			Uvs[VI] = FVector2f(0.0f, 0.0f);
+			if (Coordinates)
+			{
+				const FVector3f Q = (*Coordinates)[L][I];
+				Uvs.Set(VI, 0, FVector2f(Q.X, Q.Y));
+				Uvs.Set(VI, 1, FVector2f(Q.Z, 0));
+			}
+			else Uvs[VI] = FVector2f(0.0f, 0.0f);
 		}
 		const FPolygonGroupID Group = D.CreatePolygonGroup();
 		Slots[Group] = Slot;

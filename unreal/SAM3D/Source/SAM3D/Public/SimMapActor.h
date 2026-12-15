@@ -170,6 +170,10 @@ public:
 	/** The map drawn now (null before). */
 	const simcore::MapData* GetMapData() const { return Map.get(); }
 
+	/** Apply or restore a crossing closure by its MapCrossing key. */
+	UFUNCTION(BlueprintCallable,Category="Map")
+	bool SetBridgeDestroyed(const FString& Key, bool bDestroyed);
+
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -208,7 +212,9 @@ private:
 	TObjectPtr<UProceduralMeshComponent> Strips;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UProceduralMeshComponent> Bridges;
+	TArray<TObjectPtr<UProceduralMeshComponent>> Bridges;
+	TArray<bool> BridgeCuts;
+	TSet<FString> LocalCuts;
 
 	/** The crops standing on the session's day (roadmap L5): a block per 1 km tile, from the sim's own (BuildCrops). */
 	UPROPERTY(Transient)
@@ -243,6 +249,7 @@ private:
 	// The textured ground (roadmap T1): a mask per land cover square and the material made from each (TexturedGround).
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UTexture2D>> GroundMasks;
+	bool bLandscapeCanopy = false;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> TexturedMaterials;

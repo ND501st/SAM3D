@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pannonia • Town plans</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eeeadd;color:#183c38;font:15px/1.5 system-ui;display:grid;grid-template-columns:minmax(265px,22vw) 1fr;height:100dvh}
+aside{background:#123333;color:#f3efda;padding:clamp(20px,2.2vw,48px);overflow:auto}
+h1{font:clamp(34px,3.5vw,64px)/1.04 Georgia;margin:.45em 0 1em}h2{font:30px Georgia;margin:20px 0 4px}
+small{font:700 11px/1.5 system-ui;letter-spacing:2px;color:#e7bf86;text-transform:uppercase}p{color:#cbdbcc;font-size:14px}
+button,select{font:inherit;border:1px solid #869e90;background:transparent;color:inherit;border-radius:4px;padding:7px;cursor:pointer}select{width:100%;color:#143535;background:#eeeadd}
+button:hover,button[aria-pressed=true]{background:#eac097;color:#143635}div.row{display:flex;gap:6px;margin:13px 0;flex-wrap:wrap}
+main{position:relative;overflow:hidden}canvas{width:100%;height:100%;touch-action:none;cursor:grab}
+label{display:block;margin:8px 0 12px}input{width:100%;accent-color:#f2ba7b}#legend{font-size:14px;display:grid;gap:6px;padding:14px 0}
+i{display:inline-block;margin-right:10px;width:15px;height:11px;border:1px solid #fffa}
+nav{position:absolute;right:18px;top:16px;background:#f9f5e9ef;padding:4px;box-shadow:0 2px 8px #25493e1a}
+nav button{border:0;min-width:32px;font-weight:600}
+#tip{position:absolute;bottom:18px;left:18px;background:#fffbedda;padding:8px 13px;font-size:13px;max-width:80%}
+a{color:#edc18d;text-decoration-thickness:1px;text-underline-offset:4px}
+@media(max-width:720px){body{grid-template-columns:auto;grid-template-rows:220px 1fr}aside{padding:12px 18px}h1,aside p,#legend,h2{display:none}small{display:block;margin-bottom:6px}}
+</style>
+<aside><small>Pannonia &nbsp; / &nbsp; 1985</small><h1>Town<br>plans</h1>
+<select id="where" aria-label="Settlement"></select><h2 id="who"></h2><small id="type"></small>
+<div class="row"><button id="old">Earlier</button><button id="both">Compare</button><button id="now">Revised</button></div>
+<label id="slider">Earlier &nbsp; ↔ &nbsp; Revised<input type="range" min="0" max="100" id="split" value="48"></label>
+<div id="legend"></div>
+<p>Drag to pan. Zoom with the wheel or the controls. Point at a building to inspect its footprint.</p>
+<p>Earlier plans show original building sites and through roads. The old inferred lanes were only drawn in Unreal. Water and rail are common reference layers.</p>
+<a href="Pannonia.html">Open the country atlas ↗</a>
+</aside>
+<main><canvas id="plot"></canvas><nav><button id="sub" aria-label="Zoom out">−</button><button id="fit">Fit</button><button id="add" aria-label="Zoom in">+</button></nav><div id="tip">North up</div></main>
+<script>
+const towns=__TOWNS__, el=id=>document.getElementById(id),c=el('plot'),g=c.getContext('2d'),choose=el('where');
+const colors={market:'#edbb79',quay:'#bcb9a6',house:'#625246',flats:'#1e5253',retail:'#c44d2e',civic:'#7e304a',hall:'#807384',station:'#807384',utility:'#807384',barn:'#997437',farm_home:'#997437'};
+const names={market:'Square',quay:'Wharf',house:'House',flats:'Apartments',retail:'Shop',civic:'Civic building',hall:'Industry',station:'Station',utility:'Utility',barn:'Barn',farm_home:'Farm'};
+for(const k of ['house','flats','retail','civic','hall','barn','market','quay'])el('legend').insertAdjacentHTML('beforeend','<span><i style="background:'+colors[k]+'"></i>'+names[k]+'</span>');
+for(const t of towns)choose.add(new Option(t.name,t.id));
+let t,mode='now',x,y,zoom=1,scale,W,H,drag,last,frame;
+function select(id){
+ t=towns.find(a=>a.id===id)||towns.find(a=>a.id==='kesmark');
+ choose.value=t.id;location.hash=t.id;el('who').textContent=t.name;
+ el('type').textContent=t.kind+'  /  '+t.now.length.toLocaleString()+' sites in frame';
+ el('old').disabled=el('both').disabled=!t.old.length;
+ view(t.old.length?mode:'now');reset()
+}
+function reset(){zoom=1;x=t.e;y=t.n;el('tip').textContent='North up';render()}
+function view(m){mode=m;for(let k of ['now','old','both'])el(k).setAttribute('aria-pressed',m===k);el('slider').style.display=m==='both'?'block':'none';render()}
+function render(){cancelAnimationFrame(frame);frame=requestAnimationFrame(paint)}
+function paint(){
+ let d=devicePixelRatio;W=c.clientWidth;H=c.clientHeight;c.width=W*d;c.height=H*d;scale=Math.min(W,H)*zoom/(2.14*t.r);
+ g.setTransform(d,0,0,d,0,0);g.fillStyle='#f4f0df';g.fillRect(0,0,W,H);
+ const cut=W*el('split').value/100;
+ function layer(old){
+  g.save();
+  if(mode==='both'){g.beginPath();g.rect(old?0:cut,0,old?cut:W-cut,H);g.clip()}
+  g.translate(W*.5,H*.5);g.scale(scale,-scale);g.translate(-x,-y);
+  for(const group of [3,1,0,2]){
+   if(old&&group===1)continue;
+   g.strokeStyle=['#c09865','#cec5ae','#605b51','#77acb8'][group];
+   for(let [k,w,l]of t.roads)if(k===group){
+    g.lineWidth=Math.max(k===2?2:w,(k===0?1.6:.85)/scale);g.beginPath();
+    for(const [e,n]of l)g.lineTo(e,n);g.stroke()
+   }
+  }
+  for(let [e,n,l,w,a,k]of old?t.old:t.surfaces.concat(t.now)){
+   if(Math.abs(e-x)>W/2/scale+120||Math.abs(n-y)>H/2/scale+120)continue;
+   g.save();g.translate(e,n);g.rotate(a*Math.PI/180);g.fillStyle=colors[k]||colors.hall;g.fillRect(-l/2,-w/2,l,w);g.restore()
+  }
+  g.restore()
+ }
+ if(mode!=='now')layer(true);if(mode!=='old')layer(false);
+ if(mode==='both'){g.fillStyle='#132e2e';g.fillRect(cut-1,0,2,H);g.font='bold 13px system-ui';g.fillText('Earlier',cut-52,29);g.fillText('Revised',cut+10,29)}
+ const metres=[1,2,5,10,20,50,100,200,500,1000,2000].filter(m=>m*scale<=W*.22).pop()||1;
+ g.fillStyle='#193833';g.fillRect(W-24-metres*scale,H-23,metres*scale,3);
+ g.font='bold 13px system-ui';g.textAlign='right';g.fillText(metres+' m',W-24,H-30)
+}
+function enlarge(f,u=W/2,v=H/2){let z=Math.min(36,Math.max(.85,zoom*f));x+=(u-W/2)*(1-zoom/z)/scale;y-=(v-H/2)*(1-zoom/z)/scale;zoom=z;render()}
+c.onwheel=e=>{e.preventDefault();enlarge(Math.exp(-e.deltaY*.0016),e.offsetX,e.offsetY)};
+c.onpointerdown=e=>{drag=true;c.setPointerCapture(e.pointerId);last=e};c.onpointerup=c.onpointercancel=()=>drag=false;
+c.onpointermove=e=>{
+ if(drag){x-=(e.clientX-last.clientX)/scale;y+=(e.clientY-last.clientY)/scale;last=e;render();return}
+ const old=mode==='old'||(mode==='both'&&e.offsetX<W*el('split').value/100);
+ let u=x+(e.offsetX-W/2)/scale,v=y-(e.offsetY-H/2)/scale;
+ let b=(old?t.old:t.now).find(([a,b,l,w,h])=>{
+ if(Math.abs(u-a)+Math.abs(v-b)>l+w)return false;
+ let sr=Math.sin(h*Math.PI/180),cr=Math.cos(h*Math.PI/180);
+ return Math.abs((u-a)*cr+(v-b)*sr)<=l/2&&Math.abs((v-b)*cr-(u-a)*sr)<=w/2});
+ el('tip').textContent=b?[(names[b[5]]||b[5]),b[6]||'Original model',b[2].toFixed(1)+' × '+b[3].toFixed(1)+' m'].join('   ·   '):'North up'
+}
+for(let k of ['old','now','both'])el(k).onclick=()=>view(k);
+el('split').oninput=render;el('add').onclick=()=>enlarge(1.5);el('sub').onclick=()=>enlarge(.67);el('fit').onclick=reset;
+choose.onchange=()=>select(choose.value);window.onresize=render;window.onhashchange=()=>select(location.hash.slice(1));select(location.hash.slice(1))
+</script></html>

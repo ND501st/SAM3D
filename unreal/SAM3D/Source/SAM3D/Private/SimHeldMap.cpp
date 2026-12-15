@@ -10,6 +10,7 @@
 #include "SimCabinHUD.h"
 
 #include "Engine/Canvas.h"
+#include "UObject/Package.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "Fonts/CompositeFont.h"
@@ -675,7 +676,21 @@ void ASimCabinHUD::DrawHeldMap(USimWorldSubsystem* Sim, ASimOsaVehicle* Vehicle,
 		{
 			const std::vector<FVector2D> P = Poly(Rv.points);
 			const float W = FMath::Clamp(static_cast<float>(Rv.width_m / S.MPerPx), 1.5f, 8.0f);
-			for (size_t I = 0; I + 1 < P.size(); ++I) Line(P[I], P[I + 1], CWaterLine, W);
+			double UntilArrow = 75.0;
+			for (size_t I = 0; I + 1 < P.size(); ++I)
+			{
+				Line(P[I], P[I + 1], CWaterLine, W);
+				const FVector2D Delta = P[I + 1] - P[I];
+				const double Length = Delta.Size();
+				if (Rv.stage_m.empty() || Length < 0.001) continue;
+				const FVector2D Along = Delta / Length, Side(-Along.Y, Along.X);
+				for (; UntilArrow < Length; UntilArrow += 150.0)
+				{
+					const FVector2D Tip = P[I] + Along * UntilArrow;
+					for (double Sign : {-1.0, 1.0}) Line(Tip, Tip - Along * 10.0 + Side * Sign * (5.0 + W * 0.5), CWaterLine, 1.7f);
+				}
+				UntilArrow -= Length;
+			}
 		}
 		for (const simcore::MapLineDef& Rl : D.railways)
 		{

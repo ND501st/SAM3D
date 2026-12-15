@@ -24,6 +24,7 @@ class Host:
     width: float
     top: float
     u: complex
+    use: int = 0
 
     @property
     def key(self):
@@ -47,6 +48,7 @@ def adapter():
 class Layout:
     def __init__(self, district, executable=None):
         self.district = district
+        self.drives = []
         self.executable = executable
         self.zones, self.hosts, self.lines, self.bridges = [], [], [], []
 
@@ -73,19 +75,22 @@ class Layout:
             x, y, r = map(float, v[1:])
             self.zones.append(Zone(name, v[0], complex(x, y), r))
         elif record == "box":
-            x, y, z, w, d, h, bearing = map(float, v)
-            self.hosts.append(Host(name, complex(x, y), z, w, d, h, cmath.rect(1, math.pi/2 - bearing)))
+            x, y, z, w, d, h, bearing, use = map(float, v)
+            self.hosts.append(Host(name, complex(x, y), z, w, d, h, cmath.rect(1, math.pi/2 - bearing), int(use)))
         elif record == "line":
             it = iter(map(float, v[2:]))
             self.lines.append((name, v[0], float(v[1]), list(zip(it, it, it))))
+        elif record == "drive":
+            x,y,e,n,width = map(float,v)
+            self.drives.append((complex(x,y),complex(e,n),width))
         elif record == "bridge":
             x, y, half = map(float, v)
             self.bridges.append((name, complex(x, y), half))
         else:
             raise ValueError(record)
 
-    def probe(self, rect):
-        self.proc.stdin.write(f"{rect.p.real} {rect.p.imag} {rect.w/2} {rect.d/2} {cmath.phase(rect.u)}\n")
+    def probe(self, rect, survey=False):
+        self.proc.stdin.write(f"{rect.p.real} {rect.p.imag} {(-1 if survey else 1)*rect.w/2} {rect.d/2} {cmath.phase(rect.u)}\n")
         self.proc.stdin.flush()
         ans = self.proc.stdout.readline().split()
         if not ans:

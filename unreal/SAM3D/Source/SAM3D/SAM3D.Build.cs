@@ -6,6 +6,7 @@ public class SAM3D : ModuleRules
 	public SAM3D(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		PrivatePCHHeaderFile = "Public/SimCoreIncludes.h";
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{

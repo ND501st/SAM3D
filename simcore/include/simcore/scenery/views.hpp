@@ -712,7 +712,7 @@ inline views_detail::Spot ResolveSpot(const MapData& map, const CoverRaster& cov
         // nothing standing within 40 m, since the hills' crests are often wooded): the eye there, looking along the
         // bearing at the ground a kilometre ahead.
         constexpr double kHighGroundReachM = 1500.0, kOpenM = 40.0;
-        const auto open = [&map](double e, double n) {
+        const auto open = [&](double e, double n) {
             const double k = kOpenM;
             const double ring[5][2] = {{0.0, 0.0}, {k, 0.0}, {-k, 0.0}, {0.0, k}, {0.0, -k}};
             for (const auto& o : ring) {

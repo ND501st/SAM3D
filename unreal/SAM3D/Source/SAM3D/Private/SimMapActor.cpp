@@ -29,7 +29,17 @@
 #include "SimClutterRing.h"
 #include "SimCoreIncludes.h"
 #include "SimMapAssets.h"
+#include "SimPannonia.h"
 #include "simcore/scenery/clutter.hpp"
+#include "simcore/scenery/country_surface.hpp"
+#include "simcore/scenery/landscape_mask.hpp"
+#include "simcore/scenery/stream_surface.hpp"
+#include "simcore/scenery/pass_tunnel.hpp"
+#include "simcore/scenery/bridge_span.hpp"
+#include "simcore/scenery/town_trees.hpp"
+#include "simcore/scenery/river_port.hpp"
+#include "TextureResource.h"
+#include "UObject/Package.h"
 #include "simcore/scenery/standing_crops.hpp"
 #include "simcore/scenery/tree_tint.hpp"
 #include "SimWorldSubsystem.h"
@@ -39,6 +49,36 @@
 
 namespace
 {
+	// Half precision UVs lose the fractional repeat on a long road. Duplicate
+	// only the seam pair and subtract whole repeats on both sides of each run.
+	void StripTriangles(int32 Base, int32 Pairs, TArray<FVector>& Positions, TArray<FVector>& Normals,
+		TArray<FVector2D>& UV, TArray<int32>& Indices, TArray<FVector2D>* Slices = nullptr, const TArray<uint8>* Gaps = nullptr)
+	{
+		double Origin = 0;
+		for (int32 I = 0; I + 1 < Pairs; ++I)
+		{
+			int32 A = Base + I*2;
+			const int32 B = A+2;
+			const double U = UV[A].X + Origin;
+			if (UV[B].X - Origin > 24.0 && UV[A].X >= 1.0)
+			{
+				Origin = FMath::FloorToDouble(U);
+				for (int J = 0; J < 2; ++J)
+				{
+					const FVector P = Positions[A+J], N = Normals[A+J];
+					Positions.Add(P);
+					Normals.Add(N);
+					UV.Emplace(U-Origin,J);
+					if (Slices) { const FVector2D S = (*Slices)[A+J]; Slices->Add(S); }
+				}
+				A = Positions.Num()-2;
+			}
+			UV[B].X -= Origin;
+			UV[B+1].X -= Origin;
+			if (!Gaps || !Gaps->IsValidIndex(I) || !(*Gaps)[I]) Indices.Append({A,A+1,B,A+1,B+1,B});
+		}
+	}
+
 	FVector ToUnreal(const simcore::Vec3& Enu) { return USimWorldSubsystem::EnuToUnreal(Enu); }
 
 	// An ENU direction as an Unreal direction (X north, Y east, Z up; no scale).
@@ -155,7 +195,7 @@ namespace
 
 	// The ground's layer mask as a texture (roadmap T1): a texel per land cover cell, unfiltered (the material reads the
 	// four cells round a point itself), row 0 the southernmost, as simcore bakes it.
-	UTexture2D* MaskTexture(const simcore::scenery::GroundMask& Mask)
+	UTexture2D* MaskTexture(const simcore::scenery::GroundMask& Mask, bool bLinear = false)
 	{
 		if (Mask.cols <= 0 || Mask.rows <= 0 || Mask.cols > 16384 || Mask.rows > 16384)
 		{
@@ -167,7 +207,7 @@ namespace
 		{
 			return nullptr;
 		}
-		T->Filter = TF_Nearest;
+		T->Filter = bLinear ? TF_Bilinear : TF_Nearest;
 		T->SRGB = false;
 		T->AddressX = TA_Clamp;
 		T->AddressY = TA_Clamp;
@@ -361,8 +401,91 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 	FParse::Value(FCommandLine::Get(), TEXT("SimShotSet="), ShotSet);
 	// -SimShotSet=plots (roadmap L1, data/scenery/plots.json): each test plot's three cameras (eye, low, high), named
 	// <plot>_<camera>; -SimPlots=<id>,<id> renders only those.
+	const bool bWaterfront = ShotSet == TEXT("waterfront");
+	const bool bUrban = ShotSet == TEXT("towns");
 	const bool bPlotShots = ShotSet == TEXT("plots");
-	const bool bViewShots = ShotSet == TEXT("views") || bPlotShots;
+	const bool bCountryShots = ShotSet == TEXT("country");
+	const bool bCombined = bPlotShots && FParse::Param(FCommandLine::Get(), TEXT("SimTerrainReview"));
+	const bool bPortals = ShotSet == TEXT("portals");
+	const bool bGeology = ShotSet == TEXT("geology") || bCombined || bPortals;
+	const bool bRealism = ShotSet == TEXT("realism") || bGeology;
+	const bool bInteriorShots = ShotSet == TEXT("interior") || bRealism;
+	const bool bReliefShots = ShotSet == TEXT("relief") || bInteriorShots;
+	const bool bViewShots = bWaterfront || bUrban || ShotSet == TEXT("views") || bPlotShots || bCountryShots || bReliefShots;
+	if (bInteriorShots)
+	{
+		// Across each divide and down the neighbouring valley. Heights above the local surface.
+		All.Reset();
+		if (bGeology)
+		{
+			All.Add(FView{TEXT("javor_road"), 53.873, 59.928, 7.0, 54.0, 59.95, 4.0, 55.0});
+			All.Add(FView{TEXT("javor_rail"), 53.906, 61.815, 7.0, 54.016, 61.85, 3.0, 46.0});
+			All.Add(FView{TEXT("kralovo_range"), 42.0, 57.0, 1930.0, 55.0, 51.0, -900.0, 66.0});
+			All.Add(FView{TEXT("western_bends"), -138.0, -29.0, 3500.0, -144.0, -24.0, 0.0, 72.0});
+			All.Add(FView{TEXT("vysoka_scarp"), 70.5, 116.6, 265.0, 71.56, 117.81, -170.0, 65.0});
+			All.Add(FView{TEXT("cerna_ledge"), -41.0, -45.0, 190.0, -40.18, -44.18, -85.0, 61.0});
+			All.Add(FView{TEXT("radna_gorge"), 21.7, 116.4, 390.0, 20.68, 115.44, -130.0, 62.0});
+			All.Add(FView{TEXT("siro_outflow"), -82.0, -6.0, 1200.0, -80.5, -1.65, 0.0, 60.0});
+			All.Add(FView{TEXT("rail_pass"), -70.0, -7.0, 1300.0, -69.0, -12.0, 0.0, 60.0});
+			All.Add(FView{TEXT("confluence"), 31.0, -48.0, 1640.0, 30.0, -45.0, 0.0, 62.0});
+		}
+		All.Add(FView{TEXT("bela"), -108.0, 66.0, 1670.0, -104.7, 69.7, -360.0, 56.0});
+		All.Add(FView{TEXT("bela_valley"), -70.0, 80.0, 940.0, -76.0, 74.0, 0.0, 68.0});
+		All.Add(FView{TEXT("siro"), -84.0, 11.0, 900.0, -78.0, 2.0, 0.0, 65.0});
+		All.Add(FView{TEXT("cerna"), -19.0, -65.0, 1500.0, -23.3, -61.3, -190.0, 49.0});
+		All.Add(FView{TEXT("cerna_spurs"), -30.0, -68.0, 2750.0, -28.0, -60.0, 0.0, 60.0});
+		All.Add(FView{TEXT("hollos"), -39.0, -78.0, 470.0, -40.0, -75.0, 40.0, 60.0});
+		All.Add(FView{TEXT("orlava"), -75.0, -96.0, 1710.0, -71.0, -92.0, -240.0, 57.0});
+		All.Add(FView{TEXT("vesna"), 102.0, -37.0, 1670.0, 102.3, -33.4, -200.0, 60.0});
+		All.Add(FView{TEXT("vesna_valley"), 65.0, -75.0, 1800.0, 67.0, -70.0, 0.0, 67.0});
+		All.Add(FView{TEXT("lower_rava"), 24.0, -71.0, 1850.0, 27.7, -73.0, 0.0, 65.0});
+		All.Add(FView{TEXT("western_approach"), -25.0, 11.0, 480.0, -20.0, 6.0, 0.0, 60.0});
+		All.Add(Views[1]);
+		if (bRealism)
+		{
+			All.Add(Views[2]);
+			All.Add(Views[3]);
+			All.Add(Views[8]);
+			All.Add(Views[10]);
+			All.Add(FView{TEXT("river_bend"), 11.5, -7.5, 740.0, 13.0, -5.0, 0.0, 60.0});
+			All.Add(FView{TEXT("orchards"), 7.9, -2.0, 240.0, 9.0, -1.0, 0.0, 54.0});
+		}
+	}
+	else if (bReliefShots)
+	{
+		All.Reset();
+		All.Add(Views[10]);
+		All.Add(FView{TEXT("summit"), 69.5, 115.0, 565.0, 73.0, 118.5, 25.0, 52.0});
+		All.Add(FView{TEXT("divide"), 75.5, 116.0, 825.0, 72.5, 118.5, 0.0, 68.0});
+		All.Add(FView{TEXT("gorge"), 52.0, 114.0, 780.0, 58.0, 119.0, 0.0, 63.0});
+		All.Add(FView{TEXT("forest"), 34.0, 113.0, 610.0, 36.0, 116.0, 0.0, 64.0});
+		All.Add(FView{TEXT("foothills"), 67.0, 105.0, 820.0, 70.0, 113.0, 70.0, 65.0});
+	}
+	else if (bCountryShots)
+	{
+		// One approach per settlement, scaled to its radius. Keep the cameras tied to the map data.
+		All.Reset();
+		if (Country)
+		{
+			const simcore::MapFrameLink ToMap(Map->Def().origin, Country->Def().ground.origin);
+			FString Selection;
+			FParse::Value(FCommandLine::Get(), TEXT("SimTowns="), Selection, false);
+			TArray<FString> Ids;
+			Selection.ParseIntoArray(Ids, TEXT(","), true);
+			for (const simcore::CountrySettlementDef& Town : Country->Def().settlements)
+			{
+				if (!Ids.IsEmpty() && !Ids.Contains(FString(UTF8_TO_TCHAR(Town.id.c_str()))))
+				{
+					continue;
+				}
+				const simcore::MapPoint P = ToMap.FrameToMap(Town.centre.east_m, Town.centre.north_m);
+				const double E = P.east_m / 1000.0, N = P.north_m / 1000.0;
+				const double R = Town.radius_m / 1000.0;
+				All.Add(FView{FString(TEXT("town_")) + UTF8_TO_TCHAR(Town.id.c_str()), E - R, N - R,
+					0.43 * Town.radius_m, E, N, 0.0, 75.0});
+			}
+		}
+	}
 	if (bPlotShots)
 	{
 		static TArray<FView> PlotList;
@@ -417,9 +540,20 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 			}
 			UE_LOG(LogSAM3D, Log, TEXT("Map shots: %d plot cameras from %s"), PlotList.Num(), *PlotsPath);
 		}
-		All = PlotList;
+		if (bCombined) All.Append(PlotList);
+		else All = PlotList;
+		if (FParse::Param(FCommandLine::Get(), TEXT("SimSceneryReview")))
+		{
+			All.Add(FView{TEXT("station"), 10.498, -2.294, 47, 10.6, -2.2, 4, 65});
+			All.Add(FView{TEXT("works"), 10.87, .649, 35, 10.939, .725, 6, 66});
+			All.Add(FView{TEXT("farmstead"), -11.745, -11.395, 36, -11.789, -11.349, 3, 59});
+			All.Add(FView{TEXT("flats"), 8.840, -1.363, 29, 8.900, -1.306, 6, 62});
+			All.Add(FView{TEXT("village"), -17.455, 9.118, 14, -17.422, 9.146, 2, 67});
+			All.Add(FView{TEXT("capital_block"), 34.924, 57.807, 54, 35.016, 57.894, 8, 62});
+			All.Add(FView{TEXT("hollos_farm"), -39.074, -74.822, 31, -39.013, -74.757, 3, 60});
+		}
 	}
-	else if (bViewShots)
+	else if (ShotSet == TEXT("views"))
 	{
 		static TArray<FView> ViewList;
 		static bool bViewListBuilt = false;
@@ -456,6 +590,62 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 		}
 		All = ViewList;
 	}
+	if (bPortals) All.SetNum(2);
+	if (bUrban)
+	{
+		All.Reset();
+		All.Add(FView{TEXT("road_open"),11.935,-6.102,38,12,-6,6,67});
+		All.Add(FView{TEXT("road_closed"),11.935,-6.102,38,12,-6,6,67});
+		All.Add(FView{TEXT("road_reopened"),11.949,-5.952,19,12,-6,6,66});
+		All.Add(FView{TEXT("rail_open"),14.055,-3.903,38,14,-4,7,67});
+		All.Add(FView{TEXT("rail_closed"),14.055,-3.903,38,14,-4,7,67});
+		All.Add(FView{TEXT("market"),8.87,-1.13,96,9,-1,4,62});
+		All.Add(FView{TEXT("kesmark"),8.3,-1.9,1350,9.12,-.87,0,78});
+		All.Add(FView{TEXT("vrbice"),2.23,-12.69,330,2.50,-12.50,4,64});
+		All.Add(FView{TEXT("green"),2.78,16.72,296,3,17,4,64});
+		All.Add(FView{TEXT("station"),10.46,-2.26,55,10.6,-2.2,3,61});
+		All.Add(FView{TEXT("sugar"),10.79,.58,140,11,.8,8,60});
+		All.Add(FView{TEXT("works"),-32.26,46.8,154,-32,47,7,62});
+		All.Add(FView{TEXT("capital"),35.2,56.5,2170,36,58,0,71});
+		All.Add(FView{TEXT("estate"),35.05,58.25,196,34.7,58.55,6,63});
+		All.Add(FView{TEXT("varosd"),-30.65,39.1,1260,-30,40,0,74});
+		All.Add(FView{TEXT("tiszavar"),67.4,11.45,740,68,12,0,74});
+	}
+
+	if (bWaterfront)
+	{
+		All.Reset();
+		if (const auto* Programme=SimPannonia::Resolve(Map))
+		{
+			int32 Number=0;
+			for (const auto& Q:Programme->quays)
+			{
+				const auto Eye=Q.Point(-93,-102);
+				All.Add(FView{FString::Printf(TEXT("port_%02d_%hs"),Number,Q.mode.c_str()),
+					Eye.east_m/1000.,Eye.north_m/1000.,52,Q.e/1000.,Q.n/1000.,9,60});
+				if (Number==0)
+				{
+					const auto Low=Q.Point(61,-58), Focus=Q.Point(-6,2);
+					All.Add(FView{TEXT("quayside"),Low.east_m/1000.,Low.north_m/1000.,12,
+						Focus.east_m/1000.,Focus.north_m/1000.,10,69});
+					const auto High=Q.Point(94,192);
+					All.Add(FView{TEXT("port_access"),High.east_m/1000.,High.north_m/1000.,122,
+						Q.e/1000.,Q.n/1000.,6,61});
+				}
+				++Number;
+			}
+		}
+		All.Add(FView{TEXT("square"),8.892,-1.200,29,8.93,-1.167,2,63});
+		All.Add(FView{TEXT("cafe"),9.026,-.985,12,9.0355,-1.0072,2,59});
+		All.Add(FView{TEXT("market"),8.87,-1.13,96,9,-1,4,62});
+		All.Add(FView{TEXT("estate"),35.05,58.25,196,34.7,58.55,6,63});
+		All.Add(FView{TEXT("vrbice"),2.23,-12.69,330,2.50,-12.50,4,64});
+		All.Add(FView{TEXT("gardens"),2.428,-12.542,66,2.5,-12.50,2,63});
+		All.Add(FView{TEXT("station"),10.46,-2.26,55,10.6,-2.2,3,61});
+		All.Add(FView{TEXT("sugar"),10.79,.58,140,11,.8,8,60});
+		All.Add(FView{TEXT("works"),-32.26,46.8,154,-32,47,7,62});
+		All.Add(FView{TEXT("river"),11.935,-6.102,38,12,-6,6,67});
+	}
 	const int32 Count = All.Num();
 	ShotTimer -= DeltaSeconds;
 	// The cost: the frames' times over the last second and a half of the wait before the picture (the sky has settled).
@@ -486,6 +676,157 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 			const double E = Ek * 1000.0, N = Nk * 1000.0;
 			return ToUnreal(Link.GroundPoint(E, N, Map->GroundHeight(E, N) + Up));
 		};
+		if (bWaterfront && ShotIndex==0)
+		{
+			int32 Tests=0,Gaps=0,Blocked=0;
+			if (const auto* Plan=SimPannonia::Resolve(Map))
+			{
+				FCollisionQueryParams Params;
+				const auto Car=FCollisionShape::MakeBox(FVector(215.,95.,70.));
+				for (const auto& Q:Plan->quays)
+				{
+					const auto Toe=Q.Point(0,84);
+					const double End=Map->GroundHeight(Toe.east_m,Toe.north_m)+.13;
+					const auto OnDeck=[&](double X,double D,double Z)
+					{
+						const auto P=Q.Point(X,D);
+						const double H=Q.deck+FMath::Max(0.,(D-38.)/46.)*(End-Q.deck);
+						return ToUnreal(Link.GroundPoint(P.east_m,P.north_m,H+Z));
+					};
+					for (double D=5.;D<84.;D+=1.)
+					{
+						FHitResult Hit;
+						for (double X:{-.85,.85})
+						{
+							++Tests;
+							if (!GetWorld()->LineTraceSingleByChannel(Hit,OnDeck(X,D,.35),OnDeck(X,D,-.35),ECC_Visibility,Params))
+								++Gaps;
+						}
+						const auto A=OnDeck(0,D,1.12),B=OnDeck(0,D+1.,1.12);
+						if (GetWorld()->SweepSingleByChannel(Hit,A,B,(B-A).Rotation().Quaternion(),ECC_Vehicle,Car,Params))
+							++Blocked;
+					}
+				}
+			}
+			UE_LOG(LogSAM3D,Log,TEXT("Port check: wheel traces %d, gaps %d, obstructed car sweeps %d"),Tests,Gaps,Blocked);
+		}
+		// Sweep a 4.3 m x 1.9 m car body in world space. Check against the
+		// whole level, including terrain, secondary meshes and closed barriers.
+		const auto Drive=[&](const simcore::MapCrossing& C,bool bClosed)
+		{
+			const auto Centre=[&](double D)
+			{
+				const auto P=simcore::scenery::BridgeCentre(C,D);
+				const double H=C.Surface(FMath::Abs(D),Map->GroundHeight(P.east_m,P.north_m)+.25);
+				return ToUnreal(Link.GroundPoint(P.east_m,P.north_m,H+.99));
+			};
+			const auto Body=FCollisionShape::MakeBox(FVector(215.,95.,70.));
+			const double End=C.half_length_m+C.ramp_m-2.5;
+			FCollisionQueryParams Params;
+			for (double Side:{-1.,1.})
+			{
+				bool bBlocked=false;
+				for (double D=End; D>0; D-=2.)
+				{
+					const FVector A=Centre(Side*D);
+					const FVector B=Centre(Side*FMath::Max(0.,D-2.));
+					FHitResult Hit;
+					if (!GetWorld()->SweepSingleByChannel(Hit,A,B,(B-A).Rotation().Quaternion(),ECC_Vehicle,Body,Params)) continue;
+					if (!bClosed || FMath::Abs(D-C.GapHalf()-6.)>3.)
+					{
+						UE_LOG(LogSAM3D,Warning,TEXT("Car check %hs at %.1f m obstructed by %s"),C.key.c_str(),Side*D,*GetNameSafe(Hit.GetComponent()));
+						return false;
+					}
+					bBlocked=true;
+					break;
+				}
+				if (bClosed!=bBlocked) return false;
+			}
+			return true;
+		};
+		if (bUrban && ShotIndex==0)
+		{
+			// Two wheel paths through every deck and both approaches. Sample off
+			// the section boundaries so a triangle seam cannot hide a hole.
+			int32 Probes=0, Gaps=0, RoadsChecked=0, RoadsBlocked=0;
+			double WorstStep=0.0;
+			FCollisionQueryParams Params;
+			Params.bTraceComplex=true;
+			for (int32 J=0; J<Bridges.Num(); ++J)
+			{
+				const auto& C=Map->Layout().crossings[J];
+				if (!C.rail)
+				{
+					++RoadsChecked;
+					if (!Drive(C,false)) ++RoadsBlocked;
+				}
+				const int32 Previous=Gaps;
+				for (double Wheel : {-.875,.875})
+				{
+					const double Run=C.half_length_m+C.ramp_m-1.0;
+					double LastZ=0.0;
+					bool bLast=false;
+					for (double D=-Run+.31; D<Run; D+=1.0)
+					{
+						const auto P=simcore::scenery::BridgeCentre(C,D),A=simcore::scenery::BridgeCentre(C,D-.5),B=simcore::scenery::BridgeCentre(C,D+.5);
+						const double DX=B.east_m-A.east_m,DY=B.north_m-A.north_m;
+						const double Offset=Wheel/FMath::Max(.01,FMath::Sqrt(DX*DX+DY*DY));
+						const double E=P.east_m+DY*Offset,N=P.north_m-DX*Offset;
+						const double H=C.Surface(FMath::Abs(D),Map->GroundHeight(P.east_m,P.north_m)+(C.rail ? .45 : .25));
+						FHitResult Hit;
+						++Probes;
+						if (!Bridges[J]->LineTraceComponent(Hit,ToUnreal(Link.GroundPoint(E,N,H+1.5)),
+							ToUnreal(Link.GroundPoint(E,N,H-1.5)),Params))
+						{
+							++Gaps;
+							bLast=false;
+							continue;
+						}
+						const double Z=H+1.5-.01*Hit.Distance;
+						if (bLast) WorstStep=FMath::Max(WorstStep,FMath::Abs(Z-LastZ));
+						LastZ=Z;
+						bLast=true;
+					}
+				}
+				if (Gaps!=Previous) UE_LOG(LogSAM3D,Warning,TEXT("Wheel check %hs missing %d"),C.key.c_str(),Gaps-Previous);
+			}
+			UE_LOG(LogSAM3D,Log,TEXT("Car check %d roads %d blocked"),RoadsChecked,RoadsBlocked);
+			UE_LOG(LogSAM3D,Log,TEXT("Wheel check %d crossings %d probes %d gaps, max rise %.3f m per metre"),Bridges.Num(),Probes,Gaps,WorstStep);
+		}
+		if (bUrban && ShotIndex<=10)
+		{
+			const bool bRail=ShotIndex>=6;
+			const bool bDown=ShotIndex==2 || ShotIndex==8;
+			for (int32 J=0; J<Bridges.Num(); ++J)
+			{
+				const auto& C=Map->Layout().crossings[J];
+				if (C.rail!=bRail || FMath::Abs(C.at.east_m-(bRail ? 14000.0 : 12000.0))>1.0) continue;
+				SetBridgeDestroyed(UTF8_TO_TCHAR(C.key.c_str()),bDown);
+				if (!bRail) UE_LOG(LogSAM3D,Log,TEXT("Car check %hs down=%d passed=%d"),C.key.c_str(),bDown,Drive(C,bDown));
+				int32 Missed=0,Checked=0;
+				for (double D=0; D<C.half_length_m+119; D+=2)
+				{
+					if (bDown && D>0) break;
+					for (double Side : {-1.0,1.0})
+					{
+						const auto P=simcore::scenery::BridgeCentre(C,Side*D);
+						const double H=C.Surface(D,Map->GroundHeight(P.east_m,P.north_m)+(bRail ? .45 : .25));
+						FHitResult Hit;
+						FCollisionQueryParams Params;
+						Params.bTraceComplex=true;
+						const bool bHit=Bridges[J]->LineTraceComponent(Hit,ToUnreal(Link.GroundPoint(P.east_m,P.north_m,H+1.5)),
+							ToUnreal(Link.GroundPoint(P.east_m,P.north_m,H-1.5)),Params);
+						const bool bFloor=GetWorld()->LineTraceSingleByChannel(Hit,
+							ToUnreal(Link.GroundPoint(P.east_m,P.north_m,H+1.5)),
+							ToUnreal(Link.GroundPoint(P.east_m,P.north_m,H-1.5)),ECC_Visibility,Params);
+						if (bHit==bDown || bFloor==bDown) ++Missed;
+						++Checked;
+					}
+				}
+				UE_LOG(LogSAM3D,Log,TEXT("Span check %hs down=%d errors=%d/%d"),C.key.c_str(),bDown,Missed,Checked);
+				break;
+			}
+		}
 		const FVector From = At(V.E, V.N, V.Up), To = At(V.Te, V.Tn, V.TUp);
 		if (ShotCamera == nullptr)
 		{
@@ -559,8 +900,11 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 			FFileHelper::SaveStringToFile(FString::Printf(TEXT("{\"view\": \"%s\", \"samples\": %d, \"gpu_ms\": %.3f, \"game_ms\": %.3f, \"render_ms\": %.3f}\n"),
 				*V.Name, ShotSamples, ShotGpuMs / N, ShotGameMs / N, ShotRenderMs / N), *FPaths::Combine(ShotFolder, V.Name + TEXT(".cost.json")));
 			// The GPU's passes of one frame, to the log (read by tools/terrain_views.py).
-			GEngine->Exec(GetWorld(), TEXT("r.ProfileGPU.ShowUI 0"));
-			GEngine->Exec(GetWorld(), TEXT("ProfileGPU"));
+			if (!bCountryShots && !bReliefShots)
+			{
+				GEngine->Exec(GetWorld(), TEXT("r.ProfileGPU.ShowUI 0"));
+				GEngine->Exec(GetWorld(), TEXT("ProfileGPU"));
+			}
 		}
 		ShotTimer = 1.0f;
 	}
@@ -642,6 +986,7 @@ void ASimMapActor::Tick(float DeltaSeconds)
 		bWarnedFlat = false;
 	}
 	// The sim's ground should be the map's: say so once if the scenario plays on its own flat ground here.
+	if (Map && GroundLink) BuildBridges(*GroundLink);
 	if (!bWarnedFlat && Map)
 	{
 		bWarnedFlat = true;
@@ -807,6 +1152,7 @@ void ASimMapActor::Clear()
 	GroundMaterials.Reset();
 	TexturedMaterials.Reset();
 	GroundMasks.Reset();
+	bLandscapeCanopy = false;
 	CoverTextures.Reset();
 	FarCover.reset();
 	if (Strips != nullptr)
@@ -819,11 +1165,10 @@ void ASimMapActor::Clear()
 		CountryStrips->DestroyComponent();
 		CountryStrips = nullptr;
 	}
-	if (Bridges != nullptr)
-	{
-		Bridges->DestroyComponent();
-		Bridges = nullptr;
-	}
+	for (auto& Span : Bridges) if (Span) Span->DestroyComponent();
+	Bridges.Reset();
+	BridgeCuts.Reset();
+	LocalCuts.Reset();
 	if (Crops != nullptr)
 	{
 		Crops->DestroyComponent();
@@ -1066,8 +1411,9 @@ void ASimMapActor::LoadDressing(const FString& DataDirectory)
 		C.Map = Map;
 		C.RulesPath = RulesPath;
 		C.Rules = Rules;
-		C.Cover = std::make_shared<const simcore::scenery::CoverRaster>(simcore::scenery::BakeCover(*Map, *Rules));
-		C.Dressing = std::make_shared<const simcore::scenery::MapDressing>(simcore::scenery::PlaceTrees(*Map, *Rules));
+		auto Trees = std::make_shared<simcore::scenery::MapDressing>(simcore::scenery::PlaceTrees(*Map, *Rules));
+		C.Cover = std::make_shared<const simcore::scenery::CoverRaster>(simcore::scenery::CountryGardens(*Map, *Rules, Trees.get()));
+		C.Dressing = Trees;
 		UE_LOG(LogSAM3D, Log, TEXT("Map %s: dressing %d trees, %d wood masses, the land cover in %d squares (%.2f s)"), *MapFile,
 			static_cast<int32>(C.Dressing->trees.size()), static_cast<int32>(C.Dressing->masses.size()), static_cast<int32>(C.Cover->grids.size()),
 			FPlatformTime::Seconds() - T0);
@@ -1100,8 +1446,12 @@ TArray<UMaterialInterface*> ASimMapActor::TexturedGround(const simcore::MapFrame
 	}
 	// The ground material with this machine's texture arrays (tools/ue_build_ground_material.py makes it once the
 	// textures are fetched, docs/scenery/TERRAIN_ROADMAP.md). Not there: the plain ground, said once.
-	UMaterialInterface* Parent =
-		LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ThirdParty/Ground/MI_SimGround.MI_SimGround"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	UMaterialInterface* Parent = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PannoniaGround/MI_SimGround.MI_SimGround"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	const bool bLandscape = Parent != nullptr;
+	if (!bLandscape)
+	{
+		Parent = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ThirdParty/Ground/MI_SimGround.MI_SimGround"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
 	if (Parent == nullptr)
 	{
 		static bool bSaid = false;
@@ -1148,7 +1498,7 @@ TArray<UMaterialInterface*> ASimMapActor::TexturedGround(const simcore::MapFrame
 		}
 		else
 		{
-			FarCover = std::make_shared<const simcore::scenery::CoverGrid>(simcore::scenery::BakeFarCover(*Map, *Country, *DressRules));
+			FarCover = std::make_shared<const simcore::scenery::CoverGrid>(simcore::scenery::CountrySurface(*Map, *Country, *DressRules));
 			FarCache.Add(Key, FarCover);
 		}
 	}
@@ -1159,6 +1509,12 @@ TArray<UMaterialInterface*> ASimMapActor::TexturedGround(const simcore::MapFrame
 	{
 		const simcore::MapGrid& G = *Levels[L];
 		const simcore::scenery::CoverGrid* Square = nullptr;
+		// Both levels share the same country mask, including the western and southern border.
+		if (&G == &Map->CountryGrid() && L > 0 && Levels[L - 1] == &Map->FarGrid())
+		{
+			Out[static_cast<int32>(L)] = Out[static_cast<int32>(L - 1)];
+			continue;
+		}
 		const bool bFarLevel = &G == &Map->FarGrid() && FarCover != nullptr;
 		if (bFarLevel)
 		{
@@ -1181,23 +1537,60 @@ TArray<UMaterialInterface*> ASimMapActor::TexturedGround(const simcore::MapFrame
 		{
 			continue;
 		}
-		UTexture2D* Mask = MaskTexture(simcore::scenery::BakeGroundMask(*Square, *DressRules, *GroundLayers, Day));
+		auto Surface = simcore::scenery::BakeGroundMask(*Square, *DressRules, *GroundLayers, Day);
+		if (bFarLevel && !bLandscape)
+		{
+			// The existing soil-and-gravel texture doubles as exposed scree.
+			// Change only the material mask, keeping land use and tree cover intact.
+			const int Gravel = GroundLayers->LayerOnDay(simcore::scenery::Cover::Town, 0, 0, Day);
+			for (int Row = 0; Gravel >= 0 && Row < Surface.rows; ++Row)
+			{
+				for (int Col = 0; Col < Surface.cols; ++Col)
+				{
+					if (Square->CoverOf(Col, Row) != simcore::scenery::Cover::Field) continue;
+					const double E = Square->CentreEast(Col), N = Square->CentreNorth(Row);
+					const double H = G.SampleTri(E, N);
+					if (H < 950.0) continue;
+					const double Relief = FMath::Abs(G.SampleTri(E + 250, N) - G.SampleTri(E - 250, N))
+						+ FMath::Abs(G.SampleTri(E, N + 250) - G.SampleTri(E, N - 250));
+					const double Line = 1480.0 + 360.0 * simcore::noise::Value(Map->Def().seed ^ 75, E, N, 940.0);
+					if (H + Relief * 2.5 < Line) continue;
+					auto* Pixel = &Surface.texels[4 * Square->Index(Col, Row)];
+					Pixel[0] = static_cast<uint8>(Gravel);
+					Pixel[1] = Pixel[3] = 0;
+					Pixel[2] = 64;
+				}
+			}
+		}
+		UTexture2D* Mask = MaskTexture(Surface);
 		if (Mask == nullptr)
 		{
 			continue;
 		}
 		UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(Parent, this);
 		Mid->SetTextureParameterValue(TEXT("Mask"), Mask);
+		if (bLandscape)
+		{
+			const auto Context = simcore::scenery::LandscapeMask(*Square, Map->Layout(), G, Map->CountryGrid(),
+				Country ? &Country->Def() : nullptr, Map->Def());
+			if (UTexture2D* WeightMap = MaskTexture(Context, true))
+			{
+				GroundMasks.Add(WeightMap);
+				Mid->SetTextureParameterValue(TEXT("LandscapeWeights"), WeightMap);
+				Mid->SetScalarParameterValue(TEXT("UseLandscape"), 1.0f);
+				if (bFarLevel) bLandscapeCanopy = true;
+			}
+		}
 		// -SimGroundDebug=1 or 2: the material draws what it found (the layers, the depth) instead of the ground (a probe).
 		float GroundDebug = 0.0f;
 		FParse::Value(FCommandLine::Get(), TEXT("SimGroundDebug="), GroundDebug);
 		Mid->SetScalarParameterValue(TEXT("Debug"), GroundDebug);
-		// The layers' average colours take over from the detail textures: near on the map proper, from the first metre on the
-		// far ground (no detail textures that far: the albedo's last mip). They give way to the vertex colours over 60-120 km,
+		// The layers' average colours take over from the detail textures: near on the map proper, after 180 m on the
+		// far ground. They give way to the vertex colours over 60-120 km,
 		// the same for every level, so the map proper and the far ground meet at the same colour at any depth (the 40 km map
 		// seen from one edge has its far edge 40-57 km off; roadmap T3.2).
-		Mid->SetScalarParameterValue(TEXT("FarStartM"), bFarLevel ? 0.0f : 400.0f);
-		Mid->SetScalarParameterValue(TEXT("FarLengthM"), bFarLevel ? 1.0f : 1600.0f);
+		Mid->SetScalarParameterValue(TEXT("FarStartM"), bFarLevel ? 180.0f : 400.0f);
+		Mid->SetScalarParameterValue(TEXT("FarLengthM"), bFarLevel ? 720.0f : 1600.0f);
 		Mid->SetScalarParameterValue(TEXT("CoverStartM"), 60000.0f);
 		Mid->SetScalarParameterValue(TEXT("CoverLengthM"), 60000.0f);
 		Mid->SetVectorParameterValue(TEXT("MapOff"), MapOff);
@@ -1268,7 +1661,7 @@ void ASimMapActor::BuildGround(const simcore::MapFrameLink& Link)
 	const simcore::MapData& M = *Map;
 	const simcore::MapDef& D = M.Def();
 	// One ground (roadmap R5): every level simcore samples (MapData::DrawnLevels: the map proper at 50 m, its far
-	// ground at 500 m, the country's 1 km grid and the 4 km land beyond it), each vertex simcore's node placed straight
+	// ground at 250 m, the country's 1 km grid and the 4 km land beyond it), each vertex simcore's node placed straight
 	// down the scenario frame's up (MapFrameLink::GroundPoint), each cell the two triangles MapGrid::SampleTri samples,
 	// a coarser level leaving out only the cells wholly under a finer one (MapData::DrawsCell). No sinks, no patches
 	// laid over it: what stands on the sim's ground stands on this. A skirt 5 m deep hangs from every edge where a level
@@ -1338,6 +1731,12 @@ void ASimMapActor::BuildGround(const simcore::MapFrameLink& Link)
 		if (!Country)
 		{
 			return GroundColour(D, E, N, H);
+		}
+		if (FarCover && DressRules && FarCover->Covers(E, N))
+		{
+			const std::size_t Cell = FarCover->IndexAt(E, N);
+			return Linear(simcore::scenery::CoverRaster::ColourOf(*DressRules,
+				static_cast<simcore::scenery::Cover>(FarCover->cover[Cell]), FarCover->crop[Cell]));
 		}
 		const simcore::MapPoint P = ToCountry.FrameToMap(E, N);
 		return CoverTint(GroundColour(IsFarLike(Level) ? D : Country->Def().ground, E, N, H), Country->LandCoverAt(P.east_m, P.north_m));
@@ -1656,6 +2055,97 @@ void ASimMapActor::BuildGround(const simcore::MapFrameLink& Link)
 		GroundTiles.Add(Tile);
 		LaneTris += Block.Tris.Num() / 3;
 	}
+	// Broken ledges along exposed facets. The landform supplies the major
+	// cliff and slope. These short ribs break up the silhouette at close range.
+	if (M.Def().far_ground && M.Def().far_ground->interior)
+	{
+		const simcore::MapGrid& G = M.FarGrid();
+		const auto& Region = *M.Def().far_ground;
+		simcore::mapgeo::SegmentIndex Corridors(500.0);
+		for (const auto* Lines : {&Region.rivers, &Region.roads, &Region.railways})
+			for (const auto& L : *Lines) Corridors.Add(L.points, L.width_m * 0.5);
+
+		TMap<FIntPoint, FLaneBlock> Ledges;
+		int32 Count = 0;
+		for (int Row = 1; Row + 1 < G.rows; ++Row)
+		{
+			for (int Col = 1; Col + 1 < G.cols; ++Col)
+			{
+				const double Z = G.At(Col, Row);
+				if (Z < 325.0) continue;
+				const double Dx = (G.At(Col + 1, Row) - Z) / G.spacing_m;
+				const double Dy = (G.At(Col, Row + 1) - Z) / G.spacing_m;
+				const double Grade = FMath::Sqrt(Dx * Dx + Dy * Dy);
+				if (Grade < 0.59) continue;
+				const double E = G.EastOf(Col) + G.spacing_m * 0.27, N = G.NorthOf(Row) + G.spacing_m * 0.27;
+				if (M.Def().InDetail(E, N) || Corridors.Near(E, N, 108.0) || M.NearLine(E, N, 108.0)) continue;
+				const double U = Dx / Grade, V = Dy / Grade;
+				auto& Block = Ledges.FindOrAdd(FIntPoint(Col / 48, Row / 48));
+				simcore::noise::Stream Rng(simcore::noise::Mix64(M.Def().seed ^ (static_cast<uint64>(Row) << 32) ^ Col));
+				const double Shift = Rng.Range(-52.0, 52.0), Dip = Rng.Range(-0.45, 0.45);
+				const double Size = Rng.Range(0.48, 1.42);
+				const int Run = Rng.Chance(0.58) ? 2 : 4;
+				for (int J = -Run; J <= Run; ++J)
+				{
+					if (Rng.Chance(0.26)) continue;
+					const double Along = J * 17.0 + Rng.Range(-7.0, 7.0), Across = Shift + Dip * Along + Rng.Range(-10.0, 10.0);
+					const double X = E + V * Along + U * Across, Y = N - U * Along + V * Across;
+					if (Corridors.Near(X, Y, 35.0) || M.NearLine(X, Y, 35.0)) continue;
+					const double H = M.GroundHeight(X, Y), Rise = Size * Rng.Range(3.0, 17.0), Radius = Size * Rng.Range(7.0, 19.0);
+					const double Tint = Rng.Range(0.16, 0.28);
+					const double Lean = Rng.Range(0.12, 0.46) * Radius;
+					const FVector Cap = ToUnreal(Link.GroundPoint(X + U * Lean, Y + V * Lean, H + Rise + Grade * Lean));
+					FVector Rim[2][6];
+					for (int K = 0; K < 6; ++K)
+					{
+						const double Angle = (K + Rng.Range(-0.12, 0.12)) * UE_DOUBLE_PI / 6.0;
+						const double S = Radius * FMath::Cos(Angle) * Rng.Range(0.75, 1.20), T = Radius * 0.82 * FMath::Sin(Angle);
+						const double A = V * S + U * T, B = -U * S + V * T;
+						const double Taper = Rng.Range(0.33, 0.86);
+						Rim[0][K] = ToUnreal(Link.GroundPoint(X + A, Y + B, M.GroundHeight(X + A, Y + B) - 3.0));
+						Rim[1][K] = ToUnreal(Link.GroundPoint(X + A * Taper + U * Lean, Y + B * Taper + V * Lean,
+							H + Rise * Rng.Range(0.38, 0.96) + Grade * (Lean + T * Taper * 0.62)));
+					}
+					const auto Face = [&](const FVector& A, const FVector& B, const FVector& C, double Shade)
+					{
+						const int32 I = Block.Verts.Num();
+						const FVector Normal = FVector::CrossProduct(C - A, B - A).GetSafeNormal();
+						const float Tone = static_cast<float>(Tint * Shade);
+						Block.Tris.Append({I, I + 1, I + 2});
+						Block.Verts.Append({A, B, C});
+						for (int K = 0; K < 3; ++K)
+						{
+							Block.Normals.Add(Normal);
+							Block.Colours.Add(FLinearColor(Tone, Tone * 0.93f, Tone * 0.81f));
+						}
+					};
+					for (int K = 0; K < 6; ++K)
+					{
+						const int Next = (K + 1) % 6;
+						Face(Rim[1][K], Rim[1][Next], Cap, 1.13);
+						Face(Rim[0][K], Rim[0][Next], Rim[1][Next], 0.91);
+						Face(Rim[0][K], Rim[1][Next], Rim[1][K], 0.94);
+					}
+					++Count;
+				}
+			}
+		}
+		for (auto& Pair : Ledges)
+		{
+			auto& B = Pair.Value;
+			auto* Tile = NewObject<UProceduralMeshComponent>(this);
+			Tile->SetupAttachment(Root);
+			Tile->bUseAsyncCooking = true;
+			Tile->SetCullDistance(1600000.0f);
+			Tile->SetCastShadow(false);
+			Tile->CreateMeshSection_LinearColor(0, B.Verts, B.Tris, B.Normals, B.Uv, B.Colours, TArray<FProcMeshTangent>(), bCollision);
+			Tile->SetMaterial(0, FSimMapAssets::Material());
+			Tile->SetCollisionEnabled(bCollision ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
+			Tile->RegisterComponent();
+			GroundTiles.Add(Tile);
+		}
+		UE_LOG(LogSAM3D, Log, TEXT("Map: %d rock outcrops in %d tiles"), Count, Ledges.Num());
+	}
 	UE_LOG(LogSAM3D, Log, TEXT("Map %s: %d sunken lanes on %d blocks of finer ground (%d triangles)"), *MapFile, static_cast<int32>(M.LaneCount()), LaneBlocks.Num(),
 		LaneTris);
 }
@@ -1670,7 +2160,11 @@ void ASimMapActor::BuildStrips(const simcore::MapFrameLink& Link)
 	// surface) and a river's banks (6 m each side, from under the water's edge out to the ground: roadmap R6). Each ribbon
 	// has UVs along it (a unit every 10 m) and across it (0 to 1), for a material that wants them.
 	constexpr int32 Surfaces = 5;
-	constexpr int32 Shoulder = Surfaces, Bank = Surfaces + 1, Kinds = Surfaces + 2;
+	constexpr int32 Shoulder = Surfaces, Bank = Surfaces + 1, Layered = Surfaces + 2, Kinds = Surfaces + 3;
+	const auto* Plan = SimPannonia::Resolve(Map);
+	auto* Paved = Plan ? SimPannonia::RoadMaterial() : nullptr;
+	TArray<FVector2D> SurfaceSlices;
+	int32 Resurfaced = 0;
 	constexpr double ShoulderM = 1.5, BankM = 6.0, BankIntoWaterM = 1.0;  // game values
 	TArray<FVector> Verts[Kinds];
 	TArray<int32> Tris[Kinds];
@@ -1678,9 +2172,14 @@ void ASimMapActor::BuildStrips(const simcore::MapFrameLink& Link)
 	TArray<FVector2D> Uvs[Kinds];
 	// A ribbon along the strip's points from Inner to Outer metres right of its line (negative: left), at the heights
 	// HeightAt gives for each edge.
-	const auto Ribbon = [&](const simcore::MapStrip& S, int32 K, double Inner, double Outer, const TFunctionRef<double(const simcore::Vec3&, double, double, bool)>& HeightAt)
+	const auto Ribbon = [&](const simcore::MapStrip& S, int32 K, double Inner, double Outer, const TFunctionRef<double(const simcore::Vec3&, double, double, bool)>& HeightAt,
+		int32 Layer = -1, int32 Detail = -1, const simcore::scenery::RoadBand* Band = nullptr)
 	{
 		const int32 N = static_cast<int32>(S.points.size());
+		TArray<const simcore::MapCrossing*> Spans;
+		for (const auto& C : Map->Layout().crossings) if (C.line_id==S.id) Spans.Add(&C);
+		TArray<uint8> Gaps;
+		if (Layer >= 0) K = Layered;
 		simcore::Vec3 Ae, An, Au;
 		Link.AxesAt(S.points[N / 2].x, S.points[N / 2].y, Ae, An, Au);
 		const FVector Up = DirToUnreal(Au);
@@ -1695,6 +2194,15 @@ void ASimMapActor::BuildStrips(const simcore::MapFrameLink& Link)
 			{
 				Along += FMath::Sqrt(FMath::Square(P.x - S.points[i - 1].x) + FMath::Square(P.y - S.points[i - 1].y));
 			}
+			if (Band && Along < Band->start - .001) continue;
+			if (Band && Along > Band->end + .001) break;
+			if (Spans.Num() && Verts[K].Num()>Base)
+			{
+				bool bCovered=false;
+				for (const auto* C:Spans)
+					bCovered |= simcore::scenery::BridgeReplaces(*C,(P.x+A.x)*.5,(P.y+A.y)*.5);
+				Gaps.Add(bCovered);
+			}
 			const double Dx = B.x - A.x, Dy = B.y - A.y, L = FMath::Max(FMath::Sqrt(Dx * Dx + Dy * Dy), 1e-6);
 			const double Re = Dy / L, Rn = -Dx / L;  // to the right of the line
 			const double Lo = FMath::Min(Inner, Outer), Hi = FMath::Max(Inner, Outer);
@@ -1705,12 +2213,14 @@ void ASimMapActor::BuildStrips(const simcore::MapFrameLink& Link)
 			Normals[K].Add(Up);
 			Uvs[K].Add(FVector2D(Along / 10.0, 0.0));
 			Uvs[K].Add(FVector2D(Along / 10.0, 1.0));
+			if (Layer >= 0)
+			{
+				SurfaceSlices.Emplace(Layer, Detail);
+				SurfaceSlices.Emplace(Layer, Detail);
+			}
 		}
-		for (int32 i = 0; i + 1 < N; ++i)
-		{
-			const int32 L0 = Base + 2 * i, R0 = L0 + 1, L1 = L0 + 2, R1 = L0 + 3;
-			Tris[K].Append({L0, R0, L1, R0, R1, L1});  // facing up, as the ground's
-		}
+		const int32 Pairs = (Verts[K].Num() - Base) / 2;
+		StripTriangles(Base,Pairs,Verts[K],Normals[K],Uvs[K],Tris[K],Layer >= 0 ? &SurfaceSlices : nullptr,&Gaps);
 	};
 	const simcore::MapData& M = *Map;
 	// A road or track on a slope (terrain roadmap A.3.18, the look target's K8): each edge on the ground under it, at the
@@ -1741,15 +2251,74 @@ void ASimMapActor::BuildStrips(const simcore::MapFrameLink& Link)
 		}
 		return D;
 	};
-	for (const simcore::MapStrip& Raw : M.Layout().strips)
+	// ENU shoreline frames are local to one berth. Keep small fittings
+	// separate from the skyline and from the driving surface.
+	if (Plan)
+	{
+		int32 BerthCount=0;
+		for (const auto& Q:Plan->quays)
+		{
+			const auto Toe=Q.Point(0,84);
+			const auto Geo=simcore::scenery::RiverTerminal(Q,M.GroundHeight(Toe.east_m,Toe.north_m)+.13);
+			const FVector Anchor=ToUnreal(Link.GroundPoint(Q.e,Q.n,Q.deck));
+			simcore::Vec3 East,North,Vertical;
+			Link.AxesAt(Q.e,Q.n,East,North,Vertical);
+			const double Cos=FMath::Cos(Q.angle),Sin=FMath::Sin(Q.angle);
+			const auto DrawPort=[&](const simcore::scenery::TriMesh& Shape,bool bFittings)
+			{
+				auto* Dock=NewObject<UProceduralMeshComponent>(this);
+				Dock->SetupAttachment(Root);
+				Dock->SetCastShadow(true);
+				Dock->bUseAsyncCooking=false;
+				Dock->bUseComplexAsSimpleCollision=true;
+				Dock->SetCollisionProfileName(TEXT("BlockAll"));
+				const bool bPhysical=bCollision && !bFittings;
+				Dock->SetCollisionEnabled(bPhysical ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
+				Dock->SetCullDistance(bFittings ? 190000.f : 2200000.f);
+				Dock->RegisterComponent();
+				Dock->SetWorldLocation(Anchor);
+				AssetParts.Add(Dock);
+				const auto SectionOf=[&](const simcore::scenery::TriMesh& Mesh,int32 Index)
+				{
+					TArray<FVector> Positions,Directions;
+					TArray<int32> Elements;
+					TArray<FLinearColor> Tints;
+					for (std::size_t i=0;i<Mesh.positions.size();++i)
+					{
+						const auto& P=Mesh.positions[i];
+						const auto Point=Q.Point(P.x,P.y);
+						Positions.Add(ToUnreal(Link.GroundPoint(Point.east_m,Point.north_m,Q.deck+P.z))-Anchor);
+						const auto& Direction=Mesh.normals[i];
+						Directions.Add(DirToUnreal(East*(Direction.x*Cos-Direction.y*Sin)+
+							North*(Direction.x*Sin+Direction.y*Cos)+Vertical*Direction.z));
+						Tints.Add(Linear(Mesh.colours[i]));
+					}
+					for (auto J:Mesh.indices) Elements.Add(static_cast<int32>(J));
+					Dock->CreateMeshSection_LinearColor(Index,Positions,Elements,Directions,TArray<FVector2D>(),
+						Tints,TArray<FProcMeshTangent>(),Index==1);
+				};
+				SectionOf(Shape,0);
+				Dock->SetMaterial(0,FSimMapAssets::Material());
+				if (bPhysical)
+				{
+					SectionOf(Geo.collision,1);
+					Dock->SetMeshSectionVisible(1,false);
+				}
+			};
+			DrawPort(Geo.structure,false);
+			DrawPort(Geo.fittings,true);
+			++BerthCount;
+		}
+		UE_LOG(LogSAM3D,Log,TEXT("Pannonia: %d river terminals with freight aprons"),BerthCount);
+	}
+	const auto Drives=simcore::scenery::ServiceDrives(M,Plan);
+	UE_LOG(LogSAM3D,Log,TEXT("Service drives: %d clear connections"),static_cast<int32>(Drives.size()));
+	const auto DrawStrip=[&](const simcore::MapStrip& Raw)
 	{
 		const int32 K = static_cast<int32>(Raw.surface);
-		if (Raw.points.size() < 2)
-		{
-			continue;
-		}
+		if (Raw.points.size() < 2) return;
 		const bool bWater = Raw.surface == simcore::MapSurface::Water;
-		const simcore::MapStrip S = bWater ? Raw : Densify(Raw);
+		const simcore::MapStrip S = bWater ? simcore::scenery::StreamSurface(Raw) : Densify(Raw);
 		const double Half = 0.5 * S.width_m;
 		const auto OnStrip = [&M, bWater](const simcore::Vec3& P, double E, double N, bool)
 		{
@@ -1760,7 +2329,19 @@ void ASimMapActor::BuildStrips(const simcore::MapFrameLink& Link)
 			const double Lift = P.z - M.GroundHeight(P.x, P.y);
 			return Lift >= OnDeckM ? P.z : M.GroundHeight(E, N) + Lift;
 		};
-		Ribbon(S, K, -Half, Half, OnStrip);
+		const auto* Skin = Paved ? Plan->Road(Raw) : nullptr;
+		const int32 DriveLayer=Paved && S.id.rfind("drive_",0)==0 ? 13 : -1;
+		Ribbon(S, K, -Half, Half, OnStrip, Skin ? Skin->layer : DriveLayer, Skin ? Skin->detail : -1);
+		if (Skin)
+		{
+			++Resurfaced;
+			const auto Edge = [&OnStrip](const simcore::Vec3& P, double E, double N, bool) { return OnStrip(P,E,N,false) + 0.025; };
+			for (const auto& Band : Skin->bands)
+			{
+				Ribbon(S,K,Half,Half+Band.width,Edge,Band.layer,-1,&Band);
+				Ribbon(S,K,-Half-Band.width,-Half,Edge,Band.layer,-1,&Band);
+			}
+		}
 		// A village pond's water (A.3.34) is a rectangle its ground's bowl clips to its shape: its banks are the ground's own
 		// (the wet margin, A.3.35), not a river's ribbons along the rectangle's sides.
 		if (S.surface == simcore::MapSurface::Water && S.id.rfind("pond_", 0) != 0)
@@ -1778,6 +2359,45 @@ void ASimMapActor::BuildStrips(const simcore::MapFrameLink& Link)
 			const auto ShoulderAt = [&OnStrip](const simcore::Vec3& P, double E, double N, bool bInner) { return OnStrip(P, E, N, bInner) - 0.06; };  // under the surface
 			Ribbon(S, Shoulder, -Half - ShoulderM, Half + ShoulderM, ShoulderAt);
 		}
+	};
+	for (const auto& Raw:M.Layout().strips) DrawStrip(Raw);
+	for (const auto& Raw:Drives) DrawStrip(Raw);
+	if (Paved)
+	{
+		for (const auto& Patch : Plan->patches)
+		{
+			const double X = FMath::Cos(Patch.angle), Y = FMath::Sin(Patch.angle);
+			const bool bStamp = Patch.role == "stamp";
+			const bool bTile=Patch.role=="ground" || Patch.role=="border";
+			const double Lift = bTile ? (Patch.role=="border" ? .102 : .067) :
+				(Patch.role=="port_drive" ? .13 : (bStamp ? .21 : FMath::Max(.135, Patch.h - M.GroundHeight(Patch.e,Patch.n) + .05)));
+			const int32 Across = FMath::Max(1, FMath::CeilToInt(Patch.width / 3.0));
+			const int32 Along = FMath::Max(1, FMath::CeilToInt(Patch.length / 3.0));
+			const int32 Base = Verts[Layered].Num();
+			simcore::Vec3 A,B,Up;
+			Link.AxesAt(Patch.e, Patch.n, A,B,Up);
+			for (int32 I = 0; I <= Along; ++I)
+			{
+				for (int32 J = 0; J <= Across; ++J)
+				{
+					const double U = double(I)/Along, V = double(J)/Across;
+					// Extend the gravel beneath the ramp so angled junctions meet at both edges.
+					const double DX = (U-.5)*Patch.length - (Patch.role=="port_drive" ? 3.*(1.-U) : 0.);
+					const double DY = (V-.5)*Patch.width;
+					const double E = Patch.e + X*DX + Y*DY, N = Patch.n + Y*DX - X*DY;
+					Verts[Layered].Add(ToUnreal(Link.GroundPoint(E,N,M.GroundHeight(E,N)+Lift)));
+					Normals[Layered].Add(DirToUnreal(Up));
+					Uvs[Layered].Emplace(U*Patch.repeat,bTile ? V*Patch.width*.5 : V);
+					SurfaceSlices.Emplace(Patch.layer,-1);
+					if (I < Along && J < Across)
+					{
+						const int32 L = Base + I*(Across+1) + J, R = L+Across+1;
+						Tris[Layered].Append({L,L+1,R,L+1,R+1,R});
+					}
+				}
+			}
+		}
+		UE_LOG(LogSAM3D,Log,TEXT("Pannonia: surfaced %d live strips, %d patches"),Resurfaced,int32(Plan->patches.size()));
 	}
 	const TArray<FLinearColor> NoColours;
 	const TArray<FProcMeshTangent> NoTangents;
@@ -1786,6 +2406,13 @@ void ASimMapActor::BuildStrips(const simcore::MapFrameLink& Link)
 	{
 		if (Tris[K].Num() == 0)
 		{
+			continue;
+		}
+		if (K == Layered)
+		{
+			const TArray<FVector2D> Empty;
+			Strips->CreateMeshSection_LinearColor(Section,Verts[K],Tris[K],Normals[K],Uvs[K],SurfaceSlices,Empty,Empty,NoColours,NoTangents,false);
+			Strips->SetMaterial(Section++,Paved);
 			continue;
 		}
 		const FLinearColor Colour = K == Shoulder ? FLinearColor(0.30f, 0.28f, 0.23f)
@@ -1820,9 +2447,13 @@ void ASimMapActor::BuildBoxes(const simcore::MapFrameLink& Link)
 	};
 	TMap<FString, FDressed> Dressed;
 	TArray<FString> DressedOrder;  // the order met, so the components are made the same way each time
+	std::set<simcore::scenery::LocationKey> Replaced;
+	if (const auto* Plan = SimPannonia::Resolve(Map))
+		Replaced = SimPannonia::BuildModels(*this, Link, *Plan, bCollision, Parts, BoxCount);
 	const int32 HouseVariants = DressRules ? DressRules->house_variants : simcore::scenery::kHouseVariants;
 	for (const simcore::MapBox& B : Map->Layout().boxes)
 	{
+		if (B.part == simcore::MapPart::Bridge) continue; // BuildBridges owns deck collision.
 		if (B.part == simcore::MapPart::Canopy || B.part == simcore::MapPart::TreeRow)
 		{
 			continue;  // the woods, tree rows and groves are trees and masses (BuildTrees)
@@ -1841,6 +2472,7 @@ void ASimMapActor::BuildBoxes(const simcore::MapFrameLink& Link)
 		const bool bRound = simcore::MapPartIsRound(B.part);
 		const FVector Scale(B.length_m, bRound ? B.length_m : B.width_m, B.height_m);  // the engine's cube and cylinder are 1 m
 		int Variant = 0;
+		if (!Replaced.empty() && Replaced.count(simcore::scenery::Location(simcore::MapPartName(B.part),B.east_m,B.north_m))) continue;
 		const std::string Part = simcore::scenery::BuildingPart(B, Variant, HouseVariants);
 		if (!Part.empty())
 		{
@@ -1900,15 +2532,9 @@ void ASimMapActor::BuildBoxes(const simcore::MapFrameLink& Link)
 		H->SetStaticMesh(simcore::MapPartIsRound(Part) ? Cylinder : Cube);
 		H->SetMaterial(0, ColourMaterial(PartColour(Part)));
 		// The vehicle finds the ground by tracing: only what it can drive on takes the trace (not tree tops or roofs).
-		const bool bSolid = bCollision && (Part == simcore::MapPart::Bridge || Part == simcore::MapPart::Runway || Part == simcore::MapPart::Pad);
+		const bool bSolid = bCollision && (Part == simcore::MapPart::Runway || Part == simcore::MapPart::Pad);
 		H->SetCollisionEnabled(bSolid ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
 		H->SetCastShadow(Part != simcore::MapPart::Marsh && Part != simcore::MapPart::Pad && Part != simcore::MapPart::Runway);
-		if (Part == simcore::MapPart::Bridge)
-		{
-			// A bridge is drawn as its deck, parapets and piers (BuildBridges); its box stays, unseen, for the traces.
-			H->SetVisibility(false);
-			H->SetCastShadow(false);
-		}
 		H->RegisterComponent();
 		H->AddInstances(Instances[K], false, true);
 		Parts.Add(H);
@@ -2025,6 +2651,9 @@ void ASimMapActor::BuildTrees(const simcore::MapFrameLink& Link)
 	constexpr double MassTileM = 2000.0;
 	for (const simcore::scenery::CanopyMass& C : Dr.masses)
 	{
+		// Distant crowns follow terrain per pixel. Keep the old meshes on machines
+		// without the material or its far mask. Local tree instances remain unchanged.
+		if (bLandscapeCanopy) break;
 		simcore::Vec3 Ae, An, Au;
 		Link.AxesAt(C.east_m, C.north_m, Ae, An, Au);
 		const FVector Forward = DirToUnreal(Ae * FMath::Sin(C.heading_rad) + An * FMath::Cos(C.heading_rad));
@@ -2039,7 +2668,31 @@ void ASimMapActor::BuildTrees(const simcore::MapFrameLink& Link)
 		}
 		else
 		{
-			Masses[C.variant % simcore::scenery::kCanopyMassVariants].Add(Xf);
+			// Let neighbouring stands overlap. Two irregular crowns follow each
+			// slope independently instead of floating on a single 400 m plane.
+			const uint64 Key = simcore::noise::Mix64(static_cast<uint64>(FMath::RoundToInt64(C.east_m)) * 7919ull
+				^ static_cast<uint64>(FMath::RoundToInt64(C.north_m)));
+			const double Angle = (Key & 65535u) * (2.0 * UE_DOUBLE_PI / 65536.0);
+			const double Span = FMath::Min(C.length_m, C.width_m);
+			const int32 Crowns = Span > 200.0 ? 2 : 1;
+			for (int32 I = 0; I < Crowns; ++I)
+			{
+				const double Offset = Crowns == 1 ? 0.0 : Span * (I == 0 ? 0.19 : -0.21);
+				const double E = C.east_m + Offset * FMath::Cos(Angle);
+				const double N = C.north_m + Offset * FMath::Sin(Angle);
+				const double R = 0.32 * Span;
+				const auto H = [&](double X, double Y) { return Map->GroundHeight(X, Y); };
+				const double GE = (H(E + R, N) - H(E - R, N)) / (2.0 * R);
+				const double GN = (H(E, N + R) - H(E, N - R)) / (2.0 * R);
+				const FVector Normal = DirToUnreal(Au - Ae * GE - An * GN).GetSafeNormal();
+				const double Heading = Angle + 1.1 + 0.65 * I;
+				const FVector Axis = DirToUnreal(Ae * FMath::Sin(Heading) + An * FMath::Cos(Heading));
+				const double Size = Span * (1.05 + 0.22 * ((Key >> (16 + 8 * I)) & 255u) / 255.0);
+				const double Height = C.height_m * (I == 0 ? 1.0 : 0.84);
+				const FVector Centre = ToUnreal(Link.GroundPoint(E, N, H(E, N) + Height * 0.35));
+				Masses[(C.variant + I) % simcore::scenery::kCanopyMassVariants].Emplace(
+					FRotationMatrix::MakeFromZX(Normal, Axis).ToQuat(), Centre, FVector(Size, Size * 0.84, Height * 1.3));
+			}
 		}
 	}
 	const simcore::scenery::TreeTintRgb MassTint = bTints ? simcore::scenery::MassTintOn(Seasons, Day) : simcore::scenery::TreeTintRgb{{1.0f, 1.0f, 1.0f}};
@@ -2084,7 +2737,7 @@ void ASimMapActor::BuildTrees(const simcore::MapFrameLink& Link)
 	// The trees inside the map proper's woods (A.3.19) in components of their own, drawn only as far as InteriorTreeDistanceM.
 	TArray<FTransform> Trees[TreeKinds], Inside[TreeKinds];
 	TArray<FLinearColor> TreeTints[TreeKinds], InsideTints[TreeKinds];
-	for (const simcore::scenery::TreeInstance& T : Dr.trees)
+	const auto Plant=[&](const simcore::scenery::TreeInstance& T)
 	{
 		simcore::Vec3 Ae, An, Au;
 		Link.AxesAt(T.east_m, T.north_m, Ae, An, Au);
@@ -2098,7 +2751,16 @@ void ASimMapActor::BuildTrees(const simcore::MapFrameLink& Link)
 			const simcore::scenery::TreeTintRgb C = simcore::scenery::TreeTintOn(Seasons, K, T.east_m, T.north_m, Day);
 			(T.interior != 0 ? InsideTints : TreeTints)[K].Add(FLinearColor(C[0], C[1], C[2]));
 		}
-	}
+	};
+	const auto* Plan=SimPannonia::Resolve(Map);
+	const auto Drives=simcore::scenery::ServiceDrives(*Map,Plan);
+	simcore::mapgeo::SegmentIndex Developed(48);
+	simcore::scenery::ReserveDevelopedGround(Developed,Plan,Drives,true);
+	for (const auto& T:Dr.trees)
+		if (!Developed.Near(T.east_m,T.north_m,1.8)) Plant(T);
+	const auto StreetTrees=simcore::scenery::TownTrees(*Map,Plan,Drives);
+	for (const auto& T:StreetTrees) Plant(T);
+	UE_LOG(LogSAM3D,Log,TEXT("Town trees: %d along streets, gardens and banks"),static_cast<int32>(StreetTrees.size()));
 	for (int32 K = 0; K < TreeKinds; ++K)
 	{
 		const FString PartName = FString(TEXT("tree_")) + UTF8_TO_TCHAR(simcore::scenery::TreeKindName(static_cast<simcore::scenery::TreeKind>(K)));
@@ -2182,64 +2844,103 @@ void ASimMapActor::BuildTrees(const simcore::MapFrameLink& Link)
 	}
 }
 
+// Bind the model by position. Clipped district lines can number the same
+// river crossings differently from the full navigation graph.
+static std::string RoadCrossingId(const simcore::ScenarioRunner* Runner,const simcore::MapCrossing& C)
+{
+	if (!Runner || !Runner->Nav() || C.rail) return {};
+	double Distance=0;
+	const auto* Crossing=Runner->Nav()->Graph().NearestCrossing(C.at,&Distance);
+	return Crossing && Distance<30.0 ? Crossing->id : std::string{};
+}
+
+bool ASimMapActor::SetBridgeDestroyed(const FString& Key, bool bDestroyed)
+{
+	if (!Map || !GroundLink || !GetWorld()) return false;
+	USimWorldSubsystem* Sim=GetWorld()->GetSubsystem<USimWorldSubsystem>();
+	auto* Runner=Sim ? Sim->GetScenarioRunner() : nullptr;
+	for (const auto& C : Map->Layout().crossings)
+	{
+		if (Key!=UTF8_TO_TCHAR(C.key.c_str())) continue;
+		const auto Id=RoadCrossingId(Runner,C);
+		if (!Id.empty())
+		{
+			Runner->SetCrossingDown(Id,bDestroyed,"map/"+C.key+"/"+std::to_string(Runner->Time()));
+		}
+		else
+		{
+			// A rail span, or a map without a session road graph.
+			if (bDestroyed) LocalCuts.Add(Key);
+			else LocalCuts.Remove(Key);
+		}
+		BuildBridges(*GroundLink);
+		const auto Index=static_cast<int32>(&C-Map->Layout().crossings.data());
+		return BridgeCuts.IsValidIndex(Index) && BridgeCuts[Index]==bDestroyed;
+	}
+	return false;
+}
+
 void ASimMapActor::BuildBridges(const simcore::MapFrameLink& Link)
 {
-	// Each crossing's bridge (roadmap R6, simcore/scenery/map_meshes.hpp BridgeMesh): the deck from end to end at the
-	// crossing's height, its parapets and its piers down into the river's bed, in one mesh of the map's vertex colours.
-	// The deck's box (BuildBoxes) stays, unseen, for the traces that find the deck.
-	const simcore::MapData& M = *Map;
-	TArray<FVector> Verts;
-	TArray<int32> Tris;
-	TArray<FVector> Normals;
-	TArray<FLinearColor> Colours;
-	for (const simcore::MapCrossing& C : M.Layout().crossings)
+	const auto& Crossings=Map->Layout().crossings;
+	const int32 Count=static_cast<int32>(Crossings.size());
+	USimWorldSubsystem* Sim=GetWorld() ? GetWorld()->GetSubsystem<USimWorldSubsystem>() : nullptr;
+	const auto* Runner=Sim ? Sim->GetScenarioRunner() : nullptr;
+	if (Bridges.Num()!=Count)
 	{
-		double Width = 8.0;
-		for (const simcore::MapBox& B : M.Layout().boxes)
-		{
-			if (B.part == simcore::MapPart::Bridge && FMath::Abs(B.east_m - C.at.east_m) < 0.5 && FMath::Abs(B.north_m - C.at.north_m) < 0.5)
-			{
-				Width = B.width_m;
-				break;
-			}
-		}
-		const double Se = FMath::Sin(C.heading_rad), Sn = FMath::Cos(C.heading_rad);
-		const simcore::Vec3 EndA(C.at.east_m - Se * C.half_length_m, C.at.north_m - Sn * C.half_length_m, C.deck_m);
-		const simcore::Vec3 EndB(C.at.east_m + Se * C.half_length_m, C.at.north_m + Sn * C.half_length_m, C.deck_m);
-		const simcore::scenery::TriMesh T = simcore::scenery::BridgeMesh(EndA, EndB, M.GroundHeight(C.at.east_m, C.at.north_m), Width);
-		if (T.Empty())
-		{
-			continue;
-		}
+		Bridges.SetNum(Count);
+		BridgeCuts.Init(false,Count);
+	}
+	for (int32 I=0; I<Count; ++I)
+	{
+		const auto& C=Crossings[I];
+		const auto Id=RoadCrossingId(Runner,C);
+		const bool bDown=Id.empty() ? LocalCuts.Contains(UTF8_TO_TCHAR(C.key.c_str())) :
+			Runner->Nav()->Truth().Down(Id,Runner->Time()/3600.0)!=nullptr;
+		if (Bridges[I] && bDown==BridgeCuts[I]) continue;
+		BridgeCuts[I]=bDown;
+		// One collision body per crossing. Remove the previous body completely
+		// so no asynchronous cook or hidden static instance can span the gap.
+		if (Bridges[I]) Bridges[I]->DestroyComponent();
+		auto* Component=NewObject<UProceduralMeshComponent>(this);
+		Bridges[I]=Component;
+		Component->SetupAttachment(Root);
+		Component->SetCastShadow(true);
+		Component->bUseAsyncCooking=false;
+		Component->bUseComplexAsSimpleCollision=true;
+		Component->SetCollisionProfileName(TEXT("BlockAll"));
+		Component->SetCollisionEnabled(bCollision ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
+		Component->RegisterComponent();
+		const auto Geometry=simcore::scenery::MakeBridge(C,[this](double E,double N){return Map->GroundHeight(E,N);},bDown);
 		simcore::Vec3 Ae, An, Au;
-		Link.AxesAt(C.at.east_m, C.at.north_m, Ae, An, Au);
-		const int32 Base = Verts.Num();
-		for (std::size_t i = 0; i < T.positions.size(); ++i)
+		Link.AxesAt(C.at.east_m,C.at.north_m,Ae,An,Au);
+		// Mesh vertices remain local to the crossing even at the far border.
+		const FVector Mid=ToUnreal(Link.GroundPoint(C.at.east_m,C.at.north_m,C.deck_m));
+		Component->SetWorldLocation(Mid);
+		const auto Section=[&](int32 Index,const simcore::scenery::TriMesh& T)
 		{
-			const simcore::Vec3& P = T.positions[i];
-			const simcore::Vec3& Nrm = T.normals[i];
-			Verts.Add(ToUnreal(Link.GroundPoint(EndA.x + P.x, EndA.y + P.y, EndA.z + P.z)));
-			Normals.Add(DirToUnreal(Ae * Nrm.x + An * Nrm.y + Au * Nrm.z));
-			Colours.Add(Linear(T.colours[i]));
-		}
-		// simcore's winding (outward by (b - a) x (c - a) in east, north, up) is the ground's here: east and north become
-		// Unreal's Y and X, as the ground's triangles {A, B east, C north} face up.
-		for (const std::uint32_t I : T.indices)
+			TArray<FVector> Verts,Normals;
+			TArray<int32> Tris;
+			TArray<FLinearColor> Colours;
+			for (std::size_t J=0; J<T.positions.size(); ++J)
+			{
+				const auto& P=T.positions[J];
+				const auto& Nrm=T.normals[J];
+				Verts.Add(ToUnreal(Link.GroundPoint(P.x,P.y,P.z))-Mid);
+				Normals.Add(DirToUnreal(Ae*Nrm.x+An*Nrm.y+Au*Nrm.z));
+				Colours.Add(Linear(T.colours[J]));
+			}
+			for (const auto J:T.indices) Tris.Add(static_cast<int32>(J));
+			Component->CreateMeshSection_LinearColor(Index,Verts,Tris,Normals,TArray<FVector2D>(),Colours,TArray<FProcMeshTangent>(),Index==1);
+		};
+		Section(0,Geometry.detail);
+		Component->SetMaterial(0,FSimMapAssets::Material());
+		if (bCollision)
 		{
-			Tris.Add(Base + static_cast<int32>(I));
+			Section(1,Geometry.collision);
+			Component->SetMeshSectionVisible(1,false);
 		}
 	}
-	if (Tris.Num() == 0)
-	{
-		return;
-	}
-	Bridges = NewObject<UProceduralMeshComponent>(this, TEXT("MapBridges"));
-	Bridges->SetupAttachment(Root);
-	Bridges->SetCastShadow(true);
-	Bridges->RegisterComponent();
-	Bridges->CreateMeshSection_LinearColor(0, Verts, Tris, Normals, TArray<FVector2D>(), Colours, TArray<FProcMeshTangent>(), false);
-	Bridges->SetMaterial(0, FSimMapAssets::Material());
-	Bridges->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 }
 
 void ASimMapActor::BuildCrops(const simcore::MapFrameLink& Link, const FString& DataDirectory)
@@ -2390,7 +3091,8 @@ void ASimMapActor::BuildCountry(const FVector& FrameOriginLonLatAlt)
 		FLinearColor Channel;  // the ribbon texture's channel (RibbonMaterial)
 		float Roughness = 0.85f;
 	};
-	FKind Kinds[5];  // water, main roads, other roads, railways, pipelines and the border
+	auto* CountryRoads = SimPannonia::Resolve(Map) ? SimPannonia::RoadMaterial() : nullptr;
+	FKind Kinds[11];  // water, main roads, other roads, railways, pipelines and the border
 	Kinds[0].Colour = SurfaceColour(simcore::MapSurface::Water);
 	Kinds[1].Colour = SurfaceColour(simcore::MapSurface::MainRoad);
 	Kinds[2].Colour = SurfaceColour(simcore::MapSurface::Road);
@@ -2402,8 +3104,147 @@ void ASimMapActor::BuildCountry(const FVector& FrameOriginLonLatAlt)
 	Kinds[2].Channel = FLinearColor(1, 0, 0, 0);
 	Kinds[3].Channel = FLinearColor(0, 0, 1, 0);
 	Kinds[4].Channel = FLinearColor(0, 1, 0, 0);
-	const auto Ribbon = [&](const std::vector<simcore::MapPoint>& Points, double Width, FKind& K, bool bClosed)
+	// Short extruded portal hoods hide the point where the constant-grade
+	// deck meets the height field. Geometry is in the country frame in metres.
+	Kinds[5].Colour = FLinearColor(.245f, .231f, .202f);
+	Kinds[6].Colour = FLinearColor(.009f, .009f, .008f);
+	Kinds[7].Colour = FLinearColor(.104f, .086f, .064f);
+	Kinds[8].Colour = FLinearColor(.046f, .034f, .024f);
+	Kinds[9].Colour = FLinearColor(.245f, .229f, .207f);
+	Kinds[10].Colour = FLinearColor(.084f, .081f, .067f);
+	const auto Portal = [&](const simcore::scenery::PassTunnel& Bore, double Width, bool bEast, bool bRail)
 	{
+		const auto& Mouth = bEast ? Bore.east : Bore.west;
+		if (UnderMap(Mouth.east_m, Mouth.north_m, 0.0)) return;
+		const double Sign = bEast ? -1.0 : 1.0;
+		const double X = Sign * (Bore.east.east_m - Bore.west.east_m) / Bore.Length();
+		const double Y = Sign * (Bore.east.north_m - Bore.west.north_m) / Bore.Length();
+		const double R = Width * .56, Spring = Width * .20;
+		const auto Pos = [&](double Along, double Across, double Up)
+		{
+			const double E = Mouth.east_m + X * Along - Y * Across;
+			const double N = Mouth.north_m + Y * Along + X * Across;
+			const double Deck = FMath::Min(Bore.Level(E), GroundOf(Mouth.east_m + X * Along, Mouth.north_m + Y * Along));
+			return PointOf(E, N, Deck + Up);
+		};
+		const FVector PortalUp = (Pos(0,0,1) - Pos(0,0,0)).GetSafeNormal();
+		const auto Quad = [&](int Index, FVector A, FVector B, FVector C, FVector Dp)
+		{
+			FKind& K = Kinds[Index];
+			const int32 V = K.Verts.Num();
+			FVector Normal = FVector::CrossProduct(C - A, B - A).GetSafeNormal();
+			// The flanks are mirrored and the direction reverses at the far
+			// entrance. Exposed slopes and track beds must face the sky.
+			if (Index >= 7 && FVector::DotProduct(Normal, PortalUp) < 0.0) Normal = -Normal;
+			K.Verts.Append({A, B, C, Dp});
+			for (int J = 0; J < 4; ++J) { K.Normals.Add(Normal); K.Uvs.Add(FVector2D::ZeroVector); }
+			K.Tris.Append({V,V+1,V+2,V,V+2,V+3,V+2,V+1,V,V+3,V+2,V});
+		};
+		// The roof is recessed into a stone embankment. The centre strip
+		// meets a dark deck before the sampled ground occludes the bore.
+		const auto Bed = [&](double S, double T, double Z)
+		{
+			const double E = Mouth.east_m + X*S, N = Mouth.north_m + Y*S;
+			const double H = FMath::Max3(GroundOf(E,N),GroundOf(E-Y*Width*.5,N+X*Width*.5),
+				GroundOf(E+Y*Width*.5,N-X*Width*.5));
+			return PointOf(E-Y*T,N+X*T,H+Z);
+		};
+		// Widen the shoulder towards each retaining wall to keep crops
+		// outside the approach. Keep the running surface above the verge.
+		for (int J = -59; J < -19; ++J)
+		{
+			const double S = J*2.0;
+			const auto Verge = [&](double Dp, double Side)
+			{
+				const double Expansion = FMath::Clamp((Dp+118.0)/50.0,0.0,1.0);
+				const double Span = (R+2.2)*FMath::Clamp(1.0 - (Dp+38.0)*.012,1.0,1.36);
+				return Bed(Dp,Side*FMath::Lerp(Width*.49,Span,Expansion),.065);
+			};
+			Quad(7,Verge(S,-1),Verge(S,1),Verge(S+2,1),Verge(S+2,-1));
+		}
+		for (int J = -20; J < 9; ++J)
+		{
+			const double S = J*2.0;
+			Quad(6,Bed(S,-R,.19),Bed(S,R,.19),Bed(S+2,R,.19),Bed(S+2,-R,.19));
+		}
+		for (double Side : {-1.0, 1.0})
+		{
+			const double W = Side * (R+2.2);
+			for (int J = 0; J < 12; ++J)
+			{
+				const double A = -37.0 + J*18.0, B = A+18.0;
+				const double Flare = R * 2.6;
+				const auto Shoulder = [&](double S, double F)
+				{
+					const double Across = W*F + Side * Flare * F*F;
+					const double H = Spring + R + 2.0 - F*F*(Spring+R+6.0);
+					return Pos(S + F*F*16.0, Across, H);
+				};
+				for (int L = 0; L < 4; ++L)
+				{
+					const double U = L*.25, V = U+.25;
+					Quad(7,Shoulder(A,U),Shoulder(B,U),Shoulder(B,V),Shoulder(A,V));
+				}
+				if (J == 0)
+				{
+					for (int L = 0; L < 4; ++L)
+					{
+						const double U = L*.25, V = U+.25;
+						const auto Foot = [&](double F)
+						{
+							const double T = F * UE_DOUBLE_PI * .5;
+							return Pos(-37.1,W * FMath::Sin(T), Spring + (R+2.2)*FMath::Cos(T));
+						};
+						Quad(7,Shoulder(A,U),Shoulder(A,V),Foot(V),Foot(U));
+					}
+				}
+			}
+		}
+		if (bRail)
+		{
+			for (int J = -360; J < 6; ++J)
+			{
+				const double A = J*.66, B = A+.66;
+				Quad(10,Bed(A,-2.1,.235),Bed(A,2.1,.235),Bed(B,2.1,.235),Bed(B,-2.1,.235));
+				Quad(8,Bed(A,-1.36,.265),Bed(A,1.36,.265),Bed(A+.25,1.36,.265),Bed(A+.25,-1.36,.265));
+				for (double Side : {-1.0, 1.0})
+				{
+					const double T = Side*.7175;
+					Quad(9,Bed(A,T-.055,.36),Bed(A,T+.055,.36),Bed(B,T+.055,.36),Bed(B,T-.055,.36));
+					Quad(8,Bed(A,T,.36),Bed(B,T,.36),Bed(B,T,.24),Bed(A,T,.24));
+				}
+			}
+		}
+		const auto Arch = [&](int J, double Along, double Rad)
+		{
+			const double Theta = FMath::Clamp(J, 0, 14) * UE_DOUBLE_PI / 14.0;
+			return Pos(Along, Rad * FMath::Cos(Theta), J < 0 || J > 14 ? -3.0 : Spring + Rad * FMath::Sin(Theta));
+		};
+		for (int J = -1; J <= 14; ++J)
+		{
+			const double Outer = R + 2.2;
+			Quad(5, Arch(J,-38,R), Arch(J+1,-38,R), Arch(J+1,-38,Outer), Arch(J,-38,Outer));
+			Quad(5, Arch(J,-38,Outer), Arch(J+1,-38,Outer), Arch(J+1,270,Outer), Arch(J,270,Outer));
+			Quad(6, Arch(J,-38,R), Arch(J,18,R), Arch(J+1,18,R), Arch(J+1,-38,R));
+			Quad(6, Arch(J,14,R), Arch(J+1,14,R), Pos(14,0,0), Pos(14,0,0));
+		}
+		for (double Side : {-1.0, 1.0})
+		{
+			const double W = Side * (R + 2.2);
+			Quad(5, Pos(-38,W,-4), Pos(-38,W,Spring), Pos(-68,W*1.36,1.2), Pos(-68,W*1.36,-4));
+		}
+	};
+	const auto Ribbon = [&](const std::vector<simcore::MapPoint>& Points, double Width, FKind& K, bool bClosed, const simcore::MapLineDef* River = nullptr, const simcore::MapLineDef* Route = nullptr)
+	{
+		TArray<const simcore::MapCrossing*> Spans;
+		if (Route) for (const auto& C : Map->Layout().crossings) if (C.line_id==Route->id) Spans.Add(&C);
+		const auto Bore = Route ? simcore::scenery::JavorTunnel(*Route, GroundOf) : simcore::scenery::PassTunnel{};
+		if (Bore.valid())
+		{
+			Portal(Bore, Width, false, &K == &Kinds[3]);
+			Portal(Bore, Width, true, &K == &Kinds[3]);
+			UE_LOG(LogSAM3D, Log, TEXT("Javor tunnel %s %.1f m"), UTF8_TO_TCHAR(Route->id.c_str()), Bore.Length());
+		}
 		// Resampled at a quarter of the ground's spacing (at most every 400 m), each point level across at the highest of
 		// the ground under its middle and its two edges; a run is broken where it passes under the map.
 		if (Points.size() < 2)
@@ -2417,8 +3258,14 @@ void ASimMapActor::BuildCountry(const FVector& FrameOriginLonLatAlt)
 			const simcore::MapPoint& A = Points[i];
 			const simcore::MapPoint& B = Points[(i + 1) % Points.size()];
 			const double L = FMath::Sqrt(FMath::Square(B.east_m - A.east_m) + FMath::Square(B.north_m - A.north_m));
-			const double Every = FMath::Min(400.0, 0.25 * SpacingAt(A.east_m, A.north_m));
-			const int32 Steps = FMath::Max(1, static_cast<int32>(FMath::CeilToDouble(L / Every)));
+			double Every = FMath::Min(400.0, 0.25 * SpacingAt(A.east_m, A.north_m));
+			for (const auto* C:Spans)
+			{
+				if (simcore::mapgeo::DistToSegment(C->at.east_m,C->at.north_m,A.east_m,A.north_m,B.east_m,B.north_m)<C->half_length_m+180.0)
+					Every=FMath::Min(Every,12.5);
+			}
+			const bool bThrough = Bore.valid() && A.east_m <= Bore.west.east_m && B.east_m >= Bore.east.east_m;
+			const int32 Steps = FMath::Max(1, static_cast<int32>(FMath::CeilToDouble(L / (bThrough ? 3.0 : Every))));
 			for (int32 s = 0; s < Steps; ++s)
 			{
 				const double T = static_cast<double>(s) / Steps;
@@ -2448,7 +3295,13 @@ void ASimMapActor::BuildCountry(const FVector& FrameOriginLonLatAlt)
 				const double Dx = Qb.east_m - Qa.east_m, Dy = Qb.north_m - Qa.north_m, L = FMath::Max(FMath::Sqrt(Dx * Dx + Dy * Dy), 1e-6);
 				const double Re = Dy / L, Rn = -Dx / L, Half = 0.5 * Width;
 				const double El = Q.east_m - Re * Half, Nl = Q.north_m - Rn * Half, Er = Q.east_m + Re * Half, Nr = Q.north_m + Rn * Half;
-				const double H = FMath::Max3(GroundOf(Q.east_m, Q.north_m), GroundOf(El, Nl), GroundOf(Er, Nr)) + Lift;
+				double H = 0.0, Distance = 0.5;
+				if (!River || !River->StageAt(Q.east_m, Q.north_m, Distance, H))
+				{
+					H = FMath::Max3(GroundOf(Q.east_m, Q.north_m), GroundOf(El, Nl), GroundOf(Er, Nr)) + Lift;
+					if (Bore.valid() && Q.east_m >= Bore.west.east_m && Q.east_m <= Bore.east.east_m)
+						H = Bore.Level(Q.east_m) + Lift;
+				}
 				simcore::Vec3 Ae, An, Au;
 				Link.AxesAt(Q.east_m, Q.north_m, Ae, An, Au);
 				K.Verts.Add(PointOf(El, Nl, H));
@@ -2458,11 +3311,17 @@ void ASimMapActor::BuildCountry(const FVector& FrameOriginLonLatAlt)
 				K.Uvs.Add(FVector2D(Along / 10.0, 0.0));
 				K.Uvs.Add(FVector2D(Along / 10.0, 1.0));
 			}
-			for (int32 i = 0; i < To - From; ++i)
+			TArray<uint8> Gaps;
+			if (Spans.Num()) for (int32 J=From; J<To; ++J)
 			{
-				const int32 L0 = Base + 2 * i, R0 = L0 + 1, L1 = L0 + 2, R1 = L0 + 3;
-				K.Tris.Append({L0, R0, L1, R0, R1, L1});
+				const auto& A=P[J];
+				const auto& B=P[J+1];
+				bool bCovered=false;
+				for (const auto* C:Spans) bCovered |= simcore::scenery::BridgeReplaces(*C,
+					.5*(A.east_m+B.east_m),.5*(A.north_m+B.north_m));
+				Gaps.Add(bCovered);
 			}
+			StripTriangles(Base,To-From+1,K.Verts,K.Normals,K.Uvs,K.Tris,nullptr,&Gaps);
 		};
 		for (int32 i = 0; i < static_cast<int32>(P.size()); ++i)
 		{
@@ -2488,16 +3347,16 @@ void ASimMapActor::BuildCountry(const FVector& FrameOriginLonLatAlt)
 	};
 	for (const simcore::MapLineDef& L : Cd.ground.rivers)
 	{
-		Ribbon(L.points, FMath::Max(L.width_m, 60.0), Kinds[0], false);
+		Ribbon(L.points, FMath::Max(L.width_m, 35.0), Kinds[0], false, &L);
 	}
 	for (const simcore::MapLineDef& L : Cd.ground.roads)
 	{
 		const bool bMain = L.line_class == "main";
-		Ribbon(L.points, bMain ? 30.0 : 18.0, Kinds[bMain ? 1 : 2], false);
+		Ribbon(L.points, CountryRoads ? (bMain ? 9.0 : 6.5) : (bMain ? 30.0 : 18.0), Kinds[bMain ? 1 : 2], false, nullptr, &L);
 	}
 	for (const simcore::MapLineDef& L : Cd.ground.railways)
 	{
-		Ribbon(L.points, 14.0, Kinds[3], false);
+		Ribbon(L.points, L.id == "r_northeast" ? 7.0 : 14.0, Kinds[3], false, nullptr, &L);
 	}
 	for (const simcore::MapLineDef& L : Cd.pipelines)
 	{
@@ -2559,8 +3418,18 @@ void ASimMapActor::BuildCountry(const FVector& FrameOriginLonLatAlt)
 		{
 			continue;
 		}
+		if (CountryRoads && (&K == &Kinds[1] || &K == &Kinds[2]))
+		{
+			const bool bMain = &K == &Kinds[1];
+			TArray<FVector2D> SurfaceSlices;
+			SurfaceSlices.Init(bMain ? FVector2D(12,0) : FVector2D(13,1), K.Verts.Num());
+			const TArray<FVector2D> Empty;
+			CountryStrips->CreateMeshSection_LinearColor(Section,K.Verts,K.Tris,K.Normals,K.Uvs,SurfaceSlices,Empty,Empty,NoColours,NoTangents,false);
+			CountryStrips->SetMaterial(Section++,CountryRoads);
+			continue;
+		}
 		CountryStrips->CreateMeshSection_LinearColor(Section, K.Verts, K.Tris, K.Normals, K.Uvs, NoColours, NoTangents, false);
-		CountryStrips->SetMaterial(Section, RibbonMaterial(K.Colour, K.Channel, K.Roughness));
+		CountryStrips->SetMaterial(Section, &K >= &Kinds[5] ? ColourMaterial(K.Colour) : RibbonMaterial(K.Colour, K.Channel, K.Roughness));
 		++Section;
 	}
 
@@ -2577,6 +3446,10 @@ void ASimMapActor::BuildCountry(const FVector& FrameOriginLonLatAlt)
 		}
 		// A town the map lays out itself in a detail area (the capital, roadmap R6) is drawn with the map's boxes.
 		bool bLaidByMap = false;
+		for (const simcore::MapSettlementDef& Laid : Map->Def().settlements)
+		{
+			bLaidByMap = bLaidByMap || Laid.id == S.id;
+		}
 		for (const simcore::MapSettlementDef& Laid : Map->Def().detail_settlements)
 		{
 			bLaidByMap = bLaidByMap || Laid.id == S.id;
@@ -2681,6 +3554,15 @@ void ASimMapActor::BuildAssets(const FVector& FrameOriginLonLatAlt)
 			Skip.Add(UTF8_TO_TCHAR(Nb.id.c_str()));
 		}
 	}
+	// A theatre symbol can refer to an existing physical site. Keep the
+	// viewpoint, but never overlay the generic scale model on its geometry.
+	const auto HasWorks=[this](const simcore::MapPoint& P,bool bStation)
+	{
+		for (const auto& S:Map->Def().sites)
+			if (S.kind==(bStation ? "station" : "factory") &&
+				FMath::Square(P.east_m-S.centre.east_m)+FMath::Square(P.north_m-S.centre.north_m)<10000.) return true;
+		return false;
+	};
 	const FLinearColor Wreck(0.07f, 0.07f, 0.06f);
 	// One basic model on the ground at (E, N) of the theatre's frame, facing a horizontal direction there: on the ground
 	// the sim samples and the map draws (roadmap R5), down the frame's up.
@@ -2719,6 +3601,30 @@ void ASimMapActor::BuildAssets(const FVector& FrameOriginLonLatAlt)
 		if (Runner != nullptr && O.player)
 		{
 			continue;  // the player's own battery: the scenario's vehicles
+		}
+		const auto Anchor=ToMap.FrameToMap(Pos.x,Pos.y);
+		bool bAlreadyDrawn=(O.kind==ObjectKind::RailJunction && HasWorks(Anchor,true)) ||
+			(O.kind==ObjectKind::Factory && HasWorks(Anchor,false));
+		if (O.kind==ObjectKind::Bridge)
+		{
+			for (const auto& Span:Map->Layout().crossings)
+				if (FMath::Square(Span.at.east_m-Anchor.east_m)+FMath::Square(Span.at.north_m-Anchor.north_m)<900.)
+				{
+					// A map loaded into an existing game inherits its broken spans.
+					// Later scenario events use the same entry point.
+					if (Function<=.05) SetBridgeDestroyed(UTF8_TO_TCHAR(Span.key.c_str()),true);
+					bAlreadyDrawn=true;
+					break;
+				}
+		}
+		if (bAlreadyDrawn)
+		{
+			FSimViewPlace Place;
+			Place.Name=UTF8_TO_TCHAR(O.name.c_str());
+			Place.Location=ToUnreal(MapLink.GroundPoint(Anchor.east_m,Anchor.north_m,Map->GroundHeight(Anchor.east_m,Anchor.north_m)));
+			Place.SizeM=60.;
+			Places.Add(Place);
+			continue;
 		}
 		const std::vector<std::pair<std::string, simcore::Vec3>> Site = Lib->ObjectLayout(ObjectKindName(O.kind), O.defence.system);
 		FVector First = FVector::ZeroVector;
@@ -2771,6 +3677,8 @@ void ASimMapActor::BuildAssets(const FVector& FrameOriginLonLatAlt)
 		}
 		for (const simcore::command::DistrictPiece& P : Pieces)
 		{
+			if (P.position.empty() && (P.model=="hall" || P.model=="station_building" || P.model=="shed" || P.model=="chimney") &&
+				HasWorks(ToMap.FrameToMap(P.pos.x,P.pos.y),P.model=="station_building" || P.model=="shed")) continue;
 			PlaceModel(P.model, P.pos.x, P.pos.y, P.facing, false);
 		}
 	}

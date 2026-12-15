@@ -93,8 +93,11 @@ class Planner:
             if not place:
                 return
             zone = place.kind
-        if b.part == "industrial" and (not place or place.kind not in ("factory", "power_station")):
-            return
+        if b.part=="industrial":
+            if not place or place.kind not in ("factory","power_station","station"):
+                return
+            if place.kind=="station":
+                zone="station"
         profile = self.cfg["profiles"][zone]
         street = self.net.nearby(b.p, profile["frontage_m"], DRIVES)
         # Preserve the host's long axis. Choose the facing end after the model is selected.
@@ -107,10 +110,13 @@ class Planner:
         if self.net.nearby(b.p, 60, {"water"}):
             facts.add("water")
         slot = b.part
+        if b.use in (1,2,3):
+            slot, use = {1: ("retail","shopping_street"), 2: ("civic","parish"), 3: ("civic","town_hall")}[b.use]
+            facts.add(use)
         if slot == "farm":
             slot = "farm_home" if abs(b.length-14) < .01 else "barn"
         if slot == "industrial":
-            slot = "hall" if place.kind == "factory" else "utility"
+            slot = "freight" if zone=="station" else ("hall" if place.kind == "factory" else "utility")
         if slot == "flats":
             # The source adapter has already removed the half-metre foundation.
             # Match scenery::FlatsFloors instead of stretching window rows.
@@ -328,6 +334,15 @@ class Planner:
                 a.z1 < a.z0 and b.z1 > b.z0 for a,b in zip(parts,parts[1:]))
             feature = "wet_track" if hollow else kind
             ribbon, detail = self.cfg["road_roles"][feature]
+            source = self.net.sources[name]
+            if source.startswith("street_"):
+                town=self.zone_at(first.a,self.towns)
+                if town and town.kind=="village":
+                    ribbon,detail=("lane","gravel")
+                elif town and abs(town.p-first.a)<(380 if town.kind=="city" else 170):
+                    ribbon,detail=("square","setts")
+            elif source.startswith("yard_"):
+                ribbon,detail=("slabs","concrete")
             # Retain the sampled Z profile, even on an elevated bridge. U never resets at vertices.
             coords = [xy(seg.a)+[round(seg.z0,4),round(seg.chain/10,5)] for seg in parts]
             end = parts[-1]
@@ -365,16 +380,24 @@ class Planner:
                         side = 1 if role=="pole" or int(dist/spacing)%2 else -1
                         tag = f"{name}/{role}/{dist:g}"
                         kit = self.lib.pick((self.seed,town.name,name),town.kind,role)
+                        if role=="pole" and town.kind=="village" and self.chance(tag,"supply",.06):
+                            kit="P054"
                         if kit:
                             d = seg.width/2 + 1.4 + self.lib.items[kit]["size"][1]/2
                             self.prop(tag,kit,p+seg.u*1j*side*d,seg.u*side,role)
 
     def build(self):
+        from neighbourhoods import Neighbourhoods
+        for a,b,w in self.layout.drives:
+            if abs(b-a)>0:
+                self.reserve(Rect((a+b)/2,(b-a)/abs(b-a),abs(b-a),w+1.))
         self.junctions()
         sites = [s for b in self.layout.hosts if (s := self.building(b))]
         self.signs()
         for site in sites:
             self.frontage(*site)
+        districts=Neighbourhoods(self)
+        districts.run(sites)
         self.routes()
         for site in sites:
             self.dress(*site)
@@ -403,5 +426,6 @@ class Planner:
         return dict(version=self.cfg["version"], date=self.cfg["date"], map=self.layout.district,
                     seed=self.seed, wet=self.wet, tile_m=self.cfg["tile_m"], units="map metres, ASL, CCW from east",
                     unused=reasons, legacy="art/pannonia-roads/compatibility/T_MapRibbon.png",
+                    quays=districts.quays,squares=districts.squares,
                     assets=self.lib.items, usage={k:used[k] for k in self.lib.items}, rejects=dict(self.reject),
                     hosts=self.hosts, roads=self.roads, nodes=self.nodes, openings=self.openings, instances=self.items)

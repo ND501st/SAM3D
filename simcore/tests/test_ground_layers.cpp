@@ -4,10 +4,13 @@
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <set>
 #include <string>
 
-#include "simcore/scenery/far_cover.hpp"
+#include "simcore/scenery/country_surface.hpp"
 #include "simcore/scenery/ground_layers.hpp"
+#include "simcore/scenery/landscape_mask.hpp"
+#include "simcore/scenery/town_trees.hpp"
 #include "simcore/terrain_map.hpp"
 #include "test_framework.hpp"
 
@@ -317,10 +320,81 @@ SC_TEST("far cover: the country's land cover over the far ground at 250 m, its f
     SC_EXPECT(map != nullptr && country != nullptr);
     if (!map || !country) return;
     const auto t0 = std::chrono::steady_clock::now();
-    const CoverGrid far = BakeFarCover(*map, *country, Dressing());
+    MapDressing gardens;
+    const auto local = CountryGardens(*map, Dressing(), &gardens);
+    SC_EXPECT(!gardens.trees.empty());
+    const auto drives = ServiceDrives(*map, nullptr);
+    std::set<std::string> connected_sites;
+    for (const auto& drive : drives) {
+        SC_EXPECT(connected_sites.insert(drive.id).second);
+        SC_EXPECT(drive.points.size()>=2);
+        for (std::size_t i=1; i<drive.points.size(); ++i) {
+            const auto& a=drive.points[i-1];
+            const auto& b=drive.points[i];
+            SC_EXPECT(!map->WaterAt(b.x,b.y));
+            SC_EXPECT(std::abs(a.z-b.z)<=.09*std::hypot(b.x-a.x,b.y-a.y)+1e-8);
+        }
+    }
+    for (const auto& site:map->Def().sites) {
+        if (site.kind=="station" || site.kind=="factory")
+            SC_EXPECT(connected_sites.count("drive_"+site.id)==1);
+    }
+    const auto trees = TownTrees(*map, nullptr, drives);
+    std::printf("    %zu street and garden trees before entrance exclusions\n", trees.size());
+    SC_EXPECT(trees.size()>5000);
+    mapgeo::SegmentIndex paved(64);
+    for (const auto& line : map->Layout().strips) {
+        if (line.surface==MapSurface::Water) continue;
+        std::vector<MapPoint> path;
+        for (const auto& p : line.points) path.push_back({p.x,p.y});
+        paved.Add(path,.5*line.width_m);
+    }
+    for (const auto& t : trees) {
+        SC_EXPECT(!map->WaterAt(t.east_m,t.north_m));
+        SC_EXPECT(!paved.Near(t.east_m,t.north_m,3.5));
+    }
+    const auto report_missing = [](const auto& towns, const auto& connected) {
+        for (const auto& s : towns) {
+            if (!connected.count(s.id)) std::printf("    no side lanes at %s (%s)\n", s.id.c_str(), s.kind.c_str());
+        }
+    };
+    std::set<std::string> places;
+    double lane_m = 0;
+    for (const auto& lane : map->Layout().strips) {
+        if (lane.id.rfind("street_",0)!=0) continue;
+        places.insert(lane.id.substr(7,lane.id.rfind('_')-7));
+        SC_EXPECT(lane.points.size() >= 2);
+        for (std::size_t k = 0; k < lane.points.size(); ++k) {
+            const auto& p = lane.points[k];
+            SC_EXPECT(std::abs(p.z - map->GroundHeight(p.x, p.y) - 0.25) < 1e-6);
+            SC_EXPECT(!map->WaterAt(p.x,p.y));
+            if (k) lane_m += std::hypot(p.x - lane.points[k-1].x, p.y - lane.points[k-1].y);
+        }
+    }
+    std::printf("    %.1f km of lanes through %zu settlements\n", lane_m / 1000.0, places.size());
+    report_missing(map->Def().settlements, places);
+    report_missing(map->Def().detail_settlements, places);
+    SC_EXPECT(places.size() > 50 && lane_m > 500000 && lane_m < 3500000);
+
+    for (const auto& t : gardens.trees) {
+        SC_EXPECT(local.At(t.east_m, t.north_m) == Cover::Field);
+        SC_EXPECT(Dressing().crops[local.CropAt(t.east_m, t.north_m)].id == "pasture");
+    }
+    const CoverGrid far = CountrySurface(*map, *country, Dressing());
+    int high_cells = 0;
+    for (int row = 0; row < far.rows; row += 4) {
+        for (int col = 0; col < far.cols; col += 4) {
+            const auto i = far.Index(col, row);
+            if (far.cover[i] != static_cast<std::uint8_t>(Cover::Field)) continue;
+            if (map->GroundHeight(far.CentreEast(col), far.CentreNorth(row)) < 950.0) continue;
+            SC_EXPECT(Dressing().crops[far.crop[i]].id == "tall_grass");
+            ++high_cells;
+        }
+    }
+    SC_EXPECT(high_cells > 100);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     SC_EXPECT(far.id == "far");
-    SC_EXPECT(far.cols == 1200 && far.rows == 1200 && far.cell_m == 250.0);
+    SC_EXPECT(far.cols == 1440 && far.rows == 1440 && far.cell_m == 250.0);
     SC_EXPECT(far.cover.size() == static_cast<std::size_t>(far.cols) * static_cast<std::size_t>(far.rows));
     std::size_t by_cover[static_cast<std::size_t>(Cover::Count)] = {};
     for (const std::uint8_t c : far.cover) ++by_cover[c];
@@ -356,4 +430,57 @@ SC_TEST("far cover: the country's land cover over the far ground at 250 m, its f
     // A mask baked from it is the same twice (every client).
     const GroundMask a = BakeGroundMask(far, Dressing(), Layers(), 288), b = BakeGroundMask(far, Dressing(), Layers(), 288);
     SC_EXPECT(a.texels == b.texels && a.cols == far.cols);
+}
+
+SC_TEST("realism: gardens, woodland and wet margins trace their own footprints across grid boundaries") {
+    CoverGrid g;
+    g.cols = g.rows = 40;
+    g.cell_m = 20.0;
+    g.west_m = g.south_m = -400.0;
+    MapLayout layout;
+    MapStrip river;
+    river.surface = MapSurface::Water;
+    river.width_m = 22.0;
+    river.points = {{-800.0, 0.0, 0.0}, {800.0, 0.0, 0.0}};
+    layout.strips.push_back(river);
+    MapBox box;
+    box.north_m = 150;
+    layout.boxes.push_back(box);
+    box.north_m = -150;
+    box.part = MapPart::Canopy;
+    box.width_m = 90;
+    box.length_m = 140;
+    layout.boxes.push_back(box);
+    MapGrid grid;
+    const auto a = LandscapeMask(g, layout, grid, grid, nullptr, MapDef{});
+    SC_EXPECT(a.cols == 80 && a.rows == 80 && a.cell_m == 10.0);
+    SC_EXPECT(a.At(0, 40)[1] == 255 && a.At(79, 39)[1] == 255);
+    SC_EXPECT(a.At(40, 41)[1] > a.At(40, 43)[1] && a.At(40, 46)[1] == 0);
+    SC_EXPECT(a.At(40, 55)[2] == 255 && a.At(40, 55)[0] == 0);
+    SC_EXPECT(a.At(40, 25)[0] == 255 && a.At(40, 25)[2] == 0);
+    g.west_m = 0;
+    const auto b = LandscapeMask(g, layout, grid, grid, nullptr, MapDef{});
+    for (int row = 0; row < a.rows; ++row) {
+        SC_EXPECT(std::equal(a.At(40, row), a.At(40, row) + 40 * 4, b.At(0, row)));
+    }
+}
+
+SC_TEST("realism: regional weights follow sea-level heights across the fine and outer grids") {
+    CoverGrid g;
+    g.id = "far";
+    g.cell_m = 250;
+    g.cols = g.rows = 2;
+    g.west_m = g.south_m = 0;
+    MapGrid inner;
+    inner.cols = inner.rows = 2;
+    inner.spacing_m = 250.0;
+    inner.values = {500.0, 500.0, 1500.0, 1500.0};
+    MapGrid outer = inner;
+    outer.spacing_m = 500.0;
+    outer.values = {2000.0, 2000.0, 2000.0, 2000.0};
+    const auto mask = LandscapeMask(g, MapLayout{}, inner, outer, nullptr, MapDef{});
+    SC_EXPECT(mask.cols == 6 && mask.rows == 6);
+    SC_EXPECT(std::abs(mask.cell_m * mask.cols - 500.0) < 1e-6);
+    SC_EXPECT(mask.At(0, 0)[3] < mask.At(0, 1)[3] && mask.At(0, 1)[3] < mask.At(0, 2)[3]);
+    SC_EXPECT(mask.At(0, 1)[3] == 85 && mask.At(3, 1)[3] == 170 && mask.At(0, 3)[3] == 170);
 }

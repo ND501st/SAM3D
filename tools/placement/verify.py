@@ -118,6 +118,12 @@ def audit(plan, lib):
         if n["asset"]:
             usage[n["asset"]] += 1
             assert n["arms"]==len(lib.items[n["asset"]]["ports"])
+    quays={q["key"]:q for q in plan.get("quays",[])}
+    assert len(quays)==len(plan.get("quays",[]))
+    for q in quays.values():
+        assert q["mode"] in ("timber","cargo","bulk") and abs(q["deck"]-q["stage"]-1.45)<.001
+        assert all(q is r or math.dist(q["xy"],r["xy"])>=3399.99 for r in quays.values())
+    underlays=Index(24)
     for a in plan["instances"]:
         k = a["key"]
         assert k not in keys and a["asset"] in lib.items
@@ -138,6 +144,19 @@ def audit(plan, lib):
             assert 0<=a["chain_m"]<=segments[a["line"]][-1][3]*10+.001
             continue
         rect = rectangle(a, a.get("span_m",cfg["size"]))
+        if a["role"] in ("ground","border","port_drive"):
+            assert a["asset"].startswith("R") and min(a["span_m"])>0
+            if a["role"]=="ground":
+                underlays.insert(rect,rect.p,rect.p,rect.radius())
+            continue
+        if a["role"] in ("infill","dock"):
+            assert a["asset"] in lib.eligible(a["asset"][0],a["zone"],cfg["slot"],frozenset(a["facts"])), k
+            if a["role"]=="dock":
+                q=quays[a["quay"]]
+                local=(rect.p-complex(*q["xy"]))*cmath.rect(1,-q["angle"])
+                assert abs(local.real)-rect.w/2>=4.999 and abs(local.real)+rect.w/2<56
+                assert local.imag-rect.d/2>=6.999 and local.imag+rect.d/2<38
+                assert abs(a["height_m"]-q["deck"]-.015)<.001
         if a["asset"].startswith("P"):
             props.insert(rect,rect.p,rect.p,rect.radius())
         if a["role"]=="panel":
@@ -145,6 +164,13 @@ def audit(plan, lib):
         for other in solid.around(rect.p,rect.radius()):
             assert not rect.overlaps(other), f"Overlap at {k}"
         solid.insert(rect,rect.p,rect.p,rect.radius())
+    for q in quays.values():
+        assert any(i["asset"]=="B089" and i.get("quay")==q["key"] for i in plan["instances"])
+        assert q["key"]+"/drive" in keys
+    for item in plan["instances"]:
+        if item["role"]=="infill":
+            footprint=rectangle(item,lib.items[item["asset"]]["size"])
+            assert any(footprint.overlaps(s) for s in underlays.around(footprint.p,1.)),item["key"]
     for k,h in hosts.items():
         assert bool(h["asset"])==bool(fitted[k])
         for a in fitted[k]:

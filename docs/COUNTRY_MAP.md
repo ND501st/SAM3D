@@ -1,5 +1,9 @@
 # The country's map: the whole of Pannonia for the war simulated without a player
 
+[River profiles, cliffs, fields and transport](scenery/RIVER_PASS.md) covers the current 21 watercourses and the new review cameras.
+
+**15 December 2026** · [Whole-country landscape update](scenery/COUNTRY_PASS.md) covers the current 57 settlements, interior drainage simulation, mountain and river geography, 250 m far grid and 25 m detail patches. Earlier counts below describe prior builds.
+
 The nation on the map, N1 (22 October 2026; `docs/DEVELOPMENT_ROADMAP.md`, "The nation on the map"). The whole country
 as a strategic map, `data/maps/pannonia.json`, built by `simcore/country_map.hpp`. It is the map the war runs on when no
 player is there: supply runs, marches, the rebuild's logistics and the enemy's interdiction ask it which way goes and
@@ -28,7 +32,7 @@ is one small part of a large war (`docs/campaign/`).
   so none reaches the range. The test compares the two grounds every 500 m across the range: equal to the last bit.
 - **Beyond the range, the range's ground is the country's.** `kesmark_range.json` names `"far_ground":
   "maps/pannonia.json"`: `LoadMap` reads the country's terrain, rivers and lakes, and `NaturalGround` takes them outside
-  the map proper, so the range's far ground (out to 150 km at 500 m) has the country's ranges, gorges and lakes. Its far
+  the map proper, so the range's far ground (out to 154 km at 250 m) has the country's ranges, gorges and lakes. Its far
   towns, sites and woods stand on that ground, the sim's line of sight runs over it and Unreal draws it; the country's
   own 1 km mesh is drawn only beyond it. (Until 27 Oct 2026 the range kept its own far ground and the country was drawn
   over it: thousands of its far woods and houses lay under the border range.) The test checks the far grid is the

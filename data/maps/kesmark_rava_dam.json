@@ -2,7 +2,7 @@
   "map_id": "kesmark_rava_dam",
   "extends": "maps/kesmark_range.json",
   "name": "The Kesmark range with the Rava dam's district",
-  "description": "The Kesmark range as it is (its 40 km, its detail areas, the country beyond) with a third detail area 13 km square at 20 m round the Rava dam above Dravec, where battery 21 fights the Warsaw Pact's war (track O, O6), and the district's tracks.",
+  "description": "The Kesmark range as it is (its 40 km, its detail areas, the country beyond) with a third detail area 17 km square at 25 m round the Rava dam above Dravec, where battery 21 fights the Warsaw Pact's war (track O, O6), and the district's tracks.",
   "status": "track O, O6 (26 Nov 2026): the Pact's district (docs/campaign/12_ORDERS_MAPS_AND_THE_CAMPAIGN.md section 8)",
   "source": "game value: sam3d estimate (the area's size and spacing as the plan's about 12 km at 10-20 m; the tracks and the village are SAM3D's, on the country's ground, river and roads, data/maps/pannonia.json)",
   "confidence": "estimate",
@@ -13,12 +13,12 @@
         "id": "rava_dam",
         "east_km": 46.5,
         "north_km": 102,
-        "half_km": 6.5,
-        "spacing_m": 20,
+        "half_km": 8.5,
+        "spacing_m": 25,
         "micro_m": 0.6,
         "source": "game value: sam3d estimate",
         "confidence": "estimate",
-        "notes": "The Rava's gorge from the Dravec bridge (44.53, 95.53) to the dam (48.33, 108) and Dravec (52, 96): 20 m ground (roadmap R6, 15.6). Its edges are nodes of the far ground's 500 m ground."
+        "notes": "The Rava's gorge from the Dravec bridge (44.53, 95.53) to the dam (48.33, 108) and Dravec (52, 96): 25 m ground (roadmap R6, 15.6). Its edges are nodes of the far ground's 250 m ground."
       }
     ]
   },

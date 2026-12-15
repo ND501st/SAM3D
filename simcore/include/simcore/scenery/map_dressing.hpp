@@ -627,6 +627,16 @@ inline CoverRaster BakeCover(const MapData& map, const DressingRules& rules) {
         g.id = id;
         g.west_m = west;
         g.south_m = south;
+        // Clip the list once per square. A parcel centre can lie outside the sampled square.
+        std::vector<const MapSettlementDef*> neighbours;
+        const double pad = std::hypot(map.Fields().length_max_m, map.Fields().width_max_m) + rules.strip_reach_m;
+        for (const auto* towns : {&def.settlements, &def.detail_settlements}) {
+            for (const MapSettlementDef& s : *towns) {
+                const double reach = pad + s.radius_m;
+                if (s.centre.east_m >= west - reach && s.centre.east_m <= east + reach &&
+                    s.centre.north_m >= south - reach && s.centre.north_m <= north + reach) neighbours.push_back(&s);
+            }
+        }
         g.cell_m = cell;
         g.cols = std::max(1, static_cast<int>(std::ceil((east - west) / cell - 1e-9)));
         g.rows = std::max(1, static_cast<int>(std::ceil((north - south) / cell - 1e-9)));
@@ -646,7 +656,8 @@ inline CoverRaster BakeCover(const MapData& map, const DressingRules& rules) {
                     if (crop >= 0) g.crop[g.Index(c, r)] = static_cast<std::uint8_t>(crop);
                 }
                 // A field whose centre is near a settlement's edge is the household's: strips, not a collective's field.
-                for (const MapSettlementDef& s : def.settlements) {
+                for (const MapSettlementDef* town : neighbours) {
+                    const MapSettlementDef& s = *town;
                     if (std::hypot(f.centre_e - s.centre.east_m, f.centre_n - s.centre.north_m) < s.radius_m + rules.strip_reach_m) {
                         g.strips[g.Index(c, r)] = 1;
                         break;
@@ -963,7 +974,10 @@ inline MapDressing PlaceTrees(const MapData& map, const DressingRules& rules) {
             continue;
         }
         if (b.part != MapPart::Canopy) continue;
-        const bool whole = map.InDetail(b.east_m, b.north_m);
+        // A country block covers sixteen district blocks. Keep its interior instanced as one
+        // canopy and spend the town's tree budget on the exposed sides.
+        const bool detailed = map.InDetail(b.east_m, b.north_m);
+        const bool whole = detailed && b.length_m <= def.block_m;
         const bool core = def.InCore(b.east_m, b.north_m);
         // The block's sides open to the fields: no wood block of its size next to it (the map's blocks are square and
         // turned north: forward is north, right is east).
@@ -1025,7 +1039,7 @@ inline MapDressing PlaceTrees(const MapData& map, const DressingRules& rules) {
             }
             continue;
         }
-        if (core && rules.edge_rows > 0) {
+        if ((core || detailed) && rules.edge_rows > 0) {
             const double band = std::min(0.5 * size, rules.edge_rows * rules.edge_spacing_m);
             const int along = std::max(1, static_cast<int>(std::floor(size / rules.edge_spacing_m)));
             const double step = size / along;

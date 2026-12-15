@@ -3,11 +3,14 @@
 #include "Async/Async.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
 #include "SAM3D.h"
 #include "SimCoreIncludes.h"
 #include "SimMapAssets.h"
+#include "SimPannonia.h"
+#include "simcore/scenery/town_trees.hpp"
 #include "SimWorldSubsystem.h"
 #include "simcore/scenery/clutter.hpp"
 
@@ -38,6 +41,15 @@ bool USimClutterRing::Init(const std::shared_ptr<const simcore::MapData>& InMap,
 	if (!Map || !Link || !Cover || !Dressing || !Layers || !Rules)
 	{
 		return false;
+	}
+	// The base cover predates the offline parcels. Keep pavement and berths
+	// free of grass, including around the edges of the market and café.
+	Paving.reset();
+	if (const auto* Plan=SimPannonia::Resolve(Map))
+	{
+		auto Mask=std::make_shared<simcore::mapgeo::SegmentIndex>(48.);
+		simcore::scenery::ReserveDevelopedGround(*Mask,Plan,simcore::scenery::ServiceDrives(*Map,Plan),false);
+		Paving=Mask;
 	}
 	// The clutter material: the vertex colours times each instance's brightness (tools/ue_build_tree_material.py). Without
 	// it the plain vertex colour material draws them, every plant of a kind the same.
@@ -167,7 +179,7 @@ void USimClutterRing::Rebuild(double MapEast, double MapNorth)
 	const bool bWithData = bTinted;
 	const int32 Gen = Generation;
 	Pending = Async(EAsyncExecution::ThreadPool,
-		[MapP = Map, LinkP = Link, CoverP = Cover, DressingP = Dressing, LayersP = Layers, RulesP = Rules, D = Day, MapEast, MapNorth, NumParts, PartFixes,
+		[MapP = Map, LinkP = Link, HardP = Paving, CoverP = Cover, DressingP = Dressing, LayersP = Layers, RulesP = Rules, D = Day, MapEast, MapNorth, NumParts, PartFixes,
 			bWithData, Gen]() -> TSharedPtr<FSimClutterBuild>
 		{
 			const double T0 = FPlatformTime::Seconds();
@@ -187,6 +199,7 @@ void USimClutterRing::Rebuild(double MapEast, double MapNorth)
 				{
 					continue;
 				}
+				if (HardP && HardP->Near(Plant.east_m,Plant.north_m,.28)) continue;
 				const double H = MapP->GroundHeight(Plant.east_m, Plant.north_m);
 				const FVector At = USimWorldSubsystem::EnuToUnreal(LinkP->GroundPoint(Plant.east_m, Plant.north_m, H - 0.02));
 				const FTransform T(FRotator(0.0, FMath::RadiansToDegrees(Plant.yaw_rad), 0.0), At, FVector(Plant.width_m, Plant.width_m, Plant.height_m));

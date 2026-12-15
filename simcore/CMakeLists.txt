@@ -170,6 +170,7 @@ add_executable(simcore_tests
   tests/test_fx_trajectories.cpp
   tests/test_munitions.cpp
   tests/test_map_meshes.cpp
+  tests/test_bridge_span.cpp
   tests/test_map_dressing.cpp
   tests/test_ground_layers.cpp
   tests/test_tree_tint.cpp

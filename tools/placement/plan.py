@@ -25,6 +25,8 @@ def main():
     plan = generate(args.district, args.wet, args.adapter)
     target = args.out or ROOT/"build/placement"/(args.district+("-wet" if args.wet else ""))
     target.mkdir(parents=True, exist_ok=True)
+    from native import export
+    export(plan, target)
     content = json.dumps(plan, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     (target/"plan.json").write_text(content+"\n", encoding="utf8")
     template = Path(__file__).with_name("review.html").read_text(encoding="utf8")

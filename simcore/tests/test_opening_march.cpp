@@ -49,7 +49,11 @@ SC_TEST("opening march (O6): a district's map extends the test map: the base's a
         }
         const MapDef& d = m->Def();
         SC_EXPECT(HasDetail(d, w.area));
-        for (const MapDetailDef& a : base->Def().detail) SC_EXPECT(HasDetail(d, a.id));
+        for (const MapDetailDef& a : base->Def().detail) {
+            // Dravec is already inside the enlarged dam district.
+            if (a.id == "town_dravec" && HasDetail(d, "rava_dam")) SC_EXPECT(d.InDetail(a.centre.east_m, a.centre.north_m));
+            else SC_EXPECT(HasDetail(d, a.id));
+        }
         SC_EXPECT(d.roads.size() > base->Def().roads.size());
         bool track = false;
         for (const MapLineDef& l : d.roads) track = track || l.id == w.track;

@@ -6,7 +6,7 @@ The planner answers three questions for every generated district. What already e
 
 - [Individual rules for all 372 assets](../../data/scenery/recipes/pannonia/assets.csv) cover [100 buildings](../../art/pannonia/README.md), [200 props](../../art/pannonia-props/README.md) and [72 materials](../../art/pannonia-roads/README.md). The rows use the original catalogue numbers with B, P and R prefixes.
 - [Placement profiles](../../data/scenery/recipes/pannonia/profiles.json) set scale limits, clearances, frequencies, entrance widths, surface choices and wear. These are visual estimates. The [period guide](../../art/pannonia-roads/Period.md) records the historical basis of the paint and paving.
-- [Build the plan](../../tools/placement/plan.py) to see the proposed assignments on the actual map. The output is a read-only preview. The current game continues using its existing assets. The engine integration steps below are future work.
+- [Build the plan](../../tools/placement/plan.py) to see the proposed assignments on the actual map. The planner writes a review and a native assignment cache. See [runtime integration](PANNONIA_RUNTIME.md) for the importer, live checks, fallbacks and remaining limitations.
 
 ## Run and review
 
