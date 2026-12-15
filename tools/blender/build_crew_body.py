@@ -181,9 +181,16 @@ class Part:
         bmesh.ops.triangulate(self.bm, faces=[f for f in self.bm.faces if len(f.verts) > 4])
         self.bm.to_mesh(mesh)
         self.bm.free()
-        for s in SLOTS:
+        used = sorted({p.material_index for p in mesh.polygons})
+        for p in mesh.polygons:
+            p.material_index = used.index(p.material_index)
+        for s in [SLOTS[i] for i in used]:
             mat = bpy.data.materials.get(s) or bpy.data.materials.new(s)
             mat.diffuse_color = COLOURS[s]
+            mat.use_nodes = True
+            shader = mat.node_tree.nodes.get('Principled BSDF')
+            shader.inputs['Base Color'].default_value = COLOURS[s]
+            shader.inputs['Roughness'].default_value = .48 if s in (L,B,G) else .79
             mesh.materials.append(mat)
         obj = bpy.data.objects.new(self.name, mesh)
         bpy.context.scene.collection.objects.link(obj)
@@ -195,6 +202,152 @@ class Part:
 
 # ------------------------------------------------------------------------------------------------ the parts
 
+ROLES = ['commander', 'deputy_commander', 'senior_operator', 'operator', 'driver']
+C, S, H, B, L, T, G, E, A, M = ['M_Crew'+k for k in
+    ('Cloth','Skin','Helmet','Boot','Belt','Trim','Brass','Ivory','Hair','Lip')]
+SLOTS.extend([T,G,E,A,M])
+COLOURS.update({k:(*v,1) for k,v in {
+    C:(.213,.177,.088), S:(.53,.285,.176), T:(.135,.115,.055), G:(.38,.24,.09),
+    L:(.119,.052,.026), E:(.68,.59,.46), A:(.062,.033,.018), M:(.32,.105,.075)}.items()})
+
+
+def slab(p, pts, offset, mat):
+    p.loft([pts, [tuple(Vector(v)+Vector(offset)) for v in pts]], mat)
+
+
+def block(p,x,y,z,a,b,c,mat):
+    slab(p,[(x+i*a/2,y+j*b/2,z-c/2) for i,j in [(-1,-1),(1,-1),(1,1),(-1,1)]],(0,0,c),mat)
+
+
+def kit(p,role):
+    # Compact hip equipment carried on the belt, inside the elbow envelope.
+    if role in ROLES[:2]:
+        mat = L if role == ROLES[0] else T
+        block(p,.056,.169,-.024,.191,.047,.15,mat)
+        block(p,.111,.195,-.024,.087,.011,.154,mat)
+        for z in [-.067,.019]:
+            block(p,.068,.203,z,.092,.009,.019,L)
+            block(p,.056,.209,z,.018,.005,.024,G)
+            block(p,.056,.212,z,.012,.003,.016,A)
+        if mat == L:
+            for side in [-1,1]:
+                path = [(.15,.158,0),(.22,.116,.085),(.36,.002,.132),(.46,-.072,.097),(.536,-.115,.049),(.554,-.115,0)]
+                if side==-1:
+                    path=[(.15,.16,0),(.22,.116,.075),(.36,.002,.108),(.46,-.072,.094),(.536,-.115,.063),(.554,-.115,0)]
+                path = [(x,y,z*side) for x,y,z in path]
+                for a,b in zip(path,path[1:]):
+                    slab(p,[a,b,(b[0],b[1]-.022,b[2]),(a[0],a[1]-.022,a[2])],(0,0,.005*side),L)
+    elif role == 'senior_operator':
+        slab(p,[(.35,.049,.121),(.35,.113,.092),(.435,.113,.093),(.435,.049,.114)],(0,0,-.009),L)
+        p.tube([(.435,.049,.112),(.435,.113,.091)],.002,E)
+        p.tube([(.341,.118,.093),(.44,.118,.096)],.004,G)
+    elif role == 'operator':
+        p.ellipsoid((.054,.166,-.025),(.091,.047,.068),T)
+        block(p,.141,.166,-.025,.034,.042,.039,G)
+        block(p,.093,.212,-.025,.076,.008,.023,C)
+        p.ellipsoid((.069,.218,-.025),(.008,.003,.008),G)
+    elif role == 'driver':
+        block(p,.087,.167,.012,.116,.033,.084,G)
+        for i in range(4):
+            p.tube([(.049,.175,.02*i-.019),(-.018+.008*abs(i-1),.169,.02*i-.016)],.011,G)
+        p.tube([(.105,.179,.047),(.051,.19,.077)],.015,G)
+
+
+def tailor(p,s,role):
+    # Front from the same elliptical sections as the tunic.
+    def panel(x,y,lift):
+        rows=[(.1,-.005,.152,.096),(.25,0,.156,.1),(.36,.01,.172,.115),
+              (s-.05,0,.19,.1),(s+.015,-.005,.20,.075),(s+.055,-.01,.10,.055)]
+        for a,b in zip(rows,rows[1:]):
+            if x<=b[0]:
+                q=(x-a[0])/(b[0]-a[0])
+                z,w,h=[u+(v-u)*q for u,v in zip(a[1:],b[1:])]
+                return (x,y,z+h*math.sqrt(max(0,1-(y/w)**2))+lift)
+    for a,b in zip([.15,.25,.36,s-.05],[.25,.36,s-.05,s+.012]):
+        slab(p,[panel(x,y,.002) for x,y in [(a,-.016),(a,.016),(b,.016),(b,-.016)]],(0,0,-.005),C)
+    for i in range(5):
+        p.ellipsoid(panel(.186+.076*i,0,.004),(.009,.009,.004),T,12,6)
+    for sign in [-1,1]:
+        for a,b in [(.254,.36),(.36,.387)]:
+            slab(p,[panel(x,sign*y,.006) for x,y in [(a,.034),(a,.131),(b,.131),(b,.034)]],(0,0,-.013),C)
+        slab(p,[panel(x,sign*y,.014) for x,y in [(.389,.032),(.389,.132),(.357,.132),(.344,.082),(.357,.032)]],(0,0,-.01),T)
+        p.ellipsoid(panel(.359,.082*sign,.016),(.007,.007,.005),G,12,6)
+        slab(p,[(s+.064,.007*sign,.055),(s+.055,.074*sign,.044),(s+.018,.095*sign,.062),
+                (s-.017,.049*sign,.094)],(0,0,-.02),T)
+        slab(p,[(s+.061,.088*sign,-.032),(s+.06,.088*sign,.026),
+                (s+.025,.186*sign,.026),(s+.025,.186*sign,-.032)],(-.013,0,0),T)
+        p.ellipsoid((s+.057,.101*sign,0),(.004,.008,.008),G)
+        block(p,.127,.071*sign,.086,.055,.016,.011,L)
+    p.along_x([(s+.034,0,.081,.06),(s+.078,0,.068,.057)],T)
+    block(p,.128,0,.1,.046,.068,.012,G)
+    if role=='commander':
+        block(p,.128,0,.107,.036,.055,.005,L)
+        for x in (.118,.137):
+            block(p,x,.01,.111,.004,.042,.004,G)
+    else:
+        star=[(.128+math.cos(i*math.pi/5)*(.016 if i%2==0 else .007),
+               math.sin(i*math.pi/5)*(.016 if i%2==0 else .007),.106) for i in range(10)]
+        slab(p,star,(0,0,.002),T)
+    p.along_x([(-.042,-.014,.185,.129),(-.035,-.014,.185,.129),(.041,-.012,.179,.119),(.106,-.006,.158,.102)],C,32)
+    p.along_x([(-.044,-.014,.186,.13),(-.038,-.014,.186,.13)],T,32)
+    kit(p,role)
+
+
+def portrait(h,u,role):
+    # Horizontal cross sections in mm. Independent jaw, cheek, chin, bridge and brow profiles.
+    idx=ROLES.index(role) if role else 3
+    jaw,cheek,length,nose,brow=[(51,69,1.05,22,5),(62,73,1,17,6),(43,65,.96,16,3),
+                                (53,73,.93,15,4),(60,75,1.02,14,5)][idx]
+    def pt(x,y,z):
+        return (x*.001,y*.001,u+z*.001*length)
+    rings=[]
+    for z,w,front,rear in [(-102,17,73,33),(-96,33,84,3),(-79,jaw,86,-29),
+        (-62,jaw+5,89,-45),(-43,cheek-4,88,-61),(-22,cheek,90,-72),
+        (-10,cheek,89,-77),(0,cheek-1,84,-78),(12,cheek,91,-79),
+        (29,cheek+1,89,-78),(54,65,78,-65),(78,49,55,-52),(91,24,32,-20)]:
+        ring=[]
+        for i in range(48):
+            a=i*math.pi/24
+            c=math.cos(a)
+            x=rear+(front-rear)*(.5+.5*math.copysign(abs(c)**.65,c))
+            y=w*math.sin(a)
+            if z==-22 and c>0:
+                x+=5*math.exp(-((abs(y)-38)/18)**2)
+            ring.append(pt(x,y,z))
+        rings.append(ring)
+    h.loft(rings,S)
+    h.loft([[pt(x+rx*math.cos(i*math.pi/10),ry*math.sin(i*math.pi/10),z) for i in range(20)]
+            for z,x,rx,ry in [(-39,88,6,6),(-33,92,8,13),(-28,94,nose-5,11),(-21,91,nose-6,9),(3,85,8,7),(15,84,6,9)]],S)
+    for side in [-1,1]:
+        def line(coords,r,mat):
+            h.tube([pt(x,y*side,z) for x,y,z in coords],r*.001,mat,8)
+        def oval(x,y,z,a,b,c,mat):
+            h.ellipsoid(pt(x,y*side,z),(.001*a,.001*b,.001*c),mat,16,8)
+        oval(92,10,-32,8,7,5,S)
+        oval(97,9,-35,3,4,1.6,A)
+        oval(80,30,0,6.5,14,5,E)
+        oval(86,29,0,1.4,4.7,4.8,A)
+        oval(87,29,0,1,2.4,3,B)
+        oval(88,28,2,.6,.8,.8,E)
+        line([(83,16,-1),(86,25,4),(85,33,5),(80,42,2),(76,46,0)],2,S)
+        line([(85,17,-1),(86,30,-5),(80,41,-3)],1.7,S)
+        line([(89,12,12),(86,24,14),(81,37,16),(73,50,11)],brow,A if idx!=2 else L)
+        line([(89,0,-55),(89,7,-54),(86,16,-56),(84,23,-58)],3,M)
+        line([(89,0,-61),(88,10,-61),(84,22,-58)],3.1,M)
+        line([(92,0,-58),(89,12,-58),(84,23,-58)],1,A)
+        if idx==0:
+            line([(92,2,-46),(91,13,-48),(87,22,-52),(83,26,-57)],5,A)
+        h.cylinder_y(pt(-8,side*108,-5),.027,.007,B)
+        h.cylinder_y(pt(-8,side*113,-5),.019,.004,H)
+        for z in (-26,16):
+            oval(-8,112,z,2.3,2,2.3,G)
+        oval(15,71,-22,28,13,43,H)
+        line([(3,77,-34),(22,70,-58),(38,59,-81),(55,28,-101),(55,0,-105)],6,H)
+        line([(14,79,18),(39,74,29),(67,58,34),(92,21,36)],10,H)
+    h.tube([pt(47, -69,24),pt(79,-49,34),pt(95,0,36),pt(79,49,34),pt(47,69,24)],.012,H)
+
+
+
 def pelvis(d):
     p = Part('SM_Crew_Pelvis')
     # (x up, centre z forward, half width, half depth): the seat of the trousers to the waist
@@ -203,14 +356,15 @@ def pelvis(d):
     return p.finish()
 
 
-def torso(d):
-    t = Part('SM_Crew_Torso')
+def torso(d, role=None):
+    t = Part('SM_Crew_Torso' + ('_'+role if role else ''))
     s = d['torso']
     t.along_x([(0.10, -0.005, 0.152, 0.096), (0.25, 0.0, 0.156, 0.10), (0.36, 0.01, 0.172, 0.115),
                (s - 0.05, 0.0, 0.19, 0.10), (s + 0.015, -0.005, 0.20, 0.075), (s + 0.055, -0.01, 0.10, 0.055),
                (s + 0.075, -0.01, 0.06, 0.045)], 'M_CrewCloth', seg=20)
     # the belt round the waist
-    t.along_x([(0.105, -0.005, 0.158, 0.101), (0.150, -0.004, 0.159, 0.102)], 'M_CrewBelt', seg=20)
+    t.along_x([(0.103, -0.008, 0.169, 0.106), (0.150, -0.007, 0.164, 0.105)], 'M_CrewBelt', seg=20)
+    tailor(t,s,role)
     return t.finish()
 
 
@@ -220,14 +374,13 @@ def neck(d):
     return n.finish()
 
 
-def head(d):
+def head(d, role=None):
     """The head about its pivot (the top of the neck): the eyes are eye_ahead forward and (eye_above_shoulder - 0.13) up
     (simcore SolveBody), the face just in front of them."""
-    h = Part('SM_Crew_Head')
+    h = Part('SM_Crew_Head' + ('_'+role if role else ''))
     eye_up = d['eye_above_shoulder'] - 0.13
     eye_fwd = d['eye_ahead']
-    face_c = (0.012, 0.0, eye_up - 0.01)
-    h.ellipsoid(face_c, (eye_fwd + 0.016, 0.074, 0.108), 'M_CrewSkin')
+    portrait(h,eye_up,role)
     # the tank helmet over the crown, the back of the head down to the nape and the sides, open for the face
     hc = (-0.012, 0.0, eye_up + 0.015)
     hr = (0.108, 0.088, 0.12)
@@ -243,18 +396,15 @@ def head(d):
     # the earphone cups and the chin strap
     for side in (-1, 1):
         h.cylinder_y((-0.008, side * (hr[1] + 0.006), eye_up - 0.005), 0.036, 0.024, 'M_CrewHelmet')
-    h.tube([(-0.008, -0.088, eye_up - 0.03), (0.035, -0.06, eye_up - 0.095), (0.05, 0.0, eye_up - 0.11),
-            (0.035, 0.06, eye_up - 0.095), (-0.008, 0.088, eye_up - 0.03)], 0.006, 'M_CrewHelmet')
-    # the nose and the eyes
-    h.ellipsoid((eye_fwd + 0.027, 0.0, eye_up - 0.02), (0.02, 0.012, 0.024), 'M_CrewSkin', seg=10, rings_n=6)
-    for side in (-1, 1):
-        h.ellipsoid((eye_fwd + 0.018, side * 0.032, eye_up), (0.006, 0.009, 0.006), 'M_CrewHelmet', seg=8, rings_n=5)
     return h.finish()
 
 
 def upper_arm(d):
     a = Part('SM_Crew_UpperArm')
     a.capsule(0.0, d['upper_arm'], 0.056, 0.044, 'M_CrewCloth')
+    a.along_x([(-.049,0,.025,.03),(-.015,0,.061,.066),(.046,0,.065,.069),
+               (.165,0,.055,.057),(.228,.004,.058,.054),(.249,-.003,.049,.05),(.26,.002,.055,.056),
+               (.277,0,.048,.047),(.299,-.004,.052,.051),(.321,0,.046,.046)],C)
     return a.finish()
 
 
@@ -263,6 +413,10 @@ def forearm(d):
     L = d['forearm']
     f.capsule(0.0, L - 0.03, 0.045, 0.034, 'M_CrewCloth')
     f.capsule(L - 0.04, L + 0.005, 0.026, 0.025, 'M_CrewSkin', seg=12)
+    f.along_x([(L-.068,0,.041,.041),(L-.022,0,.039,.039)],T)
+    f.along_x([(0,0,.046,.046),(.039,0,.053,.05),(.13,0,.05,.049),(L-.079,0,.044,.044),
+               (L-.068,0,.048,.047),(L-.059,0,.039,.039)],C)
+    f.ellipsoid((L-.045,0,.039),(.007,.007,.003),G)
     return f.finish()
 
 
@@ -308,6 +462,7 @@ def shin(d):
     # the tall boot: its top just below the knee
     s.along_x([(0.13, 0.0, 0.058, 0.058), (0.16, 0.0, 0.06, 0.06), (L - 0.08, 0.0, 0.05, 0.05), (L + 0.01, 0.0, 0.047, 0.047),
                (L + 0.03, 0.0, 0.03, 0.03)], 'M_CrewBoot')
+    s.along_x([(.127,0,.061,.061),(.144,0,.061,.061)],H)
     return s.finish()
 
 
@@ -318,11 +473,15 @@ def foot(d):
     secs = [(-0.065, -a + 0.025, 0.033, 0.025), (-0.04, -a + 0.045, 0.042, 0.048), (0.04, -a + 0.04, 0.046, 0.04),
             (0.13, -a + 0.03, 0.048, 0.03), (0.185, -a + 0.022, 0.04, 0.022), (0.205, -a + 0.016, 0.022, 0.016)]
     f.along_x(secs, 'M_CrewBoot')
+    block(f,.07,0,-a+.009,.257,.079,.018,H)
+    block(f,-.026,0,-a+.014,.073,.081,.027,B)
     return f.finish()
 
 
 def build(d):
     objs = [pelvis(d), torso(d), neck(d), head(d), upper_arm(d), forearm(d), thigh(d), shin(d), foot(d)]
+    for role in ROLES:
+        objs.extend([head(d,role), torso(d,role)])
     for shape in ('Rest', 'Point', 'Grip'):
         for side in (-1, 1):
             objs.append(hand(d, shape, side))

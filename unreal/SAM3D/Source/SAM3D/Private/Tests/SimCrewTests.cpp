@@ -1,3 +1,5 @@
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
@@ -105,12 +107,24 @@ bool FSimCrewBodiesTest::RunTest(const FString& Parameters)
 			Bodies->TickComponent(0.05f, LEVELTICK_All, nullptr);
 		}
 		TestEqual(TEXT("a body per seat"), Bodies->GetNumBodies(), 5);
+		TSet<FString> CrewMeshes;
+		TArray<UStaticMeshComponent*> Components;
+		Car->GetComponents(Components);
+		for (const UStaticMeshComponent* Component : Components)
+		{
+			if (Component->GetStaticMesh())
+			{
+				CrewMeshes.Add(Component->GetStaticMesh()->GetName());
+			}
+		}
 		for (const simcore::CabinStation& St : Sim->GetCabinLayout()->stations)
 		{
 			FVector Head;
 			bool bVisible = false;
 			const FString Id(UTF8_TO_TCHAR(St.id.c_str()));
 			TestTrue(FString::Printf(TEXT("%s has a body"), *Id), Bodies->GetBodyHead(Id, Head, bVisible));
+			TestTrue(Id + TEXT(" head mesh"), CrewMeshes.Contains(TEXT("SM_Crew_Head_") + Id));
+			TestTrue(Id + TEXT(" uniform mesh"), CrewMeshes.Contains(TEXT("SM_Crew_Torso_") + Id));
 			const FVector Eye(St.eye_m.y * 100.0, St.eye_m.x * 100.0, St.eye_m.z * 100.0);
 			const double Off = FVector::Dist(Head, Eye);
 			AddInfo(FString::Printf(TEXT("%s: head %.0f cm from the eye point"), *Id, Off));

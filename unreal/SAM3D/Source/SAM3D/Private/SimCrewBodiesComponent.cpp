@@ -23,19 +23,24 @@ namespace
 	FLinearColor SlotColor(const FName& Slot)
 	{
 		const FString S = Slot.ToString();
-		if (S.Contains(TEXT("Skin"))) return FLinearColor(0.62f, 0.45f, 0.36f);
+		if (S.Contains(TEXT("Brass"))) return FLinearColor(0.38f, 0.24f, 0.09f);
+		if (S.Contains(TEXT("Trim"))) return FLinearColor(0.135f, 0.115f, 0.055f);
+		if (S.Contains(TEXT("Lip"))) return FLinearColor(0.32f, 0.105f, 0.075f);
+		if (S.Contains(TEXT("Ivory"))) return FLinearColor(0.68f, 0.59f, 0.46f);
+		if (S.Contains(TEXT("Hair"))) return FLinearColor(0.062f, 0.033f, 0.018f);
+		if (S.Contains(TEXT("Skin"))) return FLinearColor(0.53f, 0.285f, 0.176f);
 		if (S.Contains(TEXT("Helmet"))) return FLinearColor(0.03f, 0.03f, 0.03f);
 		if (S.Contains(TEXT("Boot"))) return FLinearColor(0.02f, 0.02f, 0.02f);
-		if (S.Contains(TEXT("Belt"))) return FLinearColor(0.25f, 0.14f, 0.07f);
-		return FLinearColor(0.20f, 0.22f, 0.13f);  // the olive-khaki uniform
+		if (S.Contains(TEXT("Belt"))) return FLinearColor(0.119f, 0.052f, 0.026f);
+		return FLinearColor(0.213f, 0.177f, 0.088f);  // the olive-khaki uniform
 	}
 
 	FLinearColor PartColor(const std::string& Name)
 	{
 		if (Name == "head") return FLinearColor(0.03f, 0.03f, 0.03f);
-		if (Name.rfind("hand", 0) == 0 || Name == "neck") return FLinearColor(0.62f, 0.45f, 0.36f);
+		if (Name.rfind("hand", 0) == 0 || Name == "neck") return FLinearColor(0.53f, 0.285f, 0.176f);
 		if (Name.rfind("foot", 0) == 0 || Name.rfind("shin", 0) == 0) return FLinearColor(0.02f, 0.02f, 0.02f);
-		return FLinearColor(0.20f, 0.22f, 0.13f);
+		return FLinearColor(0.213f, 0.177f, 0.088f);
 	}
 
 	// A basic shape's radius standing in for a part (m).
@@ -154,6 +159,7 @@ bool USimCrewBodiesComponent::Build(USimWorldSubsystem* Sim)
 		SurfaceMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/SAM3D/Cabin/Materials/M_CabinSurface.M_CabinSurface"), nullptr,
 			LOAD_NoWarn | LOAD_Quiet);
 	}
+	int32 CharacterVariants = 0;
 	bool bAnyFallback = false;
 	for (const simcore::SeatActivity& A : Runner->CrewActivity())
 	{
@@ -168,6 +174,17 @@ bool USimCrewBodiesComponent::Build(USimWorldSubsystem* Sim)
 		{
 			FPart Part;
 			Part.MeshName = MeshNameFor(P);
+			if ((P.name == "head" || P.name == "torso") &&
+				(Body.Station == TEXT("commander") || Body.Station == TEXT("deputy_commander") ||
+				 Body.Station == TEXT("senior_operator") || Body.Station == TEXT("operator") || Body.Station == TEXT("driver")))
+			{
+				const FName Variant(*(Part.MeshName.ToString() + TEXT("_") + Body.Station));
+				if (LibraryMesh(Variant))
+				{
+					Part.MeshName = Variant;
+					++CharacterVariants;
+				}
+			}
 			UStaticMesh* Mesh = LibraryMesh(Part.MeshName);
 			Part.bFallback = Mesh == nullptr;
 			Part.RadiusM = PartRadius(P.name);
@@ -193,7 +210,7 @@ bool USimCrewBodiesComponent::Build(USimWorldSubsystem* Sim)
 	}
 	BuiltLayout = Layout;
 	BuiltRunner = Runner;
-	UE_LOG(LogSAM3D, Log, TEXT("Crew bodies: %d built"), Bodies.Num());
+	UE_LOG(LogSAM3D, Log, TEXT("Crew bodies: %d built, %d station-specific meshes"), Bodies.Num(), CharacterVariants);
 	return Bodies.Num() > 0;
 }
 
@@ -231,7 +248,7 @@ void USimCrewBodiesComponent::ShowPart(FPart& Part, const simcore::BodyPart& P)
 		C->SetRelativeScale3D(bSphere ? FVector(D) : FVector(D, D, FMath::Max(P.length_m, 0.02)));
 		return;
 	}
-	const FName Want = MeshNameFor(P);
+	const FName Want = P.name.rfind("hand", 0) == 0 ? MeshNameFor(P) : Part.MeshName;
 	if (Want != Part.MeshName)  // a hand changing its shape
 	{
 		if (UStaticMesh* Mesh = LibraryMesh(Want))
@@ -249,7 +266,14 @@ void USimCrewBodiesComponent::PoseBody(FBody& Body)
 	const std::vector<simcore::BodyPart> Parts = Body.Animator->Parts();
 	for (int32 I = 0; I < Body.Parts.Num() && I < static_cast<int32>(Parts.size()); ++I)
 	{
-		ShowPart(Body.Parts[I], Parts[static_cast<size_t>(I)]);
+		const simcore::BodyPart& Pose = Parts[static_cast<size_t>(I)];
+		ShowPart(Body.Parts[I], Pose);
+		// Small seated idle motion in local axes, always relative to this frame's absolute pose.
+		if (Pose.name == "head" && !Body.Parts[I].bFallback && Body.Parts[I].Mesh)
+		{
+			const double T = GetWorld()->GetTimeSeconds() * 1.41 + (GetTypeHash(Body.Station) % 628u) * 0.01;
+			Body.Parts[I].Mesh->AddLocalRotation(FRotator(0.62 * FMath::Sin(T), 0.85 * FMath::Sin(0.69 * T), 0.0));
+		}
 	}
 }
 
