@@ -8,6 +8,22 @@ import check_player_build as checks
 
 
 class PlayerBuildTests(unittest.TestCase):
+    def test_missing_local_packages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = root / "tools/sketchfab/models.json"
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text(json.dumps({"models": [{"id": "plane", "mesh_name": "SM_Plane", "models": ["plane"]}]}))
+            report = checks.play_art(root)
+            self.assertEqual(len(report["issues"]), 13)
+            for issue in report["issues"]:
+                package = root / "unreal/SAM3D/Content" / (issue.split(" ")[0] + ".uasset")
+                package.parent.mkdir(exist_ok=True, parents=True)
+                package.write_bytes(bytes.fromhex("c1832a9e"))
+            self.assertFalse(checks.play_art(root)["issues"])
+            package.write_bytes(b"version https://git-lfs.github.com/spec/v1")
+            self.assertIn("(pointer)", checks.play_art(root)["issues"][0])
+
     def test_live_menu(self):
         self.assertEqual(checks.menu(checks.ROOT / "data")["issues"], [])
 

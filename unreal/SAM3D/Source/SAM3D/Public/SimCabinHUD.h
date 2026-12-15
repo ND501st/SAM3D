@@ -127,5 +127,6 @@ private:
 	FString HeldMapShotFile;
 	int32 HeldMapShotStep = 0;
 	double HeldMapShotClock = 0.0;
+	double PointerFlashUntil = 0.0;
 
 };

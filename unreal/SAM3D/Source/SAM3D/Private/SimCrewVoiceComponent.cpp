@@ -448,6 +448,9 @@ void USimCrewVoiceComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	{
 		LastRunner = Runner;
 		LastSeq = 0;
+		RecentVoices.Reset();
+		LastRadioS = -1.0;
+		RadioAtLast.Reset();
 		Pending.Reset();
 	}
 	if (bCrew)
@@ -516,6 +519,17 @@ void USimCrewVoiceComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 		}
 		const simcore::VoiceSettings Settings = simcore::VoiceFor(*Voices, Line.from, Stress, Line.channel);
 		const FString Channel = ToF(Line.channel);
+		// Coalesce consecutive copies of the same audio only. Keep the event history intact.
+		const FString Spoken = ToF(simcore::SpeechText(Line, ToStd(Language), *Voices));
+		const FString Speaker = ToF(Line.from);
+		const double Now = FPlatformTime::Seconds();
+		const FRecentVoice* Previous = RecentVoices.Find(Channel);
+		if (Previous && !Spoken.IsEmpty() && Previous->Speaker == Speaker && Previous->Text.Equals(Spoken, ESearchCase::CaseSensitive)
+			&& Previous->Priority == Line.priority && Now - Previous->At < 1.5)
+		{
+			continue;
+		}
+		RecentVoices.Add(Channel, FRecentVoice{Speaker, Spoken, Now, static_cast<int32>(Line.priority)});
 		if (PlayRecorded(Line, Settings, Channel))
 		{
 			continue;
@@ -527,7 +541,7 @@ void USimCrewVoiceComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 		}
 		FSimSpeechRequest R;
 		R.Id = NextRequest++;
-		R.Text = ToF(simcore::SpeechText(Line, ToStd(Language), *Voices));
+		R.Text = Spoken;
 		R.Language = Language;
 		R.Pitch = Settings.pitch;
 		R.Rate = Settings.rate;

@@ -76,6 +76,22 @@ def installation(root):
     return {"headers": dict(counts), "issues": issues}
 
 
+def play_art(root):
+    """Check the imported flight, character and terrain packages in this checkout."""
+    content = root / "unreal/SAM3D/Content"
+    models = load(root / "tools/sketchfab/models.json")["models"]
+    packages = [f"ThirdParty/Sketchfab/{m['id']}/{m['mesh_name']}" for m in models if m.get("models")]
+    issues = [] if packages else ["No aircraft entries"]
+    packages.extend(["ThirdParty/Ground/MI_SimGround", "SAM3D/Vehicles/M_FlightPaint"])
+    for seat in ("driver", "operator", "senior_operator", "commander", "deputy_commander"):
+        packages.extend(f"SAM3D/Crew/SM_Crew_{part}_{seat}" for part in ("Head", "Torso"))
+    for name in packages:
+        status = kind(content / (name + ".uasset"))
+        if status != "package":
+            issues.append(f"{name} ({status})")
+    return {"checked": len(packages), "issues": issues}
+
+
 def timings(lines):
     """Elapsed from map-load log to first positive simulated event, never input latency."""
     samples = []
@@ -117,7 +133,8 @@ def main():
     failed = bool(report["menu"]["issues"])
     if args.installed:
         report["art"] = installation(args.root)
-        failed = failed or bool(report["art"]["issues"])
+        report["play_art"] = play_art(args.root)
+        failed = failed or bool(report["art"]["issues"] or report["play_art"]["issues"])
     else:
         report["art"] = "not checked (portable mode)"
     if args.log:

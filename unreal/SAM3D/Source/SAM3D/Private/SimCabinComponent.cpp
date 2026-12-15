@@ -1760,14 +1760,13 @@ void USimCabinComponent::Animate(const USimWorldSubsystem* Sim, float DeltaTime)
 		}
 		Item.PressedFor = FMath::Max(0.0f, Item.PressedFor - DeltaTime);
 		AnimateControl(Sim, Item);
-		// The drill master's next control (or the lesson's) pulses green (the pointer's highlight wins while it is on it).
-		const bool bAdvised = !bHighlighted && !AdvisedControl.IsEmpty() && Item.ControlId == AdvisedControl;
-		const float Pulse = bAdvised ? 0.35f + 0.3f * FMath::Sin(GetWorld()->GetTimeSeconds() * 6.0f) : 0.0f;
-		const FLinearColor AdviceColor(0.2f, 1.0f, 0.35f);
-		Paint(Item.Base, bHighlighted ? FMath::Lerp(Item.BaseColor, HighlightColor, 0.6f)
-		                              : bAdvised ? FMath::Lerp(Item.BaseColor, AdviceColor, Pulse) : Item.BaseColor);
-		Paint(Item.Moving, bHighlighted ? FMath::Lerp(Item.MovingColor, HighlightColor, 0.6f)
-		                                : bAdvised ? FMath::Lerp(Item.MovingColor, AdviceColor, Pulse) : Item.MovingColor);
+		// Preserve the green cue under the pointer. Hover changes brightness, not hue.
+		const bool bAdvised = !AdvisedControl.IsEmpty() && Item.ControlId == AdvisedControl;
+		const FLinearColor Cue = bAdvised ? FLinearColor(0.04f, 1.0f, 0.14f) : HighlightColor;
+		const float Weight = bAdvised ? (bHighlighted ? 1.0f : 0.78f + 0.08f * FMath::Sin(GetWorld()->GetRealTimeSeconds() * 5.0f))
+		                              : (bHighlighted ? 0.6f : 0.0f);
+		Paint(Item.Base, FMath::Lerp(Item.BaseColor, Cue, Weight));
+		Paint(Item.Moving, FMath::Lerp(Item.MovingColor, Cue, Weight));
 	}
 }
 

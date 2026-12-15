@@ -56,6 +56,17 @@ if ($Build) {
     if ($LASTEXITCODE -ne 0) { throw 'Build failed (is the editor still open?)' }
 }
 
+# Local imports may be ignored by Git even after an up-to-date build.
+if (Get-Command python -ErrorAction SilentlyContinue) {
+    $report = & python -B (Join-Path $PSScriptRoot 'check_player_build.py') --installed
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning 'This checkout failed the installed content check. Some models or animations may be unavailable.'
+        $report | Write-Host
+    }
+} else {
+    Write-Warning 'Python unavailable. Local art was not checked.'
+}
+
 # The level and its options: a lesson opens the Kesmark test range with its mission, its seat and its guide; otherwise
 # the default map, whose director shows the missions menu.
 $arguments = @("`"$project`"")

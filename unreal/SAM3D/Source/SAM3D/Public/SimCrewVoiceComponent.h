@@ -86,6 +86,14 @@ private:
 	TSet<FString> Ducked;
 	const simcore::ScenarioRunner* LastRunner = nullptr;
 	size_t LastSeq = 0;
+	struct FRecentVoice
+	{
+		FString Speaker;
+		FString Text;
+		double At;
+		int32 Priority;
+	};
+	TMap<FString, FRecentVoice> RecentVoices;
 	int32 NextRequest = 1;
 	int32 InstructorRequest = 0;  // the instructor's line being synthesised (0 none)
 	int32 LinesVoiced = 0;

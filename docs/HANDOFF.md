@@ -1,5 +1,7 @@
 # SAM3D — Handoff for the next AI model
 
+*15 Dec 2026 | Local playtest branch | [Installed art checks](agents/notes/play-art.md). Crew82 integration, persistent green hover cue, click feedback, duplicate speech filtering and rendering diagnostics. Six launcher tests, the flight geometry check and the crew body test passed. Manual input and voice playback still need verification.*
+
 *14 Dec 2026 · [Implemented Osa surface pass](research/OSA_FINISH_IMPLEMENTATION.md). Use the art branch with `tools/check_cabin_checkout.py --ref HEAD`. The November baseline is still available separately.*
 *14 Dec 2026 · [Osa finish and version check](research/OSA_FINISH_REVIEW_2026-12.md). Verify the source and Unreal import before comparison. The newer study supersedes the first pass for Osa finishes.*
 *14 Dec 2026 · [Cabin art review](research/CABIN_ART_REVIEW_2026-12.md). Codex and Astra checked upholstery and archived lighting with Claude. Retain the baseline pending matched captures. No art edits.*

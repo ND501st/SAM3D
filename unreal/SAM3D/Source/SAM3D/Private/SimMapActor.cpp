@@ -2684,6 +2684,8 @@ void ASimMapActor::BuildAssets(const FVector& FrameOriginLonLatAlt)
 	const FLinearColor Wreck(0.07f, 0.07f, 0.06f);
 	// One basic model on the ground at (E, N) of the theatre's frame, facing a horizontal direction there: on the ground
 	// the sim samples and the map draws (roadmap R5), down the frame's up.
+	int32 MissingModels = 0;
+	int32 EmptyLayouts = 0;
 	auto PlaceModel = [&](const std::string& Model, double E, double N, const simcore::Vec3& Facing, bool bWrecked)
 	{
 		const simcore::MapPoint Pm = ToMap.FrameToMap(E, N);
@@ -2703,7 +2705,14 @@ void ASimMapActor::BuildAssets(const FVector& FrameOriginLonLatAlt)
 		{
 			AssetParts.Add(Part);
 		}
-		++AssetCount;
+		if (Built.IsEmpty())
+		{
+			++MissingModels;
+		}
+		else
+		{
+			++AssetCount;
+		}
 		return Holder->GetComponentLocation();
 	};
 	TArray<FSimViewPlace> Places;  // each object drawn, for the views (F12): the theatre is our own side's
@@ -2721,6 +2730,10 @@ void ASimMapActor::BuildAssets(const FVector& FrameOriginLonLatAlt)
 			continue;  // the player's own battery: the scenario's vehicles
 		}
 		const std::vector<std::pair<std::string, simcore::Vec3>> Site = Lib->ObjectLayout(ObjectKindName(O.kind), O.defence.system);
+		if (Site.empty())
+		{
+			++EmptyLayouts;
+		}
 		FVector First = FVector::ZeroVector;
 		for (const std::pair<std::string, simcore::Vec3>& V : Site)
 		{
@@ -2739,6 +2752,8 @@ void ASimMapActor::BuildAssets(const FVector& FrameOriginLonLatAlt)
 			Places.Add(Place);
 		}
 	}
+	UE_LOG(LogSAM3D, Log, TEXT("World art: %d layouts, %d empty layouts, %d models built, %d missing models"),
+		Places.Num(), EmptyLayouts, AssetCount, MissingModels);
 	if (USimWorldSubsystem* Views = GetWorld() != nullptr ? GetWorld()->GetSubsystem<USimWorldSubsystem>() : nullptr)
 	{
 		Views->SetViewPlaces(TEXT("Map"), MoveTemp(Places));

@@ -542,11 +542,13 @@ void ASimScenarioDirector::SpawnMissingEntityActors()
 		if (Actor != nullptr)
 		{
 			Actor->EntityId = State.Id;
+			bool bVehicleMesh = false;
 			Actor->SetActorScale3D(State.bIsGround ? GroundScale : (State.bIsMissile ? MissileScale : AircraftScale));
 			if (State.bIsGround && (!GroundActorClass || GroundActorClass == ASimEntityActor::StaticClass()))
 			{
 				// A real model if there is one (the TZM, the fuel truck, the PU-12M), else the basic model, else a box.
-				if (Actor->UseVehicleModel(State.Kind) || Actor->UseBasicModel(State.Model))
+				bVehicleMesh = Actor->UseVehicleModel(State.Kind);
+				if (bVehicleMesh || Actor->UseBasicModel(State.Model))
 				{
 					Actor->SetActorScale3D(FVector(1.0));  // the models are built to size
 				}
@@ -568,7 +570,7 @@ void ASimScenarioDirector::SpawnMissingEntityActors()
 				Actor->SetActorScale3D(FVector(1.0));
 			}
 			UE_LOG(LogSAM3D, Log, TEXT("Entity %d '%s' drawn as %s"), State.Id, *State.Name,
-				Actor->GetBasicModel().IsEmpty() ? TEXT("a placeholder") : *Actor->GetBasicModel());
+				bVehicleMesh ? TEXT("a vehicle mesh") : (Actor->GetBasicModel().IsEmpty() ? TEXT("a placeholder") : *Actor->GetBasicModel()));
 #if WITH_EDITOR
 			Actor->SetActorLabel(FString::Printf(TEXT("%s_%d"), *State.Name, State.Id));
 #endif

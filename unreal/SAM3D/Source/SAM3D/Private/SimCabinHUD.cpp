@@ -204,6 +204,27 @@ void ASimCabinHUD::DrawHUD()
 	DrawLine(Cx, Cy - 8.0f, Cx, Cy + 8.0f, Ink, 1.5f);
 
 	UFont* Font = GEngine != nullptr ? GEngine->GetMediumFont() : nullptr;
+	// One short pointer flash acknowledges input, independent of the game action result.
+	APlayerController* PointerOwner = GetOwningPlayerController();
+	if (PointerOwner && !Vehicle->IsCrewMenuOpen())
+	{
+		const double Now = FPlatformTime::Seconds();
+		if (PointerOwner->WasInputKeyJustPressed(EKeys::LeftMouseButton))
+		{
+			PointerFlashUntil = Now + 0.16;
+		}
+		if (Now < PointerFlashUntil)
+		{
+			const float Fade = FMath::Clamp(static_cast<float>((PointerFlashUntil - Now) / 0.16), 0.0f, 1.0f);
+			for (float X : {-1.0f, 1.0f})
+			{
+				for (float Y : {-1.0f, 1.0f})
+				{
+					DrawLine(Cx + X * 5, Cy + Y * 5, Cx + X * 10, Cy + Y * 10, FLinearColor(0.3f, 0.9f, 1.0f, Fade), 2.0f);
+				}
+			}
+		}
+	}
 	const FString Hover = Vehicle->GetCabinHoverText();
 	if (!Hover.IsEmpty())
 	{
@@ -572,8 +593,8 @@ void ASimCabinHUD::DrawLessonMarker(const FSimTutorialStep& Step, const ASimOsaV
 	UFont* Font = GEngine != nullptr ? GEngine->GetSmallFont() : nullptr;
 	const float S = LessonScale(Canvas);
 	const float TextScale = 1.12f * S;
-	const float Pulse = 0.6f + 0.4f * FMath::Sin(GetWorld()->GetRealTimeSeconds() * 5.0f);
-	const FLinearColor Green(0.35f, 1.0f, 0.5f, Pulse);
+	const float Pulse = 0.9f + 0.1f * FMath::Sin(GetWorld()->GetRealTimeSeconds() * 5.0f);
+	const FLinearColor Green(0.04f, 1.0f, 0.14f, Pulse);
 	FString Tag = Label;
 	if (bAction && !Step.PositionLabel.IsEmpty())
 	{
@@ -607,6 +628,8 @@ void ASimCabinHUD::DrawLessonMarker(const FSimTutorialStep& Step, const ASimOsaV
 		for (const FVector2f C : {FVector2f(-1.0f, -1.0f), FVector2f(1.0f, -1.0f), FVector2f(-1.0f, 1.0f), FVector2f(1.0f, 1.0f)})
 		{
 			const FVector2f P = Screen + C * R;
+			DrawLine(P.X, P.Y, P.X - C.X * L, P.Y, FLinearColor::Black, 4.0f * S);
+			DrawLine(P.X, P.Y, P.X, P.Y - C.Y * L, FLinearColor::Black, 4.0f * S);
 			DrawLine(P.X, P.Y, P.X - C.X * L, P.Y, Green, 2.0f * S);
 			DrawLine(P.X, P.Y, P.X, P.Y - C.Y * L, Green, 2.0f * S);
 		}
