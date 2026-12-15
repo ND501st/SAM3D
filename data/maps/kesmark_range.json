@@ -1,22 +1,23 @@
 {
   "map_id": "kesmark_range",
   "name": "Kesmark test range",
-  "description": "The Kesmark district of the Pannonian theatre as a 40 by 40 km map: the river Rava and the Kesmark bridges battery 21 defends, the town, five villages, farmsteads, the Lazne woods and the Dubnik forest, the regiment's and the division's posts, the radar post above Polany, the S-125 at Kecel and the Kecel air base. Ground beyond the map runs out to 150 km so aircraft coming from the borders fly over land.",
+  "description": "The Kesmark district of the Pannonian theatre as a 40 by 40 km map: the river Rava and the Kesmark bridges battery 21 defends, the town, five villages, farmsteads, the Lazne woods and the Dubnik forest, the regiment's and the division's posts, the radar post above Polany, the S-125 at Kecel and the Kecel air base. Ground beyond the map runs out to 154 km so aircraft coming from the borders fly over land.",
   "status": "First pass, 18 October 2026 (docs/TEST_RANGE.md).",
   "source": "game value: positions from data/air_war/theatre_pannonia.json and data/command/places_pannonia.json; shapes, sizes and counts are sam3d estimates",
   "confidence": "estimate",
-  "notes": "Fictional. Positions in km east and north of the theatre's origin, sizes in metres, headings true. Everything here is presentation and ground for line of sight; nothing is system data. The map's own frame is the theatre's (origin below); a scenario with another origin sees the same ground through MapTerrain, converted through the Earth-centred frame. Ultra low detail by design: every building, wood and site is a few boxes.",
+  "notes": "Fictional. Positions in km east and north of the theatre's origin, sizes in metres, headings true. Everything here is presentation and ground for line of sight; nothing is system data. The map's own frame is the theatre's (origin below); a scenario with another origin sees the same ground through MapTerrain, converted through the Earth-centred frame. Country towns use 105 buildings per square kilometre as an estimated visual density, with streets aligned to the nearest main road.",
   "origin": { "lat_deg": 46.9, "lon_deg": 19.7, "alt_m": 110 },
   "seed": 1985,
   "extent_km": { "west": -20, "east": 20, "south": -20, "north": 20 },
-  "far_km": 150,
+  "far_km": 154,
+  "town_buildings_per_km2": 105,
   "far_ground": "maps/pannonia.json",
   "airspace": { "radius_km": 250, "ceiling_m": 25000,
                 "notes": "Aircraft may fly anywhere: the air war's border entries lie 100-185 km out. The weather (data/weather/) covers the whole airspace." },
   "terrain": {
     "base_m": 110,
     "core_spacing_m": 50,
-    "far_spacing_m": 500,
+    "far_spacing_m": 250,
     "roughness_m": 0.1,
     "relief": [
       { "wavelength_km": 18, "amplitude_m": 10 },
@@ -30,23 +31,52 @@
       { "id": "dubnik_rise", "east_km": -19, "north_km": 13, "radius_km": 4.0, "height_m": 22 },
       { "id": "varos_hill", "east_km": -34, "north_km": 36, "radius_km": 4.0, "height_m": 70, "notes": "The air defence sector's bunker (places_pannonia nv_sector_cp)." },
       { "id": "noric_hills", "east_km": -150, "north_km": -140, "radius_km": 70, "height_m": 450, "notes": "The neutral neighbour's hills beyond the south-western border." },
-      { "id": "northern_uplands", "east_km": 20, "north_km": 150, "radius_km": 60, "height_m": 300 }
+      { "id": "northern_uplands", "east_km": 20, "north_km": 150, "radius_km": 60, "height_m": 300 },
+      {"id": "bty21_rise", "east_km": 6.15, "north_km": -10.1, "radius_km": 2.5, "height_m": 25, "notes": "The low rise battery 21 stands on: its launchers 19-22 m above the plain, so the tree rows round it stay under the antennas (docs/air_war/09_BALANCE.md section 13)."},
+      {"id": "bty21_dummy_a_rise", "east_km": 4.5, "north_km": -9.4, "radius_km": 1.2, "height_m": 12, "notes": "Dummy position A on a rise of its own, as a real position would be."},
+      {"id": "bty21_dummy_b_rise", "east_km": 10.7, "north_km": -9.5, "radius_km": 1.4, "height_m": 16, "notes": "Dummy position B on a rise of its own."},
+      {"id": "vrbice_west_mound", "east_km": -3, "north_km": -15, "radius_km": 1.5, "height_m": 12},
+      {"id": "sugar_works_back", "east_km": 15, "north_km": 8, "radius_km": 2.0, "height_m": 16},
+      {"id": "kecel_road_back", "east_km": -14, "north_km": -12, "radius_km": 1.8, "height_m": 14},
+      {"id": "sand_ridge_north_1", "east_km": -6.0, "north_km": 1.0, "radius_km": 1.4, "height_m": 13, "notes": "A sand ridge of the plain, north-west to south-east, as a chain of low hills."},
+      {"id": "sand_ridge_north_2", "east_km": -4.33, "north_km": 2.33, "radius_km": 1.4, "height_m": 11},
+      {"id": "sand_ridge_north_3", "east_km": -2.67, "north_km": 3.67, "radius_km": 1.4, "height_m": 13},
+      {"id": "sand_ridge_north_4", "east_km": -1.0, "north_km": 5.0, "radius_km": 1.4, "height_m": 11},
+      {"id": "sand_ridge_south_1", "east_km": -2.0, "north_km": -6.0, "radius_km": 1.2, "height_m": 10, "notes": "A lower sand ridge south of the barracks."},
+      {"id": "sand_ridge_south_2", "east_km": 0.0, "north_km": -4.5, "radius_km": 1.2, "height_m": 8},
+      {"id": "sand_ridge_south_3", "east_km": 2.0, "north_km": -3.0, "radius_km": 1.2, "height_m": 10}
     ],
     "valley": { "depth_m": 6, "half_width_m": 700, "notes": "The Rava's valley, carved along the river." },
+    "landform": {
+      "exaggeration": 1.0, "wavelength_km": 1.0, "warp_km": 0.8, "ridged": 0.35,
+      "drainage": {
+        "spacing_m": 50, "channel_area_km2": 0.15, "channel_slope": 0.02, "concavity": 0.5, "hillslope": 0.26,
+        "steepness_spread": 0.6, "floor_m": 60, "trunk_share": 0.6, "trunk_wavelength_km": 6, "inland_tilt": 0.5, "brook_area_km2": 3,
+        "notes": "The ground baked from where the water goes (roadmap A.5 step 2): every valley runs out of the hills, none ends in a closed basin; the forms above only steer the valleys. Game values, judged by eye against the look target (docs/scenery/LOOK_TARGET.md K1, K2, K13) and the hill plots."
+      },
+      "regions": [
+        { "id": "western_rolling", "relief_m": 22, "blend_km": 4,
+          "points": [[-60, -16], [-3, -16], [1, -6], [0, 4], [-1, 14], [0, 30], [-60, 30]],
+          "notes": "Rolling ground between the plain and the hills: its outline 6-7 km west of battery 21 and Vrbice, west of Polany hill, north of the Kecel airfield." },
+        { "id": "western_hills", "relief_m": 70, "blend_km": 5,
+          "points": [[-60, -8], [-9, -8], [-5, 0], [-7, 9], [-4, 18], [-6, 30], [-60, 30]],
+          "notes": "The hills: round the Lazne woods (the regiment's post), the Dubnik forest and Ludas hill (the P-19); south of Varos hill and Novo Varosd." }
+      ],
+      "source": "game value: sam3d estimate", "confidence": "estimate",
+      "notes": "The hill country of the owner's choice (6 Nov 2026: west and north-west; docs/scenery/TERRAIN_ROADMAP.md L11 and A.5, the look target's K1): rolling ground ringing hilly ground, both rising from the plain, the plain kept east along the Rava (battery 21, the bridges, Kesmark) and at Kecel. Relief and form judged by eye against the look target and photographs of Transdanubian hill country (to be gathered); the same block in maps/pannonia.json, so the range and the country share one ground (tests/test_country_map.cpp)."
+    },
     "detail": [
       { "id": "bty21", "east_km": 9.5, "north_km": -6.5, "half_km": 6, "spacing_m": 10, "micro_m": 0.8,
+        "meso": [ { "wavelength_m": 700, "amplitude_m": 2.5 }, { "wavelength_m": 250, "amplitude_m": 1.2 }, { "wavelength_m": 90, "amplitude_m": 0.3 } ],
         "source": "game value: sam3d estimate", "confidence": "estimate",
-        "notes": "Battery 21's district (its position at 6.4, -9.6 and both Kesmark bridges inside): 10 m ground with a little micro relief (roadmap R6). Its edges are nodes of the map proper's 50 m ground." },
-      { "id": "capital", "east_km": 36, "north_km": 58, "half_km": 7.5, "spacing_m": 20, "micro_m": 0.6,
+        "notes": "Battery 21's district (its position at 6.4, -9.6 and both Kesmark bridges inside): 10 m ground with a little micro relief (roadmap R6). Its edges are nodes of the map proper's 50 m ground. The meso relief (roadmap L3) is the loess plain's swells and swales, a few hundred metres across and a metre or two high, judged by eye against the plot lab's photographs; kept off the roads, sites and towns as the micro relief is." },
+      { "id": "capital", "east_km": 36, "north_km": 58, "half_km": 7.5, "spacing_m": 25, "micro_m": 0.6,
         "source": "game value: sam3d estimate", "confidence": "estimate",
-        "notes": "The capital (data/maps/pannonia.json settlements.capital, radius 7 km) and the dynamic campaign test round it: 20 m ground (roadmap R6). Its edges are nodes of the far ground's 500 m ground." }
+        "notes": "The capital (data/maps/pannonia.json settlements.capital, radius 7 km) and the dynamic campaign test round it: 25 m ground (roadmap R6). Its edges are nodes of the far ground's 250 m ground." }
     ]
   },
   "rivers": [
-    { "id": "rava", "name": "Rava", "width_m": 90,
-      "points": [ [30, -45], [22, -22], [18, -14], [16, -10], [13.4, -7.8], [12, -6], [12.6, -4.7], [14, -4], [15.6, -2.4],
-                  [17, 1], [18, 6], [21, 13], [25, 22], [32, 42], [40, 80] ],
-      "notes": "Passes through both Kesmark bridges (12, -6) and (14, -4) and the Rava marshes (16, -10)." }
+    {"id": "rava", "name": "Rava", "width_m": 90, "points": [[40.0, 80.0], [39.6939, 79.6104], [39.2996, 79.2759], [38.8812, 78.9412], [38.5074, 78.5465], [38.1525, 78.1261], [37.7575, 77.7479], [37.3477, 77.3952], [37.0, 77.0], [36.6963, 76.5305], [36.3981, 76.0401], [36.0374, 75.5713], [35.6553, 75.1121], [35.3771, 74.6086], [35.2236, 74.0587], [35.105, 73.5162], [35.0, 73.0], [34.9715, 72.4927], [35.078, 71.9727], [35.293, 71.4571], [35.4987, 70.9326], [35.7087, 70.4297], [36.0, 70.0], [36.3745, 69.6006], [36.8331, 69.2549], [37.3838, 68.9957], [37.9582, 68.7539], [38.4669, 68.4325], [38.902, 68.043], [39.3143, 67.6754], [39.7032, 67.3508], [40.0, 67.0], [40.0494, 66.5317], [39.8649, 65.9466], [39.4644, 65.405], [39.0, 65.0], [38.53, 64.7697], [37.9739, 64.6078], [37.4084, 64.4168], [36.8527, 64.2489], [36.347, 64.1023], [35.984, 63.838], [36.0, 61.0], [35.429, 58.286], [34.857, 55.571], [34.286, 52.857], [34.1373, 52.4324], [34.0086, 51.9903], [33.9109, 51.531], [33.7751, 51.0908], [33.5516, 50.6972], [33.2795, 50.3381], [33.0, 50.0], [32.6321, 49.6698], [32.1938, 49.3888], [31.7394, 49.1005], [31.3119, 48.7631], [30.8963, 48.4123], [30.4524, 48.1173], [29.9859, 47.8862], [29.5589, 47.6517], [29.2284, 47.3535], [29.0, 47.0], [28.9246, 46.6423], [28.9805, 46.235], [29.0819, 45.7767], [29.2227, 45.2927], [29.4496, 44.8261], [29.7389, 44.3961], [30.0, 44.0], [30.2949, 43.6419], [30.6686, 43.3295], [31.0329, 42.9953], [31.3688, 42.6411], [31.706, 42.3172], [32.0, 42.0], [31.6954, 41.6328], [31.41, 41.2326], [31.0955, 40.8542], [30.7338, 40.5221], [30.368, 40.1997], [30.0418, 39.8497], [29.7369, 39.497], [29.3965, 39.2047], [29.0, 39.0], [28.5997, 38.8672], [28.1843, 38.7581], [27.7602, 38.6409], [27.329, 38.5157], [26.8868, 38.4226], [26.4283, 38.4104], [25.9537, 38.49], [25.4712, 38.6147], [24.9939, 38.706], [24.5318, 38.7062], [24.0865, 38.6145], [23.6531, 38.4792], [23.2256, 38.3528], [22.8036, 38.2508], [22.3927, 38.1458], [22.0, 38.0], [21.6237, 37.806], [21.2344, 37.5844], [20.8143, 37.362], [20.3726, 37.1386], [19.9507, 36.882], [19.5919, 36.5578], [19.3048, 36.1662], [19.058, 35.7481], [18.8105, 35.3532], [18.5512, 35.0016], [18.3076, 34.6749], [18.1185, 34.3434], [18.0, 34.0], [17.9485, 33.6212], [17.994, 33.214], [18.1513, 32.8023], [18.3775, 32.3813], [18.6038, 31.9333], [18.8071, 31.4633], [19.0285, 31.0084], [19.3145, 30.6085], [19.6557, 30.2756], [20.0, 30.0], [20.3515, 29.7626], [20.7396, 29.5695], [21.1695, 29.4476], [21.6349, 29.3885], [22.1135, 29.3371], [22.5804, 29.2296], [23.026, 29.048], [23.4612, 28.8365], [23.9045, 28.6617], [24.3622, 28.5535], [24.82, 28.4806], [25.254, 28.3818], [25.6478, 28.2192], [26.0, 28.0], [26.3254, 27.7136], [26.6276, 27.3464], [26.8423, 26.9046], [26.9407, 26.4061], [26.9842, 25.899], [27.0187, 25.426], [27.0, 25.0], [26.8934, 24.6036], [26.7355, 24.2008], [26.5152, 23.8087], [26.2028, 23.4568], [25.8329, 23.1317], [25.4904, 22.7866], [25.2194, 22.4017], [25, 22], [21, 13], [18, 6], [17, 1], [15.6, -2.4], [14, -4], [12.6, -4.7], [12, -6], [13.4, -7.8], [16, -10], [18, -14], [22.0, -22.0], [22.0637, -22.4347], [22.0048, -22.8922], [21.8553, -23.3574], [21.6954, -23.8316], [21.5315, -24.2911], [21.3019, -24.6899], [21.0, -25.0], [20.6926, -25.2315], [20.3512, -25.4328], [19.9692, -25.5779], [19.5465, -25.6565], [19.0991, -25.6992], [18.6538, -25.7632], [18.2312, -25.8903], [17.8332, -26.0752], [17.4465, -26.2753], [17.0598, -26.4525], [16.6775, -26.608], [16.3181, -26.7783], [16.0, -27.0], [15.673, -27.2956], [15.3606, -27.6452], [15.1049, -28.0559], [14.894, -28.5075], [14.6747, -28.9592], [14.4235, -29.3852], [14.1851, -29.7937], [14.028, -30.205], [13.9759, -30.6166], [14.0, -31.0], [14.0867, -31.351], [14.2271, -31.7327], [14.4161, -32.1319], [14.6803, -32.5042], [15.0342, -32.8168], [15.4474, -33.0821], [15.8643, -33.3374], [16.2532, -33.5964], [16.6249, -33.8302], [17.0, -34.0], [17.3958, -34.1254], [17.8026, -34.2421], [18.2196, -34.3424], [18.6483, -34.3893], [19.0895, -34.3535], [19.5411, -34.2495], [19.9975, -34.1386], [20.4524, -34.0906], [20.9025, -34.1349], [21.3489, -34.2407], [21.795, -34.3433], [22.2429, -34.3946], [22.6914, -34.3962], [23.1363, -34.3906], [23.5732, -34.4214], [24.0, -34.5], [24.4211, -34.5976], [24.856, -34.6827], [25.3027, -34.7561], [25.7449, -34.8526], [26.1638, -35.0133], [26.5545, -35.2459], [26.9322, -35.5095], [27.3212, -35.7416], [27.7354, -35.9048], [28.1666, -36.0145], [28.5905, -36.1247], [28.9851, -36.2842], [29.345, -36.5019], [29.6797, -36.7504], [30.0, -37.0], [30.3125, -37.2984], [30.5588, -37.6779], [30.6983, -38.1313], [30.78, -38.6216], [30.8754, -39.1043], [30.9681, -39.5642], [31.0, -40.0], [30.945, -40.4209], [30.7744, -40.834], [30.4864, -41.2144], [30.1952, -41.5965], [29.9843, -41.9988], [30.044, -42.1985], [30.1485, -42.3878], [30.2638, -42.5742], [30.3312, -42.7711], [30.3403, -42.9801], [30.3342, -43.1895], [30.339, -43.392], [30.3313, -43.5935], [30.2808, -43.7919], [30.2046, -43.9889], [30.1559, -44.1936], [30.1497, -44.4072], [30.1404, -44.6181], [30.0851, -44.8152], [30, -45]], "notes": "Downstream through Kesmark, with both bridge anchors retained.", "stage_m": [111.0, 110.96023, 110.91872, 110.87571, 110.83207, 110.78791, 110.74401, 110.70061, 110.65836, 110.61347, 110.5674, 110.51992, 110.47196, 110.42579, 110.37996, 110.33538, 110.2931, 110.25231, 110.2097, 110.16486, 110.11963, 110.07589, 110.03422, 109.99027, 109.94416, 109.89531, 109.84528, 109.79698, 109.7501, 109.70576, 109.6651, 109.62821, 109.59041, 109.54116, 109.48709, 109.43763, 109.39561, 109.34912, 109.30121, 109.25461, 109.21234, 109.1763, 108.878, 108.5865, 108.2949, 108.0034, 107.96561, 107.92693, 107.88749, 107.84879, 107.81077, 107.77292, 107.73607, 107.69455, 107.65081, 107.60561, 107.55986, 107.51417, 107.4694, 107.42567, 107.38475, 107.34736, 107.312, 107.2813, 107.24676, 107.20733, 107.16499, 107.12141, 107.07787, 107.03802, 106.99905, 106.95814, 106.91661, 106.87561, 106.83633, 106.8, 106.7743, 106.74783, 106.72132, 106.69488, 106.66861, 106.64284, 106.61773, 106.59356, 106.56953, 106.54681, 106.52368, 106.49998, 106.47579, 106.45145, 106.42675, 106.40083, 106.37399, 106.34781, 106.32292, 106.29843, 106.27398, 106.24997, 106.22658, 106.20374, 106.18118, 106.15837, 106.13424, 106.10864, 106.08198, 106.05538, 106.02934, 106.00318, 105.97703, 105.95193, 105.9284, 105.90645, 105.88589, 105.86632, 105.84573, 105.82366, 105.79992, 105.77418, 105.74715, 105.71957, 105.69232, 105.66583, 105.64016, 105.6164, 105.59356, 105.57021, 105.54614, 105.52087, 105.49494, 105.46914, 105.44322, 105.41716, 105.39149, 105.36616, 105.34119, 105.31722, 105.29427, 105.27192, 105.24857, 105.22296, 105.1965, 105.16913, 105.14172, 105.11617, 105.09321, 105.0711, 105.04779, 105.02357, 104.99822, 104.9717, 104.94551, 104.92015, 104.8955, 104.0332, 103.3665, 102.92, 102.5981, 102.4, 102.2433, 102.1, 101.9096, 101.6252, 101.2518, 100.5049, 100.48289, 100.45979, 100.43531, 100.41025, 100.38581, 100.36276, 100.34109, 100.32181, 100.30196, 100.28149, 100.25996, 100.23744, 100.21491, 100.19281, 100.17083, 100.14902, 100.12771, 100.10704, 100.08712, 100.0677, 100.04562, 100.02213, 99.9979, 99.97294, 99.94779, 99.92301, 99.89932, 99.87727, 99.85649, 99.83725, 99.81914, 99.79877, 99.77664, 99.75378, 99.73013, 99.70553, 99.68104, 99.65764, 99.63565, 99.61502, 99.59423, 99.57303, 99.55155, 99.52994, 99.50777, 99.48456, 99.46103, 99.43812, 99.41547, 99.39249, 99.36956, 99.34698, 99.32452, 99.30223, 99.28029, 99.25855, 99.2369, 99.21471, 99.19203, 99.16936, 99.14689, 99.12411, 99.10104, 99.07835, 99.05606, 99.03377, 99.01183, 98.99051, 98.96944, 98.94856, 98.92822, 98.90658, 98.88392, 98.86016, 98.83526, 98.81062, 98.78712, 98.76523, 98.74397, 98.72158, 98.69768, 98.67362, 98.65087, 98.63415, 98.61742, 98.6007, 98.58397, 98.56725, 98.55052, 98.5338, 98.51708, 98.50035, 98.48363, 98.4669, 98.45018, 98.43345, 98.41672, 98.4]}
   ],
   "roads": [
     { "id": "a_novo_varosd", "name": "Novo Varosd - Kesmark", "class": "main",
@@ -113,8 +143,14 @@
     { "id": "capital", "name": "The capital", "kind": "city", "east_km": 36, "north_km": 58, "radius_km": 7, "buildings": 12000,
       "notes": "Laid out in the capital's detail area on its own random stream, its streets along the country's roads through it (roadmap R6). The id is the country's (pannonia.json settlements.capital). The count is a game value: the blocks grid holds about 34000 lots." }
   ],
-  "farmsteads": { "count": 70, "buildings": [2, 4],
-                  "notes": "Tanyas: lone farmsteads on the plain, inside the map only." },
+  "farmsteads": { "count": 70, "rural_stream_offset": 101482, "buildings": [2, 4],
+                  "notes": "Lone farmsteads on the plain. The rural stream starts after the 101482 draws used by sites and settlements in fc09ece." },
+  "farmland": {
+    "estate_m": 4000, "field_length_m": [1200, 2000], "field_width_m": [700, 1000],
+    "track_share": 0.5, "track_width_m": 4, "row_share": 0.3, "road_row_share": 0.5, "row_width_m": 7, "row_height_m": [12, 22],
+    "site_clear_m": 600, "position_clear_m": 2000, "grove_width_m": 20, "grove_height_m": [12, 18],
+    "notes": "game values, sam3d estimates (docs/scenery/T3_T4_PLAN.md): the plain in estates of 4 km, each a collective farm's fields of 84-200 ha (a TSZ's, 100-200 ha, 1970s-80s; docs/research/TERRAIN_REFERENCES_2026-11.md) in rows along one heading; farm tracks (dulout) along half the fields' long sides, tree rows (12-22 m, poplar and locust) along 30 percent of them and 50 percent of the main and secondary roads, a grove round three sides of each tanya. None within 600 m of a site, nor 2 km of an Osa or dummy position (its launchers stand up to a kilometre out and its crews fell what masks the antennas; docs/air_war/09_BALANCE.md section 13). Rows and groves block sight (they are boxes of the map)."
+  },
   "forests": [
     { "id": "lazne_woods", "name": "The Lazne woods",
       "points": [ [-13.6, -5.6], [-12.4, -0.8], [-10.2, -0.2], [-8.8, -1.8], [-9.0, -4.6], [-9.6, -5.9], [-11.4, -6.4] ],
@@ -193,12 +229,34 @@
     { "id": "capital_s60_8", "name": "S-60 battery 8", "kind": "gun_site", "east_km": 30.698, "north_km": 57.964, "notes": "The dynamic campaign test's s60_8 (scenario frame converted to the map's), so it is cleared and levelled." },
     { "id": "capital_s60_9", "name": "S-60 battery 9", "kind": "gun_site", "east_km": 33.316, "north_km": 59.920, "notes": "The dynamic campaign test's s60_9 (scenario frame converted to the map's), so it is cleared and levelled." },
     { "id": "capital_s60_10", "name": "S-60 battery 10", "kind": "gun_site", "east_km": 34.329, "north_km": 63.027, "notes": "The dynamic campaign test's s60_10 (scenario frame converted to the map's), so it is cleared and levelled." },
+    { "id": "capital_zu23_bridge", "name": "ZU-23 guns at the road bridge", "kind": "gun_site", "east_km": 35.497, "north_km": 58.094, "notes": "The dynamic campaign test's zu23_bridge (scenario frame converted to the map's) on the Rava's bank, so it is cleared; its levelled ground stops short of the river's bed and its pits stay out of the water (roadmap S9)." },
+    { "id": "capital_zu23_port", "name": "ZU-23 guns at the river port", "kind": "gun_site", "east_km": 35.107, "north_km": 56.491, "notes": "The dynamic campaign test's zu23_port (scenario frame converted to the map's) on the quay, 10 m from the Rava's water: cleared, not levelled (it stands in the river's bed), its pits on the land side (roadmap S9)." },
+    { "id": "capital_s60_6", "name": "S-60 battery 6 at the football ground", "kind": "gun_site", "east_km": 34.391, "north_km": 52.946, "notes": "The dynamic campaign test's s60_6 (scenario frame converted to the map's) on the Rava's bank, so it is cleared; its levelled ground stops short of the river's bed and its pits stay out of the water (roadmap S9)." },
     { "id": "capital_p14", "name": "P-14 of the radar company Capital West", "kind": "radar_post", "east_km": 28.766, "north_km": 63.153, "notes": "The dynamic campaign test's p14_capital (scenario frame converted to the map's), so it is cleared and levelled." },
     { "id": "capital_prv11", "name": "PRV-11 of the radar company Capital West", "kind": "radar_post", "east_km": 28.964, "north_km": 63.554, "notes": "The dynamic campaign test's prv11_capital (scenario frame converted to the map's), so it is cleared and levelled." },
     { "id": "capital_p15", "name": "P-15 on the eastern heights", "kind": "radar_post", "east_km": 42.960, "north_km": 64.139, "notes": "The dynamic campaign test's p15_capital (scenario frame converted to the map's), so it is cleared and levelled." },
     { "id": "capital_p18", "name": "P-18 in the northern allotments", "kind": "radar_post", "east_km": 33.858, "north_km": 64.584, "notes": "The dynamic campaign test's p18_capital (scenario frame converted to the map's), so it is cleared and levelled." },
     { "id": "capital_p19", "name": "P-19 of the regiment's radar company", "kind": "radar_post", "east_km": 39.638, "north_km": 51.519, "notes": "The dynamic campaign test's p19_capital (scenario frame converted to the map's), so it is cleared and levelled." },
     { "id": "capital_p40", "name": "P-40 of the brigade's radar battalion", "kind": "radar_post", "east_km": 29.436, "north_km": 51.857, "notes": "The dynamic campaign test's p40_capital (scenario frame converted to the map's), so it is cleared and levelled." },
-    { "id": "capital_pu12", "name": "PU-12 of the regiment's gun battalion", "kind": "radar_post", "east_km": 33.000, "north_km": 57.678, "notes": "The dynamic campaign test's pu12_regiment (scenario frame converted to the map's), so it is cleared and levelled." }
+    { "id": "capital_pu12", "name": "PU-12 of the regiment's gun battalion", "kind": "radar_post", "east_km": 33.000, "north_km": 57.678, "notes": "The dynamic campaign test's pu12_regiment (scenario frame converted to the map's), so it is cleared and levelled." },
+    {"id": "place_bela_brod_grain_mill", "name": "Bela Brod grain mill", "kind": "grain_mill", "east_km": -83.199, "north_km": 78.745, "heading_deg": -105},
+    {"id": "place_kamenny_mine", "name": "Kamenny mine", "kind": "mine", "east_km": -135.259, "north_km": 82.966, "heading_deg": -105},
+    {"id": "place_rudava_mine", "name": "Rudava mine", "kind": "mine", "east_km": -118.741, "north_km": 84.966, "heading_deg": -75},
+    {"id": "place_starov_factory", "name": "Starov factory", "kind": "factory", "east_km": -113.668, "north_km": 19.615, "heading_deg": -210},
+    {"id": "place_sirovec_waterworks", "name": "Sirovec waterworks", "kind": "waterworks", "east_km": -82.847, "north_km": 6.43, "heading_deg": -285},
+    {"id": "place_jablon_grain_mill", "name": "Jablon grain mill", "kind": "grain_mill", "east_km": -70.57, "north_km": -9.847, "heading_deg": -165},
+    {"id": "place_brezina_substation", "name": "Brezina substation", "kind": "substation", "east_km": -82.583, "north_km": -93.583, "heading_deg": -45},
+    {"id": "place_banska_mine", "name": "Banska mine", "kind": "mine", "east_km": -69.259, "north_km": -111.966, "heading_deg": -255},
+    {"id": "place_rybna_grain_mill", "name": "Rybna grain mill", "kind": "grain_mill", "east_km": 21.153, "north_km": -143.57, "heading_deg": -285},
+    {"id": "place_kamenec_factory", "name": "Kamenec factory", "kind": "factory", "east_km": 50.134, "north_km": -97.5, "heading_deg": -150},
+    {"id": "place_novy_most_factory", "name": "Novy Most factory", "kind": "factory", "east_km": 106.0, "north_km": 23.0, "heading_deg": 0},
+    {"id": "place_olsava_waterworks", "name": "Olsava waterworks", "kind": "waterworks", "east_km": 99.255, "north_km": -12.801, "heading_deg": -165},
+    {"id": "place_zelezna_factory", "name": "Zelezna factory", "kind": "factory", "east_km": -48.134, "north_km": 79.5, "heading_deg": -30},
+    {"id": "place_horni_brod_grain_mill", "name": "Horni Brod grain mill", "kind": "grain_mill", "east_km": -0.295, "north_km": 69.489, "heading_deg": -240},
+    {"id": "place_podhori_mine", "name": "Podhori mine", "kind": "mine", "east_km": 28.199, "north_km": 106.745, "heading_deg": -75},
+    {"id": "place_hlinik_substation", "name": "Hlinik substation", "kind": "substation", "east_km": -55.801, "north_km": -11.255, "heading_deg": -75},
+    {"id": "place_kosice_station", "name": "Kosice station", "kind": "station", "east_km": -69.741, "north_km": 38.966, "heading_deg": -75},
+    {"id": "place_brezov_grain_mill", "name": "Brezov grain mill", "kind": "grain_mill", "east_km": -45.385, "north_km": -41.332, "heading_deg": -120},
+    {"id": "place_kralovo_factory", "name": "Kralovo factory", "kind": "factory", "east_km": 60.966, "north_km": 40.259, "heading_deg": -15}
   ]
 }

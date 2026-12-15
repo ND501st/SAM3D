@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pannonia | River, street &amp; works</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0e201f;color:#f3f0e5;font:16px/1.5 system-ui}main{padding:20px clamp(12px,3.3vw,58px);max-width:1550px;margin:auto}
+header,footer,.bar,nav{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+header{padding:12px 0 20px}h1,h2{font:clamp(27px,3.4vw,51px)/1.06 Georgia;margin:6px 0}h2{font-size:clamp(23px,2.2vw,35px)}
+small,#counter,.badge{font:600 11px/1.25 system-ui;letter-spacing:1.8px;text-transform:uppercase;color:#eab675}
+button,a{font:500 14px/1.4 system-ui;cursor:pointer;border:1px solid #496866;border-radius:4px;padding:8px 14px;background:#183331;color:#f6e9d4;text-decoration:none}
+button:hover,button[aria-pressed=true],a:hover{background:#eab675;color:#102e2b}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #f2a440}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) clamp(190px,20vw,297px);gap:20px}
+#stage{position:relative;aspect-ratio:16/9;background:#142928;overflow:hidden;--pct:34%}
+#stage img{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#stage img[hidden],[hidden]{display:none!important}
+#before{clip-path:inset(0 calc(100% - var(--pct)) 0 0)}
+#rule{position:absolute;left:var(--pct);width:2px;top:0;bottom:0;background:#fff7e0;box-shadow:0 0 7px #0007;transform:translateX(-1px)}
+#rule:after{content:"↔";position:absolute;top:49%;left:50%;transform:translate(-50%,-50%);color:#192f2e;background:#fff7e0;border-radius:50%;width:35px;text-align:center;line-height:35px;font-size:20px}
+#slider{appearance:none;position:absolute;inset:0;width:100%;height:100%;margin:0;cursor:ew-resize;opacity:.001}
+#slider::-webkit-slider-thumb{appearance:none;width:1px;height:100%}
+.badge{position:absolute;top:10px;background:#112926de;padding:7px 10px;border-radius:3px;pointer-events:none;color:white}
+#prior{left:10px}#latest{right:10px}#compare{display:flex;gap:6px}
+.bar{margin-top:12px}#counter{padding:6px 3px}#buttons{display:flex;gap:5px}
+p{color:#c6d7cf;max-width:88ch;margin:8px 0 18px}aside{max-height:min(53vw,815px);overflow:auto;scrollbar-color:#56706b #142926;padding-right:6px}
+aside button{display:flex;align-items:center;gap:9px;padding:5px;width:100%;margin-bottom:6px;text-align:left}
+aside img{width:40%;aspect-ratio:16/9}aside small{display:block;margin:14px 0 8px}aside small:first-child{margin-top:0}
+details{font-size:14px;color:#c6d7cf;margin:0 0 14px}
+summary{cursor:pointer;color:#eab675}table{font-size:13px;margin-top:10px;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{text-align:right;padding:6px clamp(4px,1vw,14px);border-bottom:1px solid #35504c}td:first-child,th:first-child{text-align:left}
+footer{border-top:1px solid #41605a;padding-top:12px;font-size:13px;color:#b5c9c3}
+@media(max-width:870px){.layout{display:block}aside{display:flex;gap:7px}aside button{min-width:155px;display:block}aside img{width:100%}aside small{display:none}button,a{padding:7px 10px}h1{margin-bottom:10px}}
+</style></head>
+<body><main>
+<header><div><small>Pannonia &nbsp; · &nbsp; October 1985</small><h1>River, street &amp; works</h1></div><nav id="groups" aria-label="View groups"></nav></header>
+<div class="layout">
+<section>
+<div id="stage">
+<img id="after" alt=""><img id="before" alt="">
+<div id="rule"></div><span class="badge" id="prior">Earlier</span><span class="badge" id="latest">Current</span>
+<input type="range" id="slider" aria-label="Earlier image coverage" min="0" max="100" value="34">
+</div>
+<div class="bar"><span id="counter"></span>
+<div id="compare"><button id="old">Earlier</button><button id="split">Split</button><button id="now">Current</button></div>
+<div id="buttons"><button id="prev" aria-label="Previous view">←</button><button id="next" aria-label="Next view">→</button></div></div>
+<h2 id="name"></h2><p id="caption"></p>
+<details id="metrics"><summary>Frame timings for this view</summary>
+<table><thead><tr><th>Capture</th><th>Frames</th><th>GPU</th><th>Game</th><th>Render</th></tr></thead>
+<tbody><tr id="was"><th>Earlier</th><td id="wasN"></td><td id="wasG"></td><td id="wasC"></td><td id="wasR"></td></tr>
+<tr><th>Current</th><td id="isN"></td><td id="isG"></td><td id="isC"></td><td id="isR"></td></tr></tbody></table>
+<p>Mean milliseconds per frame at 1280 × 720 during the last 1.5 seconds before capture. The GPU and CPU threads overlap.</p></details>
+</section>
+<aside id="rail" aria-label="All views"></aside>
+</div>
+<footer><span>Unreal Engine 5.8 · Drag the divider to compare. Arrow keys change views.</span>
+<a id="open" target="_blank">Open current capture ↗</a><a href="Pannonia-Towns.html">Town atlas</a><a href="Pannonia-Asset-Audit.csv" download>Asset counts ↓</a></footer>
+</main>
+<script>
+const {groups,images}=__DATA__;
+const el=id=>document.getElementById(id);
+const create=tag=>document.createElement(tag);
+let index=0,amount=34;
+function button(text,i,where){
+ const b=create("button");b.textContent=text;b.onclick=()=>show(i);el(where).append(b);return b;
+}
+const nav=groups.map(([label,i])=>button(label,i,"groups"));
+const tiles=images.map(([key,label,note,url],i)=>{
+ const group=groups.find(([name,j])=>i===j);
+ if(group){const s=create("small");s.textContent=group[0];el("rail").append(s)}
+ const tile=button(label,i,"rail");const preview=create("img");preview.src=url;preview.alt="";preview.loading="lazy";tile.prepend(preview);return tile;
+});
+function divide(v){
+ amount=Number(v);
+ const compare=Boolean(images[index][4]), value=compare?amount:0;
+ el("stage").style.setProperty("--pct",value+"%");el("slider").value=value;
+ el("compare").hidden=el("slider").hidden=!compare;
+ el("rule").hidden=value===0||value===100;el("prior").hidden=value<16;el("latest").hidden=value>84;
+ for(const k of ["old","split","now"])el(k).setAttribute("aria-pressed",k===(value===0?"now":value===100?"old":"split"));
+}
+function show(i){
+ index=(i+images.length)%images.length;
+ const [key,title,note,after,before,current,earlier]=images[index];
+ el("metrics").hidden=!current;el("was").hidden=!earlier;
+ for(const [id,sample] of [["is",current],["was",earlier]]){
+   if(!sample)continue;
+   el(id+"N").textContent=sample.samples;
+   el(id+"G").textContent=sample.gpu_ms.toFixed(2);
+   el(id+"C").textContent=sample.game_ms.toFixed(2);
+   el(id+"R").textContent=sample.render_ms.toFixed(2);
+ }
+ el("after").src=el("open").href=after;el("after").alt=title;
+ el("before").hidden=!before;if(before){el("before").src=before;el("before").alt=title+" earlier"}
+ el("name").textContent=title;el("caption").textContent=note;
+ el("counter").textContent=String(index+1).padStart(2,"0")+" / "+images.length;
+ nav.forEach((n,j)=>n.setAttribute("aria-pressed",index>=groups[j][1]&&(!groups[j+1]||index<groups[j+1][1])));
+ tiles.forEach((t,j)=>t.setAttribute("aria-pressed",index===j));
+ const item=tiles[index],rail=el("rail");
+ if(item.offsetTop<rail.offsetTop+rail.scrollTop||item.offsetTop+item.offsetHeight>rail.offsetTop+rail.scrollTop+rail.clientHeight)
+   rail.scrollTop=item.offsetTop-rail.offsetTop-24;
+ if(rail.scrollWidth>rail.clientWidth)rail.scrollLeft=item.offsetLeft-rail.offsetLeft;
+ if(location.hash.slice(1)!==key)location.hash=key;
+ divide(amount);
+}
+function restore(){show(Math.max(0,images.findIndex(x=>x[0]===location.hash.slice(1))))}
+el("slider").oninput=e=>divide(e.target.value);
+el("old").onclick=()=>divide(100);el("now").onclick=()=>divide(0);el("split").onclick=()=>divide(50);
+el("prev").onclick=()=>show(index-1);el("next").onclick=()=>show(index+1);
+window.onkeydown=e=>{if(e.target===el("slider"))return;if(e.key==="ArrowLeft")show(index-1);if(e.key==="ArrowRight")show(index+1)};
+window.onhashchange=()=>{if(location.hash.slice(1)!==images[index][0])restore()};
+restore();
+</script></body></html>

@@ -1,5 +1,7 @@
 # Scenery: ultra-basic models of every asset
 
+[Pannonia terrain](COUNTRY_PASS.md) · [River and street rendering](REACHES.md) · [Scenery setup](PANNONIA_RUNTIME.md) · [Civil electricity](CIVIL_POWER.md)
+
 Written 18 October 2026, after the project owner asked for ultra-basic models of the enemy and friendly assets, and for
 scenarios to be tried on the map once it is built in Unreal. The map itself (the ground, towns, woods, roads, the river,
 the sites) is `simcore/terrain_map.hpp` and `data/maps/` (another workstream); this folder is the models that stand and fly

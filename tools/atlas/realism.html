@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pannonia | Landscape review</title>
+<style>
+*{box-sizing:border-box}body{background:#101c1b;color:#eee7d3;margin:0;font:15px system-ui}
+main{width:min(96vw,1420px);margin:1.5em auto}header,footer,section{display:flex;align-items:center;justify-content:space-between;gap:16px}
+h1{font:normal 36px Georgia;margin:0}small{letter-spacing:.16em;text-transform:uppercase;color:#cabe90}
+article{display:grid;grid-template-columns:205px auto;gap:20px;margin-top:20px}
+nav{display:flex;flex-flow:column;gap:2px;max-height:82vh;overflow:auto}button,select{font:inherit;text-align:left;border:none;cursor:pointer;background:transparent;color:#d3dfd5;padding:.21em .68em;border-radius:4px}
+button:hover{background:#2b413b}button[aria-current=true],select{background:#cfbd87;color:#172722}
+figure{position:relative;margin:0;aspect-ratio:16/9;overflow:hidden;background:#243734;--cut:50%;touch-action:pan-y;cursor:ew-resize}
+img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;user-select:none}
+#old{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+i{position:absolute;top:0;bottom:0;left:var(--cut);border-left:2px solid ivory}
+b{position:absolute;top:10px;background:#0b191acc;font-weight:500;padding:6px 12px;border-radius:3px}
+#before{left:10px}#after{right:10px}footer{margin-top:10px}input{flex:1;accent-color:#cdb679;cursor:pointer}
+p{color:#b3c9bd;margin:8px 0}a{color:#e6d6a5}h2{font:normal 24px Georgia;margin:12px 0}
+@media(max-width:960px){article{display:flex;flex-direction:column-reverse}nav{flex-flow:row wrap}small{font-size:10px}h1{font-size:25px}}
+</style>
+<main>
+<header><h1>Pannonia</h1><small>Landscape review &nbsp; / &nbsp; Unreal Engine</small></header>
+<article><nav aria-label="Camera positions" id="views"></nav>
+<div>
+<figure id="frame"><img id="fresh" alt="Updated landscape"><img id="old" alt="Original landscape"><i id="bar"></i><b id="before">Before</b><b id="after">After</b></figure>
+<footer id="tools"><button id="a">Before</button><input type="range" id="cut" aria-label="Comparison divider" value="50"><button id="b">After</button></footer>
+<section><h2 id="title"></h2><a id="full" target="_blank">Full resolution ↗</a></section>
+<p id="note"></p>
+</div></article>
+</main>
+<script>
+const geology = /Geology\.html$/i.test(location.pathname);
+const shots = [
+ ['vesna','Vesna Divide'],['hollos','Hollos'],['vesna_valley','Vesna valley'],['bela','Bela Range'],['bela_valley','Bela valley'],
+ ['siro','Lake Siro'],['cerna','Cerna Gora'],['cerna_spurs','Cerna foothills'],['orlava','Orlava Hills'],['lower_rava','Lower Rava'],
+ ['western_approach','Western woods'],['kesmark','Kesmark'],['bridges','Bridges'],['woods','Lazne woods'],['capital','Capital'],
+ ['border_range','Northern range'],['river_bend','River bend'],['orchards','Town fringe']
+];
+if(geology){
+ document.title='Pannonia | Rivers, passes and settlements';
+ document.querySelector('header small').textContent='Rivers, passes and settlements  /  Unreal Engine';
+ shots.push(['vysoka_scarp','Vysoka scarp'],['cerna_ledge','Cerna ledge'],['radna_gorge','Radna gorge'],
+            ['siro_outflow','Siro outflow'],['rail_pass','Southwest rail pass'],['confluence','Rava junction'],
+            ['javor_road','Road tunnel'],['javor_rail','Rail tunnel'],['kralovo_range','Kralovo massif'],['western_bends','Western meanders'],
+            ['p13_road_verge_eye','Road verge · eye'],['p13_road_verge_low','Road verge · low'],['p13_road_verge_high','Road verge · high'],
+            ['p15_town_yard_eye','Town yard · eye'],['p15_town_yard_low','Town yard · low'],['p15_town_yard_high','Town yard · high'],
+            ['station','Kesmark station'],['works','Industrial works'],['farmstead','Farmstead'],['flats','Flats'],['village','Village frontage'],
+            ['capital_block','Capital block'],['hollos_farm','Hollos farm']);
+}
+const el = id => document.getElementById(id), frame = el('frame'), cut = el('cut');
+function split(n){
+ cut.value = n;
+ frame.style.setProperty('--cut',cut.value+'%');
+ el('before').hidden = +cut.value < 15;
+ el('after').hidden = +cut.value > 85;
+}
+function show(idx){
+ const [file,label] = shots[idx], pair = idx < (geology ? 18 : 12);
+ el('title').textContent=label;
+ el('full').href=el('fresh').src=(geology?'combined/':'realism/')+file+'.png';
+ for(const name of ['old','bar','tools'])el(name).style.display=pair?'':'none';
+ if(pair)el('old').src=(geology?'realism/':'interior-final/')+file+'.png';
+ el('note').textContent=pair?'Drag the divider to compare both passes from the same camera.':'Additional camera from the new pass.';
+ frame.style.cursor=pair?'ew-resize':'default';
+ split(pair?50:0);
+ [...el('views').children].forEach((button,i)=>button.setAttribute('aria-current',i===idx));
+}
+shots.forEach((shot,i)=>{
+ const btn=document.createElement('button');
+ btn.textContent=shot[1];btn.onclick=()=>show(i);el('views').append(btn);
+});
+function move(e){
+ if(el('tools').style.display==='none')return;
+ const box=frame.getBoundingClientRect();split((e.clientX-box.left)*100/box.width);
+}
+frame.onpointerdown=e=>{frame.setPointerCapture(e.pointerId);move(e)};
+frame.onpointermove=e=>{if(frame.hasPointerCapture(e.pointerId))move(e)};
+cut.oninput=()=>split(cut.value);
+el('a').onclick=()=>split(100);el('b').onclick=()=>split(0);
+const initial=shots.findIndex(v=>v[0]===location.hash.slice(1));
+const start=initial>=0?initial:geology?26:0;
+show(start);
+el('views').children[start].scrollIntoView({block:'nearest'});
+</script>
+</html>

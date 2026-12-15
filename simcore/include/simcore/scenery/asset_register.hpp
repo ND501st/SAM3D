@@ -61,6 +61,18 @@ struct AssetEntry {
 struct AssetPart {
     std::string asset;                  // empty: procedural
     std::vector<std::string> variants;  // optional: variant k's asset (empty string: procedural)
+    // Optional (A.3.25): other models of the same thing, drawn in place of `asset` instance by instance (a hornbeam
+    // row of four different hornbeams, not one repeated); the first is `asset` itself. Not levels of detail: those are
+    // `variants` (tools/ue_tree_lods.py).
+    std::vector<std::string> alternates;
+    // Optional (A.3.26): the models drawn in its place near the camera, within `near_m` (a Fab plant too dear to draw
+    // everywhere), picked tree by tree as the alternates are; beyond, `asset` or `variants` as before, which hide
+    // themselves within `near_m` (M_SimFoliage's NearHideM).
+    std::vector<std::string> near_models;
+    double near_m = 0.0;
+    // Optional (A.3.40): the asset drawn when `asset` is not on this machine (a Fab model, never committed, falling back to
+    // our own card rather than the procedural placeholder).
+    std::string fallback;
 };
 
 class AssetRegister {
@@ -146,8 +158,39 @@ public:
                         }
                     }
                 }
+                if (const json::Value* as = p.Find("alternates")) {
+                    if (!as->Is(json::Type::Array)) return Fail(error, "parts: " + key + ": \"alternates\" is not an array");
+                    for (const json::Value& v : as->items) {
+                        if (!v.Is(json::Type::String) || v.string.empty()) return Fail(error, "parts: " + key + ": an alternate must be an asset's id");
+                        part.alternates.push_back(v.string);
+                    }
+                    if (!part.alternates.empty() && part.alternates.front() != part.asset) {
+                        return Fail(error, "parts: " + key + ": the first alternate must be its \"asset\"");
+                    }
+                }
+                if (const json::Value* nr = p.Find("near")) {
+                    if (!nr->Is(json::Type::Object)) return Fail(error, "parts: " + key + ": \"near\" is not an object");
+                    const json::Value* ns = nr->Find("alternates");
+                    if (ns == nullptr || !ns->Is(json::Type::Array) || ns->items.empty()) {
+                        return Fail(error, "parts: " + key + ": \"near\" needs its \"alternates\"");
+                    }
+                    for (const json::Value& v : ns->items) {
+                        if (!v.Is(json::Type::String) || v.string.empty()) return Fail(error, "parts: " + key + ": a near model must be an asset's id");
+                        part.near_models.push_back(v.string);
+                    }
+                    part.near_m = Number(*nr, "within_m", 0.0);
+                    if (!(part.near_m > 0.0)) return Fail(error, "parts: " + key + ": \"near\" needs \"within_m\" above 0");
+                }
+                if (const json::Value* fb = p.Find("fallback")) {
+                    if (!fb->Is(json::Type::String) || fb->string.empty()) return Fail(error, "parts: " + key + ": \"fallback\" must be an asset's id");
+                    if (part.asset.empty()) return Fail(error, "parts: " + key + ": a \"fallback\" needs an \"asset\" to stand in for");
+                    part.fallback = fb->string;
+                }
                 std::vector<std::string> named = part.variants;
+                named.insert(named.end(), part.near_models.begin(), part.near_models.end());
                 named.push_back(part.asset);
+                if (!part.fallback.empty()) named.push_back(part.fallback);
+                named.insert(named.end(), part.alternates.begin(), part.alternates.end());
                 for (const std::string& id : named) {
                     if (!id.empty() && ids.count(id) == 0) return Fail(error, "parts: " + key + " names " + id + ", which is not registered");
                 }
@@ -187,6 +230,53 @@ public:
             return v.empty() ? nullptr : Find(v);
         }
         return p.asset.empty() ? nullptr : Find(p.asset);
+    }
+
+    // The asset drawn for a part when its own is not on this machine (A.3.40), or null.
+    const AssetEntry* FallbackFor(const std::string& part) const {
+        const auto it = parts.find(part);
+        return it == parts.end() || it->second.fallback.empty() ? nullptr : Find(it->second.fallback);
+    }
+
+    // The near models of a part (A.3.26): how many, the k-th (null past the end), and the distance they are drawn to (0:
+    // none).
+    int NearCount(const std::string& part) const {
+        const auto it = parts.find(part);
+        return it == parts.end() ? 0 : static_cast<int>(it->second.near_models.size());
+    }
+    const AssetEntry* NearFor(const std::string& part, int k) const {
+        const auto it = parts.find(part);
+        if (it == parts.end() || k < 0 || static_cast<std::size_t>(k) >= it->second.near_models.size()) return nullptr;
+        return Find(it->second.near_models[static_cast<std::size_t>(k)]);
+    }
+    double NearM(const std::string& part) const {
+        const auto it = parts.find(part);
+        return it == parts.end() || it->second.near_models.empty() ? 0.0 : it->second.near_m;
+    }
+
+    // How many models a part is drawn by, instance by instance (its alternates; 1 with none).
+    int AlternateCount(const std::string& part) const {
+        const auto it = parts.find(part);
+        return it == parts.end() || it->second.alternates.empty() ? 1 : static_cast<int>(it->second.alternates.size());
+    }
+
+    // The asset that draws alternate k of a part (k 0 is AssetFor(part, 0)), or null.
+    const AssetEntry* AlternateFor(const std::string& part, int k) const {
+        const auto it = parts.find(part);
+        if (it == parts.end() || k <= 0 || static_cast<std::size_t>(k) >= it->second.alternates.size()) return AssetFor(part, 0);
+        return Find(it->second.alternates[static_cast<std::size_t>(k)]);
+    }
+
+    // Which alternate draws the instance at (east, north): a hash of the place, so it is the same on every machine and
+    // every run, and a tree keeps its model when the map is rebuilt.
+    static int AlternateAt(double east_m, double north_m, int count) {
+        if (count <= 1) return 0;
+        const auto e = static_cast<long long>(east_m * 10.0), n = static_cast<long long>(north_m * 10.0);
+        unsigned long long h = static_cast<unsigned long long>(e) * 0x9E3779B97F4A7C15ull ^ static_cast<unsigned long long>(n) * 0xC2B2AE3D27D4EB4Full;
+        h ^= h >> 31;
+        h *= 0xBF58476D1CE4E5B9ull;
+        h ^= h >> 29;
+        return static_cast<int>(h % static_cast<unsigned long long>(count));
     }
 
     // The asset that draws a basic model (an aircraft, a vehicle) or a munition whole, or null: its own procedural shape.

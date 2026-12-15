@@ -13,10 +13,12 @@
 namespace simcore {
 
 // What a terrain tells of each footprint a ground segment crosses (Terrain::ObstacleChords): the fractions of the
-// segment where it goes in and comes out (0..1, in <= out) and its top above sea level. Return false to stop.
+// segment where it goes in and comes out (0..1, in <= out) and its top above sea level where it goes in and where it
+// comes out (a wood's top on a slope follows the ground's plane, terrain roadmap A.3.20: linear along the chord; a level
+// footprint gives the same top twice). Return false to stop.
 class ObstacleChordSink {
 public:
-    virtual bool Chord(double t_in, double t_out, double top_m) = 0;
+    virtual bool Chord(double t_in, double t_out, double top_in_m, double top_out_m) = 0;
 
 protected:
     ObstacleChordSink() = default;
@@ -70,13 +72,19 @@ public:
     // path's sample whose ray runs higher over the ground there does not look the obstacle up.
     virtual double ObstacleTallestM() const { return 1e300; }
 
+    // Terrain maps share a water mask with the countryside renderer.
+    virtual bool WaterAt(double /*east_m*/, double /*north_m*/) const { return false; }
+    // Whether this terrain has any water at all: a path over one without asks nothing more.
+    virtual bool HasWater() const { return false; }
+
     static constexpr double kNoObstacleTop = -1e300;
 };
 
 // A path's profile (radar.hpp HasLineOfSight, em/propagation.hpp AnalysePath) carries the woods and buildings as
 // ITU-R P.1812 carries its representative clutter heights, except within this distance of either end: a radar or a
 // vehicle at a wood's edge, in a clearing or in a street is not hidden by the cell it stands in (a game value,
-// docs/EM_ARCHITECTURE.md section 27).
+// docs/EM_ARCHITECTURE.md section 27). On the EM layer's paths the clutter an antenna stands in is its end's own loss
+// instead (ITU-R P.2108 section 3.1, em/propagation.hpp TerminalClutterLossDb, section 37).
 constexpr double kObstacleSkipM = 60.0;
 
 // The woods and buildings over one stretch of a straight path, between two of its samples: each footprint the stretch
@@ -103,10 +111,15 @@ inline void ObstaclesAlong(const Terrain& t, double ax, double ay, double ux, do
         Visit& v;
         double lo_m, hi_m;
         Cuts(Visit& visit_fn, double l, double h) : v(visit_fn), lo_m(l), hi_m(h) {}
-        bool Chord(double t_in, double t_out, double top_m) override {
-            const double a = lo_m + (hi_m - lo_m) * (t_in < 0.0 ? 0.0 : t_in > 1.0 ? 1.0 : t_in);
-            const double b = lo_m + (hi_m - lo_m) * (t_out < 0.0 ? 0.0 : t_out > 1.0 ? 1.0 : t_out);
-            return v(a, top_m) && v(0.5 * (a + b), top_m) && v(b, top_m);
+        bool Chord(double t_in, double t_out, double top_in_m, double top_out_m) override {
+            const double ca = t_in < 0.0 ? 0.0 : t_in > 1.0 ? 1.0 : t_in;
+            const double cb = t_out < 0.0 ? 0.0 : t_out > 1.0 ? 1.0 : t_out;
+            // The top at the cut's ends and middle (a sloping top is linear along the chord, as the ray is).
+            const auto top_at = [&](double t) {
+                return t_out > t_in ? top_in_m + (top_out_m - top_in_m) * (t - t_in) / (t_out - t_in) : top_in_m;
+            };
+            const double a = lo_m + (hi_m - lo_m) * ca, b = lo_m + (hi_m - lo_m) * cb;
+            return v(a, top_at(ca)) && v(0.5 * (a + b), top_at(0.5 * (ca + cb))) && v(b, top_at(cb));
         }
     } cuts(visit, lo, hi);
     if (t.ObstacleChords(ax + ux * lo, ay + uy * lo, ax + ux * hi, ay + uy * hi, below_m, cuts)) return;

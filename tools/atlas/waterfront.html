@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pannonia · Waterfront & neighbourhoods</title>
+<style>
+*{box-sizing:border-box}body{background:#112522;color:#f4eddf;font:16px/1.5 system-ui;margin:0}
+main{margin:auto;max-width:1440px;padding:3vw}header,.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1,h2{font:clamp(32px,4vw,60px)/1.06 Georgia;margin:8px 0}h2{font-size:clamp(25px,2.5vw,40px)}
+small,th{font:bold 11px/1.5 system-ui;text-transform:uppercase;letter-spacing:2px;color:#f4c781}
+p{color:#cee0d9;margin:10px 0 18px;max-width:80ch}button,select,input,a{border:1px solid #52716b;font:inherit;color:inherit;background:#19332f;padding:7px 13px;border-radius:4px;cursor:pointer;text-decoration:none}
+[aria-pressed=true],button:hover,a:hover{background:#f3c782;color:#162422}
+section{margin-top:24px;border-top:1px solid #45605a;padding-top:18px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(225px,23%);gap:20px}
+#plate{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#0b1817}
+#full{display:block;padding:0;border:0}nav{overflow:auto;max-height:min(53vw,745px);scrollbar-color:#627670 #142926}
+nav button{display:flex;align-items:center;gap:10px;text-align:left;font-size:14px;padding:6px;width:100%;margin-bottom:6px}
+nav img{width:38%;aspect-ratio:16/9}#summary{font-variant-numeric:tabular-nums;color:#c8dbcf}.bar{margin:12px 0}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;padding:10px;border-bottom:1px solid #36504a}th{position:sticky;top:0;background:#19332f;white-space:nowrap}td:nth-child(1){color:#f3cb91}.scroll{max-height:54vh;overflow:auto}
+@media(max-width:850px){.layout{display:block}nav{display:flex;gap:8px;overflow-x:auto}nav button{min-width:172px;display:block}nav img{width:100%}input{max-width:100%}}
+</style>
+<main>
+<header><div><small>October 1985 &nbsp; / &nbsp; Pannonia &nbsp; • &nbsp; Field guide</small><h1>From river to street</h1></div><div id="summary"></div></header>
+<section class="layout">
+<div><a id="full" target="_blank" title="Open full-size view"><img id="plate" alt=""></a>
+<div class="bar"><small id="number"></small><div><button id="prev" aria-label="Previous view">←</button> <button id="toggle">Earlier view</button> <button id="next" aria-label="Next view">→</button></div></div>
+<h2 id="name"></h2><p id="note"></p></div><nav id="nav" aria-label="Unreal views"></nav></section>
+<section><small>Catalogue / 100 buildings · 200 props · 72 surfaces</small>
+<div class="bar"><h2>Where the models went</h2><a href="Pannonia-Asset-Audit.csv" download>Download all districts ↓</a></div>
+<p>Counts compare the earlier and revised dry Kesmark plans. Select a row by searching for its name, code or use. The catalogue conditions show which sites qualify. Zero means the generator assigned no instances in that plan.</p>
+<div class="bar"><div><select id="filter" aria-label="Usage"><option value="new">New in Kesmark</option><option value="all">All assets</option><option value="used">Used in Kesmark</option><option value="absent">Unused in all five plans</option></select>
+<select id="kind" aria-label="Family"><option value="">All families</option><option value="B">Buildings</option><option value="P">Props</option><option value="R">Surfaces</option></select></div>
+<input id="search" type="search" aria-label="Search assets" placeholder="Try sawmill or B089"><small id="found"></small></div>
+<div class="scroll"><table><thead><tr><th>Code</th><th>Model or surface</th><th>Use</th><th>Context</th><th>Requires</th><th>Earlier</th><th>Current</th></tr></thead><tbody id="list"></tbody></table></div></section>
+<p>Captured in Unreal Engine. Use the arrow keys to change views. Click the main image to open it at full size. Counts describe generated scenery, independent of viewing distance.</p>
+</main>
+<script>
+const {views,rows,ports,squares,buildings}=__DATA__;
+const el=id=>document.getElementById(id);
+el("summary").textContent=ports+" quays · "+squares+" squares · "+buildings+" additional buildings";
+let index=0,old=false;
+const src=i=>"waterfront/shots/"+views[i][0]+".png";
+const buttons=views.map((v,i)=>{
+ const b=document.createElement("button"),img=document.createElement("img");
+ b.textContent=v[1];img.src=src(i);img.alt="";img.loading="lazy";b.prepend(img);
+ b.onclick=()=>show(i);el("nav").append(b);return b
+});
+function show(i,earlier=false){
+ index=(i+views.length)%views.length;
+ const [key,name,note,before]=views[index];
+ old=Boolean(earlier&&before);
+ el("number").textContent=(index+1)+" / "+views.length+(old?"  ·  Earlier":"  ·  Current");
+ el("name").textContent=name; el("note").textContent=note;
+ el("plate").alt=name;el("full").href=el("plate").src=old?before:src(index);
+ el("toggle").hidden=!before;el("toggle").textContent=old?"Current view":"Earlier view";
+ buttons.forEach((b,j)=>b.setAttribute("aria-pressed",j===index));
+ if(location.hash.slice(1)!==key)location.hash=key;
+}
+function restore(){show(Math.max(0,views.findIndex(v=>v[0]===location.hash.slice(1))))}
+window.onhashchange=()=>{if(location.hash.slice(1)!==views[index][0])restore()};
+el("toggle").onclick=()=>show(index,!old);
+el("prev").onclick=()=>show(index-1);el("next").onclick=()=>show(index+1);
+window.onkeydown=e=>{if(["INPUT","SELECT"].includes(e.target.tagName))return;
+ if(e.key==="ArrowLeft")show(index-1);if(e.key==="ArrowRight")show(index+1)};
+function filter(){
+ const q=el("search").value.toLowerCase().trim(),f=el("filter").value,k=el("kind").value;
+ const selected=rows.filter(r=>r[0].startsWith(k)&&r.slice(0,5).join(" ").toLowerCase().includes(q)&&
+  (f==="all"||f==="new"&&r[5]===0&&r[6]||f==="used"&&r[6]||f==="absent"&&!r.slice(6).some(Boolean)));
+ el("found").textContent=selected.length+" matches";el("list").replaceChildren();
+ for(const r of selected){
+  const tr=document.createElement("tr");
+  for(const value of r.slice(0,7)){
+   const cell=document.createElement("td");cell.textContent=typeof value==="number"?value.toLocaleString("en-US"):(value||"—").replaceAll("_"," ");tr.append(cell)
+  }
+  el("list").append(tr)
+ }
+}
+for (const name of ["filter","search","kind"])el(name).oninput=filter;
+if(rows[0][5]===null)el("filter").value="used";
+restore();filter()
+</script></html>

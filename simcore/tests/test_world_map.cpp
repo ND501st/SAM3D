@@ -194,7 +194,7 @@ SC_TEST("map: the Kesmark range loads and lays out the same every time") {
     const MapDef& d = map->Def();
     SC_EXPECT_NEAR(d.east_m - d.west_m, 40000.0, 1e-9);
     SC_EXPECT_NEAR(d.north_m - d.south_m, 40000.0, 1e-9);
-    SC_EXPECT(map->CoreGrid().cols == 801 && map->FarGrid().cols == 601);
+    SC_EXPECT(map->CoreGrid().cols == 801 && map->FarGrid().cols == 1233);
     std::string e;
     const auto again = LoadMap(kData, "maps/kesmark_range.json", &e);
     SC_EXPECT(again && again->Layout().boxes.size() == map->Layout().boxes.size());
@@ -268,9 +268,12 @@ SC_TEST("map: both Kesmark bridges stand where the theatre has them, over the ri
                 found = true;
                 // The deck above the water, the water below the banks 400 m off.
                 SC_EXPECT(c.deck_m > map->WaterHeight(at.east_m, at.north_m) + 3.0);
-                const double across = c.heading_rad;  // along the line: off to both banks
+                // Both routes turn at the river. Extending the incoming
+                // tangent 600 m would sample the channel on the far side.
                 for (double side : {-1.0, 1.0}) {
-                    const double e = at.east_m + side * 600.0 * std::sin(across), n = at.north_m + side * 600.0 * std::cos(across);
+                    const auto bank = c.Centre(side*600.0);
+                    const double e=bank.east_m, n=bank.north_m;
+                    SC_EXPECT(!map->WaterAt(e,n));
                     SC_EXPECT(map->WaterHeight(at.east_m, at.north_m) < map->GroundHeight(e, n));
                 }
             }
@@ -290,7 +293,8 @@ SC_TEST("map: the ground is a plain with hills, a river valley, levelled sites a
         hi = std::max(hi, v);
     }
     std::printf("    ground in the map %.1f to %.1f m\n", lo, hi);
-    SC_EXPECT(lo > 80.0 && hi < 200.0);
+    // The landform bake adds up to 70 m of relief to the old plain.
+    SC_EXPECT(lo > 80.0 && hi > 200.0 && hi < 270.0);
     SC_EXPECT(map->GroundHeight(2000, 14500) > 150.0);  // Polany hill
     // The air base's runway is level end to end.
     const MapSiteDef* kecel = Site(*map, "kecel_airbase");
@@ -314,17 +318,22 @@ SC_TEST("map: the map proper's layout is the same with the detail areas (counts 
     // The core's boxes as laid before the detail areas (roadmap R6, recorded from r-track at acea88a): the detail
     // areas' towns draw on their own random streams, so nothing in the map proper moves. Since R6's review, 9 fewer wood
     // blocks: a site's clearance is found however far a block is from the site's centre (mapgeo::Occupancy), and r-track
-    // had 9 blocks inside the 140 m clearance of two field posts and the P-40 post (8842 canopy, 12038 boxes).
+    // had 9 blocks inside the 140 m clearance of two field posts and the P-40 post (8842 canopy, 12038 boxes). Since the
+    // hill country's land use (terrain roadmap A.3.17, 7 Nov 2026), 3554 more: the woods on its steep sides and crests.
+    // Since the sunken lanes (A.3.34, 8 Nov 2026), 16 fewer: the wood blocks over a lane's banks.
+    // Street-first revision replaces the former radial town lots. The
+    // station has a second pad, the works and freight yard two extra halls.
     const std::pair<MapPart, std::size_t> before[] = {
-        {MapPart::Bridge, 3},  {MapPart::Canopy, 8833}, {MapPart::Chimney, 1},   {MapPart::Farm, 204},     {MapPart::Flats, 77},
-        {MapPart::House, 1836}, {MapPart::Industrial, 6}, {MapPart::Launcher, 3}, {MapPart::Marsh, 951},   {MapPart::Mast, 7},
-        {MapPart::Military, 21}, {MapPart::Pad, 6},      {MapPart::Revetment, 54}, {MapPart::Station, 1}, {MapPart::Tank, 8},
+        {MapPart::Bridge, 3},  {MapPart::Canopy, 12371}, {MapPart::Chimney, 1},   {MapPart::Farm, 204},     {MapPart::Flats, 225},
+        {MapPart::House, 1668}, {MapPart::Industrial, 8}, {MapPart::Launcher, 3}, {MapPart::Marsh, 951},   {MapPart::Mast, 7},
+        {MapPart::Military, 21}, {MapPart::Pad, 7},      {MapPart::Revetment, 54}, {MapPart::Station, 1}, {MapPart::Tank, 8},
         {MapPart::Tent, 17},   {MapPart::Tower, 1}};
     std::size_t counts[static_cast<int>(MapPart::Count)] = {};
     const MapBox* last = nullptr;
     std::size_t total = 0;
     for (const MapBox& b : map->Layout().boxes) {
         if (!map->Def().InCore(b.east_m, b.north_m)) continue;
+        if (b.part == MapPart::TreeRow) continue;  // laid after, along the fields (roadmap T4): not part of the layout this pins
         ++counts[static_cast<int>(b.part)];
         ++total;
         last = &b;
@@ -335,7 +344,7 @@ SC_TEST("map: the map proper's layout is the same with the detail areas (counts 
         SC_EXPECT(counts[static_cast<int>(p.first)] == p.second);
         expected += p.second;
     }
-    SC_EXPECT(total == expected && total == 12029);
+    SC_EXPECT(total == expected && total == 15550);
     SC_EXPECT(last != nullptr && last->part == MapPart::Marsh && last->east_m == 16250.0 && last->north_m == -8450.0);
 }
 
@@ -343,12 +352,16 @@ SC_TEST("map: the detail areas are levels of the ground: their edges the coarse 
     const auto map = Kesmark();
     if (!map) return;
     const MapDef& d = map->Def();
-    SC_EXPECT(d.detail.size() == 2);
+    std::size_t expected = 1;  // The original close patch inside the core.
+    for (const auto& town : d.far_ground->settlements) {
+        if (!d.InCore(town.centre.east_m, town.centre.north_m)) ++expected;
+    }
+    SC_EXPECT(d.detail.size() == expected);
     SC_EXPECT(map->DetailGrids().size() == d.detail.size() && map->DetailObstacleGrids().size() == d.detail.size());
     for (std::size_t i = 0; i < d.detail.size(); ++i) {
         const MapDetailDef& a = d.detail[i];
         const MapGrid& coarse = d.InCore(a.centre.east_m, a.centre.north_m) ? map->CoreGrid() : map->FarGrid();
-        SC_EXPECT(map->LevelAt(a.centre.east_m, a.centre.north_m) == static_cast<int>(map->DetailGrids()[i].spacing_m < 15.0 ? 0 : 1));
+        SC_EXPECT(map->LevelAt(a.centre.east_m, a.centre.north_m) == static_cast<int>(i));
         // Every 100 m along the edge: the coarse level's triangles (its cells beyond the edge meet these nodes).
         double edge = 0.0;
         for (double t = -a.half_m; t <= a.half_m; t += 100.0) {
@@ -364,11 +377,11 @@ SC_TEST("map: the detail areas are levels of the ground: their edges the coarse 
                 inside = std::max(inside, std::fabs(map->GroundHeight(x, y) - coarse.SampleTri(x, y)));
             }
         }
-        std::printf("    %s: %d x %d at %.0f m; edge off the coarse ground by %.4f m, inside by up to %.2f m (micro %.1f m)\n", a.id.c_str(),
-                    map->DetailGrids()[i].cols, map->DetailGrids()[i].rows, a.spacing_m, edge, inside, a.micro_m);
+        std::printf("    %s: %d x %d at %.0f m; edge off the coarse ground by %.4f m, inside by up to %.2f m (micro %.1f m, meso %.1f m)\n", a.id.c_str(),
+                    map->DetailGrids()[i].cols, map->DetailGrids()[i].rows, a.spacing_m, edge, inside, a.micro_m, a.MesoTotalM());
         SC_EXPECT(edge < 0.02);
-        SC_EXPECT(inside <= a.micro_m + 1e-9);
-        SC_EXPECT(inside > 0.1 * a.micro_m);
+        SC_EXPECT(inside <= a.micro_m + a.MesoTotalM() + 1e-9);
+        SC_EXPECT(inside > 0.1 * (a.micro_m + a.MesoTotalM()));
     }
     // A loader refuses an area whose edges do not fall on the coarse ground's nodes.
     std::string text, e;

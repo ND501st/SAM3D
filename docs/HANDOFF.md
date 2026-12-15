@@ -1,5 +1,7 @@
 # SAM3D — Handoff for the next AI model
 
+The primary checkout includes the Pannonia country and four district maps, procedural scenery and civil power. See [Pannonia runtime](scenery/PANNONIA_RUNTIME.md) for the 16 December map checks and regeneration instructions. See [civil electricity](scenery/CIVIL_POWER.md) for the service audit. Use the map and data in the same checkout as the executable.
+
 *3D interior work (5 Oct 2026): see `docs/INTERIOR_HANDOFF.md` first.*
 *Electromagnetic layer — radar, ESM, EW, C2 (7 Oct 2026, branch `feature/em-environment`): see `docs/EM_HANDOFF.md`.*
 

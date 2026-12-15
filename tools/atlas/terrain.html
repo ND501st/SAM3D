@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pannonia · Terrain study</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#d3dfd5;color:#fffcf3;font:15px/1.45 'Segoe UI',sans-serif}
+canvas{display:block;width:100%;height:100dvh;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}
+header,footer,#warning{position:absolute;background:#0e2b29f0;box-shadow:0 6px 24px #12282030;border:1px solid #ffffff29;border-radius:10px}
+header{top:22px;left:22px;padding:19px 23px;width:min(340px,92%)}
+small{font-size:11px;text-transform:uppercase;letter-spacing:.19em;color:#d9cb9d}
+h1{font:34px Georgia,serif;margin:7px 0}p{margin:0;color:#d2e0d7;font-size:14px}
+footer{bottom:22px;left:50%;transform:translateX(-50%);display:flex;gap:12px;align-items:center;padding:13px 17px;white-space:nowrap}
+button,select{background:#2a4944;color:inherit;padding:9px 12px;border:1px solid #ffffff45;border-radius:5px;font:inherit;cursor:pointer}
+button:hover,select:hover{background:#43615a}
+button[aria-pressed=true]{background:#efcd83;color:#112921}
+input{accent-color:#efcd83;width:100px;vertical-align:middle}
+#warning{inset:40% 12% auto;padding:20px}
+#how{margin-top:14px;font-size:12px;color:#e9dec6}
+@media(max-width:850px){footer{width:94%;white-space:normal;flex-wrap:wrap;gap:8px;padding:10px;bottom:10px}header{top:10px;left:3%;padding:12px 16px}h1{font-size:26px}body{font-size:13px}#how{margin-top:4px}}
+</style>
+<canvas aria-label="Interactive 3D surface of Pannonia"></canvas>
+<header><small>Pannonia &nbsp; / &nbsp; 3D terrain</small><h1 id="name">Interior</h1>
+<p id="info">Loading the elevation grid…</p>
+<p id="how">Drag to orbit · Shift-drag to pan · Wheel to zoom</p></header>
+<footer>
+<select id="location" aria-label="Viewpoint"></select>
+<button id="channels" aria-pressed="true">Rivers</button>
+<button id="previous" aria-pressed="false" hidden>Previous terrain</button>
+<label>Height <input id="gain" aria-label="Vertical scale" type="range" min="1" max="6" step=".5" value="2"> <output id="ratio">2×</output></label>
+<button id="minus" aria-label="Zoom out">−</button><button id="plus" aria-label="Zoom in">+</button><button id="home">Reset</button>
+</footer>
+<div id="warning" hidden>3D rendering is unavailable. Open the <a style="color:#efcd83" href="Pannonia.html">relief atlas</a> instead.</div>
+<script>
+'use strict'
+const $ = s => document.querySelector(s)
+const canvas = $('canvas')
+const gl = canvas.getContext('webgl2', {antialias:true, alpha:false})
+const views = VIEWPOINTS
+const vertex = `#version 300 es
+precision highp float;
+uniform sampler2D heights;
+uniform vec2 center, size;
+uniform float gain, yaw, pitch, span, side;
+out vec3 terrain;
+out vec2 coord;
+float altitude(vec2 p){
+    vec2 bytes = textureLod(heights, p, 0.).rg * 255.;
+    return dot(bytes, vec2(256.,1.)) / 16000.;
+}
+void main(){
+    float i = float(gl_VertexID);
+    vec2 xy = vec2(mod(i,side),floor(i/side))/(side-1.)-.5;
+    vec2 d = xy * span * vec2(1.01, size.y / size.x / sin(pitch) + .65);
+    vec2 east = vec2(cos(yaw),sin(yaw)), north = vec2(-east.y,east.x);
+    vec2 p = center + east*d.x + north*d.y;
+    coord = vec2((p.x+180.)/330.,(140.-p.y)/320.);
+    float h = altitude(coord);
+    float z = gain * (h - altitude(vec2((center.x+180.)/330.,(140.-center.y)/320.)));
+    float sy = d.y*sin(pitch)+z*cos(pitch);
+    float depth = d.y*cos(pitch)-z*sin(pitch);
+    gl_Position = vec4(2.*d.x/span, 2.*sy/span*size.x/size.y, depth/(span*4.+24.),1.);
+    terrain = vec3(p,h);
+}`
+const fragment = `#version 300 es
+precision highp float;
+in vec3 terrain;
+in vec2 coord;
+uniform sampler2D heights;
+uniform vec2 size;
+uniform float channels;
+out vec4 color;
+float heightAt(vec2 uv){
+    return dot(texture(heights,uv).rg,vec2(256.,1.))*.0159375;
+}
+void main(){
+    if(min(coord.x,coord.y)<0.||max(coord.x,coord.y)>1.)discard;
+    vec2 dx=vec2(1./2640.,0.),dy=vec2(0.,1./2560.);
+    float sx=heightAt(coord+dx)-heightAt(coord-dx);
+    float sy=heightAt(coord-dy)-heightAt(coord+dy);
+    vec3 n=normalize(vec3(-sx,-sy,.16));
+    vec3 sun=normalize(vec3(-.75,.48,.56));
+    float diffuse=clamp(dot(n,sun),0.,1.);
+    float h=terrain.z;
+    vec3 base=mix(vec3(.39,.60,.49),vec3(.68,.74,.46),smoothstep(.085,.21,h));
+    base=mix(base,vec3(.22,.43,.30),smoothstep(.21,.55,h));
+    base=mix(base,vec3(.54,.55,.34),smoothstep(.53,1.03,h));
+    base=mix(base,vec3(.64,.55,.42),smoothstep(1.02,1.48,h));
+    base=mix(base,vec3(.89,.87,.81),smoothstep(1.45,2.35,h));
+    float shade=1.;
+    for(int k=1;k<=9;k++){
+        float dist=.125*float(k*k);
+        float other=heightAt(coord+dist*vec2(-.84/330.,-.54/320.));
+        shade=min(shade,1.-.52*smoothstep(.08,.42,(other-h)/dist));
+    }
+    vec3 col=base*(vec3(.46,.55,.62)+vec3(1.,.91,.73)*diffuse*shade);
+    float haze=.36*pow(gl_FragCoord.y/size.y,2.);
+    float wet = texture(heights,coord).b;
+    col = mix(col, vec3(.065,.315,.52) + 0.13 * diffuse, channels * smoothstep(.06,.82,wet));
+    color=vec4(mix(col,vec3(.82,.89,.91),haze),1.);
+}`
+function shader(type,source){
+    const sh=gl.createShader(type)
+    gl.shaderSource(sh,source)
+    gl.compileShader(sh)
+    if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh))
+    return sh
+}
+function load(src){
+    const image=new Image()
+    return new Promise((resolve,reject)=>{
+        image.onload=resolve
+        image.onerror=reject
+        image.src='data:image/png;base64,'+src
+    }).then(()=>{
+        const tex=gl.createTexture()
+        gl.bindTexture(gl.TEXTURE_2D,tex)
+        gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE)
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image)
+        for(const v of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,v,gl.CLAMP_TO_EDGE)
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
+        return tex
+    })
+}
+async function start(){
+    const program=gl.createProgram()
+    gl.attachShader(program,shader(gl.VERTEX_SHADER,vertex))
+    gl.attachShader(program,shader(gl.FRAGMENT_SHADER,fragment))
+    gl.linkProgram(program)
+    if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))
+    gl.useProgram(program)
+    const side=451, ids=new Uint32Array(6*(side-1)**2)
+    let k=0
+    for(let r=0;r<side-1;r++)for(let c=0;c<side-1;c++){
+        const i=r*side+c
+        ids.set([i,i+1,i+side,i+side,i+1,i+1+side],k)
+        k+=6
+    }
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer())
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,ids,gl.STATIC_DRAW)
+    gl.enable(gl.DEPTH_TEST)
+    gl.clearColor(.82,.88,.87,1)
+    const previous='OLDGRIDPNG'
+    const textures=await Promise.all(['NEWGRIDPNG',previous].filter(Boolean).map(load))
+    const uniform = name => gl.getUniformLocation(program,name)
+    gl.uniform1f(uniform('side'),side)
+    const menu=$('#location')
+    views.forEach((v,i)=>menu.add(new Option(v[0],i)))
+    let yaw,pitch,span,x,y,drag,frame=0,before=false
+    function draw(){
+        frame=0
+        gl.bindTexture(gl.TEXTURE_2D,textures[+before])
+        gl.uniform2f(uniform('center'),x,y)
+        gl.uniform2f(uniform('size'),canvas.width,canvas.height)
+        gl.uniform1f(uniform('channels'),Number($('#channels').getAttribute('aria-pressed')==='true'))
+        gl.uniform1f(uniform('gain'),Number($('#gain').value))
+        gl.uniform1f(uniform('yaw'),yaw)
+        gl.uniform1f(uniform('pitch'),pitch)
+        gl.uniform1f(uniform('span'),span)
+        gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
+        gl.drawElements(gl.TRIANGLES,ids.length,gl.UNSIGNED_INT,0)
+        $('#ratio').value=$('#gain').value+'×'
+        $('#info').textContent=(before?'Previous':'Updated')+' · '+Math.round(span)+' km across · 125 m samples'
+    }
+    function redraw(){if(!frame)frame=requestAnimationFrame(draw)}
+    function resize(){
+        const ratio=Math.min(1.5,devicePixelRatio,1920/innerWidth)
+        canvas.width=Math.round(innerWidth*ratio)
+        canvas.height=Math.round(innerHeight*ratio)
+        gl.viewport(0,0,canvas.width,canvas.height)
+        redraw()
+    }
+    function reset(){
+        const v=views[+menu.value]
+        $('#name').textContent=v[0]
+        x=v[1];y=v[2];span=v[3];yaw=v[4];pitch=.56
+        $('#gain').value=2
+        redraw()
+    }
+    function zoom(factor){span=Math.min(300,Math.max(12,span*factor));redraw()}
+    menu.onchange=reset
+    $('#home').onclick=reset
+    $('#gain').oninput=redraw
+    $('#plus').onclick=()=>zoom(.72)
+    $('#minus').onclick=()=>zoom(1.39)
+    $('#channels').onclick=e=>{e.target.setAttribute('aria-pressed',String(e.target.getAttribute('aria-pressed')!=='true'));redraw()}
+    $('#previous').hidden=textures.length===1
+    $('#previous').onclick=e=>{before=!before;e.target.setAttribute('aria-pressed',String(before));redraw()}
+    canvas.onwheel=e=>{e.preventDefault();zoom(Math.exp(e.deltaY*.0014))}
+    canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY]}
+    canvas.onpointerup=canvas.onpointercancel=()=>drag=null
+    canvas.onpointermove=e=>{
+        if(!drag)return
+        const dx=e.clientX-drag[0],dy=e.clientY-drag[1]
+        drag=[e.clientX,e.clientY]
+        if(e.shiftKey){
+            const a=-span*dx/innerWidth,b=span*dy/innerWidth/Math.sin(pitch)
+            x=Math.max(-180,Math.min(150,x+a*Math.cos(yaw)-b*Math.sin(yaw)))
+            y=Math.max(-180,Math.min(140,y+a*Math.sin(yaw)+b*Math.cos(yaw)))
+        }else{
+            yaw+=dx*.006
+            pitch=Math.max(.25,Math.min(1.52,pitch+dy*.005))
+        }
+        redraw()
+    }
+    window.onresize=resize
+    reset();resize();draw()
+}
+start().catch(err=>{console.error(err);$('#warning').hidden=false})
+</script></html>

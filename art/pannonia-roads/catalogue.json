@@ -1,0 +1,2154 @@
+{
+  "project": "SAM3D",
+  "setting": "Great Hungarian Plain, October 1985",
+  "licence": "Own",
+  "width_defaults_m": {
+    "main": 9,
+    "secondary": 6.5,
+    "track": 4
+  },
+  "normals": "Tangent +Y. Invert green for DirectX.",
+  "height_mm": "250 * sample - 125",
+  "orm": [
+    "ambient occlusion",
+    "roughness",
+    "metallic"
+  ],
+  "masks": {
+    "ribbons": [
+      "surface",
+      "paint",
+      "wetness"
+    ],
+    "shapes": [
+      "surface",
+      "paint",
+      "wear"
+    ]
+  },
+  "legacy": "compatibility/T_MapRibbon.png",
+  "materials": [
+    {
+      "id": "asphalt",
+      "title": "Dense asphalt",
+      "group": "surfaces",
+      "metres": [
+        2,
+        2
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "UV",
+      "description": "Fine stone in dark bitumen with faded binder and scattered pinholes.",
+      "maps": {
+        "BaseColor": "surfaces/asphalt/asphalt_BaseColor.png",
+        "NormalGL": "surfaces/asphalt/asphalt_NormalGL.png",
+        "ORM": "surfaces/asphalt/asphalt_ORM.png",
+        "Height": "surfaces/asphalt/asphalt_Height.png"
+      },
+      "ports": [],
+      "number": 1,
+      "preview": "previews/asphalt.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "chipseal",
+      "title": "Aged chip seal",
+      "group": "surfaces",
+      "metres": [
+        2,
+        2
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "UV",
+      "description": "Pale exposed aggregate and branching fatigue cracks.",
+      "maps": {
+        "BaseColor": "surfaces/chipseal/chipseal_BaseColor.png",
+        "NormalGL": "surfaces/chipseal/chipseal_NormalGL.png",
+        "ORM": "surfaces/chipseal/chipseal_ORM.png",
+        "Height": "surfaces/chipseal/chipseal_Height.png"
+      },
+      "ports": [],
+      "number": 2,
+      "preview": "previews/chipseal.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "concrete",
+      "title": "Broomed concrete",
+      "group": "surfaces",
+      "metres": [
+        2,
+        2
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "UV",
+      "description": "Trowel clouds, fine drag lines and air pockets.",
+      "maps": {
+        "BaseColor": "surfaces/concrete/concrete_BaseColor.png",
+        "NormalGL": "surfaces/concrete/concrete_NormalGL.png",
+        "ORM": "surfaces/concrete/concrete_ORM.png",
+        "Height": "surfaces/concrete/concrete_Height.png"
+      },
+      "ports": [],
+      "number": 3,
+      "preview": "previews/concrete.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "setts",
+      "title": "Granite setts",
+      "group": "surfaces",
+      "metres": [
+        2,
+        2
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "UV",
+      "description": "Split rectangular blocks, staggered courses and recessed sandy joints.",
+      "maps": {
+        "BaseColor": "surfaces/setts/setts_BaseColor.png",
+        "NormalGL": "surfaces/setts/setts_NormalGL.png",
+        "ORM": "surfaces/setts/setts_ORM.png",
+        "Height": "surfaces/setts/setts_Height.png"
+      },
+      "ports": [],
+      "number": 4,
+      "preview": "previews/setts.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "cobbles",
+      "title": "River cobbles",
+      "group": "surfaces",
+      "metres": [
+        2,
+        2
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "UV",
+      "description": "Worn rounded stones and mossy bedding.",
+      "maps": {
+        "BaseColor": "surfaces/cobbles/cobbles_BaseColor.png",
+        "NormalGL": "surfaces/cobbles/cobbles_NormalGL.png",
+        "ORM": "surfaces/cobbles/cobbles_ORM.png",
+        "Height": "surfaces/cobbles/cobbles_Height.png"
+      },
+      "ports": [],
+      "number": 5,
+      "preview": "previews/cobbles.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "keramit",
+      "title": "Yellow keramit",
+      "group": "surfaces",
+      "metres": [
+        2,
+        2
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "UV",
+      "description": "Older urban paving in warm fired clay with polished faces and dark joints.",
+      "maps": {
+        "BaseColor": "surfaces/keramit/keramit_BaseColor.png",
+        "NormalGL": "surfaces/keramit/keramit_NormalGL.png",
+        "ORM": "surfaces/keramit/keramit_ORM.png",
+        "Height": "surfaces/keramit/keramit_Height.png"
+      },
+      "ports": [],
+      "number": 6,
+      "preview": "previews/keramit.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "flags",
+      "title": "Footway flags",
+      "group": "surfaces",
+      "metres": [
+        2,
+        2
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "UV",
+      "description": "Half-metre pavement slabs with sand-filled joints.",
+      "maps": {
+        "BaseColor": "surfaces/flags/flags_BaseColor.png",
+        "NormalGL": "surfaces/flags/flags_NormalGL.png",
+        "ORM": "surfaces/flags/flags_ORM.png",
+        "Height": "surfaces/flags/flags_Height.png"
+      },
+      "ports": [],
+      "number": 7,
+      "preview": "previews/flags.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "gravel",
+      "title": "Limestone gravel",
+      "group": "surfaces",
+      "metres": [
+        2,
+        2
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "UV",
+      "description": "Fine screenings, loose pale stones and darker fragments.",
+      "maps": {
+        "BaseColor": "surfaces/gravel/gravel_BaseColor.png",
+        "NormalGL": "surfaces/gravel/gravel_NormalGL.png",
+        "ORM": "surfaces/gravel/gravel_ORM.png",
+        "Height": "surfaces/gravel/gravel_Height.png"
+      },
+      "ports": [],
+      "number": 8,
+      "preview": "previews/gravel.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "earth",
+      "title": "Loess and clay",
+      "group": "surfaces",
+      "metres": [
+        2,
+        2
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "UV",
+      "description": "Dry earth, silt crust, fine roots and scattered gravel.",
+      "maps": {
+        "BaseColor": "surfaces/earth/earth_BaseColor.png",
+        "NormalGL": "surfaces/earth/earth_NormalGL.png",
+        "ORM": "surfaces/earth/earth_ORM.png",
+        "Height": "surfaces/earth/earth_Height.png"
+      },
+      "ports": [],
+      "number": 9,
+      "preview": "previews/earth.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "loam",
+      "title": "Damp loam",
+      "group": "surfaces",
+      "metres": [
+        2,
+        2
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "UV",
+      "description": "Clumped wet soil with small reflective depressions.",
+      "maps": {
+        "BaseColor": "surfaces/loam/loam_BaseColor.png",
+        "NormalGL": "surfaces/loam/loam_NormalGL.png",
+        "ORM": "surfaces/loam/loam_ORM.png",
+        "Height": "surfaces/loam/loam_Height.png"
+      },
+      "ports": [],
+      "number": 10,
+      "preview": "previews/loam.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "grass",
+      "title": "October verge",
+      "group": "surfaces",
+      "metres": [
+        2,
+        2
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "UV",
+      "description": "Dry blades over olive turf and exposed roots.",
+      "maps": {
+        "BaseColor": "surfaces/grass/grass_BaseColor.png",
+        "NormalGL": "surfaces/grass/grass_NormalGL.png",
+        "ORM": "surfaces/grass/grass_ORM.png",
+        "Height": "surfaces/grass/grass_Height.png"
+      },
+      "ports": [],
+      "number": 11,
+      "preview": "previews/grass.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "litter",
+      "title": "Woodland floor",
+      "group": "surfaces",
+      "metres": [
+        2,
+        2
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "UV",
+      "description": "Broken twigs, leaf veins and autumn litter over damp earth.",
+      "maps": {
+        "BaseColor": "surfaces/litter/litter_BaseColor.png",
+        "NormalGL": "surfaces/litter/litter_NormalGL.png",
+        "ORM": "surfaces/litter/litter_ORM.png",
+        "Height": "surfaces/litter/litter_Height.png"
+      },
+      "ports": [],
+      "number": 12,
+      "preview": "previews/litter.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "main",
+      "title": "Main road",
+      "group": "ribbons",
+      "metres": [
+        10,
+        9
+      ],
+      "pixels": [
+        2048,
+        2048
+      ],
+      "repeat": "U",
+      "description": "Two traffic lanes with faded centre dashes, continuous edge lines and rolled shoulders.",
+      "maps": {
+        "BaseColor": "ribbons/main/main_BaseColor.png",
+        "NormalGL": "ribbons/main/main_NormalGL.png",
+        "ORM": "ribbons/main/main_ORM.png",
+        "Height": "ribbons/main/main_Height.png",
+        "Masks": "ribbons/main/main_Masks.png"
+      },
+      "ports": [],
+      "number": 13,
+      "preview": "previews/main.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "secondary",
+      "title": "Secondary road",
+      "group": "ribbons",
+      "metres": [
+        10,
+        6.5
+      ],
+      "pixels": [
+        2048,
+        2048
+      ],
+      "repeat": "U",
+      "description": "Worn aggregate with rectangular repairs, cracked edges and a broken centre stripe.",
+      "maps": {
+        "BaseColor": "ribbons/secondary/secondary_BaseColor.png",
+        "NormalGL": "ribbons/secondary/secondary_NormalGL.png",
+        "ORM": "ribbons/secondary/secondary_ORM.png",
+        "Height": "ribbons/secondary/secondary_Height.png",
+        "Masks": "ribbons/secondary/secondary_Masks.png"
+      },
+      "ports": [],
+      "number": 14,
+      "preview": "previews/secondary.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "lane",
+      "title": "Village lane",
+      "group": "ribbons",
+      "metres": [
+        10,
+        4
+      ],
+      "pixels": [
+        2048,
+        1024
+      ],
+      "repeat": "U",
+      "description": "Unmarked tar and chip with patched seams, broken margins and fine grit.",
+      "maps": {
+        "BaseColor": "ribbons/lane/lane_BaseColor.png",
+        "NormalGL": "ribbons/lane/lane_NormalGL.png",
+        "ORM": "ribbons/lane/lane_ORM.png",
+        "Height": "ribbons/lane/lane_Height.png",
+        "Masks": "ribbons/lane/lane_Masks.png"
+      },
+      "ports": [],
+      "number": 15,
+      "preview": "previews/lane.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "slabs",
+      "title": "Industrial slab road",
+      "group": "ribbons",
+      "metres": [
+        10,
+        6
+      ],
+      "pixels": [
+        2048,
+        2048
+      ],
+      "repeat": "U",
+      "description": "Two rows of 3 × 5 m concrete panels, bituminous joints and tyre deposits.",
+      "maps": {
+        "BaseColor": "ribbons/slabs/slabs_BaseColor.png",
+        "NormalGL": "ribbons/slabs/slabs_NormalGL.png",
+        "ORM": "ribbons/slabs/slabs_ORM.png",
+        "Height": "ribbons/slabs/slabs_Height.png",
+        "Masks": "ribbons/slabs/slabs_Masks.png"
+      },
+      "ports": [],
+      "number": 16,
+      "preview": "previews/slabs.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "square",
+      "title": "Market street",
+      "group": "ribbons",
+      "metres": [
+        10,
+        5
+      ],
+      "pixels": [
+        2048,
+        1024
+      ],
+      "repeat": "U",
+      "description": "Granite with a crosswise drainage course and kerb stones.",
+      "maps": {
+        "BaseColor": "ribbons/square/square_BaseColor.png",
+        "NormalGL": "ribbons/square/square_NormalGL.png",
+        "ORM": "ribbons/square/square_ORM.png",
+        "Height": "ribbons/square/square_Height.png",
+        "Masks": "ribbons/square/square_Masks.png"
+      },
+      "ports": [],
+      "number": 17,
+      "preview": "previews/square.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "screenings",
+      "title": "Gravel approach",
+      "group": "ribbons",
+      "metres": [
+        10,
+        4
+      ],
+      "pixels": [
+        2048,
+        1024
+      ],
+      "repeat": "U",
+      "description": "Packed limestone between loose shoulders.",
+      "maps": {
+        "BaseColor": "ribbons/screenings/screenings_BaseColor.png",
+        "NormalGL": "ribbons/screenings/screenings_NormalGL.png",
+        "ORM": "ribbons/screenings/screenings_ORM.png",
+        "Height": "ribbons/screenings/screenings_Height.png",
+        "Masks": "ribbons/screenings/screenings_Masks.png"
+      },
+      "ports": [],
+      "number": 18,
+      "preview": "previews/screenings.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "tramline",
+      "title": "Farm double track",
+      "group": "ribbons",
+      "metres": [
+        10,
+        4
+      ],
+      "pixels": [
+        2048,
+        1024
+      ],
+      "repeat": "U",
+      "description": "A pair of wheel paths 1.6 m apart with an uneven grassy crown.",
+      "maps": {
+        "BaseColor": "ribbons/tramline/tramline_BaseColor.png",
+        "NormalGL": "ribbons/tramline/tramline_NormalGL.png",
+        "ORM": "ribbons/tramline/tramline_ORM.png",
+        "Height": "ribbons/tramline/tramline_Height.png",
+        "Masks": "ribbons/tramline/tramline_Masks.png"
+      },
+      "ports": [],
+      "number": 19,
+      "preview": "previews/tramline.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "rain",
+      "title": "Rutted wet lane",
+      "group": "ribbons",
+      "metres": [
+        10,
+        4
+      ],
+      "pixels": [
+        2048,
+        1024
+      ],
+      "repeat": "U",
+      "description": "Pressed chevron treads, water in depressions and wet rims.",
+      "maps": {
+        "BaseColor": "ribbons/rain/rain_BaseColor.png",
+        "NormalGL": "ribbons/rain/rain_NormalGL.png",
+        "ORM": "ribbons/rain/rain_ORM.png",
+        "Height": "ribbons/rain/rain_Height.png",
+        "Masks": "ribbons/rain/rain_Masks.png"
+      },
+      "ports": [],
+      "number": 20,
+      "preview": "previews/rain.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "woodpath",
+      "title": "Woodland trail",
+      "group": "ribbons",
+      "metres": [
+        10,
+        1.6
+      ],
+      "pixels": [
+        2048,
+        512
+      ],
+      "repeat": "U",
+      "description": "A footworn path through a bank of fallen leaves.",
+      "maps": {
+        "BaseColor": "ribbons/woodpath/woodpath_BaseColor.png",
+        "NormalGL": "ribbons/woodpath/woodpath_NormalGL.png",
+        "ORM": "ribbons/woodpath/woodpath_ORM.png",
+        "Height": "ribbons/woodpath/woodpath_Height.png",
+        "Masks": "ribbons/woodpath/woodpath_Masks.png"
+      },
+      "ports": [],
+      "number": 21,
+      "preview": "previews/woodpath.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "towpath",
+      "title": "Meadow footpath",
+      "group": "ribbons",
+      "metres": [
+        10,
+        1.2
+      ],
+      "pixels": [
+        2048,
+        512
+      ],
+      "repeat": "U",
+      "description": "A narrow grass-edged path with worn patches of pale clay.",
+      "maps": {
+        "BaseColor": "ribbons/towpath/towpath_BaseColor.png",
+        "NormalGL": "ribbons/towpath/towpath_NormalGL.png",
+        "ORM": "ribbons/towpath/towpath_ORM.png",
+        "Height": "ribbons/towpath/towpath_Height.png",
+        "Masks": "ribbons/towpath/towpath_Masks.png"
+      },
+      "ports": [],
+      "number": 22,
+      "preview": "previews/towpath.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "walk",
+      "title": "Town pavement",
+      "group": "ribbons",
+      "metres": [
+        10,
+        2
+      ],
+      "pixels": [
+        2048,
+        512
+      ],
+      "repeat": "U",
+      "description": "Concrete flags with a granite kerb and a jointed border.",
+      "maps": {
+        "BaseColor": "ribbons/walk/walk_BaseColor.png",
+        "NormalGL": "ribbons/walk/walk_NormalGL.png",
+        "ORM": "ribbons/walk/walk_ORM.png",
+        "Height": "ribbons/walk/walk_Height.png",
+        "Masks": "ribbons/walk/walk_Masks.png"
+      },
+      "ports": [],
+      "number": 23,
+      "preview": "previews/walk.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "ditch",
+      "title": "Verge and ditch",
+      "group": "ribbons",
+      "metres": [
+        10,
+        2
+      ],
+      "pixels": [
+        2048,
+        512
+      ],
+      "repeat": "U",
+      "description": "Loose shoulder gravel, a shallow drainage swale and a grassy bank.",
+      "maps": {
+        "BaseColor": "ribbons/ditch/ditch_BaseColor.png",
+        "NormalGL": "ribbons/ditch/ditch_NormalGL.png",
+        "ORM": "ribbons/ditch/ditch_ORM.png",
+        "Height": "ribbons/ditch/ditch_Height.png",
+        "Masks": "ribbons/ditch/ditch_Masks.png"
+      },
+      "ports": [],
+      "number": 24,
+      "preview": "previews/ditch.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "cycle_lane",
+      "title": "Street cycle lane",
+      "group": "ribbons",
+      "metres": [
+        10,
+        9
+      ],
+      "pixels": [
+        2048,
+        2048
+      ],
+      "repeat": "U",
+      "description": "Marked town street with a yellow cycle lane on the kerb side and a broken white centre.",
+      "maps": {
+        "BaseColor": "ribbons/cycle_lane/cycle_lane_BaseColor.png",
+        "NormalGL": "ribbons/cycle_lane/cycle_lane_NormalGL.png",
+        "ORM": "ribbons/cycle_lane/cycle_lane_ORM.png",
+        "Height": "ribbons/cycle_lane/cycle_lane_Height.png",
+        "Masks": "ribbons/cycle_lane/cycle_lane_Masks.png"
+      },
+      "ports": [],
+      "number": 25,
+      "preview": "previews/cycle_lane.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "shared_path",
+      "title": "Divided foot and cycle path",
+      "group": "ribbons",
+      "metres": [
+        10,
+        3.5
+      ],
+      "pixels": [
+        2048,
+        1024
+      ],
+      "repeat": "U",
+      "description": "Two parts of a paved path divided by a continuous white line.",
+      "maps": {
+        "BaseColor": "ribbons/shared_path/shared_path_BaseColor.png",
+        "NormalGL": "ribbons/shared_path/shared_path_NormalGL.png",
+        "ORM": "ribbons/shared_path/shared_path_ORM.png",
+        "Height": "ribbons/shared_path/shared_path_Height.png",
+        "Masks": "ribbons/shared_path/shared_path_Masks.png"
+      },
+      "ports": [],
+      "number": 26,
+      "preview": "previews/shared_path.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "straight",
+      "title": "Straight",
+      "group": "shapes",
+      "metres": [
+        24,
+        24
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "6.5 m asphalt road with a feathered verge. Rotate in 90° steps.",
+      "maps": {
+        "BaseColor": "shapes/straight/straight_BaseColor.png",
+        "NormalGL": "shapes/straight/straight_NormalGL.png",
+        "ORM": "shapes/straight/straight_ORM.png",
+        "Height": "shapes/straight/straight_Height.png",
+        "Masks": "shapes/straight/straight_Masks.png"
+      },
+      "ports": [
+        [
+          "N",
+          0
+        ],
+        [
+          "S",
+          0
+        ]
+      ],
+      "number": 27,
+      "preview": "previews/straight.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "bend",
+      "title": "Quarter bend",
+      "group": "shapes",
+      "metres": [
+        24,
+        24
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "6.5 m asphalt road with a feathered verge. Rotate in 90° steps.",
+      "maps": {
+        "BaseColor": "shapes/bend/bend_BaseColor.png",
+        "NormalGL": "shapes/bend/bend_NormalGL.png",
+        "ORM": "shapes/bend/bend_ORM.png",
+        "Height": "shapes/bend/bend_Height.png",
+        "Masks": "shapes/bend/bend_Masks.png"
+      },
+      "ports": [
+        [
+          "E",
+          0
+        ],
+        [
+          "S",
+          0
+        ]
+      ],
+      "number": 28,
+      "preview": "previews/bend.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "dogleg",
+      "title": "Offset S bend",
+      "group": "shapes",
+      "metres": [
+        24,
+        24
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "6.5 m asphalt road with a feathered verge. Rotate in 90° steps.",
+      "maps": {
+        "BaseColor": "shapes/dogleg/dogleg_BaseColor.png",
+        "NormalGL": "shapes/dogleg/dogleg_NormalGL.png",
+        "ORM": "shapes/dogleg/dogleg_ORM.png",
+        "Height": "shapes/dogleg/dogleg_Height.png",
+        "Masks": "shapes/dogleg/dogleg_Masks.png"
+      },
+      "ports": [
+        [
+          "N",
+          0.46875
+        ],
+        [
+          "S",
+          -0.46875
+        ]
+      ],
+      "number": 29,
+      "preview": "previews/dogleg.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "tee",
+      "title": "T junction",
+      "group": "shapes",
+      "metres": [
+        24,
+        24
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "6.5 m asphalt road with a feathered verge. Rotate in 90° steps.",
+      "maps": {
+        "BaseColor": "shapes/tee/tee_BaseColor.png",
+        "NormalGL": "shapes/tee/tee_NormalGL.png",
+        "ORM": "shapes/tee/tee_ORM.png",
+        "Height": "shapes/tee/tee_Height.png",
+        "Masks": "shapes/tee/tee_Masks.png"
+      },
+      "ports": [
+        [
+          "E",
+          0
+        ],
+        [
+          "S",
+          0
+        ],
+        [
+          "W",
+          0
+        ]
+      ],
+      "number": 30,
+      "preview": "previews/tee.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "cross",
+      "title": "Crossroads",
+      "group": "shapes",
+      "metres": [
+        24,
+        24
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "6.5 m asphalt road with a feathered verge. Rotate in 90° steps.",
+      "maps": {
+        "BaseColor": "shapes/cross/cross_BaseColor.png",
+        "NormalGL": "shapes/cross/cross_NormalGL.png",
+        "ORM": "shapes/cross/cross_ORM.png",
+        "Height": "shapes/cross/cross_Height.png",
+        "Masks": "shapes/cross/cross_Masks.png"
+      },
+      "ports": [
+        [
+          "N",
+          0
+        ],
+        [
+          "E",
+          0
+        ],
+        [
+          "S",
+          0
+        ],
+        [
+          "W",
+          0
+        ]
+      ],
+      "number": 31,
+      "preview": "previews/cross.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "fork",
+      "title": "Y fork",
+      "group": "shapes",
+      "metres": [
+        24,
+        24
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "6.5 m asphalt road with a feathered verge. Rotate in 90° steps.",
+      "maps": {
+        "BaseColor": "shapes/fork/fork_BaseColor.png",
+        "NormalGL": "shapes/fork/fork_NormalGL.png",
+        "ORM": "shapes/fork/fork_ORM.png",
+        "Height": "shapes/fork/fork_Height.png",
+        "Masks": "shapes/fork/fork_Masks.png"
+      },
+      "ports": [
+        [
+          "N",
+          -0.46875
+        ],
+        [
+          "N",
+          0.46875
+        ],
+        [
+          "S",
+          0
+        ]
+      ],
+      "number": 32,
+      "preview": "previews/fork.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "level_crossing",
+      "title": "Rail crossing",
+      "group": "shapes",
+      "metres": [
+        24,
+        24
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "6.5 m asphalt road with a feathered verge. Rotate in 90° steps.",
+      "maps": {
+        "BaseColor": "shapes/level_crossing/level_crossing_BaseColor.png",
+        "NormalGL": "shapes/level_crossing/level_crossing_NormalGL.png",
+        "ORM": "shapes/level_crossing/level_crossing_ORM.png",
+        "Height": "shapes/level_crossing/level_crossing_Height.png",
+        "Masks": "shapes/level_crossing/level_crossing_Masks.png"
+      },
+      "ports": [
+        [
+          "N",
+          0
+        ],
+        [
+          "S",
+          0
+        ]
+      ],
+      "number": 33,
+      "preview": "previews/level_crossing.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "turn",
+      "title": "Turning head",
+      "group": "shapes",
+      "metres": [
+        24,
+        24
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "6.5 m asphalt road with a feathered verge. Rotate in 90° steps.",
+      "maps": {
+        "BaseColor": "shapes/turn/turn_BaseColor.png",
+        "NormalGL": "shapes/turn/turn_NormalGL.png",
+        "ORM": "shapes/turn/turn_ORM.png",
+        "Height": "shapes/turn/turn_Height.png",
+        "Masks": "shapes/turn/turn_Masks.png"
+      },
+      "ports": [
+        [
+          "S",
+          0
+        ]
+      ],
+      "number": 34,
+      "preview": "previews/turn.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "bay",
+      "title": "Lay-by",
+      "group": "shapes",
+      "metres": [
+        24,
+        24
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "6.5 m asphalt road with a feathered verge. Rotate in 90° steps.",
+      "maps": {
+        "BaseColor": "shapes/bay/bay_BaseColor.png",
+        "NormalGL": "shapes/bay/bay_NormalGL.png",
+        "ORM": "shapes/bay/bay_ORM.png",
+        "Height": "shapes/bay/bay_Height.png",
+        "Masks": "shapes/bay/bay_Masks.png"
+      },
+      "ports": [
+        [
+          "N",
+          0
+        ],
+        [
+          "S",
+          0
+        ]
+      ],
+      "number": 35,
+      "preview": "previews/bay.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "hairpin",
+      "title": "Hairpin",
+      "group": "shapes",
+      "metres": [
+        24,
+        24
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "6.5 m asphalt road with a feathered verge. Rotate in 90° steps.",
+      "maps": {
+        "BaseColor": "shapes/hairpin/hairpin_BaseColor.png",
+        "NormalGL": "shapes/hairpin/hairpin_NormalGL.png",
+        "ORM": "shapes/hairpin/hairpin_ORM.png",
+        "Height": "shapes/hairpin/hairpin_Height.png",
+        "Masks": "shapes/hairpin/hairpin_Masks.png"
+      },
+      "ports": [
+        [
+          "S",
+          -0.46875
+        ],
+        [
+          "S",
+          0.46875
+        ]
+      ],
+      "number": 36,
+      "preview": "previews/hairpin.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "merge",
+      "title": "Merging lane",
+      "group": "shapes",
+      "metres": [
+        24,
+        24
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "6.5 m asphalt road with a feathered verge. Rotate in 90° steps.",
+      "maps": {
+        "BaseColor": "shapes/merge/merge_BaseColor.png",
+        "NormalGL": "shapes/merge/merge_NormalGL.png",
+        "ORM": "shapes/merge/merge_ORM.png",
+        "Height": "shapes/merge/merge_Height.png",
+        "Masks": "shapes/merge/merge_Masks.png"
+      },
+      "ports": [
+        [
+          "N",
+          -0.46875
+        ],
+        [
+          "S",
+          -0.46875
+        ],
+        [
+          "S",
+          0.46875
+        ]
+      ],
+      "number": 37,
+      "preview": "previews/merge.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "stagger",
+      "title": "Staggered junction",
+      "group": "shapes",
+      "metres": [
+        24,
+        24
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "6.5 m asphalt road with a feathered verge. Rotate in 90° steps.",
+      "maps": {
+        "BaseColor": "shapes/stagger/stagger_BaseColor.png",
+        "NormalGL": "shapes/stagger/stagger_NormalGL.png",
+        "ORM": "shapes/stagger/stagger_ORM.png",
+        "Height": "shapes/stagger/stagger_Height.png",
+        "Masks": "shapes/stagger/stagger_Masks.png"
+      },
+      "ports": [
+        [
+          "N",
+          0
+        ],
+        [
+          "E",
+          0.46875
+        ],
+        [
+          "S",
+          0
+        ],
+        [
+          "W",
+          -0.46875
+        ]
+      ],
+      "number": 38,
+      "preview": "previews/stagger.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "path_straight",
+      "title": "Straight trail",
+      "group": "shapes",
+      "metres": [
+        8,
+        8
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "1.26 m earth path with a feathered verge. Rotate in 90° steps.",
+      "maps": {
+        "BaseColor": "shapes/path_straight/path_straight_BaseColor.png",
+        "NormalGL": "shapes/path_straight/path_straight_NormalGL.png",
+        "ORM": "shapes/path_straight/path_straight_ORM.png",
+        "Height": "shapes/path_straight/path_straight_Height.png",
+        "Masks": "shapes/path_straight/path_straight_Masks.png"
+      },
+      "ports": [
+        [
+          "N",
+          0
+        ],
+        [
+          "S",
+          0
+        ]
+      ],
+      "number": 39,
+      "preview": "previews/path_straight.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "path_bend",
+      "title": "Trail bend",
+      "group": "shapes",
+      "metres": [
+        8,
+        8
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "1.26 m earth path with a feathered verge. Rotate in 90° steps.",
+      "maps": {
+        "BaseColor": "shapes/path_bend/path_bend_BaseColor.png",
+        "NormalGL": "shapes/path_bend/path_bend_NormalGL.png",
+        "ORM": "shapes/path_bend/path_bend_ORM.png",
+        "Height": "shapes/path_bend/path_bend_Height.png",
+        "Masks": "shapes/path_bend/path_bend_Masks.png"
+      },
+      "ports": [
+        [
+          "E",
+          0
+        ],
+        [
+          "S",
+          0
+        ]
+      ],
+      "number": 40,
+      "preview": "previews/path_bend.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "path_meander",
+      "title": "Winding path",
+      "group": "shapes",
+      "metres": [
+        8,
+        8
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "1.26 m earth path with a feathered verge. Rotate in 90° steps.",
+      "maps": {
+        "BaseColor": "shapes/path_meander/path_meander_BaseColor.png",
+        "NormalGL": "shapes/path_meander/path_meander_NormalGL.png",
+        "ORM": "shapes/path_meander/path_meander_ORM.png",
+        "Height": "shapes/path_meander/path_meander_Height.png",
+        "Masks": "shapes/path_meander/path_meander_Masks.png"
+      },
+      "ports": [
+        [
+          "N",
+          0
+        ],
+        [
+          "S",
+          0
+        ]
+      ],
+      "number": 41,
+      "preview": "previews/path_meander.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "path_fork",
+      "title": "Trail fork",
+      "group": "shapes",
+      "metres": [
+        8,
+        8
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "1.26 m earth path with a feathered verge. Rotate in 90° steps.",
+      "maps": {
+        "BaseColor": "shapes/path_fork/path_fork_BaseColor.png",
+        "NormalGL": "shapes/path_fork/path_fork_NormalGL.png",
+        "ORM": "shapes/path_fork/path_fork_ORM.png",
+        "Height": "shapes/path_fork/path_fork_Height.png",
+        "Masks": "shapes/path_fork/path_fork_Masks.png"
+      },
+      "ports": [
+        [
+          "N",
+          -0.46875
+        ],
+        [
+          "N",
+          0.46875
+        ],
+        [
+          "S",
+          0
+        ]
+      ],
+      "number": 42,
+      "preview": "previews/path_fork.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "path_cross",
+      "title": "Path crossing",
+      "group": "shapes",
+      "metres": [
+        8,
+        8
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "1.26 m earth path with a feathered verge. Rotate in 90° steps.",
+      "maps": {
+        "BaseColor": "shapes/path_cross/path_cross_BaseColor.png",
+        "NormalGL": "shapes/path_cross/path_cross_NormalGL.png",
+        "ORM": "shapes/path_cross/path_cross_ORM.png",
+        "Height": "shapes/path_cross/path_cross_Height.png",
+        "Masks": "shapes/path_cross/path_cross_Masks.png"
+      },
+      "ports": [
+        [
+          "N",
+          0
+        ],
+        [
+          "E",
+          0
+        ],
+        [
+          "S",
+          0
+        ],
+        [
+          "W",
+          0
+        ]
+      ],
+      "number": 43,
+      "preview": "previews/path_cross.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "path_tee",
+      "title": "Path junction",
+      "group": "shapes",
+      "metres": [
+        8,
+        8
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "1.26 m earth path with a feathered verge. Rotate in 90° steps.",
+      "maps": {
+        "BaseColor": "shapes/path_tee/path_tee_BaseColor.png",
+        "NormalGL": "shapes/path_tee/path_tee_NormalGL.png",
+        "ORM": "shapes/path_tee/path_tee_ORM.png",
+        "Height": "shapes/path_tee/path_tee_Height.png",
+        "Masks": "shapes/path_tee/path_tee_Masks.png"
+      },
+      "ports": [
+        [
+          "E",
+          0
+        ],
+        [
+          "S",
+          0
+        ],
+        [
+          "W",
+          0
+        ]
+      ],
+      "number": 44,
+      "preview": "previews/path_tee.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "path_turn",
+      "title": "Woodland clearing",
+      "group": "shapes",
+      "metres": [
+        8,
+        8
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "1.26 m earth path with a feathered verge. Rotate in 90° steps.",
+      "maps": {
+        "BaseColor": "shapes/path_turn/path_turn_BaseColor.png",
+        "NormalGL": "shapes/path_turn/path_turn_NormalGL.png",
+        "ORM": "shapes/path_turn/path_turn_ORM.png",
+        "Height": "shapes/path_turn/path_turn_Height.png",
+        "Masks": "shapes/path_turn/path_turn_Masks.png"
+      },
+      "ports": [
+        [
+          "S",
+          0
+        ]
+      ],
+      "number": 45,
+      "preview": "previews/path_turn.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "path_hairpin",
+      "title": "Switchback",
+      "group": "shapes",
+      "metres": [
+        8,
+        8
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "1.26 m earth path with a feathered verge. Rotate in 90° steps.",
+      "maps": {
+        "BaseColor": "shapes/path_hairpin/path_hairpin_BaseColor.png",
+        "NormalGL": "shapes/path_hairpin/path_hairpin_NormalGL.png",
+        "ORM": "shapes/path_hairpin/path_hairpin_ORM.png",
+        "Height": "shapes/path_hairpin/path_hairpin_Height.png",
+        "Masks": "shapes/path_hairpin/path_hairpin_Masks.png"
+      },
+      "ports": [
+        [
+          "S",
+          -0.46875
+        ],
+        [
+          "S",
+          0.46875
+        ]
+      ],
+      "number": 46,
+      "preview": "previews/path_hairpin.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "stripe",
+      "title": "Single line",
+      "group": "features",
+      "metres": [
+        4,
+        0.25
+      ],
+      "pixels": [
+        1024,
+        128
+      ],
+      "repeat": "U",
+      "description": "Chipped ivory paint, straight alpha.",
+      "maps": {
+        "BaseColor": "features/stripe/stripe_BaseColor.png",
+        "NormalGL": "features/stripe/stripe_NormalGL.png",
+        "ORM": "features/stripe/stripe_ORM.png",
+        "Height": "features/stripe/stripe_Height.png"
+      },
+      "ports": [],
+      "number": 47,
+      "preview": "previews/stripe.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "double",
+      "title": "Solid and broken",
+      "group": "features",
+      "metres": [
+        4,
+        0.5
+      ],
+      "pixels": [
+        1024,
+        128
+      ],
+      "repeat": "U",
+      "description": "Chipped ivory paint, straight alpha.",
+      "maps": {
+        "BaseColor": "features/double/double_BaseColor.png",
+        "NormalGL": "features/double/double_NormalGL.png",
+        "ORM": "features/double/double_ORM.png",
+        "Height": "features/double/double_Height.png"
+      },
+      "ports": [],
+      "number": 48,
+      "preview": "previews/double.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "stop",
+      "title": "Stop bar",
+      "group": "features",
+      "metres": [
+        3.5,
+        0.5
+      ],
+      "pixels": [
+        1024,
+        128
+      ],
+      "repeat": "none",
+      "description": "Chipped ivory paint, straight alpha.",
+      "maps": {
+        "BaseColor": "features/stop/stop_BaseColor.png",
+        "NormalGL": "features/stop/stop_NormalGL.png",
+        "ORM": "features/stop/stop_ORM.png",
+        "Height": "features/stop/stop_Height.png"
+      },
+      "ports": [],
+      "number": 49,
+      "preview": "previews/stop.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "crossing",
+      "title": "Pedestrian crossing",
+      "group": "features",
+      "metres": [
+        7,
+        3.5
+      ],
+      "pixels": [
+        1024,
+        512
+      ],
+      "repeat": "none",
+      "description": "Chipped ivory paint, straight alpha.",
+      "maps": {
+        "BaseColor": "features/crossing/crossing_BaseColor.png",
+        "NormalGL": "features/crossing/crossing_NormalGL.png",
+        "ORM": "features/crossing/crossing_ORM.png",
+        "Height": "features/crossing/crossing_Height.png"
+      },
+      "ports": [],
+      "number": 50,
+      "preview": "previews/crossing.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "ahead",
+      "title": "Straight arrow",
+      "group": "features",
+      "metres": [
+        1.5,
+        3
+      ],
+      "pixels": [
+        512,
+        1024
+      ],
+      "repeat": "none",
+      "description": "Chipped ivory paint, straight alpha.",
+      "maps": {
+        "BaseColor": "features/ahead/ahead_BaseColor.png",
+        "NormalGL": "features/ahead/ahead_NormalGL.png",
+        "ORM": "features/ahead/ahead_ORM.png",
+        "Height": "features/ahead/ahead_Height.png"
+      },
+      "ports": [],
+      "number": 51,
+      "preview": "previews/ahead.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "left",
+      "title": "Left arrow",
+      "group": "features",
+      "metres": [
+        2,
+        3
+      ],
+      "pixels": [
+        512,
+        1024
+      ],
+      "repeat": "none",
+      "description": "Chipped ivory paint, straight alpha.",
+      "maps": {
+        "BaseColor": "features/left/left_BaseColor.png",
+        "NormalGL": "features/left/left_NormalGL.png",
+        "ORM": "features/left/left_ORM.png",
+        "Height": "features/left/left_Height.png"
+      },
+      "ports": [],
+      "number": 52,
+      "preview": "previews/left.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "right",
+      "title": "Right arrow",
+      "group": "features",
+      "metres": [
+        2,
+        3
+      ],
+      "pixels": [
+        512,
+        1024
+      ],
+      "repeat": "none",
+      "description": "Chipped ivory paint, straight alpha.",
+      "maps": {
+        "BaseColor": "features/right/right_BaseColor.png",
+        "NormalGL": "features/right/right_NormalGL.png",
+        "ORM": "features/right/right_ORM.png",
+        "Height": "features/right/right_Height.png"
+      },
+      "ports": [],
+      "number": 53,
+      "preview": "previews/right.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "split",
+      "title": "Ahead or right",
+      "group": "features",
+      "metres": [
+        2.5,
+        3
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "Chipped ivory paint, straight alpha.",
+      "maps": {
+        "BaseColor": "features/split/split_BaseColor.png",
+        "NormalGL": "features/split/split_NormalGL.png",
+        "ORM": "features/split/split_ORM.png",
+        "Height": "features/split/split_Height.png"
+      },
+      "ports": [],
+      "number": 54,
+      "preview": "previews/split.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "yield_mark",
+      "title": "Yield triangle",
+      "group": "features",
+      "metres": [
+        2.5,
+        3
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "Chipped ivory paint, straight alpha.",
+      "maps": {
+        "BaseColor": "features/yield_mark/yield_mark_BaseColor.png",
+        "NormalGL": "features/yield_mark/yield_mark_NormalGL.png",
+        "ORM": "features/yield_mark/yield_mark_ORM.png",
+        "Height": "features/yield_mark/yield_mark_Height.png"
+      },
+      "ports": [],
+      "number": 55,
+      "preview": "previews/yield_mark.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "busz",
+      "title": "BUSZ lane legend",
+      "group": "features",
+      "metres": [
+        3,
+        1.8
+      ],
+      "pixels": [
+        1024,
+        512
+      ],
+      "repeat": "none",
+      "description": "Chipped ivory paint, straight alpha.",
+      "maps": {
+        "BaseColor": "features/busz/busz_BaseColor.png",
+        "NormalGL": "features/busz/busz_NormalGL.png",
+        "ORM": "features/busz/busz_ORM.png",
+        "Height": "features/busz/busz_Height.png"
+      },
+      "ports": [],
+      "number": 56,
+      "preview": "previews/busz.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "hatch",
+      "title": "Painted island",
+      "group": "features",
+      "metres": [
+        3,
+        5
+      ],
+      "pixels": [
+        512,
+        1024
+      ],
+      "repeat": "none",
+      "description": "Chipped ivory paint, straight alpha.",
+      "maps": {
+        "BaseColor": "features/hatch/hatch_BaseColor.png",
+        "NormalGL": "features/hatch/hatch_NormalGL.png",
+        "ORM": "features/hatch/hatch_ORM.png",
+        "Height": "features/hatch/hatch_Height.png"
+      },
+      "ports": [],
+      "number": 57,
+      "preview": "previews/hatch.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "parking",
+      "title": "Parking bay",
+      "group": "features",
+      "metres": [
+        2.6,
+        5
+      ],
+      "pixels": [
+        512,
+        1024
+      ],
+      "repeat": "none",
+      "description": "Chipped ivory paint, straight alpha.",
+      "maps": {
+        "BaseColor": "features/parking/parking_BaseColor.png",
+        "NormalGL": "features/parking/parking_NormalGL.png",
+        "ORM": "features/parking/parking_ORM.png",
+        "Height": "features/parking/parking_Height.png"
+      },
+      "ports": [],
+      "number": 58,
+      "preview": "previews/parking.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "no_stop",
+      "title": "No stopping",
+      "group": "features",
+      "metres": [
+        4,
+        0.25
+      ],
+      "pixels": [
+        1024,
+        128
+      ],
+      "repeat": "U",
+      "description": "Weathered yellow edge restriction.",
+      "maps": {
+        "BaseColor": "features/no_stop/no_stop_BaseColor.png",
+        "NormalGL": "features/no_stop/no_stop_NormalGL.png",
+        "ORM": "features/no_stop/no_stop_ORM.png",
+        "Height": "features/no_stop/no_stop_Height.png"
+      },
+      "ports": [],
+      "number": 59,
+      "preview": "previews/no_stop.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "no_wait",
+      "title": "No waiting",
+      "group": "features",
+      "metres": [
+        4,
+        0.25
+      ],
+      "pixels": [
+        1024,
+        128
+      ],
+      "repeat": "U",
+      "description": "Weathered yellow edge restriction.",
+      "maps": {
+        "BaseColor": "features/no_wait/no_wait_BaseColor.png",
+        "NormalGL": "features/no_wait/no_wait_NormalGL.png",
+        "ORM": "features/no_wait/no_wait_ORM.png",
+        "Height": "features/no_wait/no_wait_Height.png"
+      },
+      "ports": [],
+      "number": 60,
+      "preview": "previews/no_wait.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "manhole",
+      "title": "Inspection cover",
+      "group": "features",
+      "metres": [
+        0.92,
+        0.92
+      ],
+      "pixels": [
+        512,
+        512
+      ],
+      "repeat": "none",
+      "description": "Recessed ironwork with worn high points and an outer mortar bed.",
+      "maps": {
+        "BaseColor": "features/manhole/manhole_BaseColor.png",
+        "NormalGL": "features/manhole/manhole_NormalGL.png",
+        "ORM": "features/manhole/manhole_ORM.png",
+        "Height": "features/manhole/manhole_Height.png"
+      },
+      "ports": [],
+      "number": 61,
+      "preview": "previews/manhole.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "drain",
+      "title": "Storm grate",
+      "group": "features",
+      "metres": [
+        0.76,
+        0.54
+      ],
+      "pixels": [
+        512,
+        512
+      ],
+      "repeat": "none",
+      "description": "Recessed ironwork with worn high points and an outer mortar bed.",
+      "maps": {
+        "BaseColor": "features/drain/drain_BaseColor.png",
+        "NormalGL": "features/drain/drain_NormalGL.png",
+        "ORM": "features/drain/drain_ORM.png",
+        "Height": "features/drain/drain_Height.png"
+      },
+      "ports": [],
+      "number": 62,
+      "preview": "previews/drain.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "kerb",
+      "title": "Gutter and kerb",
+      "group": "features",
+      "metres": [
+        4,
+        0.64
+      ],
+      "pixels": [
+        1024,
+        128
+      ],
+      "repeat": "U",
+      "description": "Jointed concrete kerb and dark gutter channel. Repeat along U.",
+      "maps": {
+        "BaseColor": "features/kerb/kerb_BaseColor.png",
+        "NormalGL": "features/kerb/kerb_NormalGL.png",
+        "ORM": "features/kerb/kerb_ORM.png",
+        "Height": "features/kerb/kerb_Height.png"
+      },
+      "ports": [],
+      "number": 63,
+      "preview": "previews/kerb.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "patch",
+      "title": "Tar repair",
+      "group": "features",
+      "metres": [
+        2.4,
+        1.5
+      ],
+      "pixels": [
+        1024,
+        512
+      ],
+      "repeat": "none",
+      "description": "Broken binder, dark margins and rough exposed aggregate.",
+      "maps": {
+        "BaseColor": "features/patch/patch_BaseColor.png",
+        "NormalGL": "features/patch/patch_NormalGL.png",
+        "ORM": "features/patch/patch_ORM.png",
+        "Height": "features/patch/patch_Height.png"
+      },
+      "ports": [],
+      "number": 64,
+      "preview": "previews/patch.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "pothole",
+      "title": "Broken asphalt",
+      "group": "features",
+      "metres": [
+        1.44,
+        1.13
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "Broken binder, dark margins and rough exposed aggregate.",
+      "maps": {
+        "BaseColor": "features/pothole/pothole_BaseColor.png",
+        "NormalGL": "features/pothole/pothole_NormalGL.png",
+        "ORM": "features/pothole/pothole_ORM.png",
+        "Height": "features/pothole/pothole_Height.png"
+      },
+      "ports": [],
+      "number": 65,
+      "preview": "previews/pothole.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "cracks",
+      "title": "Branching fractures",
+      "group": "features",
+      "metres": [
+        3,
+        2
+      ],
+      "pixels": [
+        1024,
+        512
+      ],
+      "repeat": "none",
+      "description": "Broken binder, dark margins and rough exposed aggregate.",
+      "maps": {
+        "BaseColor": "features/cracks/cracks_BaseColor.png",
+        "NormalGL": "features/cracks/cracks_NormalGL.png",
+        "ORM": "features/cracks/cracks_ORM.png",
+        "Height": "features/cracks/cracks_Height.png"
+      },
+      "ports": [],
+      "number": 66,
+      "preview": "previews/cracks.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "tread",
+      "title": "Tractor tread",
+      "group": "features",
+      "metres": [
+        3,
+        0.65
+      ],
+      "pixels": [
+        1024,
+        256
+      ],
+      "repeat": "none",
+      "description": "Loose soil pressed into a chevron tread.",
+      "maps": {
+        "BaseColor": "features/tread/tread_BaseColor.png",
+        "NormalGL": "features/tread/tread_NormalGL.png",
+        "ORM": "features/tread/tread_ORM.png",
+        "Height": "features/tread/tread_Height.png"
+      },
+      "ports": [],
+      "number": 67,
+      "preview": "previews/tread.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "skid",
+      "title": "Braking marks",
+      "group": "features",
+      "metres": [
+        5,
+        2.7
+      ],
+      "pixels": [
+        1024,
+        512
+      ],
+      "repeat": "none",
+      "description": "Paired rubber deposits.",
+      "maps": {
+        "BaseColor": "features/skid/skid_BaseColor.png",
+        "NormalGL": "features/skid/skid_NormalGL.png",
+        "ORM": "features/skid/skid_ORM.png",
+        "Height": "features/skid/skid_Height.png"
+      },
+      "ports": [],
+      "number": 68,
+      "preview": "previews/skid.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "puddle",
+      "title": "Standing water",
+      "group": "features",
+      "metres": [
+        2.5,
+        1.8
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "Shallow puddle with a damp earthen rim.",
+      "maps": {
+        "BaseColor": "features/puddle/puddle_BaseColor.png",
+        "NormalGL": "features/puddle/puddle_NormalGL.png",
+        "ORM": "features/puddle/puddle_ORM.png",
+        "Height": "features/puddle/puddle_Height.png"
+      },
+      "ports": [],
+      "number": 69,
+      "preview": "previews/puddle.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "oil",
+      "title": "Oil stain",
+      "group": "features",
+      "metres": [
+        1.4,
+        1.2
+      ],
+      "pixels": [
+        1024,
+        1024
+      ],
+      "repeat": "none",
+      "description": "Thin iridescent film on asphalt.",
+      "maps": {
+        "BaseColor": "features/oil/oil_BaseColor.png",
+        "NormalGL": "features/oil/oil_NormalGL.png",
+        "ORM": "features/oil/oil_ORM.png",
+        "Height": "features/oil/oil_Height.png"
+      },
+      "ports": [],
+      "number": 70,
+      "preview": "previews/oil.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "silt",
+      "title": "Gravel wash",
+      "group": "features",
+      "metres": [
+        2.8,
+        1.25
+      ],
+      "pixels": [
+        1024,
+        512
+      ],
+      "repeat": "none",
+      "description": "Scattered gravel and screenings.",
+      "maps": {
+        "BaseColor": "features/silt/silt_BaseColor.png",
+        "NormalGL": "features/silt/silt_NormalGL.png",
+        "ORM": "features/silt/silt_ORM.png",
+        "Height": "features/silt/silt_Height.png"
+      },
+      "ports": [],
+      "number": 71,
+      "preview": "previews/silt.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    },
+    {
+      "id": "leaf_drift",
+      "title": "Autumn drift",
+      "group": "features",
+      "metres": [
+        2.5,
+        1.25
+      ],
+      "pixels": [
+        1024,
+        512
+      ],
+      "repeat": "none",
+      "description": "Leaf scatter with midribs and small fragments.",
+      "maps": {
+        "BaseColor": "features/leaf_drift/leaf_drift_BaseColor.png",
+        "NormalGL": "features/leaf_drift/leaf_drift_NormalGL.png",
+        "ORM": "features/leaf_drift/leaf_drift_ORM.png",
+        "Height": "features/leaf_drift/leaf_drift_Height.png"
+      },
+      "ports": [],
+      "number": 72,
+      "preview": "previews/leaf_drift.jpg",
+      "period": "1985-10-15",
+      "confidence": "visual estimate"
+    }
+  ]
+}

@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pannonia · Placement review</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f7f4ec;color:#20382f;font:14px system-ui;display:grid;grid-template-columns:326px 1fr;height:100dvh}
+aside{padding:24px;display:flex;min-height:0;flex-direction:column;gap:13px;border-right:1px solid #ccc9bf}
+small,label{font-size:11px;font-weight:700;letter-spacing:.11em;text-transform:uppercase;color:#526956}
+h1{margin:0;font:40px Georgia}small{color:#ab492c}input,select,button{padding:9px 10px;border:1px solid #b7b8aa;background:#fffdf8;color:inherit;border-radius:4px;font:inherit;min-width:0}
+button,select{cursor:pointer}button:hover{background:#e3e9de}
+section{display:flex;gap:6px}select{flex:1}
+#list{overflow:auto;flex:1;min-height:110px;border-top:1px solid #d3d1c6}
+#list button{border:0;border-bottom:1px solid #d3d1c6;width:100%;display:flex;text-align:left;font-size:13px;padding:10px 4px;background:transparent;gap:10px;align-items:center}
+#list button:hover,#list .active{background:#e0e7dc}
+#list span{color:#7b6b58;font:11px monospace}
+#list b{margin-left:auto;font-weight:500;color:#47634d}
+#card{line-height:1.5;border-top:2px solid #526956;padding-top:10px;min-height:118px}
+#card strong{font:20px Georgia;display:block;margin-bottom:7px}
+main{position:relative;overflow:hidden;background:#e8e6d7}
+canvas{width:100%;height:100%;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+.overlay{position:absolute;background:#fffdf8ed;box-shadow:0 2px 8px #32352515;padding:10px;border-radius:5px}
+#tools{top:18px;left:18px;display:flex;gap:6px;align-items:center;max-width:calc(100% - 36px)}
+#tools select{min-width:70px}
+#legend{bottom:18px;left:18px;display:flex;gap:10px;flex-wrap:wrap;font-size:12px;max-width:calc(100% - 36px)}
+#legend i{margin-right:4px;display:inline-block;width:10px;height:10px}
+#hover{position:absolute;max-width:300px;background:#16362fee;color:white;padding:9px;pointer-events:none;border-radius:4px;font-size:12px}
+#metrics,#count{color:#526956;font-size:13px}
+@media(max-width:740px){body{grid-template-columns:1fr;grid-template-rows:55% 45%}main{grid-row:1}aside{padding:12px;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto auto 1fr;gap:6px;overflow:auto}h1,small,label,#metrics,#count{display:none}#list{grid-row:2/4}#card{font-size:12px;min-height:80px}#card strong{font-size:16px}#legend{bottom:8px;left:8px}#tools{top:8px;left:8px}}
+#previous,#next,#clear{padding:8px}
+@media(max-width:740px){aside{grid-template-columns:minmax(0,1fr) minmax(0,1.18fr);grid-template-rows:auto 1fr auto}aside section:last-child{align-self:end}#card{overflow:auto}#tools{max-width:calc(100% - 58px)}}
+</style>
+<aside>
+<small>SAM3D &nbsp; / &nbsp; October 1985</small>
+<h1>Pannonia</h1>
+<div id="metrics"></div>
+<label for="search">Placement rules</label>
+<input id="search" placeholder="Search by asset, place type or use">
+<section><select id="filter" aria-label="Filter by family"><option value="">All families</option><option value="B">Buildings</option><option value="P">Props</option><option value="R">Materials</option></select><select id="use" aria-label="Filter by use"><option value="">All rules</option><option value="yes">In plan</option><option value="no">Unused</option></select></section>
+<div id="count"></div><div id="list"></div>
+<div id="card">Choose an asset or click a footprint. Scroll to zoom and drag to move across the plan.</div>
+<section><button id="previous">←</button><button id="next" style="flex:1">Next match</button><button id="clear">Clear</button></section>
+</aside>
+<main>
+<canvas aria-label="Map of proposed scenery placements"></canvas>
+<section class="overlay" id="tools"><select id="area" aria-label="Go to place"></select><button id="plus">+</button><button id="minus">−</button><button id="reset">Recenter</button></section>
+<div class="overlay" id="legend"></div>
+<div id="hover" hidden></div>
+</main>
+<script id="data" type="application/json">__PLAN__</script>
+<script>
+const D=JSON.parse(document.getElementById('data').textContent),$=s=>document.querySelector(s);
+const names=Object.keys(D.assets),canvas=$('canvas'),ctx=canvas.getContext('2d');
+const hosts=new Map(D.hosts.map(h=>[h.key,h])),groups=new Map(),matches={},rects=[],visible=[];
+const colors={Building:'#a04d34',Original:'#aeab99',Fence:'#60452c',Object:'#155a51',Road:'#666967',Track:'#b79c6e',Path:'#fffdf5',Wear:'#6b513e',Gate:'#3ca6a7'};
+let center=[0,0],scale=3,W=500,H=500,selected='',cursor=0,drag=null,queued=false;
+const pretty=s=>s.replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
+const n=v=>v.toLocaleString('en-US');
+function register(k,p){(matches[k]??=[]).push(p)}
+function shape(a,size,type){
+ const r={...a,w:size[0],d:size[1],type,t:a.yaw_deg*Math.PI/180};
+ rects.push(r);if(a.asset)register(a.asset,r);
+}
+const byHost=new Set(D.openings.map(x=>x.host));
+for(const h of D.hosts){
+ if(!h.asset)shape(h,h.size,'Original');
+ if(!groups.has(h.place))groups.set(h.place,[]);
+ groups.get(h.place).push(h);
+}
+for(const a of D.instances){
+ const A=D.assets[a.asset],size=a.span_m||A.size.map((x,i)=>x*(a.scale?.[i]||1));
+ shape(a,size,({skin:'Building',panel:'Fence',access:'Path',decal:'Wear'})[a.role]||'Object');
+}
+for(const g of D.openings)shape(g,[g.clear_m,.21],'Gate');
+for(const r of D.roads){
+ const x=r.samples.map(v=>v[0]),y=r.samples.map(v=>v[1]);
+ r.box=[Math.min(...x),Math.min(...y),Math.max(...x),Math.max(...y)];
+ const p={xy:r.samples[Math.floor(r.samples.length/2)],role:r.source};
+ register(r.asset,p);register(r.detail,p);
+ for(const e of r.edges)register(e.asset,{xy:r.samples.find(x=>x[3]*10>=(e.start_m+e.end_m)/2)||p.xy});
+}
+for(const node of D.nodes)if(node.asset)register(node.asset,node);
+$('#metrics').textContent=pretty(D.map)+' · '+(D.wet?'wet':'dry')+' tracks · '+Object.values(D.usage).filter(Boolean).length+' of '+names.length+' assets in use';
+for(const [k,v] of Object.entries(colors)){
+ const s=document.createElement('span'),i=document.createElement('i');
+ i.style.background=v;s.append(i,k);$('#legend').append(s);
+}
+for(const [k,arr] of [...groups].sort()){
+ const title=pretty(k)+(k!==arr[0].zone?' · '+pretty(arr[0].zone):'');
+ $('#area').add(new Option(title,k));
+}
+function recenter(){
+ const arr=groups.get($('#area').value);
+ const equipped=arr.filter(h=>h.asset&&byHost.has(h.key));
+ const a=equipped[Math.floor(equipped.length/2)]||arr.find(h=>byHost.has(h.key))||arr[0];
+ center=a.xy;scale=Math.min(W,H)/(a.zone==='industrial'?300:a.zone==='farm'?130:165);schedule();
+}
+function resize(){
+ W=canvas.clientWidth;H=canvas.clientHeight;const dpr=Math.min(devicePixelRatio,2);
+ canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);schedule();
+}
+function project(p){return [(p[0]-center[0])*scale+W/2,(center[1]-p[1])*scale+H/2]}
+function schedule(){if(!queued){queued=true;requestAnimationFrame(draw)}}
+function draw(){
+ queued=false;ctx.clearRect(0,0,W,H);visible.length=0;
+ const power=10**Math.floor(Math.log10(44/scale)),grid=power*[1,2,5,10].find(f=>power*f*scale>=44),step=grid*scale;
+ const [ox,oy]=project([0,0]);ctx.fillStyle='#243a2710';
+ for(let i=ox%step;i<W;i+=step)ctx.fillRect(i,0,1,H);
+ for(let i=oy%step;i<H;i+=step)ctx.fillRect(0,i,W,1);
+ for(const r of D.roads){
+  const b=r.box;if(b[0]>center[0]+W/scale/2+8||b[2]<center[0]-W/scale/2-8||b[1]>center[1]+H/scale/2+8||b[3]<center[1]-H/scale/2-8)continue;
+  ctx.beginPath();for(const p of r.samples)ctx.lineTo(...project(p));
+  ctx.lineWidth=Math.max(1,r.width_m*scale);ctx.lineJoin='round';
+  ctx.strokeStyle=selected===r.asset||selected===r.detail?'#d78b13':colors[r.width_m<=4?'Track':'Road'];ctx.stroke();
+ }
+ for(const a of rects){
+  const [x,y]=project(a.xy),pad=(a.w+a.d)*scale;
+  if(x< -pad||x>W+pad||y< -pad||y>H+pad)continue;
+  const w=Math.max(a.type==='Object'?4:1,a.w*scale),h=Math.max(a.type==='Object'?4:1.8,a.d*scale);
+  ctx.save();ctx.translate(x,y);ctx.rotate(-a.t);ctx.fillStyle=selected&&a.asset===selected?'#e59b15':colors[a.type];
+  ctx.fillRect(-w/2,-h/2,w,h);
+  if(w>18&&h>10){
+   ctx.lineWidth=1;ctx.strokeStyle='#4536296b';ctx.strokeRect(-w/2,-h/2,w,h);
+   if(a.type==='Building'){
+    ctx.fillStyle='#ffffff20';ctx.fillRect(-w/2,-h/2,w,h/2);
+    ctx.fillStyle='#662611';ctx.fillRect(-w/2,0,w,1);
+    ctx.fillStyle='#ffeba8';
+    if(D.assets[a.asset].axis==='+X')ctx.fillRect(w/2-2,-3,3,6);
+    else ctx.fillRect(-3,h/2-2,6,3);
+   }
+  }
+  ctx.restore();visible.push({a,x,y,w,h});
+ }
+ const target=matches[selected]?.[cursor];
+ if(target){
+  ctx.beginPath();ctx.arc(...project(target.xy),16,0,2*Math.PI);ctx.lineWidth=2.5;ctx.strokeStyle='#fff';ctx.stroke();
+  ctx.lineWidth=1.5;ctx.strokeStyle='#962b12';ctx.stroke();
+ }
+ ctx.fillStyle='#253f36';ctx.font='bold 12px system-ui';ctx.fillText('N ↑',W-47,34);
+ ctx.fillRect(W-step-28,H-86,step,2);ctx.fillText(grid+' m',W-step-28,H-93);
+}
+function filter(){
+ const words=$('#search').value.trim().toLowerCase().split(/\s+/),family=$('#filter').value,use=$('#use').value;
+ const rows=names.filter(k=>k.startsWith(family)&&(!use||(use==='yes')===!!D.usage[k])&&words.every(w=>[k,D.assets[k].title,D.assets[k].slot,D.assets[k].zones,D.assets[k].requires].join(' ').toLowerCase().includes(w)));
+ $('#count').textContent=rows.length+' rules · counts per asset';$('#list').replaceChildren();
+ for(const k of rows){
+  const el=document.createElement('button'),id=document.createElement('span'),badge=document.createElement('b');
+  id.textContent=k;badge.textContent=D.usage[k]?n(D.usage[k]):'–';el.append(id,D.assets[k].title,badge);if(k===selected)el.className='active';
+  el.onclick=()=>inspect(k,0);$('#list').append(el);
+ }
+}
+function inspect(k,j){
+ const a=D.assets[k],m=matches[k]||[];
+ selected=k;cursor=m.length?(j+m.length)%m.length:0;filter();
+ $('#previous').disabled=$('#next').disabled=!m.length;
+ const status=m.length?'Match '+(cursor+1)+' of '+n(m.length):D.unused[k];
+ const title=document.createElement('strong');title.textContent=k+' · '+a.title;
+ $('#card').replaceChildren(title,pretty(a.slot)+' · '+a.zones.split(' ').map(pretty).join(', '),document.createElement('br'),a.requires?'Requires '+a.requires.replaceAll('_',' '):'Standard fit and clearance checks',document.createElement('br'),status);
+ if(m.length){center=m[cursor].xy;scale=Math.min(W,H)/(k[0]==='P'?42:k[0]==='B'?118:90)}
+ schedule();
+}
+function zoom(f,x=W/2,y=H/2){
+ const s=Math.max(.002,Math.min(65,scale*f));
+ center=[center[0]+(x-W/2)*(1/scale-1/s),center[1]-(y-H/2)*(1/scale-1/s)];scale=s;schedule();
+}
+function hit(e){
+ for(let i=visible.length-1;i>=0;i--){
+  const {a,x,y,w,h}=visible[i],dx=e.offsetX-x,dy=e.offsetY-y,c=Math.cos(a.t),s=Math.sin(a.t);
+  if(Math.abs(c*dx-s*dy)<=w/2+2&&Math.abs(s*dx+c*dy)<=h/2+2)return a;
+ }
+}
+canvas.onwheel=e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.0018),e.offsetX,e.offsetY)};
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,...center]};
+canvas.onpointerup=e=>{
+ const a=hit(e);
+ if(drag&&Math.hypot(e.clientX-drag[0],e.clientY-drag[1])<4&&a?.asset)inspect(a.asset,matches[a.asset].indexOf(a));
+ drag=null;
+};
+canvas.onpointercancel=()=>drag=null;
+canvas.onpointermove=e=>{
+ const h=$('#hover');h.hidden=true;
+ if(drag){center=[drag[2]-(e.clientX-drag[0])/scale,drag[3]+(e.clientY-drag[1])/scale];schedule();return}
+ const a=hit(e);if(!a)return;
+ h.hidden=false;h.style.left=Math.max(8,Math.min(W-235,e.offsetX+14))+'px';h.style.top=Math.min(H-65,e.offsetY+14)+'px';
+ h.textContent=a.asset?a.asset+' · '+D.assets[a.asset].title:a.type==='Gate'?'Clear entrance · '+a.w+' m':'Retained host · '+a.slot;
+};
+canvas.onpointerleave=()=>$('#hover').hidden=true;
+$('#previous').onclick=()=>inspect(selected,cursor-1);$('#next').onclick=()=>inspect(selected,cursor+1);
+$('#plus').onclick=()=>zoom(1.55);$('#minus').onclick=()=>zoom(1/1.55);
+$('#reset').onclick=$('#area').onchange=recenter;
+$('#clear').onclick=()=>{selected='';$('#search').value=$('#filter').value=$('#use').value='';$('#card').textContent='Choose an asset to see its placement rule.';$('#previous').disabled=$('#next').disabled=true;filter();schedule()};
+$('#previous').disabled=$('#next').disabled=true;
+$('#search').oninput=$('#filter').onchange=$('#use').onchange=filter;
+window.onresize=resize;resize();filter();if(groups.has('vrbice'))$('#area').value='vrbice';recenter();
+</script></html>

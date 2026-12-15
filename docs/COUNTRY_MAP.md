@@ -1,5 +1,9 @@
 # The country's map: the whole of Pannonia for the war simulated without a player
 
+[River profiles, cliffs, fields and transport](scenery/RIVER_PASS.md) covers the current 21 watercourses and the new review cameras.
+
+**15 December 2026** · [Whole-country landscape update](scenery/COUNTRY_PASS.md) covers the current 57 settlements, interior drainage simulation, mountain and river geography, 250 m far grid and 25 m detail patches. Earlier counts below describe prior builds.
+
 The nation on the map, N1 (22 October 2026; `docs/DEVELOPMENT_ROADMAP.md`, "The nation on the map"). The whole country
 as a strategic map, `data/maps/pannonia.json`, built by `simcore/country_map.hpp`. It is the map the war runs on when no
 player is there: supply runs, marches, the rebuild's logistics and the enemy's interdiction ask it which way goes and
@@ -19,6 +23,7 @@ is one small part of a large war (`docs/campaign/`).
 | **Roads, railways, pipelines** | Networks: every vertex shared by two lines is a junction, every river crossing a named bridge (or a pipeline crossing). Main roads between the capital and the towns and to the border crossings, and secondary roads to the western group and down the Lenta valley to the south-western group and its depot; the railway the Soviet systems' missiles come in by, from the Pact border through the capital; the main oil pipeline from the Pact neighbour and the smaller line from the neutral one, both ending at the refinery. Our supply lines run on them (`docs/air_war/14_LOGISTICS.md`) |
 | **Places** | The capital (on the Rava, 59 km north of Kesmark; its name to come), Novo Varosd, twelve towns, the Kesmark district's villages, with populations (game values) |
 | **Landmarks** | The refinery, the Rava dam, the two pipeline stations, the border crossings, the capital's river port: the points the theatre's new objects will stand at (N2) |
+| **Sites** | (F1, 20 Nov 2026) Every other point something placed stands at: each theatre object not at a town's centre or a landmark, each prepared position, the fronts' lines, entry points, air bases, battery positions and missile launch points, our chain's posts and offices. A bridge's site names the crossing it stands on. With the settlements and landmarks they are the map's **places**, one namespace by id (see "Anchors" below) |
 
 ## How it agrees with what was already built
 
@@ -27,7 +32,7 @@ is one small part of a large war (`docs/campaign/`).
   so none reaches the range. The test compares the two grounds every 500 m across the range: equal to the last bit.
 - **Beyond the range, the range's ground is the country's.** `kesmark_range.json` names `"far_ground":
   "maps/pannonia.json"`: `LoadMap` reads the country's terrain, rivers and lakes, and `NaturalGround` takes them outside
-  the map proper, so the range's far ground (out to 150 km at 500 m) has the country's ranges, gorges and lakes. Its far
+  the map proper, so the range's far ground (out to 154 km at 250 m) has the country's ranges, gorges and lakes. Its far
   towns, sites and woods stand on that ground, the sim's line of sight runs over it and Unreal draws it; the country's
   own 1 km mesh is drawn only beyond it. (Until 27 Oct 2026 the range kept its own far ground and the country was drawn
   over it: thousands of its far woods and houses lay under the border range.) The test checks the far grid is the
@@ -39,6 +44,21 @@ is one small part of a large war (`docs/campaign/`).
 
 `tests/test_country_map.cpp` holds all of it. Change the range's terrain or lines, and the country's copy must change
 with them.
+
+## Anchors: the map as the source of truth (F1)
+
+The map is the only source of truth for where things are (track F, F1, 20 Nov 2026;
+`docs/fronts/F1_ANCHORS_AS_BUILT.md`). A theatre (`data/air_war/theatre_pannonia*.json`) and our chain's places
+(`data/command/places_pannonia.json`) name the map they stand on (`"place_map": "maps/pannonia.json"`) and give each
+point as a place of it, `"at": "<id>"`: an object, each of its prepared positions (`"positions": [{"at": ...}]`), each
+point of a front's `line`, each of its `entries` (`{"id": "W1", "at": ...}`), its `bases`, `battery_position` and
+`missile_launch`, each post and office. The loaders read the map's places once into a hash map (`MapPlaces`,
+`LoadMapPlaces`: the three lists, not the ground) and keep each point, so nothing looks a place up while the war runs.
+They refuse a place the map lacks (`objects[3].at: no place 'x' on the map maps/pannonia.json (add it to its sites)`)
+and coordinates where a place belongs. **Move a site's `east_km` or `north_km` and everything anchored to it moves**,
+with no other edit: the objects, positions, fronts' points and posts that name it, and a depot's columns.
+`tools/anchor_places.py` made the move, every point the same double as before; `tests/test_anchors.cpp` moves places 2
+km and checks the rest stayed to the bit.
 
 ## The nation's assets on it (N2)
 
@@ -84,6 +104,7 @@ unless a basis is named).
 | The ground's height | `GroundHeight(e, n)` (the 1 km grid), `Natural(e, n)` (the analytic ground) |
 | Inside the country? Which region? How far to the border, and whose? | `Inside`, `RegionAt`, `DistanceToBorder` |
 | The nearest town, the capital, a landmark | `NearestSettlement`, `Capital`, `Landmark` |
+| A place by id (a settlement, a landmark, a site) | `LoadMapPlaces` / `PlacesOf(def)`, then `MapPlaces::Find` (the loaders do this once) |
 | How far to a river, which one; in a forest? | `DistanceToRiver`, `InForest` |
 | The way by road, rail or pipeline from here to there, with these bridges down | `Network(net).Route(from, to, cut)`: its length, path, the lines followed and the bridges used |
 | The bridges | `Crossings()`, `Crossing(id)`, `NearestCrossing` |
@@ -114,6 +135,13 @@ district's map. `NaturalGround` adds them for both, so the Kesmark range, which 
 (the test still compares the two grounds every 500 m across it). In Unreal (`ASimMapActor::BuildCountry`) the country's
 ground is tinted by its land cover (reed beds, woods, water) and each lake's surface is a sheet of 250 m cells at its
 level; `tools/map_view.py` draws the lakes, marshes and the ranges' crests from `country_dump`'s JSON.
+
+**Planned (6 Nov 2026): hill country in the district** (`docs/scenery/TERRAIN_ROADMAP.md` L11 and A.5, for the look
+target, `docs/scenery/LOOK_TARGET.md`). The range's west and north-west are to become rolling and hilly ground with
+brook valleys cut by a drainage bake; the country's file must carry the same landform regions (and extend them round
+the district, so the hills do not stop at its edge), and the drainage, being a bake on a grid rather than a function of
+position, must be shared so the test's comparison every 500 m still agrees. The extent is the owner's choice (6 Nov
+2026: west and north-west); the height starts at 40-80 m with a factor in the data.
 
 `tests/test_country_map.cpp` ("its terrain"): every range's crest stands high, the border range's gorge has its floor
 near the plain (131 m) between shoulders over 700 m, no valley cuts below the plain, the ground under each lake lies below
