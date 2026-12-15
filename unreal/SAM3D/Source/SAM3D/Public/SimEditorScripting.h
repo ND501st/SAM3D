@@ -36,6 +36,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "SAM3D|Editor")
 	static float GetDistanceFieldScale(UStaticMesh* Mesh);
 
+	/** Discard the local reimport history of the generated leaf atlas. Its source is the procedural recipe. */
+	UFUNCTION(BlueprintCallable, Category = "SAM3D|Editor")
+	static bool FinalizeFoliageAtlas(UTexture2D* Texture);
+
 	/** A texture array asset at a package path (/Game/...), its slices the textures in order, built and marked dirty
 	 *  for the caller to save (roadmap T1: the ground's layers, tools/ue_build_ground_material.py). An asset already
 	 *  there is reused. Null if the slices differ in size or format, or outside the editor. */

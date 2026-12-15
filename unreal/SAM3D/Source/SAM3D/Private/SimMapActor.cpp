@@ -22,12 +22,14 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/Paths.h"
+#include "Async/ParallelFor.h"
 #include "ProceduralMeshComponent.h"
 #include "Engine/GameInstance.h"
 #include "SAM3D.h"
 #include "SimAirCampaignSubsystem.h"
 #include "SimBasicModels.h"
 #include "SimClutterRing.h"
+#include "SimVegetation.h"
 #include "SimCoreIncludes.h"
 #include "SimMapAssets.h"
 #include "SimPannonia.h"
@@ -271,8 +273,21 @@ namespace
 
 	// The day of the year the ground's crops are read on: the scenario's date (15 October, day 288, the sky clock's default,
 	// without a scenario). The crop calendar (simcore/scenery/ground_layers.hpp) turns it into each field's layer.
+	// Render-only field study. Never change the scenario clock in play.
+	bool SummerStudy()
+	{
+		static const bool bStudy = []()
+		{
+			FString Folder;
+			return FParse::Param(FCommandLine::Get(), TEXT("SimSummerPlots"))
+				&& FParse::Value(FCommandLine::Get(), TEXT("SimMapShots="), Folder) && !Folder.IsEmpty();
+		}();
+		return bStudy;
+	}
+
 	int GroundDay(const UWorld* World)
 	{
+		if (SummerStudy()) return 171;
 		simcore::SkyClock Clock;
 		if (USimWorldSubsystem* Sim = World != nullptr ? World->GetSubsystem<USimWorldSubsystem>() : nullptr)
 		{
@@ -589,7 +604,7 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 			Only.ParseIntoArray(OnlyIds, TEXT(","), true);
 			simcore::scenery::PlotSet Set;
 			std::string Error;
-			const FString PlotsPath = FPaths::Combine(FindDataDirectory(), TEXT("scenery/plots.json"));
+			const FString PlotsPath = FPaths::Combine(FindDataDirectory(), SummerStudy() ? TEXT("scenery/plots_summer.json") : TEXT("scenery/plots.json"));
 			if (!simcore::scenery::LoadPlots(TCHAR_TO_UTF8(*PlotsPath), Set, &Error))
 			{
 				UE_LOG(LogSAM3D, Error, TEXT("Map shots: %s: %s"), *PlotsPath, UTF8_TO_TCHAR(Error.c_str()));
@@ -1350,11 +1365,8 @@ void ASimMapActor::Clear()
 	Bridges.Reset();
 	BridgeCuts.Reset();
 	LocalCuts.Reset();
-	if (Crops != nullptr)
-	{
-		Crops->DestroyComponent();
-		Crops = nullptr;
-	}
+	for (auto& Tile : CropTiles) if (Tile) Tile->DestroyComponent();
+	CropTiles.Reset();
 	for (USceneComponent* P : AssetParts)
 	{
 		if (P != nullptr)
@@ -2771,17 +2783,20 @@ void ASimMapActor::BuildTrees(const simcore::MapFrameLink& Link)
 			UE_LOG(LogSAM3D, Log, TEXT("Map: no M_SimMapTree (tools/ue_build_tree_material.py): the trees keep their summer colours"));
 		}
 	}
-	const bool bTints = bSeasons && TreeMaterial != nullptr;
+	UMaterialInterface* Crown = SimVegetation::CrownMaterial();
+	const bool bTints = bSeasons && (TreeMaterial != nullptr || Crown != nullptr);
+	int32 YoungCount = 0;
+	int32 NativeCount = 0;
 	const int32 Day = GroundDay(GetWorld());
 	const auto Add = [&](const FString& Part, int32 Variant, const TArray<FTransform>& Xf, bool bShadow, float CullM, const TArray<FLinearColor>* Tints = nullptr,
-						 float StartM = 0.0f, const FString& Tag = FString(), int32 Alternate = 0) -> UHierarchicalInstancedStaticMeshComponent*
+						 float StartM = 0.0f, const FString& Tag = FString(), int32 Alternate = 0, UStaticMesh* Botanical = nullptr) -> UHierarchicalInstancedStaticMeshComponent*
 	{
 		if (Xf.Num() == 0)
 		{
 			return nullptr;
 		}
-		FTransform Fix;
-		UStaticMesh* Mesh = FSimMapAssets::MeshFor(Part, Variant, Fix, Alternate);
+		FTransform Fix = FTransform::Identity;
+		UStaticMesh* Mesh = Botanical ? Botanical : FSimMapAssets::MeshFor(Part, Variant, Fix, Alternate);
 		if (Mesh == nullptr)
 		{
 			return nullptr;
@@ -2798,6 +2813,12 @@ void ASimMapActor::BuildTrees(const simcore::MapFrameLink& Link)
 		H->SetStaticMesh(Mesh);
 		H->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		H->SetCastShadow(bShadow);
+		if (Botanical)
+		{
+			H->SetAffectDistanceFieldLighting(false);
+			H->SetAffectDynamicIndirectLighting(false);
+			H->SetVisibleInRayTracing(false);
+		}
 		if (CullM > 0.0f)
 		{
 			H->SetCullDistances(static_cast<int32>(StartM * 100.0f), static_cast<int32>(CullM * 100.0f));
@@ -2807,10 +2828,10 @@ void ASimMapActor::BuildTrees(const simcore::MapFrameLink& Link)
 		const bool bTinted = Tints != nullptr && bTints && Tints->Num() == Placed.Num() && Mesh->GetStaticMaterials().Num() == 1;
 		if (bTinted)
 		{
-			H->SetMaterial(0, TreeMaterial);
+			H->SetMaterial(0, Botanical ? Crown : TreeMaterial);
 			H->NumCustomDataFloats = 3;  // before the instances: each carries its colour multiplier
 		}
-		if (Mesh->GetStaticMaterials().Num() > 1)
+		if (Botanical || Mesh->GetStaticMaterials().Num() > 1)
 		{
 			// A registered model with its own materials (A.3.25: a Megaplant's foliage) may move its vertices (wind, world
 			// position offset): on Nanite that costs a programmable raster per frame and throws away the virtual shadow maps'
@@ -2965,6 +2986,59 @@ void ASimMapActor::BuildTrees(const simcore::MapFrameLink& Link)
 		const bool bRegistered = Reg != nullptr && Reg->AssetFor(PartStd, 0) != nullptr;
 		// A wood's fringe of shrubs (hazel, elder) is not drawn as far as the trees: under 4 m, it is lost behind them.
 		const float KindCullM = simcore::scenery::IsShrub(static_cast<simcore::scenery::TreeKind>(K)) ? FMath::Min(TreeCullDistanceM, 800.0f) : TreeCullDistanceM;
+		// Each host has one draw path. A sapling has a different branching
+		// habit from its parent even at the same distance from the camera.
+		const bool bShrub = simcore::scenery::IsShrub(static_cast<simcore::scenery::TreeKind>(K));
+		if (Crown && bTints && DressRules)
+		{
+			UStaticMesh* Models[3] = {};
+			const int32 Forms = bShrub ? 2 : 3;
+			bool bComplete = true;
+			for (int32 F = 0; F < Forms; ++F)
+			{
+				Models[F] = SimVegetation::Mesh(PartName + FString::Printf(TEXT("_%d"), F), Crown, K, F);
+				bComplete &= Models[F] != nullptr;
+			}
+			if (bComplete)
+			{
+				TArray<FTransform> ByForm[3];
+				TArray<FLinearColor> Colours[3];
+				for (int32 Pass = 0; Pass < 2; ++Pass)
+				{
+					const auto& All = Pass == 0 ? Trees[K] : Inside[K];
+					const auto& Tint = Pass == 0 ? TreeTints[K] : InsideTints[K];
+					for (int32 I = 0; I < All.Num(); ++I)
+					{
+						const FVector P = All[I].GetLocation();
+						// Young trees inside a stand have a narrow crown even when
+						// they rise above the smaller trees on its open side.
+						const FVector Dimensions = All[I].GetScale3D();
+						const bool bYoung = !bShrub && (Pass == 0 ? Dimensions.Z <= 5.8 :
+							Dimensions.X < Dimensions.Z * DressRules->crown_ratio * 1.2);
+						const int32 F = bYoung ? 2 : simcore::scenery::AssetRegister::AlternateAt(P.X * .01, P.Y * .01, 2);
+						ByForm[F].Add(All[I]);
+						// Preserve September greens into October and temper strong
+						// pigments on the sunlit upper leaves of each crown.
+						const auto& C = Tint[I];
+						Colours[F].Emplace(.22f + .78f*C.R, .36f + .64f*C.G, .21f + .79f*C.B);
+					}
+					for (int32 F = 0; F < Forms; ++F)
+					{
+						// Young plants and shrubs share one draw distance on either
+						// side of the wood. Build a single hierarchy for each.
+						if (Pass == 0 && (bShrub || F == 2)) continue;
+						const float Limit = F == 2 ? 650.f : bShrub ? 510.f : Pass == 0 ? KindCullM : InteriorTreeDistanceM;
+						const FString Tag = FString::Printf(TEXT("_botany%d_%d"), Pass, F);
+						Add(PartName, 0, ByForm[F], true, FMath::Min(Limit, KindCullM), &Colours[F], 0.f, Tag, 0, Models[F]);
+						NativeCount += ByForm[F].Num();
+						if (F == 2) YoungCount += ByForm[F].Num();
+						ByForm[F].Reset();
+						Colours[F].Reset();
+					}
+				}
+				continue;
+			}
+		}
 		// A kind with alternates (A.3.25: a Megaplant's variants) is split among them by each tree's place, the same on every
 		// machine (AssetRegister::AlternateAt); each its own component. Registered models carry no tints.
 		const int32 Alternates = bRegistered ? Reg->AlternateCount(PartStd) : 1;
@@ -3029,6 +3103,7 @@ void ASimMapActor::BuildTrees(const simcore::MapFrameLink& Link)
 			}
 		}
 	}
+	UE_LOG(LogSAM3D, Log, TEXT("Vegetation: %d native woody plants including %d saplings"), NativeCount, YoungCount);
 	if (bTints)
 	{
 		UE_LOG(LogSAM3D, Log, TEXT("Map: trees in the colours of day %d"), Day);
@@ -3137,7 +3212,7 @@ void ASimMapActor::BuildBridges(const simcore::MapFrameLink& Link)
 void ASimMapActor::BuildCrops(const simcore::MapFrameLink& Link, const FString& DataDirectory)
 {
 	// The crops standing on the session's day (roadmap L5, simcore/scenery/standing_crops.hpp): the same bake the sim's
-	// sight lines meet (LoadStandingCropsCached shares one per map and day), drawn as a block per 1 km tile, a section each.
+	// sight lines meet (LoadStandingCropsCached shares one per map and day), split into independently culled tiles.
 	Standing.reset();
 	std::string Error;
 	Standing = simcore::scenery::LoadStandingCropsCached(TCHAR_TO_UTF8(*DataDirectory), TCHAR_TO_UTF8(*MapFile), Map, GroundDay(GetWorld()), &Error);
@@ -3166,11 +3241,7 @@ void ASimMapActor::BuildCrops(const simcore::MapFrameLink& Link, const FString& 
 	// Dry maize standing: the tops a warm tan, the faces a little darker (linear; a field's shade varies by its number),
 	// matched by eye to the maize cards that stand in near the camera (plot 3, c7).
 	const std::array<float, 3> Top{0.30f, 0.225f, 0.11f}, Side{0.27f, 0.20f, 0.10f};
-	constexpr double TileM = 1000.0;
-	Crops = NewObject<UProceduralMeshComponent>(this, TEXT("MapCrops"));
-	Crops->SetupAttachment(Root);
-	Crops->SetCastShadow(true);
-	Crops->RegisterComponent();
+	constexpr double TileM = 4000.0;
 	// M_SimMapCrop draws the blocks as plants (their UVs: StandingCrops::BlockMesh) with ragged tops, and near the camera
 	// dithers them away (clutter.json's crop_fade_m) so the clutter ring's crop plants stand in their place; without the
 	// ring the blocks are drawn whole, and without the material in the plain vertex colour material.
@@ -3187,12 +3258,38 @@ void ASimMapActor::BuildCrops(const simcore::MapFrameLink& Link, const FString& 
 		CropMaterial = Mid;
 	}
 	int32 Section = 0, Triangles = 0;
-	for (double Ts = S; Ts < N; Ts += TileM)
+	// A country-wide component submits every field when any one is in
+	// view. Work in small batches, keeping only a bounded set of scratch
+	// meshes alive. Worker threads read immutable simcore data. Creation
+	// and registration of Unreal objects stay on the game thread.
+	struct FCropTile
 	{
-		for (double Tw = W; Tw < E; Tw += TileM)
+		double West = 0., South = 0.;
+		simcore::scenery::TriMesh Mesh;
+		std::vector<std::array<float, 2>> UV;
+	};
+	const int32 Across = FMath::CeilToInt((E - W) / TileM);
+	const int32 Count = Across * FMath::CeilToInt((N - S) / TileM);
+	constexpr int32 BatchSize = 12;
+	const auto* Fields = Standing.get();
+	const bool bUV = Plants != nullptr;
+	for (int32 First = 0; First < Count; First += BatchSize)
+	{
+		FCropTile Batch[BatchSize];
+		const int32 Num = FMath::Min(BatchSize, Count - First);
+		ParallelFor(Num, [&](int32 Index)
 		{
-			std::vector<std::array<float, 2>> Uv;
-			const simcore::scenery::TriMesh T = Standing->BlockMesh(Tw, Ts, Tw + TileM, Ts + TileM, Top, Side, Plants != nullptr ? &Uv : nullptr);
+			auto& Tile = Batch[Index];
+			Tile.West = W + ((First + Index) % Across) * TileM;
+			Tile.South = S + ((First + Index) / Across) * TileM;
+			Tile.Mesh = Fields->BlockMesh(Tile.West, Tile.South, Tile.West + TileM, Tile.South + TileM,
+				Top, Side, bUV ? &Tile.UV : nullptr);
+		});
+		for (int32 Index = 0; Index < Num; ++Index)
+		{
+			const auto& T = Batch[Index].Mesh;
+			const auto& Uv = Batch[Index].UV;
+			const double Tw = Batch[Index].West, Ts = Batch[Index].South;
 			if (T.Empty())
 			{
 				continue;
@@ -3222,13 +3319,22 @@ void ASimMapActor::BuildCrops(const simcore::MapFrameLink& Link, const FString& 
 			{
 				Uvs.Add(FVector2D(U[0], U[1]));
 			}
-			Crops->CreateMeshSection_LinearColor(Section, Verts, Tris, Normals, Uvs, Colours, TArray<FProcMeshTangent>(), false);
-			Crops->SetMaterial(Section, CropMaterial);
+			auto* Crop = NewObject<UProceduralMeshComponent>(this);
+			Crop->SetupAttachment(Root);
+			Crop->SetCanEverAffectNavigation(false);
+			Crop->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Crop->SetVisibleInRayTracing(false);
+			Crop->SetCastShadow(true);
+			// Beyond 12 km the terrain carries the dated parcel pattern.
+			Crop->SetCullDistance(1200000.f);
+			Crop->CreateMeshSection_LinearColor(0, Verts, Tris, Normals, Uvs, Colours, TArray<FProcMeshTangent>(), false);
+			Crop->SetMaterial(0, CropMaterial);
+			Crop->RegisterComponent();
+			CropTiles.Add(Crop);
 			++Section;
 			Triangles += static_cast<int32>(T.Triangles());
 		}
 	}
-	Crops->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	UE_LOG(LogSAM3D, Log, TEXT("Map %s: crops standing on day %d drawn in %d tiles, %d triangles, tallest %.1f m (%.2f s)"), *MapFile,
 		Standing->Day(), Section, Triangles, Standing->TallestStand(), FPlatformTime::Seconds() - T0);
 }

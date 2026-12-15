@@ -17,6 +17,13 @@
           "per_ha": 30000,
           "kappa_per_ha": 2500,
           "spread_m": 1.0
+        },
+        {
+          "kind": "herb",
+          "process": "thomas",
+          "per_ha": 870,
+          "kappa_per_ha": 120,
+          "spread_m": 0.79
         }
       ]
     }

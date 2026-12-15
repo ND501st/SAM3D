@@ -8,6 +8,9 @@
 #include <string>
 
 #include "simcore/scenery/clutter.hpp"
+#include "simcore/scenery/plots.hpp"
+#include "simcore/scenery/standing_crops.hpp"
+#include "simcore/scenery/vegetation.hpp"
 #include "simcore/terrain_map.hpp"
 #include "test_framework.hpp"
 
@@ -111,8 +114,8 @@ static bool Listed(const ClutterRules& rules, int layer, int kind) {
 SC_TEST("clutter: the rules load, and the ring is deterministic, inside the ring and on the layer its kind is listed for") {
     const ClutterRules& rules = Rules();
     // grass in two variants, tall grass in two, straw, reed, the plough's clod, the maize's lying stalk, the standing
-    // maize plant's six cards, the sunflower's three and the wheat's swath
-    SC_EXPECT(!rules.kinds.empty() && rules.parts.size() == 18);
+    // maize plant's six variants, sunflower's three, swath, wheat, fern, herbs and litter.
+    SC_EXPECT(!rules.kinds.empty() && rules.parts.size() == 22);
     // Find a few points on different layers near the battery and ring each.
     const double centres[][2] = {{5750.0, -9050.0}, {-9000.0, -6000.0}, {2500.0, -12500.0}, {500.0, 500.0}};
     for (const auto& c : centres) {
@@ -195,9 +198,11 @@ SC_TEST("clutter: the density falls with the distance, a meadow is thick, a plou
     // cost in the game not yet measured.
     SC_EXPECT(all.size() < 35000);
     SC_EXPECT(inner > outer);
-    // Layers: plants only on layers a recipe applies to; standing wheat has none (the crop blocks are L5's).
+    // Layers: plants only on layers a recipe applies to; the wheat takes the place of its distant block.
     const int ploughed = LayerId("ploughed"), sown = LayerId("sown"), wheat = LayerId("wheat");
-    SC_EXPECT(rules.recipes.ForLayer(wheat) == nullptr);
+    const Recipe* standing = rules.recipes.ForLayer(wheat);
+    SC_EXPECT(standing != nullptr && standing->bands.size() == 1 && standing->bands[0].scatter.size() == 1);
+    SC_EXPECT(rules.PartIndex("clutter_wheat") >= 0);
     // The plough's fields' bodies have clods and nothing else, a ploughed field thicker with them than a sown one (plot lab
     // p01); weeds only in the strip at the edge.
     double body[2] = {0.0, 0.0};
@@ -415,4 +420,139 @@ SC_TEST("clutter: the loader refuses what is wrong") {
     SC_EXPECT(e.find("recipes") != std::string::npos);
     SC_EXPECT(!LoadClutterRules(kData + "/scenery/nothing.json", r, &e));
     SC_EXPECT(!LoadClutterRecipes(kData + "/scenery/no_recipes_here", Layers(), r, &e));
+}
+
+SC_TEST("vegetation: branches, saplings and ground plants have deterministic bounded LODs") {
+    using namespace simcore::scenery::vegetation;
+    const auto check = [](const Surface& s, bool crown) {
+        const TriMesh& m=s.mesh;
+        if (m.Empty() || m.normals.size()!=m.positions.size() || m.colours.size()!=m.positions.size()) return false;
+        if (s.uv.size()!=(crown ? m.positions.size() : 0)) return false;
+        for (const auto& p:s.uv) if (!(p.x>=0 && p.x<=1 && p.y>=0 && p.y<=1 && (p.z==0 || p.z==1))) return false;
+        for (auto n:m.normals) if (!(std::abs(n.LengthSquared()-1.)<.0001)) return false;
+        for (auto p:m.positions) if (!(std::abs(p.x)<=.50001 && std::abs(p.y)<=.50001 && p.z>=0. && p.z<=1.00001)) return false;
+        for (auto k:m.indices) if (k>=m.positions.size()) return false;
+        for (std::size_t i=0;i<m.indices.size();i+=3) {
+            const auto a=m.positions[m.indices[i]];
+            if (Cross(m.positions[m.indices[i+1]]-a,m.positions[m.indices[i+2]]-a).LengthSquared()<1.e-23) return false;
+        }
+        return true;
+    };
+    int forms=0, plants=0;
+    for (int i=0;i<static_cast<int>(TreeKind::Count);++i) {
+        const auto k=static_cast<TreeKind>(i);
+        for (int form=0;form<(IsShrub(k)?2:3);++form) {
+            ++forms;
+            std::size_t budget=3400;
+            for (int l=0;l<4;++l) {
+                const auto s=Crown(k,form==2,form,l);
+                SC_EXPECT(check(s,true));
+                SC_EXPECT(s.mesh.Triangles()<budget);
+                budget=s.mesh.Triangles();
+                SC_EXPECT(s.mesh.colours==Crown(k,form==2,form,l).mesh.colours);
+            }
+            SC_EXPECT(budget<=10);
+        }
+    }
+    for (const auto& part:Rules().parts) {
+        if (part=="clutter_clod") continue;
+        if (part.find("clutter_sunflower")==0) {
+            std::size_t previous = 730;
+            for (int l=0; l<3; ++l) {
+                const auto bloom=Plants(part+"_bloom",l);
+                SC_EXPECT(check(bloom,false));
+                SC_EXPECT(bloom.mesh.Triangles()<previous);
+                previous=bloom.mesh.Triangles();
+            }
+            SC_EXPECT(previous<=64);
+        }
+        ++plants;
+        std::size_t budget=730;
+        for (int l=0;l<3;++l) {
+            const auto s=Plants(part,l);
+            if (!check(s,false) || s.mesh.Triangles()>=budget) std::printf("    %s LOD %d, %zu triangles\n",part.c_str(),l,s.mesh.Triangles());
+            SC_EXPECT(check(s,false));
+            SC_EXPECT(s.mesh.Triangles()<budget);
+            budget=s.mesh.Triangles();
+        }
+        SC_EXPECT(budget<=64);
+    }
+    std::printf("    %d woody forms, %d ground models\n",forms,plants);
+    SC_EXPECT(forms==37 && plants==21);
+}
+
+SC_TEST("vegetation: ripening wheat stands on its calendar and leaves stubble after harvest") {
+    const auto& cover=Raster();
+    const auto& rules=Rules();
+    const auto& layers=Layers();
+    const int wheat=LayerId("wheat");
+    const int stalk=rules.PartIndex("clutter_wheat");
+    bool found=false;
+    for (const auto& g:cover.grids) {
+        for (int r=0;r<g.rows && !found;r+=4) for (int c=0;c<g.cols && !found;c+=4) {
+            const double e=g.CentreEast(c), n=g.CentreNorth(r);
+            if (PointLayer(cover,Dressing(),layers,e,n,171)!=wheat ||
+                PointLayer(cover,Dressing(),layers,e,n,kDay)!=LayerId("stubble")) continue;
+            std::vector<ClutterPlant> summer, autumn;
+            ClutterAround(rules,cover,Dressing(),layers,171,e,n,summer);
+            ClutterAround(rules,cover,Dressing(),layers,kDay,e,n,autumn);
+            int stems=0,cut=0;
+            for (const auto& p:summer) if (p.part==stalk) {
+                ++stems;
+                SC_EXPECT(PointLayer(cover,Dressing(),layers,p.east_m,p.north_m,171)==wheat);
+                SC_EXPECT(p.height_m>0 && p.height_m<=1.31);
+                SC_EXPECT(std::hypot(p.east_m-e,p.north_m-n)<=60.0001);
+            }
+            for (const auto& p:autumn) {
+                SC_EXPECT(p.part!=stalk);
+                if (p.part==rules.PartIndex("clutter_straw")) ++cut;
+            }
+            found=stems>0 && cut>0;
+            std::printf("    %.3f, %.3f: %d standing wheat groups in June, %d stubble tufts in October\n",e,n,stems,cut);
+        }
+    }
+    SC_EXPECT(found);
+}
+
+SC_TEST("vegetation: the June review cameras resolve inside live stands of each crop") {
+    PlotSet set;
+    std::string error;
+    SC_EXPECT(LoadPlots(kData + "/scenery/plots_summer.json", set, &error));
+    SC_EXPECT(set.plots.size() == 3);
+    const auto map = LoadMapCached(kData, "maps/kesmark_range.json", &error);
+    SC_EXPECT(map != nullptr);
+    if (!map) return;
+    const auto& rules = Rules();
+    const auto stands = LoadStandingCropsCached(kData, "maps/kesmark_range.json", map, 171, &error);
+    SC_EXPECT(stands != nullptr);
+    if (!stands) return;
+    for (const PlotDef& plot : set.plots) {
+        const auto cameras = ResolvePlot(*map, Dressing(), Raster(), Layers(), 171, plot);
+        SC_EXPECT(cameras.size() == 3);
+        for (const auto& c : cameras) {
+            if (!c.ok) std::printf("    %s: %s\n", c.id.c_str(), c.missing_reason.c_str());
+            SC_EXPECT(c.ok);
+        }
+        if (cameras.empty() || !cameras.front().ok) continue;
+        const auto& c = cameras.front();
+        const auto surface = stands->BlockMesh(c.target_e-15, c.target_n-15, c.target_e+15, c.target_n+15,
+                                               {.3f,.225f,.11f}, {.27f,.2f,.1f});
+        SC_EXPECT(!surface.Empty());
+        for (const auto& rgb : surface.colours) {
+            if (plot.crop == "wheat") SC_EXPECT(rgb[0] > rgb[1]);
+            else SC_EXPECT(rgb[1] > rgb[0]);
+        }
+        const std::string kind = plot.crop == "wheat" ? "wheat" : "green_" + plot.crop;
+        std::vector<ClutterPlant> plants;
+        ClutterAround(rules, Raster(), Dressing(), Layers(), 171, c.target_e, c.target_n, plants);
+        int count = 0;
+        for (const auto& p : plants) {
+            if (rules.kinds.at(p.kind).id != kind) continue;
+            ++count;
+            SC_EXPECT(p.height_m > 0);
+            if (kind != "wheat") SC_EXPECT(p.tint[1] > p.tint[0]);
+        }
+        std::printf("    %s: %d instances\n", kind.c_str(), count);
+        SC_EXPECT(count > 0);
+    }
 }

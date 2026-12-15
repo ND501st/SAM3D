@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pannonia · Vegetation field study</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#1e302a;--moss:#365741;--paper:#f6f4ec;--line:#d9d9cd;--gold:#dbad53;--muted:#59675e}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.48 'Segoe UI',system-ui,sans-serif}
+header{background:#172d27;color:#f4f0de}
+.wrap{max-width:1510px;margin:auto;padding:0 3.4vw}
+header .wrap,.row,nav,.bar{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header .wrap{padding-top:18px;padding-bottom:18px}
+h1,h2,p{margin:0}
+h1{font:normal 27px/1.1 Georgia,serif;letter-spacing:-.02em}
+h1 span{color:#b7c6b5;margin-left:14px}
+small,.caption,th{font-size:11px;text-transform:uppercase;letter-spacing:.13em;font-weight:650}
+header small{color:#e5c481}
+main{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:28px;margin-top:27px}
+h2{font:normal clamp(22px,2.2vw,35px)/1.2 Georgia,serif;letter-spacing:-.015em}
+.caption{color:var(--moss);display:block;margin-bottom:6px}
+.row{margin-bottom:18px}
+button,select{font:inherit;font-size:14px;border:1px solid #c3c9bf;background:transparent;color:var(--ink);cursor:pointer;border-radius:6px;padding:8px 12px}
+button:hover,select:hover{background:#e3e7dc}
+button:focus-visible,select:focus-visible{outline:3px solid #bd852e}
+nav{gap:3px}nav button{border:0}
+button[aria-pressed=true]{background:var(--moss);color:white}
+figure{aspect-ratio:16/9;margin:0;position:relative;overflow:hidden;background:#283a30;--split:36%}
+figure img{position:absolute;inset:0;width:100%;height:100%;display:block;user-select:none;pointer-events:none}
+#old{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+figure b{position:absolute;bottom:14px;padding:5px 11px;font-size:12px;color:white;background:#142821db;border-radius:4px;font-weight:600}
+#before{left:14px}#after{right:14px}
+#handle{position:absolute;top:0;bottom:0;left:var(--split);border-left:2px solid #fff}
+#handle:after{content:'‹  ›';text-align:center;position:absolute;top:47%;left:-20px;line-height:38px;width:38px;border-radius:50%;color:var(--ink);font-weight:bold;font-size:19px;background:#fff;box-shadow:0 1px 9px #0005}
+input{position:absolute;inset:0;width:100%;height:100%;cursor:ew-resize;opacity:0;margin:0}
+figure:focus-within{outline:3px solid var(--gold)}
+.bar{margin:12px 0 20px;font-size:13px;color:var(--muted)} a{color:var(--moss);font-weight:600}
+aside{border-left:1px solid var(--line);padding-left:24px}
+aside select{width:100%;margin:5px 0 20px}aside small{display:block;margin:16px 0 6px;color:var(--moss)}
+aside button{border:0;text-align:left;width:100%;display:flex;gap:10px;line-height:1.28;align-items:center;padding:6px 5px}
+aside img{width:56px;height:41px;object-fit:cover;border-radius:3px}
+table{font-variant-numeric:tabular-nums;width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:8px 5px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}th{color:var(--muted);letter-spacing:.07em}
+td.good{color:#256445}td.slow{color:#934429}
+.stats{display:grid;gap:28px;grid-template-columns:1fr 1fr}
+.stats>div{border-top:2px solid var(--moss);padding-top:12px}
+footer{color:var(--muted);font-size:13px;padding:18px 0 30px;border-top:1px solid var(--line);margin-top:30px}
+@media(max-width:1000px){main{grid-template-columns:1fr}aside{padding:0;border:0}#places{display:grid;grid-template-columns:repeat(3,1fr)}#places small{grid-column:1/-1}}
+@media(max-width:660px){.stats{grid-template-columns:1fr}#places{grid-template-columns:repeat(2,1fr)}header small{display:none}h1{font-size:22px}h1 span{margin-left:4px}.bar{gap:6px}}
+.june{border-top:1px solid var(--line);padding:18px 0}
+.june>div{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(211px,100%),1fr));margin-top:14px}
+.june img{width:100%;aspect-ratio:16/9}
+.june h3{font:normal 21px/1.3 Georgia,serif;margin:7px 0}
+.june a{font-size:13px}
+</style>
+<header><div class="wrap"><h1>Pannonia <span>Vegetation field study</span></h1><small>Kesmark &nbsp; / &nbsp; 15 October 1985 &nbsp; / &nbsp; 14.30</small></div></header>
+<div class="wrap"><main><section>
+<div class="row"><div><span id="group" class="caption"></span><h2 id="name"></h2></div>
+<nav aria-label="View height"><button data-c="eye">Eye level</button><button data-c="low">Low aerial</button><button data-c="high">High aerial</button></nav></div>
+<figure><img id="new" alt="Revised Unreal scene"><img id="old" alt="Original Unreal scene">
+<b id="before">Original</b><b id="after">Revised</b><div id="handle"></div>
+<input type="range" min="0" max="100" value="36" id="divider" aria-label="Original portion of the image"></figure>
+<div class="bar"><nav><button id="prev" aria-label="Previous site">←</button><span id="counter"></span><button id="next" aria-label="Next site">→</button></nav>
+<span>Drag across the scene to compare</span><div><a id="raw1" target="_blank">Original PNG</a> &nbsp; <a id="raw2" target="_blank">Revised PNG</a></div></div>
+<div class="stats"><div><small class="caption">Selected view · milliseconds</small><table id="one"></table></div>
+<div><small id="overall" class="caption"></small><table id="many"></table></div></div>
+<footer>Matched Unreal Engine 5.8 captures at 1280 × 720. Each view reports average thread times over its sampling window. The second table shows the median across all 17 sites at the selected height. Lower times are better. Threads can overlap. These are fixed views, so they do not measure streaming or driving hitches. <span id="samples"></span> <a href="Pannonia-Foliage.csv" download>Download all 51 timing pairs</a>__PRIOR__</footer>
+__BANK__
+__SUMMER__
+</section><aside><label for="pick" class="caption">Field sites</label><select id="pick"></select><nav aria-label="Additional field studies"><a href="#bank">Riverbank</a>__JUNE_LINK__</nav><div id="places"></div></aside></main></div>
+<script>
+const data=__EVIDENCE__, $=id=>document.getElementById(id)
+let index=0, cam='eye'
+const cameras=[...document.querySelectorAll('[data-c]')], choices=[]
+const median=a=>{const b=a.slice().sort((x,y)=>x-y);return b[Math.floor(b.length/2)]}
+function stats(rows){
+ let html='<thead><tr><th>Thread</th><th>Original</th><th>Revised</th><th>Change</th></tr></thead><tbody>'
+ for(const [label,k] of [['GPU','gpu_ms'],['Game','game_ms'],['Render','render_ms']]){
+  const [old,val]=[0,1].map(i=>rows.length===1?rows[0][i][k]:median(rows.map(row=>row[i][k])))
+  const change=(val-old)/old*100
+  html+='<tr><td>'+label+'</td><td>'+old.toFixed(2)+'</td><td>'+val.toFixed(2)+'</td><td class="'+(change>0?'slow':'good')+'">'+(change>0?'+':'')+change.toFixed(1)+'%</td></tr>'
+ }
+ return html+'</tbody>'
+}
+function update(){
+ const r=data[index], [old,now]=r.shots[cam]
+ $('pick').value=index
+ $('group').textContent=r.group+'   /   '+r.id
+ $('name').textContent=r.title
+ $('counter').textContent=(index+1)+' / '+data.length
+ $('old').src=$('raw1').href=old.src
+ $('new').src=$('raw2').href=now.src
+ $('one').innerHTML=stats([r.shots[cam]])
+ $('many').innerHTML=stats(data.map(d=>d.shots[cam]))
+ $('overall').textContent='17 sites · '+cameras.find(b=>b.dataset.c===cam).textContent+' median'
+ $('samples').textContent='Selected view sample counts are '+old.samples+' original and '+now.samples+' revised.'
+ cameras.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.c===cam)))
+ choices.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)))
+}
+let group
+for(const [i,r] of data.entries()){
+ if(group!==r.group){group=r.group;const t=document.createElement('small');t.textContent=group;$('places').append(t)}
+ const b=document.createElement('button'),im=document.createElement('img')
+ im.src=r.shots.eye[1].src;im.loading='lazy';im.alt=''
+ b.append(im,r.title);b.onclick=()=>{index=i;update()}
+ choices.push(b);$('places').append(b);$('pick').add(new Option(r.title,i))
+}
+$('prev').onclick=()=>{index=(index+data.length-1)%data.length;update()}
+$('next').onclick=()=>{index=(index+1)%data.length;update()}
+$('pick').onchange=e=>{index=Number(e.target.value);update()}
+cameras.forEach(b=>b.onclick=()=>{cam=b.dataset.c;update()})
+$('divider').oninput=e=>{
+ const v=Number(e.target.value)
+ document.querySelector('figure').style.setProperty('--split',v+'%')
+ $('before').hidden=v<17;$('after').hidden=v>83;$('handle').hidden=v===0||v===100
+}
+update()
+</script></html>

@@ -143,6 +143,9 @@ float Patch4[4];
 float Height4[4];
 float Layer4[4];
 float Has4[4];
+// Preserve the pasture mask before the field centre lookup. The lookup
+// is useful for a planted crop but can reassign a whole natural slope.
+float GrassShare = 0.0;
 float Depth_m = Depth * 0.01;
 float Far = saturate((Depth_m - FarStartM) / max(FarLengthM, 1.0));
 // The field's own cells all take the mask's texel at its centre. When
@@ -187,6 +190,9 @@ if (FieldGridA.x > 1.0)
     float4 T = Mask.Load(int3(Cell, 0));
     // A: 0 off the fields, 128 on a field, 255 on a field whose layer turns with the furrows.
     bool OwnField = T.a > 0.25;
+    int Raw = (int)round(T.r*255.0);
+    float2 Tap = lerp(1.0-F, F, float2(O));
+    GrassShare += (Raw == @meadow@ || Raw == @tall_grass@) ? Tap.x * Tap.y : 0.0;
     // The furrows' heading, clockwise from the map's north: the textures' U runs along them, V across.
     float Heading = T.g * 255.0 / 256.0 * Pi;
     if (FieldOk && OwnField)
@@ -297,6 +303,9 @@ float3 Col = 0;
 float3 Nd = 0;
 float2 Rao = 0;
 float Pa = 0.0;
+// Accumulate habitat with exactly the weights used to blend the
+// scanned layers. Keep dirt lanes, water and paved yards out of it.
+float3 Habitat = 0.0;
 float Sum = 0.0;
 [unroll] for (int m = 0; m < 4; ++m)
 {
@@ -305,6 +314,10 @@ float Sum = 0.0;
     Nd += Normal4[m] * w;
     Rao += RoughAo4[m] * w;
     Pa += Patch4[m] * w;
+    int id = (int)Layer4[m];
+    Habitat += float3((id == @meadow@ || id == @tall_grass@ || id == @verge@) ? 1.0 : 0.0,
+                      id == @forest_floor@ ? 1.0 : 0.0,
+                      (id == @ploughed@ || id == @sown@) ? 1.0 : 0.0) * w;
     Sum += w;
 }
 Col /= max(Sum, 1e-4);
@@ -394,6 +407,31 @@ if (UseLandscape > 0.5)
     Col = lerp(Col, Meadow * (0.68 + 0.26 * Tuft), Plots * Fallow * (0.65 + 0.34 * Scrub));
     if (!FieldOk) Col = lerp(Col, Meadow, Regional * 0.43 * Blend);
     Col = lerp(Col, Meadow * (0.87 + 0.31 * Tuft), Upland * (0.58 + Blend * 0.42));
+    // Match the base of each blade to the grass between the clumps.
+    // Carry broad wet and sun-bleached patches beyond the near ring.
+    float3 LocalCover = Habitat / max(Sum, .0001);
+    LocalCover *= (1.0 - Regional) * (1.0 - Town) * (1.0 - .74 * Bank);
+    float DampTurf = saturate(.75 * Tuft + .42 * Grain + .24 * Scrub - .20);
+    float3 Turf = lerp(float3(.158,.126,.053), float3(.048,.078,.023), DampTurf);
+    float3 Litter = lerp(float3(.049,.033,.014), float3(.137,.088,.033), saturate(Tuft + .52 * Fleck));
+    // Preserve local blade, blade-shadow and leaf detail as luminance.
+    float Fibre = clamp(dot(Col,float3(.26,.58,.16)) * 3.6 + .38, .50, 1.40);
+    // From above, keep the detail at the land-cover boundary and let
+    // patches within a meadow follow drainage and exposure. This avoids
+    // extending a square of the agricultural soil mask across the slope.
+    float Hay = saturate(.41*Big+.34*Tuft+.30*Scrub+.39*Fleck+.28*Jitter.y);
+    float3 Sward = lerp(float3(.047,.066,.027),float3(.185,.152,.064),Hay);
+    Sward *= .84 + .25*Grain + .21*Fleck + .16*Jitter.x;
+    float GrassEdge = smoothstep(.04,.94,GrassShare+GrassShare*(1.-GrassShare)*(1.12*Jitter.y+1.36*Fleck));
+    float GrassView = smoothstep(46.,155.,Depth_m) * (1.-Town) * (1.-Bank) * (1.-Regional);
+    LocalCover.xz *= 1.0 - GrassView * GrassEdge;
+    float3 GroundCover = lerp(Col * float3(.4,.38,.27), Turf * Fibre, .76);
+    Col = lerp(Col, GroundCover, LocalCover.x);
+    Col = lerp(Col, lerp(Col * .32, Litter * Fibre, .65), LocalCover.y);
+    Col *= 1.0 - LocalCover.z * (.52 + .21 * (1.0 - Tuft));
+    Nd.xy *= 1.0 - .48 * LocalCover.z;
+    Rao.x = lerp(Rao.x, .94, saturate(LocalCover.x + LocalCover.y + LocalCover.z));
+    Col = lerp(Col, Sward, .96*GrassEdge*GrassView);
     // Stone ribs emerge through turf and scree. Use normals and height
     // above sea level rather than world Z, which includes frame curvature.
     float Rib = abs(2.0 * G.Noise(float2(Q.x + Q.y * 0.62, Q.y) / float2(87,292) + Jitter * 0.8) - 1.0);
@@ -691,7 +729,7 @@ def build_material(arrays):
     connect(world, '', flat, '')
 
     custom = lib.create_material_expression(mat, unreal.MaterialExpressionCustom, -300, 0)
-    custom.set_editor_property('code', GROUND_HLSL)
+    custom.set_editor_property('code', ground_code())
     custom.set_editor_property('output_type', unreal.CustomMaterialOutputType.CMOT_FLOAT3)
     custom.set_editor_property('description', 'SimGround')
     sources = [
@@ -815,8 +853,33 @@ def build_instance(mat, arrays, has):
                (path, int(sum(has)), MAX_LAYERS, ' (test patterns)' if PATTERN else ''))
 
 
+def ground_code():
+    code = GROUND_HLSL
+    with open(os.path.join(ROOT, 'data', 'scenery', 'ground_layers.json'), encoding='utf8') as stream:
+        for index, layer in enumerate(json.load(stream)['layers']):
+            code = code.replace('@' + layer['id'] + '@', str(index))
+    if '@' in code:
+        raise ValueError('Missing vegetation layer in ground_layers.json')
+    return code
+
+
 def main():
     global DEST
+    if os.environ.get('SAM3D_GROUND_SHADER_ONLY') == '1':
+        # Update only the existing custom expression. Retain texture
+        # arrays, parameter bindings, material instance and package IDs.
+        path = '/Game/PannoniaGround/M_SimGround'
+        mat = unreal.EditorAssetLibrary.load_asset(path)
+        lib = unreal.MaterialEditingLibrary
+        custom = lib.get_material_property_input_node(mat, unreal.MaterialProperty.MP_BASE_COLOR) if mat else None
+        if not isinstance(custom, unreal.MaterialExpressionCustom) or 'FSimGround' not in custom.get_editor_property('code'):
+            raise RuntimeError('Expected the Pannonia ground shader, use a full ground build first')
+        custom.set_editor_property('code', ground_code())
+        lib.recompile_material(mat)
+        if not unreal.EditorAssetLibrary.save_loaded_asset(mat, False):
+            raise RuntimeError('Could not save the ground material')
+        unreal.log('GROUND: refreshed vegetation shader')
+        return
     if os.environ.get('SAM3D_GROUND_REUSE') == '1':
         source = DEST + '/MI_SimGround'
         if not unreal.EditorAssetLibrary.does_asset_exist(source):

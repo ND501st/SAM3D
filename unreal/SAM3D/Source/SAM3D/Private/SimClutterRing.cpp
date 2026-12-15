@@ -10,6 +10,7 @@
 #include "SimCoreIncludes.h"
 #include "SimMapAssets.h"
 #include "SimPannonia.h"
+#include "SimVegetation.h"
 #include "simcore/scenery/town_trees.hpp"
 #include "simcore/scenery/stream_surface.hpp"
 #include "SimWorldSubsystem.h"
@@ -134,14 +135,18 @@ bool USimClutterRing::Init(const std::shared_ptr<const simcore::MapData>& InMap,
 	for (const std::string& PartStd : Rules->parts)
 	{
 		const FString Part = UTF8_TO_TCHAR(PartStd.c_str());
-		FTransform Fix;
-		UStaticMesh* Mesh = FSimMapAssets::MeshFor(Part, 0, Fix);
+		FTransform Fix = FTransform::Identity;
+		// The flowering form precedes the first dry sunflower parcels.
+		const bool bBloom = InDay >= 157 && InDay < 210 && Part.StartsWith(TEXT("clutter_sunflower"));
+		UStaticMesh* Mesh = SimVegetation::Mesh(bBloom ? Part + TEXT("_bloom") : Part, Material);
+		const bool bBotanical = Mesh != nullptr;
+		if (!Mesh) Mesh = FSimMapAssets::MeshFor(Part, 0, Fix);
 		UInstancedStaticMeshComponent* Ism = NewObject<UInstancedStaticMeshComponent>(GetOwner(), FName(*FString::Printf(TEXT("Clutter_%s"), *Part)));
 		Ism->SetupAttachment(this);
 		Ism->SetStaticMesh(Mesh);
 		// A registered model (a card with its alpha texture) keeps its own materials, which read each plant's brightness
 		// from the instance's custom data (M_SimFoliage); a procedural part wears the vertex-colour clutter material.
-		const bool bReal = Reg != nullptr && Reg->AssetFor(PartStd, 0) != nullptr;
+		const bool bReal = !bBotanical && Reg != nullptr && Reg->AssetFor(PartStd, 0) != nullptr;
 		if (Material != nullptr && !bReal)
 		{
 			Ism->SetMaterial(0, Material);
@@ -153,7 +158,10 @@ bool USimClutterRing::Init(const std::shared_ptr<const simcore::MapData>& InMap,
 		Ism->SetAffectDistanceFieldLighting(false);
 		Ism->SetAffectDynamicIndirectLighting(false);
 		Ism->SetVisibleInRayTracing(false);
-		Ism->SetCullDistances(0, static_cast<int32>(Rules->ring_m * 100.0 + 500.0));
+		// Only a few pixels high at a distance. The ground takes over.
+		const double MaxM = Part == TEXT("clutter_litter") ? 26. : Part == TEXT("clutter_herb") ? 47. :
+			Part == TEXT("clutter_fern") ? 55. : Rules->ring_m + 5.;
+		Ism->SetCullDistances(0, static_cast<int32>(MaxM * 100.));
 		Ism->NumCustomDataFloats = 3;  // each plant's brightness, read by M_SimMapClutter or M_SimFoliage
 		Ism->RegisterComponent();
 		Parts.Add(Ism);
@@ -275,8 +283,10 @@ void USimClutterRing::Rebuild(double MapEast, double MapNorth)
 					continue;
 				}
 				if (HardP && HardP->Near(Plant.east_m,Plant.north_m,.28)) continue;
+				// Very low litter and straw would be buried by the old 2 cm root offset.
+				const double Embed = FMath::Min(.02, .095 * Plant.height_m);
 				const double H = MapP->GroundHeight(Plant.east_m, Plant.north_m);
-				const FVector At = USimWorldSubsystem::EnuToUnreal(LinkP->GroundPoint(Plant.east_m, Plant.north_m, H - 0.02));
+				const FVector At = USimWorldSubsystem::EnuToUnreal(LinkP->GroundPoint(Plant.east_m, Plant.north_m, H - Embed));
 				const FTransform T(FRotator(0.0, FMath::RadiansToDegrees(Plant.yaw_rad), 0.0), At, FVector(Plant.width_m, Plant.width_m, Plant.height_m));
 				B->Xf[Part].Add(PartFixes[Part] * T);
 				if (bWithData)
@@ -304,7 +314,10 @@ void USimClutterRing::Rebuild(double MapEast, double MapNorth)
 					const float Span=FVector3f::Dist(A[1],V[1]);
 					if (Span<.1f || Span>28.f) continue;
 					FRandomStream Rng(HashCombine(GetTypeHash(V[1].X),GetTypeHash(V[1].Y)));
-					const int32 Trials=FMath::CeilToInt(Span*10.f);
+					// Wider reaches have a band of sedges behind the first reed belt.
+					// Bound the work by the actual width and soften the bank in patches.
+					const float Width=FVector3f::Dist(V[0],V[2]);
+					const int32 Trials=FMath::CeilToInt(Span*FMath::Clamp(Width*2.8f,11.f,27.f));
 					for (int32 J=0;J<Trials;++J)
 					{
 						const bool bReed=Panel.bReeds && Rng.FRand()<.35f;
@@ -321,13 +334,13 @@ void USimClutterRing::Rebuild(double MapEast, double MapNorth)
 							: V[R]+(1.f-U)*(A[R]-V[R])+(1.f-W)*(V[L]-V[R]);
 						const double E=P.X,N=P.Y;
 						const double Density=simcore::noise::Value(bReed ? 698 : 813,E,N,bReed ? 10. : 3.6);
-						if (Density<(bReed ? .52 : .39) || HardP->Near(E,N,.35) || MapP->ObstacleHeightWithin(E,N,1.)>0) continue;
+						if (Density<(bReed ? .48 : .34) || HardP->Near(E,N,.35) || MapP->ObstacleHeightWithin(E,N,1.)>0) continue;
 						const double H=FMath::Max(double(P.Z),MapP->GroundHeight(E,N))-(bReed ? .13 : .055);
 						const FVector At=USimWorldSubsystem::EnuToUnreal(LinkP->GroundPoint(E,N,H));
 						const double Size=Rng.FRandRange(.57f,1.1f);
-						const FTransform Tm(FRotator(0.,Rng.FRand()*360.,0.),At,FVector(Size,Size,Size*(bReed ? 1.37 : .54)));
+						const FTransform Tm(FRotator(0.,Rng.FRand()*360.,0.),At,FVector(Size,Size,Size*(bReed ? 2.56 : .61)));
 						B->Xf[Part].Add(PartFixes[Part]*Tm);
-						const FVector3f Tint=bReed ? FVector3f(.91f,.83f,.59f) : FVector3f(.45f,.54f,.23f);
+						const FVector3f Tint=bReed ? FVector3f(.84f,.69f,.4f) : FVector3f(.45f,.54f,.23f);
 						if (bWithData) B->Data[Part].Add(Tint*Rng.FRandRange(.69f,1.07f));
 					}
 				}
@@ -351,7 +364,7 @@ void USimClutterRing::Apply(const FSimClutterBuild& Build)
 		{
 			continue;
 		}
-		Ism->ClearInstances();
+		if (Ism->GetInstanceCount() != 0) Ism->ClearInstances();
 		if (Xf[K].Num() == 0)
 		{
 			continue;

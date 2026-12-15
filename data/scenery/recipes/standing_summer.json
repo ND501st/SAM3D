@@ -1,0 +1,13 @@
+{
+  "recipe_id": "standing_summer",
+  "notes": "Use the same spacing, plot headings and growing stand heights as the dry rows. Leaves are still green before the dry_stalks transition.",
+  "applies": {"layers": ["maize", "sunflower"]},
+  "priority": 10,
+  "bands": [{"id": "body", "scatter": [
+    {"kind": "green_maize", "process": "rows", "per_ha": 26667, "row_m": 0.75, "crops": ["maize"]},
+    {"kind": "green_sunflower", "process": "rows", "per_ha": 26667, "row_m": 0.75, "crops": ["sunflower"]}
+  ]}],
+  "targets": [],
+  "source": "Game estimate based on the corresponding dry autumn planting recipe.",
+  "confidence": "estimate"
+}

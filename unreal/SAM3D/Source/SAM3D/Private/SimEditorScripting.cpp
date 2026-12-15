@@ -7,7 +7,24 @@
 #include "UObject/Package.h"
 #if WITH_EDITOR
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "EditorFramework/AssetImportData.h"
 #endif
+
+bool USimEditorScripting::FinalizeFoliageAtlas(UTexture2D* Texture)
+{
+#if WITH_EDITOR
+	if (!Texture || Texture->GetPathName() != TEXT("/Game/SAM3D/Map/T_PannoniaSprays.T_PannoniaSprays") ||
+		!Texture->Source.IsValid()) return false;
+	// Interchange embeds the source path in both its node graph and its
+	// file list. Retain the texture source pixels and settings intact.
+	Texture->Modify();
+	Texture->AssetImportData = NewObject<UAssetImportData>(Texture);
+	Texture->MarkPackageDirty();
+	return true;
+#else
+	return false;
+#endif
+}
 
 bool USimEditorScripting::SetDistanceFieldScale(UStaticMesh* Mesh, float Scale)
 {

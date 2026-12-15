@@ -240,9 +240,9 @@ private:
 	TArray<bool> BridgeCuts;
 	TSet<FString> LocalCuts;
 
-	/** The crops standing on the session's day (roadmap L5): a block per 1 km tile, from the sim's own (BuildCrops). */
+	/** The crops standing on the session's day (roadmap L5): one component per occupied 4 km tile (BuildCrops). */
 	UPROPERTY(Transient)
-	TObjectPtr<UProceduralMeshComponent> Crops;
+	TArray<TObjectPtr<UProceduralMeshComponent>> CropTiles;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> Parts;

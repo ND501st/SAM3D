@@ -220,11 +220,19 @@ SC_TEST("plots: every plot on the Kesmark map gives its three cameras, or says w
         SC_EXPECT(cams.size() == 3);
         for (const ResolvedView& c : cams) {
             SC_EXPECT(c.ok || !c.missing_reason.empty());
+            if (p.id == "p14_river_bank") SC_EXPECT(c.ok);
             if (!c.ok) {
                 std::printf("    (missing) %s: %s\n", c.id.c_str(), c.missing_reason.c_str());
                 continue;
             }
             // Clear of what stands there, but for the eye inside a wood, among its trunks (A.3.22).
+            if (p.id == "p14_river_bank" && c.eye_up_m < 10.) {
+                SC_EXPECT(!map->WaterAt(c.eye_e, c.eye_n));
+                const double eye = map->GroundHeight(c.eye_e,c.eye_n) + c.eye_up_m;
+                const double bank = map->GroundHeight(c.target_e,c.target_n) + c.target_up_m;
+                SC_EXPECT(eye > bank);
+                std::printf("    dry bank at %.1f, %.1f with camera %.2f m above the margin\n",c.target_e,c.target_n,eye-bank);
+            }
             const double ground = map->GroundHeight(c.eye_e, c.eye_n);
             const bool among_trees = p.anchor.kind == "wood_inside" && c.eye_up_m < 3.0;
             SC_EXPECT(among_trees || map->ObstacleTop(c.eye_e, c.eye_n) < ground + c.eye_up_m);
