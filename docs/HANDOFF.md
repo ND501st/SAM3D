@@ -10,6 +10,54 @@ sections 4 and 5); the shared agent instructions are `AGENTS.md`. Sections 8-16 
 
 ---
 
+## Pannonia roads and paths · 15 December 2026
+
+Codex on local branch `codex/pannonia-buildings`. The [road library](../art/pannonia-roads/README.md)
+contains 12 ground surfaces, 14 strips, 20 connecting shapes and 26 details. The 322 maps, packed
+Blender library, offline catalogue, review sheets and [period sources](../art/pannonia-roads/Period.md)
+are in `art/pannonia-roads/`. The 1985 marking choices include the 1984 cycle lane amendment.
+The original procedural generators are in `tools/roads/`. They use the existing `tools/map_textures.py`
+for a separate optional ribbon with unchanged rail and water channels. No changes to the production
+textures, map, simulation, Unreal content or asset register.
+
+A clean rebuild reproduced all 402 generated PNG, JPG, JSON and HTML files byte for byte.
+`tools/roads/verify.py` checked 72 unique materials, map channels, repeats and 49 openings.
+Reopened the four Blender scenes with 72 material previews and 322 packed images. Inspected
+the sheets, exercised search, filters and map links in a Node test and ran `python3 tools/check_assets.py`.
+Unreal integration is untested. Next, compare at `p13_road_verge` with the existing road material,
+check strip scale, banks, decal edges and distance filtering, then assign by class through scenery recipes.
+
+## Pannonia scenery props · 15 December 2026
+
+Codex on local branch `codex/pannonia-buildings`. The [prop library](../art/pannonia-props/README.md) adds
+200 distinct metre-scale objects to the existing 100-building set. There are 20 props in each of ten
+groups. Each GLB embeds its maps. The Blender library, offline catalogue, review renders and shared textures
+are in `art/pannonia-props/`. Original geometry, material generators and validation scripts are in
+`tools/blender/props/`. No changes to the buildings, map, simulation, asset register or Unreal content.
+
+Verified distinct geometry, bounds, totals, embedded images, 538,350 triangles and 363 component groups.
+Rebuilt the 200 GLBs, 36 PNG maps and JSON catalogue byte for byte from the standalone generators.
+Reimported the GLBs and reopened the Blender file with 200 collection previews and 36 packed images.
+Inspected the sheets and scale arrangements, tested catalogue search, category filters and links and ran
+`python3 tools/check_assets.py`. Next, test the props in a scenery plot, review cost and distance versions,
+author collision and check vertex tint and material handling before rule-based placement.
+
+## Pannonia building studies · 15 December 2026
+
+Codex on local branch `codex/pannonia-buildings` from `main` at fc09ece. The [scenery library](../art/pannonia/README.md)
+now contains 100 full-size exterior GLBs, 20 per category. The original nine are unchanged. The same folder
+holds 36 original texture maps, a packed Blender asset library, renders, sheets and an offline catalogue.
+Generator, validation, Blender and presentation sources are in `tools/blender/pannonia/`. Place references
+describe intended uses. No map, runtime, register or Unreal edits.
+
+Rebuilt all models, texture maps and the JSON catalogue byte for byte using the standalone path. The validator
+found 100 distinct meshes and 1,495,436 triangles. Reimported all GLBs, checked dimensions and mesh attributes,
+then reopened 100 asset collections with previews and 36 packed maps in Blender 4.2.1. Checked the catalogue
+links and filters, reviewed renders and ran `python3 tools/check_assets.py` successfully.
+
+Next, test the residential variants against scenery plots, match dimensions and floor counts, prepare
+distance meshes and collision, and check the materials and instancing cost in Unreal. Preserve full-size masters.
+
 ## Current status and next steps
 
 *Moved from `CLAUDE.md` on 14 Dec 2026; keep it current here.*

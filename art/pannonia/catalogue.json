@@ -1,0 +1,2115 @@
+{
+  "licence": "Own",
+  "author": "SAM3D",
+  "source": "Original project geometry and generated maps",
+  "confidence": "estimate",
+  "units": "m",
+  "size_axes": [
+    "length",
+    "width",
+    "height"
+  ],
+  "map": "data/maps/pannonia.json",
+  "models": [
+    {
+      "id": "longhouse",
+      "number": 1,
+      "title": "Porch longhouse",
+      "reference_id": "vrbice",
+      "view": [
+        49,
+        17
+      ],
+      "place": "Vrbice",
+      "category": "village",
+      "candidate_part": "house",
+      "model": "models/longhouse.glb",
+      "triangles": 9048,
+      "size_m": [
+        16.072,
+        8.863,
+        6.464
+      ],
+      "parts": 6
+    },
+    {
+      "id": "kocka",
+      "number": 2,
+      "title": "Kádár cube",
+      "reference_id": "lazne",
+      "view": [
+        31,
+        21
+      ],
+      "place": "Lazne",
+      "category": "village",
+      "candidate_part": "house",
+      "model": "models/kocka.glb",
+      "triangles": 7732,
+      "size_m": [
+        12.031,
+        11.042,
+        6.829
+      ],
+      "parts": 5
+    },
+    {
+      "id": "church",
+      "number": 3,
+      "title": "Parish church",
+      "reference_id": "polany",
+      "view": [
+        56,
+        14
+      ],
+      "place": "Polany",
+      "category": "village",
+      "candidate_part": null,
+      "model": "models/church.glb",
+      "triangles": 14764,
+      "size_m": [
+        23.552,
+        9.002,
+        24.05
+      ],
+      "parts": 4
+    },
+    {
+      "id": "market",
+      "number": 4,
+      "title": "Market street shop",
+      "reference_id": "kesmark",
+      "view": [
+        31,
+        18
+      ],
+      "place": "Kesmark",
+      "category": "town",
+      "candidate_part": null,
+      "model": "models/market.glb",
+      "triangles": 19252,
+      "size_m": [
+        18.968,
+        12.628,
+        12.304
+      ],
+      "parts": 7
+    },
+    {
+      "id": "flats",
+      "number": 5,
+      "title": "Five-storey flats",
+      "reference_id": "novo_varosd",
+      "view": [
+        35,
+        16
+      ],
+      "place": "Novo Varosd",
+      "category": "city",
+      "candidate_part": "flats",
+      "model": "models/flats.glb",
+      "triangles": 34668,
+      "size_m": [
+        41.368,
+        15.241,
+        19.01
+      ],
+      "parts": 6
+    },
+    {
+      "id": "barn",
+      "number": 6,
+      "title": "Livestock shed",
+      "reference_id": null,
+      "view": [
+        46,
+        17
+      ],
+      "place": "Collective farm",
+      "category": "farm",
+      "candidate_part": "barn",
+      "model": "models/barn.glb",
+      "triangles": 11528,
+      "size_m": [
+        35.386,
+        14.986,
+        7.743
+      ],
+      "parts": 5
+    },
+    {
+      "id": "silos",
+      "number": 7,
+      "title": "Grain elevator",
+      "reference_id": null,
+      "view": [
+        26,
+        17
+      ],
+      "place": "Collective farm",
+      "category": "farm",
+      "candidate_part": null,
+      "model": "models/silos.glb",
+      "triangles": 14524,
+      "size_m": [
+        18.044,
+        8.192,
+        22.634
+      ],
+      "parts": 5
+    },
+    {
+      "id": "works",
+      "number": 8,
+      "title": "Engineering hall",
+      "reference_id": "csepely_works",
+      "view": [
+        38,
+        22
+      ],
+      "place": "Csepely works",
+      "category": "industrial",
+      "candidate_part": "industrial",
+      "model": "models/works.glb",
+      "triangles": 19120,
+      "size_m": [
+        40.53,
+        23.53,
+        10.94
+      ],
+      "parts": 7
+    },
+    {
+      "id": "boiler",
+      "number": 9,
+      "title": "Sugar works boiler house",
+      "reference_id": "kesmark_sugar",
+      "view": [
+        27,
+        17
+      ],
+      "place": "Kesmark sugar factory",
+      "category": "industrial",
+      "candidate_part": null,
+      "model": "models/boiler.glb",
+      "triangles": 21420,
+      "size_m": [
+        26.824,
+        13.214,
+        31.075
+      ],
+      "parts": 7
+    },
+    {
+      "id": "orchard",
+      "number": 10,
+      "title": "Orchard cottage",
+      "reference_id": "vrbice",
+      "view": [
+        32,
+        19
+      ],
+      "place": "Vrbice",
+      "category": "village",
+      "candidate_part": "house",
+      "model": "models/orchard.glb",
+      "triangles": 7284,
+      "size_m": [
+        11.42,
+        8.532,
+        7.515
+      ],
+      "parts": 6
+    },
+    {
+      "id": "riverside",
+      "number": 11,
+      "title": "Reed cutter’s house",
+      "reference_id": "horka",
+      "view": [
+        42,
+        19
+      ],
+      "place": "Horka",
+      "category": "village",
+      "candidate_part": "house",
+      "model": "models/riverside.glb",
+      "triangles": 5736,
+      "size_m": [
+        14.57,
+        8.909,
+        7.749
+      ],
+      "parts": 6
+    },
+    {
+      "id": "twin_gable",
+      "number": 12,
+      "title": "Twin gable house",
+      "reference_id": "lazne",
+      "view": [
+        26,
+        19
+      ],
+      "place": "Lazne",
+      "category": "village",
+      "candidate_part": "house",
+      "model": "models/twin_gable.glb",
+      "triangles": 9532,
+      "size_m": [
+        14.366,
+        14.715,
+        7.008
+      ],
+      "parts": 5
+    },
+    {
+      "id": "press_house",
+      "number": 13,
+      "title": "Hillside press house",
+      "reference_id": "polany",
+      "view": [
+        46,
+        19
+      ],
+      "place": "Polany",
+      "category": "village",
+      "candidate_part": null,
+      "model": "models/press_house.glb",
+      "triangles": 7512,
+      "size_m": [
+        9.72,
+        7.84,
+        9.747
+      ],
+      "parts": 8
+    },
+    {
+      "id": "bungalow",
+      "number": 14,
+      "title": "Garden bungalow",
+      "reference_id": "lazne",
+      "view": [
+        32,
+        19
+      ],
+      "place": "Lazne",
+      "category": "village",
+      "candidate_part": "house",
+      "model": "models/bungalow.glb",
+      "triangles": 6688,
+      "size_m": [
+        14.768,
+        10.506,
+        6.765
+      ],
+      "parts": 6
+    },
+    {
+      "id": "sunroom",
+      "number": 15,
+      "title": "Veranda house",
+      "reference_id": "dubnik",
+      "view": [
+        28,
+        19
+      ],
+      "place": "Dubnik",
+      "category": "village",
+      "candidate_part": "house",
+      "model": "models/sunroom.glb",
+      "triangles": 8048,
+      "size_m": [
+        13.072,
+        12.378,
+        7.898
+      ],
+      "parts": 6
+    },
+    {
+      "id": "field_villa",
+      "number": 16,
+      "title": "Cross-wing villa",
+      "reference_id": "horka",
+      "view": [
+        38,
+        19
+      ],
+      "place": "Horka",
+      "category": "village",
+      "candidate_part": "house",
+      "model": "models/field_villa.glb",
+      "triangles": 8680,
+      "size_m": [
+        15.908,
+        12.435,
+        7.592
+      ],
+      "parts": 6
+    },
+    {
+      "id": "railway_duplex",
+      "number": 17,
+      "title": "Railway duplex",
+      "reference_id": "vrbice",
+      "view": [
+        32,
+        19
+      ],
+      "place": "Vrbice",
+      "category": "village",
+      "candidate_part": "house",
+      "model": "models/railway_duplex.glb",
+      "triangles": 8256,
+      "size_m": [
+        19.551,
+        9.44,
+        7.455
+      ],
+      "parts": 7
+    },
+    {
+      "id": "school",
+      "number": 18,
+      "title": "Village school",
+      "reference_id": "polany",
+      "view": [
+        26,
+        19
+      ],
+      "place": "Polany",
+      "category": "village",
+      "candidate_part": null,
+      "model": "models/school.glb",
+      "triangles": 13312,
+      "size_m": [
+        26.388,
+        12.911,
+        8.161
+      ],
+      "parts": 7
+    },
+    {
+      "id": "post_office",
+      "number": 19,
+      "title": "Village post office",
+      "reference_id": "lazne",
+      "view": [
+        32,
+        19
+      ],
+      "place": "Lazne",
+      "category": "village",
+      "candidate_part": null,
+      "model": "models/post_office.glb",
+      "triangles": 7804,
+      "size_m": [
+        12.398,
+        9.469,
+        7.302
+      ],
+      "parts": 6
+    },
+    {
+      "id": "chapel",
+      "number": 20,
+      "title": "Wayside chapel",
+      "reference_id": "dubnik",
+      "view": [
+        54,
+        15
+      ],
+      "place": "Dubnik",
+      "category": "village",
+      "candidate_part": null,
+      "model": "models/chapel.glb",
+      "triangles": 9716,
+      "size_m": [
+        13.385,
+        7.076,
+        15.04
+      ],
+      "parts": 5
+    },
+    {
+      "id": "fire_hall",
+      "number": 21,
+      "title": "Volunteer fire hall",
+      "reference_id": "horka",
+      "view": [
+        37,
+        15
+      ],
+      "place": "Horka",
+      "category": "village",
+      "candidate_part": null,
+      "model": "models/fire_hall.glb",
+      "triangles": 7620,
+      "size_m": [
+        19.446,
+        9.866,
+        13.573
+      ],
+      "parts": 6
+    },
+    {
+      "id": "inn",
+      "number": 22,
+      "title": "Village inn",
+      "reference_id": "vrbice",
+      "view": [
+        32,
+        19
+      ],
+      "place": "Vrbice",
+      "category": "village",
+      "candidate_part": null,
+      "model": "models/inn.glb",
+      "triangles": 11324,
+      "size_m": [
+        18.341,
+        12.908,
+        8.427
+      ],
+      "parts": 8
+    },
+    {
+      "id": "meeting_house",
+      "number": 23,
+      "title": "Community hall",
+      "reference_id": "dubnik",
+      "view": [
+        32,
+        19
+      ],
+      "place": "Dubnik",
+      "category": "village",
+      "candidate_part": null,
+      "model": "models/meeting_house.glb",
+      "triangles": 13616,
+      "size_m": [
+        23.468,
+        17.514,
+        9.549
+      ],
+      "parts": 6
+    },
+    {
+      "id": "halt",
+      "number": 24,
+      "title": "Branch-line halt",
+      "reference_id": "polany",
+      "view": [
+        32,
+        19
+      ],
+      "place": "Polany",
+      "category": "village",
+      "candidate_part": null,
+      "model": "models/halt.glb",
+      "triangles": 9832,
+      "size_m": [
+        19.765,
+        10.699,
+        7.521
+      ],
+      "parts": 7
+    },
+    {
+      "id": "millwheel",
+      "number": 25,
+      "title": "Watermill",
+      "reference_id": "horka",
+      "view": [
+        48,
+        19
+      ],
+      "place": "Horka",
+      "category": "village",
+      "candidate_part": null,
+      "model": "models/millwheel.glb",
+      "triangles": 8680,
+      "size_m": [
+        14.411,
+        9.977,
+        10.854
+      ],
+      "parts": 7
+    },
+    {
+      "id": "almshouse",
+      "number": 26,
+      "title": "Parish almshouse",
+      "reference_id": "vrbice",
+      "view": [
+        32,
+        19
+      ],
+      "place": "Vrbice",
+      "category": "village",
+      "candidate_part": null,
+      "model": "models/almshouse.glb",
+      "triangles": 7580,
+      "size_m": [
+        24.378,
+        8.88,
+        6.439
+      ],
+      "parts": 6
+    },
+    {
+      "id": "town_hall",
+      "number": 27,
+      "title": "Town hall",
+      "reference_id": "kesmark_hall",
+      "view": [
+        24,
+        19
+      ],
+      "place": "Kesmark town hall: national committee and civil defence staff",
+      "category": "town",
+      "candidate_part": null,
+      "model": "models/town_hall.glb",
+      "triangles": 22820,
+      "size_m": [
+        30.231,
+        16.122,
+        20.597
+      ],
+      "parts": 11
+    },
+    {
+      "id": "station",
+      "number": 28,
+      "title": "Railway station",
+      "reference_id": "kesmark_station",
+      "view": [
+        28,
+        19
+      ],
+      "place": "Kesmark station and the military transport office",
+      "category": "town",
+      "candidate_part": null,
+      "model": "models/station.glb",
+      "triangles": 26828,
+      "size_m": [
+        39.154,
+        17.066,
+        12.774
+      ],
+      "parts": 9
+    },
+    {
+      "id": "butcher",
+      "number": 29,
+      "title": "Butcher’s shop",
+      "reference_id": "tiszavar",
+      "view": [
+        39,
+        19
+      ],
+      "place": "Tiszavar",
+      "category": "town",
+      "candidate_part": null,
+      "model": "models/butcher.glb",
+      "triangles": 10208,
+      "size_m": [
+        9.96,
+        9.945,
+        10.862
+      ],
+      "parts": 8
+    },
+    {
+      "id": "bakery",
+      "number": 30,
+      "title": "Bakers’ row",
+      "reference_id": "kisvar",
+      "view": [
+        27,
+        19
+      ],
+      "place": "Kisvar",
+      "category": "town",
+      "candidate_part": null,
+      "model": "models/bakery.glb",
+      "triangles": 8264,
+      "size_m": [
+        15.61,
+        9.742,
+        8.353
+      ],
+      "parts": 8
+    },
+    {
+      "id": "pharmacy",
+      "number": 31,
+      "title": "Corner pharmacy",
+      "reference_id": "saldanj",
+      "view": [
+        32,
+        19
+      ],
+      "place": "Saldanj",
+      "category": "town",
+      "candidate_part": null,
+      "model": "models/pharmacy.glb",
+      "triangles": 19968,
+      "size_m": [
+        13.34,
+        12.364,
+        18.763
+      ],
+      "parts": 9
+    },
+    {
+      "id": "cinema",
+      "number": 32,
+      "title": "Cinema",
+      "reference_id": "hradec",
+      "view": [
+        36,
+        19
+      ],
+      "place": "Hradec Dolni",
+      "category": "town",
+      "candidate_part": null,
+      "model": "models/cinema.glb",
+      "triangles": 7356,
+      "size_m": [
+        19.873,
+        31.886,
+        9.339
+      ],
+      "parts": 7
+    },
+    {
+      "id": "hotel",
+      "number": 33,
+      "title": "Riverside hotel",
+      "reference_id": "mezovar",
+      "view": [
+        32,
+        19
+      ],
+      "place": "Mezovar",
+      "category": "town",
+      "candidate_part": null,
+      "model": "models/hotel.glb",
+      "triangles": 21212,
+      "size_m": [
+        21.895,
+        14.278,
+        14.753
+      ],
+      "parts": 11
+    },
+    {
+      "id": "merchant",
+      "number": 34,
+      "title": "Arcaded merchant house",
+      "reference_id": "ralje",
+      "view": [
+        28,
+        19
+      ],
+      "place": "Ralje",
+      "category": "town",
+      "candidate_part": null,
+      "model": "models/merchant.glb",
+      "triangles": 13220,
+      "size_m": [
+        16.269,
+        11.809,
+        12.232
+      ],
+      "parts": 7
+    },
+    {
+      "id": "library",
+      "number": 35,
+      "title": "Public library",
+      "reference_id": "zlatno",
+      "view": [
+        25,
+        19
+      ],
+      "place": "Zlatno",
+      "category": "town",
+      "candidate_part": null,
+      "model": "models/library.glb",
+      "triangles": 15968,
+      "size_m": [
+        22.6,
+        15.797,
+        10.365
+      ],
+      "parts": 6
+    },
+    {
+      "id": "goods_shed",
+      "number": 36,
+      "title": "Timber goods shed",
+      "reference_id": "dravec",
+      "view": [
+        43,
+        19
+      ],
+      "place": "Dravec",
+      "category": "town",
+      "candidate_part": null,
+      "model": "models/goods_shed.glb",
+      "triangles": 6892,
+      "size_m": [
+        29.016,
+        13.91,
+        7.51
+      ],
+      "parts": 6
+    },
+    {
+      "id": "exchange",
+      "number": 37,
+      "title": "Telegraph exchange",
+      "reference_id": "petrovo",
+      "view": [
+        34,
+        19
+      ],
+      "place": "Petrovo",
+      "category": "town",
+      "candidate_part": null,
+      "model": "models/exchange.glb",
+      "triangles": 8192,
+      "size_m": [
+        17.073,
+        14.642,
+        16.456
+      ],
+      "parts": 8
+    },
+    {
+      "id": "cafe",
+      "number": 38,
+      "title": "Confectioner’s café",
+      "reference_id": "belozem",
+      "view": [
+        32,
+        19
+      ],
+      "place": "Belozem",
+      "category": "town",
+      "candidate_part": null,
+      "model": "models/cafe.glb",
+      "triangles": 6344,
+      "size_m": [
+        13.107,
+        9.778,
+        4.875
+      ],
+      "parts": 7
+    },
+    {
+      "id": "bank",
+      "number": 39,
+      "title": "District bank",
+      "reference_id": "hollos",
+      "view": [
+        32,
+        19
+      ],
+      "place": "Hollos",
+      "category": "town",
+      "candidate_part": null,
+      "model": "models/bank.glb",
+      "triangles": 18148,
+      "size_m": [
+        18.408,
+        15.174,
+        13.307
+      ],
+      "parts": 8
+    },
+    {
+      "id": "toll_house",
+      "number": 40,
+      "title": "Market toll house",
+      "reference_id": "dravec",
+      "view": [
+        32,
+        19
+      ],
+      "place": "Dravec",
+      "category": "town",
+      "candidate_part": null,
+      "model": "models/toll_house.glb",
+      "triangles": 9892,
+      "size_m": [
+        11.634,
+        9.066,
+        10.377
+      ],
+      "parts": 8
+    },
+    {
+      "id": "carriage",
+      "number": 41,
+      "title": "Inn with carriage gate",
+      "reference_id": "kesmark",
+      "view": [
+        32,
+        19
+      ],
+      "place": "Kesmark",
+      "category": "town",
+      "candidate_part": null,
+      "model": "models/carriage.glb",
+      "triangles": 17780,
+      "size_m": [
+        24.73,
+        12.348,
+        13.005
+      ],
+      "parts": 9
+    },
+    {
+      "id": "store",
+      "number": 42,
+      "title": "Cooperative department store",
+      "reference_id": "tiszavar",
+      "view": [
+        37,
+        19
+      ],
+      "place": "Tiszavar",
+      "category": "town",
+      "candidate_part": null,
+      "model": "models/store.glb",
+      "triangles": 10144,
+      "size_m": [
+        26.23,
+        18.215,
+        8.836
+      ],
+      "parts": 8
+    },
+    {
+      "id": "signal_box",
+      "number": 43,
+      "title": "Railway signal box",
+      "reference_id": "mezovar",
+      "view": [
+        42,
+        19
+      ],
+      "place": "Mezovar",
+      "category": "town",
+      "candidate_part": null,
+      "model": "models/signal_box.glb",
+      "triangles": 6156,
+      "size_m": [
+        12.53,
+        7.571,
+        9.115
+      ],
+      "parts": 5
+    },
+    {
+      "id": "club",
+      "number": 44,
+      "title": "Workers’ club",
+      "reference_id": "hradec",
+      "view": [
+        34,
+        19
+      ],
+      "place": "Hradec Dolni",
+      "category": "town",
+      "candidate_part": null,
+      "model": "models/club.glb",
+      "triangles": 7432,
+      "size_m": [
+        27.343,
+        19.958,
+        8.185
+      ],
+      "parts": 7
+    },
+    {
+      "id": "clockmaker",
+      "number": 45,
+      "title": "Clockmaker’s house",
+      "reference_id": "kisvar",
+      "view": [
+        35,
+        19
+      ],
+      "place": "Kisvar",
+      "category": "town",
+      "candidate_part": null,
+      "model": "models/clockmaker.glb",
+      "triangles": 12580,
+      "size_m": [
+        9.0,
+        14.164,
+        14.429
+      ],
+      "parts": 9
+    },
+    {
+      "id": "tower_flats",
+      "number": 46,
+      "title": "Ten-storey tower",
+      "reference_id": "capital",
+      "view": [
+        31,
+        16
+      ],
+      "place": "The capital",
+      "category": "city",
+      "candidate_part": "flats",
+      "model": "models/tower_flats.glb",
+      "triangles": 30152,
+      "size_m": [
+        20.346,
+        17.563,
+        31.98
+      ],
+      "parts": 10
+    },
+    {
+      "id": "walkway",
+      "number": 47,
+      "title": "Gallery access flats",
+      "reference_id": "novo_varosd",
+      "view": [
+        27,
+        19
+      ],
+      "place": "Novo Varosd",
+      "category": "city",
+      "candidate_part": "flats",
+      "model": "models/walkway.glb",
+      "triangles": 18900,
+      "size_m": [
+        32.46,
+        14.784,
+        14.723
+      ],
+      "parts": 10
+    },
+    {
+      "id": "terrace_flats",
+      "number": 48,
+      "title": "Stepped workers’ flats",
+      "reference_id": "novo_varosd",
+      "view": [
+        36,
+        19
+      ],
+      "place": "Novo Varosd",
+      "category": "city",
+      "candidate_part": "flats",
+      "model": "models/terrace_flats.glb",
+      "triangles": 30912,
+      "size_m": [
+        36.065,
+        16.747,
+        20.343
+      ],
+      "parts": 10
+    },
+    {
+      "id": "tenement",
+      "number": 49,
+      "title": "Boulevard tenement",
+      "reference_id": "capital",
+      "view": [
+        28,
+        19
+      ],
+      "place": "The capital",
+      "category": "city",
+      "candidate_part": "flats",
+      "model": "models/tenement.glb",
+      "triangles": 26216,
+      "size_m": [
+        24.773,
+        13.073,
+        20.647
+      ],
+      "parts": 8
+    },
+    {
+      "id": "courtyard",
+      "number": 50,
+      "title": "Courtyard apartments",
+      "reference_id": "capital",
+      "view": [
+        39,
+        19
+      ],
+      "place": "The capital",
+      "category": "city",
+      "candidate_part": "flats",
+      "model": "models/courtyard.glb",
+      "triangles": 40260,
+      "size_m": [
+        24.579,
+        26.282,
+        14.617
+      ],
+      "parts": 8
+    },
+    {
+      "id": "dormitory",
+      "number": 51,
+      "title": "Student residence",
+      "reference_id": "novo_varosd",
+      "view": [
+        30,
+        19
+      ],
+      "place": "Novo Varosd",
+      "category": "city",
+      "candidate_part": "flats",
+      "model": "models/dormitory.glb",
+      "triangles": 26344,
+      "size_m": [
+        37.815,
+        20.395,
+        20.343
+      ],
+      "parts": 9
+    },
+    {
+      "id": "hospital",
+      "number": 52,
+      "title": "District hospital",
+      "reference_id": "nv_hospital",
+      "view": [
+        29,
+        19
+      ],
+      "place": "District hospital",
+      "category": "city",
+      "candidate_part": null,
+      "model": "models/hospital.glb",
+      "triangles": 34324,
+      "size_m": [
+        46.553,
+        25.313,
+        20.343
+      ],
+      "parts": 9
+    },
+    {
+      "id": "district_office",
+      "number": 53,
+      "title": "District council",
+      "reference_id": "nv_district_hall",
+      "view": [
+        29,
+        19
+      ],
+      "place": "District national committee and civil defence staff",
+      "category": "city",
+      "candidate_part": null,
+      "model": "models/district_office.glb",
+      "triangles": 17464,
+      "size_m": [
+        33.234,
+        18.381,
+        21.235
+      ],
+      "parts": 8
+    },
+    {
+      "id": "terminus",
+      "number": 54,
+      "title": "Main railway concourse",
+      "reference_id": "nv_station",
+      "view": [
+        27,
+        19
+      ],
+      "place": "Novo Varosd station",
+      "category": "city",
+      "candidate_part": null,
+      "model": "models/terminus.glb",
+      "triangles": 40612,
+      "size_m": [
+        44.647,
+        29.891,
+        15.015
+      ],
+      "parts": 10
+    },
+    {
+      "id": "playhouse",
+      "number": 55,
+      "title": "City playhouse",
+      "reference_id": "capital",
+      "view": [
+        33,
+        19
+      ],
+      "place": "The capital",
+      "category": "city",
+      "candidate_part": null,
+      "model": "models/playhouse.glb",
+      "triangles": 36160,
+      "size_m": [
+        27.716,
+        33.734,
+        18.242
+      ],
+      "parts": 7
+    },
+    {
+      "id": "thermal_baths",
+      "number": 56,
+      "title": "Municipal bathhouse",
+      "reference_id": "capital",
+      "view": [
+        36,
+        19
+      ],
+      "place": "The capital",
+      "category": "city",
+      "candidate_part": null,
+      "model": "models/thermal_baths.glb",
+      "triangles": 26552,
+      "size_m": [
+        29.196,
+        19.093,
+        15.958
+      ],
+      "parts": 7
+    },
+    {
+      "id": "pool",
+      "number": 57,
+      "title": "Indoor swimming hall",
+      "reference_id": "novo_varosd",
+      "view": [
+        38,
+        19
+      ],
+      "place": "Novo Varosd",
+      "category": "city",
+      "candidate_part": null,
+      "model": "models/pool.glb",
+      "triangles": 14552,
+      "size_m": [
+        25.401,
+        42.042,
+        11.648
+      ],
+      "parts": 7
+    },
+    {
+      "id": "grand_hotel",
+      "number": 58,
+      "title": "Metropolitan hotel",
+      "reference_id": "capital",
+      "view": [
+        36,
+        15
+      ],
+      "place": "The capital",
+      "category": "city",
+      "candidate_part": null,
+      "model": "models/grand_hotel.glb",
+      "triangles": 36516,
+      "size_m": [
+        36.33,
+        25.398,
+        26.688
+      ],
+      "parts": 11
+    },
+    {
+      "id": "bus_station",
+      "number": 59,
+      "title": "Central bus terminal",
+      "reference_id": "novo_varosd",
+      "view": [
+        37,
+        19
+      ],
+      "place": "Novo Varosd",
+      "category": "city",
+      "candidate_part": null,
+      "model": "models/bus_station.glb",
+      "triangles": 8556,
+      "size_m": [
+        39.781,
+        23.175,
+        8.198
+      ],
+      "parts": 8
+    },
+    {
+      "id": "central_market",
+      "number": 60,
+      "title": "Central food market",
+      "reference_id": "capital",
+      "view": [
+        29,
+        19
+      ],
+      "place": "The capital",
+      "category": "city",
+      "candidate_part": null,
+      "model": "models/central_market.glb",
+      "triangles": 34844,
+      "size_m": [
+        33.065,
+        37.259,
+        13.607
+      ],
+      "parts": 8
+    },
+    {
+      "id": "newspaper",
+      "number": 61,
+      "title": "Editorial offices",
+      "reference_id": "capital",
+      "view": [
+        32,
+        19
+      ],
+      "place": "The capital",
+      "category": "city",
+      "candidate_part": null,
+      "model": "models/newspaper.glb",
+      "triangles": 18032,
+      "size_m": [
+        25.321,
+        18.365,
+        21.949
+      ],
+      "parts": 8
+    },
+    {
+      "id": "bookshop",
+      "number": 62,
+      "title": "Corner bookshop",
+      "reference_id": "novo_varosd",
+      "view": [
+        43,
+        19
+      ],
+      "place": "Novo Varosd",
+      "category": "city",
+      "candidate_part": null,
+      "model": "models/bookshop.glb",
+      "triangles": 27728,
+      "size_m": [
+        16.793,
+        14.273,
+        19.872
+      ],
+      "parts": 8
+    },
+    {
+      "id": "college",
+      "number": 63,
+      "title": "Technical college",
+      "reference_id": "novo_varosd",
+      "view": [
+        32,
+        19
+      ],
+      "place": "Novo Varosd",
+      "category": "city",
+      "candidate_part": null,
+      "model": "models/college.glb",
+      "triangles": 24784,
+      "size_m": [
+        43.877,
+        32.995,
+        13.652
+      ],
+      "parts": 7
+    },
+    {
+      "id": "tram_depot",
+      "number": 64,
+      "title": "Tram depot",
+      "reference_id": "capital",
+      "view": [
+        37,
+        19
+      ],
+      "place": "The capital",
+      "category": "city",
+      "candidate_part": null,
+      "model": "models/tram_depot.glb",
+      "triangles": 24504,
+      "size_m": [
+        34.608,
+        33.808,
+        8.757
+      ],
+      "parts": 7
+    },
+    {
+      "id": "tanya",
+      "number": 65,
+      "title": "Tanya farmhouse",
+      "reference_id": null,
+      "view": [
+        32,
+        19
+      ],
+      "place": "Collective farm",
+      "category": "farm",
+      "candidate_part": "house",
+      "model": "models/tanya.glb",
+      "triangles": 9640,
+      "size_m": [
+        18.26,
+        13.629,
+        6.801
+      ],
+      "parts": 6
+    },
+    {
+      "id": "raised_store",
+      "number": 66,
+      "title": "Staddle granary",
+      "reference_id": null,
+      "view": [
+        39,
+        19
+      ],
+      "place": "Collective farm",
+      "category": "farm",
+      "candidate_part": null,
+      "model": "models/raised_store.glb",
+      "triangles": 4604,
+      "size_m": [
+        14.212,
+        8.885,
+        7.29
+      ],
+      "parts": 6
+    },
+    {
+      "id": "corn_crib",
+      "number": 67,
+      "title": "Slatted maize crib",
+      "reference_id": null,
+      "view": [
+        36,
+        19
+      ],
+      "place": "Collective farm",
+      "category": "farm",
+      "candidate_part": null,
+      "model": "models/corn_crib.glb",
+      "triangles": 5620,
+      "size_m": [
+        17.586,
+        4.349,
+        5.232
+      ],
+      "parts": 3
+    },
+    {
+      "id": "tobacco",
+      "number": 68,
+      "title": "Tobacco curing barn",
+      "reference_id": null,
+      "view": [
+        32,
+        19
+      ],
+      "place": "Collective farm",
+      "category": "farm",
+      "candidate_part": "barn",
+      "model": "models/tobacco.glb",
+      "triangles": 11324,
+      "size_m": [
+        22.875,
+        9.207,
+        13.761
+      ],
+      "parts": 5
+    },
+    {
+      "id": "hay_shed",
+      "number": 69,
+      "title": "Open hay shed",
+      "reference_id": null,
+      "view": [
+        28,
+        19
+      ],
+      "place": "Collective farm",
+      "category": "farm",
+      "candidate_part": null,
+      "model": "models/hay_shed.glb",
+      "triangles": 3844,
+      "size_m": [
+        24.982,
+        10.886,
+        7.724
+      ],
+      "parts": 3
+    },
+    {
+      "id": "implement",
+      "number": 70,
+      "title": "Machine shelter",
+      "reference_id": null,
+      "view": [
+        40,
+        19
+      ],
+      "place": "Collective farm",
+      "category": "farm",
+      "candidate_part": "barn",
+      "model": "models/implement.glb",
+      "triangles": 2772,
+      "size_m": [
+        28.512,
+        12.071,
+        7.319
+      ],
+      "parts": 2
+    },
+    {
+      "id": "tractor_shop",
+      "number": 71,
+      "title": "Tractor repair shop",
+      "reference_id": null,
+      "view": [
+        32,
+        19
+      ],
+      "place": "Collective farm",
+      "category": "farm",
+      "candidate_part": "industrial",
+      "model": "models/tractor_shop.glb",
+      "triangles": 8556,
+      "size_m": [
+        29.647,
+        13.049,
+        8.141
+      ],
+      "parts": 7
+    },
+    {
+      "id": "creamery",
+      "number": 72,
+      "title": "Milk collection room",
+      "reference_id": null,
+      "view": [
+        37,
+        19
+      ],
+      "place": "Collective farm",
+      "category": "farm",
+      "candidate_part": null,
+      "model": "models/creamery.glb",
+      "triangles": 5944,
+      "size_m": [
+        18.347,
+        11.393,
+        7.571
+      ],
+      "parts": 6
+    },
+    {
+      "id": "cowshed",
+      "number": 73,
+      "title": "Dairy cowshed",
+      "reference_id": null,
+      "view": [
+        42,
+        19
+      ],
+      "place": "Collective farm",
+      "category": "farm",
+      "candidate_part": "barn",
+      "model": "models/cowshed.glb",
+      "triangles": 12752,
+      "size_m": [
+        40.316,
+        16.602,
+        8.958
+      ],
+      "parts": 6
+    },
+    {
+      "id": "stable",
+      "number": 74,
+      "title": "Horse stable",
+      "reference_id": null,
+      "view": [
+        29,
+        19
+      ],
+      "place": "Collective farm",
+      "category": "farm",
+      "candidate_part": "barn",
+      "model": "models/stable.glb",
+      "triangles": 6880,
+      "size_m": [
+        24.686,
+        10.52,
+        10.579
+      ],
+      "parts": 7
+    },
+    {
+      "id": "poultry",
+      "number": 75,
+      "title": "Poultry house",
+      "reference_id": null,
+      "view": [
+        32,
+        19
+      ],
+      "place": "Collective farm",
+      "category": "farm",
+      "candidate_part": "barn",
+      "model": "models/poultry.glb",
+      "triangles": 6432,
+      "size_m": [
+        27.3,
+        10.738,
+        6.14
+      ],
+      "parts": 6
+    },
+    {
+      "id": "glasshouse",
+      "number": 76,
+      "title": "Market garden glasshouse",
+      "reference_id": null,
+      "view": [
+        42,
+        19
+      ],
+      "place": "Collective farm",
+      "category": "farm",
+      "candidate_part": null,
+      "model": "models/glasshouse.glb",
+      "triangles": 5664,
+      "size_m": [
+        18.196,
+        22.851,
+        4.549
+      ],
+      "parts": 1
+    },
+    {
+      "id": "feed_mill",
+      "number": 77,
+      "title": "Feed mixing tower",
+      "reference_id": null,
+      "view": [
+        36,
+        15
+      ],
+      "place": "Collective farm",
+      "category": "farm",
+      "candidate_part": null,
+      "model": "models/feed_mill.glb",
+      "triangles": 13988,
+      "size_m": [
+        26.169,
+        9.469,
+        16.467
+      ],
+      "parts": 6
+    },
+    {
+      "id": "packing",
+      "number": 78,
+      "title": "Fruit packing house",
+      "reference_id": null,
+      "view": [
+        32,
+        19
+      ],
+      "place": "Collective farm",
+      "category": "farm",
+      "candidate_part": null,
+      "model": "models/packing.glb",
+      "triangles": 4800,
+      "size_m": [
+        23.051,
+        18.519,
+        7.64
+      ],
+      "parts": 8
+    },
+    {
+      "id": "winery",
+      "number": 79,
+      "title": "Cooperative winery",
+      "reference_id": null,
+      "view": [
+        37,
+        19
+      ],
+      "place": "Collective farm",
+      "category": "farm",
+      "candidate_part": null,
+      "model": "models/winery.glb",
+      "triangles": 16860,
+      "size_m": [
+        28.075,
+        11.647,
+        14.249
+      ],
+      "parts": 7
+    },
+    {
+      "id": "accounts",
+      "number": 80,
+      "title": "Farm accounts office",
+      "reference_id": null,
+      "view": [
+        32,
+        19
+      ],
+      "place": "Collective farm",
+      "category": "farm",
+      "candidate_part": null,
+      "model": "models/accounts.glb",
+      "triangles": 5744,
+      "size_m": [
+        17.974,
+        11.314,
+        7.063
+      ],
+      "parts": 8
+    },
+    {
+      "id": "windmill",
+      "number": 81,
+      "title": "Tower windmill",
+      "reference_id": null,
+      "view": [
+        24,
+        13
+      ],
+      "place": "Collective farm",
+      "category": "farm",
+      "candidate_part": null,
+      "model": "models/windmill.glb",
+      "triangles": 3864,
+      "size_m": [
+        16.408,
+        9.852,
+        18.526
+      ],
+      "parts": 2
+    },
+    {
+      "id": "pumps",
+      "number": 82,
+      "title": "Irrigation pump house",
+      "reference_id": null,
+      "view": [
+        32,
+        19
+      ],
+      "place": "Collective farm",
+      "category": "farm",
+      "candidate_part": null,
+      "model": "models/pumps.glb",
+      "triangles": 5320,
+      "size_m": [
+        16.111,
+        7.922,
+        8.481
+      ],
+      "parts": 6
+    },
+    {
+      "id": "sawmill",
+      "number": 83,
+      "title": "Riverside sawmill",
+      "reference_id": "dravec",
+      "view": [
+        38,
+        19
+      ],
+      "place": "Dravec",
+      "category": "industrial",
+      "candidate_part": null,
+      "model": "models/sawmill.glb",
+      "triangles": 8884,
+      "size_m": [
+        31.061,
+        16.477,
+        16.568
+      ],
+      "parts": 10
+    },
+    {
+      "id": "kiln",
+      "number": 84,
+      "title": "Brick kiln",
+      "reference_id": "belozem",
+      "view": [
+        32,
+        13
+      ],
+      "place": "Belozem",
+      "category": "industrial",
+      "candidate_part": null,
+      "model": "models/kiln.glb",
+      "triangles": 14920,
+      "size_m": [
+        28.08,
+        12.834,
+        28.065
+      ],
+      "parts": 6
+    },
+    {
+      "id": "glassworks",
+      "number": 85,
+      "title": "Glassworks furnace hall",
+      "reference_id": "csepely_works",
+      "view": [
+        35,
+        19
+      ],
+      "place": "Csepely works",
+      "category": "industrial",
+      "candidate_part": "industrial",
+      "model": "models/glassworks.glb",
+      "triangles": 21380,
+      "size_m": [
+        33.733,
+        15.658,
+        19.21
+      ],
+      "parts": 7
+    },
+    {
+      "id": "water_tower",
+      "number": 86,
+      "title": "Municipal water tower",
+      "reference_id": "kesmark",
+      "view": [
+        31,
+        13
+      ],
+      "place": "Kesmark",
+      "category": "industrial",
+      "candidate_part": null,
+      "model": "models/water_tower.glb",
+      "triangles": 4840,
+      "size_m": [
+        18.266,
+        18.266,
+        39.555
+      ],
+      "parts": 2
+    },
+    {
+      "id": "flour_mill",
+      "number": 87,
+      "title": "Flour mill",
+      "reference_id": "mezovar",
+      "view": [
+        29,
+        19
+      ],
+      "place": "Mezovar",
+      "category": "industrial",
+      "candidate_part": null,
+      "model": "models/flour_mill.glb",
+      "triangles": 24720,
+      "size_m": [
+        27.882,
+        14.949,
+        20.114
+      ],
+      "parts": 9
+    },
+    {
+      "id": "cold_store",
+      "number": 88,
+      "title": "Rail cold store",
+      "reference_id": "capital_port",
+      "view": [
+        32,
+        19
+      ],
+      "place": "The capital's river port",
+      "category": "industrial",
+      "candidate_part": "industrial",
+      "model": "models/cold_store.glb",
+      "triangles": 5604,
+      "size_m": [
+        33.735,
+        25.18,
+        9.099
+      ],
+      "parts": 8
+    },
+    {
+      "id": "wharf",
+      "number": 89,
+      "title": "Quayside warehouse",
+      "reference_id": "capital_port",
+      "view": [
+        40,
+        19
+      ],
+      "place": "The capital's river port",
+      "category": "industrial",
+      "candidate_part": "industrial",
+      "model": "models/wharf.glb",
+      "triangles": 14652,
+      "size_m": [
+        36.401,
+        19.363,
+        15.03
+      ],
+      "parts": 8
+    },
+    {
+      "id": "vehicle_hall",
+      "number": 90,
+      "title": "Vehicle assembly bays",
+      "reference_id": "vehicle_works",
+      "view": [
+        38,
+        19
+      ],
+      "place": "The vehicle works",
+      "category": "industrial",
+      "candidate_part": "industrial",
+      "model": "models/vehicle_hall.glb",
+      "triangles": 16396,
+      "size_m": [
+        34.472,
+        38.261,
+        13.336
+      ],
+      "parts": 8
+    },
+    {
+      "id": "press_shop",
+      "number": 91,
+      "title": "Heavy press shop",
+      "reference_id": "vehicle_works",
+      "view": [
+        35,
+        19
+      ],
+      "place": "The vehicle works",
+      "category": "industrial",
+      "candidate_part": "industrial",
+      "model": "models/press_shop.glb",
+      "triangles": 25416,
+      "size_m": [
+        38.66,
+        31.851,
+        14.98
+      ],
+      "parts": 7
+    },
+    {
+      "id": "weaving",
+      "number": 92,
+      "title": "Weaving sheds",
+      "reference_id": "saldanj",
+      "view": [
+        32,
+        19
+      ],
+      "place": "Saldanj",
+      "category": "industrial",
+      "candidate_part": "industrial",
+      "model": "models/weaving.glb",
+      "triangles": 20800,
+      "size_m": [
+        33.289,
+        28.187,
+        21.703
+      ],
+      "parts": 6
+    },
+    {
+      "id": "hydro",
+      "number": 93,
+      "title": "Hydroelectric turbine hall",
+      "reference_id": "rava_dam",
+      "view": [
+        37,
+        19
+      ],
+      "place": "The Rava dam above Dravec",
+      "category": "industrial",
+      "candidate_part": null,
+      "model": "models/hydro.glb",
+      "triangles": 9612,
+      "size_m": [
+        36.736,
+        24.024,
+        14.84
+      ],
+      "parts": 6
+    },
+    {
+      "id": "screening",
+      "number": 94,
+      "title": "Coal screening plant",
+      "reference_id": "kesmark_sugar",
+      "view": [
+        39,
+        19
+      ],
+      "place": "Kesmark sugar factory",
+      "category": "industrial",
+      "candidate_part": null,
+      "model": "models/screening.glb",
+      "triangles": 8736,
+      "size_m": [
+        33.226,
+        11.097,
+        16.152
+      ],
+      "parts": 8
+    },
+    {
+      "id": "filter_house",
+      "number": 95,
+      "title": "Water filtration house",
+      "reference_id": "dravec",
+      "view": [
+        32,
+        19
+      ],
+      "place": "Dravec",
+      "category": "industrial",
+      "candidate_part": null,
+      "model": "models/filter_house.glb",
+      "triangles": 16064,
+      "size_m": [
+        34.512,
+        12.153,
+        9.386
+      ],
+      "parts": 6
+    },
+    {
+      "id": "foundry",
+      "number": 96,
+      "title": "Iron foundry",
+      "reference_id": "csepely_works",
+      "view": [
+        36,
+        19
+      ],
+      "place": "Csepely works",
+      "category": "industrial",
+      "candidate_part": null,
+      "model": "models/foundry.glb",
+      "triangles": 17024,
+      "size_m": [
+        33.243,
+        19.415,
+        27.104
+      ],
+      "parts": 7
+    },
+    {
+      "id": "blending",
+      "number": 97,
+      "title": "Blending house",
+      "reference_id": "chemical_works",
+      "view": [
+        35,
+        19
+      ],
+      "place": "The chemical works by the refinery",
+      "category": "industrial",
+      "candidate_part": null,
+      "model": "models/blending.glb",
+      "triangles": 12576,
+      "size_m": [
+        26.955,
+        13.482,
+        12.55
+      ],
+      "parts": 7
+    },
+    {
+      "id": "weighbridge",
+      "number": 98,
+      "title": "Weighbridge office",
+      "reference_id": "capital_port",
+      "view": [
+        41,
+        19
+      ],
+      "place": "The capital's river port",
+      "category": "industrial",
+      "candidate_part": null,
+      "model": "models/weighbridge.glb",
+      "triangles": 4808,
+      "size_m": [
+        23.86,
+        11.871,
+        5.478
+      ],
+      "parts": 6
+    },
+    {
+      "id": "repair_hall",
+      "number": 99,
+      "title": "Rail repair hall",
+      "reference_id": "nv_station",
+      "view": [
+        41,
+        19
+      ],
+      "place": "Novo Varosd station",
+      "category": "industrial",
+      "candidate_part": "industrial",
+      "model": "models/repair_hall.glb",
+      "triangles": 17900,
+      "size_m": [
+        23.261,
+        42.168,
+        14.574
+      ],
+      "parts": 5
+    },
+    {
+      "id": "spinning_mill",
+      "number": 100,
+      "title": "Spinning mill",
+      "reference_id": "kesmark_sugar",
+      "view": [
+        31,
+        19
+      ],
+      "place": "Kesmark sugar factory",
+      "category": "industrial",
+      "candidate_part": null,
+      "model": "models/spinning_mill.glb",
+      "triangles": 46404,
+      "size_m": [
+        35.475,
+        19.468,
+        29.456
+      ],
+      "parts": 10
+    }
+  ]
+}
