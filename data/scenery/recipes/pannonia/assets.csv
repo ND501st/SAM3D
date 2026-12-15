@@ -1,0 +1,373 @@
+key,id,title,zones,slot,requires,axis
+B001,longhouse,Porch longhouse,village town city,house,,+X
+B002,kocka,Kádár cube,village town city,house,,-Y
+B003,church,Parish church,village,civic,parish,+X
+B004,market,Market street shop,town,retail,market,-Y
+B005,flats,Five-storey flats,town city,flats,storeys_5,-Y
+B006,barn,Livestock shed,farm,barn,,-Y
+B007,silos,Grain elevator,farm station,grain,silo_pad,-Y
+B008,works,Engineering hall,industrial,hall,csepely_works,-Y
+B009,boiler,Sugar works boiler house,industrial,utility,boiler_plant,-Y
+B010,orchard,Orchard cottage,village town city,house,,-Y
+B011,riverside,Reed cutter’s house,village town city,house,,-Y
+B012,twin_gable,Twin gable house,village town city,house,,-Y
+B013,press_house,Hillside press house,village farm,farm_shop,vineyard,-Y
+B014,bungalow,Garden bungalow,village town city,house,,-Y
+B015,sunroom,Veranda house,village town city,house,,-Y
+B016,field_villa,Cross-wing villa,village town city,house,,-Y
+B017,railway_duplex,Railway duplex,village town city,house,rail,-Y
+B018,school,Village school,village,civic,school,-Y
+B019,post_office,Village post office,village,civic,post,-Y
+B020,chapel,Wayside chapel,village,civic,chapel,-Y
+B021,fire_hall,Volunteer fire hall,village,civic,fire_station,-Y
+B022,inn,Village inn,village,civic,inn,-Y
+B023,meeting_house,Community hall,village,civic,meeting_hall,-Y
+B024,halt,Branch-line halt,village station,halt,rail polany,-Y
+B025,millwheel,Watermill,village,mill,millrace,-Y
+B026,almshouse,Parish almshouse,village,civic,almshouse,-Y
+B027,town_hall,Town hall,town,civic,town_hall,-Y
+B028,station,Railway station,station,station,rail kesmark_station,-Y
+B029,butcher,Butcher’s shop,town city,retail,shopping_street,-Y
+B030,bakery,Bakers’ row,town city,retail,shopping_street,-Y
+B031,pharmacy,Corner pharmacy,town city,retail,shopping_street,-Y
+B032,cinema,Cinema,town,civic,cinema,-Y
+B033,hotel,Riverside hotel,town,civic,hotel,-Y
+B034,merchant,Arcaded merchant house,town city,retail,shopping_street,-Y
+B035,library,Public library,town,civic,library,-Y
+B036,goods_shed,Timber goods shed,station,freight,rail,-Y
+B037,exchange,Telegraph exchange,town,civic,exchange,-Y
+B038,cafe,Confectioner’s café,town city,retail,shopping_street,-Y
+B039,bank,District bank,town,civic,bank,-Y
+B040,toll_house,Market toll house,town,toll,historic_bridge,-Y
+B041,carriage,Inn with carriage gate,town city,retail,shopping_street,-Y
+B042,store,Cooperative department store,town city,retail,shopping_street,-Y
+B043,signal_box,Railway signal box,station,signal,rail,-Y
+B044,club,Workers’ club,town,civic,club,-Y
+B045,clockmaker,Clockmaker’s house,town city,retail,shopping_street,-Y
+B046,tower_flats,Ten-storey tower,city,flats,high_rise storeys_10,-Y
+B047,walkway,Gallery access flats,town city,flats,storeys_4,-Y
+B048,terrace_flats,Stepped workers’ flats,town city,flats,storeys_6,-Y
+B049,tenement,Boulevard tenement,town city,flats,storeys_4,-Y
+B050,courtyard,Courtyard apartments,town city,flats,storeys_3,-Y
+B051,dormitory,Student residence,city,flats,campus storeys_6,-Y
+B052,hospital,District hospital,city,civic,hospital,-Y
+B053,district_office,District council,city,civic,district_office,-Y
+B054,terminus,Main railway concourse,station,station,rail city_terminal novo_varosd,-Y
+B055,playhouse,City playhouse,city,civic,theatre,-Y
+B056,thermal_baths,Municipal bathhouse,city,civic,spa,-Y
+B057,pool,Indoor swimming hall,city,civic,pool,-Y
+B058,grand_hotel,Metropolitan hotel,city,civic,hotel,-Y
+B059,bus_station,Central bus terminal,city,transport,bus_terminal,-Y
+B060,central_market,Central food market,city,civic,market,-Y
+B061,newspaper,Editorial offices,city,civic,press,-Y
+B062,bookshop,Corner bookshop,city,civic,bookshop,-Y
+B063,college,Technical college,city,civic,college,-Y
+B064,tram_depot,Tram depot,city,transport,tram,-Y
+B065,tanya,Tanya farmhouse,farm,farm_home,,-Y
+B066,raised_store,Staddle granary,farm,store,,-Y
+B067,corn_crib,Slatted maize crib,farm,store,,-Y
+B068,tobacco,Tobacco curing barn,farm,barn,tobacco,-Y
+B069,hay_shed,Open hay shed,farm,barn,,-Y
+B070,implement,Machine shelter,farm,barn,,-Y
+B071,tractor_shop,Tractor repair shop,farm,workshop,machinery,-Y
+B072,creamery,Milk collection room,farm,dairy,dairy,-Y
+B073,cowshed,Dairy cowshed,farm,barn,cattle,-Y
+B074,stable,Horse stable,farm,barn,,-Y
+B075,poultry,Poultry house,farm,barn,,-Y
+B076,glasshouse,Market garden glasshouse,farm,cooperative,horticulture,-Y
+B077,feed_mill,Feed mixing tower,farm,cooperative,feed,-Y
+B078,packing,Fruit packing house,farm,cooperative,packing,-Y
+B079,winery,Cooperative winery,farm,cooperative,vineyard,-Y
+B080,accounts,Farm accounts office,farm,cooperative,cooperative_office,-Y
+B081,windmill,Tower windmill,farm,cooperative,windmill,-Y
+B082,pumps,Irrigation pump house,farm,cooperative,irrigation,-Y
+B083,sawmill,Riverside sawmill,industrial,plant,sawmill water,-Y
+B084,kiln,Brick kiln,industrial,plant,brickworks,-Y
+B085,glassworks,Glassworks furnace hall,industrial,plant,glassworks,-Y
+B086,water_tower,Municipal water tower,industrial,plant,water_tower,-Y
+B087,flour_mill,Flour mill,industrial,plant,flour,-Y
+B088,cold_store,Rail cold store,industrial,plant,cold_store,-Y
+B089,wharf,Quayside warehouse,industrial,plant,wharf water,-Y
+B090,vehicle_hall,Vehicle assembly bays,industrial,hall,,-Y
+B091,press_shop,Heavy press shop,industrial,hall,,-Y
+B092,weaving,Weaving sheds,industrial,plant,textiles,-Y
+B093,hydro,Hydroelectric turbine hall,industrial,plant,dam water,-Y
+B094,screening,Coal screening plant,industrial,plant,quarry,-Y
+B095,filter_house,Water filtration house,industrial,plant,waterworks,-Y
+B096,foundry,Iron foundry,industrial,plant,foundry,-Y
+B097,blending,Blending house,industrial,plant,blending,-Y
+B098,weighbridge,Weighbridge office,industrial,plant,weighbridge,-Y
+B099,repair_hall,Rail repair hall,industrial,hall,,-Y
+B100,spinning_mill,Spinning mill,industrial,plant,spinning,-Y
+P001,p001_round_hay_bale,Round hay bale,farm,harvest,,-Y
+P002,p002_tied_straw_brick,Tied straw brick,farm,harvest,,-Y
+P003,p003_rye_sheaf,Rye sheaf,farm,harvest,sheaves,-Y
+P004,p004_haycock,Haycock,farm,harvest,,-Y
+P005,p005_wheat_stook,Wheat stook,farm,harvest,sheaves,-Y
+P006,p006_field_drying_rack,Field drying rack,farm,harvest,,-Y
+P007,p007_beet_hopper,Beet hopper,farm,harvest,beet,-Y
+P008,p008_pumpkin_patch,Pumpkin patch,farm village,garden,vegetables,-Y
+P009,p009_grain_spill,Grain spill,farm,harvest,grain,-Y
+P010,p010_tied_feed_sack,Tied feed sack,farm,harvest,,-Y
+P011,p011_seed_sacks_on_skid,Seed sacks on skid,farm,harvest,,-Y
+P012,p012_maize_drying_screen,Maize drying screen,farm,harvest,,-Y
+P013,p013_manure_heap,Manure heap,farm,rear,livestock,-Y
+P014,p014_compost_bay,Compost bay,village farm,rear,,-Y
+P015,p015_cattle_manger,Cattle manger,farm,livestock,livestock,-Y
+P016,p016_milk_churn,Milk churn,farm,yard,dairy,-Y
+P017,p017_orchard_hive,Orchard hive,farm village,garden,orchard,-Y
+P018,p018_field_scarecrow,Field scarecrow,farm,garden,vegetables,-Y
+P019,p019_farm_barrow,Farm barrow,farm village,yard,,-Y
+P020,p020_watering_trough,Watering trough,farm,livestock,livestock,-Y
+P021,p021_picket_fence,Picket fence,village town,panel,,-Y
+P022,p022_closeboard_screen,Closeboard screen,village town,panel,,-Y
+P023,p023_split_rail_fence,Split rail fence,farm,panel,,-Y
+P024,p024_woven_willow_hurdle,Woven willow hurdle,village town,panel,,-Y
+P025,p025_stock_wire_fence,Stock wire fence,farm,panel,,-Y
+P026,p026_chain_link_panel,Chain link panel,industrial station,panel,,-Y
+P027,p027_garden_railing,Garden railing,village town city,panel,,-Y
+P028,p028_paddock_gate,Paddock gate,farm,gate,paddock,-Y
+P029,p029_double_yard_gate,Double yard gate,village farm,gate,yard_entry,-Y
+P030,p030_garden_wicket,Garden wicket,village town city,gate,foot_entry,-Y
+P031,p031_sliding_depot_gate,Sliding depot gate,industrial station,gate,depot_entry,-Y
+P032,p032_stone_boundary_wall,Stone boundary wall,village town city,panel,,-Y
+P033,p033_brick_garden_wall,Brick garden wall,village town city,panel,,-Y
+P034,p034_precast_panel_fence,Precast panel fence,industrial station,panel,,-Y
+P035,p035_roadside_guardrail,Roadside guardrail,road,barrier,guardrail,-Y
+P036,p036_cross_braced_barrier,Cross braced barrier,road,barrier,closed,-Y
+P037,p037_pedestrian_stile,Pedestrian stile,farm,gate,stile,-Y
+P038,p038_orchard_trellis,Orchard trellis,farm village,garden,orchard,-Y
+P039,p039_folding_livestock_pen,Folding livestock pen,farm,livestock,livestock,-Y
+P040,p040_estate_entrance,Estate entrance,town city,gate,estate,-Y
+P041,p041_park_lantern,Park lantern,town city,lamp,promenade,-Y
+P042,p042_twin_boulevard_lamps,Twin boulevard lamps,city,lamp,,-Y
+P043,p043_gooseneck_street_lamp,Gooseneck street lamp,village town,lamp,,-Y
+P044,p044_concrete_avenue_light,Concrete avenue light,town city,lamp,,-Y
+P045,p045_square_yard_floodlight,Square yard floodlight,farm industrial,service,,-Y
+P046,p046_rail_platform_lamps,Rail platform lamps,station,platform,rail,-Y
+P047,p047_globe_promenade_lamp,Globe promenade lamp,town city,lamp,promenade,-Y
+P048,p048_three_arm_candelabrum,Three arm candelabrum,town city,lamp,promenade,-Y
+P049,p049_short_path_light,Short path light,town city,visitor,,-Y
+P050,p050_workshop_tripod_light,Workshop tripod light,farm industrial,service,workshop,-Y
+P051,p051_timber_utility_pole,Timber utility pole,village farm road,pole,,-Y
+P052,p052_concrete_line_pole,Concrete line pole,town city industrial,pole,,-Y
+P053,p053_telegraph_crossarms,Telegraph crossarms,station,pole,rail,-Y
+P054,p054_pole_transformer,Pole transformer,village town city farm industrial station,pole,transformer,-Y
+P055,p055_street_junction_cabinet,Street junction cabinet,town city,visitor,,-Y
+P056,p056_meter_pedestal,Meter pedestal,village town city farm industrial station,service,,-Y
+P057,p057_cast_iron_hydrant,Cast iron hydrant,town city,visitor,,-Y
+P058,p058_village_hand_pump,Village hand pump,village,visitor,,-Y
+P059,p059_water_standpipe,Water standpipe,village farm,yard,,-Y
+P060,p060_drain_inspection_cover,Drain inspection cover,industrial station,service,,-Y
+P061,p061_octagonal_stop,Octagonal stop,road,sign,stop,-Y
+P062,p062_give_way_triangle,Give way triangle,road,sign,yield,-Y
+P063,p063_no_entry_disc,No entry disc,road,sign,no_entry,-Y
+P064,p064_village_speed_limit,Village speed limit,road,sign,speed_50,-Y
+P065,p065_priority_diamond,Priority diamond,road,sign,priority,-Y
+P066,p066_parking_marker,Parking marker,road,sign,parking,-Y
+P067,p067_one_way_arrow,One way arrow,road,sign,one_way_right,-Y
+P068,p068_crossroads_fingerpost,Crossroads fingerpost,road,sign,kesmark_vrbice_lazne,-Y
+P069,p069_town_name_board,Town name board,town,sign,kesmark_entry,-Y
+P070,p070_kilometre_stone,Kilometre stone,road,sign,km_27,-Y
+P071,p071_railway_crossbuck,Railway crossbuck,road,sign,level_crossing,-Y
+P072,p072_bus_timetable,Bus timetable,village town city,sign,bus_stop,-Y
+P073,p073_tram_stop_flag,Tram stop flag,city,sign,tram_3_7,-Y
+P074,p074_platform_number,Platform number,station,sign,platforms_1_2,-Y
+P075,p075_lane_name_plates,Lane name plates,village town city,sign,malom_fenyo,-Y
+P076,p076_farm_shop_sandwich_board,Farm shop sandwich board,farm,sign,farm_shop,-Y
+P077,p077_community_notice_board,Community notice board,village town city,sign,notice,-Y
+P078,p078_road_chevrons,Road chevrons,road,sign,sharp_bend,-Y
+P079,p079_service_station_pylon,Service station pylon,town city,sign,petrol,-Y
+P080,p080_market_clock,Market clock,town city,sign,market,-Y
+P081,p081_open_fruit_crate,Open fruit crate,farm town city,goods,produce,-Y
+P082,p082_diagonal_shipping_crate,Diagonal shipping crate,industrial station,goods,,-Y
+P083,p083_apple_lug,Apple lug,farm town city,goods,produce,-Y
+P084,p084_bottle_crate,Bottle crate,town city farm,goods,drinks,-Y
+P085,p085_stacking_steel_cage,Stacking steel cage,industrial station,goods,,-Y
+P086,p086_tea_chest,Tea chest,industrial station,goods,,-Y
+P087,p087_twine_parcel,Twine parcel,station town,counter,parcel_desk,-Y
+P088,p088_open_carton,Open carton,station town,counter,parcel_desk,-Y
+P089,p089_archive_box,Archive box,station town,counter,parcel_desk,-Y
+P090,p090_tin_toolbox,Tin toolbox,farm industrial,counter,bench,-Y
+P091,p091_travelling_trunk,Travelling trunk,station town,counter,parcel_desk,-Y
+P092,p092_wine_barrel,Wine barrel,farm,goods,vineyard,-Y
+P093,p093_pickling_tub,Pickling tub,village farm,rear,,-Y
+P094,p094_oil_drum,Oil drum,farm industrial,service,machinery,-Y
+P095,p095_lidded_paint_tin,Lidded paint tin,farm industrial,counter,bench,-Y
+P096,p096_wicker_hamper,Wicker hamper,farm town city,goods,produce,-Y
+P097,p097_export_pallet,Export pallet,industrial station,goods,,-Y
+P098,p098_strapped_cartons,Strapped cartons,industrial station,goods,,-Y
+P099,p099_machinery_packing_case,Machinery packing case,industrial station,goods,,-Y
+P100,p100_glass_transport_rack,Glass transport rack,industrial,goods,glassworks,-Y
+P101,p101_felled_trunk,Felled trunk,industrial,stock,sawmill,-Y
+P102,p102_sawlog_pyramid,Sawlog pyramid,industrial,stock,sawmill,-Y
+P103,p103_split_firewood_stack,Split firewood stack,village farm,rear,,-Y
+P104,p104_round_woodpile,Round woodpile,village farm,rear,,-Y
+P105,p105_chopping_block,Chopping block,village farm,rear,,-Y
+P106,p106_rooted_stump,Rooted stump,village farm,garden,,-Y
+P107,p107_branch_bundle,Branch bundle,village farm,rear,,-Y
+P108,p108_kindling_basket,Kindling basket,village farm,visitor,,-Y
+P109,p109_sawhorse,Sawhorse,farm industrial,stock,,-Y
+P110,p110_plank_stack,Plank stack,farm industrial,stock,,-Y
+P111,p111_rail_sleepers,Rail sleepers,station,stock,rail,-Y
+P112,p112_fence_stake_bundle,Fence stake bundle,farm,rear,,-Y
+P113,p113_timber_offcuts,Timber offcuts,farm industrial,stock,,-Y
+P114,p114_covered_log_rack,Covered log rack,village farm,rear,,-Y
+P115,p115_wood_cable_reel,Wood cable reel,farm industrial,stock,,-Y
+P116,p116_ladder,Ladder,farm industrial,wall,lean,-Y
+P117,p117_folding_stepladder,Folding stepladder,farm industrial,service,,-Y
+P118,p118_hay_wagon_wheel,Hay wagon wheel,farm,rear,,-Y
+P119,p119_garden_poles,Garden poles,farm,rear,,-Y
+P120,p120_sawmill_cradle,Sawmill cradle,industrial,stock,sawmill,-Y
+P121,p121_coal_pile,Coal pile,industrial station,stock,coal,-Y
+P122,p122_coal_bunker,Coal bunker,industrial station,stock,coal,-Y
+P123,p123_coal_scuttle,Coal scuttle,village farm,rear,coal,-Y
+P124,p124_briquette_stack,Briquette stack,industrial station,stock,coal,-Y
+P125,p125_gravel_windrow,Gravel windrow,industrial,stock,aggregate,-Y
+P126,p126_sand_bank,Sand bank,industrial,stock,aggregate,-Y
+P127,p127_crushed_limestone_bay,Crushed limestone bay,industrial,stock,aggregate,-Y
+P128,p128_river_boulders,River boulders,industrial,stock,aggregate,-Y
+P129,p129_excavated_earth,Excavated earth,industrial,stock,aggregate,-Y
+P130,p130_brick_rubble,Brick rubble,industrial,stock,aggregate,-Y
+P131,p131_ash_heap,Ash heap,industrial,stock,boiler_plant,-Y
+P132,p132_slag_mound,Slag mound,industrial,stock,foundry,-Y
+P133,p133_scrap_iron_bin,Scrap iron bin,industrial,stock,machinery,-Y
+P134,p134_tyre_dump,Tyre dump,industrial,stock,machinery,-Y
+P135,p135_broken_paving,Broken paving,industrial,stock,aggregate,-Y
+P136,p136_leaf_drift,Leaf drift,village town city,rear,autumn,-Y
+P137,p137_peat_stack,Peat stack,farm,rear,peat,-Y
+P138,p138_sawdust_pile,Sawdust pile,industrial,stock,sawmill,-Y
+P139,p139_skip_of_spoil,Skip of spoil,industrial,stock,aggregate,-Y
+P140,p140_potato_clamp,Potato clamp,farm,harvest,potatoes,-Y
+P141,p141_rolled_sheet_coil,Rolled sheet coil,industrial,stock,metal,-Y
+P142,p142_i_beam_pack,I beam pack,industrial,stock,metal,-Y
+P143,p143_channel_sections,Channel sections,industrial,stock,metal,-Y
+P144,p144_angle_iron_bundle,Angle iron bundle,industrial,stock,metal,-Y
+P145,p145_round_pipe_pyramid,Round pipe pyramid,industrial,stock,metal,-Y
+P146,p146_box_section_bundle,Box section bundle,industrial,stock,metal,-Y
+P147,p147_rebar_cage,Rebar cage,industrial,stock,construction,-Y
+P148,p148_wire_rod_coil,Wire rod coil,industrial,stock,metal,-Y
+P149,p149_stacked_steel_plates,Stacked steel plates,industrial,stock,metal,-Y
+P150,p150_rail_lengths,Rail lengths,station,stock,rail,-Y
+P151,p151_corrugated_sheets,Corrugated sheets,industrial,stock,metal,-Y
+P152,p152_cable_tray,Cable tray,industrial,stock,metal,-Y
+P153,p153_flanged_elbow,Flanged elbow,industrial,stock,pipework,-Y
+P154,p154_valve_spool,Valve spool,industrial,stock,pipework,-Y
+P155,p155_concrete_culverts,Concrete culverts,industrial,stock,construction,-Y
+P156,p156_kerbstone_pallet,Kerbstone pallet,industrial,stock,construction,-Y
+P157,p157_hollow_blocks,Hollow blocks,industrial,stock,construction,-Y
+P158,p158_roof_tile_pallet,Roof tile pallet,industrial,stock,construction,-Y
+P159,p159_pipe_stillage,Pipe stillage,industrial,stock,metal,-Y
+P160,p160_scaffold_bay,Scaffold bay,industrial town city,wall,construction,-Y
+P161,p161_workshop_bench,Workshop bench,farm industrial,service,workshop,-Y
+P162,p162_bench_vice,Bench vice,farm industrial,counter,bench,-Y
+P163,p163_rolling_tool_chest,Rolling tool chest,farm industrial,service,workshop,-Y
+P164,p164_parts_shelving,Parts shelving,farm industrial,service,workshop,-Y
+P165,p165_locker_bank,Locker bank,farm industrial,service,workshop,-Y
+P166,p166_sack_trolley,Sack trolley,industrial station,goods,,-Y
+P167,p167_platform_cart,Platform cart,industrial station,goods,,-Y
+P168,p168_farm_handcart,Farm handcart,farm,yard,,-Y
+P169,p169_hose_reel,Hose reel,farm,yard,,-Y
+P170,p170_coiled_rope,Coiled rope,farm,yard,,-Y
+P171,p171_water_tank,Water tank,farm,yard,,-Y
+P172,p172_wash_basin,Wash basin,village farm,garden,,-Y
+P173,p173_zinc_bucket,Zinc bucket,village farm,garden,,-Y
+P174,p174_watering_can,Watering can,village farm,garden,,-Y
+P175,p175_straw_broom,Straw broom,village farm,wall,lean,-Y
+P176,p176_garden_rake,Garden rake,village farm,wall,lean,-Y
+P177,p177_long_handled_spade,Long handled spade,village farm,wall,lean,-Y
+P178,p178_cart_axle,Cart axle,farm,service,machinery,-Y
+P179,p179_yard_scales,Yard scales,industrial station,goods,,-Y
+P180,p180_drum_trolley,Drum trolley,industrial,goods,machinery,-Y
+P181,p181_park_bench,Park bench,town city,visitor,,-Y
+P182,p182_backless_platform_seat,Backless platform seat,station,platform,rail,-Y
+P183,p183_picnic_table,Picnic table,village town city,garden,park,-Y
+P184,p184_cafe_chair,Cafe chair,town city,terrace,cafe,-Y
+P185,p185_cafe_table,Cafe table,town city,terrace,cafe,-Y
+P186,p186_bicycle_rack,Bicycle rack,town city,visitor,,-Y
+P187,p187_road_bollard,Road bollard,town city,visitor,plaza,-Y
+P188,p188_chain_posts,Chain posts,town city,visitor,plaza,-Y
+P189,p189_street_litter_bin,Street litter bin,town city,visitor,,-Y
+P190,p190_galvanised_dustbin,Galvanised dustbin,village town city,rear,,-Y
+P191,p191_post_box,Post box,village town city,visitor,post,-Y
+P192,p192_public_telephone,Public telephone,town city,visitor,public_square,-Y
+P193,p193_drinking_fountain,Drinking fountain,town city,visitor,public_square,-Y
+P194,p194_concrete_flower_box,Concrete flower box,town city,visitor,,-Y
+P195,p195_geranium_pot,Geranium pot,village town city,visitor,,-Y
+P196,p196_market_awning_stall,Market awning stall,town city,terrace,market,-Y
+P197,p197_striped_parasol,Striped parasol,town city,terrace,cafe,-Y
+P198,p198_clothesline,Clothesline,village town city farm,garden,,-Y
+P199,p199_tree_guard,Tree guard,town city,tree,street_tree,-Y
+P200,p200_village_well,Village well,village farm,yard,well,-Y
+R001,asphalt,Dense asphalt,road path,surface,asphalt,UV
+R002,chipseal,Aged chip seal,road path,surface,chipseal,UV
+R003,concrete,Broomed concrete,road path,surface,concrete,UV
+R004,setts,Granite setts,road path,surface,setts,UV
+R005,cobbles,River cobbles,road path,surface,cobbles,UV
+R006,keramit,Yellow keramit,road path,surface,keramit,UV
+R007,flags,Footway flags,road path,surface,flags,UV
+R008,gravel,Limestone gravel,road path,surface,gravel,UV
+R009,earth,Loess and clay,road path,surface,earth,UV
+R010,loam,Damp loam,road path,surface,loam,UV
+R011,grass,October verge,road path,surface,grass,UV
+R012,litter,Woodland floor,road path,surface,litter,UV
+R013,main,Main road,road,strip,main_road,U
+R014,secondary,Secondary road,road,strip,road,U
+R015,lane,Village lane,road,strip,lane,U
+R016,slabs,Industrial slab road,road,strip,slabs,U
+R017,square,Market street,road,strip,square,U
+R018,screenings,Gravel approach,road,strip,screenings,U
+R019,tramline,Farm double track,road,strip,track,U
+R020,rain,Rutted wet lane,road,strip,wet_track,U
+R021,woodpath,Woodland trail,path,strip,woodland,U
+R022,towpath,Meadow footpath,path,strip,meadow,U
+R023,walk,Town pavement,path,strip,footway,U
+R024,ditch,Verge and ditch,road,strip,swale,U
+R025,cycle_lane,Street cycle lane,road,strip,cycle,U
+R026,shared_path,Divided foot and cycle path,path,strip,shared,U
+R027,straight,Straight,road,node,straight,ports
+R028,bend,Quarter bend,road,node,bend,ports
+R029,dogleg,Offset S bend,road,node,dogleg,ports
+R030,tee,T junction,road,node,tee,ports
+R031,cross,Crossroads,road,node,cross,ports
+R032,fork,Y fork,road,node,fork,ports
+R033,level_crossing,Rail crossing,road,node,level_crossing,ports
+R034,turn,Turning head,road,node,turn,ports
+R035,bay,Lay-by,road,node,bay,ports
+R036,hairpin,Hairpin,road,node,hairpin,ports
+R037,merge,Merging lane,road,node,merge,ports
+R038,stagger,Staggered junction,road,node,stagger,ports
+R039,path_straight,Straight trail,path,node,straight,ports
+R040,path_bend,Trail bend,path,node,bend,ports
+R041,path_meander,Winding path,path,node,meander,ports
+R042,path_fork,Trail fork,path,node,fork,ports
+R043,path_cross,Path crossing,path,node,cross,ports
+R044,path_tee,Path junction,path,node,tee,ports
+R045,path_turn,Woodland clearing,path,node,turn,ports
+R046,path_hairpin,Switchback,path,node,hairpin,ports
+R047,stripe,Single line,road,decal,edge_line,U
+R048,double,Solid and broken,road,decal,no_passing,U
+R049,stop,Stop bar,road,decal,stop,plan
+R050,crossing,Pedestrian crossing,road,decal,zebra,plan
+R051,ahead,Straight arrow,road,decal,straight_only,plan
+R052,left,Left arrow,road,decal,left_only,plan
+R053,right,Right arrow,road,decal,right_only,plan
+R054,split,Ahead or right,road,decal,ahead_right,plan
+R055,yield_mark,Yield triangle,road,decal,yield,plan
+R056,busz,BUSZ lane legend,road,decal,bus_lane,plan
+R057,hatch,Painted island,road,decal,island,plan
+R058,parking,Parking bay,road,decal,parking,plan
+R059,no_stop,No stopping,road,decal,no_stop,U
+R060,no_wait,No waiting,road,decal,no_wait,U
+R061,manhole,Inspection cover,road,decal,manhole,plan
+R062,drain,Storm grate,road,decal,drain,plan
+R063,kerb,Gutter and kerb,road,decal,kerb,U
+R064,patch,Tar repair,road,decal,patch,plan
+R065,pothole,Broken asphalt,road,decal,pothole,plan
+R066,cracks,Branching fractures,road,decal,cracks,plan
+R067,tread,Tractor tread,road,decal,tractor,plan
+R068,skid,Braking marks,road,decal,braking,plan
+R069,puddle,Standing water,road path,decal,puddle,plan
+R070,oil,Oil stain,road,decal,oil,plan
+R071,silt,Gravel wash,road path,decal,gravel_wash,plan
+R072,leaf_drift,Autumn drift,road path,decal,autumn,plan

@@ -1,5 +1,8 @@
 # Scenery: ultra-basic models of every asset
 
+For the 1985 civilian libraries, see the [Pannonia placement protocol](PANNONIA_PLACEMENT.md).
+It includes the per-asset rules, district planner, interactive review and engine integration procedure.
+
 Written 18 October 2026, after the project owner asked for ultra-basic models of the enemy and friendly assets, and for
 scenarios to be tried on the map once it is built in Unreal. The map itself (the ground, towns, woods, roads, the river,
 the sites) is `simcore/terrain_map.hpp` and `data/maps/` (another workstream); this folder is the models that stand and fly

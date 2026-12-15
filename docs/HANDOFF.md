@@ -10,6 +10,27 @@ sections 4 and 5); the shared agent instructions are `AGENTS.md`. Sections 8-16 
 
 ---
 
+## Pannonia placement protocol · 15 December 2026
+
+Codex on `codex/pannonia-buildings`. The three original art libraries and their sources are in
+`8051cac` (1,102 Git LFS objects). See the [placement protocol](scenery/PANNONIA_PLACEMENT.md).
+The rules for all 372 designs live in `data/scenery/recipes/pannonia/`, separate from the existing
+ground scatter schema. The read-only C++ adapter and Python planner in `tools/placement/` run
+against the game's generated MapLayout. Run `python3 tools/placement/plan.py` and open
+`build/placement/kesmark_range/review.html`. Derived plans are ignored. No game map, simulation
+or Unreal changes.
+
+Every design won a compatible test selection. Verified the range, its wet variant and all three
+district extensions with `tools/placement/verify.py`. The dry range selects 106 designs, proposes
+26,703 instances and preserves 796 clear entrances and 727 continuous road and track strips.
+9,345 civilian boxes retain their current models. Specialist sites, unsupported junctions and
+non-fitting geometry remain deferred. The second dry plan matched byte for byte. Checked the
+desktop and mobile review in Chrome and ran `python3 tools/check_assets.py`.
+
+Next, review plots p13 and p15, prepare normalised import copies, collision and distant variants.
+Port accepted placement rules to simcore and consume them through BuildBoxes and BuildStrips with
+the original fallback. Verify performance, sightlines and terrain contact before enabling live use.
+
 ## Pannonia roads and paths · 15 December 2026
 
 Codex on local branch `codex/pannonia-buildings`. The [road library](../art/pannonia-roads/README.md)

@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "date": "1985-10-15",
+  "source": "Original catalogue dimensions and SAM3D MapLayout, docs/scenery/T5_T8_PLAN.md T7–8, art/pannonia-roads/Period.md",
+  "confidence": "Visual estimates. Distances in metres. Probabilities per opportunity.",
+  "fit": {"min_scale": [0.78, 0.78, 0.80], "max_scale": [1.22, 1.22, 1.20], "max_distortion": 1.33},
+  "tile_m": 256,
+  "max_ground_delta_m": 0.16,
+  "max_panel_step_m": 0.09,
+  "corridor_buffer_m": {"road": 0.8, "main_road": 0.8, "track": 0.6, "rail": 3.0, "water": 2.0},
+  "junction_clear_m": 14,
+  "road_roles": {
+    "main_road": ["main_road", "asphalt"],
+    "road": ["road", "chipseal"],
+    "track": ["track", "earth"],
+    "wet_track": ["wet_track", "loam"]
+  },
+  "road_wear": {"spacing_m": 83, "chance": 0.28, "paved": ["cracks","patch","cracks","pothole"], "track": ["tractor","gravel_wash"]},
+  "profiles": {
+    "village": {
+      "frontage_m": 35, "gate_m": 3.8, "half_lot_m": 11.5, "fence": 0.82, "lamp_m": 0,
+      "pole_m": 38, "access": "meadow", "access_m": 1.26,
+      "props": [["visitor",0.09],["yard",0.16],["garden",0.28],["rear",0.49]]
+    },
+    "town": {
+      "frontage_m": 33, "gate_m": 3.6, "half_lot_m": 11, "fence": 0.48, "lamp_m": 36,
+      "pole_m": 0, "access": "footway", "access_m": 2,
+      "props": [["visitor",0.24],["garden",0.07],["rear",0.16]]
+    },
+    "city": {
+      "frontage_m": 34, "gate_m": 3.6, "half_lot_m": 12, "fence": 0.20, "lamp_m": 30,
+      "pole_m": 0, "access": "footway", "access_m": 2,
+      "props": [["visitor",0.19],["garden",0.05],["rear",0.09]]
+    },
+    "farm": {
+      "frontage_m": 47, "gate_m": 5, "half_lot_m": 15, "fence": 0.78, "lamp_m": 0,
+      "pole_m": 0, "access": "screenings", "access_m": 4,
+      "props": [["harvest",0.83],["rear",0.71],["yard",0.67],["stock",0.52],["garden",0.29],["service",0.26],["livestock",0.65]]
+    },
+    "industrial": {
+      "frontage_m": 60, "gate_m": 7, "half_lot_m": 24, "fence": 0.94, "lamp_m": 0,
+      "pole_m": 0, "access": "slabs", "access_m": 6,
+      "props": [["service",1],["goods",1],["stock",1],["stock",0.92],["goods",0.85]]
+    },
+    "station": {
+      "frontage_m": 45, "gate_m": 6, "half_lot_m": 23, "fence": 0, "lamp_m": 0,
+      "pole_m": 0, "access": "footway", "access_m": 2,
+      "props": [["platform",1],["goods",1],["stock",1],["goods",0.9]]
+    }
+  }
+}
