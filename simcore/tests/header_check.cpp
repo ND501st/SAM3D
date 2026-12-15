@@ -26,6 +26,8 @@
 
 #include "simcore/scenery/river_port.hpp"
 #include "simcore/scenery/town_trees.hpp"
+#include "simcore/scenery/works_plan.hpp"
+#include "simcore/scenery/stream_surface.hpp"
 
 int simcore_header_check_symbol() {
     simcore::World world(simcore::GeoPoint::FromDegrees(0.0, 0.0, 0.0));

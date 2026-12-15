@@ -70,6 +70,8 @@ def material(group):
              for k,a in arrays.items()}
     nodes['UVIn'] = expr(u.MaterialExpressionTextureCoordinate,coordinate_index=0)
     nodes['Slice'] = expr(u.MaterialExpressionTextureCoordinate,coordinate_index=1)
+    if group=='R':
+        nodes['LocationCm'] = expr(u.MaterialExpressionWorldPosition)
     if group=='G':
         nodes['Tint'] = expr(u.MaterialExpressionVertexColor)
     code = """
@@ -89,8 +91,47 @@ MetalOut = orm.b;
         code += """
 AlphaOut = base.a;
 float3 detail = A.Sample(ASampler, float3(UVIn * float2(5,3),max(0,Slice.y))).rgb;
-float blend = Slice.y >= 0 ? 0.12 : 0;
-return lerp(base.rgb,detail,blend) * (.94 + .12*orm.a);
+// Metric staining crosses slab boundaries. Retain road markings, stamps
+// and the existing opacity mask. Avoid dark outlines around tiled yards.
+struct PavingNoise
+{
+    float H(float2 p) {
+        float3 a=frac(p.xyx*float3(.0973,.1031,.1099));
+        a+=dot(a,a.yzx+33.33);
+        return frac((a.x+a.y)*a.z);
+    }
+    float N(float2 p) {
+        float2 i=floor(p), f=frac(p);
+        f=f*f*(3.-2.*f);
+        return lerp(lerp(H(i),H(i+float2(1,0)),f.x),lerp(H(i+float2(0,1)),H(i+1.),f.x),f.y);
+    }
+} W;
+float kind=round(Slice.x);
+float3 surface=lerp(base.rgb,detail,Slice.y>=0 ? .19 : 0.)*(.94+.12*orm.a);
+float2 metres=LocationCm.xy*.01;
+float pixel=max(length(ddx(metres)),length(ddy(metres)));
+if(kind<=22.)
+{
+    float nearby=1.-smoothstep(.12,1.75,pixel);
+    float neighbourhood=W.N(metres/83.);
+    float dirt=W.N(metres/8.+neighbourhood*2.);
+    float repair=W.N(metres/2.8+2.3*dirt);
+    float grit=lerp(.5,W.N(metres*3.9),nearby);
+    float tint=(neighbourhood-.5)*.32+(dirt-.5)*.39+(repair-.5)*.24+nearby*(grit-.5)*.18;
+    surface*=float3(1.+tint,1.+tint*.89,1.+tint*.73);
+    float track=kind>=12. && kind<=17. ? 1.-smoothstep(.035,.114,abs(abs(UVIn.y-.5)-.246)) : 0.;
+    float stain=smoothstep(.58,.91,.52*dirt+.35*repair+.13*grit);
+    float worn=(.13+.15*grit)*stain+.087*track;
+    surface*=1.-worn;
+    RoughOut=clamp(RoughOut-.38*worn+.11*(grit-.5),.28,.94);
+    if(kind==2. || kind==6. || kind==15.) {
+        float2 slab=UVIn*float2(1.,kind==15. ? 2. : 1.);
+        float2 st=abs(frac(slab+.5)-.5);
+        float seam=nearby*(1.-smoothstep(.001,.018,min(st.x,st.y)));
+        surface*=.89+.22*W.H(floor(slab))-.29*seam;
+    }
+}
+return surface;
 """
     custom = expr(u.MaterialExpressionCustom,code=code,output_type=u.CustomMaterialOutputType.CMOT_FLOAT3)
     inputs=[]

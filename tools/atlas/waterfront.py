@@ -5,7 +5,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "out"
-SHOTS = OUT / "waterfront/shots"
+# A later reaches capture supersedes only the matched current cameras.
+SHOTS = OUT / "reaches/shots"
+if not (SHOTS / "river.png").exists():
+    SHOTS = OUT / "waterfront/shots"
 DISTRICTS = ["kesmark_range", "kesmark_dombas", "kesmark_rava_dam", "kesmark_south", "kesmark_range-wet"]
 
 

@@ -1,6 +1,8 @@
 # SAM3D — Handoff for the next AI model
 
-[Current waterfront and neighbourhoods](scenery/WATERFRONT.md) covers the surveyed river terminals, civic infill, market courts, garden boundaries, loading yards and the live catalogue audit. Counts in earlier passes describe those builds.
+[River rendering, ground materials and works](scenery/REACHES.md) covers the Single Layer Water materials, bank geometry, paving, works layouts and matched comparison captures.
+
+[Waterfront and neighbourhoods](scenery/WATERFRONT.md) covers the surveyed river terminals, civic infill, market courts, garden boundaries, loading yards and the live catalogue audit. Counts in earlier passes describe those builds.
 
 [Current town plans and bridge closures](scenery/TOWN_PLANS.md) covers the street-first layout, new placements and in-game crossing tests.
 

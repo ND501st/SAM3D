@@ -48,6 +48,7 @@
 #include "simcore/json.hpp"
 #include "simcore/noise.hpp"
 #include "simcore/terrain.hpp"
+#include "simcore/scenery/works_plan.hpp"
 #include "simcore/vec3.hpp"
 
 namespace simcore {
@@ -3212,22 +3213,10 @@ private:
                 for (double y : {-8.0, 24.0}) SiteBox(s, MapPart::Tower, 18 * i, y, 1, 1, 11);
             }
         } else if (s.kind == "factory") {
-            // Two production frontages, a clear central court and a rear
-            // goods street. Stagger the receiving side at older sugar works.
-            const int count=s.count>0 ? s.count : 4;
-            const bool sugar=s.id=="kesmark_sugar";
-            const bool compact=HashId(s.id)%2==0;
-            const double pitch=compact ? 49 : 56;
-            for (int i=0; i<count; ++i) {
-                const int row=i%2, bay=i/2;
-                const double along=(bay-.5*((count-1)/2))*pitch;
-                const double length=(sugar && i==0) ? 39 : (compact ? 68 : 78);
-                const double width=compact ? 38 : 32;
-                SiteBox(s,MapPart::Industrial,along+((sugar && row) ? 13 : 0),
-                        (row ? 1 : -1)*(length*.5+19),length,width,compact ? 13 : 15,kPi/2);
-            }
-            SiteBox(s,MapPart::Chimney, -126, -83, 5,0,sugar ? 56 : 42);
-            if (count<=6) SiteBox(s,MapPart::Industrial,-125, -42, 34,38,13,kPi/2);
+            const auto works=scenery::WorksFor(s.id);
+            for (const auto& hall:works.halls)
+                SiteBox(s,MapPart::Industrial,hall.f,hall.r,hall.length,hall.width,hall.height,hall.cross ? kPi/2 : 0.);
+            SiteBox(s,MapPart::Chimney,works.stack_f,works.stack_r,5,0,works.stack_h);
             const auto service = [&](const std::string& suffix,std::vector<MapPoint> path) {
                 MapLineDef lane;
                 lane.id="yard_"+s.id+suffix;
@@ -3237,6 +3226,7 @@ private:
                 Strip(lane,MapSurface::Road,.25);
             };
             service("_court",{At(s,-161,0),At(s,128,0),At(s,128,119),At(s,-143,119)});
+            service("_spur",{At(s,works.spur_f,0),At(s,works.spur_f,works.spur_end)});
             service("_gate",{At(s,-161,-118),At(s,-161,0),At(s,-161,119),At(s,-143,119)});
         } else if (s.kind == "station") {
             SiteBox(s,MapPart::Station,0,-23,39,17,13);

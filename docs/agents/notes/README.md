@@ -13,3 +13,4 @@ Status belongs in `docs/HANDOFF.md` and `docs/DEVELOPMENT_ROADMAP.md`, rules for
 | [coverage-gaps-vs-npc-baseline.md](coverage-gaps-vs-npc-baseline.md) | A new `helper_coverage` gap may be the NPC row improving; compare with HEAD's rows |
 | [written-sources-over-game-art.md](written-sources-over-game-art.md) | Settle written-source vs game-material conflicts for the written source; note both |
 | [cold-war-period-not-modern.md](cold-war-period-not-modern.md) | Tactics, weapons and C2 as of 1985; later wars only as flagged hindsight |
+| [clutter-ring-lighting.md](clutter-ring-lighting.md) | Check Lumen card captures when low views over grass or reeds slow down |

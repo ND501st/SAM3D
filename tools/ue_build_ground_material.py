@@ -414,7 +414,21 @@ if (UseLandscape > 0.5)
     float Plot = G.Noise(P / 29.0);
     float3 Garden = lerp(float3(0.047,0.066,0.026),float3(0.157,0.146,0.084),saturate(Plot + Fleck));
     float3 Yard = lerp(Garden, float3(0.186,0.152,0.12),smoothstep(0.66,1.02,Place.b + Fleck * 0.44));
-    Col = lerp(Col, Yard, Town * (0.34 + 0.66 * Blend));
+    // The ground between footprints shows the weathering of many plots.
+    // As the town thins, let rough turf and dirt recolonise the back lots.
+    float Packed = G.Noise(P / 8.5 + .35*Jitter);
+    float Dust = G.Noise(P / 2.3 + Packed * .53);
+    float Speck = lerp(.5,G.Noise(P * 3.4),1.-smoothstep(.13,1.2,Foot));
+    float Occupied = smoothstep(.28,.93,Place.b + .46*(Plot-.5));
+    float Worn = smoothstep(.33,.70,.46*Packed + .34*Plot + .20*Dust + .22*Occupied);
+    float3 Verge = lerp(float3(.049,.061,.021),float3(.176,.155,.074),saturate(.55*Tuft+.45*Dust));
+    float3 Rubble = lerp(float3(.088,.078,.057),float3(.225,.204,.166),saturate(.57*Grain+.43*Speck));
+    float3 Aggregate = lerp(Verge, Rubble, Worn);
+    float3 Urban = lerp(float3(.074,.072,.063),float3(.183,.174,.146),.55*Dust+.45*Packed);
+    Aggregate = lerp(Aggregate, Urban, .64*Occupied);
+    Yard = lerp(Yard, Aggregate, .9-.32*Blend);
+    Yard *= 1. + .23*(Speck-.5)+.32*(Packed-.5);
+    Col = lerp(Col, Yard, Town * (.73 + .27 * Blend));
     Col *= 1.0 + Fleck * 0.57 + (Big - 0.5) * 0.21;
     // Tree cover follows the actual ground through steep terrain. At
     // valley scale broken groups of alders also grow beside open water.

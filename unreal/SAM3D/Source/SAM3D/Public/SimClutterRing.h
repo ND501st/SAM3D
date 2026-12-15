@@ -8,6 +8,7 @@
 #include "SimClutterRing.generated.h"
 
 class UInstancedStaticMeshComponent;
+struct FSimShore;
 
 namespace simcore
 {
@@ -66,6 +67,7 @@ private:
 	void EmptyRing();
 
 	std::shared_ptr<const simcore::mapgeo::SegmentIndex> Paving;
+	std::shared_ptr<const FSimShore> Shore;
 	std::shared_ptr<const simcore::MapData> Map;
 	std::shared_ptr<const simcore::MapFrameLink> Link;
 	std::shared_ptr<const simcore::scenery::CoverRaster> Cover;

@@ -141,6 +141,22 @@ class Neighbourhoods:
         hit=self.p.net.nearby(p,72,{"water"})
         return hit[1].width/2 if hit else 0
 
+    @staticmethod
+    def paving(zone,p,use):
+        # A neighbourhood shares its stock of paving. Older centres have
+        # sett work, small squares sometimes keep the original river cobbles.
+        block=(math.floor(p.real/175),math.floor(p.imag/175))
+        value=draw("paving",zone,block)
+        if use=="works":
+            return "R003" if value<.6 else "R002" if value<.8 else "R008"
+        if use=="square":
+            return "R004" if value<.62 else ("R007" if zone=="city" else "R005")
+        if zone=="village":
+            return "R005" if value<.63 else "R008"
+        if use=="estate":
+            return "R007" if value<.53 else "R003" if value<.82 else "R001"
+        return "R004" if value<.37 else "R006" if value<.49 else "R007"
+
     def pad(self,key,code,zone,facts,point,u,forecourt=5.,style="R007"):
         """A real new parcel. The building and its court must both fit."""
         m=self.lib.items[code]
@@ -161,6 +177,8 @@ class Neighbourhoods:
         self.p.reserve(Rect(point-u*1j*(d+forecourt)/2,u,3.,forecourt+1.))
         self.cover.insert(area,area.p,area.p,area.radius())
         self.p.emit(key,code,"infill",point,base[0],u,zone=zone,facts=sorted(facts))
+        if zone in ("town","village","city"):
+            style=self.paving(zone,point,"front")
         self.surface(key+"/court",style,area,sample[0])
         self.sites.append((key,code,zone,point,u,w,d))
         return True
@@ -239,7 +257,7 @@ class Neighbourhoods:
                     continue
                 self.cover.insert(rect,centre,centre,rect.radius())
                 key=f"square/{town.name}"
-                self.surface(key,"R004",rect,sample[0])
+                self.surface(key,self.paving(town.kind,centre,"square"),rect,sample[0])
                 for side in (-1,1):
                     self.surface(key+f"/border/{side}","R006",
                                  Rect(centre+u*side*(width/2-1.8),u,1.15,depth),sample[0],"border")
@@ -288,8 +306,10 @@ class Neighbourhoods:
                 if not place or place.name in self.works_done or place.kind!="factory":
                     continue
                 self.works_done.add(place.name)
-                kinds=["084 brickworks","085 glassworks","092 textiles","096 foundry","100 spinning","087 flour","086 water_tower"]
-                uses=[kinds[self.work_index%len(kinds)],"098 weighbridge"]
+                # Sector follows the works across districts and seed changes.
+                industries={"place_starov_factory":"084 brickworks","place_kamenec_factory":"087 flour",
+                            "place_novy_most_factory":"096 foundry","place_zelezna_factory":"092 textiles"}
+                uses=[industries.get(place.name,"086 water_tower"),"098 weighbridge"]
                 if "092 textiles" in uses:
                     uses.append("100 spinning")
                 if "084 brickworks" in uses:
@@ -300,11 +320,11 @@ class Neighbourhoods:
                 if place.name=="csepely_works":
                     # Search the perimeter of the whole courtyard, including
                     # the far side of the older halls. Keep the service loop.
-                    uses=["008 csepely_works","098 weighbridge"]
+                    uses=["098 weighbridge"]
                     campus=[(x,y) for x in range(-190,191,10) for y in range(-190,191,10)
                             if math.hypot(x,y)<min(208,place.radius)]
                     offsets=sorted(campus,key=lambda a:abs(complex(*a)))
-                self.work_index+=1
+
             elif zone=="station" and b.part=="station" and "rail" in facts:
                 uses=["043 rail","007 silo_pad"]
                 offsets=[(x,y) for x in (-55,52,-87,110,-121) for y in (0,32,-35,51)]
@@ -373,8 +393,8 @@ class Neighbourhoods:
                 # The visible skirt of the working surface is narrow at shop
                 # fronts. Larger factories get individual loading aprons.
                 apron=4.8 if zone=="industrial" else (2.5 if zone in ("station","farm") else .95)
-                style=("R003" if zone=="industrial" else "R008" if zone=="farm"
-                       else "R007" if zone=="station" else "R005" if zone=="village" else "R004")
+                style=(self.paving(zone,b.p,"works") if zone=="industrial" else "R008" if zone=="farm"
+                       else "R007" if zone=="station" else self.paving(zone,b.p,"front"))
                 for grow in (apron,.85):
                     base=Rect(b.p,b.u,b.length+grow*2,b.width+grow*2)
                     if self.p.net.conflicts(base) or self.covered(base):
@@ -400,7 +420,7 @@ class Neighbourhoods:
                 width=min(14,1.45*span.half(u))
                 r=Rect(b.p+outward*(span.half(outward)+1.55),u,width,3.)
                 if not self.covered(r) and not self.p.net.conflicts(r):
-                    self.surface(b.key+"/landing","R007",r,b.height)
+                    self.surface(b.key+"/landing",self.paving(zone,b.p,"estate"),r,b.height)
                     self.cover.insert(r,r.p,r.p,r.radius())
                 if self.p.chance(b.key,"green",.45):
                     self.p.prop(b.key+"/bench","P183",b.p-outward*(span.half(outward)+6),u,"park")
@@ -458,9 +478,33 @@ class Neighbourhoods:
             supplies=[["154","153","159","143"],["125","126","129","130","135","139"],
                       ["147","155","156","157","158","160"],["121","122","124","121"]]
             goods=supplies[int(draw(b.key,"material")*len(supplies))]
+        # A loading face gets a distinct strip of hardstanding. Split at
+        # the entrance so the draped access link remains visible.
+        for side in (-1,1):
+            width=min(18.,span.half(u)-4.5)
+            if width<=3.:
+                continue
+            for depth in (10.,6.):
+                pad=Rect(b.p+u*complex(side*(4.+width*.5),span.half(outward)+4.9+depth*.5),u,width,depth)
+                if self.covered(pad) or self.p.net.conflicts(pad):
+                    continue
+                sample=self.p.layout.probe(pad,True)
+                if isinstance(sample,str) or sample[1]>.42:
+                    continue
+                self.surface(b.key+f"/loading_pad/{side}","R003" if zone=="industrial" else "R008",pad,sample[0])
+                self.cover.insert(pad,pad.p,pad.p,pad.radius())
+                break
         for i,k in enumerate(goods):
             q=b.p+u*complex((i+.5-len(goods)/2)*5.5,span.half(outward)+6.8)
             self.p.prop(b.key+f"/loading/{i}","P"+k,q,u,"freight")
+        if "csepely_works" in facts and zone=="industrial":
+            # Steel deliveries stay off the central lane. Keep staff lockers
+            # sheltered against a side wall of the engineering workshops.
+            for kit,role,offset in (("P146","freight",8.6),("P165","service",1.35)):
+                for sign in (-1,1):
+                    p=b.p+u*complex(7.*sign,span.half(outward)+offset)
+                    if self.p.prop(b.key+"/engineering/"+kit,kit,p,u,role) is not None:
+                        break
 
     def returns(self,b,zone,profile,street,facts):
         # Closed gate models are parked beside the entrance, parallel to
@@ -519,7 +563,6 @@ class Neighbourhoods:
 
     def run(self,sites):
         self.works_done=set()
-        self.work_index=0
         self.centres=defaultdict(list)
         self.squares=[]
         self.gates={g["host"]:g for g in self.p.openings}

@@ -337,12 +337,25 @@ class Planner:
             source = self.net.sources[name]
             if source.startswith("street_"):
                 town=self.zone_at(first.a,self.towns)
-                if town and town.kind=="village":
-                    ribbon,detail=("lane","gravel")
-                elif town and abs(town.p-first.a)<(380 if town.kind=="city" else 170):
-                    ribbon,detail=("square","setts")
+                if town:
+                    # Keep adjoining clips of one street on the same surface.
+                    district=draw(town.name,"paving")
+                    finish=draw(town.name,source,"repair")
+                    if town.kind=="village":
+                        ribbon,detail=("lane","gravel" if district<.54 else "earth")
+                    elif abs(town.p-first.a)<(380 if town.kind=="city" else 170):
+                        ribbon,detail=("square","cobbles" if district<.32 else "setts")
+                    elif finish<.19:
+                        ribbon,detail=("slabs","concrete")
+                    elif finish<.5:
+                        detail="chipseal"
             elif source.startswith("yard_"):
-                ribbon,detail=("slabs","concrete")
+                if source.endswith("_spur") and "csepely" not in source:
+                    ribbon,detail=("screenings","gravel")
+                elif source.endswith("_gate"):
+                    ribbon,detail=("road","chipseal")
+                else:
+                    ribbon,detail=("slabs","concrete")
             # Retain the sampled Z profile, even on an elevated bridge. U never resets at vertices.
             coords = [xy(seg.a)+[round(seg.z0,4),round(seg.chain/10,5)] for seg in parts]
             end = parts[-1]

@@ -11,6 +11,7 @@
 #include "simcore/scenery/ground_layers.hpp"
 #include "simcore/scenery/landscape_mask.hpp"
 #include "simcore/scenery/town_trees.hpp"
+#include "simcore/scenery/stream_surface.hpp"
 #include "simcore/terrain_map.hpp"
 #include "test_framework.hpp"
 
@@ -483,4 +484,138 @@ SC_TEST("realism: regional weights follow sea-level heights across the fine and 
     SC_EXPECT(std::abs(mask.cell_m * mask.cols - 500.0) < 1e-6);
     SC_EXPECT(mask.At(0, 0)[3] < mask.At(0, 1)[3] && mask.At(0, 1)[3] < mask.At(0, 2)[3]);
     SC_EXPECT(mask.At(0, 1)[3] == 85 && mask.At(3, 1)[3] == 170 && mask.At(0, 3)[3] == 170);
+}
+
+SC_TEST("rivers: wet margins follow bends, preserve stage and lock the bank at a quay") {
+    MapStrip stream;
+    stream.id="arm";
+    stream.surface=MapSurface::Water;
+    stream.width_m=62.;
+    stream.points={{0.,0.,122.},{0.,0.,122.},{0.,140.,119.},{60.,205.,118.},{60.,290.,118.}};
+    const auto ground=[](double,double){return 122.5;};
+    const auto fixed=[](double,double north){return north>30. && north<82.;};
+    for (bool regional:{false,true}) {
+        double last=123.;
+        int count=0,protectedRows=0;
+        bool changed=false;
+        SampleReach(stream,regional,ground,fixed,[&](const ReachRow& r){
+            const auto& mid=r.water[2];
+            SC_EXPECT(r.margins);
+            SC_EXPECT(mid.level_m<=last+1.e-8);
+            SC_EXPECT(std::abs(std::hypot(r.flow_e,r.flow_n)-1.)<1.e-8);
+            last=mid.level_m;
+            double prev=-100.;
+            for (const auto& v:r.water) {
+                SC_EXPECT(v.level_m==mid.level_m && v.response>=0. && v.response<=1.);
+                const double across=(v.east_m-mid.east_m)*r.flow_n-(v.north_m-mid.north_m)*r.flow_e;
+                SC_EXPECT(across>prev);
+                prev=across;
+            }
+            SC_EXPECT(r.water[0].response==0. && r.water[4].response==0. && mid.response>0.);
+            SC_EXPECT(r.left[2].level_m<last && r.right[0].level_m<last);
+            SC_EXPECT(r.left[0].level_m<122.5 && r.right[2].level_m<122.5);
+            if (mid.north_m<110.) {
+                if (fixed(0.,mid.north_m)) {
+                    ++protectedRows;
+                    SC_EXPECT(std::abs(r.water[0].east_m+31.)<1.e-8);
+                    SC_EXPECT(std::abs(r.water[4].east_m-31.)<1.e-8);
+                } else changed|=std::abs(r.water[0].east_m+31.)>.001;
+            }
+            ++count;
+        });
+        SC_EXPECT(count>6 && protectedRows>0 && changed && last==118.);
+    }
+    stream.id="pond_9";
+    SampleReach(stream,false,ground,fixed,[](const ReachRow& r){
+        SC_EXPECT(!r.margins);
+        for (const auto& p:r.water) SC_EXPECT(p.response==0.);
+    });
+}
+
+SC_TEST("rivers: banks taper below stage at confluences and stay intact on the opposite bank") {
+    MapStrip mainStem;
+    mainStem.id="trunk";
+    mainStem.surface=MapSurface::Water;
+    mainStem.width_m=110.;
+    mainStem.points={{0.,-144.,100.},{0.,0.,100.},{0.,144.,100.}};
+    MapStrip feeder=mainStem;
+    feeder.id="arm";
+    feeder.width_m=26.;
+    feeder.points={{180.,0.,101.},{0.,0.,100.}};
+    ChannelMouths channels;
+    channels.Add(mainStem);
+    channels.Add(feeder);
+    const auto ground=[](double,double){return 101.5;};
+    const auto fixed=[](double,double){return false;};
+    for (bool regional:{false,true}) {
+        bool mouth=false,end=false;
+        SampleReach(mainStem,regional,ground,fixed,[&](const ReachRow& r) {
+            SC_EXPECT(r.left[1].level_m>100.);
+            SC_EXPECT(r.water[2].level_m==100.);
+            if (std::abs(r.water[2].north_m)<1.) {
+                for (const auto& v:r.right) SC_EXPECT(v.level_m<100.);
+                mouth=true;
+            } else if (std::abs(r.water[2].north_m)>75.) SC_EXPECT(r.right[1].level_m>100.);
+        },&channels);
+        SampleReach(feeder,regional,ground,fixed,[&](const ReachRow& r) {
+            if (r.water[2].east_m>=40.) return;
+            for (const auto& v:r.left) SC_EXPECT(v.level_m<r.water[2].level_m);
+            for (const auto& v:r.right) SC_EXPECT(v.level_m<r.water[2].level_m);
+            end=true;
+        },&channels);
+        SC_EXPECT(mouth && end);
+    }
+}
+
+SC_TEST("rivers: both banks advance through the Rava bridge turn without folding back") {
+    MapStrip line;
+    line.id="rava";
+    line.surface=MapSurface::Water;
+    line.width_m=90.;
+    line.points={{12600.,-4700.,110.},{12000.,-6000.,108.},{13400.,-7800.,105.}};
+    for (bool regional:{false,true}) {
+        ReachRow previous{};
+        bool bridge=false;
+        SampleReach(line,regional,[](double,double){return 109.;},[](double,double){return true;},
+            [&](const ReachRow& row) {
+                const auto& mid=row.water[2];
+                if (std::hypot(mid.east_m-12000.,mid.north_m+6000.)<.001) {
+                    bridge=true;
+                    SC_EXPECT(std::abs(mid.level_m-108.)<.001);
+                }
+                if (previous.margins) {
+                    const auto advance=[&](const ReachVertex& a,const ReachVertex& b) {
+                        const double x=b.east_m-a.east_m, y=b.north_m-a.north_m;
+                        SC_EXPECT(x*previous.flow_e+y*previous.flow_n>0.);
+                        SC_EXPECT(x*row.flow_e+y*row.flow_n>0.);
+                    };
+                    for (int k=0;k<3;++k) {
+                        advance(previous.left[k],row.left[k]);
+                        advance(previous.right[k],row.right[k]);
+                    }
+                    for (int k=0;k<5;++k) advance(previous.water[k],row.water[k]);
+                }
+                previous=row;
+            });
+        SC_EXPECT(bridge);
+    }
+}
+
+SC_TEST("works: production bays clear their neighbours, chimney, access gates and loading spur") {
+    for (const char* site:{"kesmark_sugar","csepely_works","place_kamenec_factory","place_kralovo_factory",
+                          "place_starov_factory","place_zelezna_factory","place_novy_most_factory"}) {
+        const auto works=WorksFor(site);
+        const auto along=[](const WorksHall& b){return .5*(b.cross ? b.width : b.length);};
+        const auto across=[](const WorksHall& b){return .5*(b.cross ? b.length : b.width);};
+        SC_EXPECT(works.halls.size()>=5);
+        for (const auto& b:works.halls) {
+            const double x=along(b),y=across(b);
+            SC_EXPECT(b.f-x>-156. && b.f+x<123. && b.r+y<114. && std::abs(b.r)>y+5.);
+            SC_EXPECT(std::abs(b.f-works.stack_f)>x+3. || std::abs(b.r-works.stack_r)>y+3.);
+            SC_EXPECT(std::abs(b.f-works.spur_f)>x+5. ||
+                b.r-y>std::max(0.,works.spur_end)+5. || b.r+y<std::min(0.,works.spur_end)-5.);
+            for (const auto& c:works.halls) if (&b!=&c)
+                SC_EXPECT(std::abs(b.f-c.f)>x+along(c)+2. || std::abs(b.r-c.r)>y+across(c)+2.);
+        }
+    }
 }

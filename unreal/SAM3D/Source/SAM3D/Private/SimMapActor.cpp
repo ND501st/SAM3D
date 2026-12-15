@@ -49,6 +49,90 @@
 
 namespace
 {
+	// Two sections per map level, independent of the number of reaches.
+	// The compact UV attributes avoid half-float drift on long rivers.
+	struct FReachSections
+	{
+		struct FLayer
+		{
+			TArray<FVector> Positions,Normals;
+			TArray<FVector2D> Directions,Profiles;
+			TArray<int32> Indices;
+			UMaterialInterface* Material=nullptr;
+
+			void Append(const simcore::scenery::ReachVertex* Points,int32 Count,int32 Stride,bool bFirst,
+				const FVector2D& Flow,TFunctionRef<FVector(double,double,double)> GroundPoint)
+			{
+				const int32 Base=Positions.Num();
+				for (int32 I=0;I<Count;++I)
+				{
+					const auto& P=Points[I];
+					Positions.Add(GroundPoint(P.east_m,P.north_m,P.level_m));
+					Normals.Add(FVector::UpVector);
+					Directions.Add(Flow);
+					Profiles.Emplace(P.edge_m,P.response);
+					if (!bFirst && I>0)
+					{
+						const int32 A=Base+I-1-Stride,B=A+Stride;
+						Indices.Append({A,A+1,B,A+1,B+1,B});
+					}
+				}
+			}
+			void Submit(UProceduralMeshComponent* Mesh,int32& Slot)
+			{
+				if (Indices.IsEmpty()) return;
+				const TArray<FVector2D> Empty;
+				Mesh->CreateMeshSection_LinearColor(Slot,Positions,Indices,Normals,Directions,Profiles,Empty,Empty,
+					TArray<FLinearColor>(),TArray<FProcMeshTangent>(),false);
+				Mesh->SetMaterial(Slot++,Material);
+			}
+		};
+		FLayer Wet,Dry;
+		simcore::scenery::ChannelMouths Mouths;
+		simcore::mapgeo::SegmentIndex FixedBanks{160.};
+		FReachSections(const simcore::MapData& M,const simcore::scenery::PlacementSet* Plan)
+		{
+			Wet.Material=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/PannoniaScenery/M_RiverReach.M_RiverReach"),nullptr,LOAD_Quiet);
+			Dry.Material=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/PannoniaScenery/M_RiverBank.M_RiverBank"),nullptr,LOAD_Quiet);
+			if (Plan) for (const auto& Q:Plan->quays)
+				FixedBanks.Add({Q.Point(-63,0),Q.Point(63,0)},12.);
+			for (const auto& C:M.Layout().crossings)
+			{
+				const double L=C.half_length_m+23.;
+				const double X=L*FMath::Sin(C.heading_rad),Y=L*FMath::Cos(C.heading_rad);
+				FixedBanks.Add({{C.at.east_m-X,C.at.north_m-Y},{C.at.east_m+X,C.at.north_m+Y}},C.width_m*.5+12.);
+			}
+		}
+		bool Ready() const { return Wet.Material && Dry.Material; }
+		void Append(const simcore::MapStrip& S,bool bFar,TFunctionRef<double(double,double)> HeightAt,
+			TFunctionRef<FVector(double,double,double)> GroundPoint,TFunctionRef<simcore::MapPoint(double,double)> ToMapPoint)
+		{
+			bool bFirst=true;
+			simcore::scenery::SampleReach(S,bFar,HeightAt,[&](double E,double N)
+			{
+				const auto P=ToMapPoint(E,N);
+				return FixedBanks.Near(P.east_m,P.north_m,.5);
+			},[&](const simcore::scenery::ReachRow& Row)
+			{
+				const FVector2D Flow(Row.flow_n,Row.flow_e);
+				Wet.Append(Row.water,5,5,bFirst,Flow,GroundPoint);
+				if (Row.margins)
+				{
+					Dry.Append(Row.left,3,6,bFirst,Flow,GroundPoint);
+					Dry.Append(Row.right,3,6,bFirst,Flow,GroundPoint);
+				}
+				bFirst=false;
+			},&Mouths);
+		}
+		void Submit(UProceduralMeshComponent* Mesh,int32& Slot)
+		{
+			Wet.Submit(Mesh,Slot);
+			Dry.Submit(Mesh,Slot);
+			UE_LOG(LogSAM3D,Log,TEXT("River surface %s: %d wet triangles, %d bank triangles, native material %d"),
+				*GetNameSafe(Mesh),Wet.Indices.Num()/3,Dry.Indices.Num()/3,Ready()?1:0);
+		}
+	};
+
 	// Half precision UVs lose the fractional repeat on a long road. Duplicate
 	// only the seam pair and subtract whole repeats on both sides of each run.
 	void StripTriangles(int32 Base, int32 Pairs, TArray<FVector>& Positions, TArray<FVector>& Normals,
@@ -401,7 +485,8 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 	FParse::Value(FCommandLine::Get(), TEXT("SimShotSet="), ShotSet);
 	// -SimShotSet=plots (roadmap L1, data/scenery/plots.json): each test plot's three cameras (eye, low, high), named
 	// <plot>_<camera>; -SimPlots=<id>,<id> renders only those.
-	const bool bWaterfront = ShotSet == TEXT("waterfront");
+	const bool bReaches = ShotSet == TEXT("reaches");
+	const bool bWaterfront = bReaches || ShotSet == TEXT("waterfront");
 	const bool bUrban = ShotSet == TEXT("towns");
 	const bool bPlotShots = ShotSet == TEXT("plots");
 	const bool bCountryShots = ShotSet == TEXT("country");
@@ -645,6 +730,13 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 		All.Add(FView{TEXT("sugar"),10.79,.58,140,11,.8,8,60});
 		All.Add(FView{TEXT("works"),-32.26,46.8,154,-32,47,7,62});
 		All.Add(FView{TEXT("river"),11.935,-6.102,38,12,-6,6,67});
+		if (bReaches)
+		{
+			All.Add(FView{TEXT("low_water"),11.998,-6.096,5,12.007,-6.01,3,66});
+			All.Add(FView{TEXT("mudflat"),12.038,-6.166,11,12.047,-6.11,0,64});
+			All.Add(FView{TEXT("loom"),-48.38,79.35,126,-48.134,79.5,6,58});
+			All.Add(FView{TEXT("casting"),105.75,22.87,128,106,23,5,61});
+		}
 	}
 	const int32 Count = All.Num();
 	ShotTimer -= DeltaSeconds;
@@ -2313,12 +2405,21 @@ void ASimMapActor::BuildStrips(const simcore::MapFrameLink& Link)
 	}
 	const auto Drives=simcore::scenery::ServiceDrives(M,Plan);
 	UE_LOG(LogSAM3D,Log,TEXT("Service drives: %d clear connections"),static_cast<int32>(Drives.size()));
+	FReachSections Reaches(M,Plan);
+	if (Reaches.Ready()) for (const auto& S:M.Layout().strips) Reaches.Mouths.Add(S);
 	const auto DrawStrip=[&](const simcore::MapStrip& Raw)
 	{
 		const int32 K = static_cast<int32>(Raw.surface);
 		if (Raw.points.size() < 2) return;
 		const bool bWater = Raw.surface == simcore::MapSurface::Water;
 		const simcore::MapStrip S = bWater ? simcore::scenery::StreamSurface(Raw) : Densify(Raw);
+		if (bWater && Reaches.Ready())
+		{
+			Reaches.Append(S,false,[&M](double E,double N){return M.GroundHeight(E,N);},
+				[&](double E,double N,double H){return ToUnreal(Link.GroundPoint(E,N,H));},
+				[](double E,double N){return simcore::MapPoint{E,N};});
+			return;
+		}
 		const double Half = 0.5 * S.width_m;
 		const auto OnStrip = [&M, bWater](const simcore::Vec3& P, double E, double N, bool)
 		{
@@ -2402,6 +2503,7 @@ void ASimMapActor::BuildStrips(const simcore::MapFrameLink& Link)
 	const TArray<FLinearColor> NoColours;
 	const TArray<FProcMeshTangent> NoTangents;
 	int32 Section = 0;
+	Reaches.Submit(Strips,Section);
 	for (int32 K = 0; K < Kinds; ++K)
 	{
 		if (Tris[K].Num() == 0)
@@ -3091,7 +3193,10 @@ void ASimMapActor::BuildCountry(const FVector& FrameOriginLonLatAlt)
 		FLinearColor Channel;  // the ribbon texture's channel (RibbonMaterial)
 		float Roughness = 0.85f;
 	};
-	auto* CountryRoads = SimPannonia::Resolve(Map) ? SimPannonia::RoadMaterial() : nullptr;
+	const auto* CountryPlan=SimPannonia::Resolve(Map);
+	FReachSections CountryReaches(*Map,CountryPlan);
+	if (CountryReaches.Ready()) for (const auto& L:Cd.ground.rivers) CountryReaches.Mouths.Add(L,FMath::Max(L.width_m,35.0));
+	auto* CountryRoads = CountryPlan ? SimPannonia::RoadMaterial() : nullptr;
 	FKind Kinds[11];  // water, main roads, other roads, railways, pipelines and the border
 	Kinds[0].Colour = SurfaceColour(simcore::MapSurface::Water);
 	Kinds[1].Colour = SurfaceColour(simcore::MapSurface::MainRoad);
@@ -3280,6 +3385,24 @@ void ASimMapActor::BuildCountry(const FVector& FrameOriginLonLatAlt)
 			{
 				return;
 			}
+			if (River && CountryReaches.Ready())
+			{
+				simcore::MapStrip Run;
+				Run.id=River->id;
+				Run.surface=simcore::MapSurface::Water;
+				Run.width_m=Width;
+				for (int32 I=From;I<=To;++I)
+				{
+					const auto& Q=P[static_cast<std::size_t>(I)];
+					double H=0.,Distance=.5;
+					if (!River->StageAt(Q.east_m,Q.north_m,Distance,H))
+						H=GroundOf(Q.east_m,Q.north_m)+Lift;
+					Run.points.push_back({Q.east_m,Q.north_m,H});
+				}
+				CountryReaches.Append(Run,true,GroundOf,PointOf,
+					[&](double E,double N){return ToMap.FrameToMap(E,N);});
+				return;
+			}
 			const int32 Base = K.Verts.Num();
 			double Along = 0.0;
 			for (int32 i = From; i <= To; ++i)
@@ -3412,6 +3535,7 @@ void ASimMapActor::BuildCountry(const FVector& FrameOriginLonLatAlt)
 	const TArray<FLinearColor> NoColours;
 	const TArray<FProcMeshTangent> NoTangents;
 	int32 Section = 0;
+	CountryReaches.Submit(CountryStrips,Section);
 	for (FKind& K : Kinds)
 	{
 		if (K.Tris.Num() == 0)

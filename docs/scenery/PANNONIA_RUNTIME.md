@@ -2,7 +2,7 @@
 
 15 December 2026 · [Placement rules](PANNONIA_PLACEMENT.md) · [Terrain and rivers](RIVER_PASS.md)
 
-See [Waterfront and neighbourhoods](WATERFRONT.md) for the latest assignment counts, survey rules, quays and review cameras. Measurements below describe the initial integration.
+Start with [River, street and works](REACHES.md) for the current river materials, yards and comparison run. See [Waterfront and neighbourhoods](WATERFRONT.md) for parcel surveys and quay rules. Measurements below describe the initial integration.
 
 ## What ships in this change
 
