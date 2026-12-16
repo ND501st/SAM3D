@@ -1,4 +1,6 @@
 #include "SimModelGallery.h"
+#include "SimFleetBody.h"
+#include "SimPu12MastComponent.h"
 
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -6,6 +8,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInterface.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/HUD.h"
@@ -107,10 +111,20 @@ void ASimModelGallery::LayOut()
 		Camera->GetCameraComponent()->PostProcessSettings.AutoExposureBias = -9.0f;
 		Camera->GetCameraComponent()->PostProcessBlendWeight = 1.0f;
 	}
+	const bool bFleet = FParse::Param(FCommandLine::Get(), TEXT("FleetReview"));
 	// Three rows: aircraft, vehicles and sites, buildings and nature; each model after the last with room to spare.
 	TArray<const simcore::scenery::ModelDef*> Rows[3];
 	for (const simcore::scenery::ModelDef& M : Lib->models)
 	{
+		if (bFleet)
+		{
+			const FString Key = UTF8_TO_TCHAR(M.id.c_str());
+			if (FPaths::FileExists(FPaths::ProjectDir() / TEXT("../../build/placement/runtime") / (TEXT("fleet_") + Key + TEXT(".mesh"))))
+			{
+				Rows[1].Add(&M);
+			}
+			continue;
+		}
 		const int32 R = IsAircraftArchetype(M.archetype) ? 0 : (IsVehicleArchetype(M.archetype) ? 1 : 2);
 		Rows[R].Add(&M);
 	}
@@ -123,7 +137,7 @@ void ASimModelGallery::LayOut()
 		for (const simcore::scenery::ModelDef* M : Rows[R])
 		{
 			const double Len = FMath::Max(2.0, FMath::Max(M->length_m, M->archetype == "tower" ? M->span_m : 0.0)) * 100.0;
-			X += Last * 0.5 + Len * 0.5 + 800.0;
+			X += Last * 0.5 + Len * 0.5 + (bFleet ? 3800.0 : 800.0);
 			Last = Len;
 			const bool bAir = IsAircraftArchetype(M->archetype);
 			const double Z = kGalleryHeightCm + (bAir && M->archetype != "missile" ? M->height_m * 50.0 + 100.0 : (bAir ? 100.0 : 0.0));
@@ -131,7 +145,38 @@ void ASimModelGallery::LayOut()
 			Holder->SetupAttachment(Root);
 			Holder->SetRelativeLocation(FVector(X, RowY[R], Z));
 			Holder->RegisterComponent();
-			FSimBasicModels::Build(UTF8_TO_TCHAR(M->id.c_str()), Holder);
+			TArray<UStaticMeshComponent*> Pieces;
+			FSimBasicModels::Build(UTF8_TO_TCHAR(M->id.c_str()), Holder, &Pieces);
+			if (bFleet)
+			{
+				FBox Box(ForceInit);
+				for (auto* Piece : Pieces) Box += Piece->Bounds.GetBox();
+				if (!Box.IsValid) continue;
+				const FVector Centre = Box.GetCenter();
+				const FVector Size = Box.GetSize();
+				const double D = FMath::Max3(Size.X, Size.Y, Size.Z * 1.74);
+				const FVector Near = Centre + FVector(.14 * Size.X, -.42 * Size.Y, -.09 * Size.Z);
+				UE_LOG(LogSAM3D, Log, TEXT("FleetReview %d %s %s %s"), Views.Num(), UTF8_TO_TCHAR(M->id.c_str()),
+					*Pieces[0]->GetStaticMesh()->GetName(), *GetNameSafe(Pieces[0]->GetMaterial(0)));
+				if (FParse::Param(FCommandLine::Get(), TEXT("FleetMotionReview")))
+				{
+					if (auto* Body = Cast<USimFleetBody>(Pieces[0])) Body->CheckDisplay(UTF8_TO_TCHAR(M->id.c_str()));
+					if (M->id=="pu12m")
+					{
+						auto* Mast=NewObject<USimPu12MastComponent>(this);
+						Mast->SetupAttachment(Holder);
+						Mast->RegisterComponent();
+					}
+					DisplayBodies.Add(Pieces[0]);
+					const FVector Eye = Centre + FVector(.39,-1.12,.23) * D;
+					Views.Add({Eye, Centre});
+					Views.Add({Eye, Centre});
+					continue;
+				}
+				Views.Add({Centre + FVector(.76,-1.10,.41) * D, Centre});
+				Views.Add({Near + FVector(116.,-190.,59.), Near});
+				continue;
+			}
 			UTextRenderComponent* Label = NewObject<UTextRenderComponent>(this);
 			Label->SetupAttachment(Root);
 			Label->SetRelativeLocation(FVector(X, RowY[R] - 1500.0, kGalleryHeightCm + 50.0));
@@ -155,6 +200,7 @@ void ASimModelGallery::LayOut()
 		Ground->SetMaterial(0, FSimBasicModels::ColourMaterial(FString(TEXT("#7d8a55"))));
 		Ground->RegisterComponent();
 	}
+	if (bFleet) return;
 	// The views: along each row, from the south and above, every 90 m.
 	for (int32 R = 0; R < 3; ++R)
 	{
@@ -342,6 +388,11 @@ void ASimModelGallery::Tick(float DeltaSeconds)
 		return;
 	}
 	Clock += DeltaSeconds;
+	if (bScenarioShots && FParse::Param(FCommandLine::Get(),TEXT("FleetStudioReview")))
+	{
+		StudioTick();
+		return;
+	}
 	if (!bScenarioShots)
 	{
 		// The gallery: lay out, then each view: aim, wait for the picture to settle, shoot.
@@ -364,13 +415,17 @@ void ASimModelGallery::Tick(float DeltaSeconds)
 			}
 			if ((Step - 1) % 2 == 0)
 			{
+				if ((V % 2) && DisplayBodies.IsValidIndex(V / 2))
+				{
+					if (auto* Body = Cast<USimFleetBody>(DisplayBodies[V / 2].Get())) Body->ShowPose();
+				}
 				Aim(Views[V].Key, Views[V].Value);
-				NextAt = Clock + 1.5f;
+				NextAt = Clock + (FParse::Param(FCommandLine::Get(), TEXT("FleetReview")) ? .49f : 1.5f);
 			}
 			else
 			{
 				FScreenshotRequest::RequestScreenshot(FPaths::Combine(Folder, FString::Printf(TEXT("gallery_%02d.png"), V)), false, false);
-				NextAt = Clock + 1.0f;
+				NextAt = Clock + (FParse::Param(FCommandLine::Get(), TEXT("FleetReview")) ? .14f : 1.0f);
 			}
 			++Step;
 		}
@@ -503,4 +558,111 @@ bool ASimModelGallery::AimAtNeighbour()
 		UTF8_TO_TCHAR(Best->name.c_str()), UTF8_TO_TCHAR(Best->system.c_str()), (Best->position - Own).HorizontalLength() / 1000.0,
 		*From.ToString(), *Target.ToString(), Camera != nullptr ? *Camera->GetActorLocation().ToString() : TEXT("-"));
 	return true;
+}
+
+// Optional art review in a running scenario. First frame is the mission actor.
+// Subsequent frames use tagged non-interactive copies under this photographer.
+void ASimModelGallery::StudioTick()
+{
+    USimWorldSubsystem* Sim=GetWorld()->GetSubsystem<USimWorldSubsystem>();
+    if (!Sim || !Sim->IsScenarioRunning())
+    {
+        if (Clock>55.) { UE_LOG(LogSAM3D,Error,TEXT("Studio: no mission")); FGenericPlatformMisc::RequestExit(false); }
+        return;
+    }
+    if (Clock<3 || Clock<NextAt) return;
+    const float Now=float(Sim->GetSimTimeSeconds());
+    struct FShot { int32 Model; double Mast; int32 Cut; bool Pulse; };
+    const FShot Shots[]={{0,0,0,false},{1,0,0,false},{1,.5,0,false},{1,1,0,false},{1,.5,0,false},{1,0,0,false},
+        {2,0,0,false},{2,0,1,true},{2,0,2,false},{2,0,3,false},{2,0,2,false},{2,0,1,false},{2,0,0,false},
+        {3,0,0,false},{3,0,0,true},{3,0,0,false},{4,0,0,false},{4,0,0,false}};
+    const int32 Frame=Step/2;
+    if (Frame>=int32(UE_ARRAY_COUNT(Shots)))
+    {
+        UE_LOG(LogSAM3D,Log,TEXT("Studio completed mission clock %.2f to %.2f"),ScenarioClockStart,Now);
+        Folder.Reset();
+        FGenericPlatformMisc::RequestExit(false);
+        return;
+    }
+    const auto& S=Shots[Frame];
+    if ((Step%2)==1)
+    {
+        FScreenshotRequest::RequestScreenshot(FPaths::Combine(Folder,FString::Printf(TEXT("live-%02d.png"),Frame)),false,false);
+        UE_LOG(LogSAM3D,Log,TEXT("Studio shot %02d time %.2f model=%d lift=%.2f links=%d props=%d hidden=%d pulse=%d"),
+            Frame,Now,S.Model,StudioMast.IsValid()?StudioMast->GetExtension():0.f,
+            StudioBody.IsValid()?StudioBody->CountGroup(4):0,StudioBody.IsValid()?StudioBody->CountGroup(5):0,
+            StudioBody.IsValid()?StudioBody->HiddenProps():0,int32(S.Pulse));
+        NextAt=Clock+.16f;
+    }
+    else
+    {
+        if (!Frame)
+        {
+            ScenarioClockStart=Now;
+            if (Camera)
+            {
+                auto* Lens=Camera->GetCameraComponent();
+                Lens->PostProcessSettings.bOverride_AutoExposureBias=true;
+                Lens->PostProcessSettings.AutoExposureBias=1.25f;
+                Lens->PostProcessBlendWeight=1.f;
+            }
+            for (TActorIterator<ASimOsaVehicle> It(GetWorld()); It; ++It)
+            {
+                if (It->IsInCabin()) It->SetInCabin(false);
+                StudioOrigin=It->GetActorLocation();
+                StudioBody=It->FindComponentByClass<USimFleetBody>();
+                StudioMast=It->FindComponentByClass<USimPu12MastComponent>();
+                UE_LOG(LogSAM3D,Log,TEXT("Studio mission actor %s rig=%d wheels=%d mast=%d"),*It->GetName(),
+                    int32(StudioBody.IsValid()),StudioBody.IsValid()?StudioBody->CountGroup(1):0,int32(StudioMast.IsValid()));
+                break;
+            }
+        }
+        if (S.Model>0 && StudioIndex!=S.Model)
+        {
+            if (StudioRoot.IsValid()) StudioRoot->SetVisibility(false,true);
+            StudioIndex=S.Model;
+            StudioBody.Reset();
+            StudioMast.Reset();
+            USceneComponent* Mount=NewObject<USceneComponent>(this);
+            Mount->SetupAttachment(Root);
+            Mount->ComponentTags.Add(TEXT("StudioDisplay"));
+            Mount->RegisterComponent();
+            FVector Floor=StudioOrigin+FVector(0,2800,0), Ground;
+            if (Sim->GroundAt(Floor,Ground,nullptr,this)) Floor=Ground;
+            Mount->SetWorldLocation(Floor);
+            StudioRoot=Mount;
+            const TCHAR* Names[]={TEXT(""),TEXT("pu12m"),TEXT("kub_launcher"),TEXT("t55"),TEXT("p18")};
+            TArray<UStaticMeshComponent*> Pieces;
+            FSimBasicModels::Build(Names[S.Model],Mount,&Pieces);
+            for (auto* Piece : Pieces) if (auto* Body=Cast<USimFleetBody>(Piece))
+            {
+                StudioBody=Body;
+                Body->CheckDisplay(Names[S.Model]);
+            }
+            if (S.Model==1)
+            {
+                auto* Mast=NewObject<USimPu12MastComponent>(this);
+                Mast->SetupAttachment(Mount);
+                Mast->RegisterComponent();
+                StudioMast=Mast;
+            }
+        }
+        if (S.Model>0 && StudioRoot.IsValid())
+        {
+            if (StudioMast.IsValid()) StudioMast->SetExtension(float(S.Mast));
+            if (S.Model==2 || S.Model==3) StudioRoot->AddLocalOffset(FVector(21,0,0));
+            if (StudioBody.IsValid()) StudioBody->ReviewFrame(S.Model==3 ? 1.25 : .77,S.Cut,S.Pulse);
+        }
+        const FVector At=S.Model==0 ? StudioOrigin : StudioRoot->GetComponentLocation();
+        FVector Offset(510,845,298);
+        double Up=168;
+        if (S.Model==1 && Frame>1 && Frame<5) { Offset=FVector(995,3010,288); Up=796; }
+        if (S.Model==2) { Offset=FVector(679,1190,486); Up=216; }
+        if (S.Model==3) { Offset=FVector(450,1480,288); Up=143; }
+        if (S.Model==4) { Offset=FVector(1230,1780,604); Up=478; }
+        const FVector Centre=At+FVector(S.Model==3 ? 151. : 0.,0,Up);
+        Aim(Centre+Offset,Centre);
+        NextAt=Clock+(Frame ? .58f : 1.4f);
+    }
+    ++Step;
 }

@@ -10,7 +10,7 @@ A model is added only with the project owner's say-so (nothing is downloaded oth
 procedural. **The aircraft and the air-to-ground weapons are drawn by models from Sketchfab** (the owner, 22 Nov 2026:
 "replace the in-game models ... with various 3d models on sketchfab ... start with aircraft and air to ground weapon
 systems"; "these will serve as superior placeholders"): see below. The eight zips in `art/placeholder cold war models/` have no licence
-record: they are not registered, not used and not committed until the owner says where they came from. Their listings
+record. Keep them out of the project and version control pending provenance. The December 2026 scenery study viewed the ZiL cargo mesh in isolation as a visual reference. The fleet contains no geometry or textures from these archives. Their listings
 were read on 20 November 2026 (roadmap S9, nothing extracted): each holds only `source/<name>.zip` (an FBX and its
 BMP textures) and `textures/*.png`, with no readme, licence or credits file; the FBX headers' author, title, subject,
 keywords and comment are empty and the creator is "Blender (stable FBX IO) 2.79". So none states its origin, author

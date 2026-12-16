@@ -6,6 +6,7 @@
 #include "SimCabinComponent.h"
 #include "SimCrewBodiesComponent.h"
 #include "SimEntityActor.h"
+#include "SimFleetBody.h"
 #include "SimOsaVehicle.h"
 #include "SimPu12MastComponent.h"
 #include "SimWorldSubsystem.h"
@@ -122,7 +123,16 @@ bool FSimPu12CabinTest::RunTest(const FString& Parameters)
 				Exterior = Cast<UStaticMeshComponent>(C);
 			}
 		}
-		TestTrue(TEXT("it wears SM_PU12M"), Exterior != nullptr && Exterior->GetStaticMesh() != nullptr);
+		// The imported body sits directly on PostExterior. The generated rig hangs below it.
+		USimFleetBody* FleetBody = Car->FindComponentByClass<USimFleetBody>();
+		UStaticMeshComponent* Hull = FleetBody ? static_cast<UStaticMeshComponent*>(FleetBody) : Exterior;
+		TestTrue(TEXT("the post has an exterior mesh"), Hull && Hull->GetStaticMesh());
+		if (FleetBody)
+		{
+			TestTrue(TEXT("the rig belongs to the exterior"), Exterior && FleetBody->GetAttachParent() == Exterior);
+			TestTrue(TEXT("the imported hull is not drawn twice"), Exterior && !Exterior->GetStaticMesh());
+			TestEqual(TEXT("eight animated wheels"), FleetBody->CountGroup(1), 8);
+		}
 		TestNotNull(TEXT("and its mast"), Car->FindComponentByClass<USimPu12MastComponent>());
 		USimCabinComponent* Cabin = Car->FindComponentByClass<USimCabinComponent>();
 		TestTrue(TEXT("a cabin component"), Cabin != nullptr);
@@ -132,10 +142,11 @@ bool FSimPu12CabinTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("five seats"), Cabin->GetNumStations(), 5);
 			TestEqual(TEXT("the IT-45, the IT-1M, the IT-2M, the plotter's map, the ДХ's window, the radio data, the radio journal and "
 							"the talk tables, the R-407's two drums and meter, the R-111's meter and scale"), Cabin->GetNumDisplays(), 13);
-			TestFalse(TEXT("the hull hidden from inside"), Exterior != nullptr && Exterior->IsVisible());
+			TestFalse(TEXT("the hull hidden from inside"), Hull && Hull->IsVisible());
 			TestFalse(TEXT("the compartment shown inside"), Cabin->IsCabinHidden());
 			Car->SetInCabin(false);
 			TestTrue(TEXT("and hidden from outside"), Cabin->IsCabinHidden());
+			TestTrue(TEXT("the hull visible from outside"), Hull && Hull->IsVisible());
 			Car->SetInCabin(true);
 		}
 		USimCrewBodiesComponent* Bodies = Car->FindComponentByClass<USimCrewBodiesComponent>();
@@ -247,6 +258,7 @@ bool FSimBatteryLinkTest::RunTest(const FString& Parameters)
 			bExterior = bExterior || (C->GetName() == TEXT("PostExterior") && IsValid(C) && !C->IsBeingDestroyed());
 		}
 		TestFalse(TEXT("without the post's exterior"), bExterior);
+		TestNull(TEXT("without the post's animation rig"), Car->FindComponentByClass<USimFleetBody>());
 	}
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);

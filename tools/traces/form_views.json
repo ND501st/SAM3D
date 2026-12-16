@@ -1,0 +1,500 @@
+{
+  "s75_radar": [
+    {
+      "yaw": 34,
+      "elevation": 5,
+      "source": "Forms21/0.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:SNR-75_in_TLT.jpg",
+      "lic": "by-sa/3.0",
+      "credit": "ShinePhantom · 2010"
+    },
+    {
+      "yaw": 61,
+      "elevation": 1.8,
+      "source": "Forms21/2.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Polish_mobile_radar_post_(11138608846).jpg",
+      "lic": "by-sa/2.0",
+      "credit": "Alan Wilson from Weston, Spalding, Lincs, UK · 2013"
+    },
+    {
+      "yaw": -12,
+      "elevation": 5,
+      "source": "Forms21/3.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Fan_Song_fire_control_radar_of_the_SA-2_SAM-system.JPEG",
+      "lic": "PD",
+      "credit": "Sgt. Stan Tarver · 1985"
+    }
+  ],
+  "s125_radar": [
+    {
+      "yaw": 2,
+      "elevation": 5,
+      "source": "Forms21/4.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Lowblow.jpg",
+      "lic": "PD",
+      "credit": "Unknown photographer · 2005"
+    },
+    {
+      "yaw": -38,
+      "elevation": 1.8,
+      "source": "Forms21/5.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:SA-3-Low-Blow-fire-control-radar-hatzerim-1.jpg",
+      "lic": "by-sa/3.0",
+      "credit": "Bukvoed · 2006"
+    },
+    {
+      "yaw": 75,
+      "elevation": 1.8,
+      "source": "Forms21/6.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Antenna_post_RPN_and_Missiles_sighting_station_SNR-125.jpg",
+      "lic": "by-sa/4.0",
+      "credit": "Vitaly V. Kuzmin · 2009"
+    }
+  ],
+  "son9_radar": [
+    {
+      "yaw": 177,
+      "elevation": 5,
+      "source": "Forms21/11.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:SON-9_in_Technical_museum_Togliatti.jpg",
+      "lic": "by-sa/3.0",
+      "credit": "ShinePhantom · 2010"
+    },
+    {
+      "yaw": -129,
+      "elevation": 5,
+      "source": "Forms21/9.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Hn-radar-trailer-1.jpg",
+      "lic": "by/4.0",
+      "credit": "Bukvoed · 2019"
+    },
+    {
+      "yaw": 43,
+      "elevation": 5,
+      "source": "Forms21/10.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Radar-batey-haosef-1-1.jpg",
+      "lic": "by/3.0",
+      "credit": "Bukvoed · 2006"
+    }
+  ],
+  "son30_radar": [
+    {
+      "yaw": -145,
+      "elevation": 5,
+      "source": "Forms21/8.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Equipment-hatzerim-4-1.jpg",
+      "lic": "by-sa/3.0",
+      "credit": "Bukvoed · 2006"
+    },
+    {
+      "yaw": 55,
+      "elevation": 5,
+      "source": "Forms21/10.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Radar-batey-haosef-1-1.jpg",
+      "lic": "by/3.0",
+      "credit": "Bukvoed · 2006"
+    },
+    {
+      "yaw": 180,
+      "elevation": 5,
+      "source": "Forms21/11.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:SON-9_in_Technical_museum_Togliatti.jpg",
+      "lic": "by-sa/3.0",
+      "credit": "ShinePhantom · 2010"
+    }
+  ],
+  "p14": [
+    {
+      "yaw": 132,
+      "elevation": 1.8,
+      "source": "Forms21/29.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:P-14_radar_in_Technical_museum_Togliatti.jpg",
+      "lic": "by-sa/3.0",
+      "credit": "ShinePhantom · 2008"
+    },
+    {
+      "yaw": 80,
+      "elevation": 1.8,
+      "source": "Forms21/28.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:P-14_in_Technical_museum_Togliatti.jpg",
+      "lic": "by-sa/3.0",
+      "credit": "ShinePhantom · 2010"
+    },
+    {
+      "yaw": -74,
+      "elevation": 5,
+      "source": "Forms21/30.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:P-14_tk.jpg",
+      "lic": "PD",
+      "credit": "A.R. · 2006"
+    }
+  ],
+  "p15": [
+    {
+      "yaw": -24,
+      "elevation": 5,
+      "source": "Forms21/13.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:P-15_Radar_01.JPG",
+      "lic": "by-sa/4.0",
+      "credit": "User:Cooper6 · 2011"
+    },
+    {
+      "yaw": -51,
+      "elevation": 5,
+      "source": "Forms21/12.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:20170923_142539_P-15_radar.jpg",
+      "lic": "by-sa/4.0",
+      "credit": "Bohaatstvo · 2017"
+    },
+    {
+      "yaw": 83,
+      "elevation": 5,
+      "source": "Forms21/14.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:P15-Plovdiv.jpg",
+      "lic": "by/3.0",
+      "credit": "Gonzosft · 1995"
+    }
+  ],
+  "p18": [
+    {
+      "yaw": -70,
+      "elevation": 5,
+      "source": "Forms21/16.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:P-18_air_defense_radar_system-1.JPG",
+      "lic": "by-sa/3.0",
+      "credit": "ShinePhantom · 2010"
+    },
+    {
+      "yaw": 33,
+      "elevation": 5,
+      "source": "Forms21/17.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:P-18_felder%C3%ADt%C5%91_lok%C3%A1tor_(2).jpg",
+      "lic": "by/4.0",
+      "credit": "Elekes Andor · 2025"
+    },
+    {
+      "yaw": 63,
+      "elevation": 5,
+      "source": "Forms21/18.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:P-18_felder%C3%ADt%C5%91_lok%C3%A1tor.jpg",
+      "lic": "by/4.0",
+      "credit": "Elekes Andor · 2025"
+    }
+  ],
+  "p19": [
+    {
+      "yaw": -133,
+      "elevation": 5,
+      "source": "Forms21/23.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:P-19_radar_system.jpg",
+      "lic": "by-sa/3.0",
+      "credit": "ShinePhantom · 2010"
+    },
+    {
+      "yaw": 4,
+      "elevation": 5,
+      "source": "Forms21/22.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:P-19_radar_system_-_Rocket_Base_Zs%C3%A1mb%C3%A9k.jpg",
+      "lic": "by-sa/3.0",
+      "credit": "György Gábor · 2011"
+    },
+    {
+      "yaw": -43,
+      "elevation": 5,
+      "source": "Forms21/20.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Eksponat_muzeum_techniki_Togliatti_2.jpg",
+      "lic": "by-sa/3.0",
+      "credit": "Charly Whisky · 2001"
+    }
+  ],
+  "prv11": [
+    {
+      "yaw": -134,
+      "elevation": 5,
+      "source": "Forms21/24.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:PRV-11_01.JPG",
+      "lic": "by-sa/3.0",
+      "credit": "Cooper6 · 2011"
+    },
+    {
+      "yaw": 153,
+      "elevation": 5,
+      "source": "Forms21/26.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:PRV-11_M_Radar_at_BAF_Museum_(2).jpg",
+      "lic": "by-sa/4.0",
+      "credit": "Masum-al-hasan · 2016"
+    },
+    {
+      "yaw": -63,
+      "elevation": 5,
+      "source": "Forms21/27.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Soviet_PRV-11_Radar_-_centimetre_band.jpg",
+      "lic": "by/2.0",
+      "credit": "kitmasterbloke · 2025"
+    }
+  ],
+  "p40": [
+    {
+      "yaw": -87,
+      "elevation": 5,
+      "source": "Forms21/31.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Longtrack.jpg",
+      "lic": "PD",
+      "credit": "Unknown photographer · before 2010"
+    },
+    {
+      "yaw": -49,
+      "elevation": 5,
+      "source": "Forms21/32.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:P-40_-_UMMC_Museum_Complex.jpg",
+      "lic": "zero/1.0",
+      "credit": "Лапоть · 2025"
+    },
+    {
+      "yaw": 88,
+      "elevation": 5,
+      "source": "Forms21/33.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:P-40_Long_Track.JPG",
+      "lic": "by-sa/3.0",
+      "credit": "Original uploader was User:Averse at de.wiki · 2007"
+    }
+  ],
+  "kub_radar": [
+    {
+      "yaw": 158,
+      "elevation": 1.8,
+      "source": "Forms21/34.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:1S91_ZRK-SD_Kub_Straight_Flush_radar_system.JPG",
+      "lic": "PD",
+      "credit": "Benjamin R. Reynolds, U.S. Marine Corps · 2010"
+    },
+    {
+      "yaw": 56,
+      "elevation": 5,
+      "source": "Crests20/10.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:SURN_1S91_vehicle_of_2K12_Kub_missile_system%2C_Open-air_military_museum_in_a_35_years_Victory_Park%2C_Kineshma.jpg",
+      "lic": "by-sa/4.0",
+      "credit": "Yuriybrisk · 2025"
+    },
+    {
+      "yaw": -90,
+      "elevation": 5,
+      "source": "Forms21/35.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:2K12_KUB_radiolocator.jpg",
+      "lic": "by-sa/3.0",
+      "credit": "Chmee2 · 2008"
+    }
+  ],
+  "kub_launcher": [
+    {
+      "yaw": 19,
+      "elevation": 5,
+      "source": "Crests20/6.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:SpB-Museum-artillery-32.jpg",
+      "lic": "by-sa/4.0",
+      "credit": "Vitaly V. Kuzmin · 2014"
+    },
+    {
+      "yaw": -61,
+      "elevation": 5,
+      "source": "Crests20/8.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Kub_M.jpg",
+      "lic": "by-sa/4.0",
+      "credit": "Srđan Popović · 2011"
+    },
+    {
+      "yaw": -144,
+      "elevation": 5,
+      "source": "Forms21/38.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:2K12_Kub_pic1.JPG",
+      "lic": "zero/1.0",
+      "credit": "Alf van Beem · 2012"
+    }
+  ],
+  "osa_9a33": [
+    {
+      "yaw": 89,
+      "elevation": 5,
+      "source": "Forms21/41.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Soviet_OSA_SAM.JPEG",
+      "lic": "PD",
+      "credit": "Unknown photographer · 1982"
+    },
+    {
+      "yaw": 46,
+      "elevation": 1.8,
+      "source": "Forms21/40.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:547th_IS_9K33_Osa_-_Aviation_Nation_2019.jpg",
+      "lic": "by-sa/4.0",
+      "credit": "Noah Wulf · 2019"
+    },
+    {
+      "yaw": -18,
+      "elevation": 5,
+      "source": "Forms21/42.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Soviet_SA-8_Gecko_on_parade.JPEG",
+      "lic": "PD",
+      "credit": "Unknown photographer · 1977"
+    }
+  ],
+  "dummy_osa": [
+    {
+      "yaw": -82,
+      "elevation": 5,
+      "source": "Crests20/0.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:OSA-AK.jpg",
+      "lic": "by-sa/4.0",
+      "credit": "Alcraz · 2024"
+    },
+    {
+      "yaw": -26,
+      "elevation": 5,
+      "source": "Crests20/3.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:9K33_Osa%2C_St._Petersburg.JPG",
+      "lic": "by/3.0",
+      "credit": "HomeleRSS · 2009"
+    },
+    {
+      "yaw": 123,
+      "elevation": 5,
+      "source": "Crests20/5.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Ukrainian_9k33_Osa_SAMS_during_the_Independence_Day_parade_in_Kiev.JPG",
+      "lic": "by/3.0",
+      "credit": "Віталій · 2008"
+    }
+  ],
+  "strela1_9p31": [
+    {
+      "yaw": 2,
+      "elevation": 1.8,
+      "source": "Forms21/44.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:9K31_Strela-1_02.JPG",
+      "lic": "by-sa/3.0",
+      "credit": "Cooper6 · 2011"
+    },
+    {
+      "yaw": 54,
+      "elevation": 1.8,
+      "source": "Forms21/43.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:9K31_Strela-1_01.jpg",
+      "lic": "by-sa/3.0",
+      "credit": "Cooper6 · 2011"
+    },
+    {
+      "yaw": -65,
+      "elevation": 1.8,
+      "source": "Forms21/45.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:9K31_Strela-1_VTM_Le%C5%A1any.jpg",
+      "lic": "by-sa/4.0",
+      "credit": "Martin Šejbl · 2022"
+    }
+  ],
+  "strela10": [
+    {
+      "yaw": -58,
+      "elevation": 5,
+      "source": "Crests20/14.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:9K35_Strela-10%2C_Technical_museum_Togliatti.JPG",
+      "lic": "by-sa/3.0",
+      "credit": "ShinePhantom · 2008"
+    },
+    {
+      "yaw": -17,
+      "elevation": 1.8,
+      "source": "Forms21/46.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:9K35_Strie%C5%82a-10_Dar%C5%82owo_2.JPG",
+      "lic": "Attribution",
+      "credit": "Łukasz Golowanow & Maciek Hypś, Konflikty.pl · 2009"
+    },
+    {
+      "yaw": -146,
+      "elevation": 5,
+      "source": "Forms21/48.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:SA-13_short-range_surface_to_air_missile_system.JPEG",
+      "lic": "PD",
+      "credit": "Unknown photographer · 1988"
+    }
+  ],
+  "zsu_23_4": [
+    {
+      "yaw": -29,
+      "elevation": 5,
+      "source": "Forms21/49.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:12._Internationales_Maritimes-Fahrzeugtreffen%2C_Ribnitz-Damgarten_(_1060860).jpg",
+      "lic": "by-sa/4.0",
+      "credit": "Matti Blume · 2018"
+    },
+    {
+      "yaw": 59,
+      "elevation": 5,
+      "source": "Forms21/50.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:ZSU_23-4_'Shilka'_mobile_anti-aircraft_vehicle_-_Museum_of_Army_Flying%2C_Hampshire%2C_England.jpg",
+      "lic": "by-sa/4.0",
+      "credit": "Acabashi · 2000"
+    },
+    {
+      "yaw": 170,
+      "elevation": 15,
+      "source": "Forms21/51.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:ZSU-23-4-latrun-4.jpg",
+      "lic": "by-sa/3.0",
+      "credit": "User:Bukvoed · 2006"
+    }
+  ],
+  "s75_launcher": [
+    {
+      "yaw": -41,
+      "elevation": 13
+    },
+    {
+      "yaw": 91,
+      "elevation": 4
+    },
+    {
+      "yaw": 142,
+      "elevation": 28
+    }
+  ],
+  "s125_launcher": [
+    {
+      "yaw": -41,
+      "elevation": 13
+    },
+    {
+      "yaw": 91,
+      "elevation": 4
+    },
+    {
+      "yaw": 142,
+      "elevation": 28
+    }
+  ],
+  "zu23": [
+    {
+      "yaw": -41,
+      "elevation": 13
+    },
+    {
+      "yaw": 91,
+      "elevation": 4
+    },
+    {
+      "yaw": 142,
+      "elevation": 28
+    }
+  ],
+  "s60_gun": [
+    {
+      "yaw": -41,
+      "elevation": 13
+    },
+    {
+      "yaw": 91,
+      "elevation": 4
+    },
+    {
+      "yaw": 142,
+      "elevation": 28
+    }
+  ]
+}

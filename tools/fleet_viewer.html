@@ -1,0 +1,334 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fleet · Close inspection</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#182220;color:#f4f0e5;font:15px system-ui;display:flex;height:100dvh;flex-direction:column}
+header,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 3vw}
+a{color:#ffc883;text-underline-offset:4px}canvas{display:block;height:100%;width:100%;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}
+main{flex:1;min-height:0;position:relative;background:#b8b9b4}small{color:#c8d1c4}
+strong{font-size:18px}#note{position:absolute;left:1vw;bottom:3px;font:13px monospace;letter-spacing:.025em;color:#222e2a;pointer-events:none}
+button,select{background:#2d3b38;color:inherit;border:1px solid #68716a;padding:8px 12px;border-radius:4px;cursor:pointer;font:inherit;max-width:75vw}
+button:hover{background:#384e47}#play,button[aria-pressed=true]{background:#d6debc;color:#152523}#play{min-width:88px}input{accent-color:#f1be79;width:min(18vw,220px)}
+#download{margin-left:auto}footer small{margin-left:auto}@media(max-width:790px){strong,footer small{display:none}}
+</style>
+<header><a href="../index.html">← Fleet</a><select aria-label="Model"></select><strong></strong>
+<div id="versions" hidden>
+<button id="old" aria-pressed="false">Previous</button>
+<button id="new" aria-pressed="true">Revised</button>
+<button id="detail">Detail</button>
+<a id="pairs">Photo study</a></div><a id="download">GLB</a></header>
+<div id="camera" style="display:flex;flex-wrap:wrap;gap:6px;padding:0 3vw 10px">
+<button data-a="0">Side</button><button data-a="180">Opposite</button><button data-a="90">Front</button><button data-a="-90">Rear</button><button data-a="42" data-h="13">Front ¾</button><button data-a="-40" data-h="14">Rear ¾</button><button data-a="0" data-h="90">Top</button>
+<select aria-label="Surface" id="surface" style="margin-left:auto"><option value="0">Paint</option><option value="1">Clay</option><option value="2">Silhouette</option></select></div>
+<main><canvas aria-label="3D preview"></canvas><div id="note">Loading the scene…</div></main>
+<footer><a href="../Studio/fleet.html" id="runs">Unreal</a><button id="drive" aria-pressed="false" hidden>Drive</button><button hidden id="props" aria-pressed="false" title="Cycle the visible pieces during playback">Cycle props</button><button id="play">Play</button><input type="range" min="0" max="120" value="0" aria-label="Frame" id="time">
+<button id="closer">+</button><button id="wider">−</button><button id="home">Reset</button>
+<label>Light <input type="range" min="-314" max="314" value="54" id="sun"></label>
+<small>Drag to orbit · Shift-drag to pan · Wheel to zoom</small></footer>
+<script src="list.js"></script><script src="paint.js"></script>
+<script>
+'use strict';
+const $=s=>document.querySelector(s),canvas=$('canvas'),msg=$('#note'),pick=$('select');
+function fail(s){msg.textContent=s;msg.style.background='#f1e9db';msg.style.padding='10px'}
+window.onerror=message=>fail(message);
+window.onunhandledrejection=e=>fail(e.reason);
+const id=Object.hasOwn(models,location.hash.slice(1))?location.hash.slice(1):(models.t55?'t55':Object.keys(models)[0]);
+for(const key of Object.keys(models).sort())pick.add(new Option(key,key));
+pick.value=id;pick.onchange=()=>{location.hash=pick.value;location.reload()};
+$('strong').textContent=models[id];$('#download').href='../'+id+'.glb';
+const gl=canvas.getContext('webgl2',{antialias:true,alpha:false});
+if(!gl)throw Error('Enable WebGL 2 or open the GLB in Blender.');
+function shader(type,source){
+ const s=gl.createShader(type);gl.shaderSource(s,'#version 300 es\nprecision highp float;\n'+source);
+ gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s
+}
+const program=gl.createProgram();
+gl.attachShader(program,shader(gl.VERTEX_SHADER,`
+layout(location=0) in vec3 p;
+layout(location=1) in vec3 norm;
+layout(location=2) in vec2 uv;
+layout(location=3) in vec4 tint;
+uniform vec4 rotation;
+uniform vec3 offset, focus, eye, rightDir, upDir, lightDir, lightRight;
+uniform vec2 screen;
+uniform float radius, lightPass, ground;
+out vec3 N,P,S;
+out vec2 U;
+out vec3 C;
+vec3 turn(vec3 v){return v+2.*cross(rotation.xyz,cross(rotation.xyz,v)+rotation.w*v);}
+void main(){
+ P=turn(p)+offset;
+ if(ground>.5)P=vec3(float(gl_VertexID==1?3:-1),0.,float(gl_VertexID==2?3:-1))*radius*12.;
+ N=turn(norm);U=uv;C=tint.rgb;
+ vec3 q=P-focus;
+ S=vec3(dot(q,lightRight),dot(q,cross(lightDir,lightRight)),-dot(q,lightDir))/radius;
+ gl_Position=vec4(lightPass>.5?S:vec3(vec2(dot(q,rightDir),dot(q,upDir))*screen,-dot(q,eye)/(radius*14.)),1.);
+}`));
+gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`
+in vec3 N,P,S;
+in vec2 U;
+in vec3 C;
+uniform vec3 eye,lightDir;
+uniform float radius,ground,glass,lightPass,styleMode;
+uniform sampler2D baseMap,maskMap,normalMap,depthMap;
+out vec4 frag;
+float shadow(){
+ vec3 s=S*.5+.5;
+ if(max(abs(S.x),abs(S.y))>.995||abs(S.z)>1.)return 1.;
+ float lit=0.;
+ for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){
+  lit+=step(s.z-.00115,texture(depthMap,s.xy+vec2(x,y)/2048.).r);
+ }
+ return lit/9.;
+}
+void main(){
+ if(lightPass>.5){frag=vec4(1.);return;}
+ float visibility=shadow();
+ if(ground>.5){
+  float grid=abs(fract(P.x+.5)-.5)<.006||abs(fract(P.z+.5)-.5)<.006?.015:0.;
+  float v=.645+.11*visibility-.16*exp(-dot(P.xz,P.xz)*6./(radius*radius))-grid;
+  frag=vec4(v,v+.009,v-.013,1.);return;
+ }
+ vec3 n=normalize(N);
+ if(styleMode>1.5){frag=vec4(.11,.16,.16,1.);return;}
+ if(styleMode>.5){
+  float c=.48+.16*n.y+.10*max(dot(n,eye),0.)+.25*dot(n,lightDir)*visibility-.17*(1.-visibility);
+  frag=vec4(vec3(.98,1.,1.03)*max(.12,c),1.);return;
+ }
+ vec3 dx=dFdx(P),dy=dFdy(P);
+ vec2 a=dFdx(U),b=dFdy(U);
+ vec3 r=cross(dy,n),s=cross(n,dx);
+ vec3 t=r*a.x+s*b.x,bit=r*a.y+s*b.y;
+ float w=inversesqrt(max(1.e-16,max(dot(t,t),dot(bit,bit))));
+ vec3 g=texture(normalMap,U).xyz*2.-1.;
+ n=normalize(n+(t*g.x+bit*g.y)*w*.77*(1.-glass));
+ vec3 B=C*mix(pow(texture(baseMap,U).rgb,vec3(2.2)),vec3(1.),glass);
+ vec3 mask=texture(maskMap,U).rgb;
+ float rough=mix(clamp(mask.g,.24,1.),.155,glass);
+ float metal=mix(mask.b,.42,glass);
+ vec3 h=normalize(lightDir+eye);
+ float nl=max(0.,dot(n,lightDir)),nv=max(.001,dot(n,eye)),nh=max(0.,dot(n,h));
+ float alpha=pow(rough,4.);
+ float D=alpha/(3.14159*pow(nh*nh*(alpha-1.)+1.,2.));
+ float k=pow(rough+1.,2.)*.125;
+ vec3 F=mix(vec3(.039),B,metal);
+ F+= (1.-F)*pow(1.-max(0.,dot(eye,h)),5.);
+ vec3 spec=F*D/(4.*mix(nv,1.,k)*mix(nl,1.,k));
+ vec3 sky=mix(vec3(.24,.205,.166),vec3(.92,1.,1.15),n.y*.5+.5);
+ vec3 col=B*sky*.91+(B*(1.-metal)+spec*3.14)*vec3(1.63,1.52,1.38)*nl*visibility;
+ col+=F*mix(.16,.85,glass)*smoothstep(-.06,.15,reflect(-eye,n).y);
+ col=col/(.88+col);
+ frag=vec4(pow(max(col,vec3(0.)),vec3(1./2.2)),1.);
+}`));
+gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+gl.useProgram(program);gl.enable(gl.DEPTH_TEST);
+const loc=k=>gl.getUniformLocation(program,k),scalar=(name,v)=>gl.uniform1f(loc(name),v),vec=(k,a)=>gl.uniform3fv(loc(k),a);
+const textureReady=Promise.all(tiles.map(async(data,i)=>{
+ const img=new Image();img.src='data:image/png;base64,'+data;await img.decode();
+ gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);gl.generateMipmap(gl.TEXTURE_2D);
+ gl.uniform1i(loc(['baseMap','maskMap','normalMap'][i]),i)
+}));
+const depth=gl.createTexture(),fb=gl.createFramebuffer();
+gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,depth);
+gl.texImage2D(gl.TEXTURE_2D,0,gl.DEPTH_COMPONENT24,2048,2048,0,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,null);
+for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,p,gl.NEAREST);
+gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,depth,0);
+gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);gl.uniform1i(loc('depthMap'),3);
+gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+let swapPrevious;
+async function openFleet(doc,packed){
+ const previous=document.currentScript?.dataset.version==='old';
+ await textureReady;
+ const bytes=Uint8Array.from(atob(packed),c=>c.charCodeAt(0));
+ const raw=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
+ const offsets=i=>(doc.accessors[i].byteOffset||0)+doc.bufferViews[doc.accessors[i].bufferView].byteOffset;
+ const anim=doc.animations[0],tracks={},lifts={},parts=[];
+ for(const ch of anim.channels)if(ch.target.path==='rotation'){
+  const i=anim.samplers[ch.sampler].output;
+  tracks[ch.target.node]=new Float32Array(raw,offsets(i),doc.accessors[i].count*4)
+ }
+ for(const ch of anim.channels)if(ch.target.path==='translation' && doc.nodes[ch.target.node].name?.startsWith('Lift_')){
+  const i=anim.samplers[ch.sampler].output;
+  lifts[ch.target.node]=new Float32Array(raw,offsets(i),doc.accessors[i].count*3)
+ }
+ let lo=[Infinity,Infinity,Infinity],hi=lo.map(x=>-x);
+ gl.bindVertexArray(null);
+ const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,raw,gl.STATIC_DRAW);
+ const indices=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indices);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,raw,gl.STATIC_DRAW);
+ for(const [j,node] of doc.nodes.entries()){
+  if(node.mesh===undefined)continue;
+  const offset=node.translation||[0,0,0];
+  let wheelRadius=0;
+  if(node.name?.startsWith('Wheel')){
+    for(const primitive of doc.meshes[node.mesh].primitives){
+      const a=doc.accessors[primitive.attributes.POSITION];
+      wheelRadius=Math.max(wheelRadius,Math.abs(a.min[0]),Math.abs(a.max[0]),Math.abs(a.min[1]),Math.abs(a.max[1]));
+    }
+  }
+  for(const p of doc.meshes[node.mesh].primitives){
+   const vao=gl.createVertexArray();gl.bindVertexArray(vao);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indices);
+   for(const [k,key] of ['POSITION','NORMAL','TEXCOORD_0','COLOR_0'].entries()){
+    const i=p.attributes[key],a=doc.accessors[i];gl.enableVertexAttribArray(k);
+    gl.vertexAttribPointer(k,[3,3,2,4][k],a.componentType,!!a.normalized,0,offsets(i));
+    if(!k)for(let q=0;q<3;q++){lo[q]=Math.min(lo[q],offset[q]+a.min[q]);hi[q]=Math.max(hi[q],offset[q]+a.max[q])}
+   }
+   parts.push({vao,offset,wheelRadius,moves:p.movement||[],lift:lifts[j],rot:tracks[j],i:doc.accessors[p.indices],start:offsets(p.indices),glass:doc.materials[p.material].name==='Reflective glass'})
+  }
+ }
+ gl.bindVertexArray(null);
+ if(previous){swapPrevious(parts);return}
+ let visibleParts=parts,drive=false,cycle=false;
+ const propCount=parts.reduce((n,p)=>n+p.moves.filter(g=>g.slot).length,0);
+ $('#props').hidden=!propCount;
+ $('#props').onclick=()=>{
+   cycle=!cycle;
+   $('#props').setAttribute('aria-pressed',cycle);
+   draw();
+ };
+ const offsetLoc=loc('offset'),rotationLoc=loc('rotation');
+ function belt(p,group,distance,slice){
+   const {path,origin,at,size}=group,n=path.length;
+   const pitch=Math.hypot(path[n-1][0]-path[0][0],path[n-1][1]-path[0][1]);
+   const travel=drive?-distance/pitch:-frame*16/120;
+   const f=travel-Math.floor(travel);
+   for(let i=0;i<n;i++){
+     const u=path[i],v=path[(i+1)%n],w=path[(i+2)%n];
+     const x=u[0]+f*(v[0]-u[0]),y=u[1]+f*(v[1]-u[1]);
+     const dx=v[0]+f*(w[0]-v[0])-x,dy=v[1]+f*(w[1]-v[1])-y;
+     const angle=Math.atan2(dy,dx),c=cos(angle),s=sin(angle);
+     gl.uniform3f(offsetLoc,distance+x+dx*.5-c*origin[0]+s*origin[1],
+                  y+dy*.5-s*origin[0]-c*origin[1],u[2]-origin[2]);
+     gl.uniform4f(rotationLoc,0,0,sin(angle/2),cos(angle/2));
+     slice(at,size);
+   }
+ }
+ const canRoll=parts.some(p=>p.wheelRadius>.01);
+ $('#drive').hidden=!canRoll;
+ $('#drive').onclick=()=>{
+    drive=!drive;
+    $('#drive').setAttribute('aria-pressed',drive);
+    draw();
+ };
+ const size=hi.map((v,i)=>v-lo[i]),radius=Math.hypot(...size)*.63;
+ scalar('radius',radius);vec('focus',hi.map((v,i)=>(v+lo[i])/2));
+ let yaw=.8,pitch=.31,zoom=1,panX=0,panY=0,frame=0,play=false,last=0;
+ const {sin,cos}=Math;
+ function draw(){
+  const ratio=Math.min(devicePixelRatio,2),width=Math.round(canvas.clientWidth*ratio),height=Math.round(canvas.clientHeight*ratio);
+  if(!width||!height)return;
+  if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}
+  const aspect=width/height,az=Number($('#sun').value)/100;
+  const side=[cos(yaw),0,-sin(yaw)],up=[-sin(yaw)*sin(pitch),cos(pitch),-cos(yaw)*sin(pitch)];
+  vec('eye',[sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch)]);vec('rightDir',side);vec('upDir',up);
+  vec('lightDir',[.8*sin(az),.6,.8*cos(az)]);vec('lightRight',[cos(az),0,-sin(az)]);
+  const hidden=cycle&&visibleParts===parts?Math.min(propCount,Math.floor((60-Math.abs(frame-60))*(propCount+1)/60)):0;
+  const extension=visibleParts!==parts?0:Math.max(0,...Object.values(lifts).map(t=>t[frame*3+1]-t[1]));
+  const fit=radius+extension*.6;
+  scalar('radius',fit);vec('focus',hi.map((v,i)=>(v+lo[i]+(i===1?extension:0))/2));
+  const v=zoom*1.025/Math.max(radius/aspect,(size[1]+extension)*.56+fit*.34);
+  gl.uniform2f(loc('screen'),v/aspect,v);
+  const styleMode=+$('#surface').value;
+  scalar('styleMode',styleMode);
+  gl.activeTexture(gl.TEXTURE3);
+  for(const pass of [1,0]){
+   gl.bindFramebuffer(gl.FRAMEBUFFER,pass?fb:null);gl.bindTexture(gl.TEXTURE_2D,pass?null:depth);
+   gl.viewport(pass?0:Math.round(panX*ratio),pass?0:Math.round(-panY*ratio),pass?2048:width,pass?2048:height);
+   gl.clearColor(.70,.73,.735,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+   scalar('lightPass',pass);scalar('ground',0);
+   // Smooth return to the origin. Travel and circumference set each signed angle.
+   const distance=drive ? .041*size[0]*(1-Math.cos(frame*Math.PI/60)):0;
+   for(const p of visibleParts){
+    const at=p.lift?p.lift.subarray(frame*3,frame*3+3):p.offset;
+    gl.bindVertexArray(p.vao);vec('offset',drive?[at[0]+distance,at[1],at[2]]:at);scalar('glass',+p.glass);
+    if(drive&&p.wheelRadius>.01){
+      const half=-distance/(2*p.wheelRadius);
+      gl.uniform4f(loc('rotation'),0,0,sin(half),cos(half));
+    }
+    else gl.uniform4fv(loc('rotation'),p.rot?p.rot.subarray((frame%120)*4,(frame%120)*4+4):[0,0,0,1]);
+    function slice(first,count){
+      if(count)gl.drawElements(gl.TRIANGLES,count,p.i.componentType,p.start+first*(p.i.componentType===gl.UNSIGNED_INT?4:2));
+    }
+    let cursor=0;
+    for(const g of p.moves){
+      if(g.slot&&g.slot>hidden)continue;
+      slice(cursor,g.first-cursor);
+      cursor=g.first+g.count;
+    }
+    slice(cursor,p.i.count-cursor);
+    for(const g of p.moves)if(g.path)belt(p,g,distance,slice);
+   }
+   if(!pass&&!styleMode&&pitch>.005&&pitch<1.56){gl.bindVertexArray(null);scalar('ground',1);gl.drawArrays(gl.TRIANGLES,0,3)}
+  }
+  msg.textContent=id+'  /  '+(frame/24).toFixed(2)+' s  /  '+zoom.toFixed(1)+'×'+(drive?'  /  Drive':'')+(propCount&&visibleParts===parts?'  /  Visible '+(propCount-hidden)+' of '+propCount:'');
+ }
+ function setZoom(v){zoom=Math.max(.5,Math.min(14,v));draw()}
+ canvas.onwheel=e=>{e.preventDefault();setZoom(zoom*Math.exp(-e.deltaY*.0013))};
+ canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId);
+ canvas.onpointermove=e=>{
+  if(!canvas.hasPointerCapture(e.pointerId))return;
+  if(!e.shiftKey)document.querySelectorAll('[data-a]').forEach(b=>b.setAttribute('aria-pressed',false));
+  if(e.shiftKey){panX+=e.movementX;panY+=e.movementY}
+  else{yaw-=e.movementX*.01;pitch=Math.max(.017,Math.min(1.55,pitch+e.movementY*.009))}
+  draw()
+ };
+ function tick(t){
+  if(!play)return;
+  if(!last)last=t;
+  const delta=Math.floor((t-last)*24/1000);
+  if(delta){last+=delta*1000/24;frame=(frame+delta)%120;$('#time').value=frame;draw()}
+  pending=requestAnimationFrame(tick)
+ }
+ let pending=0;
+ $('#play').onclick=()=>{cancelAnimationFrame(pending);last=0;play=!play;$('#play').textContent=play?'Pause':'Play';if(play)pending=requestAnimationFrame(tick)};
+ $('#time').oninput=e=>{frame=+e.target.value;draw()};$('#sun').oninput=draw;
+ $('#closer').onclick=()=>setZoom(zoom*1.4);$('#wider').onclick=()=>setZoom(zoom/1.4);
+ $('#home').onclick=()=>{document.querySelectorAll('[data-a]').forEach(b=>b.setAttribute('aria-pressed',false));yaw=.8;pitch=.31;panX=panY=0;setZoom(1)};
+ $('#surface').onchange=draw;
+ for(const btn of document.querySelectorAll('[data-a]'))btn.onclick=()=>{
+  document.querySelectorAll('[data-a]').forEach(b=>b.setAttribute('aria-pressed',b===btn));
+  yaw=+btn.dataset.a*Math.PI/180;pitch=+(btn.dataset.h||0)*Math.PI/180;
+  panX=panY=0;const aspect=canvas.clientWidth/canvas.clientHeight;
+  const w=size[0]*Math.abs(cos(yaw))+size[2]*Math.abs(sin(yaw));
+  const h=size[1]*cos(pitch)+(size[0]*Math.abs(sin(yaw))+size[2]*Math.abs(cos(yaw)))*sin(pitch);
+  setZoom(1.78*Math.max(radius/aspect,size[1]*.56+radius*.34)/Math.max(w/aspect,h));
+ };
+ if(versions.includes(id)){
+  $('#versions').hidden=false;
+  $('#pairs').href='../Portraits/index.html#'+id;
+  if(typeof studies!=='undefined' && studies[id]){
+    $('#pairs').href='../'+studies[id];
+    $('#pairs').textContent='Compare views';
+  }
+  let archived=null,loading=false,wantPrevious=false;
+  function swap(on){
+   wantPrevious=on;
+   if(on&&!archived){
+    if(loading)return;
+    const previous=document.createElement('script');previous.dataset.version='old';
+    previous.src='previous/'+id+'.js';loading=true;
+    previous.onerror=()=>{loading=false;$('#old').textContent='Previous';fail('Could not open earlier mesh')};
+    $('#old').textContent='Loading…';document.body.appendChild(previous);return
+   }
+   visibleParts=on?archived:parts;
+   $('#props').hidden=!propCount||on;
+   for(const b of ['old','new'])$('#'+b).setAttribute('aria-pressed',String((b==='old')===on));
+   draw()
+  }
+  swapPrevious=values=>{
+   archived=values;loading=false;$('#old').textContent='Previous';swap(wantPrevious)
+  };
+  $('#old').onclick=()=>swap(true);
+  $('#new').onclick=()=>swap(false);
+  $('#detail').onclick=()=>{
+   document.querySelectorAll('[data-a]').forEach(b=>b.setAttribute('aria-pressed',false));
+   yaw=-.54;pitch=.29;
+   zoom=2.37;panX=0;panY=.16*canvas.clientHeight;draw()
+  };
+ }
+ $('#runs').hidden=false;
+ $('#runs').href='../Studio/fleet.html#'+id;
+ window.onresize=draw;draw()
+}
+const src=document.createElement('script');src.src=id+'.js';document.body.appendChild(src)
+</script></html>

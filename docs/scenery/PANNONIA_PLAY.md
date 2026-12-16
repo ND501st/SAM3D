@@ -23,6 +23,14 @@ The staging tool interprets missions and drills with the Kesmark origin and the 
 
 Start with a clean play build at the integration revision. Keep existing installations and saves separate. Materialise the Git LFS files for the map, materials and [weather audio](../../data/weather/recordings/README.md). Follow [the scenery runtime instructions](PANNONIA_RUNTIME.md) to generate the four dry plans, wet Kesmark plan, 300 runtime meshes and local Unreal content. A matching generated checkout can supply these files. The three locally licensed ground arrays stay in the installed game.
 
+### Ground fleet
+
+Generate the [70 ground models](GROUND_FLEET.md) and [their animation files](STUDIO.md) in the assets checkout before staging. Run `python tools/fleet_finish.py`, then `blender -b --factory-startup --python-exit-code 1 -P tools/blender/pannonia_fleet.py -- --defer`. Run the Unreal Python commandlet in the ground fleet instructions to create the four finish packages. Check the resulting directory with `python tools/placement/fleet.py .`. Generated runtime data and Unreal imports stay local.
+
+The staging tool checks each rig against its meshes and each stage file against its rig. The manifest includes 75 meshes, 70 motion files, 70 stage files and four material and texture packages alongside the environment. A missing file or mismatched export stops staging. The fleet path is enabled by default. The legacy flag also disables the generated scenery.
+
+### Player checks
+
 Run the following in a Visual Studio developer prompt from the integration root. Replace the assets argument with the matching generated checkout if needed. Use a new output directory for each build.
 
 ```powershell
@@ -38,4 +46,4 @@ The overlay is a companion to the compiled integration. It is not a standalone g
 
 ## Checks
 
-The native mission loader accepted the 50 Pannonia menu entries. All eight campaign files resolved their district. The native scenery reader accepted all five placement caches, with zero skipped instances. The stage verifier checked 957 files and the installed map level and ground arrays. These checks do not cover individual spawn clearance, camera views, gameplay progression or saved campaigns. Review those in a disposable player copy before replacing any working installation.
+The native mission loader accepted the 50 Pannonia menu entries. All eight campaign files resolved their district. The native scenery reader accepted all five placement caches, with zero skipped instances. The original environment covered 957 files. With the fleet, the stage verifier checks 1,176 files plus the installed map level and ground arrays. These checks do not cover individual spawn clearance, camera views, gameplay progression or saved campaigns. Review those in a disposable player copy before replacing any working installation.

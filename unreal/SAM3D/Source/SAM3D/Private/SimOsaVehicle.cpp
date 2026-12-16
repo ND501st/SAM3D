@@ -21,6 +21,9 @@
 #include "SimCrewTorchComponent.h"
 #include "SimCrewVoiceComponent.h"
 #include "SimPu12MastComponent.h"
+#include "SimBasicModels.h"
+#include "SimMapActor.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "SimViewComponent.h"
 #include "SimWorldSubsystem.h"
 #include "UObject/ConstructorHelpers.h"
@@ -1545,6 +1548,9 @@ void ASimOsaVehicle::ConfigureForScenario(USimWorldSubsystem* Sim)
 		// (renamed first: the next switch makes them again under the same names)
 		if (PostExterior != nullptr)
 		{
+			TArray<USceneComponent*> Art;
+			PostExterior->GetChildrenComponents(true,Art);
+			for (int32 I=Art.Num()-1; I>=0; --I) if (IsValid(Art[I])) Art[I]->DestroyComponent();
 			PostExterior->Rename(*MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), TEXT("PostExteriorRemoved")).ToString());
 			PostExterior->DestroyComponent();
 			PostExterior = nullptr;
@@ -1594,23 +1600,62 @@ void ASimOsaVehicle::ConfigureForScenario(USimWorldSubsystem* Sim)
 	PostExterior = NewObject<UStaticMeshComponent>(this, TEXT("PostExterior"));
 	PostExterior->SetupAttachment(Root);
 	PostExterior->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/SAM3D/Vehicles/SM_PU12M.SM_PU12M"), nullptr, LOAD_NoWarn | LOAD_Quiet);
-	PostExterior->SetStaticMesh(Mesh);
 	PostExterior->RegisterComponent();
-	PostExterior->SetVisibility(!bInCabin);
+	const bool bFleet=FPaths::FileExists(FPaths::ProjectDir()/TEXT("../../build/placement/runtime/fleet_pu12m.mesh")) &&
+		!FParse::Param(FCommandLine::Get(),TEXT("SimPannoniaLegacy")) && FSimBasicModels::Build(TEXT("pu12m"),PostExterior,nullptr)>0;
+	if (!bFleet)
+	{
+		PostExterior->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Game/SAM3D/Vehicles/SM_PU12M.SM_PU12M"),nullptr,LOAD_NoWarn | LOAD_Quiet));
+	}
+	PostExterior->SetVisibility(!bInCabin,true);
 	Cabin->SetCabinHidden(!bInCabin);
 	PostMast = NewObject<USimPu12MastComponent>(this, TEXT("PostMast"));
 	PostMast->SetupAttachment(Root);
 	PostMast->RegisterComponent();
 	// The crew's drills go through the crew menu (Caps Lock) here; the number keys pick launchers in the commander's seat.
 	CrewHotkeys.Reset();
-	UE_LOG(LogSAM3D, Log, TEXT("Vehicle: the PU-12M command post%s"), Mesh != nullptr ? TEXT("") : TEXT(" (SM_PU12M not imported: no exterior)"));
+	UE_LOG(LogSAM3D, Log, TEXT("Vehicle: the PU-12M command post%s"), bFleet ? TEXT(" (fleet)") : TEXT(" (legacy)"));
+}
+
+namespace
+{
+	// Map pads are separate one-metre cube instances over the terrain sampled by the actor.
+	// Keep the player frame and the simulation untouched. Only the two exterior roots follow the pad.
+	FVector PostArtOffset(ASimMapActor* Map, const FTransform& Frame)
+	{
+		if (!Map) return FVector::ZeroVector;
+		const auto* Pads = FindObjectFast<UInstancedStaticMeshComponent>(Map, FName(TEXT("Map_pad")));
+		if (!Pads || !Pads->IsRegistered()) return FVector::ZeroVector;
+		const FVector At = Frame.GetLocation();
+		double Lift = 0.;
+		for (int32 Index : Pads->GetInstancesOverlappingSphere(At, 75.f, true))
+		{
+			FTransform Pad;
+			if (!Pads->GetInstanceTransform(Index, Pad, true)) continue;
+			FVector Local = Pad.InverseTransformPosition(At);
+			if (FMath::Abs(Local.X) > 50. || FMath::Abs(Local.Y) > 50.) continue;
+			Local.Z = 50.;
+			const double Rise = Pad.TransformPosition(Local).Z - At.Z;
+			if (Rise > Lift && Rise <= 60.) Lift = Rise;
+		}
+		return Frame.InverseTransformVector(FVector(0.,0.,Lift));
+	}
 }
 
 void ASimOsaVehicle::AnimateFromSim(const USimWorldSubsystem* Sim)
 {
 	if (bIsPost)
 	{
+		if (PostExterior && PostMast)
+		{
+			const FVector Offset = PostArtOffset(Sim->GetGroundMap(), GetActorTransform());
+			if (!PostExterior->GetRelativeLocation().Equals(Offset, .01))
+			{
+				PostExterior->SetRelativeLocation(Offset);
+				PostMast->SetRelativeLocation(Offset);
+				UE_LOG(LogSAM3D, Verbose, TEXT("PU-12M visual ground offset %s"), *Offset.ToString());
+			}
+		}
 		// The mast at the console's mast_up progress (the radio operator cranking it), the AB-1 out once it is set down.
 		if (PostMast != nullptr)
 		{
@@ -2088,7 +2133,7 @@ bool ASimOsaVehicle::SetInCabin(bool bEnter)
 	}
 	if (PostExterior != nullptr)
 	{
-		PostExterior->SetVisibility(!bEnter);
+		PostExterior->SetVisibility(!bEnter,true);
 	}
 	// The PU-12M's compartment is closed: from outside nothing of it shows, and its lining (thick, to keep Lumen's sky
 	// out) would stand through the hull.
@@ -2794,7 +2839,7 @@ void ASimOsaVehicle::SetOutsideLook(bool bOutside)
 	}
 	if (PostExterior != nullptr)
 	{
-		PostExterior->SetVisibility(bOutside);
+		PostExterior->SetVisibility(bOutside,true);
 	}
 	Cabin->SetCabinHidden(bIsPost && bOutside);
 	SetDaylightShut(bIsPost && !bOutside);

@@ -1,0 +1,96 @@
+{
+  "photos": {
+    "0.jpg": [
+      "1981_Toyota_Deluxe_Pickup_4WD_Long_Bed_in_Beige,_Front_Right,_06-10-2023.jpg",
+      "Elise240SX",
+      "by-sa/4.0"
+    ],
+    "1.jpg": [
+      "1981_Toyota_Deluxe_Pickup_4WD_Long_Bed_in_Beige,_Rear_Right,_06-10-2023.jpg",
+      "Elise240SX",
+      "by-sa/4.0"
+    ],
+    "3.jpg": [
+      "1982_Toyota_Pickup_SR-5_4WD_in_white,_front_left.jpg",
+      "Mr.choppers",
+      "by-sa/3.0"
+    ],
+    "4.jpg": [
+      "ZiL-157_Kung_1959.jpg",
+      "A.Savin",
+      "by-sa/3.0"
+    ],
+    "7.jpg": [
+      "Soviet_ZiL-157_Truck.jpg",
+      "kitmasterbloke",
+      "by/2.0"
+    ],
+    "8.jpg": [
+      "Ural-4320_mit_Kofferaufbau_Baujahr_1978_(front).JPG",
+      "Fiver, der Hellseher",
+      "by-sa/4.0"
+    ],
+    "9.jpg": [
+      "Ural-4320_mit_Kofferaufbau_Baujahr_1978_(rear).JPG",
+      "Fiver, der Hellseher",
+      "by-sa/4.0"
+    ],
+    "../Service16/2.jpg": [
+      "ZIL_131_mit_Koffer_mechanische_Werkstatt_MSMU-1A.JPG",
+      "LutzBruno",
+      "by-sa/3.0"
+    ],
+    "../Service16/22.jpg": [
+      "ЗИЛ-131_Автомобиль-мастерская.JPG",
+      "Georg Pik",
+      "PD"
+    ],
+    "../Service16/24.jpg": [
+      "ZiL-131_in_Belarus.jpg",
+      "Ritzo ten Cate",
+      "by-sa/2.0"
+    ],
+    "../CarStudy/Ural-375D_model_1977_Torpin_Tykit_1.JPG": [
+      "Ural-375D_model_1977_Torpin_Tykit_1.JPG",
+      "MKFI",
+      "PD"
+    ],
+    "../CarStudy/URAL-375D_pic1.JPG": [
+      "URAL-375D_pic1.JPG",
+      "Alf van Beem",
+      "0"
+    ]
+  },
+  "previews": {
+    "zil 131 kung0": {
+      "name": "Abandoned soviet military body-van KUNG",
+      "user": "Mikhail Volkov",
+      "url": "https://sketchfab.com/models/ed8dd9fe963347b1bedf3a46fc3aa42c"
+    },
+    "Ural kung0": {
+      "name": "Russian Ural-4320 (KUNG)",
+      "user": "42manako",
+      "url": "https://sketchfab.com/models/a1f9087d0e1f4e2c9180c99be863f526"
+    },
+    "Toyota Hilux 1983": {
+      "name": "Toyota Hilux 1983",
+      "user": "elkarimeldino",
+      "url": "https://sketchfab.com/models/d874f5e016fe41bd8461adb0c6d41ede"
+    },
+    "ZiL 157": {
+      "name": "ZiL 157",
+      "user": "Labus",
+      "url": "https://sketchfab.com/models/8c550c84d5d7417eaa91a163c6896f94"
+    },
+    "Box van scan": {
+      "name": "Box van scan",
+      "user": "Zende",
+      "url": "https://sketchfab.com/models/55003cdc57194a50b8de6513956e8fde"
+    },
+    "Ural box truck": {
+      "name": "Ural box truck",
+      "user": "pervonharke",
+      "url": "https://sketchfab.com/models/b2a181d33c0a40559ed87d11ae65fc61"
+    }
+  }
+}

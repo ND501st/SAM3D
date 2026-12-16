@@ -1,0 +1,422 @@
+{
+  "osa_9a33": [
+    {
+      "yaw": 61,
+      "elevation": 3,
+      "source": "Crests20/1.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:9K33_Osa.JPG",
+      "credit": "Hemantphoto79 \u00b7 2013",
+      "lic": "by-sa/3.0"
+    },
+    {
+      "yaw": 89,
+      "elevation": 5,
+      "source": "Forms21/41.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Soviet_OSA_SAM.JPEG",
+      "lic": "PD",
+      "credit": "Unknown photographer \u00b7 1982"
+    },
+    {
+      "yaw": 48,
+      "elevation": 3.8,
+      "source": "Forms21/40.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:547th_IS_9K33_Osa_-_Aviation_Nation_2019.jpg",
+      "lic": "by-sa/4.0",
+      "credit": "Noah Wulf \u00b7 2019",
+      "focus": [
+        3.34,
+        0.22,
+        1.76
+      ],
+      "span": 4.58
+    },
+    {
+      "yaw": -26,
+      "elevation": 5,
+      "source": "Crests20/3.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:9K33_Osa%2C_St._Petersburg.JPG",
+      "lic": "by/3.0",
+      "credit": "HomeleRSS \u00b7 2009"
+    },
+    {
+      "yaw": -123,
+      "elevation": 5,
+      "source": "Crests20/5.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Ukrainian_9k33_Osa_SAMS_during_the_Independence_Day_parade_in_Kiev.JPG",
+      "lic": "by/3.0",
+      "credit": "\u0412\u0456\u0442\u0430\u043b\u0456\u0439 \u00b7 2008"
+    },
+    {
+      "yaw": 88,
+      "elevation": 3,
+      "focus": [
+        3.115,
+        1.251,
+        1.555
+      ],
+      "span": 2.96
+    },
+    {
+      "yaw": -63,
+      "elevation": 6.7,
+      "focus": [
+        3.26,
+        -1.069,
+        1.658
+      ],
+      "span": 2.972
+    },
+    {
+      "yaw": 27,
+      "elevation": 12,
+      "focus": [
+        3.758,
+        0.046,
+        1.544
+      ],
+      "span": 3.961
+    },
+    {
+      "yaw": -114,
+      "elevation": 24,
+      "focus": [
+        -0.92,
+        -1.125,
+        3.075
+      ],
+      "span": 4.741
+    },
+    {
+      "yaw": 44,
+      "elevation": 15,
+      "focus": [
+        0.579,
+        1.17,
+        3.393
+      ],
+      "span": 2.78
+    },
+    {
+      "yaw": 133,
+      "elevation": 22
+    },
+    {
+      "yaw": 53,
+      "elevation": 14
+    },
+    {
+      "camera": [
+        [
+          -0.7751762234137983,
+          0.0518103337565878,
+          0.6296169565457652,
+          7.152104617250329
+        ],
+        [
+          0.6316744030959783,
+          0.048660664924819526,
+          0.7737051041336188,
+          6.126040602630726
+        ],
+        [
+          0.00944833992088017,
+          0.9974707158634311,
+          -0.07044785211512189,
+          1.6077520436756645
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "size": [
+        1144,
+        752
+      ],
+      "focal": 1325.9272454660409
+    },
+    {
+      "camera": [
+        [
+          -0.9927209663683378,
+          0.02837599470449512,
+          0.11704651151249208,
+          1.7125898069406658
+        ],
+        [
+          0.11566177302065549,
+          -0.046327317623081204,
+          0.9922077070369735,
+          13.989802471128964
+        ],
+        [
+          0.03357733155615326,
+          0.9985232008152742,
+          0.04270808166129147,
+          2.6298516536373127
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "size": [
+        1030,
+        600
+      ],
+      "focal": 1350.0000000001382,
+      "shift_y": 0.04757281553398058
+    },
+    {
+      "yaw": 89,
+      "elevation": 5,
+      "source": "Forms21/41.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Soviet_OSA_SAM.JPEG",
+      "lic": "PD",
+      "credit": "Unknown photographer \u00b7 1982",
+      "camera": [
+        [
+          -0.9866611103259717,
+          0.03297679720798577,
+          -0.15941262251222107,
+          -2.657416185321644
+        ],
+        [
+          -0.16235228519236816,
+          -0.12775826279864005,
+          0.9784270855712701,
+          14.719471389804882
+        ],
+        [
+          0.011899111863347574,
+          0.9912569581761215,
+          0.1314079678112653,
+          4.707857569472922
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "size": [
+        960,
+        706
+      ],
+      "focal": 1579.9811954955167
+    },
+    {
+      "yaw": 90,
+      "elevation": 0
+    }
+  ],
+  "s75_launcher": [
+    {
+      "yaw": 58,
+      "elevation": 10
+    },
+    {
+      "yaw": -133,
+      "elevation": 17
+    },
+    {
+      "yaw": 73,
+      "elevation": 17,
+      "focus": [
+        1.466,
+        0,
+        2.21
+      ],
+      "span": 5.2
+    },
+    {
+      "yaw": -72,
+      "elevation": 9,
+      "focus": [
+        -1.836,
+        0,
+        1.645
+      ],
+      "span": 4.7
+    },
+    {
+      "yaw": 90,
+      "elevation": 0
+    }
+  ],
+  "s125_launcher": [
+    {
+      "yaw": 58,
+      "elevation": 10
+    },
+    {
+      "yaw": -133,
+      "elevation": 17
+    },
+    {
+      "yaw": 73,
+      "elevation": 17,
+      "focus": [
+        0.63,
+        1.417,
+        2.26
+      ],
+      "span": 4.31
+    },
+    {
+      "yaw": -72,
+      "elevation": 9,
+      "focus": [
+        -1.037,
+        -1.456,
+        1.682
+      ],
+      "span": 3.153
+    },
+    {
+      "yaw": 90,
+      "elevation": 0
+    }
+  ],
+  "kub_launcher": [
+    {
+      "yaw": 58,
+      "elevation": 10
+    },
+    {
+      "yaw": -133,
+      "elevation": 17
+    },
+    {
+      "yaw": 73,
+      "elevation": 17,
+      "focus": [
+        0.332,
+        0.821,
+        3.46
+      ],
+      "span": 4.31
+    },
+    {
+      "yaw": -72,
+      "elevation": 9,
+      "focus": [
+        -1.33,
+        -0.83,
+        3.041
+      ],
+      "span": 3.153
+    },
+    {
+      "yaw": 90,
+      "elevation": 0
+    }
+  ],
+  "s75_transloader": [
+    {
+      "yaw": 58,
+      "elevation": 10
+    },
+    {
+      "yaw": -133,
+      "elevation": 17
+    },
+    {
+      "yaw": 73,
+      "elevation": 17,
+      "focus": [
+        -2.624,
+        0.32,
+        2.212
+      ],
+      "span": 4.31
+    },
+    {
+      "yaw": -72,
+      "elevation": 9,
+      "focus": [
+        -4.53,
+        0,
+        2.151
+      ],
+      "span": 3.153
+    },
+    {
+      "yaw": 90,
+      "elevation": 0
+    }
+  ],
+  "s125_transloader": [
+    {
+      "yaw": 58,
+      "elevation": 10
+    },
+    {
+      "yaw": -133,
+      "elevation": 17
+    },
+    {
+      "yaw": 73,
+      "elevation": 17,
+      "focus": [
+        -1.71,
+        0.44,
+        2.142
+      ],
+      "span": 4.31
+    },
+    {
+      "yaw": -72,
+      "elevation": 9,
+      "focus": [
+        -2.693,
+        -0.535,
+        2.017
+      ],
+      "span": 3.153
+    },
+    {
+      "yaw": 90,
+      "elevation": 0
+    }
+  ],
+  "kub_transloader": [
+    {
+      "yaw": 58,
+      "elevation": 10
+    },
+    {
+      "yaw": -133,
+      "elevation": 17
+    },
+    {
+      "yaw": 73,
+      "elevation": 17,
+      "focus": [
+        -1.676,
+        0.625,
+        2.423
+      ],
+      "span": 4.31
+    },
+    {
+      "yaw": -72,
+      "elevation": 9,
+      "focus": [
+        -2.71,
+        -0.744,
+        1.944
+      ],
+      "span": 3.153
+    },
+    {
+      "yaw": 90,
+      "elevation": 0
+    }
+  ]
+}

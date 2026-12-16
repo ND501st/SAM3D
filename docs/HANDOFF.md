@@ -2,6 +2,20 @@
 
 See [Pannonia play integration](scenery/PANNONIA_PLAY.md) for the mapped menu, campaign district checks and separate player overlay.
 
+[Pass 26 exterior and animation review](scenery/STUDIO.md) replaces the PU-12M body with a BTR-60 derivative, adds the mast loop and revises the exterior art shared by the two Kub vehicles. The local review is out/Fleet/Studio/index.html. Keep .stage, .motion and .mesh files together when exporting. The mission gallery documents which poses are scripted.
+
+[Pass 25 fleet motion](scenery/MOTION.md) adds wheel playback on live vehicle roots and a separate Unreal motion gallery. Open out/Fleet/Motion/index.html for all 70 pairs and the two new miniature comparisons. Keep each .motion file beside the matching .mesh files. Previous exports for both revised scenes are under Motion/Before.
+
+[Pass 24 proportions in profile](scenery/PROFILE.md) revises the OSA carrier silhouette and six painted scenery and transport assets. Open out/Fleet/Profile/index.html for the fixed body trace, 1982 photo slider, 46 studio pairs, clay and Unreal. The previous exports are in Profile/Before.
+
+[Pass 23 cab and finish](scenery/GLAZING.md) revises the OSA and six decorative miniatures and transport scenes. Open out/Fleet/Glazing/index.html and enable Guides for the marked roofline and previous glass. The previous nine-model archive keeps the Pass 22 versions.
+
+[Pass 22 Enamel studies](scenery/ENAMEL.md) covers the OSA, both Strela hulls and six scenery and transport assets. Use out/Fleet/Enamel/index.html for the earlier nine studies. The previous pass remains available below.
+
+[Pass 21 exterior review](scenery/FORMS.md) contains 11 radar studies, six vehicle bodies and four scenery props. Open out/Fleet/Forms/index.html for the previous study, clay views and Unreal pairs. Earlier study counts below are historical.
+
+[Ground fleet](scenery/GROUND_FLEET.md) covers 70 original scenic models, Blender previews, animated GLB export and the optional Unreal meshes. Open out/Fleet/Carriers/index.html for 33 transport bodies and eight finish-only comparisons, out/Fleet/Cabins/index.html for nine transport and shelter studies with analogue references, out/Fleet/Trucks/index.html for the eight truck bodies, out/Fleet/Field/index.html for eight support assets and out/Fleet/Study/index.html for four earlier studies. The 62 geometry studies include shared analogue references and partial body studies. Eight standalone props still lack individual geometry studies. Use the generator in a fresh checkout.
+
 The primary checkout includes the Pannonia country and four district maps, procedural scenery and civil power. See [Pannonia runtime](scenery/PANNONIA_RUNTIME.md) for the 16 December map checks and regeneration instructions. See [civil electricity](scenery/CIVIL_POWER.md) for the service audit. Use the map and data in the same checkout as the executable.
 
 See [the spatial audio study](scenery/WEATHER_ROADMAP.md#spatial-atmosphere) for weather controls, sound previews and audio-enabled driving checks. See [Pannonia weather](scenery/WEATHER_ROADMAP.md) for moving fronts, local soil and road moisture, valley mist, distant rain, lightning, thunder and the camera and drive tests. On existing installations close the editor and run `tools/weather/study.ps1 -Phase materials` to refresh the ground, road and storm shaders together. See [weather authoring](../data/weather/README.md) for the JSON.
@@ -601,3 +615,13 @@ Also:
 as a seat.
 
 14 Dec 2026 | Aircraft art in feature/finish-oct21. Rebuild the local third-party packages with the updated importer. See docs/scenery/ASSETS.md and docs/scenery/AIRCRAFT_PAINT.md. Updated 28 local imports and 41 variant finishes, engine effects and close-range animation. Editor build, mesh and material checks and offscreen base colour review passed. Check motion and exhaust in a live flight before release. Keep local third-party content out of git.
+
+### Pannonia vehicle art review
+
+The [exterior study workflow](scenery/PORTRAITS.md) and [photo register](scenery/PORTRAIT_SOURCES.md) cover the individually reviewed bodies. See `tools/blender/study_bodies.py` for the M113, Saurer 4K 4FA, BTR-70 and M3. Use the same solved camera to compare previous and revised meshes. The older Carriers checks document the shared analogues. Only the Portraits checks establish that the complete revisions were rendered against their own photo sets. Eleven new photo views and eight Unreal stills cover the four new entries. Three camera fits remain loose.
+
+The [BMP and Marder comparison notes](scenery/PORTRAITS.md) cover the eleven views in `tools/traces/profile_views.json`. Open `out/Fleet/Portraits/index.html` to switch Blender revisions, inspect the overlay or open both Unreal pairs. Thirty fleet entries still lack a dedicated study in this series.
+
+New [exterior studies](scenery/PORTRAITS.md) for nine entries use the twenty-one image cameras in `tools/traces/line_views.json`. See `out/Fleet/Portraits/index.html` for the full image comparisons and engine pairs. Thirteen shared studies and eight surface-only entries remain outside this individual series.
+
+See the [latest exterior review](scenery/CRESTS.md) for nine upper contour refinements, thirteen individual vehicle bodies and eight covered scenery studies. Open out/Fleet/Crests/index.html to compare the immediate previous version against the new version in Blender and Unreal.

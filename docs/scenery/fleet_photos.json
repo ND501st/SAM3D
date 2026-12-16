@@ -1,0 +1,670 @@
+{
+  "records": {
+    "a0": {
+      "year": 1983,
+      "author": "Spec. 4 Long",
+      "cue": "Painted door rebates, dark window seals and dry canvas",
+      "url": "https://commons.wikimedia.org/wiki/File:UAZ-469B_%281983%29.JPEG"
+    },
+    "a2": {
+      "year": 1978,
+      "author": "Rainer Mittelstädt, Bundesarchiv",
+      "cue": "Low track shadow and worn steel edges, monochrome",
+      "url": "https://commons.wikimedia.org/wiki/File:Bundesarchiv_Bild_183-T1007-0004%2C_Berlin%2C_28._Jahrestag_DDR-Gr%C3%BCndung%2C_Parade.jpg"
+    },
+    "a4": {
+      "year": 1981,
+      "author": "Friedrich Gahlbeck, Bundesarchiv",
+      "cue": "Wet lower surfaces and dark running gear, monochrome",
+      "url": "https://commons.wikimedia.org/wiki/File:Bundesarchiv_Bild_183-Z0812-035%2C_Polen%2C_Truppen%C3%BCbung%2C_NVA-Panzer.jpg"
+    },
+    "a11": {
+      "year": 1974,
+      "author": "Friedrich Gahlbeck, Bundesarchiv",
+      "cue": "Dark wheel recesses and overlapping side doors, monochrome",
+      "url": "https://commons.wikimedia.org/wiki/File:Bundesarchiv_Bild_183-N1007-0315%2C_Berlin%2C_25._Jahrestag_DDR-Gr%C3%BCndung%2C_Parade.jpg"
+    },
+    "a13": {
+      "year": 1974,
+      "author": "Hans-Joachim Spremberg, Bundesarchiv",
+      "cue": "Glints on raised seams and vent ridges, monochrome",
+      "url": "https://commons.wikimedia.org/wiki/File:Bundesarchiv_Bild_183-S1007-0020%2C_Berlin%2C_25._Jahrestag_DDR-Gr%C3%BCndung%2C_Parade.jpg"
+    },
+    "a14": {
+      "year": 1974,
+      "author": "Peter Koard, Bundesarchiv",
+      "cue": "Recessed windshield frames and sideboard spacing, monochrome",
+      "url": "https://commons.wikimedia.org/wiki/File:Bundesarchiv_Bild_183-N1007-0316%2C_Berlin%2C_25._Jahrestag_DDR-Gr%C3%BCndung%2C_Parade.jpg"
+    },
+    "a15": {
+      "year": 1974,
+      "author": "Peter Koard, Bundesarchiv",
+      "cue": "Contrasting grille slats and hood seams, monochrome",
+      "url": "https://commons.wikimedia.org/wiki/File:Bundesarchiv_Bild_183-N1007-0012%2C_Berlin%2C_25._Jahrestag_DDR-Gr%C3%BCndung%2C_Parade.jpg"
+    },
+    "a21": {
+      "year": 1983,
+      "author": "Office of the Secretary of Defence",
+      "cue": "Dull green compartment walls with pale fittings",
+      "url": "https://commons.wikimedia.org/wiki/File:DF-ST-85-05054_32nd_Combat_Support_Hospital_medical_unit_airlifted_to_Fulda%2C_Germany%2C_during_a_REFORGER_AUTUMN_FORGE_1983.jpeg"
+    },
+    "a23": {
+      "year": 1985,
+      "author": "Arnold W. Kalmanson",
+      "cue": "Dry earth at wheel height and black glazing seals",
+      "url": "https://commons.wikimedia.org/wiki/File:Unidentified_rough_terrain_truck%2C_1985.JPEG"
+    },
+    "a41": {
+      "year": 1983,
+      "author": "Don Sutherland",
+      "cue": "Pale splash band on vertical lower panels",
+      "url": "https://commons.wikimedia.org/wiki/File:Leopard1_Bundeswehr_1983.jpg"
+    },
+    "a42": {
+      "year": 1983,
+      "author": "Aerospace AV Service",
+      "cue": "Shadow under side skirts, cooler reflectance on flat upper faces",
+      "url": "https://commons.wikimedia.org/wiki/File:German_Leopard_1_Reforger_1983.jpg"
+    },
+    "w1": {
+      "year": 1985,
+      "author": "Boyd Belcher",
+      "cue": "Khaki-brown patching and weathered panel hardware",
+      "url": "https://commons.wikimedia.org/wiki/File:A_convoy_of_M113_armored_personnel_carriers_in_Germany_Exercise_REFORGER_%2785.JPEG"
+    },
+    "w3": {
+      "year": 1985,
+      "author": "Bram De Jong",
+      "cue": "Pale rims and tyre shoulders, dark lug gaps",
+      "url": "https://commons.wikimedia.org/wiki/File:An_M911_truck_tractor_on_a_flatbed_railroad_car_during_Exercise_REFORGER%2785_DA-ST-85-13064.jpg"
+    },
+    "w4": {
+      "year": 1985,
+      "author": "Uncredited in record",
+      "cue": "Muted dark green body, recessed skirt shadows",
+      "url": "https://commons.wikimedia.org/wiki/File:DA-ST-86-00224_Three_M2_Bradley_advance_through_a_wooded_area_during_Exercise_REFORGER_%2785.jpeg"
+    },
+    "w5": {
+      "year": 1985,
+      "author": "Boyd Belcher",
+      "cue": "Wet grime band under the body, winter finish excluded",
+      "url": "https://commons.wikimedia.org/wiki/File:M-60A3_near_Giessen_in_Germany_1985.JPEG"
+    },
+    "w6": {
+      "year": 1985,
+      "author": "Uncredited in record",
+      "cue": "Broad dark skirt panels against clay and wet ground",
+      "url": "https://commons.wikimedia.org/wiki/File:M1_Abrams_three_vehicle_formation_during_REFORGER_%2785.jpg"
+    },
+    "w7": {
+      "year": 1985,
+      "author": "Boyd Belcher",
+      "cue": "Chalky lower panels and dark hinges",
+      "url": "https://commons.wikimedia.org/wiki/File:M110A2_REFORGER_85.JPEG"
+    },
+    "w8": {
+      "year": 1985,
+      "author": "Uncredited in record",
+      "cue": "Faded cloth bundles and dry wheel edges",
+      "url": "https://commons.wikimedia.org/wiki/File:M2_Refuelling_Reforger_1985.JPEG"
+    },
+    "w9": {
+      "year": 1985,
+      "author": "Uncredited in record",
+      "cue": "Soft-edged olive, dark green and ochre paint areas",
+      "url": "https://commons.wikimedia.org/wiki/File:MLRS_in_REFORGER_1985.jpg"
+    },
+    "w10": {
+      "year": 1985,
+      "author": "Uncredited in record",
+      "cue": "Patch colour break-up and dark lower corners",
+      "url": "https://commons.wikimedia.org/wiki/File:US_Army_M109A2_SPH_during_exercise_REFORGER_%2785_Germany.jpg"
+    },
+    "pu_side": {
+      "year": "Museum",
+      "author": "Opisy Broni",
+      "cue": "PU-12 side, front and rear walkaround. Hub and roof study.",
+      "url": "https://opisybroni.pl/btr-60-pu12/"
+    },
+    "pu_overview": {
+      "year": "Museum",
+      "author": "Wikimedia Commons",
+      "cue": "PU-12 overview and roof silhouette",
+      "url": "https://commons.wikimedia.org/wiki/File:BTR_60_-_PU-12.JPG"
+    }
+  },
+  "assets": {
+    "uaz469": {
+      "photos": [
+        "a0",
+        "w3"
+      ],
+      "scope": "Family finish"
+    },
+    "ural_truck": {
+      "photos": [
+        "a14",
+        "a15",
+        "a0",
+        "w3"
+      ],
+      "scope": "Material analogy"
+    },
+    "atz_38": {
+      "photos": [
+        "w8",
+        "a15",
+        "w3"
+      ],
+      "scope": "Material analogy"
+    },
+    "propellant_tanker": {
+      "photos": [
+        "w8",
+        "a15",
+        "w3"
+      ],
+      "scope": "Material analogy"
+    },
+    "motorcycle": {
+      "photos": [
+        "a0",
+        "w3"
+      ],
+      "scope": "Material analogy"
+    },
+    "cp_tent": {
+      "photos": [
+        "a0",
+        "w8"
+      ],
+      "scope": "Material analogy"
+    },
+    "antenna_mast": {
+      "photos": [
+        "a21",
+        "a13"
+      ],
+      "scope": "Material analogy"
+    },
+    "osa_9a33": {
+      "photos": [
+        "a11",
+        "a0",
+        "a23"
+      ],
+      "scope": "Material analogy"
+    },
+    "dummy_osa": {
+      "photos": [
+        "a11",
+        "a0",
+        "a23"
+      ],
+      "scope": "Material analogy"
+    },
+    "strela1_9p31": {
+      "photos": [
+        "a11",
+        "a0",
+        "a23"
+      ],
+      "scope": "Material analogy"
+    },
+    "btr60": {
+      "photos": [
+        "a11",
+        "w3",
+        "a13"
+      ],
+      "scope": "Material analogy"
+    },
+    "btr60_rebels": {
+      "photos": [
+        "a11",
+        "w3",
+        "a13"
+      ],
+      "scope": "Material analogy"
+    },
+    "btr70": {
+      "photos": [
+        "a11",
+        "w3",
+        "a13"
+      ],
+      "scope": "Material analogy"
+    },
+    "pu12": {
+      "photos": [
+        "a11",
+        "w3",
+        "a13"
+      ],
+      "scope": "Material analogy"
+    },
+    "pu12m": {
+      "scope": "PU-12 family museum photographs",
+      "photos": [
+        "pu_side",
+        "pu_overview"
+      ]
+    },
+    "9v210m3": {
+      "photos": [
+        "a21",
+        "a14",
+        "a23"
+      ],
+      "scope": "Material analogy"
+    },
+    "zip2": {
+      "photos": [
+        "a21",
+        "a14",
+        "a23"
+      ],
+      "scope": "Material analogy"
+    },
+    "diesel_generator": {
+      "photos": [
+        "a21",
+        "a14",
+        "a23"
+      ],
+      "scope": "Material analogy"
+    },
+    "tzm_9t217": {
+      "photos": [
+        "a14",
+        "a15",
+        "w3"
+      ],
+      "scope": "Material analogy"
+    },
+    "s125_transloader": {
+      "photos": [
+        "a14",
+        "a15",
+        "w3"
+      ],
+      "scope": "Material analogy"
+    },
+    "s75_transloader": {
+      "photos": [
+        "a14",
+        "a15",
+        "w3"
+      ],
+      "scope": "Material analogy"
+    },
+    "kub_transloader": {
+      "photos": [
+        "a14",
+        "a15",
+        "w3"
+      ],
+      "scope": "Material analogy"
+    },
+    "bm21": {
+      "photos": [
+        "a14",
+        "a15",
+        "w3"
+      ],
+      "scope": "Material analogy"
+    },
+    "pmp_pontoon_park": {
+      "photos": [
+        "a14",
+        "a15",
+        "w3"
+      ],
+      "scope": "Material analogy"
+    },
+    "kub_launcher": {
+      "photos": [
+        "a2",
+        "a13",
+        "a4"
+      ],
+      "scope": "Material analogy"
+    },
+    "strela10": {
+      "photos": [
+        "a2",
+        "a13",
+        "a4"
+      ],
+      "scope": "Material analogy"
+    },
+    "zsu_23_4": {
+      "photos": [
+        "a2",
+        "a13",
+        "a4"
+      ],
+      "scope": "Material analogy"
+    },
+    "s75_launcher": {
+      "photos": [
+        "a2",
+        "a21"
+      ],
+      "scope": "Material analogy"
+    },
+    "s125_launcher": {
+      "photos": [
+        "a2",
+        "a21"
+      ],
+      "scope": "Material analogy"
+    },
+    "zu23": {
+      "photos": [
+        "a2",
+        "w7"
+      ],
+      "scope": "Material analogy"
+    },
+    "s60_gun": {
+      "photos": [
+        "a2",
+        "w7"
+      ],
+      "scope": "Material analogy"
+    },
+    "ks30_gun": {
+      "photos": [
+        "a2",
+        "w7"
+      ],
+      "scope": "Material analogy"
+    },
+    "d30": {
+      "photos": [
+        "a2",
+        "w7"
+      ],
+      "scope": "Material analogy"
+    },
+    "spg9": {
+      "photos": [
+        "a2",
+        "w7"
+      ],
+      "scope": "Material analogy"
+    },
+    "mortar_82": {
+      "photos": [
+        "a2",
+        "w7"
+      ],
+      "scope": "Material analogy"
+    },
+    "p19": {
+      "photos": [
+        "a21",
+        "a14",
+        "w3"
+      ],
+      "scope": "Material analogy"
+    },
+    "p18": {
+      "photos": [
+        "a21",
+        "a14",
+        "w3"
+      ],
+      "scope": "Material analogy"
+    },
+    "p15": {
+      "photos": [
+        "a21",
+        "a14",
+        "w3"
+      ],
+      "scope": "Material analogy"
+    },
+    "son9_radar": {
+      "photos": [
+        "a21",
+        "a23"
+      ],
+      "scope": "Material analogy"
+    },
+    "son30_radar": {
+      "photos": [
+        "a21",
+        "a23"
+      ],
+      "scope": "Material analogy"
+    },
+    "s125_radar": {
+      "photos": [
+        "a21",
+        "a23"
+      ],
+      "scope": "Material analogy"
+    },
+    "s75_radar": {
+      "photos": [
+        "a21",
+        "a23"
+      ],
+      "scope": "Material analogy"
+    },
+    "p14": {
+      "photos": [
+        "a21",
+        "a13"
+      ],
+      "scope": "Material analogy"
+    },
+    "prv11": {
+      "photos": [
+        "a21",
+        "a13"
+      ],
+      "scope": "Material analogy"
+    },
+    "kub_radar": {
+      "photos": [
+        "a2",
+        "a21",
+        "a4"
+      ],
+      "scope": "Material analogy"
+    },
+    "p40": {
+      "photos": [
+        "a2",
+        "a21",
+        "a4"
+      ],
+      "scope": "Material analogy"
+    },
+    "t55": {
+      "photos": [
+        "a4",
+        "a13",
+        "w8"
+      ],
+      "scope": "Material analogy"
+    },
+    "t55_rebels": {
+      "photos": [
+        "a4",
+        "a13",
+        "w8"
+      ],
+      "scope": "Material analogy"
+    },
+    "t64": {
+      "photos": [
+        "a4",
+        "a13",
+        "w8"
+      ],
+      "scope": "Material analogy"
+    },
+    "t72": {
+      "photos": [
+        "a4",
+        "a13",
+        "w8"
+      ],
+      "scope": "Material analogy"
+    },
+    "bmp1": {
+      "photos": [
+        "a13",
+        "a2",
+        "a4"
+      ],
+      "scope": "Material analogy"
+    },
+    "bmp1_warsaw_pact": {
+      "photos": [
+        "a13",
+        "a2",
+        "a4"
+      ],
+      "scope": "Material analogy"
+    },
+    "bmp2": {
+      "photos": [
+        "a13",
+        "a2",
+        "a4"
+      ],
+      "scope": "Material analogy"
+    },
+    "at_t_tractor": {
+      "photos": [
+        "a14",
+        "a2",
+        "a0"
+      ],
+      "scope": "Material analogy"
+    },
+    "m1": {
+      "photos": [
+        "w6",
+        "w8"
+      ],
+      "scope": "Family finish"
+    },
+    "m60a3": {
+      "photos": [
+        "w5",
+        "w6"
+      ],
+      "scope": "Family finish"
+    },
+    "leopard1": {
+      "photos": [
+        "a41",
+        "a42"
+      ],
+      "scope": "Family finish"
+    },
+    "leopard2": {
+      "photos": [
+        "a41",
+        "a42",
+        "w6"
+      ],
+      "scope": "Material analogy"
+    },
+    "sk105": {
+      "photos": [
+        "a41",
+        "a42",
+        "w6"
+      ],
+      "scope": "Material analogy"
+    },
+    "m2": {
+      "photos": [
+        "w4",
+        "w8"
+      ],
+      "scope": "Family finish"
+    },
+    "m3": {
+      "photos": [
+        "w8",
+        "w4"
+      ],
+      "scope": "Material analogy"
+    },
+    "marder": {
+      "photos": [
+        "w8",
+        "w4"
+      ],
+      "scope": "Material analogy"
+    },
+    "m113": {
+      "photos": [
+        "w1",
+        "w8"
+      ],
+      "scope": "Family finish"
+    },
+    "m109": {
+      "photos": [
+        "w10",
+        "w8"
+      ],
+      "scope": "Family finish"
+    },
+    "m110": {
+      "photos": [
+        "w7",
+        "w10"
+      ],
+      "scope": "Family finish"
+    },
+    "mlrs": {
+      "photos": [
+        "w9",
+        "w3"
+      ],
+      "scope": "Family finish"
+    },
+    "2s1": {
+      "photos": [
+        "a2",
+        "a13",
+        "w7"
+      ],
+      "scope": "Material analogy"
+    },
+    "2s3": {
+      "photos": [
+        "a2",
+        "a13",
+        "w7"
+      ],
+      "scope": "Material analogy"
+    },
+    "saurer_4k4f": {
+      "photos": [
+        "a2",
+        "a13",
+        "w7"
+      ],
+      "scope": "Material analogy"
+    },
+    "technical": {
+      "photos": [
+        "a0",
+        "a23",
+        "w3"
+      ],
+      "scope": "Material analogy"
+    }
+  }
+}

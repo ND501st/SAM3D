@@ -4,6 +4,7 @@
 // themselves (events to effects, moving them, the frame's draw lists) are SimFxEffects.cpp's.
 
 #include "SimFxSubsystem.h"
+#include "SimFleetBody.h"
 
 #include "SimFxImpl.h"
 #include "SimAirShots.h"
@@ -381,6 +382,12 @@ void USimFxSubsystem::Tick(float DeltaTime)
 		for (const simcore::fx::Event& E : Events)
 		{
 			W.OnEvent(E);
+			using simcore::fx::EventKind;
+			const bool bProp=E.kind==EventKind::SamLaunch || E.kind==EventKind::MissileLaunch;
+			if (bProp || E.kind==EventKind::DistantFire || E.kind==EventKind::FlakBurst)
+			{
+				USimFleetBody::PaintCue(World,Sim->ToUnreal(E.position),bProp);
+			}
 			W.Cursor.Seq = E.seq;
 		}
 		Stage(1);

@@ -1,0 +1,316 @@
+{
+  "osa_9a33": [
+    {
+      "yaw": -90,
+      "elevation": 3,
+      "source": "Crests20/0.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:OSA-AK.jpg",
+      "credit": "Alcraz · 2024",
+      "lic": "by-sa/4.0"
+    },
+    {
+      "yaw": 54,
+      "elevation": 3,
+      "source": "Crests20/1.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:9K33_Osa.JPG",
+      "credit": "Hemantphoto79 · 2013",
+      "lic": "by-sa/3.0"
+    }
+  ],
+  "dummy_osa": [
+    {
+      "yaw": -35,
+      "elevation": 4,
+      "source": "Crests20/3.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:9K33_Osa%2C_St._Petersburg.JPG",
+      "credit": "HomeleRSS · 2009",
+      "lic": "by/3.0"
+    },
+    {
+      "yaw": 119,
+      "elevation": 3,
+      "source": "Crests20/5.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Ukrainian_9k33_Osa_SAMS_during_the_Independence_Day_parade_in_Kiev.JPG",
+      "credit": "Віталій · 2008",
+      "lic": "by/3.0"
+    }
+  ],
+  "kub_launcher": [
+    {
+      "yaw": 24,
+      "elevation": 5,
+      "source": "Crests20/6.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:SpB-Museum-artillery-32.jpg",
+      "credit": "Vitaly V. Kuzmin · 2014",
+      "lic": "by-sa/4.0"
+    },
+    {
+      "yaw": 144,
+      "elevation": 11,
+      "source": "Crests20/7.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:2K12_Kub_backside_at_Central_Museum_of_Russian_Armed_Forces.jpg",
+      "credit": "Yuriybrisk · 2007",
+      "lic": "by-sa/3.0"
+    }
+  ],
+  "kub_radar": [
+    {
+      "yaw": 94,
+      "elevation": 4,
+      "source": "Crests20/9.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Starboard_of_SURN_1S91_vehicle_of_2K12_Kub_missile_system%2C_Open-air_military_museum_in_a_35_years_Victory_Park%2C_Kineshma.jpg",
+      "credit": "Yuriybrisk · 2025",
+      "lic": "by-sa/4.0"
+    },
+    {
+      "yaw": -42,
+      "elevation": 5,
+      "source": "Crests20/11.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:1S91_01.JPG",
+      "credit": "User:Cooper6 · 2011",
+      "lic": "by-sa/4.0"
+    }
+  ],
+  "strela10": [
+    {
+      "yaw": -54,
+      "elevation": 4,
+      "source": "Crests20/12.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:9K35_Strela-10._Royal_Tank_Museum%2C_Amman%2C_Jordan.jpg",
+      "credit": "Osama Shukir Muhammed Amin FRCP(Glasg) · 2018",
+      "lic": "by-sa/4.0"
+    },
+    {
+      "yaw": 180,
+      "elevation": 12,
+      "source": "Crests20/13.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:MT-LB_Strela-10_4.jpg",
+      "credit": "Varga Attila · 2007",
+      "lic": "by-sa/3.0"
+    }
+  ],
+  "p40": [
+    {
+      "yaw": 36,
+      "elevation": 6,
+      "source": "Crests20/15.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:P-40%2C_1S12_Radar_(NATO_Long-Track)%2C_from_Zs%C3%A1mb%C3%A9k%2C_Hungary.jpg",
+      "credit": "Sinkovics · 2011",
+      "lic": "by-sa/3.0"
+    },
+    {
+      "yaw": -52,
+      "elevation": 4,
+      "source": "Crests20/17.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:P-40_radar_station_2007_1.jpg",
+      "credit": "VargaA · 2007",
+      "lic": "by-sa/3.0"
+    }
+  ],
+  "zsu_23_4": [
+    {
+      "yaw": 3,
+      "elevation": 5,
+      "source": "Crests20/18.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Zsu-23-4_shilka.jpg",
+      "credit": "en:User:ChrisO",
+      "lic": "by-sa/3.0"
+    },
+    {
+      "yaw": -57,
+      "elevation": 8,
+      "source": "Crests20/20.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Latrun_220917_ZSU-23-4.jpg",
+      "credit": "Oren Rozen · 2017",
+      "lic": "by-sa/4.0"
+    }
+  ],
+  "strela1_9p31": [
+    {
+      "yaw": 37,
+      "elevation": 2,
+      "source": "Crests20/21.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:9P31_TEL_with_9M31_missiles_of_surface_to_air_missile_complex_9K31_%C2%ABStrela-1%C2%BB_in_Military-historical_Museum_of_Artillery%2C_Engineer_and_Signal_Corps_in_Saint-Petersburg%2C_Russia.jpg",
+      "credit": "One half 3544 · 2007",
+      "lic": "PD"
+    },
+    {
+      "yaw": 168,
+      "elevation": 6,
+      "source": "Crests20/22.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:9P31_TEL_9K31_Strela-1_system_Rear_View_2017-12-24.jpg",
+      "credit": "Mike1979 Russia · 2015",
+      "lic": "by-sa/4.0"
+    }
+  ],
+  "m109": [
+    {
+      "yaw": -52,
+      "elevation": 4,
+      "source": "Crests20/24.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:United_States_Army_M109A1_self-propelled_howitzer_in_Germany_during_exercise_REFORGER_'82.jpg",
+      "credit": "SFC Mcbride · 1982",
+      "lic": "PD"
+    },
+    {
+      "yaw": -108,
+      "elevation": 4,
+      "source": "Crests20/26.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:M109_self_propelled_howitzer-back_right_ID_DM-SN-93-00866.JPEG",
+      "credit": "unknown author · 1989",
+      "lic": "PD"
+    }
+  ],
+  "m110": [
+    {
+      "yaw": -33,
+      "elevation": 4,
+      "source": "Crests20/29.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:M110_Howitzer.JPEG",
+      "credit": "Unknown photographer · 1978",
+      "lic": "PD"
+    },
+    {
+      "yaw": 43,
+      "elevation": 6,
+      "source": "Crests20/64.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:M110A2_REFORGER_85.JPEG",
+      "credit": "TSGT BOYD BELCHER · 1985",
+      "lic": "PD"
+    }
+  ],
+  "mlrs": [
+    {
+      "yaw": -28,
+      "elevation": 5,
+      "source": "Crests20/30.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:An_M-270_227mm_multiple_launch_rocket_system_vehicle_assigned_to_the_1ST_Bn.%2C_92nd_Field_Artillery%2C_is_weighed_prior_to_deployment_to_West_Germany_for_Spearpoint_'84%2C_a_phase_of_Exe_-_DPLA_-_b91ff84a561ade5446a780d7239b0d5c.jpeg",
+      "credit": "Spec. 5 Vincent Kitts · 1984",
+      "lic": "PD"
+    },
+    {
+      "yaw": 90,
+      "elevation": 5,
+      "source": "Crests20/31.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:MLRS_in_REFORGER_1985.jpg",
+      "credit": "Unknown photographer · 1985",
+      "lic": "PD"
+    }
+  ],
+  "2s1": [
+    {
+      "yaw": -23,
+      "elevation": 5,
+      "source": "Crests20/33.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:2S1_Gvozdika_at_a_museum_in_Belarus.jpg",
+      "credit": "Guðmundur D. Haraldsson · 2008",
+      "lic": "by/2.0"
+    },
+    {
+      "yaw": -64,
+      "elevation": 7,
+      "source": "Crests20/34.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:2S1_Gvozdika.jpg",
+      "credit": "One half 3544 · 2007",
+      "lic": "PD"
+    }
+  ],
+  "2s3": [
+    {
+      "yaw": -48,
+      "elevation": 7,
+      "source": "Crests20/36.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:2S3_Akatsiya.jpg",
+      "credit": "One half 3544 · 2007",
+      "lic": "PD"
+    },
+    {
+      "yaw": 113,
+      "elevation": 4,
+      "source": "Crests20/38.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:2S3_Akatsiya_%E2%80%988268%E2%80%99_at_Mus%C3%A9e_des_Blind%C3%A9s%2C_Saumur%2C_France_(53363656342).jpg",
+      "credit": "Alan Wilson from Peterborough, Cambs, UK · 2022",
+      "lic": "by-sa/2.0"
+    }
+  ],
+  "s125_launcher": [
+    {
+      "yaw": -48,
+      "elevation": 16
+    },
+    {
+      "yaw": 105,
+      "elevation": 11
+    }
+  ],
+  "s75_launcher": [
+    {
+      "yaw": -48,
+      "elevation": 16
+    },
+    {
+      "yaw": 105,
+      "elevation": 11
+    }
+  ],
+  "zu23": [
+    {
+      "yaw": -48,
+      "elevation": 16
+    },
+    {
+      "yaw": 105,
+      "elevation": 11
+    }
+  ],
+  "s60_gun": [
+    {
+      "yaw": -48,
+      "elevation": 16
+    },
+    {
+      "yaw": 105,
+      "elevation": 11
+    }
+  ],
+  "ks30_gun": [
+    {
+      "yaw": -48,
+      "elevation": 16
+    },
+    {
+      "yaw": 105,
+      "elevation": 11
+    }
+  ],
+  "d30": [
+    {
+      "yaw": -48,
+      "elevation": 16
+    },
+    {
+      "yaw": 105,
+      "elevation": 11
+    }
+  ],
+  "mortar_82": [
+    {
+      "yaw": -48,
+      "elevation": 16
+    },
+    {
+      "yaw": 105,
+      "elevation": 11
+    }
+  ],
+  "spg9": [
+    {
+      "yaw": -48,
+      "elevation": 16
+    },
+    {
+      "yaw": 105,
+      "elevation": 11
+    }
+  ]
+}

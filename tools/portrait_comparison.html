@@ -1,0 +1,139 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pannonia · Exterior studies</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--accent:#ffce8b;--mist:#bcc9bf;--alpha:.56}
+body{background:#14201f;color:#f2f1e6;font:16px/1.45 system-ui;margin:0 auto;padding:0 3vw 7rem;max-width:1720px}
+header,nav,footer,.row{display:flex;align-items:center;gap:.6rem 1.2rem;flex-wrap:wrap}
+header{padding:1.25rem 0;border-bottom:1px solid #52625e}
+header a:first-child{margin-right:auto}
+a{color:var(--accent);text-underline-offset:4px}
+strong,small,label{font:13px/1.4 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.055em;color:var(--mist)}
+h1{font-weight:480;font-size:clamp(32px,4.6vw,76px);letter-spacing:-.05em;line-height:1.05;margin:.4em 0 .16em}
+h2{font-weight:500;font-size:clamp(22px,2.2vw,38px);letter-spacing:-.03em;margin:.45em 0}
+p{max-width:87ch;margin:.4rem 0 1rem;color:#d3ded7}
+nav{position:sticky;top:0;background:#14201ff7;border-block:1px solid #455650;padding:12px 0;z-index:3;gap:.5rem}
+button,select{font:600 14px system-ui;background:#263834;color:inherit;border:1px solid #566d64;border-radius:5px;padding:.58rem .9rem;cursor:pointer}
+button[aria-pressed=true]{background:#cddec9;color:#14201f}
+input{accent-color:var(--accent);width:135px;vertical-align:middle}
+article{margin:1.6rem 0 2.6rem}
+.row small{margin-left:auto}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+figure{margin:0;background:radial-gradient(ellipse at 55% 44%,#87928b,#475651);position:relative}
+figure img{width:100%;display:block}
+figcaption{background:#263733;font-size:14px;padding:.7em 1em;min-height:44px}
+.over{position:absolute;inset:0;opacity:var(--alpha);display:none}
+body.mix .photo .pair{grid-template-columns:1fr;max-width:1100px;margin:auto}
+body.mix .photo figure+figure{display:none}
+body.mix .over{display:block}
+footer{border-top:1px solid #455650;padding-top:1rem}
+@media(min-width:721px){body.all .photo .pair{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:720px){.pair{grid-template-columns:1fr}.row small{margin:0}nav{position:static}button,select{padding:.4rem .6rem}}
+</style>
+<header><a href="../index.html">← Ground fleet</a><strong>Exterior studies &nbsp; / &nbsp; Pannonia</strong><a id="spin">Compare in 3D ↗</a><a id="mesh">GLB</a><a id="scene">Blender</a></header>
+<h1 id="name"></h1><p id="note"></p>
+<nav><select id="pick" aria-label="Vehicle"><option value="t72">T-72</option><option value="t64">T-64</option><option value="sk105">SK-105</option><option value="m1">M1 Abrams</option><option value="m60a3">M60A3</option><option value="leopard1">Leopard 1</option><option value="leopard2">Leopard 2</option><option value="t55">T-55</option><option value="t55_rebels">T-55 · alternate finish</option><option value="bmp1">BMP-1</option><option value="bmp1_warsaw_pact">BMP-1 · Warsaw Pact</option><option value="bmp2">BMP-2</option><option value="marder">Marder</option><option value="m113">M113</option><option value="saurer_4k4f">Saurer 4K 4FA</option><option value="btr70">BTR-70</option><option value="m3">M3 Bradley</option><option value="btr60">BTR-60</option><option value="m2">M2 Bradley</option><option value="btr60_rebels">BTR-60 · alternate</option></select>
+<button id="compare" aria-pressed="false">Show previous</button><button id="pair" aria-pressed="true">Side by side</button><button id="all" aria-pressed="false">Photo + both revisions</button><button id="mix" aria-pressed="false">Overlay</button>
+<label>Model opacity <input type="range" id="alpha" min="0" max="100" value="56"></label>
+<button id="jump">Unreal pairs ↓</button></nav>
+<main></main>
+<footer id="refs"></footer>
+<p>Each photograph has an independent camera fit. The pixel error measures the selected image points across a 960 px frame. Detail, lighting and pose differ. A large point error can indicate an imperfect angle or shape. Original source images retain the licences listed under each photograph. The model is drawn as a separate layer.</p>
+<script>
+const data=__SCENES__;
+const $=q=>document.querySelector(q);
+let previous=false;
+const descriptions={
+ t72:'The Edmonton display and the indoor exhibit have different finishes and side panels. Use the broad view for wheel spacing. The other view is a closer front crop.',
+ t64:'The side and rear views show a preserved vehicle. Compare the lower edge and deck. Signage and ropes obscure parts of the running gear.',
+ sk105:'The two Vienna exhibits differ in paint and pose. The side view is useful for checking the wheel spacing. An information board obscures part of the front on the indoor display.',
+ m1:'The 1983 vehicle is parked beside another one. Compare the stepped side panels and wheel spacing. The upper body is turned in the photos. The 1981 demonstration gives the clearest view of the front.',
+ m60a3:'The 1982 side view sets the spacing of the wheels and the curve of the mudguards. Use the snow scene for the front. The sign, people and stowage obscure parts of the silhouette.',
+ leopard1:'The two period views show opposite quarters. Grass, camouflage and motion blur limit the comparison below the side sheeting. The 3D preview is a related version, used for general body proportions.',
+ leopard2:'The field and Dutch views show opposite ends. The preserved vehicle in Dresden has a later finish. Compare the rear overhang, folds in the side panels and width across the front.',
+ t55:'Two museum views show the curve over the front wheels and a square rear view. The game uses a closed body and different stowage. The exhibit is on a raised plinth.',
+ t55_rebels:'The finish and load are artistic choices. The two museum displays show the shared shape from different sides. The grass hides the bottom edge in the Tirana view.',
+ bmp1:'The side view is the clearest check on wheel spacing and the long nose. Grass and open covers change the outline in the other views.',
+ bmp1_warsaw_pact:'This variant shares the BMP-1 body. Compare the roof edges and the stowed roll across the parade and museum photographs. The display canopy belongs to the museum.',
+ bmp2:'The different finishes, display plinth and high grass can obscure the lower edge. Compare the side panels and back corners. Both front angles have loose camera fits.',
+ marder:'The three archive views show the body at different heights. Compare the roof break, front corners and stepped side sheets. Stowage, people and the upper silhouette vary. The 3D preview is stylised.',
+ m113:'The front and rear references show two preserved vehicles. The third photo is useful for the body and has a different roof configuration. The project uses an unarmed transport.',
+ saurer_4k4f:'Two museum views show the wheel spacing and the trapezoidal front. The exhibits have different roof fittings. The front view also has a sign across the lower body.',
+ btr70:'Three museum views show the folded front corners and the long side profile. The raised panel in the right view and open covers in the left view differ from the game pose.',
+ m3:'Early M3 study. The 1983 photos show an open rear and the 1991 profile shows additional stowage. The model uses a closed rear and a partial side skirt. The first camera fit is approximate.'
+};
+function draw(){
+ const id=Object.hasOwn(data.old,location.hash.slice(1))?location.hash.slice(1):'m1',base=id==='btr60_rebels'?'btr60':id;
+ $('#pick').value=id;
+ $('#name').textContent={t72:'T-72',t64:'T-64',sk105:'SK-105',"m1":"M1 Abrams","m60a3":"M60A3","leopard1":"Leopard 1","leopard2":"Leopard 2","t55":"T-55","t55_rebels":"T-55 · alternate finish",bmp1:'BMP-1',bmp1_warsaw_pact:'BMP-1 · Warsaw Pact',bmp2:'BMP-2',marder:'Marder',m113:'M113',saurer_4k4f:'Saurer 4K 4FA',btr70:'BTR-70',m3:'M3 Bradley',m2:'M2 Bradley',btr60:'BTR-60',btr60_rebels:'BTR-60 · alternate finish'}[id];
+ $('#note').textContent=base==='m2'?'Early M2 study. Compare the roofline, side silhouette and track spacing. The rear photograph shows the vehicle open and the scene model is closed. The right detail has the largest framing difference.':'The project leaves the variant open. These views use the BTR-60PB as the reference for both paint versions. The nose, upper edges and wheel spacing are easiest to compare in the low view. Roof covers are closed on the model.';
+ if(descriptions[id])$('#note').textContent=descriptions[id];
+ $('#all').hidden=!descriptions[id];
+ $('#compare').hidden=!descriptions[id];
+ if(!descriptions[id])previous=false;
+ $('#compare').textContent=previous?'Show revised':'Show previous';
+ $('#compare').setAttribute('aria-pressed',previous);
+ if(id!==base)$('#note').textContent+=' The photo panels show the shared base geometry. The Unreal panels show this finish.';
+ $('#spin').href='../Orbit/index.html#'+id;
+ $('#mesh').href='../'+id+'.glb';$('#scene').href='../'+id+'.blend';
+ let html='',n=0;
+ for(const [tag,v] of Object.entries(data.views)){
+  if(v.id!==base)continue;
+  const render=(previous?'old-':'new-')+tag+'.png';
+  html+='<article class="photo"><div class="row"><strong>0'+ ++n+'</strong><h2>'+v.angle+'</h2><small>'+(previous?'Previous mesh · same camera · ':v.rms>20?'Loose fit · ':'')+v.rms.toFixed(1)+' px RMS · '+v.points.length+' landmarks</small></div><div class="pair">'+
+  '<figure><img src="'+v.image+'" alt="Archive photograph, '+v.angle+'"><img class="over" src="'+render+'" alt=""><figcaption><a href="'+v.url+'">'+v.credit+' ↗</a> · '+(v.terms?'<a href="'+v.terms+'">'+v.license+'</a>':v.license)+'</figcaption></figure>'+
+  '<figure><img src="'+render+'" alt="Complete scene model, '+v.angle+'"><figcaption><a href="'+render+'">Blender · '+(previous?'previous':'revised')+' ↗</a></figcaption></figure></div></article>';
+ }
+ html+='<section class="engine"><strong>Unreal Engine 5.8 &nbsp; / &nbsp; '+id+'</strong>';
+ for(let j=0;j<2;j++){
+  html+='<article><h2>'+(j?'Close-up':'Overview')+'</h2><div class="pair">';
+  for(const [caption,img] of [['Previous','Before/'+data.old[id][j]],['Revised','../Detail/'+data.now[id][j]]])
+   html+='<figure><a href="'+img+'"><img src="'+img+'" alt="'+caption+' Unreal frame"></a><figcaption>'+caption+'</figcaption></figure>';
+  html+='</div></article>';
+ }
+ $('main').innerHTML=html+'</section>';
+ $('#refs').innerHTML='<strong>Additional 3D previews</strong>'+data.refs[base].map(([a,b])=>'<a href="'+b+'">'+a+' ↗</a>').join('');
+ mode(document.body.classList.contains('mix'),document.body.classList.contains('all')&&!!descriptions[id]);
+ scrollTo(0,0);
+}
+function mode(on,all=false){
+ document.body.classList.toggle('all',all);
+ $('#all').setAttribute('aria-pressed',all);
+ $('#compare').hidden=all||$('#all').hidden;
+ document.querySelectorAll('figure.alternate').forEach(f=>f.remove());
+ if(all){
+  for(const figure of document.querySelectorAll('.photo figure+figure')){
+   const alt=figure.cloneNode(true);
+   alt.className='alternate';
+   const path=figure.querySelector('img').getAttribute('src').replace(/^(new|old)-/,previous?'new-':'old-');
+   alt.querySelector('img').src=path;
+   alt.querySelector('a').href=path;
+   alt.querySelector('a').textContent='Blender · '+(previous?'revised':'previous')+' ↗';
+   figure[previous?'after':'before'](alt);
+  }
+ }
+ document.body.classList.toggle('mix',on);
+ $('#pair').setAttribute('aria-pressed',!on&&!all);
+ $('#mix').setAttribute('aria-pressed',on);
+}
+$('#pick').onchange=e=>{previous=false;location.hash=e.target.value};
+$('#compare').onclick=()=>{
+ previous=!previous;
+ $('#compare').setAttribute('aria-pressed',previous);
+ $('#compare').textContent=previous?'Show revised':'Show previous';
+ document.querySelectorAll('.photo').forEach((article,i)=>{
+  const key=Object.keys(data.views).filter(k=>data.views[k].id===$('#pick').value)[i];
+  const v=data.views[key],path=(previous?'old-':'new-')+key+'.png';
+  article.querySelectorAll('img[src$=".png"]').forEach(el=>el.src=path);
+  const a=article.querySelector('figure+figure a');a.href=path;
+  a.textContent='Blender · '+(previous?'previous':'revised')+' ↗';
+  article.querySelector('small').textContent=previous?'Previous mesh · same camera':(v.rms>20?'Loose fit · ':'')+v.rms.toFixed(1)+' px RMS · '+v.points.length+' landmarks';
+ });
+};
+$('#all').onclick=()=>{if(previous)$('#compare').click();mode(false,true)};
+$('#pair').onclick=()=>mode(false);$('#mix').onclick=()=>mode(true);
+$('#alpha').oninput=e=>{mode(true);document.documentElement.style.setProperty('--alpha',e.target.value/100)};
+$('#jump').onclick=()=>scrollBy(0,$('.engine').getBoundingClientRect().top-$('nav').offsetHeight-12);
+window.onhashchange=draw;draw()
+</script></html>

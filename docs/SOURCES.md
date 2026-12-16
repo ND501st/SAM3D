@@ -769,3 +769,390 @@ The S-75/S-125 events (U-2 1960, Vietnam, F-117 1999) belong to later systems.
 | Tacview ACMI 2.2 format | https://www.tacview.net/documentation/acmi/en/ |
 | Tacview real-time telemetry (needs Tacview Advanced) | https://www.tacview.net/documentation/realtime/ |
 | Cesium for Unreal | https://cesium.com/platform/cesium-for-unreal/ |
+
+## Pannonia ground fleet photo register
+
+These are visual finish references only. Dates and photographer credits follow the linked archive pages.
+The [per-model register](scenery/fleet_photos.json) records the evidence used for each ID. No archive pixels
+are embedded in the assets. Credits and reuse terms remain on the linked records. The work uses comparable
+family and surface appearances as artistic evidence (tier 4), without extracting dimensions or performance data.
+
+| Photo | Date | Credit | Visual cue |
+|---|---|---|---|
+| [fleet_a0](https://commons.wikimedia.org/wiki/File:UAZ-469B_%281983%29.JPEG) | 1983 | Spec. 4 Long | Painted door rebates, dark window seals and dry canvas |
+| [fleet_a2](https://commons.wikimedia.org/wiki/File:Bundesarchiv_Bild_183-T1007-0004%2C_Berlin%2C_28._Jahrestag_DDR-Gr%C3%BCndung%2C_Parade.jpg) | 1978 | Rainer Mittelstädt, Bundesarchiv | Low track shadow and worn steel edges, monochrome |
+| [fleet_a4](https://commons.wikimedia.org/wiki/File:Bundesarchiv_Bild_183-Z0812-035%2C_Polen%2C_Truppen%C3%BCbung%2C_NVA-Panzer.jpg) | 1981 | Friedrich Gahlbeck, Bundesarchiv | Wet lower surfaces and dark running gear, monochrome |
+| [fleet_a11](https://commons.wikimedia.org/wiki/File:Bundesarchiv_Bild_183-N1007-0315%2C_Berlin%2C_25._Jahrestag_DDR-Gr%C3%BCndung%2C_Parade.jpg) | 1974 | Friedrich Gahlbeck, Bundesarchiv | Dark wheel recesses and overlapping side doors, monochrome |
+| [fleet_a13](https://commons.wikimedia.org/wiki/File:Bundesarchiv_Bild_183-S1007-0020%2C_Berlin%2C_25._Jahrestag_DDR-Gr%C3%BCndung%2C_Parade.jpg) | 1974 | Hans-Joachim Spremberg, Bundesarchiv | Glints on raised seams and vent ridges, monochrome |
+| [fleet_a14](https://commons.wikimedia.org/wiki/File:Bundesarchiv_Bild_183-N1007-0316%2C_Berlin%2C_25._Jahrestag_DDR-Gr%C3%BCndung%2C_Parade.jpg) | 1974 | Peter Koard, Bundesarchiv | Recessed windshield frames and sideboard spacing, monochrome |
+| [fleet_a15](https://commons.wikimedia.org/wiki/File:Bundesarchiv_Bild_183-N1007-0012%2C_Berlin%2C_25._Jahrestag_DDR-Gr%C3%BCndung%2C_Parade.jpg) | 1974 | Peter Koard, Bundesarchiv | Contrasting grille slats and hood seams, monochrome |
+| [fleet_a21](https://commons.wikimedia.org/wiki/File:DF-ST-85-05054_32nd_Combat_Support_Hospital_medical_unit_airlifted_to_Fulda%2C_Germany%2C_during_a_REFORGER_AUTUMN_FORGE_1983.jpeg) | 1983 | Office of the Secretary of Defence | Dull green compartment walls with pale fittings |
+| [fleet_a23](https://commons.wikimedia.org/wiki/File:Unidentified_rough_terrain_truck%2C_1985.JPEG) | 1985 | Arnold W. Kalmanson | Dry earth at wheel height and black glazing seals |
+| [fleet_a41](https://commons.wikimedia.org/wiki/File:Leopard1_Bundeswehr_1983.jpg) | 1983 | Don Sutherland | Pale splash band on vertical lower panels |
+| [fleet_a42](https://commons.wikimedia.org/wiki/File:German_Leopard_1_Reforger_1983.jpg) | 1983 | Aerospace AV Service | Shadow under side skirts, cooler reflectance on flat upper faces |
+| [fleet_w1](https://commons.wikimedia.org/wiki/File:A_convoy_of_M113_armored_personnel_carriers_in_Germany_Exercise_REFORGER_%2785.JPEG) | 1985 | Boyd Belcher | Khaki-brown patching and weathered panel hardware |
+| [fleet_w3](https://commons.wikimedia.org/wiki/File:An_M911_truck_tractor_on_a_flatbed_railroad_car_during_Exercise_REFORGER%2785_DA-ST-85-13064.jpg) | 1985 | Bram De Jong | Pale rims and tyre shoulders, dark lug gaps |
+| [fleet_w4](https://commons.wikimedia.org/wiki/File:DA-ST-86-00224_Three_M2_Bradley_advance_through_a_wooded_area_during_Exercise_REFORGER_%2785.jpeg) | 1985 | Uncredited in record | Muted dark green body, recessed skirt shadows |
+| [fleet_w5](https://commons.wikimedia.org/wiki/File:M-60A3_near_Giessen_in_Germany_1985.JPEG) | 1985 | Boyd Belcher | Wet grime band under the body, winter finish excluded |
+| [fleet_w6](https://commons.wikimedia.org/wiki/File:M1_Abrams_three_vehicle_formation_during_REFORGER_%2785.jpg) | 1985 | Uncredited in record | Broad dark skirt panels against clay and wet ground |
+| [fleet_w7](https://commons.wikimedia.org/wiki/File:M110A2_REFORGER_85.JPEG) | 1985 | Boyd Belcher | Chalky lower panels and dark hinges |
+| [fleet_w8](https://commons.wikimedia.org/wiki/File:M2_Refuelling_Reforger_1985.JPEG) | 1985 | Uncredited in record | Faded cloth bundles and dry wheel edges |
+| [fleet_w9](https://commons.wikimedia.org/wiki/File:MLRS_in_REFORGER_1985.jpg) | 1985 | Uncredited in record | Soft-edged olive, dark green and ochre paint areas |
+| [fleet_w10](https://commons.wikimedia.org/wiki/File:US_Army_M109A2_SPH_during_exercise_REFORGER_%2785_Germany.jpg) | 1985 | Uncredited in record | Patch colour break-up and dark lower corners |
+
+## Pannonia transport geometry studies
+
+The following sources inform the four transport meshes in [Ground fleet](scenery/GROUND_FLEET.md). Numeric yardsticks
+come from published dimensions. Photo landmarks and the camera solutions are visual estimates. Date of manufacture
+and date of photography are separate. The variant choices apply to these art files only.
+
+| Study | Written scale and configuration | Photography used for shape |
+| --- | --- | --- |
+| UAZ-469 | [UAZ historical side elevation, PDF p. 4](https://www.uaz.ru/data/uploads/uaz/originals/c1d06d23-2bf9-4340-8f0a-06a9f4822957.pdf#page=4) and [Czech vehicle catalogue p. 20](https://www.mo.gov.cz/assets/files/9368/Katalog_kolov__a_p_sov__techniky.pdf#page=20). Use the 2,380 mm wheelbase and 680 mm overhang from the elevation. Track 1,445 mm and nominal canvas height 2,015 mm follow the latter catalogue. The elevation shows 2,075 mm. | [1983 soft top](https://commons.wikimedia.org/wiki/File:UAZ-469B_%281983%29.JPEG), Spec. 4 Long (US public domain). The 2013 walkaround by Piergiuliano Chesi, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), shows another configuration. [Front](https://commons.wikimedia.org/wiki/File:UAZ-469_FI_H86018_02.JPG), [profile](https://commons.wikimedia.org/wiki/File:UAZ-469_FI_H86018_05.JPG) and [rear quarter](https://commons.wikimedia.org/wiki/File:UAZ-469_FI_H86018_06.JPG) guide metal shapes only. |
+| M-72 class motorcycle | [EuroOldtimers](https://www.eurooldtimers.com/eng/galerie-stroj/2521-1952-imz-m72.html) lists 1,400 mm between wheels. Retain the solo layout of the old scene. | [Bobowa side view](https://commons.wikimedia.org/wiki/File:Bobowa_IMZ_M-72_%282%29.jpg) and [rear quarter](https://commons.wikimedia.org/wiki/File:Bobowa_IMZ_M-72_%284%29.jpg), Andrzej Otrębski, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Different sidecar examples guide the frame, fork, saddle and wheel contours. |
+| Cargo lorry | The game entry says truck. The model uses the Ural-375D as an artistic choice. [Kochnev, Ural-375](https://tech.wikireading.ru/871) gives 3,525 + 1,400 mm spacing, 2,000 mm track and 3,890 × 2,430 mm bed. | [Preserved cargo truck](https://commons.wikimedia.org/wiki/File:Ural-375D_model_1977_Torpin_Tykit_1.JPG), MKFI, public domain. [Front three-quarter view](https://commons.wikimedia.org/wiki/File:URAL-375D_pic1.JPG), Alf van Beem, [CC0](https://creativecommons.org/publicdomain/zero/1.0/). The rear bodies differ. Canopy profile remains an estimate. |
+| Airfield fuel truck | [ZiL vehicle handbook, 1985](https://ru.djvu.online/file/i420RqaizW6wC) and [dimension listing](https://www.drom.ru/catalog/lcv/zil/130/328950/) support the 3,800 mm standard wheelbase. The generic scene entry uses the [1965 tanker illustration](https://www.kolesa.ru/article/skromnyy-mladshiy-brat-s-sotney-voennykh-professiy-armeyskoe-oborudovanie-na-gruzovikakh-zil-130) for oval section and rear enclosure. The illustration stays outside the distribution. | [Front quarter](https://commons.wikimedia.org/wiki/File:Алматы,_цистерна_ЗиЛ-130_на_Омаровой_(1).jpg) and [profile](https://commons.wikimedia.org/wiki/File:Алматы,_цистерна_ЗиЛ-130_на_Омаровой_(3).jpg) by Nikolai Bulykin, 2023, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Both are a water truck. Compare the chassis and cab only. |
+
+The local review uses reduced Commons previews with optional opacity blending. The photographs retain their
+respective credits and licences. They do not appear on the meshes. Additional context came from Chesi's
+[grille](https://commons.wikimedia.org/wiki/File:UAZ-469_FI_H86018_03.JPG), [bonnet](https://commons.wikimedia.org/wiki/File:UAZ-469_FI_H86018_04.JPG),
+[tailgate](https://commons.wikimedia.org/wiki/File:UAZ-469_FI_H86018_08.JPG) and
+[cabin](https://commons.wikimedia.org/wiki/File:UAZ-469_FI_H86018_10.JPG), and Fiver, der Hellseher's
+[2017 car](https://commons.wikimedia.org/wiki/File:UAZ-469_(side).jpg). Other supplementary angles include
+[Bobowa 1](https://commons.wikimedia.org/wiki/File:Bobowa_IMZ_M-72_(1).jpg),
+[Bobowa 3](https://commons.wikimedia.org/wiki/File:Bobowa_IMZ_M-72_(3).jpg),
+[Ural 2](https://commons.wikimedia.org/wiki/File:URAL-375D_pic2.JPG),
+[Ural 3](https://commons.wikimedia.org/wiki/File:URAL-375D_pic3.JPG) and
+[Ural cargo cab](https://commons.wikimedia.org/wiki/File:Ural-375D_model_1977_Torpin_Tykit_2.JPG).
+
+Public preview images of other artists' work served as secondary checks. [zhe_kan](https://sketchfab.com/3d-models/uaz-469-1973-classic-027fa204ce25452fac61a93ccfb8f1f8)
+shows a UAZ soft top. [strannik961](https://sketchfab.com/3d-models/uaz-469-a-469-bb90dcb38f8e4a2d89a681320266e737)
+shows a roof rack. [pervonharke](https://sketchfab.com/3d-models/ural-375-with-box-body-nva-ddr-1979-b2a181d33c0a40559ed87d11ae65fc61)
+shows an alternate Ural body. [nghesiyeubuom97](https://sketchfab.com/3d-models/zil-130-38e93a0437c84184a141fe44a5125e4f)
+shows a cargo ZiL. [zahainyigedz](https://sketchfab.com/3d-models/motocycle-kmz-dnipro-m-72-custom-28ce1fd9a8484c2ead5d413c90d36baf)
+shows a custom motorcycle. These were preview-only references. No meshes, preview images or textures from those
+listings are included in the deliverable.
+
+## Transport and field scenery references
+
+Commons previews for two or three views per study. Links to 3D work are for visual comparison only. The original scenery geometry is procedural. No third-party models or textures are distributed.
+
+### Workshop truck
+
+The ZiL photographs show different workshop bodies. Compare the split glazing and the sloped upper windows. The roof cargo, rear extension, door layout and nose are approximate. The local ZiL cargo mesh provided four additional views of the cab and running gear.
+
+* <a href="https://commons.wikimedia.org/wiki/File:ZIL_131_mit_Koffer_mechanische_Werkstatt_MSMU-1A.JPG">LutzBruno · 2012</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>
+* <a href="https://commons.wikimedia.org/wiki/File:NVA_ZiL-131.jpg">MarkusHagenlocher · 2007</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>
+* <a href="https://commons.wikimedia.org/wiki/File:%D0%97%D0%98%D0%9B-131_%D0%90%D0%B2%D1%82%D0%BE%D0%BC%D0%BE%D0%B1%D0%B8%D0%BB%D1%8C-%D0%BC%D0%B0%D1%81%D1%82%D0%B5%D1%80%D1%81%D0%BA%D0%B0%D1%8F.JPG">Georg Pik · 2009</a> · Public domain
+* <a href="https://sketchfab.com/models/ed8dd9fe963347b1bedf3a46fc3aa42c">Abandoned soviet military body-van KUNG / Mikhail Volkov</a> &nbsp; · &nbsp; <a href="https://sketchfab.com/models/69fe3ba84a36471c85e3fb8f5bec121a">Abandoned Soviet Military KUNG / Mikhail Volkov</a>
+
+### Spares truck
+
+The two photographs cover the Ural chassis. The rounded van, shutters and doors are an original interpretation using box van previews. The photos show other rear bodies.
+
+* <a href="https://commons.wikimedia.org/wiki/File:Ural-375D_model_1977_Torpin_Tykit_1.JPG">MKFI</a> · Public domain
+* <a href="https://commons.wikimedia.org/wiki/File:URAL-375D_pic1.JPG">Alf van Beem</a> · <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>
+* <a href="https://sketchfab.com/models/a1f9087d0e1f4e2c9180c99be863f526">Russian Ural-4320 (KUNG) / 42manako</a> &nbsp; · &nbsp; <a href="https://sketchfab.com/models/69fe3ba84a36471c85e3fb8f5bec121a">Abandoned Soviet Military KUNG / Mikhail Volkov</a>
+
+### Pontoon carrier
+
+The rear photograph shows the folded load. The other photograph and the 3D preview show a cargo body on a related chassis. The front view has the largest landmark residual. The cab is a simplified approximation.
+
+* <a href="https://commons.wikimedia.org/wiki/File:OpenWater2017qualifying-31.jpg">Vitaly V. Kuzmin · 2017</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>
+* <a href="https://commons.wikimedia.org/wiki/File:KrAZ-255B_military_truck.jpg">Vitaly V. Kuzmin · 2012</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>
+* <a href="https://sketchfab.com/models/0fd5118ce9a74cf08c827f9606b216f9">KrAZ-255 / sMoKi</a>
+
+### Heavy tractor
+
+Opposite sides show an open rack and a covered body. This model keeps the cover. The track profile, bonnet and cab taper remain approximate. The modern tractor preview was useful only for general surface treatment.
+
+* <a href="https://commons.wikimedia.org/wiki/File:%D0%90%D1%80%D1%82%D0%B8%D0%BB%D0%BB%D0%B5%D1%80%D0%B8%D0%B9%D1%81%D0%BA%D0%B8%D0%B9_%D1%82%D1%8F%D0%B3%D0%B0%D1%87_%D0%90%D0%A2-%D0%A2_%D0%B2_%D0%BC%D1%83%D0%B7%D0%B5%D0%B5_%D1%82%D0%B5%D1%85%D0%BD%D0%B8%D0%BA%D0%B8_%D0%92%D0%B0%D0%B4%D0%B8%D0%BC%D0%B0_%D0%97%D0%B0%D0%B4%D0%BE%D1%80%D0%BE%D0%B6%D0%BD%D0%BE%D0%B3%D0%BE.jpg">Алексей Задонский · 2018</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>
+* <a href="https://commons.wikimedia.org/wiki/File:%D0%90%D1%80%D1%82%D0%B8%D0%BB%D0%BB%D0%B5%D1%80%D0%B8%D0%B9%D1%81%D0%BA%D0%B8%D0%B9_%D1%82%D1%8F%D0%B6%D0%B5%D0%BB%D1%8B%D0%B9_%D1%82%D1%8F%D0%B3%D0%B0%D1%87_%D0%90%D0%A2%D0%A2.jpg">Emoskvin · 2017</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>
+* <a href="https://sketchfab.com/models/a5539ed36e7c4f7f868ba1473b85516c">Track Tractor / 3DHorse</a>
+
+### Tanker
+
+A two-axle municipal water truck provides two photographic views of the cab and tank. The three-axle illustration guided the overall layout. The fit uses the centre of the rear axle pair as a proxy for the single rear hub.
+
+* <a href="https://commons.wikimedia.org/wiki/File:%D0%90%D0%BB%D0%BC%D0%B0%D1%82%D1%8B%2C_%D1%86%D0%B8%D1%81%D1%82%D0%B5%D1%80%D0%BD%D0%B0_%D0%97%D0%B8%D0%9B-130_%D0%BD%D0%B0_%D0%9E%D0%BC%D0%B0%D1%80%D0%BE%D0%B2%D0%BE%D0%B9_%283%29.jpg">Nikolai Bulykin</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>
+* <a href="https://commons.wikimedia.org/wiki/File:%D0%90%D0%BB%D0%BC%D0%B0%D1%82%D1%8B%2C_%D1%86%D0%B8%D1%81%D1%82%D0%B5%D1%80%D0%BD%D0%B0_%D0%97%D0%B8%D0%9B-130_%D0%BD%D0%B0_%D0%9E%D0%BC%D0%B0%D1%80%D0%BE%D0%B2%D0%BE%D0%B9_%281%29.jpg">Nikolai Bulykin</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>
+* <a href="https://sketchfab.com/models/1e6333018b6747c799da78d277b2f6a6">Soviet Army Fuel Tanker Truck / SpatialNeglect</a>
+
+### Generator trailer
+
+Three views from Tajikistan show the rounded roof, high frame and stowage rack. The side doors and chassis length differ. The separate 3D trailer reference has a different roof and axle arrangement.
+
+* <a href="https://commons.wikimedia.org/wiki/File:Ex-Soviet_Army_mobile_generator_in_Tajikistan.jpg">Brian Harrington Spier · 2010</a> · <a href="https://creativecommons.org/licenses/by-sa/2.0/">CC BY-SA 2.0</a>
+* <a href="https://commons.wikimedia.org/wiki/File:Ural-4320_and_an_ex-Soviet_Army_mobile_generator_in_Tajikistan.jpg">Brian Harrington Spier · 2000</a> · <a href="https://creativecommons.org/licenses/by-sa/2.0/">CC BY-SA 2.0</a>
+* <a href="https://commons.wikimedia.org/wiki/File:Ural-4320_truck_towing_a_mobile_generator_in_Tajikistan.jpg">Brian Harrington Spier · 2000</a> · <a href="https://creativecommons.org/licenses/by-sa/2.0/">CC BY-SA 2.0</a>
+* <a href="https://sketchfab.com/models/d2301a41839849f982214876883028d8">Old diesel generator / shepetotec</a>
+
+### Canvas shelter
+
+Two period photographs show a related tent pattern. Compare the repeated sag along the fly and the doorway width. The dark entrance is a closed backdrop.
+
+* <a href="https://commons.wikimedia.org/wiki/File:A_temper_tent_erected_to_be_used_as_an_acute_care_ward_at_the_field_medical_school_-_DPLA_-_03b0b6f9dd90370318b437f4ce97be12.jpeg">M.E. Bishop · 1986</a> · Public domain
+* <a href="https://commons.wikimedia.org/wiki/File:A_view_of_a_new_TEMPER_%28tent%2C_expandable%2C_modular%2C_personnel%29_erected_as_part_of_the_656th_Tactical_Hospital_new_mobile_hospital_unit_-_DPLA_-_c2e563acd0b0979d000c149dd10db009.jpeg">Mike Dial · 1981</a> · Public domain
+* <a href="https://sketchfab.com/models/7d6b5e3f378c4723856a18c6489ab638">Army Tent / Realtime</a>
+
+### Broadcast mast
+
+The two photographs are structural and paint references from different civilian towers. Both views are manually framed. The height, simplified top and pennant are original scenery choices.
+
+* <a href="https://commons.wikimedia.org/wiki/File:Radio_tower_top_close.JPG">Editor abcdef · 2015</a> · <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>
+* <a href="https://commons.wikimedia.org/wiki/File:KBRC_antenna_tower_guy_wires.JPG">Chetvorno · 2010</a> · <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>
+* <a href="https://sketchfab.com/models/5d80dd1757f84f3e8ff4c44f0b7f9e14">Ku-ring-gai lattice Tower - CAD model / Sky Monkey</a>
+
+## Road body study
+
+Commons previews for two or three views per study. Links to 3D work are for visual comparison only. The original scenery geometry is procedural. No third-party models or textures are distributed.
+
+### Long-bed pickup
+
+The two beige views show the same lifted pickup. The opposite side comes from a different truck. The original game body has smaller tyres, simpler mirrors, a different ride height and no accessory lights.
+
+* <a href="https://commons.wikimedia.org/wiki/File:1981_Toyota_Deluxe_Pickup_4WD_Long_Bed_in_Beige%2C_Front_Right%2C_06-10-2023.jpg">Elise240SX</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>
+* <a href="https://commons.wikimedia.org/wiki/File:1981_Toyota_Deluxe_Pickup_4WD_Long_Bed_in_Beige%2C_Rear_Right%2C_06-10-2023.jpg">Elise240SX</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>
+* <a href="https://commons.wikimedia.org/wiki/File:1982_Toyota_Pickup_SR-5_4WD_in_white%2C_front_left.jpg">Mr.choppers</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>
+* <a href="https://sketchfab.com/models/d874f5e016fe41bd8461adb0c6d41ede">Toyota Hilux 1983 / elkarimeldino</a>
+
+### Arched-roof van
+
+The two photographs show the post-war cab with different rear bodies. Compare the swept front wings and the divided windscreen. The roof and window arrangement are estimates.
+
+* <a href="https://commons.wikimedia.org/wiki/File:ZiL-157_Kung_1959.jpg">A.Savin</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>
+* <a href="https://commons.wikimedia.org/wiki/File:Soviet_ZiL-157_Truck.jpg">kitmasterbloke</a> · <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>
+* <a href="https://sketchfab.com/models/8c550c84d5d7417eaa91a163c6896f94">ZiL 157 / Labus</a> &nbsp; · &nbsp; <a href="https://sketchfab.com/models/55003cdc57194a50b8de6513956e8fde">Box van scan / Zende</a>
+
+### Sloped-roof van
+
+The first two photographs show the same preserved 1978 van. The older cab used here differs most at the front bumper and bonnet. The third angle checks the alternate nose.
+
+* <a href="https://commons.wikimedia.org/wiki/File:Ural-4320_mit_Kofferaufbau_Baujahr_1978_%28front%29.JPG">Fiver, der Hellseher</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>
+* <a href="https://commons.wikimedia.org/wiki/File:Ural-4320_mit_Kofferaufbau_Baujahr_1978_%28rear%29.JPG">Fiver, der Hellseher</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>
+* <a href="https://commons.wikimedia.org/wiki/File:URAL-375D_pic1.JPG">Alf van Beem</a> · <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>
+* <a href="https://sketchfab.com/models/a1f9087d0e1f4e2c9180c99be863f526">Russian Ural-4320 (KUNG) / 42manako</a> &nbsp; · &nbsp; <a href="https://sketchfab.com/models/b2a181d33c0a40559ed87d11ae65fc61">Ural box truck / pervonharke</a>
+
+### Flat-roof van
+
+Compare the cab, ride height and axle spacing. One photograph shows a flatbed, the others are taller workshop bodies. The service panels and roof vents are original.
+
+* <a href="https://commons.wikimedia.org/wiki/File:ZiL-131_in_Belarus.jpg">Ritzo ten Cate</a> · <a href="https://creativecommons.org/licenses/by-sa/2.0/">CC BY-SA 2.0</a>
+* <a href="https://commons.wikimedia.org/wiki/File:ZIL_131_mit_Koffer_mechanische_Werkstatt_MSMU-1A.JPG">LutzBruno</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>
+* <a href="https://commons.wikimedia.org/wiki/File:%D0%97%D0%98%D0%9B-131_%D0%90%D0%B2%D1%82%D0%BE%D0%BC%D0%BE%D0%B1%D0%B8%D0%BB%D1%8C-%D0%BC%D0%B0%D1%81%D1%82%D0%B5%D1%80%D1%81%D0%BA%D0%B0%D1%8F.JPG">Georg Pik</a> · Public domain
+* <a href="https://sketchfab.com/models/ed8dd9fe963347b1bedf3a46fc3aa42c">Abandoned soviet military body-van KUNG / Mikhail Volkov</a>
+
+### Drop-side carrier
+
+A short-cab workshop truck supplies the two cab angles. The long chassis, spare position, underbody stowage and bed are original scenery geometry.
+
+* <a href="https://commons.wikimedia.org/wiki/File:%D0%97%D0%98%D0%9B-131_%D0%90%D0%B2%D1%82%D0%BE%D0%BC%D0%BE%D0%B1%D0%B8%D0%BB%D1%8C-%D0%BC%D0%B0%D1%81%D1%82%D0%B5%D1%80%D1%81%D0%BA%D0%B0%D1%8F.JPG">Georg Pik</a> · Public domain
+* <a href="https://commons.wikimedia.org/wiki/File:ZIL_131_mit_Koffer_mechanische_Werkstatt_MSMU-1A.JPG">LutzBruno</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>
+* <a href="https://sketchfab.com/models/ed8dd9fe963347b1bedf3a46fc3aa42c">Abandoned soviet military body-van KUNG / Mikhail Volkov</a>
+
+### Tractor and trailer
+
+The old civilian truck photographs guide the bonnet, grille and cab. The long trailer and its separate wheel group are visual estimates. Only the tractor nose and front axle enter the fit.
+
+* <a href="https://commons.wikimedia.org/wiki/File:ZiL-157_Kung_1959.jpg">A.Savin</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>
+* <a href="https://commons.wikimedia.org/wiki/File:Soviet_ZiL-157_Truck.jpg">kitmasterbloke</a> · <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>
+* <a href="https://sketchfab.com/models/8c550c84d5d7417eaa91a163c6896f94">ZiL 157 / Labus</a>
+
+### Low-bed carrier
+
+The lowered short cab shares its reference photographs with the drop-side carrier. The frame length, storage and flat bed are estimates.
+
+* <a href="https://commons.wikimedia.org/wiki/File:%D0%97%D0%98%D0%9B-131_%D0%90%D0%B2%D1%82%D0%BE%D0%BC%D0%BE%D0%B1%D0%B8%D0%BB%D1%8C-%D0%BC%D0%B0%D1%81%D1%82%D0%B5%D1%80%D1%81%D0%BA%D0%B0%D1%8F.JPG">Georg Pik</a> · Public domain
+* <a href="https://commons.wikimedia.org/wiki/File:ZIL_131_mit_Koffer_mechanische_Werkstatt_MSMU-1A.JPG">LutzBruno</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>
+* <a href="https://sketchfab.com/models/ed8dd9fe963347b1bedf3a46fc3aa42c">Abandoned soviet military body-van KUNG / Mikhail Volkov</a>
+
+### Utility flatbed
+
+These cargo trucks provide the two cab angles. The flat rear deck, rails and overhang are original. The photograph with the raised canvas body is useful only for the cab.
+
+* <a href="https://commons.wikimedia.org/wiki/File:Ural-375D_model_1977_Torpin_Tykit_1.JPG">MKFI</a> · Public domain
+* <a href="https://commons.wikimedia.org/wiki/File:URAL-375D_pic1.JPG">Alf van Beem</a> · <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>
+* <a href="https://sketchfab.com/models/b2a181d33c0a40559ed87d11ae65fc61">Ural box truck / pervonharke</a>
+
+### Dimensional context for the road study
+
+[Toyota product specifications, 1982, p. 73](https://xr793.com/wp-content/uploads/2025/06/1982-Toyota-Product-Specifications.pdf#page=73)
+supply the 2810 mm four-wheel-drive long-bed axle spacing. The beige show truck has altered suspension.
+[Perelin, ZiL-157, 1960](https://djvu.online/file/eiNULSwvikjN0) gives the 4225 mm front-to-bogie-centre
+spacing and 1120 mm tandem spacing used for the arched van and short tractor. Other dimensions on those
+bodies are visual estimates. Later photographs guide the appearance of preserved body styles.
+
+## Trailer, shelter and carrier body studies
+
+Photographs from Commons and DVIDS. Each camera compares a transport body or room with a civilian analogue. Sketchfab previews were consulted for visual reference only. No third-party mesh data was used. The appearance of U.S. Department of Defense visual information does not imply or constitute DoD endorsement.
+
+### Short barrel roof
+
+The green generator gives the clearest view of the roof curve and the spacing between the wheels. The taller yellow wagon is a loose comparison for the corner posts. The storage and window layouts are original.
+
+* <a href="https://commons.wikimedia.org/wiki/File:Bauwagen_Maudach.jpg">Immanuel Giel · 2007</a> · Public domain
+* <a href="https://commons.wikimedia.org/wiki/File:Ex-Soviet_Army_mobile_generator_in_Tajikistan.jpg">Brian Harrington Spier · 2010</a> · <a href="https://creativecommons.org/licenses/by-sa/2.0/">CC BY-SA 2.0</a>
+* <a href="https://sketchfab.com/models/5880ecf8dfcc4edcad8d0263176a1c64">Generator Trailer / Renafox</a> &nbsp; · &nbsp; <a href="https://sketchfab.com/models/5b49043faec34067944f8bd812d1d2a9">mobile generator on trailer / Christian Roder</a>
+
+### Long barrel roof
+
+The generator photograph shows the raised roof, lower sill and external stowage. The longer body, panel divisions and wider axle spacing here come from the scenery design.
+
+* <a href="https://commons.wikimedia.org/wiki/File:Bauwagen_Maudach.jpg">Immanuel Giel · 2007</a> · Public domain
+* <a href="https://commons.wikimedia.org/wiki/File:Ex-Soviet_Army_mobile_generator_in_Tajikistan.jpg">Brian Harrington Spier · 2010</a> · <a href="https://creativecommons.org/licenses/by-sa/2.0/">CC BY-SA 2.0</a>
+* <a href="https://sketchfab.com/models/5b49043faec34067944f8bd812d1d2a9">mobile generator on trailer / Christian Roder</a> &nbsp; · &nbsp; <a href="https://sketchfab.com/models/a3154935ac8645718c6ee2d8a42e8ab4">Construction trailer - Realistic SF City Props / artbytav</a>
+
+### Compact service trailer
+
+Compare the corners and overhangs. The two wagons have curved roofs. This shorter, flat-roofed body has a projecting gutter, a side ladder and separate louvres.
+
+* <a href="https://commons.wikimedia.org/wiki/File:Bauwagen_Maudach.jpg">Immanuel Giel · 2007</a> · Public domain
+* <a href="https://commons.wikimedia.org/wiki/File:Ex-Soviet_Army_mobile_generator_in_Tajikistan.jpg">Brian Harrington Spier · 2010</a> · <a href="https://creativecommons.org/licenses/by-sa/2.0/">CC BY-SA 2.0</a>
+* <a href="https://sketchfab.com/models/a3154935ac8645718c6ee2d8a42e8ab4">Construction trailer - Realistic SF City Props / artbytav</a> &nbsp; · &nbsp; <a href="https://sketchfab.com/models/5880ecf8dfcc4edcad8d0263176a1c64">Generator Trailer / Renafox</a>
+
+### Hipped workshop
+
+The model has a broader shoulder and straighter roof slopes than the generator. The yellow wagon is much taller relative to its length. These views are proportion checks only.
+
+* <a href="https://commons.wikimedia.org/wiki/File:Bauwagen_Maudach.jpg">Immanuel Giel · 2007</a> · Public domain
+* <a href="https://commons.wikimedia.org/wiki/File:Ex-Soviet_Army_mobile_generator_in_Tajikistan.jpg">Brian Harrington Spier · 2010</a> · <a href="https://creativecommons.org/licenses/by-sa/2.0/">CC BY-SA 2.0</a>
+* <a href="https://sketchfab.com/models/5880ecf8dfcc4edcad8d0263176a1c64">Generator Trailer / Renafox</a> &nbsp; · &nbsp; <a href="https://sketchfab.com/models/5b49043faec34067944f8bd812d1d2a9">mobile generator on trailer / Christian Roder</a>
+
+### Raised shelter
+
+The two wagon ends informed the arched roof and edge trim. This room sits on skids. The photographs show wheeled bodies, so the lower structure differs.
+
+* <a href="https://commons.wikimedia.org/wiki/File:Bauwagen_Maudach.jpg">Immanuel Giel · 2007</a> · Public domain
+* <a href="https://commons.wikimedia.org/wiki/File:Ex-Soviet_Army_mobile_generator_in_Tajikistan.jpg">Brian Harrington Spier · 2010</a> · <a href="https://creativecommons.org/licenses/by-sa/2.0/">CC BY-SA 2.0</a>
+* <a href="https://sketchfab.com/models/a3154935ac8645718c6ee2d8a42e8ab4">Construction trailer - Realistic SF City Props / artbytav</a>
+
+### Paired site rooms
+
+The cameras use the corners of the nearer room only. The second room, bridging vestibule, stairs and side cupboards are original. Both photographed bodies are shorter and have higher roof crowns.
+
+* <a href="https://commons.wikimedia.org/wiki/File:Bauwagen_Maudach.jpg">Immanuel Giel · 2007</a> · Public domain
+* <a href="https://commons.wikimedia.org/wiki/File:Ex-Soviet_Army_mobile_generator_in_Tajikistan.jpg">Brian Harrington Spier · 2010</a> · <a href="https://creativecommons.org/licenses/by-sa/2.0/">CC BY-SA 2.0</a>
+* <a href="https://sketchfab.com/models/a3154935ac8645718c6ee2d8a42e8ab4">Construction trailer - Realistic SF City Props / artbytav</a> &nbsp; · &nbsp; <a href="https://sketchfab.com/models/5b49043faec34067944f8bd812d1d2a9">mobile generator on trailer / Christian Roder</a>
+
+### Bonneted truck
+
+The two cargo truck photographs guide the cab, bonnet, tyre spacing and bumper. The deck and lockers differ. Existing equipment appears only in the full game views.
+
+* <a href="https://commons.wikimedia.org/wiki/File:Ural-375D_model_1977_Torpin_Tykit_1.JPG">MKFI</a> · Public domain
+* <a href="https://commons.wikimedia.org/wiki/File:URAL-375D_pic1.JPG">Alf van Beem</a> · <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>
+* <a href="https://sketchfab.com/models/b2a181d33c0a40559ed87d11ae65fc61">URAL-375 with box body | NVA, DDR, 1979 / pervonharke</a>
+
+### Low utility carrier
+
+Compare the lower hull edge, wheel line and paired lights. The rescue photographs show a much smaller open ATV with tracks over its tyres. The enclosed cab and stern are original. The linked AI model is a silhouette reference only.
+
+* <a href="https://commons.wikimedia.org/wiki/File:ARGO_Conquest_8x8.jpg">DeFacto</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>
+* <a href="https://www.dvidshub.net/image/2821385/arctic-chinook">Staff Sgt. Edward Eagerton, 176th Wing, via DVIDS · 2016</a> · Public domain
+* <a href="https://www.dvidshub.net/image/2821145/arctic-chinook">Staff Sgt. Edward Eagerton, 176th Wing, via DVIDS · 2016</a> · Public domain
+* <a href="https://sketchfab.com/models/659285b8fe6d4d2bb0da84cf77abc752">Avtoros Shaman 8x8 made with Tripo 3d AI / anggoroario36</a>
+
+### Raised utility carrier
+
+The taller cabin, more even wheel spacing and long side lockers differ from the other carrier. The head-on and profile photographs show the same type of rescue ATV. Its screen and ride height differ markedly. The AI preview supplies no dimensions.
+
+* <a href="https://commons.wikimedia.org/wiki/File:ARGO_Conquest_8x8.jpg">DeFacto</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>
+* <a href="https://www.dvidshub.net/image/2821385/arctic-chinook">Staff Sgt. Edward Eagerton, 176th Wing, via DVIDS · 2016</a> · Public domain
+* <a href="https://www.dvidshub.net/image/2821145/arctic-chinook">Staff Sgt. Edward Eagerton, 176th Wing, via DVIDS · 2016</a> · Public domain
+* <a href="https://sketchfab.com/models/659285b8fe6d4d2bb0da84cf77abc752">Avtoros Shaman 8x8 made with Tripo 3d AI / anggoroario36</a>
+
+## Carrier body and finish comparisons
+
+Seven shared photographic references cover lower body proportions and surface weathering. They show transport and construction equipment of different dates. The original game bodies retain the catalogue scale. They are not traced replicas.
+
+### Photographs
+
+* <a href="https://commons.wikimedia.org/wiki/File:%D0%90%D1%80%D1%82%D0%B8%D0%BB%D0%BB%D0%B5%D1%80%D0%B8%D0%B9%D1%81%D0%BA%D0%B8%D0%B9_%D1%82%D1%8F%D0%B3%D0%B0%D1%87_%D0%90%D0%A2-%D0%A2_%D0%B2_%D0%BC%D1%83%D0%B7%D0%B5%D0%B5_%D1%82%D0%B5%D1%85%D0%BD%D0%B8%D0%BA%D0%B8_%D0%92%D0%B0%D0%B4%D0%B8%D0%BC%D0%B0_%D0%97%D0%B0%D0%B4%D0%BE%D1%80%D0%BE%D0%B6%D0%BD%D0%BE%D0%B3%D0%BE.jpg">Алексей Задонский · 2018</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>
+* <a href="https://commons.wikimedia.org/wiki/File:%D0%90%D1%80%D1%82%D0%B8%D0%BB%D0%BB%D0%B5%D1%80%D0%B8%D0%B9%D1%81%D0%BA%D0%B8%D0%B9_%D1%82%D1%8F%D0%B6%D0%B5%D0%BB%D1%8B%D0%B9_%D1%82%D1%8F%D0%B3%D0%B0%D1%87_%D0%90%D0%A2%D0%A2.jpg">Emoskvin · 2017</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>
+* <a href="https://commons.wikimedia.org/wiki/File:ARGO_Conquest_8x8.jpg">DeFacto</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>
+* <a href="https://www.dvidshub.net/image/2821145/arctic-chinook">Staff Sgt. Edward Eagerton, 176th Wing, via DVIDS · 2016</a> · Public domain
+* <a href="https://www.dvidshub.net/image/2821385/arctic-chinook">Staff Sgt. Edward Eagerton, 176th Wing, via DVIDS · 2016</a> · Public domain
+* <a href="https://www.dvidshub.net/image/9863745/spokane-area-fires">Benjamin Cossel, Forest Service, via DVIDS</a> · Public domain
+* <a href="https://www.dvidshub.net/image/8618132/irt-action-usmc-engineers-conduct-earthwork-operations-future-shepard-point-oil-spill-response-site">Alejandro Pena, Alaska National Guard, via DVIDS</a> · Public domain
+
+The appearance of U.S. Department of Defense visual information does not imply or constitute DoD endorsement.
+
+### 3D model previews
+
+Public previews were consulted for proportion, surface wear and edge treatment. No external mesh data was imported. The generated carrier preview is a loose silhouette reference only.
+
+* <a href="https://sketchfab.com/models/128f2a83a1e14c2199752bc2c751d6ad">Crawler transporter ГТСМ / Kr8ndall</a>
+* <a href="https://sketchfab.com/models/c51ddccd751a4d3da37f45a330fd6563">atv  6x6 / LM3D</a>
+* <a href="https://sketchfab.com/models/279d459d61fc4f778cbbb507d9fc9e9a">SnowCat | Ratrack | Mid Poly / S Λ N D R I K</a>
+* <a href="https://sketchfab.com/models/293ccc63b95b4ae585b5c6ed33a2e26e">Crawler Track / 3DHorse</a>
+* <a href="https://sketchfab.com/models/aa2569a8465c4372968691301b1e8f83">Bulldozer (Raw Scan) / Renafox</a>
+* <a href="https://sketchfab.com/models/ef880ef331044581865e45d6c62f73c4">Bulldozer Excavator Track / 3DHorse</a>
+* <a href="https://sketchfab.com/models/8102ef9f04044820b280ec15240048bd">Old Winch / CGKnuenz</a>
+* <a href="https://sketchfab.com/models/659285b8fe6d4d2bb0da84cf77abc752">Avtoros Shaman 8x8 made with Tripo 3d AI / anggoroario36</a>
+
+### Coverage
+
+Each tracked chassis uses the two cargo tractor photographs. The wheeled bodies use the three ATV views. The two earthmoving photographs provide surface context across the batch. The eight remaining static props have finish comparisons only.
+
+* m113 · tracked · crawler, track, snow
+* saurer_4k4f · tracked · crawler, track, tractor
+* kub_launcher · tracked · crawler, track, scan
+* kub_radar · tracked · crawler, track, scan
+* strela10 · tracked · crawler, track, snow
+* p40 · tracked · crawler, track, tractor
+* t55 · tracked · crawler, track, scan
+* t55_rebels · tracked · crawler, track, scan
+* bmp1 · tracked · crawler, track, snow
+* bmp1_warsaw_pact · tracked · crawler, track, snow
+* zsu_23_4 · tracked · crawler, track, tractor
+* m1 · tracked · crawler, track, snow
+* m60a3 · tracked · crawler, track, scan
+* leopard1 · tracked · crawler, track, tractor
+* leopard2 · tracked · crawler, track, tractor
+* m2 · tracked · crawler, track, tractor
+* m3 · tracked · crawler, track, tractor
+* marder · tracked · crawler, track, scan
+* m109 · tracked · crawler, track, scan
+* m110 · tracked · crawler, track, scan
+* mlrs · tracked · crawler, track, snow
+* t72 · tracked · crawler, track, scan
+* t64 · tracked · crawler, track, tractor
+* bmp2 · tracked · crawler, track, snow
+* 2s1 · tracked · crawler, track, snow
+* 2s3 · tracked · crawler, track, tractor
+* sk105 · tracked · crawler, track, scan
+* osa_9a33 · wheeled · atv, carrier
+* dummy_osa · wheeled · atv, carrier
+* btr60 · wheeled · atv, carrier
+* btr60_rebels · wheeled · atv, carrier
+* btr70 · wheeled · atv, carrier
+* strela1_9p31 · wheeled · atv, carrier
+* s125_launcher · finish · winch, scan
+* s75_launcher · finish · winch, scan
+* zu23 · finish · winch, scan
+* s60_gun · finish · winch, scan
+* ks30_gun · finish · winch, scan
+* d30 · finish · winch, scan
+* mortar_82 · finish · winch, scan
+* spg9 · finish · winch, scan
+
+## Pannonia exterior studies
+
+The [BTR-60 and M2 photo register](scenery/PORTRAIT_SOURCES.md) supersedes the shared transport references for btr60, btr60_rebels and m2. The alternate BTR finish shares the base body. Artists drew the exterior meshes from archive views and used public 3D preview images for an additional check.
+
+The [individual studies](scenery/PORTRAIT_SOURCES.md) also replace the shared analogues for the M113, Saurer 4K 4FA, BTR-70 and M3. See `tools/traces/additional_views.json` for the selected points. Later museum displays and scale-model previews guide the vehicle bodies. Fittings, paint, load and pose differ from the game art.
+
+For the two BMP-1 entries, BMP-2 and Marder, see the [photo and preview credits](scenery/PORTRAIT_SOURCES.md) and the camera landmarks in `tools/traces/profile_views.json`. Public 3D previews were visual references only. All mesh geometry is original.
+
+See the [individual photo register](scenery/PORTRAIT_SOURCES.md) for the M1, M60A3, Leopard 1, Leopard 2, both T-55 scene entries, T-72, T-64 and SK-105. The historical photographs guide overall body proportions. Museum displays and public artist previews supplement them. These are visual sources only. The [camera landmarks](../tools/traces/line_views.json) use the existing scene scale, with no inferred simulation parameters.
+
+The [pass 20 credit register](scenery/CREST_SOURCES.md) covers the 47 photo views, secondary model previews and scale miniatures. The eight covered props have studio comparisons only.
+
+See the [pass 21 photo and preview register](scenery/FORM_SOURCES.md) for the exterior comparisons. The SON-30 and fictional vehicle studies use related bodies. Four scenery props have game-art comparisons only.
+
+The [pass 22 credit register](scenery/ENAMEL_SOURCES.md) lists the six saved exterior photographs shown with the OSA. The other eight studies use original artwork and paired studio and Unreal renders.
+
+The [pass 23 source register](scenery/GLAZING_SOURCES.md) covers the annotated cab view, museum walk-around and five credited exterior previews used in the roof and glass review.
+
+[Pannonia exterior art, pass 24](scenery/PROFILE_SOURCES.md) records the carrier handbook, book and photographic credits for the profile studies. These references inform scenery art only.
+
+[PU-12M body and mast art, pass 26](scenery/STUDIO.md) uses the Opisy Broni PU-12 photo collection (https://opisybroni.pl/btr-60-pu12/), the Wikimedia PU-12 museum photograph (https://commons.wikimedia.org/wiki/File:BTR_60_-_PU-12.JPG) and the existing vehicle trace for the gallery and command post exterior. The side camera fits four photographed hub centres. Variants and stowage differ. The other revised art reuses the existing Crests and Forms museum views as visual references.

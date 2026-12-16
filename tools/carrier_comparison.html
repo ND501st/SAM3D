@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pannonia • Body and finish comparisons</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:dark;background:#111e1d;color:#f3eee1;font:16px/1.5 system-ui}
+body{width:min(94%,1600px);margin:0 auto;padding-bottom:6vh}a{color:#ffcd8a;text-underline-offset:4px}
+header,nav,.links,.tools{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+header{padding:22px 0;justify-content:space-between}header a{font-size:14px}
+small,label,figcaption,.label{font:13px/1.54 Consolas,monospace;letter-spacing:.02em;color:#b9cfbd}
+nav{border-block:1px solid #687d70;padding:12px 0;background:#111e1df7;position:sticky;top:0;z-index:4}
+select,button{padding:9px 12px;color:inherit;background:#213634;border:1px solid #587365;font:inherit;cursor:pointer;border-radius:5px}
+button[aria-pressed=true]{background:#cbdbbd;color:#162820}input{accent-color:#ffce89;vertical-align:middle}
+.tools{margin-left:auto}h1,h2{font-weight:460;line-height:1.1;letter-spacing:-.045em;margin:12px 0}
+h1{font-size:clamp(32px,4.4vw,70px)}h2{font-size:clamp(26px,2.6vw,45px)}
+main{padding:28px 0}p{max-width:81ch;margin:10px 0 16px}.summary{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 40px;justify-content:space-between}
+figure{margin:0;min-width:0}figcaption{padding:8px 0}.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0}
+img{width:100%;display:block;max-height:68vh;object-fit:contain}.render{background:#bac0b7}
+.pic{position:relative}.over{position:absolute;inset:0;display:none;opacity:var(--alpha,.52)}
+.mix .photo{grid-template-columns:1fr}.mix .photo .over{display:block}.mix .render{display:none}
+#engine,details{padding-top:24px;border-top:1px solid #526e60;margin-top:28px;scroll-margin-top:100px}
+summary{cursor:pointer;color:#ffcd8a}.weak{color:#ffcb86}
+@media(max-width:800px){.pair{grid-template-columns:1fr}.tools{margin-left:0}nav{position:static}header{gap:6px}select{max-width:65vw}.tools input{width:90px}}
+</style>
+<header><a href="../index.html">← Ground fleet</a><small>PANNONIA &nbsp; / &nbsp; 33 TRANSPORT BODIES &nbsp; + &nbsp; 8 FINISH STUDIES</small></header>
+<nav><button id="prev" aria-label="Previous entry">←</button><select id="pick" aria-label="Select entry"></select><button id="next" aria-label="Next entry">→</button>
+<div class="tools" id="tools"><button id="pair" aria-pressed="true">Side by side</button><button id="mix" aria-pressed="false">Overlay</button>
+<label>Opacity <input id="alpha" type="range" value="52"></label></div><button id="jump">Unreal views ↓</button></nav>
+<main>
+<div class="summary"><div><small id="position"></small><h1 id="name"></h1></div><div id="links" class="links"></div></div>
+<p id="note"></p><small id="scope"></small><div id="photos"></div>
+<section id="engine"><small>UNREAL ENGINE 5.8 &nbsp; / &nbsp; FULL GAME ASSET</small><h2>Before and after</h2><div id="shots"></div></section>
+<details id="context"><summary>Surface references and 3D previews</summary>
+<p>These earthmoving photographs guide surface wear and the contrast between painted panels and mud. The third-party models were viewed as previews only. No geometry was imported.</p>
+<div id="paint" class="pair"></div><div id="refs" class="links"></div></details>
+<details><summary>How to read these comparisons</summary>
+<p>The same two cargo tractor photos supply the lower track angles for 27 bodies. Six wheeled bodies share three ATV photographs. These are visual analogues of different dates and sizes. Existing mounted equipment is hidden in the Blender comparisons and visible in Unreal. Fitted cameras use selected landmarks on the lower body. The RMS error is expressed at a common width of 500 pixels and describes only those landmarks. The complete silhouette can differ substantially. An error above 20 px is flagged as a loose fit.</p>
+<p>Eight entries have surface and edge shading changes only. They have no fitted geometry comparison. In Unreal, differences in framing and the phase of moving elements can affect comparisons. Use the two capture pairs for an overall visual check.</p>
+<small>The appearance of U.S. Department of Defense visual information does not imply or constitute DoD endorsement.</small></details>
+</main>
+<script>
+const {rows,images,credits,links}=/*DATA*/;
+const el=s=>document.getElementById(s),pick=el("pick");
+for(const [group,title] of [['tracked','Tracked bodies'],['wheeled','Wheeled bodies'],['finish','Finish only']]){
+ const items=document.createElement('optgroup');items.label=title;
+ for(const r of rows.filter(r=>r.group===group)) items.append(new Option(r.id,r.id));
+ pick.append(items);
+}
+function image(src,label){return '<figure><a href="'+src+'"><img src="'+src+'" alt="'+label+'"></a><figcaption>'+label+'</figcaption></figure>'}
+el('paint').innerHTML=['9863745.jpg','8618132.jpg'].map(n=>'<figure><img src="'+images[n]+'" alt="Earthmoving equipment"><figcaption>'+credits[n]+'</figcaption></figure>').join('');
+function show(){
+ const r=rows.find(row=>row.id===location.hash.slice(1))||rows[0];
+ const i=rows.indexOf(r),body=r.group!=='finish',k=r.id;
+ if(['btr60','btr60_rebels','m2','m113','m3','btr70','saurer_4k4f','bmp1','bmp1_warsaw_pact','bmp2','marder','m1','m60a3','leopard1','leopard2','t55','t55_rebels','t72','t64','sk105'].includes(k)){
+  location.replace('../Portraits/index.html#'+k);return
+ }
+ pick.value=k;el('tools').style.display=body?'flex':'none';
+ el('position').textContent=String(i+1).padStart(2,'0')+' / 41   ·   '+(body?r.group.toUpperCase()+' BODY':'FINISH ONLY');
+ el('name').textContent=k;el('note').textContent=r.note;
+ el('scope').textContent=body?'Shared transport references   /   Fitted to lower body landmarks only':'No matched geometry study';
+ el('links').innerHTML='<a href="../Orbit/index.html#'+k+'">Orbit in 3D</a><a href="../'+k+'.blend">Blender</a><a href="../'+k+'.glb">Animated GLB</a>';
+ el('photos').innerHTML=r.poses.map(p=>'<div class="pair photo"><figure><div class="pic"><img src="'+images[p.ref]+'" alt="Transport reference"><img class="over" src="'+p.file+'" alt=""></div><figcaption>'+credits[p.ref]+'</figcaption></figure><figure class="render"><a href="'+p.file+'"><img src="'+p.file+'" alt="Isolated body"></a><figcaption style="background:#111e1d">Blender · '+p.n+' landmarks · '+p.error.toFixed(1)+' px RMS'+(p.error>20?' <span class="weak">· loose fit</span>':'')+'</figcaption></figure></div>').join('');
+ el('shots').innerHTML=['Overview','Close-up'].map((t,j)=>'<div class="pair engine">'+image('Before/'+r.before[j],t+' · Previous')+image('../Detail/'+r.after[j],t+' · Revised')+'</div>').join('');
+ el('refs').innerHTML=r.links.map(id=>links[id]).join(' · ');
+ el('context').open=!body;
+ window.scrollTo(0,0);
+}
+function toggle(m){document.body.classList.toggle('mix',m);el('mix').setAttribute('aria-pressed',m);el('pair').setAttribute('aria-pressed',!m)}
+el('mix').onclick=()=>toggle(true);el('pair').onclick=()=>toggle(false);
+el('alpha').oninput=e=>document.body.style.setProperty('--alpha',e.target.value/100);
+el('jump').onclick=()=>el('engine').scrollIntoView();
+function move(n){location.hash=rows[(rows.findIndex(r=>r.id===pick.value)+n+rows.length)%rows.length].id}
+el('next').onclick=()=>move(1);el('prev').onclick=()=>move(-1);
+pick.onchange=()=>location.hash=pick.value;window.onhashchange=show;show();
+</script></html>

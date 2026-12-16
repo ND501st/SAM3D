@@ -1,0 +1,66 @@
+{
+  "photos": {
+    "../CarStudy/Ural-375D_model_1977_Torpin_Tykit_1.JPG": [
+      "Ural-375D_model_1977_Torpin_Tykit_1.JPG",
+      "MKFI",
+      "PD"
+    ],
+    "../CarStudy/URAL-375D_pic1.JPG": [
+      "URAL-375D_pic1.JPG",
+      "Alf van Beem",
+      "0"
+    ],
+    "3.jpg": [
+      "Bauwagen_Maudach.jpg",
+      "Immanuel Giel · 2007",
+      "PD"
+    ],
+    "1.jpg": [
+      "ARGO_Conquest_8x8.jpg",
+      "DeFacto",
+      "by-sa/4.0"
+    ],
+    "../Service16/4.jpg": [
+      "Ex-Soviet_Army_mobile_generator_in_Tajikistan.jpg",
+      "Brian Harrington Spier · 2010",
+      "by-sa/2.0"
+    ],
+    "2821145.jpg": [
+      "https://www.dvidshub.net/image/2821145/arctic-chinook",
+      "Staff Sgt. Edward Eagerton, 176th Wing, via DVIDS · 2016",
+      "PD"
+    ],
+    "2821385.jpg": [
+      "https://www.dvidshub.net/image/2821385/arctic-chinook",
+      "Staff Sgt. Edward Eagerton, 176th Wing, via DVIDS · 2016",
+      "PD"
+    ]
+  },
+  "previews": {
+    "carrier": {
+      "url": "https://sketchfab.com/models/659285b8fe6d4d2bb0da84cf77abc752",
+      "user": "anggoroario36",
+      "name": "Avtoros Shaman 8x8 made with Tripo 3d AI"
+    },
+    "mobile": {
+      "url": "https://sketchfab.com/models/5b49043faec34067944f8bd812d1d2a9",
+      "user": "Christian Roder",
+      "name": "mobile generator on trailer"
+    },
+    "site": {
+      "url": "https://sketchfab.com/models/a3154935ac8645718c6ee2d8a42e8ab4",
+      "user": "artbytav",
+      "name": "Construction trailer - Realistic SF City Props"
+    },
+    "portable": {
+      "url": "https://sketchfab.com/models/5880ecf8dfcc4edcad8d0263176a1c64",
+      "user": "Renafox",
+      "name": "Generator Trailer"
+    },
+    "bonnet": {
+      "url": "https://sketchfab.com/models/b2a181d33c0a40559ed87d11ae65fc61",
+      "user": "pervonharke",
+      "name": "URAL-375 with box body | NVA, DDR, 1979"
+    }
+  }
+}

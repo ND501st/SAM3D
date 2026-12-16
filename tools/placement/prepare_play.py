@@ -11,6 +11,11 @@ from pathlib import Path
 import shutil
 import wave
 
+if __package__:
+    from .fleet import fleet_files
+else:
+    from fleet import fleet_files
+
 LEVEL = '/Game/Maps/KesmarkRange'
 BASE = 'maps/kesmark_range.json'
 COUNTRY = 'maps/pannonia.json'
@@ -109,9 +114,21 @@ def copy_asset(src, dst, kind):
     shutil.copyfile(src, dst)
 
 
+def stage_fleet(source, assets, output):
+    # A static clip can be just its 16-byte header. Check format and CRCs in fleet_files.
+    paths = fleet_files(source, assets)
+    for path in paths:
+        target = output/path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(assets/path, target)
+    return paths
+
+
 def verify(output, installed):
     manifest = read(output/'pannonia-stage.json')
     check_data(output/'data')
+    for path in fleet_files(output, output):
+        require(path.as_posix() in manifest['sha256'], 'Untracked fleet asset '+str(path))
     for name, digest in manifest['sha256'].items():
         file = (output/name).resolve()
         require(file.is_relative_to(output), 'Invalid manifest path')
@@ -163,6 +180,7 @@ def stage(source, assets, output):
                  'PannoniaScenery/M_PannoniaG', 'PannoniaScenery/M_PannoniaR',
                  'PannoniaScenery/M_PannoniaPowered'):
         require((output/CONTENT/(name+'.uasset')).is_file(), 'Missing '+name)
+    stage_fleet(source, assets, output)
     cache = Path('build/placement')
     for family, count in [('B', 100), ('P', 200)]:
         for i in range(1, count+1):

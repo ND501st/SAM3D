@@ -1,0 +1,246 @@
+{
+  "osa_9a33": [
+    {
+      "yaw": 61,
+      "elevation": 3,
+      "source": "Crests20/1.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:9K33_Osa.JPG",
+      "credit": "Hemantphoto79 · 2013",
+      "lic": "by-sa/3.0"
+    },
+    {
+      "yaw": 89,
+      "elevation": 5,
+      "source": "Forms21/41.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Soviet_OSA_SAM.JPEG",
+      "lic": "PD",
+      "credit": "Unknown photographer · 1982"
+    },
+    {
+      "yaw": 46,
+      "elevation": 1.8,
+      "source": "Forms21/40.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:547th_IS_9K33_Osa_-_Aviation_Nation_2019.jpg",
+      "lic": "by-sa/4.0",
+      "credit": "Noah Wulf · 2019"
+    },
+    {
+      "yaw": -18,
+      "elevation": 5,
+      "source": "Forms21/42.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Soviet_SA-8_Gecko_on_parade.JPEG",
+      "lic": "PD",
+      "credit": "Unknown photographer · 1977"
+    },
+    {
+      "yaw": -26,
+      "elevation": 5,
+      "source": "Crests20/3.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:9K33_Osa%2C_St._Petersburg.JPG",
+      "lic": "by/3.0",
+      "credit": "HomeleRSS · 2009"
+    },
+    {
+      "yaw": -123,
+      "elevation": 5,
+      "source": "Crests20/5.jpg",
+      "url": "https://commons.wikimedia.org/wiki/File:Ukrainian_9k33_Osa_SAMS_during_the_Independence_Day_parade_in_Kiev.JPG",
+      "lic": "by/3.0",
+      "credit": "Віталій · 2008"
+    },
+    {
+      "yaw": -146,
+      "elevation": 26
+    },
+    {
+      "yaw": 33,
+      "elevation": 13,
+      "focus": [
+        3.63,
+        0.17,
+        1.56
+      ],
+      "span": 4.22
+    },
+    {
+      "yaw": -66,
+      "elevation": 6,
+      "focus": [
+        1.972,
+        -1.181,
+        0.951
+      ],
+      "span": 2.86
+    },
+    {
+      "yaw": 48,
+      "elevation": 20,
+      "focus": [
+        -0.3,
+        0.1,
+        3.484
+      ],
+      "span": 5.1
+    }
+  ],
+  "strela1_9p31": [
+    {
+      "yaw": 58,
+      "elevation": 10
+    },
+    {
+      "yaw": -133,
+      "elevation": 17
+    },
+    {
+      "yaw": 31,
+      "elevation": 12,
+      "focus": [
+        -0.26,
+        0,
+        3.1
+      ],
+      "span": 3.98
+    }
+  ],
+  "strela10": [
+    {
+      "yaw": 58,
+      "elevation": 10
+    },
+    {
+      "yaw": -133,
+      "elevation": 17
+    },
+    {
+      "yaw": 31,
+      "elevation": 12,
+      "focus": [
+        -1.06,
+        0,
+        2.8
+      ],
+      "span": 3.98
+    }
+  ],
+  "s75_launcher": [
+    {
+      "yaw": 58,
+      "elevation": 10
+    },
+    {
+      "yaw": -133,
+      "elevation": 17
+    },
+    {
+      "yaw": 73,
+      "elevation": 17,
+      "focus": [
+        1.466,
+        0,
+        2.21
+      ],
+      "span": 5.2
+    }
+  ],
+  "s125_launcher": [
+    {
+      "yaw": 58,
+      "elevation": 10
+    },
+    {
+      "yaw": -133,
+      "elevation": 17
+    },
+    {
+      "yaw": 73,
+      "elevation": 17,
+      "focus": [
+        0.63,
+        1.417,
+        2.26
+      ],
+      "span": 4.31
+    }
+  ],
+  "kub_launcher": [
+    {
+      "yaw": 58,
+      "elevation": 10
+    },
+    {
+      "yaw": -133,
+      "elevation": 17
+    },
+    {
+      "yaw": 73,
+      "elevation": 17,
+      "focus": [
+        0.332,
+        0.821,
+        3.46
+      ],
+      "span": 4.31
+    }
+  ],
+  "s75_transloader": [
+    {
+      "yaw": 58,
+      "elevation": 10
+    },
+    {
+      "yaw": -133,
+      "elevation": 17
+    },
+    {
+      "yaw": 73,
+      "elevation": 17,
+      "focus": [
+        -2.624,
+        0.32,
+        2.212
+      ],
+      "span": 4.31
+    }
+  ],
+  "s125_transloader": [
+    {
+      "yaw": 58,
+      "elevation": 10
+    },
+    {
+      "yaw": -133,
+      "elevation": 17
+    },
+    {
+      "yaw": 73,
+      "elevation": 17,
+      "focus": [
+        -1.71,
+        0.44,
+        2.142
+      ],
+      "span": 4.31
+    }
+  ],
+  "kub_transloader": [
+    {
+      "yaw": 58,
+      "elevation": 10
+    },
+    {
+      "yaw": -133,
+      "elevation": 17
+    },
+    {
+      "yaw": 73,
+      "elevation": 17,
+      "focus": [
+        -1.676,
+        0.625,
+        2.423
+      ],
+      "span": 4.31
+    }
+  ]
+}

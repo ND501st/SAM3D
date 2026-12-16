@@ -1,0 +1,76 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Proportions in profile · Pannonia</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#15211f;color:#f7f2e5;font:16px/1.5 system-ui}header,main,nav>div{max-width:1610px;margin:auto;padding:0 4vw}header{padding-top:40px;padding-bottom:15px}
+h1,h2{font-weight:490;letter-spacing:-.045em;line-height:1.06;margin:.17em 0}
+h1{font-size:clamp(38px,5vw,74px)}h2{font-size:clamp(28px,3.1vw,54px);margin-right:auto}
+p{max-width:82ch;color:#d2dcd4;margin:12px 0 21px}
+a{color:#ffcf8a;text-underline-offset:.22em}span,figcaption{font-size:13px;letter-spacing:.02em}
+span{color:#bfd5b0;text-transform:uppercase;font:13px/1.5 ui-monospace,monospace;letter-spacing:.12em}
+nav{position:sticky;top:0;z-index:3;background:#20322ef5;border-block:1px solid #44524e;backdrop-filter:blur(12px)}
+.bar{display:flex;align-items:center;gap:14px;flex-wrap:wrap}nav .bar{padding-block:12px}
+button,select{padding:9px 12px;color:inherit;background:#14211f;border:1px solid #778d83;border-radius:5px;font:inherit;cursor:pointer}
+select{flex:1;min-width:0}button:hover,button[aria-pressed=true]{background:#d3e2bd;color:#14221e}
+article{padding:34px 0 42px;border-bottom:1px solid #6e8176;scroll-margin-top:68px}
+figure{margin:0;min-width:0}figcaption{padding:.5rem 0;color:#e5ebe3}img{width:100%;display:block;aspect-ratio:1.6;object-fit:contain;background:linear-gradient(#d1d6d2,#f1eee6);border-radius:4px}
+.pair{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:14px;margin-top:14px}.engine img{aspect-ratio:16/9}
+body.revised .prior,body.focus .studio,body.clayview .pair:not(.clay){display:none}
+button{white-space:nowrap}body.focus .clay{display:none}.clay{margin-block:26px;border-block:1px solid #476057;padding:22px 0 10px}
+img{background:linear-gradient(#d9deda,#f1f0e9)}
+@media(max-width:780px){nav .bar{justify-content:space-between}#jump{min-width:61%}button{padding:6px}article{scroll-margin-top:163px}}
+@media(max-width:780px){.pair{grid-auto-flow:row}nav .bar{gap:7px}select{flex-basis:68%}article{scroll-margin-top:136px}button,select{font-size:14px}.bar h2{width:100%}img{max-height:65vh}}
+figure a{display:block;position:relative}.matched img{aspect-ratio:1144/752}
+figure svg{z-index:2;position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:#f04628;stroke-width:3.7;pointer-events:none;display:none;filter:drop-shadow(0 0 1px #ffe7c8)}
+body.guides svg{display:block}
+@media(max-width:780px){article{scroll-margin-top:170px}}
+.book img{aspect-ratio:1030/600}.period img{aspect-ratio:960/706}
+figure svg{stroke:#f0662e;stroke-width:2.55;stroke-linejoin:round;filter:drop-shadow(0px 0px 1px #fff5d6)}
+.hubs{stroke:#169099;stroke-width:2.75}
+.metric{font-size:14px;letter-spacing:.02em;color:#e1e1d4;margin:26px 0 0;max-width:none}.metric strong{color:#ffc880}body.clayview .metric{display:none}
+.studio figure>a{background:linear-gradient(#c4ccc8,#edeee5);border-radius:4px}
+.studio figure.art img{background:none}
+body.ink .studio:not(.clay) .art img{filter:brightness(0) opacity(.87)}
+@media(max-width:780px){.pair img{max-height:none}article{scroll-margin-top:194px}}
+.blend{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:12px 0;color:#f8ddab;font-size:14px}
+.blend input{width:min(36vw,340px);accent-color:#eac27b}.blend output{font-variant-numeric:tabular-nums}
+.clayview .blend{display:none}
+.period .art:last-child>a::after{content:"";position:absolute;inset:0;background:var(--picture) center / contain no-repeat;opacity:var(--opacity);pointer-events:none;z-index:1}.period .art:last-child img{position:relative}
+</style><body class="guides"><header><span>Pannonia &nbsp; / &nbsp; Exterior studies &nbsp; / &nbsp; 24</span>
+<h1>Proportions in profile</h1><p>OSA &nbsp; · &nbsp; Hull and roofline &nbsp; · &nbsp; Six scenery and transport views</p>
+<p>Orange guides trace the body in the first two views. Each error is the mean horizontal distance from the two ends of the side panel to the photo marks at the original image size. The studio outlines trace the previous model. Select a render to see it at full size.</p></header>
+<nav><div class="bar"><a href="../index.html">Fleet</a><select id="jump" aria-label="Asset">__OPTIONS__</select><button id="prev" aria-label="Previous asset">←</button><button id="next" aria-label="Next asset">→</button><button id="guides" aria-pressed="true">Guides</button><button id="ink" aria-pressed="false">Silhouette</button><button id="revised" aria-pressed="false">Hide previous</button><button id="clayview" aria-pressed="false">Clay</button><button id="focus" aria-pressed="false">Unreal</button></div></nav>
+<main>__CONTENT__</main><script>
+const mix=document.querySelector('#mix'),target=document.querySelector('.period .art:last-child img');
+target.parentNode.style.setProperty('--picture','url("'+document.querySelector('.period img').src+'")');
+function blend(){
+ const p=mix.valueAsNumber;
+ target.parentNode.style.setProperty('--opacity',p/100);
+
+ document.querySelector('#percent').textContent=p+'%';
+}
+mix.oninput=blend;blend();
+const sel=document.getElementById('jump'), articles=[...document.querySelectorAll('article')];
+function go(){location.hash=sel.value;document.getElementById(sel.value).scrollIntoView()}
+function sync(){if(articles.some(x=>x.id===location.hash.slice(1)))sel.value=location.hash.slice(1)}
+document.querySelector('#ink').onclick=function(){
+ this.setAttribute('aria-pressed',document.body.classList.toggle('ink'))
+}
+document.querySelector('#guides').onclick=function(){
+ this.setAttribute('aria-pressed',document.body.classList.toggle('guides'))
+}
+sync();addEventListener('hashchange',sync);sel.onchange=go;
+for(const [id,d] of [['prev',-1],['next',1]])document.getElementById(id).onclick=()=>{sel.selectedIndex=(sel.selectedIndex+d+articles.length)%articles.length;go()};
+for(const id of ['focus','revised','clayview']){
+ const b=document.getElementById(id);
+ b.onclick=()=>{
+    if(id!=='revised'){
+      const alt=id==='focus'?'clayview':'focus';
+      document.body.classList.remove(alt);document.getElementById(alt).setAttribute('aria-pressed',false)
+    }
+    const on=document.body.classList.toggle(id);b.setAttribute('aria-pressed',on);
+    if(id==='revised')b.textContent=on?'Show previous':'Hide previous';
+    go()
+ }
+}
+addEventListener('scroll',()=>{const current=articles.find(a=>a.getBoundingClientRect().bottom>155);if(current)sel.value=current.id},{passive:true})
+</script></html>

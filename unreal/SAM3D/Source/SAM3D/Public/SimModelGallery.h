@@ -6,6 +6,7 @@
 
 class ACameraActor;
 class USceneComponent;
+class UStaticMeshComponent;
 
 /**
  * Scripted checks of the basic models (docs/scenery/README.md):
@@ -40,6 +41,12 @@ public:
 
 private:
 	void LayOut();
+	void StudioTick();
+	TWeakObjectPtr<USceneComponent> StudioRoot;
+	TWeakObjectPtr<class USimFleetBody> StudioBody;
+	TWeakObjectPtr<class USimPu12MastComponent> StudioMast;
+	FVector StudioOrigin = FVector::ZeroVector;
+	int32 StudioIndex = -1;
 	void Aim(const FVector& From, const FVector& At);
 	bool AimAtScenario(bool bAir);
 	/** The nearest of the scenario's neighbours (our other air defences, drawn by the director), from 155 m off and 70 m
@@ -57,6 +64,7 @@ private:
 
 	/** The gallery's shots: (camera position, what it looks at), in world centimetres. */
 	TArray<TPair<FVector, FVector>> Views;
+	TArray<TWeakObjectPtr<UStaticMeshComponent>> DisplayBodies;
 	int32 Step = 0;
 	float Clock = 0.0f;
 	float NextAt = 0.0f;

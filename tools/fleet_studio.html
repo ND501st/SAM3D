@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pannonia • Exterior and motion review</title>
+<style>
+*{box-sizing:border-box}body{background:#141b19;color:#ebe9e1;font:16px/1.5 system-ui;margin:0}main,nav{width:min(94%,1240px);margin:auto}main{padding-bottom:8vh}header{background:#17211ff5;border-bottom:1px solid #394541;position:sticky;top:0;z-index:4}nav{display:flex;gap:22px;padding:15px 0;overflow:auto;white-space:nowrap}a{color:#ffcb85;text-underline-offset:4px}nav a{text-decoration:none;font-size:14px}nav b{margin-right:auto;letter-spacing:.1em;font-size:14px}section{scroll-margin-top:72px;margin-top:56px}h1,h2,h3,p{margin:.4em 0}h1,h2{font-weight:520;letter-spacing:-.045em;line-height:1.05}h1{font-size:clamp(40px,5vw,80px)}h2{font-size:clamp(30px,4vw,48px)}h3{margin-top:30px}small{color:#b9caba;letter-spacing:.16em;font-size:12px}p{color:#c4c9c6;max-width:80ch;margin:15px 0}figure{margin:0;min-width:0;background:#29322e;border-radius:6px;overflow:hidden;position:relative}figcaption{padding:10px 14px;background:#212a26;font-size:14px}img{display:block;width:100%;background:#c2c5bb;object-fit:contain}figure a{display:block}figure img:hover{filter:brightness(1.08)}.grid{display:grid;grid-template-columns:repeat(var(--n,2),minmax(0,1fr));gap:12px;margin:15px 0}.controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap}input[type=range]{flex:1;accent-color:#ffcb85}button,select{background:#303f39;color:white;padding:10px;border:1px solid #607068;border-radius:6px;font:inherit;cursor:pointer}button:focus-visible,select:focus-visible{outline:2px solid #ffc889}#scrub{width:100%}#match{position:relative;aspect-ratio:640/455;background:#bcc2b8;overflow:hidden}#match>*{position:absolute;inset:0;width:100%;height:100%;background:none}#liveview{display:block;max-height:67vh;background:#101614}#shots button{font-size:14px;min-width:43px}#shots [aria-pressed=true]{background:#ffcb85;color:#151b19}hr{border:0;border-top:1px solid #3e4946;margin:44px 0}details{margin:18px 0}summary{cursor:pointer;color:#ffd297}
+@media(max-width:720px){.grid{grid-template-columns:1fr}.narrow{grid-template-columns:repeat(3,1fr)}nav{gap:16px}nav b{display:none}figure figcaption{padding:8px;font-size:12px}#shots{gap:4px}}
+</style><header><nav><b>PANNONIA &nbsp; / &nbsp; 26</b><a href="#kub_launcher">3M9 exterior</a><a href="#kub_transloader">Transport</a><a href="#pu12m">PU-12M</a><a href="#lift">Mast</a><a href="#live">Unreal</a><a href="fleet.html">All 70 ↗</a></nav></header>
+<main>
+<section id="kub_launcher"><small>ART REVIEW &nbsp; / &nbsp; 01</small><h1>3M9 exterior</h1>
+<p>The same sculpt appears on the Kub carrier and transport. These five views isolate one painted exterior from the transport mesh. The proportions are an artistic interpretation. There is no internal model.</p>
+<figure><a href="art-turn.png"><img src="art-turn.png" alt="Three-quarter view of the exterior artwork"></a></figure>
+<div id="detail"></div>
+<div id="artphotos"></div>
+<p>In the interactive viewer, select <strong>Cycle props</strong> and scrub the timeline to remove and restore each piece. Select <strong>Drive</strong> to couple the tracks to forward and reverse movement.</p>
+<div class="controls"><a href="../Orbit/index.html#kub_launcher">Orbit the carrier ↗</a><a href="../kub_launcher.glb">Animated GLB</a><a href="../kub_launcher.blend">Blender source</a></div>
+<h3>Compare the carrier</h3><div id="carrier"></div></section>
+<section id="kub_transloader"><small>ART REVIEW &nbsp; / &nbsp; 02</small><h2>Transport</h2><div id="cargo"></div>
+<a href="../Orbit/index.html#kub_transloader">Orbit the transport ↗</a></section>
+<section id="pu12m"><small>ART REVIEW &nbsp; / &nbsp; 03</small><h2>PU-12M command vehicle</h2>
+<p>The new body shares the BTR-60 hull. Four hub centres set the camera for this side comparison. The fit residual is 2.25 px RMS at the original 640 px width. It measures the fit of those landmarks only. The roof stowage, wheel openings and bow still differ from the photo.</p>
+<div class="controls"><select id="version" aria-label="Generation"><option value="new">Rebuilt</option><option value="old">Previous</option></select><label><input id="outline" type="checkbox" checked> Trace</label><label for="opacity">Photo</label><input id="opacity" type="range" min="0" max="100" value="72"><label for="opacity">Model</label></div>
+<div class="grid"><div id="match"><img id="photo" alt="Museum side profile"><img id="render" src="new-pu12m-3.png" alt="Camera-matched render">
+<svg viewBox="0 0 640 455" id="trace" fill="none" stroke="#f78d43" stroke-width="1.5"><path d="M71 282 L81 277 L81 266 L151 235 L189 222 L363 220 L363 181 L404 181 L405 219 L500 223 L525 266 L609 273 L561 328 L550 319 M551 283 L96 283 L71 303 L82 327 L123 332 M271 214 L365 214 L365 273 L271 273 Z M447 219 L448 116 M151 249 L105 275"/><g stroke="#1dbfb8"><circle cx="509" cy="349" r="42"/><circle cx="397" cy="345" r="43"/><circle cx="277" cy="341" r="44"/><circle cx="164" cy="339" r="44"/></g></svg></div>
+<figure><a href="new-pu12m-3.png"><img src="new-pu12m-3.png" alt="Revised silhouette"></a></figure></div>
+<p>Orange follows the visible profile and lockers. Teal marks the tyres. The angled photos below show related museum vehicles in different configurations. <a href="https://opisybroni.pl/btr-60-pu12/">Opisy Broni walkaround</a> · <a href="https://commons.wikimedia.org/wiki/File:BTR_60_-_PU-12.JPG">Wikimedia photograph</a></p>
+<div id="museum"></div><div id="post"></div>
+<div class="controls"><a href="../Orbit/index.html#pu12m">Orbit and play ↗</a><a href="../pu12m.glb">Animated GLB</a><a href="../pu12m.blend">Blender source</a></div></section>
+<section id="lift"><small>ANIMATION &nbsp; / &nbsp; 04</small><h2>Roof and mast</h2>
+<p>Eight moving sections rise, hold and return. The five-second Blender and GLB preview uses a compressed time scale. Unreal uses the existing mission animation component. The images compare extension, independently of playback speed.</p>
+<div id="liftposes"></div></section>
+<section id="live"><small>UNREAL ENGINE 5.8 &nbsp; / &nbsp; 05</small><h2>Battery march</h2>
+<p>Frame 01 shows the mission’s player vehicle. The following frames are scripted visual checks on display copies in the same running world. These show individual prop visibility, rotation, track movement, light and mast poses. The return is a visual cue, independent of ammunition state.</p>
+<figure><a id="livefile"><img id="liveview" alt="Unreal mission capture"></a><figcaption id="caption"></figcaption></figure>
+<div class="controls"><button id="play">Play sequence</button><input id="scrub" aria-label="Mission frame" type="range" min="0" max="17" value="0"></div><div id="shots" class="controls"></div>
+<details><summary>Validation records</summary><p><a href="stage.json">Visual groups</a> · <a href="clips.json">GLB checks</a> · <a href="mission.json">Mission samples</a></p></details></section>
+<script>
+const $=x=>document.getElementById(x),ref=__LOCAL_PHOTOS__,mission=__LIVE__;
+function card(src,label){return '<figure><a href="'+src+'"><img loading="lazy" src="'+src+'" alt="'+label+'"></a><figcaption>'+label+'</figcaption></figure>'}
+const grid=(items,n=2)=>'<div class="grid '+(n===5?'narrow':'')+'" style="--n:'+n+'">'+items.join('')+'</div>';
+function compare(el,id,labels){
+ $(el).innerHTML=labels.map((label,i)=>grid(['old','new'].map((v,j)=>card(v+'-'+id+'-'+(i+1)+'.png',label+'  /  '+(j?'Rebuilt':'Previous'))))).join('')
+}
+$('detail').innerHTML=grid(['side','top'].map((v,i)=>card('art-'+v+'.png',['Side','Above'][i])),1)+grid(['front','rear'].map((v,i)=>card('art-'+v+'.png',['Front','Rear'][i])));
+compare('carrier','kub_launcher',['Side','Above','Front','Rear']);
+compare('cargo','kub_transloader',['Side','Rear quarter']);
+compare('post','pu12m',['Front quarter','Rear quarter','Side']);
+const photo=i=>ref+'large-'+i+'.jpg';
+if(ref)$('artphotos').innerHTML='<h3>Outdoor display references</h3><p>Oblique museum views for reading the overall shape, colour and overlap. The camera angles and lighting differ.</p>'+grid(['Crests20/6.jpg','Crests20/7.jpg','Forms21/37.jpg'].map((path,i)=>card(ref+'../'+path,['Three-quarter view','Rear view','Side detail'][i])),3);
+$('photo').src=photo(5);
+$('museum').innerHTML=grid([1,5,13].map((v,i)=>card(photo(v),['Front quarter','Side reference','Rear quarter'][i])),3);
+function sync(){$('trace').style.display=$('outline').checked?'':'none';$('render').src=$('version').value+'-pu12m-3.png';$('render').style.opacity=$('opacity').value/100}
+for(let name of ['version','outline','opacity'])$(name).oninput=sync;sync();
+const stages=['Stowed','Rising','Raised','Lowering','Stowed again'];
+$('liftposes').innerHTML=['pole','collar'].map(id=>grid(stages.map((s,i)=>card(id+'-'+i+'.png',s)),5)).join('')+grid(stages.map((s,i)=>card(mission[i+1].file,'Unreal  /  '+s)),3);
+const captions=['Player vehicle',...stages,'Three visible','Two visible • visual flash','One visible','Empty','One restored','Two restored','All restored','Turret sweep','Light cue','Return sweep','Rotation A','Rotation B'];
+let timer;
+function show(i){
+ const m=mission[i];$('scrub').value=i;$('livefile').href=$('liveview').src=m.file;
+ $('caption').textContent=(i+1)+' / 18   ·   '+captions[i]+'   ·   Mission time '+m.time.toFixed(2)+' s';
+ [...$('shots').children].forEach((b,j)=>b.setAttribute('aria-pressed',i===j))
+}
+captions.forEach((t,i)=>{let b=document.createElement('button');b.textContent=String(i+1).padStart(2,'0');b.title=t;b.onclick=()=>show(i);$('shots').appendChild(b)});
+$('scrub').oninput=e=>show(+e.target.value);
+$('play').onclick=()=>{if(timer){clearInterval(timer);timer=0;$('play').textContent='Play sequence'}else{timer=setInterval(()=>show((+$('scrub').value+1)%18),970);$('play').textContent='Pause'}};show(0)
+</script></main></html>

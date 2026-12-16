@@ -58,6 +58,12 @@
 
 namespace
 {
+	bool FleetStudioLocalGround()
+	{
+		return FParse::Param(FCommandLine::Get(), TEXT("FleetStudioReview")) &&
+			FParse::Param(FCommandLine::Get(), TEXT("FleetStudioLite"));
+	}
+
 	// Two sections per map level, independent of the number of reaches.
 	// The compact UV attributes avoid half-float drift on long rivers.
 	struct FReachSections
@@ -1608,6 +1614,13 @@ bool ASimMapActor::Build(const FVector& FrameOriginLonLatAlt, const FString& Dat
 	const simcore::MapFrameLink& Link = *GroundLink;
 	LoadDressing(DataDirectory);
 	BuildGround(Link);
+	if (FleetStudioLocalGround())
+	{
+		BuildBoxes(Link);
+		BuiltFor = FrameOriginLonLatAlt;
+		UE_LOG(LogSAM3D, Log, TEXT("Fleet studio using local terrain and %d map instances"), BoxCount);
+		return true;
+	}
 	BuildStrips(Link);
 	StartCivilPower();
 	if (PreviousPower && CivilPower) CivilPower->Grid.Resume(PreviousPower->Grid);
@@ -2209,6 +2222,13 @@ TArray<UMaterialInterface*> ASimMapActor::TexturedGround(const simcore::MapFrame
 
 void ASimMapActor::BuildGround(const simcore::MapFrameLink& Link)
 {
+	// The optional low-memory art review only needs the tiles around its concrete pads.
+	TArray<FVector2D> ReviewSites;
+	if (FleetStudioLocalGround())
+	{
+		for (const simcore::MapBox& B : Map->Layout().boxes)
+			if (B.part == simcore::MapPart::Pad) ReviewSites.Emplace(B.east_m, B.north_m);
+	}
 	// The ground's material per level (GroundMaterialFor, roadmap S9): the land cover's grid as a texture where the level
 	// has one, the vertices' colours elsewhere.
 	const simcore::MapData& M = *Map;
@@ -2386,6 +2406,15 @@ void ASimMapActor::BuildGround(const simcore::MapFrameLink& Link)
 	auto AddSection = [&](std::size_t Level, int32 C0, int32 C1, int32 R0, int32 R1)
 	{
 		const simcore::MapGrid& G = *Levels[Level];
+		if (!ReviewSites.IsEmpty())
+		{
+			const double West=FMath::Min(G.EastOf(C0),G.EastOf(C1))-750.;
+			const double East=FMath::Max(G.EastOf(C0),G.EastOf(C1))+750.;
+			const double South=FMath::Min(G.NorthOf(R0),G.NorthOf(R1))-750.;
+			const double North=FMath::Max(G.NorthOf(R0),G.NorthOf(R1))+750.;
+			if (!ReviewSites.ContainsByPredicate([&](const FVector2D& V)
+				{ return V.X>=West && V.X<=East && V.Y>=South && V.Y<=North; })) return;
+		}
 		const int32 Nc = C1 - C0 + 1, Nr = R1 - R0 + 1;
 		TArray<int32> Tris;
 		TArray<uint8> Drawn;
@@ -3021,11 +3050,16 @@ void ASimMapActor::BuildBoxes(const simcore::MapFrameLink& Link)
 	TMap<FString, FDressed> Dressed;
 	TArray<FString> DressedOrder;  // the order met, so the components are made the same way each time
 	std::set<simcore::scenery::LocationKey> Replaced;
-	if (const auto* Plan = SimPannonia::Resolve(Map))
-		Replaced = SimPannonia::BuildModels(*this, Link, *Plan, bCollision, Parts, BoxCount, CivilPower.get());
+	const bool bReviewGround = FleetStudioLocalGround();
+	if (!bReviewGround)
+	{
+		if (const auto* Plan = SimPannonia::Resolve(Map))
+			Replaced = SimPannonia::BuildModels(*this, Link, *Plan, bCollision, Parts, BoxCount, CivilPower.get());
+	}
 	const int32 HouseVariants = DressRules ? DressRules->house_variants : simcore::scenery::kHouseVariants;
 	for (const simcore::MapBox& B : Map->Layout().boxes)
 	{
+		if (bReviewGround && B.part != simcore::MapPart::Pad) continue;
 		if (B.part == simcore::MapPart::Bridge) continue; // BuildBridges owns deck collision.
 		if (B.part == simcore::MapPart::Canopy || B.part == simcore::MapPart::TreeRow)
 		{

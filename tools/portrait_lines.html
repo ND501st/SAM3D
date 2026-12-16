@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pannonia • Exterior review</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:0 3vw 5rem;background:#15211e;color:#f3f3e9;max-width:1900px;font:16px/1.5 system-ui}
+a{color:#f9cf93;text-underline-offset:4px}small,.label{font:12px/1.6 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.08em;color:#c0d5cc}
+header,nav,.row,footer{display:flex;gap:.8rem;flex-wrap:wrap;align-items:center}
+header,footer{border-bottom:1px solid #455950;padding:1rem 0}
+h1,h2{font-weight:500;line-height:1.12;letter-spacing:-.04em;margin:.45em 0}
+h1{font-size:clamp(2rem,4vw,4.6rem)}h2{font-size:clamp(1.65rem,2.9vw,3rem)}
+p{max-width:85ch;color:#ceddd7} nav{position:sticky;top:0;z-index:2;background:#15211efa;padding:.8rem 0;border-block:1px solid #47594d}
+button,select{border:1px solid #53695f;border-radius:5px;padding:.55rem .85rem;background:#253833;color:white;font:600 14px system-ui;cursor:pointer}
+button[aria-pressed=true]{background:#d0dfce;color:#14201f}
+article{scroll-margin-top:5rem;margin:3rem 0 5rem}
+.right{margin-left:auto}.images{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem;margin:.5rem 0 2rem}
+.ue .images{grid-template-columns:repeat(2,minmax(0,1fr))}
+figure{background:#233832;margin:0}img{width:100%;display:block;background:radial-gradient(#87938d,#485450)}
+figcaption{padding:.6rem .8rem;font-size:14px} .flag{color:#ffcd8b}
+body[data-mode=photo] .ue,body[data-mode=game] .photos{display:none}
+@media(max-width:720px){nav{position:static}.ue .images,.images{grid-template-columns:1fr}.right{margin-left:0}article{scroll-margin-top:0}}
+</style>
+<header><a href="../index.html">← Ground fleet</a><span class="label right">Pannonia / Exterior review</span></header>
+<h1>Nine vehicle studies</h1>
+<p>Compare 21 photographs against the previous and revised artwork. The two Blender renders share a camera. Amber labels mark approximate fits above 20 pixels of landmark error. The Unreal gallery uses separate overview and detail cameras.</p>
+<nav><select id="pick" aria-label="Jump to vehicle"><option value="">Jump to vehicle</option></select><button data-mode="both" aria-pressed="true">All views</button><button data-mode="photo">Photos</button><button data-mode="game">Unreal 5.8</button><a class="right" href="index.html">Overlay viewer ↗</a></nav>
+<main></main>
+<script>
+const data=__DATA__,pick=document.querySelector('#pick');
+const fig=(img,caption,isPhoto=false)=>'<figure>'+(isPhoto?'':'<a href="'+img+'">')+'<img alt="'+(isPhoto?'Source photograph':caption)+'" src="'+img+'">'+(isPhoto?'':'</a>')+'<figcaption>'+caption+'</figcaption></figure>';
+let html='',n=0;
+for(const [id,name] of Object.entries(data.names)){
+ pick.add(new Option(name,id));
+ html+='<article id="'+id+'"><div class="row"><small>0'+(++n)+' / 09</small><h2>'+name+'</h2><a class="right" href="index.html#'+id+'">Overlay ↗</a><a href="../Orbit/index.html#'+id+'">3D comparison ↗</a></div><div class="photos">';
+ for(const [key,v] of Object.entries(data.views)){
+   if(v.id!==id)continue;
+   const terms=v.terms?'<a href="'+v.terms+'">'+v.license+'</a>':v.license;
+   html+='<div class="row"><strong>'+v.angle+'</strong><small class="right '+(v.rms>20?'flag':'')+'">'+(v.rms>20?'Loose fit · ':'')+v.rms.toFixed(1)+' px RMS</small></div><div class="images">'+fig(v.image,'<a href="'+v.url+'">'+v.credit+'</a> · '+terms,true)+fig('old-'+key+'.png','Previous · Blender')+fig('new-'+key+'.png','Revised · Blender')+'</div>';
+ }
+ html+='</div><div class="ue">';
+ for(let j=0;j<2;j++)html+='<strong>Unreal · '+(j?'Close-up':'Overview')+'</strong><div class="images">'+fig('Before/'+data.old[id][j],'Previous · Unreal')+fig('../Detail/'+data.now[id][j],'Revised · Unreal')+'</div>';
+ html+='</div><footer><small>3D references</small>'+data.refs[id].map(([author,url])=>'<a href="'+url+'">'+author+' ↗</a>').join('')+'</footer></article>';
+}
+document.querySelector('main').innerHTML=html;
+const jump=()=>{if(pick.value)document.getElementById(pick.value).scrollIntoView()};
+pick.onchange=jump;
+for(const b of document.querySelectorAll('button'))b.onclick=()=>{
+ document.body.dataset.mode=b.dataset.mode;
+ for(const t of document.querySelectorAll('button'))t.setAttribute('aria-pressed',t===b);
+ jump();
+};
+</script></html>

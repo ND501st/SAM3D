@@ -10,6 +10,9 @@
 #include "SAM3D.h"
 #include "SimAirCampaignSubsystem.h"
 #include "SimMapAssets.h"
+#include "SimPannonia.h"
+#include "SimFleetBody.h"
+#include "GameFramework/Actor.h"
 #include "SimMunitionModels.h"
 #include "UObject/Package.h"
 
@@ -201,6 +204,51 @@ int32 FSimBasicModels::Build(const FString& ModelId, USceneComponent* Parent, TA
 	if (Model == nullptr)
 	{
 		return 0;
+	}
+	// Generated ground art uses the same three-LOD format as the scenery library.
+	// Require the complete set before replacing any of the fallback components.
+	const FString FleetKey = TEXT("fleet_") + ModelId;
+	const FString FleetFile = FPaths::ProjectDir() / TEXT("../../build/placement/runtime") / (FleetKey + TEXT(".mesh"));
+	if (!FParse::Param(FCommandLine::Get(), TEXT("SimPannoniaLegacy")) && FPaths::FileExists(FleetFile))
+	{
+		UMaterialInterface* Paint = LoadObject<UMaterialInterface>(nullptr,
+			TEXT("/Game/Fleet/M_FieldFinish.M_FieldFinish"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (!Paint) Paint = FSimMapAssets::Material();
+		// Keep static placements batched. Live vehicle roots receive signed distance playback.
+		const bool bReview = FParse::Param(FCommandLine::Get(), TEXT("FleetMotionReview")) &&
+			FParse::Param(FCommandLine::Get(), TEXT("FleetReview"));
+		const bool bStudio = FParse::Param(FCommandLine::Get(), TEXT("FleetStudioReview")) && Parent->ComponentHasTag(TEXT("StudioDisplay"));
+		if (!Override && Owner && (bReview || bStudio || Parent == Owner->GetRootComponent() || ModelId==TEXT("pu12m")))
+		{
+			const int32 Count = USimFleetBody::Attach(FleetKey, Parent, Paint, OutParts, Model->antenna_rpm * 6., bReview || bStudio);
+			if (Count) return Count;
+		}
+		UStaticMesh* Body = SimPannonia::MeshFor(FleetKey, Paint);
+		const bool bMoving = Model->antenna_rpm > 0.0;
+		UStaticMesh* Top = bMoving ? SimPannonia::MeshFor(FleetKey + TEXT("_turn"), Paint) : nullptr;
+		if (Body && (!bMoving || Top))
+		{
+			for (UStaticMesh* Piece : {Body, Top})
+			{
+				if (!Piece) continue;
+				auto* Part = NewObject<UStaticMeshComponent>(Owner ? static_cast<UObject*>(Owner) : Parent);
+				Part->SetStaticMesh(Piece);
+				Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				Part->SetGenerateOverlapEvents(false);
+				Part->SetupAttachment(Parent);
+				if (Override) Part->SetMaterial(0, ColourMaterial(*Override));
+				Part->RegisterComponent();
+				if (OutParts) OutParts->Add(Part);
+				if (Piece == Top && Owner && !Override)
+				{
+					auto* Motion = NewObject<URotatingMovementComponent>(Owner);
+					Motion->RotationRate = FRotator(0., Model->antenna_rpm * 6., 0.);
+					Motion->SetUpdatedComponent(Part);
+					Motion->RegisterComponent();
+				}
+			}
+			return Top ? 2 : 1;
+		}
 	}
 	int32 Built = 0;
 	for (const simcore::scenery::Part& Part : Model->parts)

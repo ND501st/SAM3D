@@ -59,7 +59,7 @@ UMaterialInterface* RoadMaterial()
 	return LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PannoniaScenery/M_PannoniaR.M_PannoniaR"));
 }
 
-static UStaticMesh* MeshFor(const FString& Key, UMaterialInterface* Material)
+UStaticMesh* MeshFor(const FString& Key, UMaterialInterface* Material)
 {
 	static TMap<FString, UStaticMesh*> Meshes;
 	if (UStaticMesh** Cached = Meshes.Find(Key)) return *Cached;

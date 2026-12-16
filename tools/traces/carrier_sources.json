@@ -1,0 +1,81 @@
+{
+  "photos": {
+    "../Service16/17.jpg": [
+      "Артиллерийский_тягач_АТ-Т_в_музее_техники_Вадима_Задорожного.jpg",
+      "Алексей Задонский · 2018",
+      "by-sa/4.0"
+    ],
+    "../Service16/9.jpg": [
+      "Артиллерийский_тяжелый_тягач_АТТ.jpg",
+      "Emoskvin · 2017",
+      "by-sa/4.0"
+    ],
+    "../Cabin16/1.jpg": [
+      "ARGO_Conquest_8x8.jpg",
+      "DeFacto",
+      "by-sa/4.0"
+    ],
+    "../Cabin16/2821145.jpg": [
+      "https://www.dvidshub.net/image/2821145/arctic-chinook",
+      "Staff Sgt. Edward Eagerton, 176th Wing, via DVIDS · 2016",
+      "PD"
+    ],
+    "../Cabin16/2821385.jpg": [
+      "https://www.dvidshub.net/image/2821385/arctic-chinook",
+      "Staff Sgt. Edward Eagerton, 176th Wing, via DVIDS · 2016",
+      "PD"
+    ],
+    "9863745.jpg": [
+      "https://www.dvidshub.net/image/9863745/spokane-area-fires",
+      "Benjamin Cossel, Forest Service, via DVIDS",
+      "PD"
+    ],
+    "8618132.jpg": [
+      "https://www.dvidshub.net/image/8618132/irt-action-usmc-engineers-conduct-earthwork-operations-future-shepard-point-oil-spill-response-site",
+      "Alejandro Pena, Alaska National Guard, via DVIDS",
+      "PD"
+    ]
+  },
+  "previews": {
+    "crawler": {
+      "url": "https://sketchfab.com/models/128f2a83a1e14c2199752bc2c751d6ad",
+      "user": "Kr8ndall",
+      "name": "Crawler transporter ГТСМ"
+    },
+    "atv": {
+      "url": "https://sketchfab.com/models/c51ddccd751a4d3da37f45a330fd6563",
+      "user": "LM3D",
+      "name": "atv  6x6"
+    },
+    "snow": {
+      "url": "https://sketchfab.com/models/279d459d61fc4f778cbbb507d9fc9e9a",
+      "user": "S Λ N D R I K",
+      "name": "SnowCat | Ratrack | Mid Poly"
+    },
+    "track": {
+      "url": "https://sketchfab.com/models/293ccc63b95b4ae585b5c6ed33a2e26e",
+      "user": "3DHorse",
+      "name": "Crawler Track"
+    },
+    "scan": {
+      "url": "https://sketchfab.com/models/aa2569a8465c4372968691301b1e8f83",
+      "user": "Renafox",
+      "name": "Bulldozer (Raw Scan)"
+    },
+    "tractor": {
+      "url": "https://sketchfab.com/models/ef880ef331044581865e45d6c62f73c4",
+      "user": "3DHorse",
+      "name": "Bulldozer Excavator Track"
+    },
+    "winch": {
+      "url": "https://sketchfab.com/models/8102ef9f04044820b280ec15240048bd",
+      "user": "CGKnuenz",
+      "name": "Old Winch"
+    },
+    "carrier": {
+      "url": "https://sketchfab.com/models/659285b8fe6d4d2bb0da84cf77abc752",
+      "user": "anggoroario36",
+      "name": "Avtoros Shaman 8x8 made with Tripo 3d AI"
+    }
+  }
+}

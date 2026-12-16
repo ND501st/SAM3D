@@ -1,0 +1,82 @@
+<!doctype html><html lang="en"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pannonia • Fleet in motion</title>
+<style>
+*{box-sizing:border-box}body{background:#14211f;color:#f3f3ec;margin:0;font:16px/1.5 system-ui}
+header,main,nav>div{width:min(94%,1500px);margin:auto}header{padding-block:32px 12px}
+h1,h2{font-weight:500;letter-spacing:-.04em;line-height:1.12;margin:10px 0}h1{font-size:clamp(38px,5vw,68px)}h2{font-size:clamp(22px,3vw,34px);margin-right:auto}
+small,.caps{font:14px/1.4 Consolas,monospace;letter-spacing:.06em;text-transform:uppercase;color:#bcd3ad}
+a{color:#ffd196;text-underline-offset:.22em}p{max-width:87ch;color:#d3ded7;margin:8px 0}
+.flex{display:flex;gap:14px;align-items:center;flex-wrap:wrap}nav{position:sticky;top:0;z-index:2;background:#243632fa;border-block:1px solid #41564e}
+nav>div{padding-block:10px}button,select{background:#182522;color:inherit;border:1px solid #647971;font:inherit;padding:8px 12px;cursor:pointer;border-radius:5px}
+button[aria-pressed=true],button:hover{background:#d5e4c0;color:#16211e}
+#pick{flex:1;min-width:0}section{margin-block:20px 30px}figure{margin:0;min-width:0}figcaption{font-size:14px;color:#d8e0d5;padding-block:7px}
+img{width:100%;display:block;aspect-ratio:16/9;border-radius:4px;background:#283632}#study img{aspect-ratio:1224/728}.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:12px 0}
+.cards{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.cards span{background:#253631;padding:5px 10px;border-radius:3px;font-size:14px}
+#study{padding:15px 0;border-block:1px solid #476057}.index{display:grid;gap:2px;grid-template-columns:repeat(auto-fit,minmax(min(315px,100%),1fr))}
+.index a{display:flex;gap:8px;align-items:center;padding:9px 14px;background:#20312d;font-size:14px;color:#e1e9da;text-decoration:none}.index a:hover,.index a.on{background:#405747}
+.index b{font-weight:500;flex:1}.index em{font:12px Consolas;color:#c4daaf}details{margin:15px 0 20px}summary{cursor:pointer;color:#cfddc7}
+[hidden]{display:none!important}@media(max-width:745px){.pair{grid-template-columns:1fr;gap:2px}nav .flex{gap:6px}#pick{flex-basis:68%}button,select{font-size:14px;padding:6px 8px}header{padding-top:18px}.flex{gap:10px}}
+</style>
+<header><small>Pannonia &nbsp; / &nbsp; 25 &nbsp; / &nbsp; Unreal 5.8</small><h1>Fleet in motion</h1>
+<div class="caps">70 models &nbsp; · &nbsp; 620 wheels &nbsp; · &nbsp; 14 full turns &nbsp; · &nbsp; 44 sweeps</div>
+<p>Each pair shows the same model from a fixed camera. Use <b>Play in 3D</b> to inspect its five-second loop. On wheeled models, choose <b>Drive</b> and press <b>Play</b> to see forward and reverse travel.</p></header>
+<nav><div class="flex"><a href="../index.html">Fleet</a><select id="pick" aria-label="Model"></select>
+<button id="prev" aria-label="Previous">←</button><button id="next" aria-label="Next">→</button>
+<button id="blink" aria-pressed="false">Alternate frames</button></div></nav>
+<main><section>
+<div class="flex"><h2 id="name"></h2><a id="orbit">Play in 3D ↗</a><a id="glb">GLB</a><a id="blend">Blender</a></div>
+<div class="cards" id="badges"></div>
+<div class="pair" id="proof"></div>
+<details><summary>What was tested</summary><p>Each Unreal wheel was checked for forward rotation with the parent, no change at rest and return to its original angle after reversing. Display joints were checked through a gallery pose and return. The paired images show an extra forward step and a display pose. The GLB audit checks 121 samples, the loop boundary and pivot agreement. Stationary exhibits have no travel test.</p><p>These are visual checks. Track belts are rigid and the decorative rotations use gallery timing. No targeting, firing, reload events or effects were tested.</p></details>
+</section>
+<section id="study" hidden><small>Painted display art &nbsp; / &nbsp; Previous and revised</small>
+<p>Compare the revised finish, raised relief and silhouette. Outline mode uses the contours of the two game renders.</p>
+<div class="flex" id="angles"><button>Side</button><button>Front</button><button>Rear</button><button>Top</button><button id="lines" aria-pressed="false">Outline</button></div>
+<div class="pair" id="pair"></div></section>
+<section><div class="flex"><h2>All models</h2><a href="verified.json">Audit data</a></div><div class="index" id="all"></div></section>
+</main><script>
+const fleet=__FLEET__,el=id=>document.getElementById(id);
+let current,angle='side',ink=false,timer;
+for(const r of fleet){
+ el('pick').add(new Option(r.name,r.id));
+ const link=document.createElement('a');
+ link.href='#'+r.id;link.id='item-'+r.id;
+ const b=document.createElement('b');b.textContent=r.name;link.appendChild(b);
+ const em=document.createElement('em');em.textContent=r.wheels?r.wheels+' wheels':'Stationary'; link.appendChild(em);
+ el('all').appendChild(link);
+}
+function pair(a,b,c,d){return [[a,c],[b,d]].map(([p,t])=>'<figure><a target="_blank" href="'+p+'"><img src="'+p+'" alt="'+t+'"></a><figcaption>'+t+'</figcaption></figure>').join('')}
+function study(){
+ const k=current.id;
+ el('study').hidden=!['kub_launcher','kub_transloader'].includes(k);
+ if(el('study').hidden)return;
+ const file=rev=>k+'-'+rev+'-'+angle+'-'+(ink?2:0)+'.png';
+ el('pair').innerHTML=pair(file('old'),file('new'),'Previous','Revised');
+ for(const btn of el('angles').children)btn.setAttribute('aria-pressed',btn.id==='lines'?ink:btn.textContent.toLowerCase()===angle);
+}
+for(const b of el('angles').children)b.onclick=()=>{if(b.id==='lines')ink=!ink;else angle=b.textContent.toLowerCase();study()};
+function stop(){clearInterval(timer);timer=undefined;el('blink').setAttribute('aria-pressed',false);el('blink').textContent='Alternate frames';el('proof').style.gridTemplateColumns=''}
+function stills(){
+ el('proof').innerHTML=pair(...current.views,'Unreal · Neutral','Unreal · Display pose');
+}
+el('blink').onclick=()=>{
+ if(timer){stop();stills();return}
+ let n=0;el('blink').textContent='Show pair';el('blink').setAttribute('aria-pressed',true);
+ el('proof').style.gridTemplateColumns='minmax(0, 960px)';
+ const show=()=>{const fig=el('proof').firstChild;el('proof').lastChild.hidden=true;fig.querySelector('img').src=fig.querySelector('a').href=current.views[n];fig.querySelector('figcaption').textContent=n?'Unreal · Display pose':'Unreal · Neutral';n=1-n};
+ show();timer=setInterval(show,800)
+};
+function go(){
+ stop();
+ if(current)el('item-'+current.id).classList.remove('on');
+ current=fleet.find(r=>r.id===location.hash.slice(1))||fleet.find(r=>r.id==='kub_launcher');
+ const k=current.id;el('item-'+k).classList.add('on');el('pick').value=k;
+ el('name').textContent=current.name;el('orbit').href='../Orbit/index.html#'+k;el('glb').href='../'+k+'.glb';el('blend').href='../'+k+'.blend';
+ const badges=[current.wheels?current.wheels+' wheels · travel checked':'Stationary display',current.turn?'Full rotation':'',current.sweep?'Display sweep':'','GLB loop checked','3 detail levels'];
+ el('badges').innerHTML=badges.filter(Boolean).map(x=>'<span>'+x+'</span>').join('');
+ stills();study();scrollTo(0,0);
+}
+el('pick').onchange=()=>{location.hash=el('pick').value};
+for(const [id,delta] of [['prev',-1],['next',1]])el(id).onclick=()=>{location.hash=fleet[(el('pick').selectedIndex+delta+fleet.length)%fleet.length].id};
+onhashchange=go;go()
+</script></html>

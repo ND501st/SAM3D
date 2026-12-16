@@ -122,6 +122,17 @@ void ASimEntityActor::UseOsaStandIn()
 
 bool ASimEntityActor::UseVehicleModel(const FString& Kind)
 {
+	if (Kind==TEXT("command_post") && FPaths::FileExists(FPaths::ProjectDir()/TEXT("../../build/placement/runtime/fleet_pu12m.mesh")) &&
+		!FParse::Param(FCommandLine::Get(),TEXT("SimPannoniaLegacy")) && UseBasicModel(TEXT("pu12m")))
+	{
+		if (!Mast)
+		{
+			Mast=NewObject<USimPu12MastComponent>(this,TEXT("Pu12Mast"));
+			Mast->SetupAttachment(Root);
+			Mast->RegisterComponent();
+		}
+		return true;
+	}
 	const TCHAR* Path = Kind == TEXT("reload") ? TEXT("/Game/SAM3D/Vehicles/SM_TZM_9T217.SM_TZM_9T217")
 		: Kind == TEXT("fuel") ? TEXT("/Game/SAM3D/Vehicles/SM_ATZ_38_131.SM_ATZ_38_131")
 		: Kind == TEXT("command_post") ? TEXT("/Game/SAM3D/Vehicles/SM_PU12M.SM_PU12M")
