@@ -286,6 +286,13 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> TexturedMaterials;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> RoadWeather;
+	UMaterialInterface* WeatherRoadMaterial();
+	float LastSoilWet = -1.f;
+	float LastRoadWet = -1.f;
+	double WeatherStudyHour = -1.;
+
 	// The land cover's grids as textures, and the ground's material for each (GroundMaterialFor), by the grid's id.
 	UPROPERTY(Transient)
 	TMap<FString, TObjectPtr<UMaterialInterface>> GroundMaterials;

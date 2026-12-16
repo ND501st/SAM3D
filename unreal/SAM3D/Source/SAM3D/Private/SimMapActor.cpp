@@ -51,6 +51,7 @@
 #include "SimWorldSubsystem.h"
 #include "UnrealClient.h"
 #include "EngineUtils.h"
+#include "SimSkyWeatherActor.h"
 #include "UObject/UObjectIterator.h"
 
 namespace
@@ -682,7 +683,8 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 	const bool bRealism = ShotSet == TEXT("realism") || bGeology;
 	const bool bInteriorShots = ShotSet == TEXT("interior") || bRealism;
 	const bool bReliefShots = ShotSet == TEXT("relief") || bInteriorShots;
-	const bool bViewShots = ShotSet==TEXT("grid") || bWaterfront || bUrban || ShotSet == TEXT("views") || bPlotShots || bCountryShots || bReliefShots;
+	const bool bWeatherShots = ShotSet == TEXT("weather");
+	const bool bViewShots = bWeatherShots || ShotSet==TEXT("grid") || bWaterfront || bUrban || ShotSet == TEXT("views") || bPlotShots || bCountryShots || bReliefShots;
 	if (bInteriorShots)
 	{
 		// Across each divide and down the neighbouring valley. Heights above the local surface.
@@ -976,6 +978,20 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 			All.Add(FView{TEXT("towers"),X-.19*DX+.16*DY,Y-.19*DY-.16*DX,18.,X+.06*DX,Y+.06*DY,13.,65});
 		}
 	}
+	// A fixed pair on the Lazne road and above the river, repeated through
+	// one day. Study hours never alter the running scenario or simulation.
+	static constexpr double StudyHours[] = {5.85, 6.42, 9.5, 14., 15.35, 16., 16.70, 17.05, 17.50, 18.35};
+	if (bWeatherShots)
+	{
+		All.Reset();
+		for (double Hour : StudyHours)
+		{
+			const int32 Minutes = FMath::RoundToInt(60. * Hour);
+			const FString Label = FString::Printf(TEXT("%02d%02d"), Minutes / 60, Minutes % 60);
+			All.Add(FView{TEXT("road_") + Label, 9.33677,-6.45655,1.75, 9.414,-6.4433,4.8, 77.});
+			All.Add(FView{TEXT("valley_") + Label, 5.,-4.5,158., 1.,-6.5,350., 78.});
+		}
+	}
 	FString RouteList;
 	const bool bThenShots = bPlotShots && !Travel && FParse::Value(FCommandLine::Get(), TEXT("SimTravelFirst="), RouteList, false);
 	if (bThenShots || (bPlotShots && !Travel && FParse::Param(FCommandLine::Get(), TEXT("SimFoliageTravel"))))
@@ -1030,6 +1046,12 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 	const FView& V = All[ShotIndex / 2];
 	if (ShotIndex % 2 == 0)  // place the camera, then give the picture two seconds to settle
 	{
+		if (bWeatherShots)
+		{
+			WeatherStudyHour = StudyHours[ShotIndex / 4];
+			for (TActorIterator<ASimSkyWeatherActor> It(GetWorld()); It; ++It)
+				It->SetWeatherStudyHour(WeatherStudyHour);
+		}
 		const simcore::MapFrameLink Link(Map->Def().origin, simcore::GeoPoint::FromDegrees(BuiltFor.Y, BuiltFor.X, BuiltFor.Z));
 		if (ShotSet==TEXT("grid") && CivilPower)
 		{
@@ -1246,7 +1268,7 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 				Pc->MyHUD->bShowHUD = false;  // clean pictures
 			}
 		}
-		ShotTimer = 2.5f;
+		ShotTimer = bWeatherShots ? 4.0f : 2.5f;
 	}
 	else
 	{
@@ -1301,7 +1323,7 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 			FFileHelper::SaveStringToFile(FString::Printf(TEXT("{\"view\": \"%s\", \"samples\": %d, \"gpu_ms\": %.3f, \"game_ms\": %.3f, \"render_ms\": %.3f}\n"),
 				*V.Name, ShotSamples, ShotGpuMs / N, ShotGameMs / N, ShotRenderMs / N), *FPaths::Combine(ShotFolder, V.Name + TEXT(".cost.json")));
 			// The GPU's passes of one frame, to the log (read by tools/terrain_views.py).
-			if (!bCountryShots && !bReliefShots)
+			if (!bWeatherShots && !bCountryShots && !bReliefShots)
 			{
 				GEngine->Exec(GetWorld(), TEXT("r.ProfileGPU.ShowUI 0"));
 				GEngine->Exec(GetWorld(), TEXT("ProfileGPU"));
@@ -1386,6 +1408,32 @@ void ASimMapActor::Tick(float DeltaSeconds)
 		}
 		bWarnedFlat = false;
 	}
+	// A material per terrain tile and one shared instance for the entire
+	// road library. Only update when the accumulated water changes.
+	simcore::SurfaceWeather Air;
+	if (const auto* Session = Sim->GetScenarioRunner())
+	{
+		Air = Session->SurfaceConditions();
+		if (WeatherStudyHour >= 0.)
+		{
+			auto Clock = Session->Clock();
+			Clock.start_local_h = WeatherStudyHour;
+			Air = simcore::SurfaceAt(W->GetWeather().Preset(), Clock, 0.);
+		}
+	}
+	const float GroundWater = float(Air.SoilWet());
+	const float RoadWater = float(Air.PavementWet());
+	if (!FMath::IsNearlyEqual(GroundWater, LastSoilWet, .001f))
+	{
+		for (auto& Mid : TexturedMaterials)
+			if (Mid) Mid->SetScalarParameterValue(TEXT("SoilWater"), GroundWater);
+		LastSoilWet = GroundWater;
+	}
+	if (RoadWeather && !FMath::IsNearlyEqual(RoadWater, LastRoadWet, .001f))
+	{
+		RoadWeather->SetScalarParameterValue(TEXT("RoadFilm"), RoadWater);
+		LastRoadWet = RoadWater;
+	}
 	// The weather supplies ENU air velocity towards the destination.
 	// Unreal X is north. Sample the surface layer separately at stem
 	// and crown height, keeping simulation state read-only.
@@ -1394,14 +1442,15 @@ void ASimMapActor::Tick(float DeltaSeconds)
 		const auto& Weather = W->GetWeather();
 		const auto High = Weather.WindAt(Weather.GroundM() + 10., 10.);
 		const auto Low = Weather.WindAt(Weather.GroundM() + 1.5, 1.5);
-		const FLinearColor Wind(float(High.y), float(High.x), float(Low.y), float(Low.x));
+		const FLinearColor Wind = FLinearColor(float(High.y), float(High.x), float(Low.y), float(Low.x)) * float(Air.wind_factor);
 		if (!Wind.Equals(LastFoliageWind, .001f))
 		{
 			if (CrownWeather)
 				CrownWeather->SetVectorParameterValue(TEXT("AirVelocity"), FLinearColor(Wind.R, Wind.G, 0.f));
 			if (SwardWeather)
 				SwardWeather->SetVectorParameterValue(TEXT("AirVelocity"), FLinearColor(Wind.B, Wind.A, 0.f));
-			UE_LOG(LogSAM3D, Log, TEXT("Foliage weather %s: crown EN %.2f %.2f, grass EN %.2f %.2f m/s"),
+			if (LastFoliageWind.R > 1.e7f)
+				UE_LOG(LogSAM3D, Log, TEXT("Foliage weather %s: crown EN %.2f %.2f, grass EN %.2f %.2f m/s"),
 				UTF8_TO_TCHAR(Weather.Preset().id.c_str()), High.x, High.y, Low.x, Low.y);
 			LastFoliageWind = Wind;
 		}
@@ -1597,6 +1646,8 @@ void ASimMapActor::Clear()
 	GroundTiles.Reset();
 	GroundMaterials.Reset();
 	TexturedMaterials.Reset();
+	RoadWeather = nullptr;
+	LastSoilWet = LastRoadWet = -1.f;
 	GroundMasks.Reset();
 	bLandscapeCanopy = false;
 	CoverTextures.Reset();
@@ -2593,6 +2644,16 @@ void ASimMapActor::BuildGround(const simcore::MapFrameLink& Link)
 		LaneTris);
 }
 
+UMaterialInterface* ASimMapActor::WeatherRoadMaterial()
+{
+	if (!RoadWeather)
+	{
+		if (UMaterialInterface* Base = SimPannonia::RoadMaterial())
+			RoadWeather = UMaterialInstanceDynamic::Create(Base, this);
+	}
+	return RoadWeather.Get();
+}
+
 void ASimMapActor::BuildStrips(const simcore::MapFrameLink& Link)
 {
 	Strips = NewObject<UProceduralMeshComponent>(this, TEXT("MapStrips"));
@@ -2605,7 +2666,7 @@ void ASimMapActor::BuildStrips(const simcore::MapFrameLink& Link)
 	constexpr int32 Surfaces = 5;
 	constexpr int32 Shoulder = Surfaces, Bank = Surfaces + 1, Layered = Surfaces + 2, Kinds = Surfaces + 3;
 	const auto* Plan = SimPannonia::Resolve(Map);
-	auto* Paved = Plan ? SimPannonia::RoadMaterial() : nullptr;
+	auto* Paved = Plan ? WeatherRoadMaterial() : nullptr;
 	TArray<FVector2D> SurfaceSlices;
 	int32 Resurfaced = 0;
 	constexpr double ShoulderM = 1.5, BankM = 6.0, BankIntoWaterM = 1.0;  // game values
@@ -3641,7 +3702,7 @@ void ASimMapActor::BuildCountry(const FVector& FrameOriginLonLatAlt)
 	const auto* CountryPlan=SimPannonia::Resolve(Map);
 	FReachSections CountryReaches(*Map,CountryPlan);
 	if (CountryReaches.Ready()) for (const auto& L:Cd.ground.rivers) CountryReaches.Mouths.Add(L,FMath::Max(L.width_m,35.0));
-	auto* CountryRoads = CountryPlan ? SimPannonia::RoadMaterial() : nullptr;
+	auto* CountryRoads = CountryPlan ? WeatherRoadMaterial() : nullptr;
 	FKind Kinds[11];  // water, main roads, other roads, railways, pipelines and the border
 	Kinds[0].Colour = SurfaceColour(simcore::MapSurface::Water);
 	Kinds[1].Colour = SurfaceColour(simcore::MapSurface::MainRoad);

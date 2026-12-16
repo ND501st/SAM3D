@@ -54,7 +54,7 @@ ASimSkyWeatherActor::ASimSkyWeatherActor()
 	Clouds = CreateDefaultSubobject<UVolumetricCloudComponent>(TEXT("Clouds"));
 	Clouds->SetupAttachment(Root);
 
-	// The haze near the ground (roadmap R6): its density set from the day's visibility in ApplyWeather. No volumetric fog.
+	// ApplyWeather shares the visibility budget between distant aerosols and the shallow layer.
 	HeightFog = CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("HeightFog"));
 	HeightFog->SetupAttachment(Root);
 	HeightFog->SetVolumetricFog(false);
@@ -84,6 +84,17 @@ void ASimSkyWeatherActor::BeginPlay()
 		}
 		UE_LOG(LogSAM3D, Log, TEXT("Sky: the cloud material's scalars:%s"), *Names);
 	}
+	bWeatherVolumes = bWeatherVolumes && !FParse::Param(FCommandLine::Get(), TEXT("SimLeanSky"));
+	Sun->bCastCloudShadows = bVolumetricClouds && bWeatherVolumes;
+	Sun->bCastShadowsOnAtmosphere = bWeatherVolumes;
+	Sun->CloudShadowExtent = 24.f;
+	Sun->CloudShadowMapResolutionScale = .75f;
+	Sun->CloudShadowRaySampleCountScale = .6f;
+	Sun->CloudShadowStrength = .76f;
+	Sun->CloudShadowOnAtmosphereStrength = 1.f;
+	Sun->CloudShadowOnSurfaceStrength = .78f;
+	Sun->SetCastVolumetricShadow(bWeatherVolumes);
+	Sun->MarkRenderStateDirty();
 	Timer = 0.0f;
 }
 
@@ -95,7 +106,7 @@ void ASimSkyWeatherActor::Tick(float DeltaSeconds)
 	{
 		return;
 	}
-	Timer = 1.0f;
+	Timer = 0.5f;
 	ApplyWeather();
 	UpdateSun();
 	// The cells drift with the wind at each layer's height.
@@ -126,76 +137,131 @@ void ASimSkyWeatherActor::ApplyWeather()
 	const simcore::GeoPoint& O = W->Frame().Origin();
 	const FVector Origin(O.LonDeg(), O.LatDeg(), O.alt_m);
 	const FString PresetId = UTF8_TO_TCHAR(Wx.Preset().id.c_str());
-	if (PresetId == AppliedPreset && Origin.Equals(AppliedOrigin, 1e-9))
-	{
-		return;
-	}
+	const bool bChanged = PresetId != AppliedPreset || !Origin.Equals(AppliedOrigin, 1e-9);
+	const double Second = StudyHour >= 0. ? 86400. + StudyHour * 3600. : FMath::FloorToDouble(Sim->GetSimTimeSeconds());
+	if (!bChanged && LastWeatherSecond == Second) return;
+	LastWeatherSecond = Second;
 	AppliedPreset = PresetId;
 	AppliedOrigin = Origin;
+	const auto* Runner = Sim->GetScenarioRunner();
+	simcore::SurfaceWeather Air;
+	if (Runner && StudyHour >= 0.)
+	{
+		auto Clock = Runner->Clock();
+		Clock.start_local_h = StudyHour;
+		Air = simcore::SurfaceAt(Wx.Preset(), Clock, 0.);
+	}
+	else if (Runner)
+		Air = Runner->SurfaceConditions();
+	else
+		Air.visibility_km = Wx.Preset().visibility_km;
 
-	// Haze: Koschmieder's extinction for the day's visibility, the air's own Rayleigh part taken out.
-	const double VisKm = FMath::Max(0.5, Wx.Preset().visibility_km);
-	const double MieExt = FMath::Max(0.004 / MieAlbedo, 3.912 / VisKm - RayleighPerKm);
-	// Near the ground a share of it is the height fog's (roadmap R6), the rest stays the atmosphere's aerosol, so the two
-	// together still give Koschmieder's extinction for the day's visibility.
-	const double FogShare = bHeightFog ? FMath::Clamp(static_cast<double>(HeightFogShare), 0.0, 1.0) : 0.0;
-	const double AtmosphereExt = MieExt * (1.0 - FogShare);
-	Atmosphere->SetMieScatteringScale(static_cast<float>(AtmosphereExt * MieAlbedo));
-	Atmosphere->SetMieAbsorptionScale(static_cast<float>(AtmosphereExt * (1.0 - MieAlbedo)));
+	Storm = float(Air.storm);
+	Moisture = float(FMath::Clamp(.9 * Air.fog + .34 * Air.rain_mmh / 8., 0., 1.));
+	Overcast = float(Air.cover);
+	// Put the excess extinction of shallow fog close to the ground rather
+	// than making the whole atmosphere opaque above a misty morning.
+	const double VisKm = FMath::Max(.35, Air.visibility_km);
+	const double MieExt = FMath::Max(.004 / MieAlbedo, 3.912 / VisKm - RayleighPerKm);
+	const double FogShare = bHeightFog ? FMath::Clamp(double(HeightFogShare) + .16 + .63 * Air.fog + .31 * Storm, 0., .94) : 0.;
+	const double AtmosphereExt = bHeightFog ? FMath::Min(.15, MieExt * (1. - FogShare)) : MieExt;
+	Atmosphere->SetMieScatteringScale(float(AtmosphereExt * MieAlbedo));
+	Atmosphere->SetMieAbsorptionScale(float(AtmosphereExt * (1. - MieAlbedo)));
+	Atmosphere->SetMieAnisotropy(.78f + .095f * Moisture);
+	Atmosphere->SetMieExponentialDistribution(1.2f - .55f * Moisture);
 	HeightFog->SetVisibility(bHeightFog);
+	HeightFog->SetVolumetricFog(bHeightFog && bWeatherVolumes);
 	if (bHeightFog)
 	{
-		const double ScaleHeightCm = FMath::Max(0.1, static_cast<double>(HeightFogScaleHeightKm)) * 100000.0;
-		HeightFog->SetFogDensity(static_cast<float>(MieExt * FogShare * FogDensityPerExtinctionPerKm));
-		HeightFog->SetFogHeightFalloff(static_cast<float>(1000.0 / ScaleHeightCm));
-		HeightFog->SetFogMaxOpacity(1.0f);
-		HeightFog->SetStartDistance(0.0f);
+		const double HeightM = FMath::Lerp(FMath::Max(100., double(HeightFogScaleHeightKm) * 1000.), 75., FMath::Sqrt(FMath::Max(Air.fog, .7 * Air.storm)));
+		HeightFog->SetFogDensity(float((MieExt - AtmosphereExt) * FogDensityPerExtinctionPerKm));
+		HeightFog->SetFogHeightFalloff(float(10. / HeightM));
+		HeightFog->SetVolumetricFogDistance(180000.f);
+		HeightFog->SetVolumetricFogNearFadeInDistance(180.f);
+		HeightFog->SetVolumetricFogScatteringDistribution(.52f + .18f * Moisture);
+		HeightFog->SetVolumetricFogExtinctionScale(.82f + .23f * Moisture);
+		HeightFog->SetVolumetricFogAlbedo(FColor(226, 231, 235));
+		HeightFog->SetStartDistance(0.f);
 	}
-	Atmosphere->SetMieExponentialDistribution(1.2f);  // km: the haze lives in the boundary layer
-	Atmosphere->SetGroundAlbedo(FColor(60, 64, 40));  // the plain's farmland beyond the drawn ground
+	Atmosphere->SetGroundAlbedo(FColor(60, 64, 40));
 
-	// The main cloud layer (the lowest that covers a quarter of the sky or more, else the most covering one).
+	// Choose the dominant deck so a thin ragged layer cannot hide a rain ceiling.
 	int32 Main = -1;
 	for (int32 i = 0; i < static_cast<int32>(Wx.LayerCount()); ++i)
-	{
-		const double Cover = Wx.LayerCover(static_cast<std::size_t>(i));
-		if (Main < 0 || (Cover >= 0.25 && Wx.LayerCover(static_cast<std::size_t>(Main)) < 0.25) ||
-			(Cover > Wx.LayerCover(static_cast<std::size_t>(Main)) && Wx.LayerCover(static_cast<std::size_t>(Main)) < 0.25))
-		{
-			Main = i;
-		}
-	}
+		if (Main < 0 || Wx.LayerCover(i) > Wx.LayerCover(Main)) Main = i;
 	const bool bClouds = bVolumetricClouds && Main >= 0;
 	Clouds->SetVisibility(bClouds);
 	if (bClouds)
 	{
 		const simcore::CloudLayerDef& L = Wx.LayerDef(static_cast<std::size_t>(Main));
-		Clouds->SetLayerBottomAltitude(static_cast<float>(FMath::Max(0.05, (L.base_m - O.alt_m) / 1000.0)));
-		Clouds->SetLayerHeight(static_cast<float>(FMath::Max(0.1, L.thickness_m / 1000.0)));
+		const double BaseM = L.base_from_lcl ? Wx.GroundM() + FMath::Max(380., simcore::LiftingCondensationHeightM(Air.temperature_c, Air.dewpoint_c)) : L.base_m;
+		Clouds->SetLayerBottomAltitude(float(FMath::Max(.05, (BaseM - O.alt_m) / 1000.)));
+		Clouds->SetLayerHeight(static_cast<float>(FMath::Max(0.1, L.thickness_m / 1000.0 + 4.5 * Storm)));
 		if (CloudMaterial != nullptr)
 		{
-			// The sample material's coverage is a bias on its noise (default -0.2, which reads as broken cloud, about
-			// 5 oktas): shift it by the layer's cover against that; a full overcast well past it.
+			// Cache the base bias before assigning the first per-session value.
 			float Default = 0.0f;
 			if (!bHaveDefaultCoverage && CloudMaterial->GetScalarParameterValue(TEXT("Cloud_GlobalCoverage"), Default))
 			{
 				DefaultCoverage = Default;
 				bHaveDefaultCoverage = true;
 			}
-			const double Cover = Wx.LayerCover(static_cast<std::size_t>(Main));
+			const double Cover = Runner ? Air.cover : Wx.LayerCover(Main);
 			if (bHaveDefaultCoverage)
 			{
-				const float Value = static_cast<float>(Cover >= 0.999 ? DefaultCoverage + 1.0 : DefaultCoverage + 1.2 * (Cover - 0.625));
+				// The material's layout scale from the layer's cell size (A.3.33): 0.04 per metre, so fair cumulus (1200 m)
+				// takes 48, separate cells with blue between; stratocumulus (2500 m) 100, altostratus (6000 m) 240, near the
+				// material's own 256 (soft banks). Judged by eye at 16, 48, 128 and 256 against fair cumulus.
+				float Scale = static_cast<float>(FMath::Clamp(0.04 * L.cell_m, 16.0, 512.0));
+				// -SimCloudScale=<v> (A.3.33, a measurement): the layout scale itself.
+				FParse::Value(FCommandLine::Get(), TEXT("SimCloudScale="), Scale);
+				Scale = FMath::Clamp(Scale, 1.f, 512.f);
+				CloudMaterial->SetScalarParameterValue(TEXT("Layout_CloudGlobalScale"), Scale);
+				// The coverage for the layer's cover, through the sky's cloud share measured at each coverage (A.3.32-33: the
+				// plot lab's sky cameras, the 14 plots' directions, a pixel cloud where brighter than the cloudless sky at
+				// -0.5), at two layout scales, and between them by the scale's logarithm. At 256: -0.2 none, 0.0 30 %, +0.1
+				// 56 %. At 48: -0.2 11 %, -0.1 26 %, 0.0 45 % (none at -0.27, extrapolated). A full overcast at the default
+				// + 1 (0.8). The old line (the default + 1.2 (cover - 5/8)) showed no cloud below 5 oktas.
+				auto Through = [Cover](const double* Share, const double* Coverage, int32 N)
+				{
+					for (int32 k = 1; k < N; ++k)
+					{
+						if (Cover <= Share[k])
+						{
+							const double T = (Cover - Share[k - 1]) / (Share[k] - Share[k - 1]);
+							return Coverage[k - 1] + FMath::Clamp(T, 0.0, 1.0) * (Coverage[k] - Coverage[k - 1]);
+						}
+					}
+					return Coverage[N - 1];
+				};
+				static const double Share48[] = {0.0, 0.107, 0.256, 0.449, 1.0};
+				static const double Coverage48[] = {-0.27, -0.2, -0.1, 0.0, 0.8};
+				static const double Share256[] = {0.0, 0.30, 0.56, 1.0};
+				static const double Coverage256[] = {-0.2, 0.0, 0.1, 0.8};
+				const double ScaleBlend = FMath::Clamp((FMath::Log2(static_cast<double>(Scale)) - FMath::Log2(48.0)) / (FMath::Log2(256.0) - FMath::Log2(48.0)), 0.0, 1.0);
+				const double Interp = FMath::Lerp(Through(Share48, Coverage48, 5), Through(Share256, Coverage256, 4), ScaleBlend);
+				// The storm layer thickens by kilometres. Limit its additional bias so
+				// the lower ceiling retains relief at the storm peak.
+				float Value = FMath::Lerp(float(Interp), FMath::Min(.31f, float(Interp)), Storm);
+				if (Cover >= .999) Value = DefaultCoverage + 1.f;
+				// -SimCloudCoverage=<v> (A.3.32, a measurement): the material's coverage itself, to measure the sky's
+				// cloud share against it.
+				FParse::Value(FCommandLine::Get(), TEXT("SimCloudCoverage="), Value);
 				CloudMaterial->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"), Value);
-				UE_LOG(LogSAM3D, Log, TEXT("Sky: cloud coverage %.3f (the material's default %.3f, the layer's cover %.0f oktas)"), Value,
-					DefaultCoverage, Cover * 8.0);
+				if (bChanged || StudyHour >= 0.)
+					UE_LOG(LogSAM3D, Log, TEXT("Sky layout scale %.1f, cloud bias %.3f for %.1f percent"), Scale, Value, Cover * 100.);
 			}
+			CloudMaterial->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"), .008f + .002f * Storm);
 		}
 	}
-	UE_LOG(LogSAM3D, Log, TEXT("Sky: weather '%s', visibility %.0f km (Mie %.4f/km, %.0f %% of it the height fog's), %d cloud layer(s)%s"),
-		*PresetId, VisKm, MieExt * MieAlbedo, FogShare * 100.0, static_cast<int32>(Wx.LayerCount()),
-		bClouds ? *FString::Printf(TEXT(", volumetric on '%s'"), UTF8_TO_TCHAR(Wx.LayerDef(static_cast<std::size_t>(Main)).id.c_str())) : TEXT(""));
-	BuildCloudCells();
+	if (bChanged || StudyHour >= 0.)
+	{
+		UE_LOG(LogSAM3D, Log, TEXT("Weather %s hour=%.3f air=%.2fC dewpoint=%.2fC rh=%.1f vis=%.3fkm fog=%.3f rain=%.2fmm/h storm=%.3f road=%.3f soil=%.3f cloud=%.3f volume=%d"),
+			*PresetId, Runner ? (StudyHour >= 0. ? StudyHour : Runner->Clock().LocalHourAt(Second)) : 0.,
+			Air.temperature_c, Air.dewpoint_c, Air.humidity_pct, VisKm, Air.fog, Air.rain_mmh, Air.storm, Air.PavementWet(), Air.SoilWet(), Air.cover,
+			int32(bWeatherVolumes && bHeightFog));
+	}
+	if (bChanged) BuildCloudCells();
 }
 
 void ASimSkyWeatherActor::UpdateSun()
@@ -205,7 +271,8 @@ void ASimSkyWeatherActor::UpdateSun()
 	if (Sim != nullptr && Sim->GetSkyClock(Clock))
 	{
 		// The scenario's own sun (roadmap R7): the one the simulation's light is read from.
-		SetSunDirection(Clock.SunAtSession(Sim->GetSimTimeSeconds()));
+		if (StudyHour >= 0.) Clock.start_local_h = StudyHour;
+		SetSunDirection(Clock.SunAtSession(StudyHour >= 0. ? 0. : Sim->GetSimTimeSeconds()));
 		return;
 	}
 	const simcore::World* W = Sim != nullptr ? Sim->GetSimWorld() : nullptr;
@@ -233,6 +300,19 @@ void ASimSkyWeatherActor::SetSunDirection(const simcore::SunPosition& S)
 	const double Ce = FMath::Cos(S.elevation_rad);
 	const FVector ToSun(Ce * FMath::Cos(S.azimuth_rad), Ce * FMath::Sin(S.azimuth_rad), FMath::Sin(S.elevation_rad));
 	Sun->SetWorldRotation((-ToSun).Rotation());
+	const float Alt = float(FMath::RadiansToDegrees(S.elevation_rad));
+	const float Daylight = FMath::SmoothStep(-3.f, 6.f, Alt);
+	const float Low = 1.f - FMath::SmoothStep(1.f, 19.f, Alt);
+	const float Warm = Low * FMath::SmoothStep(-6.f, .3f, Alt) * (1.f - .74f * Storm);
+	const float SkyDay = FMath::SmoothStep(-7.f, 5.f, Alt);
+	Sun->SetLightColor(FLinearColor(1.f, 1.f - .24f * Warm, 1.f - .46f * Warm));
+	Sun->SetIntensity(10.f * Daylight * (1.f - .18f * Overcast - .60f * Storm));
+	Sun->SetVolumetricScatteringIntensity(1.f + Low * 1.25f + Moisture * .45f);
+	SkyLight->SetIntensity((.28f + .72f * SkyDay) * (1.f - .36f * Storm));
+	// Cool afterglow once the sun has set. Keep night fog dim under auto exposure.
+	const FLinearColor Twilight(.09f + .31f * Warm, .16f + .09f * Warm, .32f - .14f * Warm);
+	HeightFog->SetFogInscatteringColor(FLinearColor::LerpUsingHSV(Twilight, FLinearColor(.45f, .53f, .63f), 1.f - Low)
+		* ((.003f + .76f * SkyDay * SkyDay) * (1.f - .65f * Storm)));
 }
 
 void ASimSkyWeatherActor::BuildCloudCells()

@@ -556,6 +556,17 @@ if (UseLandscape > 0.5)
 Col = lerp(Col, VColor, saturate((Depth_m - CoverStartM) / max(CoverLengthM, 1.0)));
 // The detail normal on the ground's own: (east, north) is Unreal's (Y, X).
 NormalOut = normalize(GeomNormal + float3(Nd.y, Nd.x, 0.0) * NormalStrength);
+// Rain and retained soil moisture complement permanent shore wetness.
+// Fine patches dry first. Steep faces drain faster and wet organic ground
+// never becomes mirror smooth. The mask is stable in map space.
+float dampness = saturate(SoilWater);
+if (dampness > .0001) {
+    float retain = .68 * G.Noise(P*.085) + .32 * G.Noise(P*.48);
+    float film = saturate(dampness*(.45 + retain) + .3*dampness*dampness);
+    film *= saturate((GeomNormal.z-.38)/.57) * (1.-.68*Wet);
+    Col *= 1. - film * float3(.33,.295,.24);
+    Rao.x = lerp(Rao.x, max(.32,Rao.x*.52),film);
+}
 RoughOut = Rao.x;
 AoOut = lerp(1.0, Rao.y, AoAmount);
 return Col;
@@ -838,6 +849,7 @@ def build_material(arrays):
         ('AoAmount', scalar('AoAmount', 0.6)),
         ('WetTint', vector('WetTint', (0.55, 0.62, 0.5, 1.0))),
         ('WetSmooth', scalar('WetSmooth', 0.45)),
+        ('SoilWater', scalar('SoilWater', 0.0)),
     ]
     inputs = []
     for name, _ in sources:
@@ -916,6 +928,16 @@ def main():
         custom = lib.get_material_property_input_node(mat, unreal.MaterialProperty.MP_BASE_COLOR) if mat else None
         if not isinstance(custom, unreal.MaterialExpressionCustom) or 'FSimGround' not in custom.get_editor_property('code'):
             raise RuntimeError('Expected the Pannonia ground shader, use a full ground build first')
+        pins = list(custom.get_editor_property('inputs'))
+        if not any(str(pin.get_editor_property('input_name')) == 'SoilWater' for pin in pins):
+            water = unreal.CustomInput()
+            water.set_editor_property('input_name', 'SoilWater')
+            custom.set_editor_property('inputs', pins + [water])
+            scalar = lib.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -1100, 4100)
+            scalar.set_editor_property('parameter_name', 'SoilWater')
+            scalar.set_editor_property('default_value', 0.)
+            if not lib.connect_material_expressions(scalar, '', custom, 'SoilWater'):
+                raise RuntimeError('Could not connect surface weather')
         custom.set_editor_property('code', ground_code())
         lib.recompile_material(mat)
         if not unreal.EditorAssetLibrary.save_loaded_asset(mat, False):

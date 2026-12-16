@@ -51,7 +51,7 @@ private:
 
     bool LoadPreset(const json::Value& e, const std::string& p, WeatherPreset& out) {
         if (!Keys(e, p, {"id", "name", "air_war", "source", "confidence", "notes", "surface", "boundary_layer", "winds_aloft", "layers",
-                         "upper_rh_pct"}) ||
+                         "upper_rh_pct", "cycle"}) ||
             !RequireString(e, p, "id", out.id) || !RequireString(e, p, "name", out.name) ||
             !OptionalString(e, p, "air_war", out.air_war) || !Provenance(e, p) ||
             !OptionalNumber(e, p, "upper_rh_pct", out.upper_rh_pct)) {
@@ -72,6 +72,20 @@ private:
         if (out.surface_dewpoint_c > out.surface_temperature_c) return Fail(Join(sp, "dewpoint_c"), "above the temperature");
         if (out.visibility_km <= 0.0) return Fail(Join(sp, "visibility_km"), "must be > 0");
         if (out.qnh_hpa < 900.0 || out.qnh_hpa > 1100.0) return Fail(Join(sp, "qnh_hpa"), "outside 900-1100 hPa");
+        if (out.rain_mmh < 0.0) return Fail(Join(sp, "rain_mmh"), "must be non-negative");
+        if (const json::Value* cycle = e.Find("cycle")) {
+            const std::string cp = Join(p, "cycle");
+            auto& c = out.cycle;
+            if (!Keys(*cycle, cp, {"range_c", "storm_hour", "storm_hours", "peak_mmh"}) ||
+                !Number(*cycle, cp, "range_c", c.range_c)) return false;
+            if (c.range_c < 0.0 || c.range_c > 35.0) return Fail(cp, "daily temperature range outside 0 to 35 C");
+            if (cycle->Find("storm_hour") || cycle->Find("storm_hours") || cycle->Find("peak_mmh")) {
+                if (!Number(*cycle, cp, "storm_hour", c.storm_hour) || !Number(*cycle, cp, "storm_hours", c.storm_hours) ||
+                    !Number(*cycle, cp, "peak_mmh", c.peak_mmh)) return false;
+                if (c.storm_hour < 0.0 || c.storm_hour >= 24.0 || c.storm_hours < .5 || c.storm_hours > 12.0 ||
+                    c.peak_mmh <= 0.0 || c.peak_mmh > 150.0) return Fail(cp, "invalid storm peak hour, duration or intensity");
+            }
+        }
         if (const json::Value* w = s->Find("wind_10m")) {
             if (!LoadWind(*w, Join(sp, "wind_10m"), false, out.surface_wind)) return false;
             out.surface_wind.alt_m = 10.0;

@@ -25,7 +25,7 @@ namespace simcore
  *   (Rayleigh and Mie scattering), whose aerosol (Mie) scattering is set from the day's visibility by Koschmieder
  *   (extinction 3.912 / visibility, less the air's own Rayleigh part), so the haze over 40 km reads as it would;
  * - the haze near the ground (roadmap R6): an exponential height fog drawing HeightFogShare of that extinction (the
- *   atmosphere keeps the rest), thinning upward over the boundary layer; no volumetric fog;
+ *   atmosphere keeps the rest), with a shallower volumetric layer on moist mornings;
  * - the cloud: the engine's volumetric cloud on the weather's main layer (its base, depth and cover), and, if asked,
  *   the sim's own cloud field as low-poly cells: exactly the cloud the TV sight cannot see through, drifting with the
  *   wind at its height. The volumetric cloud is the look; the cells are the truth.
@@ -83,6 +83,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SAM3D|Sky", meta = (ClampMin = "0.1", ClampMax = "10"))
 	float HeightFogScaleHeightKm = 1.2f;
 
+	/** Limit nearby volumetrics without changing the simulation or the distant atmosphere. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SAM3D|Sky")
+	bool bWeatherVolumes = true;
+
+	// Fixed-camera weather study only. Never changes the session clock.
+	void SetWeatherStudyHour(double Hour) { StudyHour = Hour; Timer = 0.f; }
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
@@ -119,6 +125,11 @@ private:
 	FString AppliedPreset;      // the weather the sky was last set for
 	FVector AppliedOrigin = FVector(1e9);
 	float Timer = 0.0f;
+	double StudyHour = -1.;
+	double LastWeatherSecond = -1.;
+	float Storm = 0.f;
+	float Moisture = 0.f;
+	float Overcast = 0.f;
 	float DefaultCoverage = 0.0f;  // the cloud material's own coverage, read once
 	bool bHaveDefaultCoverage = false;
 };

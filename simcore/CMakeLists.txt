@@ -43,6 +43,7 @@ enable_testing()
 add_executable(simcore_tests
   tests/test_main.cpp
   tests/test_geo_atmosphere.cpp
+  tests/test_surface_weather.cpp
   tests/test_radar.cpp
   tests/test_engagement.cpp
   tests/test_procedures.cpp

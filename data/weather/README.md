@@ -6,3 +6,21 @@ aloft, the boundary layer, and the cloud layers (kind, base or "lcl", depth, cov
 content or extinction). Typical days chosen inside textbook ranges (`wmo_cloud_atlas`, `stull_1988`, `kunkel_1984`;
 `docs/SOURCES.md`), each with a source and confidence. A preset's `air_war` names the air war's weather it plays
 (clear, cloudy, poor).
+
+## Daily cycle
+
+Set a scenario's `"weather": "thunderstorm"` for the afternoon test, or choose `fair_cumulus` to compare the same time in fair weather. The existing scenario choices stay in place. The `-SimTime=hour -SimHour=16` launch options select the peak of the supplied storm. Use `-SimLeanSky` to turn off the near volumetric fog and cloud shadows while retaining the same simulation.
+
+For a live preview without changing any source scenario, run `./tools/weather/study.ps1 -Phase prepare` in PowerShell 7 at the repository root. Launch the Kesmark map with `-game -SimScenario=../build/sky/weather/storm.json -SimHour=16`. Use `fair.json` for the comparison or `-SimHour=17.05` for the wet road in fading light. The rain stops at `-SimHour=17.5`, when the unlit road is already dark.
+
+Each named preset can include this optional member.
+
+```json
+"cycle": { "range_c": 9, "storm_hour": 16, "storm_hours": 3, "peak_mmh": 19 }
+```
+
+- `range_c` is the maximum cooling below the surface temperature from the daily cycle, from 0 to 35 °C. Use this field alone for days without a storm. The actual swing follows solar elevation with a two-hour lag.
+- Supply all three storm fields together. The centre is a local decimal hour in [0, 24). Duration is the full window, from 0.5 to 12 hours. Peak extra rain is greater than 0 and at most 150 mm/h. The window wraps through midnight and repeats daily. The example starts at 14:30, peaks at 16:00 and finishes at 17:30.
+- The preset surface rain rate is the background. Without a cycle, dry profiles retain their original temperature, dew point and visibility. Persistent rain still wets the ground.
+
+See the [weather roadmap](../../docs/scenery/WEATHER_ROADMAP.md) for scope, material refresh and the comparison run.

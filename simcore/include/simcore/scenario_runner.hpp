@@ -75,6 +75,7 @@
 #include "simcore/reaction_chain.hpp"
 #include "simcore/command/people.hpp"
 #include "simcore/scenario.hpp"
+#include "simcore/surface_weather.hpp"
 #include "simcore/seat_duty.hpp"
 #include "simcore/step_profile.hpp"
 #include "simcore/terrain.hpp"
@@ -111,6 +112,7 @@ public:
             weather_ = Weather(def_.weather, def_.ground_height_m, noise::Mix64(def_.seed + 0x3EA7u));
             if (def_.map) weather_.SetRoughnessM(def_.map->Def().roughness_m);
             world_.SetWeather(&weather_);
+            surface_ = SurfaceAt(def_.weather, def_.clock, 0.);
         }
         for (std::size_t i = 0; i < def_.crew.size(); ++i) {
             const ScenarioCrew& c = def_.crew[i];
@@ -252,6 +254,10 @@ public:
         time_ += dt;
         UpdateLight();
         weather_.SetTime(time_);  // the clouds drift
+        if (def_.has_weather && std::floor(time_) != surface_second_) {
+            surface_second_ = std::floor(time_);
+            surface_ = SurfaceAt(def_.weather, def_.clock, surface_second_);
+        }
         clock_.Lap(StepProfile::Crew);
         UpdateTargets(dt);
         UpdateWaves();
@@ -505,6 +511,7 @@ public:
 
     // The scenario's weather (its winds and clouds, drifted to now) and its map's ground (null on flat ground).
     const Weather& GetWeather() const { return weather_; }
+    const SurfaceWeather& SurfaceConditions() const { return surface_; }
     const MapTerrain* MapGround() const { return map_ground_.get(); }
 
     // The battery command post's plotting board: the player's own when the vehicle is the post, else the scenario's
@@ -1135,7 +1142,7 @@ public:
         auto it = movers_.find(station);
         if (it == movers_.end()) return;
         const std::map<std::string, int> still_out = StillOut();
-        it->second.Update(dt, Pose(), &world_.GetTerrain(), map_ground_.get(), def_.walking.gait, hatches_, &still_out);
+        it->second.Update(dt, Pose(), &world_.GetTerrain(), map_ground_.get(), OutdoorGait(), hatches_, &still_out);
     }
     bool PlayerGoTo(const std::string& station, const MoveGoal& goal, std::string* why = nullptr) {
         auto it = movers_.find(station);
@@ -4884,7 +4891,7 @@ private:
         if (!nav_) return;
         const Vec3 eye = battery_ && battery_->Own() != nullptr ? battery_->Own()->position : def_.unit_position;
         const double range = nav::VisualRangeM(def_.weather.visibility_km * 1000.0, light_.sun_elevation_deg, nav_->Range());
-        nav_->Step(time_, dt, {{eye.x, eye.y}}, range);
+        nav_->Step(time_, dt, {{eye.x, eye.y}}, range, {surface_.RoadPace(), surface_.TrackPace(), surface_.WalkingPace()});
     }
 
     // The net's picture of each vehicle commander: where his vehicle is, whether radio is his to use (on the march only a
@@ -8871,6 +8878,14 @@ private:
     ConsoleData console_;
     RidgeTerrain ground_;  // the scenario's flat ground and its ridges
     std::unique_ptr<MapTerrain> map_ground_;  // or its map's ground (terrain.type "map")
+    SurfaceWeather surface_;
+    double surface_second_ = 0.;
+    GaitDef OutdoorGait() const {
+        GaitDef g = def_.walking.gait;
+        g.walk_mps *= surface_.WalkingPace();
+        g.run_mps *= surface_.WalkingPace();
+        return g;
+    }
     Weather weather_;      // the scenario's "weather" (still, clear air without one)
     // What the pilots see and hear (roadmap B3, air_war/perception.hpp): made on first use.
     std::unique_ptr<airwar::PerceptionFeed> percep_;
@@ -8967,7 +8982,7 @@ private:
             double s = 0.0;
             if (!m.GoTo(goal(place), &console_, pose)) return -1.0;
             while (m.Moving() && s < 900.0) {
-                m.Update(0.1, pose, ground, map_ground_.get(), def_.walking.gait, hatches);
+                m.Update(0.1, pose, ground, map_ground_.get(), OutdoorGait(), hatches);
                 s += 0.1;
             }
             return s;
@@ -9062,7 +9077,7 @@ private:
                 }
             }
             const std::map<std::string, int> still_out = StillOut();
-            m.Update(dt, pose, &world_.GetTerrain(), map, def_.walking.gait, hatches_, &still_out);
+            m.Update(dt, pose, &world_.GetTerrain(), map, OutdoorGait(), hatches_, &still_out);
             PayOut(c.Role(), m, pose);
             c.SetWhere(m.Moving() ? std::string("moving") : m.At(), m.Moving());
         }

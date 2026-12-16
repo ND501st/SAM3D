@@ -10,6 +10,7 @@
       "id": "clear", "name": "Clear, a high-pressure day", "air_war": "clear",
       "source": "sam3d estimate after wmo_cloud_atlas (cirrus heights), stull_1988 (fair-weather boundary layer); upper_rh_pct: sam3d estimate", "confidence": "estimate",
       "upper_rh_pct": 30,
+      "cycle": { "range_c": 10 },
       "surface": { "temperature_c": 12, "dewpoint_c": 3, "qnh_hpa": 1022, "visibility_km": 40, "rain_mmh": 0,
                    "wind_10m": { "speed_mps": 3, "from_deg": 330 } },
       "boundary_layer": { "surface_layer_m": 80, "top_m": 900, "veer_deg": 25 },
@@ -30,6 +31,7 @@
     {
       "id": "fair_cumulus", "name": "Fair-weather cumulus, an afternoon", "air_war": "",
       "source": "sam3d estimate after wmo_cloud_atlas (cumulus humilis and mediocris), stull_1988 (convective boundary layer), kunkel_1984 (extinction)", "confidence": "estimate",
+      "cycle": { "range_c": 11 },
       "surface": { "temperature_c": 17, "dewpoint_c": 7, "qnh_hpa": 1017, "visibility_km": 30, "rain_mmh": 0,
                    "wind_10m": { "speed_mps": 4, "from_deg": 300 } },
       "boundary_layer": { "surface_layer_m": 100, "top_m": 1400, "veer_deg": 15 },
@@ -50,6 +52,7 @@
     {
       "id": "cloudy", "name": "Broken stratocumulus under altostratus", "air_war": "cloudy",
       "source": "sam3d estimate after wmo_cloud_atlas (stratocumulus, altostratus), stull_1988, kunkel_1984", "confidence": "estimate",
+      "cycle": { "range_c": 5 },
       "surface": { "temperature_c": 10, "dewpoint_c": 6, "qnh_hpa": 1011, "visibility_km": 20, "rain_mmh": 0,
                    "wind_10m": { "speed_mps": 5, "from_deg": 280 } },
       "boundary_layer": { "surface_layer_m": 100, "top_m": 1000, "veer_deg": 20 },
@@ -71,6 +74,7 @@
       "id": "poor", "name": "Rain under a low overcast, a front coming through", "air_war": "poor",
       "source": "sam3d estimate after wmo_cloud_atlas (nimbostratus, stratus fractus), stull_1988, kunkel_1984; the rain rate as the air war's raid scenarios use (simcore/air_war/raid_scenario.hpp); upper_rh_pct: sam3d estimate", "confidence": "estimate",
       "upper_rh_pct": 70,
+      "cycle": { "range_c": 2 },
       "surface": { "temperature_c": 8, "dewpoint_c": 7, "qnh_hpa": 1002, "visibility_km": 6, "rain_mmh": 4,
                    "wind_10m": { "speed_mps": 8, "from_deg": 220 } },
       "boundary_layer": { "surface_layer_m": 100, "top_m": 1000, "veer_deg": 20 },
@@ -92,6 +96,7 @@
     {
       "id": "low_stratus", "name": "Low stratus, dry beneath", "air_war": "",
       "source": "sam3d estimate after wmo_cloud_atlas (stratus), kunkel_1984", "confidence": "estimate",
+      "cycle": { "range_c": 3 },
       "surface": { "temperature_c": 6, "dewpoint_c": 4, "qnh_hpa": 1026, "visibility_km": 12, "rain_mmh": 0,
                    "wind_10m": { "speed_mps": 2, "from_deg": 90 } },
       "boundary_layer": { "surface_layer_m": 60, "top_m": 700, "veer_deg": 30 },
@@ -107,6 +112,22 @@
       "layers": [
         { "id": "stratus", "kind": "stratus", "base_m": 600, "thickness_m": 400, "cover_oktas": 8, "cell_m": 2000, "lwc_g_m3": 0.25,
           "notes": "An autumn inversion's deck: the TV sight sees nothing above 600 m, the radars see through it." }
+      ]
+    },
+    {
+      "id": "thunderstorm", "name": "Afternoon thunderstorm and clearing skies", "air_war": "",
+      "source": "sam3d estimate after wmo_cloud_atlas, stull_1988. Fictional local-time storm profile for the weather study.", "confidence": "estimate",
+      "cycle": { "range_c": 9, "storm_hour": 16, "storm_hours": 3, "peak_mmh": 19 },
+      "surface": { "temperature_c": 23, "dewpoint_c": 16, "qnh_hpa": 1009, "visibility_km": 24, "rain_mmh": 0,
+                   "wind_10m": { "speed_mps": 4, "from_deg": 235 } },
+      "boundary_layer": { "surface_layer_m": 80, "top_m": 1300, "veer_deg": 20 },
+      "winds_aloft": [
+        { "alt_m": 1400, "speed_mps": 10, "from_deg": 250 },
+        { "alt_m": 5500, "speed_mps": 21, "from_deg": 265 },
+        { "alt_m": 11000, "speed_mps": 32, "from_deg": 275 }
+      ],
+      "layers": [
+        { "id": "towering_cumulus", "kind": "cumulonimbus", "base": "lcl", "thickness_m": 2400, "cover_oktas": 3, "cell_m": 3200, "lwc_g_m3": 0.55 }
       ]
     }
   ]

@@ -52,10 +52,12 @@ def array(group, kind):
 def material(group, powered=False):
     name = 'M_PannoniaPowered' if powered else 'M_Pannonia'+group
     path = DEST+'/'+name
-    if LIB.does_asset_exist(path):
-        LIB.delete_asset(path)
     arrays = {k:array(group,k) for k in 'ANO'}
-    mat = TOOLS.create_asset(name, DEST, u.Material, u.MaterialFactoryNew())
+    if LIB.does_asset_exist(path):
+        mat = LIB.load_asset(path)
+        MEL.delete_all_material_expressions(mat)
+    else:
+        mat = TOOLS.create_asset(name, DEST, u.Material, u.MaterialFactoryNew())
     if group=='R':
         mat.set_editor_property('blend_mode',u.BlendMode.BLEND_MASKED)
         mat.set_editor_property('two_sided',True)
@@ -72,6 +74,7 @@ def material(group, powered=False):
     nodes['Slice'] = expr(u.MaterialExpressionTextureCoordinate,coordinate_index=1)
     if group=='R':
         nodes['LocationCm'] = expr(u.MaterialExpressionWorldPosition)
+        nodes['RoadFilm'] = expr(u.MaterialExpressionScalarParameter,parameter_name='RoadFilm',default_value=0.)
     if group=='G':
         nodes['Tint'] = expr(u.MaterialExpressionVertexColor)
     if powered:
@@ -152,6 +155,18 @@ if(kind<=22.)
         float seam=nearby*(1.-smoothstep(.001,.018,min(st.x,st.y)));
         surface*=.89+.22*W.H(floor(slab))-.29*seam;
     }
+}
+// A single per-world water input on all paving, including the markings.
+// Accumulate in depressions. Keep drainage grain without changing opacity.
+if (RoadFilm>.0001)
+{
+    float basin=.62*W.N(metres*.24)+.38*W.N(metres*1.37);
+    float damp=saturate(RoadFilm*(.54+basin));
+    float pools=smoothstep(.56,.88,basin)*smoothstep(.63,1.,RoadFilm);
+    surface*=1.-float3(.37,.34,.3)*damp;
+    RoughOut=lerp(RoughOut, min(RoughOut,.30),damp);
+    RoughOut=lerp(RoughOut,.115,pools);
+    NormalOut=normalize(lerp(NormalOut,float3(0,0,1),.81*pools));
 }
 return surface;
 """

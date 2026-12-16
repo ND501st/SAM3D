@@ -1,0 +1,87 @@
+#include "simcore/surface_weather.hpp"
+#include "simcore/weather_data.hpp"
+#include "simcore/nav/movers.hpp"
+#include "test_framework.hpp"
+
+namespace {
+using namespace simcore;
+WeatherPreset Day(const char* id) {
+    WeatherPreset p;
+    std::string error;
+    SC_EXPECT(FindWeatherPreset(SIMCORE_DATA_DIR, id, p, &error));
+    return p;
+}
+SurfaceWeather AtHour(const WeatherPreset& p, double h) {
+    SkyClock clock;
+    clock.start_local_h = h;
+    return SurfaceAt(p, clock, 0.);
+}
+
+SC_TEST("surface weather: saturation, cold dawn and evaporating dew") {
+    SC_EXPECT_NEAR(surface_detail::SaturationKpa(20.), 2.338, .001);
+    const auto p = Day("clear");
+    const auto dawn = AtHour(p, 5.);
+    const auto noon = AtHour(p, 14.);
+    SC_EXPECT(dawn.temperature_c < noon.temperature_c && dawn.humidity_pct > noon.humidity_pct);
+    SC_EXPECT(dawn.dew_mmh > 0. && dawn.pavement_mm > noon.pavement_mm);
+    SC_EXPECT(noon.evaporation_mmh > dawn.evaporation_mmh && noon.visibility_km > dawn.visibility_km);
+    SC_EXPECT_NEAR(noon.visibility_km, p.visibility_km, .01);
+    SC_EXPECT_NEAR(AtHour(WeatherPreset{}, 5.).RoadPace(), 1., 1e-9);
+}
+
+SC_TEST("surface weather: a shower leaves a film and the soil drains more slowly") {
+    const auto p = Day("thunderstorm");
+    const auto clear = AtHour(p, 13.), storm = AtHour(p, 16.), after = AtHour(p, 17.5);
+    SC_EXPECT_NEAR(storm.rain_mmh, 19., 1e-9);
+    SC_EXPECT(storm.cover > clear.cover && storm.wind_factor > clear.wind_factor);
+    SC_EXPECT_NEAR(after.rain_mmh, 0., 1e-9);
+    SC_EXPECT(after.PavementWet() > 0. && after.SoilWet() > after.PavementWet());
+    SC_EXPECT(storm.TrackPace() < storm.RoadPace() && storm.RoadPace() < clear.RoadPace());
+    SC_EXPECT(storm.WalkingPace() < clear.WalkingPace() && storm.visibility_km < clear.visibility_km);
+    SkyClock clock;
+    clock.day_of_year = 287;
+    clock.start_local_h = 22.;
+    const auto other = SurfaceAt(p, clock, 19.5 * 3600.);
+    SC_EXPECT_NEAR(other.soil_mm, after.soil_mm, 1e-10);
+    SC_EXPECT_NEAR(other.pavement_mm, after.pavement_mm, 1e-10);
+    SC_EXPECT_NEAR(SurfaceAt(p, clock, 7200. - .01).fog, SurfaceAt(p, clock, 7200.).fog, 1e-4);
+}
+
+SC_TEST("surface weather: all presets are bounded, partial storm data rejected") {
+    std::vector<WeatherPreset> presets;
+    std::string error;
+    SC_EXPECT(LoadWeatherPresets(SIMCORE_DATA_DIR, presets, &error));
+    for (const auto& p : presets) for (int t = 0; t < 96; ++t) {
+        const auto w = AtHour(p, t * .25);
+        SC_EXPECT(w.humidity_pct > 0. && w.humidity_pct <= 100. && w.dewpoint_c <= w.temperature_c);
+        SC_EXPECT(w.SoilWet() >= 0. && w.SoilWet() <= 1. && w.PavementWet() >= 0. && w.PavementWet() <= 1.);
+        SC_EXPECT(w.visibility_km > 0. && w.cover >= 0. && w.cover <= 1.);
+    }
+    SC_EXPECT(!LoadWeatherPresetsJson(R"({"presets":[{"id":"a","name":"bad","source":"sam3d","confidence":"estimate",
+        "surface":{"temperature_c":8,"dewpoint_c":6,"visibility_km":12},"cycle":{"range_c":5,"peak_mmh":2}}]})", presets, &error));
+    SC_EXPECT(error.find("storm_hour") != std::string::npos);
+}
+
+SC_TEST("road weather: carry time across road and track, preserve stops, arrival and rail") {
+    nav::Mover m;
+    m.mobility = "truck";
+    m.route.path = {{0.,0.},{100.,0.},{150.,0.}};
+    m.route.stretches = {{"road",nav::Road::Main,"a",100.,10.},{"road",nav::Road::Track,"b",50.,10.}};
+    m.route.time_s = 20.;
+    m.depart_s = 2.;
+    auto train = m;
+    train.kind = "train";
+    const nav::TravelPace pace{.8,.5,.9};
+    nav::Movers::Advance(train, 24., 24., pace);
+    SC_EXPECT_NEAR(train.arrived_s, 22., 1e-9);
+    nav::Movers::Advance(m, 18.5, 18.5, pace);
+    SC_EXPECT_NEAR(m.arc_m, 110., 1e-9);
+    m.state = nav::MoverState::Halted;
+    m.halt_until_s = 23.;
+    nav::Movers::Advance(m, 22., 3.5, pace);
+    SC_EXPECT_NEAR(m.arc_m, 110., 1e-9);
+    nav::Movers::Advance(m, 42., 20., pace);
+    SC_EXPECT_NEAR(m.arrived_s, 39., 1e-9);
+    SC_EXPECT_NEAR(m.arc_m, 150., 1e-9);
+}
+}  // namespace

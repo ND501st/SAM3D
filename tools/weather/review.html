@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weather over Kesmark · Pannonia</title>
+<style>
+:root{color-scheme:dark;--bg:#0e181e;--ink:#f3efde;--muted:#a2b5b9;--line:#34454b;--dew:#89d5cd;--rain:#85bcef;--soil:#d6a683}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font:15px/1.42 'Segoe UI',system-ui,sans-serif;color:var(--ink)}
+main{width:min(1580px,94%);margin:0 auto 32px}header,nav,.row,.label,.key,footer{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header,.row,.label{justify-content:space-between}header{padding:18px 0;border-bottom:1px solid var(--line)}header h1,h2,p{margin:0}h1,h2{font:normal clamp(24px,2.6vw,39px)/1.18 Georgia,serif}h1 span{color:#98b2bb;font-style:italic}
+small,.caps{font:600 11px/1.4 'Segoe UI',sans-serif;color:var(--muted);text-transform:uppercase;letter-spacing:.14em}
+a{color:var(--dew);text-underline-offset:4px}nav{gap:4px}button{font:inherit;font-size:14px;cursor:pointer;color:var(--muted);background:none;border:1px solid transparent;padding:7px 12px;border-radius:4px}
+button:hover{color:white;border-color:var(--line)}button[aria-pressed=true]{background:var(--ink);color:#0c181c}
+.row{margin:14px 0}article{display:grid;grid-template-columns:minmax(0,1fr) 296px;gap:24px}
+figure{margin:0;min-width:0}#photo{display:block;width:100%;aspect-ratio:16/9;border-radius:5px;background:#1b2e37}
+aside{padding:2px 0;display:flex;flex-direction:column;gap:12px}#time{font:normal 52px/1 Georgia,serif;letter-spacing:-.03em}
+#scene{margin:8px 0;color:var(--dew)}.sub{font-size:13px;color:var(--muted)}
+dl{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:6px 12px;margin:0;font-variant-numeric:tabular-nums}
+dt{color:var(--muted)}dd{margin:0;text-align:right;font-size:18px}hr{width:100%;border:0;border-top:1px solid var(--line);margin:0}
+.bar{height:5px;border-radius:2px;background:#293b43;overflow:hidden;margin-top:6px}.bar i{height:100%;display:block}
+#roadFill{background:var(--rain)}#soilFill{background:var(--soil)}
+#timeline{display:flex;gap:5px;margin-top:10px;justify-content:space-between;overflow-x:auto}#timeline button{flex:1;padding:4px;font-size:13px;font-variant-numeric:tabular-nums}#timeline img{display:block;width:100%;min-width:56px;aspect-ratio:16/9;object-fit:cover;border-radius:2px;margin-bottom:4px}
+#timeline button[aria-pressed=true]{background:#84cfc3}#frame{margin-top:8px;line-height:1.5}
+.chart{border-block:1px solid var(--line);margin:20px 0;padding:18px 0 6px}.chart h2{font-size:22px}
+.key{font-size:13px;gap:18px}.key span::before{content:'';display:inline-block;background:currentColor;width:11px;height:3px;margin:0 6px 3px 0}
+svg{display:block;width:100%;height:145px;overflow:visible;cursor:crosshair}#readout{margin:7px 0;min-height:19px;font-variant-numeric:tabular-nums}
+footer{align-items:start;justify-content:space-between}footer p{max-width:950px}
+@media(max-width:960px){article{grid-template-columns:1fr}aside{display:grid;grid-template-columns:1fr 1fr;gap:16px}aside hr{display:none}.row{align-items:start}#timeline button{padding:2px}#time{font-size:38px}}
+@media(max-width:530px){button{padding:6px}aside{grid-template-columns:1fr}.key{gap:7px}main{width:93%}}
+#compareLabel{font-size:14px;color:var(--muted)}input{accent-color:var(--dew)}
+#stage{position:relative;--position:50%;border-radius:5px;overflow:hidden}
+#reference,#slide{position:absolute;inset:0;width:100%;height:100%;margin:0}
+#reference{clip-path:inset(0 calc(100% - var(--position)) 0 0)}
+#slide{opacity:0;cursor:ew-resize;touch-action:pan-y}
+#comparison:focus-within #handle{outline:2px solid var(--dew)}
+#handle{position:absolute;left:var(--position);margin-left:-1px;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 3px #111}
+#handle:after{content:'↔';position:absolute;top:50%;left:1px;transform:translate(-50%,-50%);border-radius:100%;background:white;color:#173341;font-size:20px;text-align:center;line-height:34px;width:34px}
+#comparison small{position:absolute;top:10px;color:white;background:#081118ba;padding:7px 10px;border-radius:3px;letter-spacing:.1em}
+#left{left:10px}#right{right:10px}
+</style>
+<main>
+<header><div><small>Pannonia &nbsp; / &nbsp; Landscape study</small><h1>Weather <span>over Kesmark</span></h1></div><small>15 October &nbsp;·&nbsp; Local time &nbsp;·&nbsp; Unreal 5.8</small></header>
+<div class="row"><nav aria-label="Day"><button data-mode="fair">Fair cumulus</button><button data-mode="storm">Afternoon storm</button><button data-mode="lean">Storm · reduced cost</button></nav>
+<label id="compareLabel"><input type="checkbox" id="compare"> Compare skies and surfaces</label>
+<nav aria-label="Camera"><button data-view="valley">Over the fields</button><button data-view="road">Lazne road</button></nav></div>
+<article>
+<figure>
+<div id="stage">
+<a id="full" target="_blank"><img id="photo" alt=""></a>
+<div id="comparison" hidden><img alt="" id="reference"><small id="left"></small><small id="right"></small>
+<div id="handle"></div><input type="range" min="0" max="100" value="50" aria-label="Width of comparison image" id="slide"></div>
+</div>
+<nav id="timeline" aria-label="Local time"></nav>
+<div class="label sub" id="frame"><span>Use ← → to change time. Drag the divider to compare. <a id="original" target="_blank">Open selected image</a></span><span id="gpu"></span></div></figure>
+<aside aria-live="polite">
+<div><div id="time"></div><h2 id="scene"></h2><p class="sub" id="sun"></p></div>
+<hr>
+<dl id="air"></dl>
+<hr>
+<div><div class="label"><span>Road film</span><span id="roadValue"></span></div><div class="bar"><i id="roadFill"></i></div>
+<div class="label" style="margin-top:12px"><span>Soil water</span><span id="soilValue"></span></div><div class="bar"><i id="soilFill"></i></div>
+<p class="sub" style="margin-top:9px">Percent of modelled storage capacity.</p></div>
+<hr><div><small>Travel pace · % of dry speed</small><dl style="margin-top:6px" id="speed"></dl></div>
+</aside></article>
+<section class="chart"><div class="label"><h2>From midnight to midnight</h2>
+<div class="key"><span style="color:var(--dew)">Humidity</span><span style="color:var(--rain)">Road film</span><span style="color:var(--soil)">Soil water</span><span style="color:#8999ad">Rain</span></div></div>
+<p class="sub" id="readout"></p>
+<svg id="trend" viewBox="0 0 1000 140" preserveAspectRatio="none" role="img" aria-label="Surface moisture, humidity and rainfall through the day"></svg>
+</section>
+<footer class="sub"><p>Values are simulation estimates for the whole district. The blue-grey fill shows rain on a 0–20 mm/h scale. The three lines run from 0 to 100%. Reduced cost keeps the same weather with volumetric fog and cloud shadows disabled. These stills vary the sky and ground at fixed camera locations. Individual falling drops, thunder and lightning are outside this pass.</p><a href="Pannonia-Weather.csv" download>Download timings and conditions</a></footer>
+</main>
+<script>
+const study=__STUDY__
+const el=id=>document.getElementById(id), modes=[...document.querySelectorAll('[data-mode]')],views=[...document.querySelectorAll('[data-view]')]
+let mode='storm',view='road',index=4
+const showTime=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')
+const pct=x=>Math.round(x)+'%'
+const pairs=rows=>rows.map(([k,v])=>'<dt>'+k+'</dt><dd>'+v+'</dd>').join('')
+const buttons=study.minutes.map((t,i)=>{const b=document.createElement('button');b.onclick=()=>{index=i;render()};el('timeline').append(b);return b})
+const records=()=>study.records.filter(r=>r.mode===mode && r.view===view)
+const x=t=>40+t*944/1440
+function note(r){el('readout').textContent=showTime(r.minute)+'    ·    '+pct(r.humidity_pct)+' humidity    ·    '+pct(r.road_pct)+' on roads    ·    '+pct(r.soil_pct)+' in soil    ·    '+r.rain_mmh.toFixed(1)+' mm/h rain'}
+function plot(r){
+ const a=study.curves[study.profiles[mode]]
+ const pts=(key,k=1)=>a.map(p=>x(p.minute).toFixed(1)+','+(113-k*p[key]).toFixed(1)).join(' ')
+ let code='<g stroke="#31444d" fill="#9fb5bd" font-size="12">'
+ for(let n=0;n<=100;n+=50)code+='<path d="M40 '+(113-n)+'H984"/><text x="0" y="'+(117-n)+'" stroke="none">'+n+'%</text>'
+ for(let h=0;h<=24;h+=3)code+='<text x="'+x(h*60)+'" y="134" text-anchor="middle" stroke="none">'+String(h).padStart(2,'0')+'</text>'
+ code+='</g><polygon points="40,113 '+pts('rain_mmh',5)+' 984,113" fill="#637589" opacity=".55"/>'
+ for(const [k,c] of [['humidity_pct','#89d5cd'],['road_pct','#85bcef'],['soil_pct','#d6a683']])code+='<polyline fill="none" stroke-width="2.1" stroke="'+c+'" points="'+pts(k)+'"/>'
+ el('trend').innerHTML=code+'<path stroke="#f3efde" stroke-width="1.4" d="M'+x(r.minute)+' 6v112"/>'
+ note(r)
+}
+function render(){
+ const rows=records(),r=rows[index]
+ modes.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)))
+ views.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)))
+ buttons.forEach((b,i)=>{b.innerHTML='<img alt="" src="'+rows[i].src+'">'+showTime(rows[i].minute);b.setAttribute('aria-pressed',String(i===index))})
+ el('photo').src=el('full').href=el('original').href=r.src
+ const other=mode==='storm'?'fair':'storm'
+ const names={storm:'Storm day',fair:'Fair weather',lean:'Reduced cost'}
+ el('left').textContent=names[other]
+ el('right').textContent=names[mode]
+ el('reference').src=study.records.find(a=>a.mode===other&&a.view===view&&a.minute===r.minute).src
+ el('reference').alt=names[other]+' at '+showTime(r.minute)
+ el('comparison').hidden=!el('compare').checked
+ el('photo').alt=(view==='road'?'Lazne road':'Looking west over the fields')+' at '+showTime(r.minute)+' in '+study.profiles[mode]
+ el('time').textContent=showTime(r.minute)
+ el('scene').textContent=r.rain_mmh>10?'Downpour':r.rain_mmh>.05?'Rain':r.sun_deg< -6?'After dark':r.sun_deg<6?(r.minute<720?'First light':'Evening light'):r.minute<720?'Morning':'Afternoon'
+ el('sun').textContent='Solar elevation '+r.sun_deg.toFixed(1)+'°'
+ el('gpu').textContent='GPU '+r.gpu_ms.toFixed(2)+' ms   ·   '+r.samples+' frames'
+ el('air').innerHTML=pairs([['Temperature',r.temperature_c.toFixed(1)+' °C'],['Dew point',r.dewpoint_c.toFixed(1)+' °C'],['Humidity',pct(r.humidity_pct)],['Visibility',r.visibility_km.toFixed(1)+' km'],['Cloud cover',pct(r.cloud_pct)],['Rain',r.rain_mmh.toFixed(1)+' mm/h']])
+ for(const k of ['road','soil'])el(k+'Value').textContent=el(k+'Fill').style.width=pct(r[k+'_pct'])
+ el('speed').innerHTML=pairs([['Road',pct(100*r.road_pace)],['Track',pct(100*r.track_pace)],['Walking',pct(100*r.walk_pace)]])
+ plot(r)
+}
+modes.forEach(b=>b.onclick=()=>{mode=b.dataset.mode;render()})
+views.forEach(b=>b.onclick=()=>{view=b.dataset.view;render()})
+const minuteAt=e=>Math.max(0,Math.min(1439,(((e.clientX-el('trend').getBoundingClientRect().left)/el('trend').getBoundingClientRect().width)*1000-40)*1440/944))
+const closest=(a,t)=>a.reduce((i,v,j)=>Math.abs(v-t)<Math.abs(a[i]-t)?j:i,0)
+el('trend').onpointermove=e=>{const a=study.curves[study.profiles[mode]];note(a[closest(a.map(p=>p.minute),minuteAt(e))])}
+el('trend').onpointerleave=()=>note(records()[index])
+el('trend').onclick=e=>{index=closest(study.minutes,minuteAt(e));render()}
+el('compare').onchange=render
+el('slide').oninput=e=>el('stage').style.setProperty('--position',e.target.value+'%')
+document.onkeydown=e=>{if(e.target!==el('slide')&&['ArrowLeft','ArrowRight'].includes(e.key)){index=(index+(e.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length;render()}}
+render()
+</script></html>
