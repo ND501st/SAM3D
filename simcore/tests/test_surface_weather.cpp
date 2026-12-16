@@ -151,4 +151,60 @@ SC_TEST("front: distant strikes use rain at the source and delayed thunder") {
     SC_EXPECT(*std::max_element(samples.begin(), samples.end()) > 3000);
     SC_EXPECT(samples.front() == 0 && std::abs(samples.back()) < 10);
 }
+SC_TEST("rain lattice: east/north UV orientation, different water stores and stable recentering") {
+    const auto p = Day("thunderstorm");
+    SkyClock clock;
+    clock.start_local_h = 15.5;  // the leading edge crosses this window
+    const auto flat = [](double e, double n, double& h) {
+        h = 100. + e * .01 + n * .02;
+        return WeatherSite{e,n};
+    };
+    storm::WeatherGrid a(1499.,-1499.,false), b(1501.,-1501.,false), lean(1501.,-1501.,true);
+    for (auto* window : {&a,&b,&lean}) window->Fill(p,clock,0.,flat);
+    const auto sample = a.At(10500.,-4500.);
+    const WeatherSite location{10500.,-4500.};
+    const auto reference = SurfaceAt(p,clock,0.,&location);
+    SC_EXPECT_NEAR(sample.soil,reference.SoilWet(),1e-10);
+    SC_EXPECT_NEAR(sample.road,reference.PavementWet(),1e-10);
+    SC_EXPECT_NEAR(sample.rain_mmh,lean.At(10500.,-4500.).rain_mmh,1e-10);
+    SC_EXPECT_NEAR(a.At(1234.,-472.).height_m,102.9,1e-9);
+    double min_road = 1., max_road = 0., greatest_gap = 0.;
+    for (const auto& c : a.cells) {
+        SC_EXPECT(c.ceiling_m > c.height_m);
+        min_road = std::min(min_road,c.road);
+        max_road = std::max(max_road,c.road);
+        greatest_gap = std::max(greatest_gap,std::abs(c.road - c.soil));
+    }
+    SC_EXPECT(max_road-min_road > .5 && greatest_gap > .2);
+    for (int i = -80; i <= 80; ++i) {
+        const auto l = a.At(i*112.,-i*96.), r = b.At(i*112.,-i*96.);
+        SC_EXPECT_NEAR(l.road,r.road,1e-10);
+        SC_EXPECT_NEAR(l.soil,r.soil,1e-10);
+        SC_EXPECT_NEAR(l.rain_mmh,r.rain_mmh,1e-10);
+    }
+}
+
+SC_TEST("rain lattice: clamp edges and replace the previous storm after a seek") {
+    SkyClock clock;
+    clock.start_local_h = 15.5;
+    storm::WeatherGrid grid(-1500., 1500., true);
+    SC_EXPECT_NEAR(grid.east_m,-3000.,1e-10);
+    SC_EXPECT_NEAR(grid.north_m,3000.,1e-10);
+    const auto terrain = [](double e, double n, double& h) {
+        h = 100. + e * .001 + n * .002;
+        return WeatherSite{e,n};
+    };
+    grid.Fill(Day("thunderstorm"),clock,0.,terrain);
+    SC_EXPECT_NEAR(grid.At(1.e6,-1.e6).height_m,88.,1e-9);
+    SC_EXPECT_NEAR(grid.At(-1.e6,1.e6).height_m,118.,1e-9);
+    double rain = 0.;
+    for (const auto& cell : grid.cells) rain += cell.rain_mmh;
+    SC_EXPECT(rain > 1.);
+    grid.Fill(Day("fair_cumulus"),clock,-5400.,terrain);
+    SC_EXPECT(grid.cells.size() == 441);
+    for (const auto& cell : grid.cells) {
+        SC_EXPECT_NEAR(cell.rain_mmh,0.,1e-10);
+        SC_EXPECT_NEAR(cell.road,0.,1e-10);
+    }
+}
 }  // namespace

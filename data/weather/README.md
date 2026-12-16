@@ -29,4 +29,6 @@ See the [weather roadmap](../../docs/scenery/WEATHER_ROADMAP.md) for scope, mate
 
 At other locations the peak can come earlier or later. Wind direction sets front travel. Local bands can leave one road dry while a neighbouring road is wet. A nearby strike may produce thunder even when the observer is out of the rain. Use `-SimNoLightning` to suppress flashes and the visible bolt while keeping the sound. The `-SimLeanSky` setting also cuts the number of rain ribbons and disables local fog volumes and light shafts.
 
-Run `./tools/weather/study.ps1 -Phase ribbons` once on an existing installation to generate the new translucent rain and lightning material. See the [comparison procedure](../../docs/scenery/WEATHER_ROADMAP.md) for the gallery and rain map.
+The full sky samples wet ground at 750 m spacing. Reduced cost uses 1.5 km spacing and omits distant rain curtains. Both modes keep the local rain and separate road and soil stores. The camera reads exact conditions and the surfaces interpolate between samples.
+
+With the editor closed and `UE_ROOT` set, run `./tools/weather/study.ps1 -Phase materials` once on an existing installation to update the storm, ground and road shaders together. See the [comparison procedure](../../docs/scenery/WEATHER_ROADMAP.md) for the gallery and rain map.

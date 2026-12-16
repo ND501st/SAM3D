@@ -74,6 +74,9 @@ def material(group, powered=False):
     nodes['Slice'] = expr(u.MaterialExpressionTextureCoordinate,coordinate_index=1)
     if group=='R':
         nodes['LocationCm'] = expr(u.MaterialExpressionWorldPosition)
+        nodes['WeatherEN'] = expr(u.MaterialExpressionVectorParameter,parameter_name='WeatherEN',default_value=u.LinearColor(0.,0.,0.,0.))
+        nodes['WeatherAtlas'] = expr(u.MaterialExpressionTextureObjectParameter,parameter_name='WeatherAtlas',
+                                    texture=LIB.load_asset('/Engine/EngineResources/WhiteSquareTexture'))
         nodes['RoadFilm'] = expr(u.MaterialExpressionScalarParameter,parameter_name='RoadFilm',default_value=0.)
     if group=='G':
         nodes['Tint'] = expr(u.MaterialExpressionVertexColor)
@@ -158,11 +161,17 @@ if(kind<=22.)
 }
 // A single per-world water input on all paving, including the markings.
 // Accumulate in depressions. Keep drainage grain without changing opacity.
-if (RoadFilm>.0001)
+float localFilm = RoadFilm;
+if (WeatherEN.z > 0.) {
+    float2 wx = (metres.yx - WeatherEN.xy) * WeatherEN.z;
+    float weight = 1.-smoothstep(.41,.486,max(abs(wx.x),abs(wx.y)));
+    localFilm = lerp(localFilm, WeatherAtlas.SampleLevel(WeatherAtlasSampler, saturate(.5+wx), 0).g, weight);
+}
+if (localFilm>.0001)
 {
     float basin=.62*W.N(metres*.24)+.38*W.N(metres*1.37);
-    float damp=saturate(RoadFilm*(.54+basin));
-    float pools=smoothstep(.56,.88,basin)*smoothstep(.63,1.,RoadFilm);
+    float damp=saturate(localFilm*(.54+basin));
+    float pools=smoothstep(.56,.88,basin)*smoothstep(.63,1.,localFilm);
     surface*=1.-float3(.37,.34,.3)*damp;
     RoughOut=lerp(RoughOut, min(RoughOut,.30),damp);
     RoughOut=lerp(RoughOut,.115,pools);

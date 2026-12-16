@@ -65,7 +65,7 @@ footer{align-items:start;justify-content:space-between}footer p{max-width:950px}
 <hr>
 <div><div class="label"><span>Road film</span><span id="roadValue"></span></div><div class="bar"><i id="roadFill"></i></div>
 <div class="label" style="margin-top:12px"><span>Soil water</span><span id="soilValue"></span></div><div class="bar"><i id="soilFill"></i></div>
-<p class="sub" style="margin-top:9px">Percent of modelled storage capacity.</p></div>
+<p class="sub" style="margin-top:9px">Percent of modelled storage capacity.<br><span id="surface"></span></p></div>
 <hr><div><small>Local pace estimate · % of dry speed</small><dl style="margin-top:6px" id="speed"></dl></div>
 </aside></article>
 <section class="chart"><div class="label"><h2>From midnight to midnight</h2>
@@ -81,17 +81,18 @@ footer{align-items:start;justify-content:space-between}footer p{max-width:950px}
 <a id="dayView" target="_blank"><img id="day" style="width:100%" alt="The hollow at 09:30">09:30</a></div>
 </section>
 <section id="front">
-<div><svg viewBox="0 0 410 410" role="img" aria-label="Simulated rainfall in the Kesmark district, north up">
+<div><svg viewBox="0 0 410 410" role="img" aria-label="Rain and retained water in the Kesmark district, north up">
 <g id="cells"></g>
 <path d="M105 0V410 M205 0V410 M305 0V410 M0 105H410 M0 205H410 M0 305H410" stroke="#b5d2d2" opacity=".2"/>
 <g fill="#fff" stroke="#10232c" stroke-width="3" paint-order="stroke" font-size="14">
 <text x="14" y="23">N ↑</text><circle cx="255" cy="250" r="4"/><text x="244" y="246" text-anchor="end">Fields</text>
 <circle cx="298" cy="270" r="4"/><text x="307" y="276">Road</text>
 <text x="16" y="395">10 km</text></g><path d="M16 371v4h100v-4" stroke="#fff" fill="none"/></svg>
-<div id="key"></div><div class="label sub"><span>Dry</span><span>5</span><span>10</span><span>15</span><span>20 mm/h</span></div></div>
+<div id="key"></div><div class="label sub" id="scale"><span>Dry</span><span>5</span><span>10</span><span>15</span><span>20 mm/h</span></div></div>
 <div><small>Storm day · Kesmark · 40 km across</small>
-<h2>Rain crossing the district</h2>
-<p class="sub">The front moves from the southwest. Each square shows the modelled rain at one point, sampled every five minutes. The two markers locate the cameras.</p>
+<h2>From rainfall to wet ground</h2>
+<nav aria-label="District weather layer"><button id="rainLayer">Rain</button><button id="roadLayer">Road film</button><button id="soilLayer">Soil water</button></nav>
+<p class="sub">The front moves from the southwest. Switch layers to follow the water left behind. The map samples the storm every five minutes at 1 km intervals on level ground. The camera readings above include local terrain.</p>
 <div class="row"><span id="rainTime"></span><button id="playRain" style="border-color:var(--line)">Play front</button></div>
 <input type="range" id="scrub" min="0" max="72" aria-label="Time of the storm">
 <div class="label sub"><span>13:00</span><span>16:00</span><span>19:00</span></div>
@@ -100,7 +101,7 @@ footer{align-items:start;justify-content:space-between}footer p{max-width:950px}
 <p class="sub">The game delays the sound by distance. This preview starts at the first audible crack.</p>
 <audio controls preload="none" src="Pannonia-Thunder.wav"></audio></div>
 </section>
-<footer class="sub"><p>Values are estimates at the camera. The blue-grey fill shows rain on a 0–20 mm/h scale. The three lines run from 0 to 100%. Reduced cost keeps the same weather with volumetric fog and cloud shadows disabled. The study freezes local conditions at two camera locations. At 15:42 and 16:28 the storm views capture the instant of a strike.</p><a href="Pannonia-Weather.csv" download>Download timings and conditions</a></footer>
+<footer class="sub"><p>Values are estimates at the camera. The blue-grey fill shows rain on a 0–20 mm/h scale. The three lines run from 0 to 100%. Reduced cost uses a coarser wetness grid and skips volumetric fog, cloud shadows and distant rain curtains. The study freezes conditions at three locations. At 15:42 and 16:28 the storm views capture the instant of a strike.</p><a href="Pannonia-Weather.csv" download>Download timings and conditions</a></footer>
 </main>
 <script>
 const study=__STUDY__
@@ -127,14 +128,20 @@ function plot(r){
 const ramp=[[19,39,47],[59,130,149],[100,200,188],[242,202,121],[242,130,92]]
 const tint=v=>{const i=Math.min(3,Math.floor(v/50)),f=Math.min(1,v/50-i);return 'rgb('+ramp[i].map((c,j)=>Math.round(c*(1-f)+ramp[i+1][j]*f)).join(',')+')'}
 const palette=Array.from({length:201},(_,i)=>tint(i))
-let timer
+let timer,layer=0
+const layers=['rainLayer','roadLayer','soilLayer'].map(el)
+layers.forEach((b,k)=>b.onclick=()=>{layer=k;drawFront(Number(el('scrub').value))})
 function stopRain(){clearInterval(timer);timer=null;el('playRain').textContent='Play front'}
 function drawFront(i){
- const [t,...a]=study.grid[i]
+ const t=study.grid[i][0]
+ const a=layer?study.storage[i].filter((_,j)=>j>0 && (j-1)%2===layer-1):study.grid[i].slice(1)
+ layers.forEach((b,k)=>b.setAttribute('aria-pressed',String(k===layer)))
+ el('scale').innerHTML=(layer?['Dry','25','50','75','100%']:['Dry','5','10','15','20 mm/h']).map(x=>'<span>'+x+'</span>').join('')
+ const unit=v=>layer?pct(v):(v/10).toFixed(1)+' mm/h'
  el('scrub').value=i
  el('rainTime').textContent=showTime(t)
- el('cells').innerHTML=a.map((v,k)=>v?'<rect width="10.1" height="10.1" x="'+k%41*10+'" y="'+Math.floor(k/41)*10+'" fill="'+palette[Math.min(200,v)]+'"/>':'').join('')
- el('rainInfo').textContent='Nearest samples   ·   Road '+(a[26*41+29]/10).toFixed(1)+' mm/h   ·   Fields '+(a[25*41+25]/10).toFixed(1)+' mm/h'
+ el('cells').innerHTML=a.map((v,k)=>v?'<rect width="10.1" height="10.1" x="'+k%41*10+'" y="'+Math.floor(k/41)*10+'" fill="'+palette[Math.min(200,layer?2*v:v)]+'"/>':'').join('')
+ el('rainInfo').textContent='Nearest samples   ·   Road '+unit(a[26*41+29])+'   ·   Fields '+unit(a[25*41+25])
  const s=study.strikes.find(e=>e[0]===(view==='road'?9337:5000)&&e[1]>=t*60)
  el('eventInfo').textContent=s?'Next strike audible from the '+(view==='road'?'road':'fields')+' at '+showTime(Math.floor(s[1]/60))+':'+String(s[1]%60).padStart(2,'0')+' local time. Distance '+(s[4]/1000).toFixed(1)+' km. Thunder follows '+s[5].toFixed(1)+' seconds later.':'No more nearby strikes in this study.'
 }
@@ -163,6 +170,7 @@ function render(){
  el('gpu').textContent='GPU '+r.gpu_ms.toFixed(2)+' ms   ·   '+r.samples+' frames'
  el('air').innerHTML=pairs([['Temperature',r.temperature_c.toFixed(1)+' °C'],['Dew point',r.dewpoint_c.toFixed(1)+' °C'],['Humidity',pct(r.humidity_pct)],['Visibility',r.visibility_km.toFixed(1)+' km'],['Cloud cover',pct(r.cloud_pct)],['Rain',r.rain_mmh.toFixed(1)+' mm/h']])
  for(const k of ['road','soil'])el(k+'Value').textContent=el(k+'Fill').style.width=pct(r[k+'_pct'])
+ el('surface').textContent=r.grid_side?'Ground grid at camera · '+pct(r.grid_road_pct)+' road / '+pct(r.grid_soil_pct)+' soil':''
  el('speed').innerHTML=pairs([['Road',pct(100*r.road_pace)],['Track',pct(100*r.track_pace)],['Walking',pct(100*r.walk_pace)]])
  plot(r)
  stopRain();drawFront(Math.min(72,Math.max(0,Math.round((r.minute-780)/5))))

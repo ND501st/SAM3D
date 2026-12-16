@@ -48,9 +48,12 @@ def capture(tag, mode, curves):
     if mode != 'fair':
         assert 'Storm precipitation sheltered=0 quads=' in log and 'Storm event slot=' in log
     observations = {}
+    grid = None
     site = None
     values = None
     for line in log.splitlines():
+        if 'Rain grid time=' in line:
+            grid = {k:float(v) for k,v in re.findall(r'([a-z]+)=([-0-9.]+)',line)}
         if 'Storm site ' in line:
             site = tuple(line.split('Storm site ')[1].split())
         if 'Weather ' + MODES[mode] + ' hour=' in line and site:
@@ -72,7 +75,16 @@ def capture(tag, mode, curves):
                                      ('rain','rain_mmh',1), ('cloud','cloud_pct',100),
                                      ('road','road_pct',100), ('soil','soil_pct',100)]:
             assert abs(values[label]*factor-day[minute][field]) < .075, (mode,minute,label,values[label],day[minute][field])
-        observations[minute,view] = day[minute]
+        assert grid and grid['time'] == minute*60 and grid['bindings'] >= 2, (mode, view, minute, grid)
+        assert grid['side'] == (21 if mode == 'lean' else 41)
+        assert mode == 'storm' or grid['curtains'] == 0
+        assert 0 <= grid['soil'] <= 1 and 0 <= grid['road'] <= 1
+        observations[minute,view] = dict(
+            day[minute], grid_side=int(grid['side']),
+            grid_road_pct=round(100*grid['road'],1), grid_soil_pct=round(100*grid['soil'],1),
+            grid_rain_mmh=grid['rain'], curtain_columns=int(grid['curtains']),
+            grid_worker_ms=grid['worker'], grid_publish_ms=grid['publish'])
+        grid = None
     assert len(observations) == 2 * len(MINUTES) + 2, (mode, observations.keys())
     records = []
     for t in MINUTES:
@@ -90,6 +102,9 @@ def capture(tag, mode, curves):
             assert cost['view'] == stem and cost['samples'] > 0 and cost['gpu_ms'] > 0
             records.append(dict(mode=mode, view=view, minute=t, src=filename.relative_to(OUT).as_posix(),
                                 **observations[t, view], **{k:v for k,v in cost.items() if k!='view'}))
+    wet = sum(row['curtain_columns'] > 0 for row in records)
+    assert (wet > 0) == (mode == 'storm')
+    print(mode, wet, 'curtain views', *(f"{k} {median(r[k] for r in records):.3f}" for k in ['grid_worker_ms','grid_publish_ms']))
     print(mode, len(records), 'frames', *(f"{key} {median(row[key] for row in records):.2f}" for key in ['gpu_ms','game_ms','render_ms']))
     return records
 
@@ -104,6 +119,13 @@ def build(tag):
         writer.writerows(records)
     with (BUILD/'field.csv').open() as source:
         grid = [list(map(int, row)) for row in csv.reader(source)]
+    with (BUILD/'storage.csv').open() as source:
+        storage = [list(map(int, row)) for row in csv.reader(source)]
+    assert len(storage) == len(grid)
+    for wet, rain in zip(storage, grid):
+        assert len(wet) == 3363 and wet[0] == rain[0]
+        assert min(wet[1:]) >= 0 and max(wet[1:]) <= 100
+    assert any(max(row[1::2]) - min(row[1::2]) > 50 for row in storage)
     with (BUILD/'strikes.csv').open() as source:
         strikes = [list(map(float, row)) for row in csv.reader(source)]
     assert len(grid) == 73 and all(len(row) == 1682 for row in grid)
@@ -111,7 +133,7 @@ def build(tag):
         audio.setparams((1, 2, 24000, 0, 'NONE', ''))
         audio.writeframes((BUILD/'thunder.pcm').read_bytes())
     doc = Path(__file__).with_name('review.html').read_text(encoding='utf8')
-    payload = dict(records=records, curves=curves, grid=grid, strikes=strikes, profiles=MODES, minutes=MINUTES)
+    payload = dict(records=records, curves=curves, grid=grid, storage=storage, strikes=strikes, profiles=MODES, minutes=MINUTES)
     (OUT/'Pannonia-Weather.html').write_text(doc.replace('__STUDY__',json.dumps(payload, separators=(',',':'))), encoding='utf8')
 
 

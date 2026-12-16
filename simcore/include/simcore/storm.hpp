@@ -1,9 +1,65 @@
 // Procedural scenery events. Coordinates in map metres, times in local seconds.
 #pragma once
+#include <vector>
 #include "simcore/surface_weather.hpp"
 
 namespace simcore {
 namespace storm {
+
+// A small travelling window onto a fixed, east/north weather lattice.
+// Centres snap to a common multiple of both pitches. Neighbouring windows
+// therefore reuse exactly the same world samples in their overlap.
+struct WeatherGrid {
+    struct Cell {
+        double soil = 0., road = 0., rain_mmh = 0., height_m = 0., ceiling_m = 0.;
+    };
+    double east_m, north_m, pitch_m;
+    int side;
+    std::vector<Cell> cells;
+
+    WeatherGrid(double e, double n, bool lean)
+        : east_m(3000. * std::round(e / 3000.)), north_m(3000. * std::round(n / 3000.)),
+          pitch_m(lean ? 1500. : 750.), side(lean ? 21 : 41) {}
+
+    template<class SiteAt>
+    void Fill(const WeatherPreset& preset, const SkyClock& clock, double time_s, SiteAt site_at) {
+        cells.resize(static_cast<std::size_t>(side * side));
+        const CloudLayerDef* deck = nullptr;
+        for (const auto& layer : preset.layers)
+            if (!deck || layer.cover_oktas > deck->cover_oktas) deck = &layer;
+        for (int y = 0; y < side; ++y) for (int x = 0; x < side; ++x) {
+            auto& c = cells[static_cast<std::size_t>(y * side + x)];
+            const auto site = site_at(east_m + (x - side / 2) * pitch_m, north_m + (y - side / 2) * pitch_m, c.height_m);
+            const auto w = SurfaceAt(preset, clock, time_s, &site);
+            c.soil = w.SoilWet();
+            c.road = w.PavementWet();
+            c.rain_mmh = w.rain_mmh;
+            c.ceiling_m = c.height_m + 1250.;
+            if (deck) c.ceiling_m = deck->base_from_lcl
+                ? c.height_m + std::max(380., LiftingCondensationHeightM(w.temperature_c, w.dewpoint_c))
+                : std::max(c.height_m + 80., deck->base_m);
+        }
+    }
+
+    // Same bilinear weights as sampling the texture at .5 + offset / (side * pitch).
+    Cell At(double e, double n) const {
+        if (cells.empty()) return {};
+        const double u = std::clamp((e - east_m) / pitch_m + side / 2, 0., double(side - 1));
+        const double v = std::clamp((n - north_m) / pitch_m + side / 2, 0., double(side - 1));
+        const int x = std::min(int(u), side - 2), y = std::min(int(v), side - 2);
+        Cell out;
+        for (int j = 0; j < 2; ++j) for (int i = 0; i < 2; ++i) {
+            const auto& c = cells[static_cast<std::size_t>((y + j) * side + x + i)];
+            const double f = (i ? u - x : 1. - (u - x)) * (j ? v - y : 1. - (v - y));
+            out.soil += f * c.soil;
+            out.road += f * c.road;
+            out.rain_mmh += f * c.rain_mmh;
+            out.height_m += f * c.height_m;
+            out.ceiling_m += f * c.ceiling_m;
+        }
+        return out;
+    }
+};
 
 inline unsigned Mix(unsigned n) {
     n ^= n >> 16;

@@ -2,6 +2,7 @@
 import argparse
 import csv
 import math
+from datetime import datetime
 from pathlib import Path
 import re
 from statistics import median
@@ -9,14 +10,39 @@ from statistics import median
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def check(tag):
+def read_frames(tag):
+    assert re.fullmatch(r'[A-Za-z0-9_-]+', tag)
+    files = list((ROOT/'out'/tag/'drive').glob('*.csv'))
+    assert len(files) == 1
+    with files[0].open(encoding='utf-8-sig') as stream:
+        return [{key: float(value) for key, value in rec.items()} for rec in csv.DictReader(stream)]
+
+
+def compare(rows, baseline):
+    old = max(read_frames(baseline), key=lambda r:r['wall_ms'])
+    def close(r):
+        return math.hypot(r['east_m']-old['east_m'], r['north_m']-old['north_m']) <= 20.
+    window = [r for r in rows if close(r)]
+    assert window, 'Route missed previous peak'
+    print(f"Within 20 m of {baseline} peak ({old['east_m']:.0f}, {old['north_m']:.0f})",
+          f"previous {old['wall_ms']:.2f} ms, now {max(r['wall_ms'] for r in window):.2f} ms")
+
+
+def check(tag, baseline=None):
     assert re.fullmatch(r'[A-Za-z0-9_-]+', tag)
     log = (ROOT/'build/sky'/tag/'drive.log').read_text(encoding='utf8', errors='replace')
     assert 'Foliage travel complete (1 routes)' in log
     assert '0 stale placements' in log and 'Weather thunderstorm' in log
     assert not re.search('fatal error:|ensure condition failed|failed to compile material', log, re.I)
+    incremental = bool(re.search(r'-ExecCmds="?gc\.AllowIncrementalReachability', log))
+    if incremental:
+        for name, expected in [('AllowIncrementalReachability', '1'), ('AllowIncrementalGather', '1'),
+                               ('IncrementalReachabilityTimeLimit', '0.002')]:
+            assert f'gc.{name} = "{expected}"' in log, f'Unconfirmed incremental GC setting {name}'
+        print('Confirmed incremental collection settings')
     rates = re.findall(r'Storm precipitation sheltered=0 quads=1152 rate=([.0-9]+)', log)
     assert any(float(rate) > 0.08 for rate in rates), 'No live rain'
+    print('Outdoor rain min / max (mm/h)', min(map(float, rates)), max(map(float, rates)))
     events = re.findall(r'Storm event slot=(\d+) range=(\d+)m delay=([.0-9]+)s flash=(\d)', log)
     echoes = re.findall(r'Storm thunder at ([.0-9]+) s, range (\d+) m, due ([.0-9]+)', log)
     assert events and echoes, 'No live thunder'
@@ -25,10 +51,7 @@ def check(tag):
     late = [float(actual) - float(due) for actual, _, due in echoes]
     assert min(late) >= -.001 and max(late) < .5
     print(f'{len(events)} strikes, {len(echoes)} thunder starts, max lateness {max(late)*1000:.0f} ms')
-    files = list((ROOT/'out'/tag/'drive').glob('*.csv'))
-    assert len(files) == 1
-    with files[0].open(encoding='utf-8-sig') as stream:
-        rows = [{key: float(value) for key, value in rec.items()} for rec in csv.DictReader(stream)]
+    rows = read_frames(tag)
     assert len(rows) > 100 and rows[-1]['elapsed_s'] >= 74.99
     distance = sum(math.hypot(b['east_m']-a['east_m'], b['north_m']-a['north_m']) for a,b in zip(rows,rows[1:]))
     print(f'{len(rows)} frames, {distance:.0f} m, {len(rows)/rows[-1]["elapsed_s"]:.1f} fps')
@@ -38,8 +61,42 @@ def check(tag):
             median(data), data[int(.95*len(data))], data[int(.99*len(data))], data[-1])))
     print('Frames over 50 ms', sum(r['wall_ms'] > 50. for r in rows))
 
+    if baseline:
+        compare(rows, baseline)
+    # Anchor to the recorded completion frame. The log write follows CSV
+    # output, so event offsets near a stutter are approximate.
+    times = [(datetime.strptime(line[1:24], '%Y.%m.%d-%H.%M.%S:%f'), line)
+             for line in log.splitlines() if line.startswith('[20') and
+             any(k in line for k in ['Foliage travel recorded ', 'LogGarbage', 'Rain grid time=', 'Storm thunder at '])]
+    end = next(dt for dt,line in times if 'Foliage travel recorded ' in line)
+    live = [(rows[-1]['elapsed_s'] + (dt-end).total_seconds(),line) for dt,line in times]
+    updates = [line for sec,line in live if sec >= 0. and 'Rain grid time=' in line]
+    if 'Rain grid time=' in log:
+        assert len(updates) >= 7, 'Grid stopped refreshing'
+        for name in ('worker', 'publish'):
+            costs = [float(re.search(name+r'=([.0-9]+)ms', line)[1]) for line in updates]
+            print(f'{len(costs)} field updates, {name} median / max {median(costs):.3f} / {max(costs):.3f} ms')
+    worst = max(rows, key=lambda r:r['wall_ms'])
+    print(f"Longest frame at {worst['elapsed_s']:.3f} s, game {worst['game_ms']:.2f} ms, GPU {worst['gpu_ms']:.2f} ms")
+    if incremental:
+        assert any(0. <= sec <= rows[-1]['elapsed_s'] and 'ms for Incremental GC' in line
+                   for sec,line in live), 'No completed incremental collection during drive'
+    for sec,line in live:
+        gc = re.search(r'LogGarbage: ([0-9.]+) ms for (?:Incremental )?GC ', line)
+        if gc and 0. <= sec <= rows[-1]['elapsed_s']:
+            nearby = max(r['wall_ms'] for r in rows if abs(r['elapsed_s']-sec) < .25)
+            print(f'At ~{sec:.3f} s GC took {gc[1]} ms, peak frame within 250 ms was {nearby:.2f} ms')
+    for key, label in [('LogGarbage:', 'GC'), ('Rain grid time=', 'grid publication'),
+                       ('Storm thunder at ', 'thunder cue')]:
+        event = min(((abs(sec-worst['elapsed_s']),sec) for sec,line in live
+                     if key in line and sec >= 0.), default=None)
+        if event:
+            print(f"Closest {label} at ~{event[1]:.3f} s (about {event[0]*1000:.0f} ms from peak)")
+
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--tag', default='front')
-    check(parser.parse_args().tag)
+    parser.add_argument('--compare', help='Check the same 40 m segment as the worst frame on an earlier drive')
+    args = parser.parse_args()
+    check(args.tag, args.compare)

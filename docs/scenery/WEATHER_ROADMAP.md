@@ -15,15 +15,18 @@ The aim is a place whose weather can be read from the light and ground. On a col
 
 ## Moving fronts and storm effects
 
-Stages 4 and 5 now have a first pass. Set `"weather": "thunderstorm"` and use `-SimHour=15.7` to begin at 15:42 local time. The [weather settings](../../data/weather/README.md) describe the scenario copy tool. Existing local installations need the new generated material. With the editor closed and `UE_ROOT` set, run `./tools/weather/study.ps1 -Phase ribbons`. The complete materials phase also builds this asset.
+Stages 4 and 5 cover local showers, valley fog and the wet ground left after a storm. Set `"weather": "thunderstorm"` and use `-SimHour=15.7` to begin at 15:42 local time. The [weather settings](../../data/weather/README.md) describe the scenario copy tool. With the editor closed and `UE_ROOT` set, run `./tools/weather/study.ps1 -Phase materials` to refresh all three generated materials on existing installations.
 
 - **Moving rain.** `WeatherSite` uses horizontal map coordinates in metres. The front follows the wind, with a crosswind bend and a propagation speed of 6 m/s plus the 10 m wind speed, capped at 20 m/s. Smooth bands within it create local showers and dry gaps. This is a fictional weather pattern with a daily repeat. The front passes the map origin at the authored peak hour. The sun stays on local time. Each site reconstructs its own 24-hour history when sampled.
 - **Valley air.** Eight terrain samples 640 m from the site estimate the depth of a hollow. Water within the sampled neighbourhood and woodland shelter encourage cooling. Mixing and sunlight disperse the accumulated fog. A pool of at most 21 local Unreal fog volumes follows the camera on a map-aligned 510 m grid. The lower-cost mode uses only regional height fog with local weather inputs. Cloud shadows, directional light shaft occlusion and bloom are enabled in the full mode.
 - **Rain and shelter.** A single mesh of wind-slanted, tapered ribbons wraps around the observer. Its topology stays fixed at 1,152 quads or 448 with `-SimLeanSky`. Dry and sheltered cameras hide the mesh. One upward visibility trace every 120 ms checks overhead cover when needed. This shelters a camera under a solid roof. It can miss nonblocking geometry and does not clip individual drops against nearby eaves or glass.
 - **Lightning and thunder.** Simcore tests potential strikes against rain at the source every 24 seconds. The nearest active event within 11 km can illuminate the sky and produce a short jagged bolt. The bolt and brief light pulses can be disabled with `-SimNoLightning`. Thunder still follows after the estimated sound path divided by 343 m/s. The procedural mono sample combines a filtered crack, a low rumble and decaying returns. Only the closest event in each interval plays. The pulse, frequency, storm shapes and thermal coefficients are game estimates.
-- **Scope.** The sky, rain, foliage and shared road and soil materials follow the local camera reading. A single rendered view still has one cloud layer and one weather input for each surface type. Distant tiles do not receive independent rain masks. The original regional sample remains the travel clock. The gallery's local pace values illustrate the estimate for that location. Simulated traffic still uses the district value.
+- **Rain in the distance.** Four partly transparent bands at 1.4, 3.3, 6.3 and 9.9 km sample the ground, cloud base and rain intensity. Wind moves the tops upwind. One mesh draws the active sections in daylight. Dry weather hides it. These are an approximation of rain seen through haze. There is still one dominant cloud layer. Near the low sun the light shafts now have a longer occlusion range, stronger forward scattering and less bloom.
+- **Local wet ground.** A worker samples a 30 km square at 750 m intervals. It reconstructs the same history as the camera at each point, including terrain and tree shelter. A single 41 × 41 texture stores soil and pavement separately. The shaders sample the red and green channels using world east and north. The terrain shader still applies slope drainage, local variation and shoreline wetness. Beyond about 12.6 km along either axis from the grid centre, both shaders blend towards regional values. Untextured terrain keeps its existing colours.
+- **Refresh cost.** The grid centre snaps to 3 km increments. Overlapping samples stay in the same place as the observer moves. One task can run at a time. In normal play the field refreshes every eight simulated seconds, or earlier after a large camera move or a change of preset. A seek discards outdated results. In `-SimLeanSky` the field uses 21 × 21 points at 1.5 km intervals every 16 seconds and omits the distant curtains. Use `-SimRegionalWeather` to skip the grid and curtains for diagnosis. In this mode the textured surfaces use the single camera value.
+- **Scope.** The sky, nearby rain and foliage use the camera sample. Wetness between grid points is interpolated, so it can differ from the exact sample, particularly along a shower boundary. The gallery reports both readings. Local pace values illustrate the estimate for that location. The simulation still uses regional weather for travel.
 
-Next work includes a world-space wetness texture, visible distant rain curtains, individual roof edges and windows, splashes, runoff, spatial rain audio and the seasonal work in stage 6.
+The next priorities are roof edges and windows, splashes, runoff, spatial rain sound, then seasonal conditions in stage 6. Check the glare of wet soil in low sun and the visibility of distant rain through dense haze on the next lighting pass.
 
 ## First playable pass
 
@@ -37,7 +40,7 @@ The route clock advances more slowly for truck and motorcycle travel on wet road
 
 ## Reproduce the comparison
 
-Build the editor for UE 5.8. On a fresh checkout, build the [ground](REALISM_PASS.md) and [Pannonia scenery](PANNONIA_RUNTIME.md) first. For an existing installation with generated materials, set `UE_ROOT` to the engine installation directory. Run `./tools/weather/study.ps1 -Phase materials` from the project root once to refresh both generated masters. Close other editors on the project before saving them.
+Build the editor for UE 5.8. On a fresh checkout, build the [ground](REALISM_PASS.md) and [Pannonia scenery](PANNONIA_RUNTIME.md) first. For an existing installation with generated materials, set `UE_ROOT` to the engine installation directory. Run `./tools/weather/study.ps1 -Phase materials` from the project root once to refresh the storm, ground and road materials. Close other editors on the project before saving them.
 
 For the complete study run the following from a Visual Studio developer command prompt with Python 3 and PowerShell 7. The native tool and game sample the same 15 October at Kesmark. Use a new tag for repeat runs to preserve previous captures.
 
@@ -51,9 +54,56 @@ pwsh -File tools/weather/study.ps1 -Tag weather
 python -B tools/weather/review.py --tag weather
 ```
 
-The default run refreshes the materials, makes temporary scenario copies in the build directory and renders two fixed cameras at twelve times and a hollow at two times in fair weather, the storm and the reduced-cost storm. One view faces east down the Lazne road. The other looks west over the fields. The camera study changes only the presentation time, leaving the live scenario clock alone. The review script checks logged values against the native samples and produces `out/Pannonia-Weather.html` and `out/Pannonia-Weather.csv`. Keep the capture directory and the generated `Pannonia-Thunder.wav` beside the HTML. The study freezes the flash at its start at 15:42 and 16:28. In live play it decays in under half a second. Choose a time and check **Compare skies and surfaces** to drag a divider across the same frame. In reduced-cost mode the reference is the full storm. The timing numbers in the gallery cover the entire view, including the landscape and buildings.
+The default run refreshes the materials, makes temporary scenario copies in the build directory and renders two fixed cameras at twelve times and a hollow at two times in fair weather, the storm and the reduced-cost storm. One view faces east down the Lazne road. The other looks west over the fields. The camera study changes only the presentation time, leaving the live scenario clock alone. The review script checks logged point values against the native samples, verifies a fresh grid for each image and produces `out/Pannonia-Weather.html` and `out/Pannonia-Weather.csv`. Keep the capture directory and the generated `Pannonia-Thunder.wav` beside the HTML. The study freezes the flash at its start at 15:42 and 16:28. In live play it decays in under half a second. Choose a time and check **Compare skies and surfaces** to drag a divider across the same frame. In reduced-cost mode the reference is the full storm. The timing numbers in the gallery cover the entire view, including the landscape and buildings.
 
-## Local weather checks
+The district panel animates 73 five-minute steps from 13:00 to 19:00. Switch between rainfall, road film and soil water while it runs. This map samples a level 40 km district every kilometre to isolate the moving front. The engine uses the terrain and a smaller moving grid. Rain is in mm/h and the two water stores are percentages of their individual capacities.
+
+## Wet ground and distant rain checks
+
+The UE 5.8 Development editor built successfully and the ten focused native tests passed. All 78 shots at 1280 × 720 passed the point checks and had a fresh grid for their own camera and time. A previous run caught two premature captures when a worker took over four seconds. The camera study now waits for the grid before starting the timing window and fails on a timeout. The live game never waits for the calculation.
+
+At 16:28 the dry road camera retained 94.3% pavement water. The interpolated value there was 94.6%. The fields 4.8 km away received 13.87 mm/h. Across all the full-detail storm views, the largest absolute differences between exact and interpolated readings were 1.30 percentage points for road film and 1.13 for soil. At reduced detail these rose to 2.60 and 2.83 points. The log checks interpolation before texture quantisation. The final colour also depends on local material masks and lighting.
+
+| Mode | Views with distant rain geometry | Median worker time | Median game-thread time to publish | Median whole-view GPU time |
+| --- | ---: | ---: | ---: | ---: |
+| Fair | 0 of 26 | 367 ms | 1.15 ms | 11.39 ms |
+| Storm | 12 of 26 | 378 ms | 1.34 ms | 12.54 ms |
+| Reduced storm | 0 of 26 | 271 ms | 0.09 ms | 11.67 ms |
+
+These are update times for a change of camera or hour. They include work to move material bindings when the centre shifts. The reduced run overlapped other desktop workloads and received cache storage warnings. Use the measurements as checks on this machine. They are unsuitable for isolating the cost of a single feature. The shader refresh saved all three materials with the existing project configuration warning. No shader compilation errors were found.
+
+### Driving in rain
+
+Run only one capture at a time. On this desktop two level loads ran out of committed memory during overlapping workloads. The editor alone used about 20.5 GiB of committed memory at the point of failure. The retries succeeded after freeing disk space and waiting for a quieter desktop. Use a fresh tag to keep the failed run available for diagnosis.
+
+Run the following after the camera study. The first drive repeats the original light shower. The second starts near the rain peak over the road. Each drive writes a separate log and CSV. Use a fresh tag if the output folder already exists.
+
+```powershell
+./tools/weather/study.ps1 -Phase drive -Tag light
+./tools/weather/study.ps1 -Phase drive -Tag heavy -DriveHour 16.273
+python -B tools/weather/drive.py --tag light
+python -B tools/weather/drive.py --tag heavy --compare light
+./tools/weather/study.ps1 -Phase drive -Tag phased -DriveHour 16.273 -IncrementalGC
+python -B tools/weather/drive.py --tag phased --compare heavy
+```
+
+The comparison checks the 40 m segment around the earlier run's longest frame. Timing relative to log messages is approximate because the completion message follows the CSV write. A match in time alone does not prove the source of a stall. Each run uses `-NoSound`, so timing measures dispatch of thunder cues. Playback and mixing need a separate check.
+
+The `-IncrementalGC` switch applies only to the launched drive process. It requests incremental reachability and gathering with a soft 2 ms reachability budget. Check the drive log for the applied variables and actual collection times. [Epic’s guidance on incremental garbage collection](https://dev.epicgames.com/documentation/en-us/unreal-engine/incremental-garbage-collection-in-unreal-engine) describes the experimental status and reference-tracking requirements. Review UObject references and run endurance tests before considering a default change.
+
+All drives cover 1.2 km in 75 seconds at 16 m/s. Results include the whole landscape. Different background loads mean frame rates and maxima are indicative.
+
+| Drive | Outdoor rain | Average FPS | p95 frame | p99 frame | Longest frame |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Light rain | 0.11–1.95 mm/h | 68.0 | 16.69 ms | 18.24 ms | 52.00 ms |
+| Heavy rain | 17.42–18.09 mm/h | 64.4 | 18.25 ms | 20.88 ms | 70.73 ms |
+| Heavy rain with incremental collection | 17.46–18.10 mm/h | 69.3 | 16.09 ms | 17.26 ms | 43.05 ms |
+
+The original light shower produced a 53.15 ms peak at 49.16 seconds. The repeat produced 52.00 ms at 49.16 seconds, within a few milliseconds of logged garbage collection. The nearest grid publication was 1.15 seconds away. The grid refreshed ten times with a median cost of 1.57 ms on the game thread.
+
+At 49.19 seconds on the heavy rain drive the worst frame coincided with garbage collection. Reachability took 34.61 ms. The nearest grid publication was 2.97 seconds away and the nearest thunder cue was 2.44 seconds away. The incremental comparison reached the same stretch at 49.15 seconds. Collection spanned three frames and the first reachability iteration still took 22.53 ms. Both heavy runs scheduled three strikes and dispatched the two thunder cues due before the end of the drive within 40 ms of their intended starts. Profile object counts, engine allocations and the first collection iteration on a longer drive before changing the project defaults.
+
+## Moving front baseline before the ground grid
 
 At 16:28 on the storm day, the road recorded zero rainfall and 94% of road film capacity. The fields 4.8 km away received 13.87 mm/h. The same event was 3,532 m from the road and 7,589 m from the fields. Simcore returned thunder delays of 10.33 and 22.14 seconds. The hollow on the western side of the district had seven active fog volumes at 06:25 and none at 09:30.
 

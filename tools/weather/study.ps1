@@ -1,7 +1,9 @@
 # Run in the repo root with UE_ROOT pointing to the installed engine.
 [CmdletBinding()]
 param([ValidateSet('all','materials','fair','storm','lean','prepare','ribbons','drive')][string]$Phase='all',
-      [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Tag='weather')
+      [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Tag='weather',
+      [ValidateRange(0,23.999)][double]$DriveHour=15.97,
+      [switch]$IncrementalGC)
 $ErrorActionPreference='Stop'
 $project=(Resolve-Path unreal/SAM3D/SAM3D.uproject).Path
 if ($Phase -ne 'prepare') { $engine=Join-Path $env:UE_ROOT 'Engine/Binaries/Win64' }
@@ -13,6 +15,12 @@ function Invoke-SkySession([string]$Exe,[string[]]$Flags,[string]$Label,[string]
     $proc=Start-Process -FilePath (Join-Path $engine $Exe) -ArgumentList $arguments -WindowStyle Hidden -PassThru
     Write-Output "$Label started in $($proc.Id)"
     $proc.WaitForExit()
+    if (Select-String -Quiet -LiteralPath $log -Pattern 'Ran out of memory allocating|Out of video memory trying') {
+        throw "Unreal ran out of memory. Check Windows commit headroom, GPU memory and available disk space. See $log"
+    }
+    if (Select-String -Quiet -LiteralPath $log -SimpleMatch -Pattern 'Insufficient Storage (507)') {
+        Write-Warning "Unreal cache reported insufficient storage. Check free space before comparing timings. See $log"
+    }
     if (!(Select-String -Quiet -LiteralPath $log -SimpleMatch -Pattern $Marker) -or
         (Select-String -Quiet -LiteralPath $log -Pattern 'Failed to compile material|Ensure condition failed|Fatal error:|LogShaderCompilers: Error|LogPythonScriptCommandlet: Error|LogSavePackage: Error')) {
         throw "Check $log"
@@ -66,9 +74,14 @@ foreach ($run in 'storm','fair','lean') {
     if ($Phase -eq 'drive') {
         $folder=New-Item -ItemType Directory -Path "out/$Tag/drive"
         $flags=@('/Game/Maps/KesmarkRange','-game','-RenderOffscreen','-ResX=1280','-ResY=720','-windowed',
-            "-SimScenario=../build/sky/$Tag/$run.json",'-SimShotSet=plots','-SimTime=hour','-SimHour=15.97',
+            "-SimScenario=../build/sky/$Tag/$run.json",'-SimShotSet=plots','-SimTime=hour',("-SimHour="+$DriveHour.ToString([Globalization.CultureInfo]::InvariantCulture)),
+            '"-LogCmds=LogGarbage Verbose"',
             '-SimFoliageTravel','-SimDriveSeconds=75','-SimPlots=p03_standing_maize',
             ('"-SimMapShots={0}"' -f $folder.FullName.Replace('\','/')))
+        # Opt-in, process-local profiling experiment. Keep the project configuration unchanged.
+        if ($IncrementalGC) {
+            $flags+='"-ExecCmds=gc.AllowIncrementalReachability 1,gc.AllowIncrementalGather 1,gc.IncrementalReachabilityTimeLimit 0.002"'
+        }
         Invoke-SkySession 'UnrealEditor.exe' $flags 'drive' 'Foliage travel complete (1 routes)'
         continue
     }

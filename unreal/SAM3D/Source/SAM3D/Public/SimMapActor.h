@@ -289,6 +289,9 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> RoadWeather;
 	UMaterialInterface* WeatherRoadMaterial();
+	TSharedPtr<struct FSimRainField> RainField;
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> WeatherAtlas;
 	float LastSoilWet = -1.f;
 	float LastRoadWet = -1.f;
 	double WeatherStudyHour = -1.;

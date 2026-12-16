@@ -1,4 +1,4 @@
-// Five-minute rain fields for the offline comparison, plus the same thunder as the game.
+// Five-minute rain, road and soil fields for the offline comparison, plus the same thunder as the game.
 #include <cstdio>
 #include <fstream>
 #include <vector>
@@ -14,15 +14,21 @@ int main() {
     clock.lon_deg = 19.77862;
     clock.start_local_h = 0.;
     // Pixel centres from -20 to +20 km in both axes. North is up.
+    // Retain the terrain-neutral district comparison. The live game
+    // additionally samples elevation, vegetation and water at each point.
+    std::ofstream water("build/sky/storage.csv");
+    if (!water) return 1;
     for (int t = 780; t <= 1140; t += 5) {
         std::printf("%d", t);
+        water << t;
         for (int n = 20; n >= -20; --n) for (int e = -20; e <= 20; ++e) {
             const simcore::WeatherSite site{1000. * e, 1000. * n};
-            const simcore::surface_detail::Front f(p, &site);
-            const auto w = simcore::surface_detail::AirAt(p, clock, 60. * t, .375, f);
+            const auto w = simcore::SurfaceAt(p, clock, 60. * t, &site);
+            water << ',' << int(w.PavementWet() * 100. + .5) << ',' << int(w.SoilWet() * 100. + .5);
             std::printf(",%.0f", w.rain_mmh * 10.);
         }
         std::puts("");
+        water << '\n';
     }
     const simcore::WeatherSite road{9336.77, -6456.55};
     const simcore::WeatherSite fields{5000., -4500.};
@@ -39,5 +45,5 @@ int main() {
     simcore::storm::Thunder(613u, 1800., pcm.data());
     std::ofstream out("build/sky/thunder.pcm", std::ios::binary);
     out.write(reinterpret_cast<const char*>(pcm.data()), pcm.size() * sizeof(std::int16_t));
-    return out ? 0 : 1;
+    return out && water ? 0 : 1;
 }

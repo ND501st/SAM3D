@@ -559,7 +559,14 @@ NormalOut = normalize(GeomNormal + float3(Nd.y, Nd.x, 0.0) * NormalStrength);
 // Rain and retained soil moisture complement permanent shore wetness.
 // Fine patches dry first. Steep faces drain faster and wet organic ground
 // never becomes mirror smooth. The mask is stable in map space.
+// The weather grid is in the same east/north frame as Wen. Only the outer
+// two kilometres blend back to the regional reading, never at a tile edge.
 float dampness = saturate(SoilWater);
+if (WeatherEN.z > 0.) {
+    float2 wx = (Wen - WeatherEN.xy) * WeatherEN.z;
+    float weight = 1.-smoothstep(.41,.486,max(abs(wx.x),abs(wx.y)));
+    dampness = lerp(dampness, WeatherAtlas.SampleLevel(WeatherAtlasSampler, saturate(.5+wx), 0).r, weight);
+}
 if (dampness > .0001) {
     float retain = .68 * G.Noise(P*.085) + .32 * G.Noise(P*.48);
     float film = saturate(dampness*(.45 + retain) + .3*dampness*dampness);
@@ -850,6 +857,8 @@ def build_material(arrays):
         ('WetTint', vector('WetTint', (0.55, 0.62, 0.5, 1.0))),
         ('WetSmooth', scalar('WetSmooth', 0.45)),
         ('SoilWater', scalar('SoilWater', 0.0)),
+        ('WeatherAtlas', texture('WeatherAtlas', unreal.EditorAssetLibrary.load_asset('/Engine/EngineResources/WhiteSquareTexture'))),
+        ('WeatherEN', vector('WeatherEN', (0., 0., 0., 0.))),
     ]
     inputs = []
     for name, _ in sources:
@@ -928,16 +937,27 @@ def main():
         custom = lib.get_material_property_input_node(mat, unreal.MaterialProperty.MP_BASE_COLOR) if mat else None
         if not isinstance(custom, unreal.MaterialExpressionCustom) or 'FSimGround' not in custom.get_editor_property('code'):
             raise RuntimeError('Expected the Pannonia ground shader, use a full ground build first')
-        pins = list(custom.get_editor_property('inputs'))
-        if not any(str(pin.get_editor_property('input_name')) == 'SoilWater' for pin in pins):
-            water = unreal.CustomInput()
-            water.set_editor_property('input_name', 'SoilWater')
-            custom.set_editor_property('inputs', pins + [water])
-            scalar = lib.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -1100, 4100)
-            scalar.set_editor_property('parameter_name', 'SoilWater')
-            scalar.set_editor_property('default_value', 0.)
-            if not lib.connect_material_expressions(scalar, '', custom, 'SoilWater'):
-                raise RuntimeError('Could not connect surface weather')
+        # Extend old material graphs in place. Existing texture array and
+        # mask bindings must survive both an upgrade and repeated refreshes.
+        for name, cls in [('SoilWater', unreal.MaterialExpressionScalarParameter),
+                          ('WeatherAtlas', unreal.MaterialExpressionTextureObjectParameter),
+                          ('WeatherEN', unreal.MaterialExpressionVectorParameter)]:
+            pins = list(custom.get_editor_property('inputs'))
+            if any(str(pin.get_editor_property('input_name')) == name for pin in pins):
+                continue
+            pin = unreal.CustomInput()
+            pin.set_editor_property('input_name', name)
+            custom.set_editor_property('inputs', pins + [pin])
+            param = lib.create_material_expression(mat, cls, -1100, 4100 + 120 * len(pins))
+            param.set_editor_property('parameter_name', name)
+            if name == 'WeatherAtlas':
+                param.set_editor_property('texture', unreal.EditorAssetLibrary.load_asset('/Engine/EngineResources/WhiteSquareTexture'))
+            elif name == 'WeatherEN':
+                param.set_editor_property('default_value', unreal.LinearColor(0., 0., 0., 0.))
+            else:
+                param.set_editor_property('default_value', 0.)
+            if not lib.connect_material_expressions(param, '', custom, name):
+                raise RuntimeError('Could not connect ' + name)
         custom.set_editor_property('code', ground_code())
         lib.recompile_material(mat)
         if not unreal.EditorAssetLibrary.save_loaded_asset(mat, False):

@@ -96,11 +96,11 @@ void ASimSkyWeatherActor::BeginPlay()
 	Sun->CloudShadowOnSurfaceStrength = .78f;
 	Sun->SetCastVolumetricShadow(bWeatherVolumes);
 	Sun->SetEnableLightShaftOcclusion(bWeatherVolumes);
-	Sun->SetOcclusionMaskDarkness(.48f);
-	Sun->SetOcclusionDepthRange(70000.f);
+	Sun->SetOcclusionMaskDarkness(.26f);
+	Sun->SetOcclusionDepthRange(115000.f);
 	Sun->SetEnableLightShaftBloom(bWeatherVolumes);
-	Sun->SetBloomThreshold(.84f);
-	Sun->SetBloomMaxBrightness(2.8f);
+	Sun->SetBloomThreshold(1.15f);
+	Sun->SetBloomMaxBrightness(2.1f);
 	StormFx = MakeShared<FSimStormFx>();
 	StormFx->Init(this, bWeatherVolumes);
 	Sun->MarkRenderStateDirty();
@@ -199,7 +199,6 @@ void ASimSkyWeatherActor::ApplyWeather()
 		HeightFog->SetFogHeightFalloff(float(10. / HeightM));
 		HeightFog->SetVolumetricFogDistance(180000.f);
 		HeightFog->SetVolumetricFogNearFadeInDistance(180.f);
-		HeightFog->SetVolumetricFogScatteringDistribution(.52f + .18f * Moisture);
 		HeightFog->SetVolumetricFogExtinctionScale(.82f + .23f * Moisture);
 		HeightFog->SetVolumetricFogAlbedo(FColor(226, 231, 235));
 		HeightFog->SetStartDistance(0.f);
@@ -340,7 +339,11 @@ void ASimSkyWeatherActor::SetSunDirection(const simcore::SunPosition& S)
 	Sun->SetBloomScale(.16f * Daylight * (.25f + .75f * Low) * (1.f - Storm));
 	Sun->SetLightColor(FLinearColor(1.f, 1.f - .24f * Warm, 1.f - .46f * Warm));
 	Sun->SetIntensity(10.f * Daylight * (1.f - .18f * Overcast - .60f * Storm));
-	Sun->SetVolumetricScatteringIntensity(1.f + Low * 1.25f + Moisture * .45f);
+	// Low sun through broken cloud or a tree line. Keep the forward lobe
+	// narrow near sunrise, and suppress flare below a rain ceiling.
+	const float Shafts = Daylight * Low * (1.f - Storm);
+	Sun->SetVolumetricScatteringIntensity(1.f + Low + Moisture * .38f + Shafts * 1.9f);
+	HeightFog->SetVolumetricFogScatteringDistribution(.48f + .13f * Moisture + .19f * Shafts);
 	SkyLight->SetIntensity((.28f + .72f * SkyDay) * (1.f - .36f * Storm));
 	// Cool afterglow once the sun has set. Keep night fog dim under auto exposure.
 	const FLinearColor Twilight(.09f + .31f * Warm, .16f + .09f * Warm, .32f - .14f * Warm);

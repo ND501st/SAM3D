@@ -53,6 +53,7 @@
 #include "EngineUtils.h"
 #include "SimSkyWeatherActor.h"
 #include "SimLocalWeather.h"
+#include "SimRainField.h"
 #include "UObject/UObjectIterator.h"
 
 namespace
@@ -1043,6 +1044,20 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 	}
 	const int32 Count = All.Num();
 	ShotTimer -= DeltaSeconds;
+	// The background task can take longer than a normal capture interval
+	// when the CPU is busy. Leave half a second to settle before profiling.
+	if (bWeatherShots && ShotIndex % 2 == 1 && ShotTimer < 2.f && RainField &&
+		!RainField->ReadyForShot(WeatherStudyHour, SimLocalWeather::Eye(this)))
+	{
+		if (FPlatformTime::Seconds() > RainField->ShotDeadline)
+		{
+			UE_LOG(LogSAM3D, Error, TEXT("Weather grid timeout for shot %d"), ShotIndex / 2);
+			FGenericPlatformMisc::RequestExit(false);
+			ShotIndex = -1;
+		}
+		ShotTimer = 2.f;
+		return;
+	}
 	// The cost: the frames' times over the last second and a half of the wait before the picture (the sky has settled).
 	if (bViewShots && ShotIndex >= 0 && ShotIndex % 2 == 1 && ShotTimer > 0.0f && ShotTimer < 1.5f)
 	{
@@ -1067,6 +1082,7 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 	{
 		if (bWeatherShots)
 		{
+			if (RainField) RainField->ShotDeadline = FPlatformTime::Seconds() + 35.;
 			WeatherStudyHour = V.Name.StartsWith(TEXT("hollow_")) ? (V.Name.EndsWith(TEXT("0625")) ? 385. / 60. : 9.5) : StudyHours[ShotIndex / 4];
 			for (TActorIterator<ASimSkyWeatherActor> It(GetWorld()); It; ++It)
 				It->SetWeatherStudyHour(WeatherStudyHour);
@@ -1434,9 +1450,24 @@ void ASimMapActor::Tick(float DeltaSeconds)
 	{
 		const auto Site = SimLocalWeather::AtEye(Session->MapGround(), SimLocalWeather::Eye(this));
 		Air = SimLocalWeather::Sample(*Session, W->GetWeather().Preset(), Site, Sim->GetSimTimeSeconds(), WeatherStudyHour);
+		if (!RainField) RainField = MakeShared<FSimRainField>();
+		RainField->Update(this, Map, GroundLink, W->GetWeather().Preset(), Session->Clock(),
+			Sim->GetSimTimeSeconds(), WeatherStudyHour, WeatherAtlas, TexturedMaterials, RoadWeather.Get());
 	}
-	const float GroundWater = float(Air.SoilWet());
-	const float RoadWater = float(Air.PavementWet());
+	auto Regional = Air;
+	if (WeatherAtlas)
+	{
+		const auto* Session = Sim->GetScenarioRunner();
+		if (Session && WeatherStudyHour >= 0.)
+		{
+			auto Clock = Session->Clock();
+			Clock.start_local_h = WeatherStudyHour;
+			Regional = simcore::SurfaceAt(W->GetWeather().Preset(), Clock, 0.);
+		}
+		else if (Session) Regional = Session->SurfaceConditions();
+	}
+	const float GroundWater = float(Regional.SoilWet());
+	const float RoadWater = float(Regional.PavementWet());
 	if (!FMath::IsNearlyEqual(GroundWater, LastSoilWet, .001f))
 	{
 		for (auto& Mid : TexturedMaterials)
@@ -1659,6 +1690,9 @@ void ASimMapActor::Clear()
 	}
 	GroundTiles.Reset();
 	GroundMaterials.Reset();
+	if (RainField) RainField->Clear();
+	RainField.Reset();
+	WeatherAtlas = nullptr;
 	TexturedMaterials.Reset();
 	RoadWeather = nullptr;
 	LastSoilWet = LastRoadWet = -1.f;
