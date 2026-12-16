@@ -49,8 +49,8 @@ def array(group, kind):
     return arr
 
 
-def material(group):
-    name = 'M_Pannonia'+group
+def material(group, powered=False):
+    name = 'M_PannoniaPowered' if powered else 'M_Pannonia'+group
     path = DEST+'/'+name
     if LIB.does_asset_exist(path):
         LIB.delete_asset(path)
@@ -74,6 +74,13 @@ def material(group):
         nodes['LocationCm'] = expr(u.MaterialExpressionWorldPosition)
     if group=='G':
         nodes['Tint'] = expr(u.MaterialExpressionVertexColor)
+    if powered:
+        service = expr(u.MaterialExpressionPerInstanceCustomData,data_index=0,const_default_value=0.)
+        nodes['Service'] = expr(u.MaterialExpressionVertexInterpolator)
+        if not MEL.connect_material_expressions(service,'',nodes['Service'],''):
+            raise RuntimeError('Service vertex interpolation')
+        nodes['Evening'] = expr(u.MaterialExpressionScalarParameter,parameter_name='Evening',default_value=0.)
+        nodes['PositionCm'] = expr(u.MaterialExpressionWorldPosition)
     code = """
 float3 uvw = float3(UVIn, round(Slice.x));
 float4 base = A.Sample(ASampler,uvw);
@@ -84,6 +91,21 @@ NormalOut = normalize(float3(n.xy, max(0.2,n.z)));
 AoOut = orm.r;
 RoughOut = max(.12, orm.g);
 MetalOut = orm.b;
+"""
+    if powered:
+        code += """
+// The shared catalogue packer checks these two slice IDs. Positive
+// service is glazing, negative is a lamp. Furniture never emits light.
+float glass=1.-step(.4,abs(round(Slice.x)-16.));
+float bulb=1.-step(.4,abs(round(Slice.x)-8.));
+float3 room=floor(PositionCm/float3(460.,460.,315.));
+float3 cell=frac(room*float3(.1031,.1030,.0973));
+cell+=dot(cell,cell.yzx+33.33);
+float shade=frac((cell.x+cell.y)*cell.z);
+float lit=smoothstep(.49,.56,shade)*(.46+.54*frac(shade*23.31));
+float3 glow=lerp(float3(1.,.47,.16),float3(.83,.86,.72),smoothstep(.81,1.,shade));
+Emission=Evening*(glass*max(Service,0.)*glow*lit*1.48
+                +bulb*max(-Service,0.)*float3(6.5,3.65,1.5));
 """
     if group=='G':
         code += 'return base.rgb * Tint;'
@@ -141,13 +163,15 @@ return surface;
         inputs.append(x)
     custom.set_editor_property('inputs',inputs)
     props = dict(NormalOut='NORMAL',AoOut='AMBIENT_OCCLUSION',RoughOut='ROUGHNESS',MetalOut='METALLIC')
+    if powered:
+        props['Emission']='EMISSIVE_COLOR'
     if group=='R':
         props['AlphaOut']='OPACITY_MASK'
     outputs=[]
     for k in props:
         o=u.CustomOutput()
         o.set_editor_property('output_name',k)
-        o.set_editor_property('output_type',u.CustomMaterialOutputType.CMOT_FLOAT3 if k=='NormalOut'
+        o.set_editor_property('output_type',u.CustomMaterialOutputType.CMOT_FLOAT3 if k in ('NormalOut','Emission')
                               else u.CustomMaterialOutputType.CMOT_FLOAT1)
         outputs.append(o)
     custom.set_editor_property('additional_outputs',outputs)
@@ -166,4 +190,7 @@ return surface;
 
 LIB.make_directory(DEST)
 for group in os.getenv('PANNONIA_GROUPS','RG'):
-    material(group)
+    if group!='L':
+        material(group)
+    if group in ('L','G'):
+        material('G',True)

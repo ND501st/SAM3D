@@ -1,5 +1,7 @@
 # SAM3D — Handoff for the next AI model
 
+[Civil electricity](scenery/CIVIL_POWER.md) covers generation, service to buildings and outdoor lights, local outages, repairs and the Unreal review. Fresh checkouts need the material generation step.
+
 [River rendering, ground materials and works](scenery/REACHES.md) covers the Single Layer Water materials, bank geometry, paving, works layouts and matched comparison captures.
 
 [Waterfront and neighbourhoods](scenery/WATERFRONT.md) covers the surveyed river terminals, civic infill, market courts, garden boundaries, loading yards and the live catalogue audit. Counts in earlier passes describe those builds.

@@ -2,7 +2,7 @@
 
 15 December 2026 · [Placement rules](PANNONIA_PLACEMENT.md) · [Terrain and rivers](RIVER_PASS.md)
 
-Start with [River, street and works](REACHES.md) for the current river materials, yards and comparison run. See [Waterfront and neighbourhoods](WATERFRONT.md) for parcel surveys and quay rules. Measurements below describe the initial integration.
+See [Civil electricity](CIVIL_POWER.md) for the grid, powered glass and outdoor lighting. Start with [River, street and works](REACHES.md) for the current river materials, yards and comparison run. See [Waterfront and neighbourhoods](WATERFRONT.md) for parcel surveys and quay rules. Measurements below describe the initial integration.
 
 ## What ships in this change
 
@@ -31,7 +31,7 @@ python tools/placement/check_art.py
 build/placement/check_runtime.exe @districts
 ```
 
-Build SAM3DEditor for UE 5.8. Run tools/ue_pannonia_scenery.py in the editor Python commandlet on the project with -run=pythonscript -script=<absolute-file> -unattended -nullrhi. For a changed texture library set PANNONIA_REIMPORT=1 before running the commandlet. PANNONIA_GROUPS=R rebuilds roads alone and G rebuilds models alone. The original ground material has its own [build procedure](REALISM_PASS.md). Keep the source tree beside the project when running the editor or -game. A packaged game would need a separate staging step for the caches.
+Build SAM3DEditor for UE 5.8. Run tools/ue_pannonia_scenery.py in the editor Python commandlet on the project with -run=pythonscript -script=<absolute-file> -unattended -nullrhi. For a changed texture library set PANNONIA_REIMPORT=1 before running the commandlet. PANNONIA_GROUPS=R rebuilds roads alone and G rebuilds the model materials including powered glass. L updates only the powered material when the arrays already exist. The original ground material has its own [build procedure](REALISM_PASS.md). Keep the source tree beside the project when running the editor or -game. A packaged game would need a separate staging step for the caches.
 
 For matched reviews run the Kesmark scenario with -SimShotSet=plots -SimPlots=p13_road_verge,p15_town_yard -SimSceneryReview -SimTerrainReview -SimCloudCoverage=-1 -SimMapShots=<absolute-output-directory>. Omit -SimTerrainReview for only the two plots and seven neighbourhood cameras. Copy tools/atlas/realism.html to out/Pannonia-Geology.html with the combined capture in out/combined and the previous 18 images in out/realism.
 

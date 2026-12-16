@@ -80,6 +80,11 @@ def geometry(path, bank):
     if any(set(n) & {'matrix','translation','rotation','scale'} for n in doc['nodes']):
         raise ValueError(f'Unbaked node transform in {path}')
     mats = [material(bank, m, tex) for m in doc['materials']]
+    # Shared with M_PannoniaPowered. A bank reorder must never light e.g. plaster.
+    for m,(index,_) in zip(doc['materials'],mats):
+        expected={'PN_glass':16,'PNP_china':8}.get(m.get('name'))
+        if expected is not None and expected!=index:
+            raise ValueError(f"Unexpected lighting slice in {path}: {index} instead of {expected}")
     vertices, faces, start = [], [], 0
     for mesh in doc['meshes']:
         for part in mesh['primitives']:

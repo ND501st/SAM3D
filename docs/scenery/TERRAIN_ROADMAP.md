@@ -1,6 +1,8 @@
 # The terrain: a roadmap (track T)
 
-[River, street and works](REACHES.md) records the latest rendering and layout pass.
+[Civil electricity](CIVIL_POWER.md) covers the supply network, terrain checks, outdoor lighting and recorded outage tests.
+
+[River, street and works](REACHES.md) records the water and ground rendering pass.
 
 [Settlement plans and crossings](TOWN_PLANS.md) documents the historical references and the new street and bridge geometry.
 

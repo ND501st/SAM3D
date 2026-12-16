@@ -7,6 +7,9 @@
 #include "GameFramework/Actor.h"
 #include "SimMapActor.generated.h"
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FSimUtilityChanged);
+
+struct FSimCivicPower;
 class ACameraActor;
 class UHierarchicalInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
@@ -174,6 +177,21 @@ public:
 	UFUNCTION(BlueprintCallable,Category="Map")
 	bool SetBridgeDestroyed(const FString& Key, bool bDestroyed);
 
+	// Consumers can recheck their own service on change instead of polling every frame.
+	UPROPERTY(BlueprintAssignable,Category="Map|Electricity")
+	FSimUtilityChanged OnUtilityChanged;
+
+	// Generic civilian services. Zero repair duration stays disconnected until restored.
+	UFUNCTION(BlueprintCallable,Category="Map|Electricity")
+	bool SetUtilityOutage(const FString& Service, bool bOffline, double RepairSeconds = 0.0);
+
+	UFUNCTION(BlueprintPure,Category="Map|Electricity")
+	bool HasUtilityPower(const FString& Service) const;
+
+	UFUNCTION(BlueprintPure,Category="Map|Electricity")
+	FString UtilityAt(const FHitResult& Contact) const;
+
+	virtual float TakeDamage(float Amount,const FDamageEvent& Event,AController* InstigatorController,AActor* Cause) override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -181,6 +199,12 @@ public:
 private:
 	bool Build(const FVector& FrameOriginLonLatAlt, const FString& DataDirectory, FString& OutError);
 	void Clear();
+	void StartCivilPower();
+	void RefreshCivilPower();
+	std::shared_ptr<FSimCivicPower> CivilPower;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> PowerMaterial;
 	void RunShots(float DeltaSeconds);
 	void BuildGround(const simcore::MapFrameLink& Link);
 	void BuildStrips(const simcore::MapFrameLink& Link);

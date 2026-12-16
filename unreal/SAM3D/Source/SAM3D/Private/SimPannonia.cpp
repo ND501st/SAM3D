@@ -1,4 +1,5 @@
 #include "SimPannonia.h"
+#include "SimCivicPower.h"
 
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -124,7 +125,7 @@ static UStaticMesh* MeshFor(const FString& Key, UMaterialInterface* Material)
 
 std::set<simcore::scenery::LocationKey> BuildModels(AActor& Owner, const simcore::MapFrameLink& Link,
 	const simcore::scenery::PlacementSet& Plan, bool bCollision,
-	TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>>& Parts, int32& BoxCount)
+	TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>>& Parts, int32& BoxCount, FSimCivicPower* Power)
 {
 	std::set<simcore::scenery::LocationKey> Replaced;
 	auto* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PannoniaScenery/M_PannoniaG.M_PannoniaG"));
@@ -151,6 +152,7 @@ std::set<simcore::scenery::LocationKey> BuildModels(AActor& Owner, const simcore
 		// Contiguous owner tiles within one mesh batch. HISM handles spatial
 		// subdivision without creating thousands of one-instance components.
 		std::map<std::pair<int,int>,TArray<FTransform>> Tiles;
+		std::map<std::pair<int,int>,TArray<const simcore::scenery::PlacedModel*>> Meters;
 		for (const auto& Item : Pair.second)
 		{
 			const auto P = Item.Pivot();
@@ -160,11 +162,18 @@ std::set<simcore::scenery::LocationKey> BuildModels(AActor& Owner, const simcore
 			const auto R = FRotationMatrix::MakeFromXZ(FVector(F.y,F.x,F.z), FVector(U.y,U.x,U.z)).ToQuat();
 			const auto At = USimWorldSubsystem::EnuToUnreal(Link.GroundPoint(P.east_m,P.north_m,Item.h));
 			Tiles[{Item.tile_x, Item.tile_y}].Emplace(R, At, FVector(Item.sx,Item.sy,Item.sz));
+			if (Power) Meters[{Item.tile_x, Item.tile_y}].Add(&Item);
 			if (bBuilding && Item.role=="skin") Replaced.insert(Item.host);
 		}
 		TArray<FTransform> Instances;
 		Instances.Reserve(int32(Pair.second.size()));
-		for (auto& Tile : Tiles) Instances.Append(Tile.second);
+		TArray<const simcore::scenery::PlacedModel*> Ordered;
+		for (auto& Tile : Tiles)
+		{
+			Instances.Append(Tile.second);
+			if (Power) Ordered.Append(Meters.at(Tile.first));
+		}
+		if (Power) Power->Bind(H,Ordered,Instances);
 		H->RegisterComponent();
 		H->AddInstances(Instances,false,true,false);
 		Parts.Add(H);

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Electricity · Pannonia</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101c24;color:#f0ede5;font:16px/1.5 system-ui}
+main{max-width:1480px;margin:auto;padding:clamp(14px,3vw,52px)}header,.row,nav{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+section{margin-top:18px;padding:clamp(14px,2vw,26px);background:#172a34;border-top:2px solid #527278}
+h1,h2,h3{font:normal clamp(35px,4vw,61px)/1.1 Georgia;margin:6px 0}h2{font-size:clamp(26px,3vw,39px)}h3{font-size:26px}
+small{color:#e7b971;text-transform:uppercase;letter-spacing:2px;font:600 11px system-ui}
+button,select,a{border:1px solid #61818a;background:#182e3a;color:#eff3ef;font:500 14px system-ui;border-radius:4px;padding:9px 12px;cursor:pointer;text-decoration:none}
+button[aria-pressed=true],button:hover,a:hover{background:#f2c279;color:#1b2831}
+select{max-width:92vw}p{color:#b7c9c9;margin:12px 0 8px;max-width:85ch}nav{justify-content:start;gap:6px}
+#walk{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(445px,100%),1fr));gap:20px;margin-top:16px}
+#walk a{display:block;padding:0;border:0;background:transparent}#walk img{display:block;width:100%;aspect-ratio:16/9}
+#walk h3{font-size:23px;margin-top:10px}#walk p{margin:2px 0}
+#film{width:100%;aspect-ratio:16/9;object-fit:contain;display:block;background:#0e171e;margin:16px 0 8px}
+.grid{display:grid;grid-template-columns:1.2fr 1fr;gap:20px;align-items:center}
+svg{display:block;width:100%;background:#0e1e28;border:1px solid #365351;margin:16px 0}
+circle{fill:#f6cc82;stroke:#1e2c30;stroke-width:.85;cursor:pointer}circle.selected{stroke:#fff;stroke-width:2}
+circle.off{fill:#233a44}circle:hover{stroke:#fff;stroke-width:2}dl{display:grid;grid-template-columns:1.3fr 1fr;border-top:1px solid #54727b}
+dt,dd{border-bottom:1px solid #3d535d;margin:0;padding:10px 0}dt{color:#b7c9c9}dd{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+strong{color:#f5cc84}footer{color:#a6c1c4;font-size:13px;margin:16px 0}
+@media(max-width:850px){.grid{display:block}.row{gap:12px}nav{margin-top:8px}button,select{padding:8px}}
+</style>
+<main>
+<header><div><small>Civil electricity · October 1985</small><h1>Pannonia at dusk</h1></div><a href="Pannonia-Reaches.html">River and street review ↗</a></header>
+<section>
+<div class="row"><h2>Lights on the network</h2><select id="place" aria-label="Camera"></select></div>
+<img id="film" alt="Unreal night scene">
+<div class="row"><nav id="frames"></nav><a id="open" target="_blank">Full resolution ↗</a></div>
+<p>Unreal Engine 5.8 · The same camera before the power cut, during the outage and after service returns. The sky and exposure can change slightly between shots.</p>
+</section>
+<section>
+<div class="row"><div><small>simcore · Settlement checks</small><h2>Who still has power?</h2></div>
+<select id="district" aria-label="District variant"></select></div>
+<div class="grid">
+<div><svg viewBox="-180 -151 340 332" id="map" aria-label="Select a settlement on the Pannonia map"></svg>
+<p id="summary"></p></div>
+<div>
+<div class="row"><select id="town" aria-label="Settlement"></select><button id="test">Simulate outage</button></div>
+<p id="state" aria-live="polite"></p>
+<dl id="stats"></dl>
+<p>Counts come from switching one settlement branch at a time in the generated layout. Outlying customers can have a separate rural branch. Load is the model’s evening demand in kilowatts.</p>
+</div></div>
+</section>
+<section>
+<small>On the ground · Kesmark</small><h2>From the fields to the village</h2>
+<div id="walk">
+<article><a href="grid/shots/towers.png"><img src="grid/shots/towers.png" loading="lazy" alt="Overhead lines and steel pylons"></a><h3>Regional supply</h3><p>The supports follow the terrain. Where a route lacks clearance the game treats that stretch as buried cable.</p></article>
+<article><a href="grid/shots/brick.png"><img src="grid/shots/brick.png" loading="lazy" alt="A brick transformer tower"></a><h3>Older brick towers</h3><p>A steep roof, projecting cornice and high vents distinguish older transformer houses from later kiosks.</p></article>
+<article><a href="grid/shots/kiosk.png"><img src="grid/shots/kiosk.png" loading="lazy" alt="Concrete transformer kiosk near Vrbice"></a><h3>Compact kiosks</h3><p>A small transformer serves a group of properties. Existing pole transformers also supply nearby meters.</p></article>
+<article><a href="grid/shots/village.png"><img src="grid/shots/village.png" loading="lazy" alt="A village at dusk"></a><h3>Evening demand</h3><p>Houses draw more power at dusk. Occupied rooms brighten individually. Outdoor lights include yard floods, path lights and workshop lamps.</p></article>
+</div>
+</section>
+<footer>Fictional civil network. The map replays recorded simcore checks. The two Unreal camera sequences are from the dry Kesmark layout.</footer>
+</main>
+<script>
+const {towns,runs,shots,outline,rivers}=__DATA__;
+const id=k=>document.getElementById(k),n=x=>x.toLocaleString("en-GB");
+let step=0,off=false;
+function option(el,key,name){const opt=document.createElement("option");opt.value=key;opt.textContent=name;id(el).append(opt)}
+function svg(tag,attrs){const e=document.createElementNS("http://www.w3.org/2000/svg",tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);id("map").append(e);return e}
+function line(points,land){svg("path",{d:points.map(([x,y],i)=>(i?"L":"M")+x+","+-y).join("")+(land?"Z":""),fill:land?"#25404a":"none",stroke:land?"#698891":"#4f818f","stroke-width":land?1.5:1})}
+line(outline,true);rivers.forEach(r=>line(r,false));
+const dots={};
+for(const [key,[name,x,y]] of Object.entries(towns).sort((a,b)=>a[1][0].localeCompare(b[1][0]))){
+ option("town",key,name);
+ const dot=svg("circle",{cx:x,cy:-y,r:3,role:"button",tabindex:"0","aria-label":name});
+ const title=document.createElementNS("http://www.w3.org/2000/svg","title");title.textContent=name;dot.append(title);
+ dot.onclick=()=>{id("town").value=key;off=false;draw()};
+ dot.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();dot.onclick()}};
+ dots[key]=dot;
+}
+for(const k of Object.keys(runs))option("district",k,({kesmark_range:"Kesmark","kesmark_range-wet":"Kesmark · wet",kesmark_dombas:"Dombas",kesmark_south:"South",kesmark_rava_dam:"Rava dam"})[k]);
+function draw(){
+ const r=runs[id("district").value],key=id("town").value,[homes,lights,kw]=r.tested[key];
+ for(const [k,dot] of Object.entries(dots)){
+  dot.setAttribute("class",k===key?"selected"+(off?" off":""):"");dot.setAttribute("r",k===key?6:Math.min(5,2+Math.sqrt(r.tested[k][0])*.04));
+ }
+ id("summary").textContent=Object.keys(towns).length+" settlements · "+r.sources+" generating stations · "+r.stations+" substations · "+r.transformers+" transformers";
+ id("test").textContent=off?"Restore service":"Simulate outage";
+ id("test").setAttribute("aria-pressed",String(off));
+ id("state").textContent=towns[key][0]+(off?" · Disconnected":" · In service");
+ id("stats").replaceChildren();
+ for(const [label,value] of [["Local buildings",n(off?0:homes)+" / "+n(homes)],["Local outdoor lights",n(off?0:lights)+" / "+n(lights)],["Local draw",n(off?0:kw)+" kW"],["Total buildings on",n(r.buildings-(off?homes:0))],["Total lights on",n(r.lamps-(off?lights:0))]]){
+  const a=document.createElement("dt"),b=document.createElement("dd");a.textContent=label;b.textContent=value;id("stats").append(a,b);
+ }
+}
+id("district").value="kesmark_range";id("town").value="capital";
+id("district").onchange=id("town").onchange=()=>{off=false;draw()};
+id("test").onclick=()=>{off=!off;draw()};draw();
+shots.forEach(([label],i)=>option("place",i,label));id("place").value="0";
+const frames=["In service","Outage","Restored"].map((label,i)=>{
+ const b=document.createElement("button");b.textContent=label;b.onclick=()=>{step=i;show()};id("frames").append(b);return b;
+});
+function show(){
+ const row=shots[Number(id("place").value)];
+ id("film").src=id("open").href="grid/shots/"+row[step+1]+".png";
+ id("film").alt=row[0]+" · "+frames[step].textContent;
+ frames.forEach((b,i)=>b.setAttribute("aria-pressed",String(i===step)));
+}
+id("place").onchange=show;show();
+</script></html>

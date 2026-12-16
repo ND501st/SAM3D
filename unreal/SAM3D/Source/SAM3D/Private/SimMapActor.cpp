@@ -9,6 +9,7 @@
 #include "Engine/Texture2D.h"
 #include "DynamicRHI.h"
 #include "Engine/Engine.h"
+#include "Engine/DamageEvents.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -30,6 +31,7 @@
 #include "SimCoreIncludes.h"
 #include "SimMapAssets.h"
 #include "SimPannonia.h"
+#include "SimCivicPower.h"
 #include "simcore/scenery/clutter.hpp"
 #include "simcore/scenery/country_surface.hpp"
 #include "simcore/scenery/landscape_mask.hpp"
@@ -496,7 +498,7 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 	const bool bRealism = ShotSet == TEXT("realism") || bGeology;
 	const bool bInteriorShots = ShotSet == TEXT("interior") || bRealism;
 	const bool bReliefShots = ShotSet == TEXT("relief") || bInteriorShots;
-	const bool bViewShots = bWaterfront || bUrban || ShotSet == TEXT("views") || bPlotShots || bCountryShots || bReliefShots;
+	const bool bViewShots = ShotSet==TEXT("grid") || bWaterfront || bUrban || ShotSet == TEXT("views") || bPlotShots || bCountryShots || bReliefShots;
 	if (bInteriorShots)
 	{
 		// Across each divide and down the neighbouring valley. Heights above the local surface.
@@ -738,6 +740,39 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 			All.Add(FView{TEXT("casting"),105.75,22.87,128,106,23,5,61});
 		}
 	}
+	if (ShotSet==TEXT("grid") && CivilPower)
+	{
+		All.Reset();
+		for (const TCHAR* NameOfView:{TEXT("evening"),TEXT("outage"),TEXT("restored")})
+			All.Add(FView{NameOfView,35.05,58.25,89,34.94,58.44,2,61});
+		for (const TCHAR* NameOfView:{TEXT("street_lit"),TEXT("street_off"),TEXT("street_back")})
+			All.Add(FView{NameOfView,8.892,-1.200,24,8.93,-1.167,2,63});
+		All.Add(FView{TEXT("village"),2.23,-12.69,83,2.50,-12.50,4,64});
+		const auto& G=CivilPower->Grid;
+		bool bBrick=false,bKiosk=false;
+		for (const auto Id:G.transformers)
+		{
+			const auto& T=G.nodes[Id];
+			if (T.existing) continue;
+			const bool bHigh=Id%4==0;
+			if (bHigh ? bBrick : (bKiosk || G.nodes[T.input].key!="town/vrbice")) continue;
+			const double X=T.at.east_m/1000.,Y=T.at.north_m/1000.;
+			const double Heading=(Id%4)*UE_DOUBLE_HALF_PI;
+			const double DX=.009*FMath::Cos(Heading)+.007*FMath::Sin(Heading);
+			const double DY=.007*FMath::Cos(Heading)-.009*FMath::Sin(Heading);
+			All.Add(FView{bHigh ? TEXT("brick") : TEXT("kiosk"),X+DX,Y+DY,bHigh ? 7. : 4.,X,Y,bHigh ? 3.6 : 1.4,74});
+			if (bHigh) bBrick=true; else bKiosk=true;
+			if (bBrick && bKiosk) break;
+		}
+		if (CivilPower->WireSpans>0)
+		{
+			const auto& A=CivilPower->SpanStart;
+			const auto& B=CivilPower->SpanEnd;
+			const double X=A.east_m/1000.,Y=A.north_m/1000.;
+			const double DX=(B.east_m-A.east_m)/1000.,DY=(B.north_m-A.north_m)/1000.;
+			All.Add(FView{TEXT("towers"),X-.19*DX+.16*DY,Y-.19*DY-.16*DX,18.,X+.06*DX,Y+.06*DY,13.,65});
+		}
+	}
 	const int32 Count = All.Num();
 	ShotTimer -= DeltaSeconds;
 	// The cost: the frames' times over the last second and a half of the wait before the picture (the sky has settled).
@@ -763,6 +798,47 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 	if (ShotIndex % 2 == 0)  // place the camera, then give the picture two seconds to settle
 	{
 		const simcore::MapFrameLink Link(Map->Def().origin, simcore::GeoPoint::FromDegrees(BuiltFor.Y, BuiltFor.X, BuiltFor.Z));
+		if (ShotSet==TEXT("grid") && CivilPower)
+		{
+			if (V.Name==TEXT("evening"))
+			{
+				// Query the live collision mesh, interrupt its service through
+				// the ordinary damage receiver and restore before taking shots.
+				bool bChecked=false;
+				const auto& G=CivilPower->Grid;
+				for (const auto& Pair:CivilPower->Batches)
+				{
+					if (bChecked) break;
+					for (int32 I=0;I<Pair.Value.Circuit.Num();++I)
+					{
+						const auto Id=Pair.Value.Circuit[I];
+						if (Id>=G.nodes.size() || G.nodes[Id].kind!=simcore::civic::Kind::Transformer ||
+							G.nodes[Id].existing || G.nodes[Id].flow<1.) continue;
+						FTransform Pose;
+						if (!Pair.Key->GetInstanceTransform(I,Pose,true)) continue;
+						const auto P=Pose.GetLocation();
+						FHitResult Contact;
+						FCollisionQueryParams Params;
+						if (!GetWorld()->LineTraceSingleByChannel(Contact,P+FVector(0,0,950),P,ECC_Visibility,Params) ||
+							CivilPower->Hit(Contact)!=Id) continue;
+						const FString Key=UtilityAt(Contact);
+						const auto StartCount=G.totals.served;
+						FPointDamageEvent Test;
+						Test.HitInfo=Contact;
+						TakeDamage(1.f,Test,nullptr,nullptr);
+						const bool bCut=!HasUtilityPower(Key) && G.totals.served<StartCount;
+						SetUtilityOutage(Key,false);
+						bChecked=bCut && HasUtilityPower(Key) && G.totals.served==StartCount;
+						break;
+					}
+				}
+				UE_LOG(LogSAM3D,Log,TEXT("Civil check: physical transformer, outage, restore %s"),bChecked ? TEXT("PASS") : TEXT("FAIL"));
+			}
+			if (V.Name==TEXT("outage") || V.Name==TEXT("restored"))
+				SetUtilityOutage(TEXT("town/capital"),V.Name==TEXT("outage"));
+			if (V.Name==TEXT("street_off") || V.Name==TEXT("street_back"))
+				SetUtilityOutage(TEXT("town/kesmark"),V.Name==TEXT("street_off"));
+		}
 		const auto At = [&](double Ek, double Nk, double Up)
 		{
 			const double E = Ek * 1000.0, N = Nk * 1000.0;
@@ -1079,6 +1155,7 @@ void ASimMapActor::Tick(float DeltaSeconds)
 	}
 	// The sim's ground should be the map's: say so once if the scenario plays on its own flat ground here.
 	if (Map && GroundLink) BuildBridges(*GroundLink);
+	RefreshCivilPower();
 	if (!bWarnedFlat && Map)
 	{
 		bWarnedFlat = true;
@@ -1167,6 +1244,7 @@ bool ASimMapActor::Build(const FVector& FrameOriginLonLatAlt, const FString& Dat
 		}
 	}
 	const double T1 = FPlatformTime::Seconds();
+	const auto PreviousPower=MoveTemp(CivilPower);
 	Clear();
 	GroundLink = std::make_shared<const simcore::MapFrameLink>(Map->Def().origin,
 		simcore::GeoPoint::FromDegrees(FrameOriginLonLatAlt.Y, FrameOriginLonLatAlt.X, FrameOriginLonLatAlt.Z));
@@ -1174,6 +1252,8 @@ bool ASimMapActor::Build(const FVector& FrameOriginLonLatAlt, const FString& Dat
 	LoadDressing(DataDirectory);
 	BuildGround(Link);
 	BuildStrips(Link);
+	StartCivilPower();
+	if (PreviousPower && CivilPower) CivilPower->Grid.Resume(PreviousPower->Grid);
 	BuildBoxes(Link);
 	BuildTrees(Link);
 	BuildBridges(Link);
@@ -1214,6 +1294,11 @@ bool ASimMapActor::Build(const FVector& FrameOriginLonLatAlt, const FString& Dat
 	{
 		BuildAssets(FrameOriginLonLatAlt);
 	}
+	if (CivilPower)
+	{
+		CivilPower->Install(*this,*Map,Link,bCollision,Parts,AssetParts);
+		RefreshCivilPower();
+	}
 	BuiltFor = FrameOriginLonLatAlt;
 	UE_LOG(LogSAM3D, Log, TEXT("Map %s drawn for the frame at %.5f N %.5f E: %d boxes%s, %d assets' models; laid out in %.2f s, meshes %.2f s"),
 		UTF8_TO_TCHAR(Map->Def().map_id.c_str()), FrameOriginLonLatAlt.Y, FrameOriginLonLatAlt.X, BoxCount,
@@ -1223,6 +1308,8 @@ bool ASimMapActor::Build(const FVector& FrameOriginLonLatAlt, const FString& Dat
 
 void ASimMapActor::Clear()
 {
+	CivilPower.reset();
+	PowerMaterial=nullptr;
 	for (UHierarchicalInstancedStaticMeshComponent* P : Parts)
 	{
 		if (P != nullptr)
@@ -2551,7 +2638,7 @@ void ASimMapActor::BuildBoxes(const simcore::MapFrameLink& Link)
 	TArray<FString> DressedOrder;  // the order met, so the components are made the same way each time
 	std::set<simcore::scenery::LocationKey> Replaced;
 	if (const auto* Plan = SimPannonia::Resolve(Map))
-		Replaced = SimPannonia::BuildModels(*this, Link, *Plan, bCollision, Parts, BoxCount);
+		Replaced = SimPannonia::BuildModels(*this, Link, *Plan, bCollision, Parts, BoxCount, CivilPower.get());
 	const int32 HouseVariants = DressRules ? DressRules->house_variants : simcore::scenery::kHouseVariants;
 	for (const simcore::MapBox& B : Map->Layout().boxes)
 	{
@@ -3729,6 +3816,8 @@ void ASimMapActor::BuildAssets(const FVector& FrameOriginLonLatAlt)
 		const auto Anchor=ToMap.FrameToMap(Pos.x,Pos.y);
 		bool bAlreadyDrawn=(O.kind==ObjectKind::RailJunction && HasWorks(Anchor,true)) ||
 			(O.kind==ObjectKind::Factory && HasWorks(Anchor,false));
+		if (CivilPower && (O.kind==ObjectKind::Substation || O.kind==ObjectKind::PowerPlant) &&
+			CivilPower->Grid.Find(O.id)!=simcore::civic::none) bAlreadyDrawn=true;
 		if (O.kind==ObjectKind::Bridge)
 		{
 			for (const auto& Span:Map->Layout().crossings)
