@@ -1,7 +1,6 @@
-// Offline listening study. Uses the same mono generators and level curves as
+// Offline listening study. Uses the same mono recordings, generators and level curves as
 // Unreal, with a small equal-power stereo monitor for a rotating listener.
-#include "WeatherSound.h"
-#include "simcore/storm.hpp"
+#include "WeatherRecordings.h"
 #include <cstdio>
 #include <fstream>
 #include <vector>
@@ -61,13 +60,77 @@ void WriteWave(const std::string& path, const std::vector<std::int16_t>& audio) 
     assert(out);
 }
 
-constexpr int Duration = 14;
-void Render(int example, const std::string& name) {
-    static_assert(Rate == simcore::storm::sample_rate);
+Recordings LoadLibrary() {
+    Recordings library;
+    for (int i = 0; i < TakeCount; ++i) {
+        std::ifstream file(std::string("data/weather/recordings/") + Files[i], std::ios::binary);
+        std::vector<std::uint8_t> bytes(std::istreambuf_iterator<char>(file), {});
+        library.clips[i] = Decode(bytes.data(),bytes.size());
+        assert(library.clips[i] && "Missing weather PCM. Check Git LFS.");
+        assert(!Decode(bytes.data(),bytes.size()-2));
+        bytes[24] ^= 1;
+        assert(!Decode(bytes.data(),bytes.size()));
+        const auto& clip = *library.clips[i];
+        int peak = 0;
+        for (auto sample : clip) peak = std::max(peak,std::abs(int(sample)));
+        assert(peak > 12000 && peak < 32000);
+        if (i < Canopy) {
+            assert(clip.front() == 0 && clip.back() == 0);
+            Samples nearPcm(clip.size()), farPcm(clip.size());
+            RenderThunder(library.clips[i],123,1000.,nearPcm.data());
+            RenderThunder(library.clips[i],123,8000.,farPcm.data());
+            const auto changes = [](const Samples& pcm) {
+                double total = 0;
+                for (std::size_t k = 1; k < pcm.size(); ++k)
+                    total += std::abs(pcm[k] - pcm[k-1]);
+                return total;
+            };
+            assert(changes(nearPcm) > changes(farPcm) && changes(farPcm) > 0.);
+        } else assert(std::abs(clip.front()-clip.back()) < 2048);
+    }
+    Recordings test;
+    assert(test.Choose(613,1800) == -1 && !test.Loop(Leaves));
+    test.clips[Peal] = library.clips[Peal];
+    assert(test.Choose(0,900) == Peal && test.Choose(1,900) == Peal);
+    assert(test.Choose(0,9000) == -1);
+    test = library;
+    for (double metres : {500., 2200., 3600., 8000.}) {
+        for (unsigned seed = 1; seed < 100; ++seed) {
+            const int previous = test.previous;
+            const int next = test.Choose(seed,metres);
+            assert(next != previous && next >= 0 && next < Canopy);
+            if (metres < 1800.) assert(next <= Peal);
+            if (metres > 4000.) assert(next >= Roll);
+        }
+    }
+    for (Layer layer : {Leaves, Showers}) {
+        Voice live(layer), procedural(layer);
+        const auto loop = library.Loop(layer);
+        live.SetLoop(loop);
+        double delta = 0;
+        for (std::size_t i = 0; i < 2 * loop->size(); ++i) {
+            const Level level{.54f,1,1};
+            float v = live.Next(level);
+            assert(std::abs(v) < 1.f);
+            delta += std::abs(v - procedural.Next(level));
+        }
+        assert(delta > 100);
+    }
+    return library;
+}
+
+void Render(int example, const std::string& name, const Recordings& library) {
+    const bool distant = example == 6;
+    const int Duration = distant ? 18 : 14;
+    const double metres = distant ? 5400. : 1800.;
+    const Clip take = example == 7 ? nullptr : library.clips[distant ? Roll : Crack];
     std::vector<Voice> voices;
-    for (int j = 0; j < Layers; ++j) voices.emplace_back(Layer(j));
-    std::vector<std::int16_t> thunder(simcore::storm::sample_count);
-    simcore::storm::Thunder(613,1800.,thunder.data());
+    for (int j = 0; j < Layers; ++j) {
+        voices.emplace_back(Layer(j));
+        voices.back().SetLoop(library.Loop(Layer(j)));
+    }
+    std::vector<std::int16_t> thunder(ThunderLength(take));
+    RenderThunder(take,613,metres,thunder.data());
     std::vector<std::int16_t> pcm;
     float peak = 0;
     double energy = 0, side = 0;
@@ -77,10 +140,11 @@ void Render(int example, const std::string& name) {
         Site s;
         s.temperature = 16; s.sun = .22f; s.height = 1.7f;
         if (example == 0) { s.wood = .45f; s.wind = 8.f + 4.f * std::sin(t * .9f); }
-        if (example == 1 || example == 2) {
+        if (example == 1 || example == 2 || example == 7) {
             s.rain = 16.f; s.wet = 1; s.wind = 7; s.wood = .65f;
             if (example == 2 && t > 4.f && t < 10.f) { s.roof = 1; s.shelter = .75f; }
         }
+        if (distant) { s.wind = 3; s.wood = .25f; s.sun = -.04f; }
         if (example == 3) { s.wood = .92f; s.wind = 1.25f; s.soil = .83f; s.wet = .57f; s.sun = .02f; }
         if (example == 4) { s.wood = .40f; s.water = .9f; s.wind = 2.f; s.sun = -.18f; s.temperature = 19; }
         if (example == 5) { s.motion = 16; s.pavement = 1; s.wind = 4.f; s.rain = 3.3f; s.wet = .75f;
@@ -94,9 +158,9 @@ void Render(int example, const std::string& name) {
             r += v * std::sqrt(.5f * (1.f + pan));
         };
         for (int j = 0; j < Layers; ++j) place(.43f * voices[j].Next(mix[j]), angle[j]);
-        const int i = frame - Rate * 5;
-        if (example == 1 && i >= 0 && i < int(thunder.size()))
-            place(float(thunder[i]) / 32768.f * .76f / 1.45f, -.79f);
+        const int i = frame - Rate * (distant ? 2 : 5);
+        if ((example == 1 || example >= 6) && i >= 0 && i < int(thunder.size()))
+            place(float(thunder[i]) / 32768.f * .76f / float(1. + metres / 4000.), distant ? .95f : -.79f);
         const float fade = Unit(std::min(t,Duration-t)*3.f);
         l *= fade; r *= fade;
         energy += l*l + r*r;
@@ -114,6 +178,8 @@ void Render(int example, const std::string& name) {
 
 int main() {
     Check();
+    const auto library = LoadLibrary();
     int i = 0;
-    for (const auto* scene : {"wind", "storm", "shelter", "woodland", "river", "drive"}) Render(i++,scene);
+    for (const auto* scene : {"wind", "storm", "shelter", "woodland", "river", "drive", "distant", "synthetic"})
+        Render(i++,scene,library);
 }

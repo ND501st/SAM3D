@@ -35,4 +35,4 @@ With the editor closed and `UE_ROOT` set, run `./tools/weather/study.ps1 -Phase 
 
 ## Listening
 
-Wind, precipitation, local ground cover, temperature and the sun drive the procedural sound mix. No audio import is required. Use `sam3d.WeatherVolume 0.5` in the console for half gain or `-SimNoWeatherAudio` at launch for a silent sky. The default gain is 1. The [listening study](../../docs/scenery/WEATHER_ROADMAP.md#listening-study) includes six stereo examples and the commands to reproduce them. For an audio-enabled drive use `-Phase drive -WithAudio`.
+Wind, precipitation, local ground cover, temperature and the sun drive the sound mix. It combines [seven CC0 recordings](recordings/README.md) with procedural effects. No audio import is required. Use `-SimSyntheticWeather` for the original procedural mix. Use `sam3d.WeatherVolume 0.5` in the console for half gain or `-SimNoWeatherAudio` at launch for a silent sky. The default gain is 1. The [listening study](../../docs/scenery/WEATHER_ROADMAP.md#listening-study) includes eight stereo examples and the commands to reproduce them. For an audio-enabled drive use `-Phase drive -WithAudio`.

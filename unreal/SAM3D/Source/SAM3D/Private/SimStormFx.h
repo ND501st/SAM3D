@@ -240,11 +240,15 @@ struct FSimStormFx
 		Echo.Source = Source;
 		if (Sound.bEnabled)
 		{
-			Echo.Pcm = Async(EAsyncExecution::ThreadPool, [Seed = Strike.seed, Range = Strike.distance_m]()
+			const int32 Take = Sound.Library.Choose(Strike.seed, Strike.distance_m);
+			const PannoniaSound::Clip Recording = Take >= 0 ? Sound.Library.clips[Take] : nullptr;
+			const FString Name = Take >= 0 ? UTF8_TO_TCHAR(PannoniaSound::Files[Take]) : TEXT("synthetic");
+			UE_LOG(LogSAM3D, Log, TEXT("Weather thunder source=%s frames=%d"), *Name, PannoniaSound::ThunderLength(Recording));
+			Echo.Pcm = Async(EAsyncExecution::ThreadPool, [Recording, Seed = Strike.seed, Range = Strike.distance_m]()
 			{
 				TArray<int16> Samples;
-				Samples.SetNumUninitialized(simcore::storm::sample_count);
-				simcore::storm::Thunder(Seed, Range, Samples.GetData());
+				Samples.SetNumUninitialized(PannoniaSound::ThunderLength(Recording));
+				PannoniaSound::RenderThunder(Recording, Seed, Range, Samples.GetData());
 				return Samples;
 			});
 		}

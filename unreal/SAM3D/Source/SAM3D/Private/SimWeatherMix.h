@@ -7,7 +7,9 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
 #include "Sound/SoundWaveProcedural.h"
-#include "WeatherSound.h"
+#include "Misc/FileHelper.h"
+#include "SimWorldSubsystem.h"
+#include "WeatherRecordings.h"
 #include <atomic>
 
 namespace SimWeatherMix
@@ -71,7 +73,7 @@ struct FBed
 	UAudioComponent* Audio = nullptr;
 	TSharedPtr<FStream, ESPMode::ThreadSafe> Stream;
 	double StopAt = -1.;
-	void Update(AActor* Owner, int32 Index, const FVector& Point, const PannoniaSound::Level& Target, double Time)
+	void Update(AActor* Owner, int32 Index, const FVector& Point, const PannoniaSound::Level& Target, double Time, const PannoniaSound::Recordings& Library)
 	{
 		if (Target.gain < .001f)
 		{
@@ -84,6 +86,7 @@ struct FBed
 		if (!Audio)
 		{
 			Stream = MakeShared<FStream, ESPMode::ThreadSafe>(Index);
+			Stream->Synth.SetLoop(Library.Loop(static_cast<PannoniaSound::Layer>(Index)));
 			Audio = Source(Owner);
 			auto* Wave = NewObject<USoundWaveProcedural>(Audio);
 			Wave->SetSampleRate(PannoniaSound::Rate);
@@ -115,6 +118,7 @@ struct FThunder
 
 struct FScene
 {
+	PannoniaSound::Recordings Library;
 	FBed Beds[PannoniaSound::Layers];
 	FThunder Rolls[2];
 	int32 Roll = 0;
@@ -132,11 +136,29 @@ struct FScene
 	{
 		bEnabled = FApp::CanEverRenderAudio() && Owner->GetWorld()->AllowAudioPlayback() &&
 			!FParse::Param(FCommandLine::Get(), TEXT("SimNoWeatherAudio"));
-		UE_LOG(LogSAM3D, Log, TEXT("Weather audio enabled=%d"), int32(bEnabled));
+		int32 Loaded = 0;
+		if (bEnabled && !FParse::Param(FCommandLine::Get(), TEXT("SimSyntheticWeather")))
+		{
+			if (const auto* Sim = Owner->GetWorld()->GetSubsystem<USimWorldSubsystem>())
+			{
+				const FString Root = FPaths::Combine(Sim->GetDataDirectory(), TEXT("weather/recordings"));
+				for (int32 I = 0; I < PannoniaSound::TakeCount; ++I)
+				{
+					const FString Path = FPaths::Combine(Root, UTF8_TO_TCHAR(PannoniaSound::Files[I]));
+					TArray<uint8> Bytes;
+					if (FFileHelper::LoadFileToArray(Bytes, *Path, FILEREAD_Silent))
+						Library.clips[I] = PannoniaSound::Decode(Bytes.GetData(), Bytes.Num());
+					if (Library.clips[I]) ++Loaded;
+					else UE_LOG(LogSAM3D, Warning, TEXT("Unavailable weather recording %s"), *Path);
+				}
+			}
+		}
+		UE_LOG(LogSAM3D, Log, TEXT("Weather audio enabled=%d recordings=%d/%d"), int32(bEnabled), Loaded, int32(PannoniaSound::TakeCount));
 	}
 	void Reset()
 	{
 		NextMix = NextSurvey = NextLog = LastMix = -1.;
+		Library.previous = -1;
 		Velocity = FVector::ZeroVector;
 		Ring.Reset();
 		bPaused = false;
@@ -278,7 +300,7 @@ struct FScene
 		{
 			Mix[I].gain *= Master;
 			auto& Bed = Beds[I];
-			Bed.Update(Owner, I, Eye + Offset[I], Mix[I], Time);
+			Bed.Update(Owner, I, Eye + Offset[I], Mix[I], Time, Library);
 			if (Bed.Audio && Bed.Audio->IsPlaying()) ++Playing;
 			if (Bed.Stream) Blocks += Bed.Stream->Blocks.load();
 		}
@@ -324,17 +346,17 @@ struct FScene
 			Wave = NewObject<USoundWaveProcedural>(R.Audio);
 			Wave->SetSampleRate(simcore::storm::sample_rate);
 			Wave->NumChannels = 1;
-			Wave->Duration = 5.f;
 			Wave->bLooping = false;
 			R.Audio->SetSound(Wave);
 		}
+		Wave->Duration = float(Pcm.Num()) / PannoniaSound::Rate;
 		Wave->QueueAudio(reinterpret_cast<const uint8*>(Pcm.GetData()), Pcm.Num() * sizeof(int16));
 		R.Audio->SetWorldLocation(Position);
 		R.Strength = float(.76 / (1. + Range / 4000.));
 		R.Audio->SetVolumeMultiplier(R.Strength * Master * (1.f - .59f * Cover));
 		R.Audio->SetLowPassFilterFrequency(Cover > 0 ? 880.f : 12000.f);
 		R.Audio->Play();
-		R.StopAt = Time + 5.1;
+		R.StopAt = Time + Wave->Duration + .2;
 	}
 };
 } // namespace SimWeatherMix

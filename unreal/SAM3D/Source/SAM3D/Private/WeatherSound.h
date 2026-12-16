@@ -6,6 +6,8 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <memory>
+#include <vector>
 
 namespace PannoniaSound {
 constexpr int Rate = 24000;
@@ -70,7 +72,12 @@ struct Mode {
     }
 };
 
+using Samples = std::vector<std::int16_t>;
+using Clip = std::shared_ptr<const Samples>;
+
 class Voice {
+    Clip recording;
+    std::size_t cursor = 0;
     Layer layer;
     std::uint32_t key;
     float gain = 0, activity = 0, openness = 1, muffled = 0;
@@ -113,6 +120,10 @@ public:
         ring.Tune(which == Shelter ? 1130.f : 2240.f, .973f);
         body.Tune(which == Shelter ? 284.f : 610.f, .989f);
         if (which == Gust) body.Tune(386.f, .982f);
+    }
+    void SetLoop(const Clip& clip) {
+        recording = clip;
+        cursor = 0;
     }
     float Next(const Level& target) {
         gain += .00055f * (target.gain - gain);
@@ -177,6 +188,14 @@ public:
         }
         case Birds: case Insects: v = Song(layer == Insects); break;
         default: break;
+        }
+        // The crossfaded field loop supplies texture. Keep a moving layer of
+        // procedural wind or droplets so successive turns of the loop differ.
+        if (recording) {
+            const float field = float((*recording)[cursor]) / 32768.f;
+            if (++cursor == recording->size()) cursor = 0;
+            if (layer == Leaves) v = .32f * v + (.44f + .63f * activity) * motion * field;
+            else v = .33f * v + (1.08f + .29f * activity) * field;
         }
         muffled += (.075f + .87f * openness * openness) * (v - muffled);
         return gain * muffled;

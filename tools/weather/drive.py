@@ -42,6 +42,12 @@ def check(tag, baseline=None):
         print('Confirmed incremental collection settings')
     if '-EnableSound' in log:
         assert 'Weather audio enabled=1' in log, 'Weather audio disabled'
+        if 'recordings=' in log and '-SimSyntheticWeather' not in log:
+            assert 'Weather audio enabled=1 recordings=7/7' in log, 'Incomplete field recording library'
+            takes = re.findall(r'Weather thunder source=(\S+) frames=(\d+)', log)
+            assert takes and all(name.endswith('.wav') and int(size) > 5 * 24000
+                                 for name, size in takes), ('Expected recorded thunder', takes)
+            print('Recorded thunder scheduled', takes)
         mix = [tuple(map(float, item)) for item in re.findall(
             r'Weather mix t=([.0-9]+) voices=([0-9]+) blocks=([0-9]+).*?cpu=([.0-9]+)ms', log)]
         assert len(mix) >= 12 and max(v[1] for v in mix) >= 3
