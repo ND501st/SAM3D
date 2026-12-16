@@ -10,7 +10,9 @@
 #include "Serialization/MemoryReader.h"
 #include "SimRuntimeMesh.h"
 #include "SimWorldSubsystem.h"
+#include "SimSceneryWindow.h"
 #include "SAM3D.h"
+#include <algorithm>
 
 namespace SimPannonia
 {
@@ -132,8 +134,16 @@ std::set<simcore::scenery::LocationKey> BuildModels(AActor& Owner, const simcore
 	if (!Material) return Replaced;
 	const double Start = FPlatformTime::Seconds();
 	int32 Placed = 0, Groups = 0, Colliding = 0;
+	const FSimSceneryWindow LocalView(Owner.GetWorld(), Link);
 	for (const auto& Pair : Plan.models)
 	{
+		const double PlacementRadius = Pair.first[0]=='B' ? 8000. : 6000.;
+		const auto Visible = [&](const auto& Item)
+		{
+			const auto P = Item.Pivot();
+			return LocalView.Contains(P.east_m,P.north_m,PlacementRadius);
+		};
+		if (FSimSceneryWindow::Enabled() && !std::any_of(Pair.second.begin(), Pair.second.end(), Visible)) continue;
 		const FString Id(UTF8_TO_TCHAR(Pair.first.c_str()));
 		auto* Mesh = MeshFor(Id, Material);
 		if (!Mesh) { UE_LOG(LogSAM3D, Warning, TEXT("Pannonia: missing %s"), *Id); continue; }
@@ -155,6 +165,7 @@ std::set<simcore::scenery::LocationKey> BuildModels(AActor& Owner, const simcore
 		std::map<std::pair<int,int>,TArray<const simcore::scenery::PlacedModel*>> Meters;
 		for (const auto& Item : Pair.second)
 		{
+			if (FSimSceneryWindow::Enabled() && !Visible(Item)) continue;
 			const auto P = Item.Pivot();
 			simcore::Vec3 E,N,U;
 			Link.AxesAt(P.east_m, P.north_m, E,N,U);
@@ -166,7 +177,7 @@ std::set<simcore::scenery::LocationKey> BuildModels(AActor& Owner, const simcore
 			if (bBuilding && Item.role=="skin") Replaced.insert(Item.host);
 		}
 		TArray<FTransform> Instances;
-		Instances.Reserve(int32(Pair.second.size()));
+		if (!FSimSceneryWindow::Enabled()) Instances.Reserve(int32(Pair.second.size()));
 		TArray<const simcore::scenery::PlacedModel*> Ordered;
 		for (auto& Tile : Tiles)
 		{

@@ -49,6 +49,8 @@
 #include "simcore/scenery/standing_crops.hpp"
 #include "simcore/scenery/tree_tint.hpp"
 #include "SimWorldSubsystem.h"
+#include "SimSceneryWindow.h"
+#include "HAL/PlatformMemory.h"
 #include "UnrealClient.h"
 #include "EngineUtils.h"
 #include "SimSkyWeatherActor.h"
@@ -58,6 +60,28 @@
 
 namespace
 {
+	// Abort a guarded game session before a new phase can consume the desktop's reserve.
+	// The launcher also monitors commit while long asynchronous loads are in progress.
+	bool SceneryMemory(const TCHAR* Phase)
+	{
+		if (!FSimSceneryWindow::Enabled()) return true;
+		const FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
+		constexpr uint64 MB = 1024ull * 1024ull;
+		if (Phase)
+			UE_LOG(LogSAM3D, Log, TEXT("Local scenery %s: process %llu MiB, free commit %llu MiB, free RAM %llu MiB"),
+				Phase, Stats.UsedVirtual/MB, Stats.AvailableVirtual/MB, Stats.AvailablePhysical/MB);
+#if PLATFORM_WINDOWS
+		if ((Stats.AvailableVirtual && Stats.AvailableVirtual < 5120 * MB) ||
+			(Stats.AvailablePhysical && Stats.AvailablePhysical < 2048 * MB))
+		{
+			UE_LOG(LogSAM3D, Error, TEXT("Local scenery: insufficient memory reserve. Exiting the preview."));
+			FGenericPlatformMisc::RequestExit(false);
+			return false;
+		}
+#endif
+		return true;
+	}
+
 	bool FleetStudioLocalGround()
 	{
 		return FParse::Param(FCommandLine::Get(), TEXT("FleetStudioReview")) &&
@@ -1448,7 +1472,11 @@ void ASimMapActor::Tick(float DeltaSeconds)
 			bOtherMap = true;
 		}
 	}
-	if (bOtherMap || !Origin.Equals(BuiltFor, 1e-9))
+	if (!SceneryMemory(nullptr)) return;
+	// Keep at least 1.5 km of detailed vegetation ahead of a moving player.
+	const bool bMoveWindow = FSimSceneryWindow::Enabled() &&
+		FVector::DistSquared2D(Sim->GetUnitLocation(), SceneryAnchor) > FMath::Square(300000.);
+	if (bOtherMap || bMoveWindow || !Origin.Equals(BuiltFor, 1e-9))
 	{
 		FString Error;
 		if (!Build(Origin, Sim->GetDataDirectory(), Error))
@@ -1609,11 +1637,14 @@ bool ASimMapActor::Build(const FVector& FrameOriginLonLatAlt, const FString& Dat
 	const double T1 = FPlatformTime::Seconds();
 	const auto PreviousPower=MoveTemp(CivilPower);
 	Clear();
+	SceneryAnchor = FSimSceneryWindow::PlayerLocation(GetWorld());
+	if (!SceneryMemory(TEXT("layout"))) return false;
 	GroundLink = std::make_shared<const simcore::MapFrameLink>(Map->Def().origin,
 		simcore::GeoPoint::FromDegrees(FrameOriginLonLatAlt.Y, FrameOriginLonLatAlt.X, FrameOriginLonLatAlt.Z));
 	const simcore::MapFrameLink& Link = *GroundLink;
 	LoadDressing(DataDirectory);
 	BuildGround(Link);
+	if (!SceneryMemory(TEXT("terrain"))) return false;
 	if (FleetStudioLocalGround())
 	{
 		BuildBoxes(Link);
@@ -1622,10 +1653,12 @@ bool ASimMapActor::Build(const FVector& FrameOriginLonLatAlt, const FString& Dat
 		return true;
 	}
 	BuildStrips(Link);
+	if (!SceneryMemory(TEXT("surfaces"))) return false;
 	StartCivilPower();
 	if (PreviousPower && CivilPower) CivilPower->Grid.Resume(PreviousPower->Grid);
 	BuildBoxes(Link);
 	CrownWeather = nullptr;
+	if (!SceneryMemory(TEXT("buildings"))) return false;
 	SwardWeather = nullptr;
 	LastFoliageWind = FLinearColor(1.e8f, 0.f, 0.f, 0.f);
 	if (bDrawTrees && SimVegetation::Enabled())
@@ -1637,6 +1670,7 @@ bool ASimMapActor::Build(const FVector& FrameOriginLonLatAlt, const FString& Dat
 			SwardWeather = UMaterialInstanceDynamic::Create(Base, this);
 	}
 	BuildTrees(Link);
+	if (!SceneryMemory(TEXT("foliage"))) return false;
 	BuildBridges(Link);
 	BuildCrops(Link, DataDirectory);
 	// The ground clutter round the camera (roadmap T6.1): simcore's ring and kinds, placed by the land's recipes (L2), one
@@ -1670,7 +1704,7 @@ bool ASimMapActor::Build(const FVector& FrameOriginLonLatAlt, const FString& Dat
 			UE_LOG(LogSAM3D, Warning, TEXT("Map: no ground clutter (%s)"), UTF8_TO_TCHAR(ClutterError.c_str()));
 		}
 	}
-	if (Country)
+	if (Country && !FSimSceneryWindow::Enabled())
 	{
 		BuildCountry(FrameOriginLonLatAlt);
 	}
@@ -1683,6 +1717,7 @@ bool ASimMapActor::Build(const FVector& FrameOriginLonLatAlt, const FString& Dat
 		CivilPower->Install(*this,*Map,Link,bCollision,Parts,AssetParts);
 		RefreshCivilPower();
 	}
+	if (!SceneryMemory(TEXT("ready"))) return false;
 	BuiltFor = FrameOriginLonLatAlt;
 	UE_LOG(LogSAM3D, Log, TEXT("Map %s drawn for the frame at %.5f N %.5f E: %d boxes%s, %d assets' models; laid out in %.2f s, meshes %.2f s"),
 		UTF8_TO_TCHAR(Map->Def().map_id.c_str()), FrameOriginLonLatAlt.Y, FrameOriginLonLatAlt.X, BoxCount,
@@ -2071,10 +2106,12 @@ TArray<UMaterialInterface*> ASimMapActor::TexturedGround(const simcore::MapFrame
 	// A level is drawn with the land cover square that matches it: a detail area's own, the map proper's ("map"), the far
 	// ground's.
 	const simcore::MapGrid& Proper = Map->CoreGrid();
+	const FSimSceneryWindow LocalView(GetWorld(), Link);
 	for (std::size_t L = 0; L < Levels.size(); ++L)
 	{
 		const simcore::MapGrid& G = *Levels[L];
 		const simcore::scenery::CoverGrid* Square = nullptr;
+		if (!LocalView.Intersects(G.west_m, G.south_m, G.EastOf(G.cols-1), G.NorthOf(G.rows-1), 16000.)) continue;
 		// Both levels share the same country mask, including the western and southern border.
 		if (&G == &Map->CountryGrid() && L > 0 && Levels[L - 1] == &Map->FarGrid())
 		{
@@ -2222,6 +2259,7 @@ TArray<UMaterialInterface*> ASimMapActor::TexturedGround(const simcore::MapFrame
 
 void ASimMapActor::BuildGround(const simcore::MapFrameLink& Link)
 {
+	const FSimSceneryWindow LocalView(GetWorld(), Link);
 	// The optional low-memory art review only needs the tiles around its concrete pads.
 	TArray<FVector2D> ReviewSites;
 	if (FleetStudioLocalGround())
@@ -2406,6 +2444,7 @@ void ASimMapActor::BuildGround(const simcore::MapFrameLink& Link)
 	auto AddSection = [&](std::size_t Level, int32 C0, int32 C1, int32 R0, int32 R1)
 	{
 		const simcore::MapGrid& G = *Levels[Level];
+		if (!LocalView.Intersects(G.EastOf(C0), G.NorthOf(R0), G.EastOf(C1), G.NorthOf(R1), 16000.)) return;
 		if (!ReviewSites.IsEmpty())
 		{
 			const double West=FMath::Min(G.EastOf(C0),G.EastOf(C1))-750.;
@@ -2660,6 +2699,7 @@ void ASimMapActor::BuildGround(const simcore::MapFrameLink& Link)
 				const double Grade = FMath::Sqrt(Dx * Dx + Dy * Dy);
 				if (Grade < 0.59) continue;
 				const double E = G.EastOf(Col) + G.spacing_m * 0.27, N = G.NorthOf(Row) + G.spacing_m * 0.27;
+				if (!LocalView.Contains(E, N)) continue;
 				if (M.Def().InDetail(E, N) || Corridors.Near(E, N, 108.0) || M.NearLine(E, N, 108.0)) continue;
 				const double U = Dx / Grade, V = Dy / Grade;
 				auto& Block = Ledges.FindOrAdd(FIntPoint(Col / 48, Row / 48));
@@ -2744,6 +2784,7 @@ UMaterialInterface* ASimMapActor::WeatherRoadMaterial()
 
 void ASimMapActor::BuildStrips(const simcore::MapFrameLink& Link)
 {
+	const FSimSceneryWindow LocalView(GetWorld(), Link);
 	Strips = NewObject<UProceduralMeshComponent>(this, TEXT("MapStrips"));
 	Strips->SetupAttachment(Root);
 	Strips->SetCastShadow(false);
@@ -2851,6 +2892,7 @@ void ASimMapActor::BuildStrips(const simcore::MapFrameLink& Link)
 		for (const auto& Q:Plan->quays)
 		{
 			const auto Toe=Q.Point(0,84);
+			if (!LocalView.Contains(Q.e,Q.n,9000.)) continue;
 			const auto Geo=simcore::scenery::RiverTerminal(Q,M.GroundHeight(Toe.east_m,Toe.north_m)+.13);
 			const FVector Anchor=ToUnreal(Link.GroundPoint(Q.e,Q.n,Q.deck));
 			simcore::Vec3 East,North,Vertical;
@@ -2911,6 +2953,17 @@ void ASimMapActor::BuildStrips(const simcore::MapFrameLink& Link)
 	{
 		const int32 K = static_cast<int32>(Raw.surface);
 		if (Raw.points.size() < 2) return;
+		if (FSimSceneryWindow::Enabled())
+		{
+			bool bVisible = false;
+			for (std::size_t I = 1; I < Raw.points.size(); ++I)
+			{
+				const auto& A = Raw.points[I-1];
+				const auto& B = Raw.points[I];
+				if (LocalView.Intersects(A.x,A.y,B.x,B.y,10000.)) { bVisible=true; break; }
+			}
+			if (!bVisible) return;
+		}
 		const bool bWater = Raw.surface == simcore::MapSurface::Water;
 		const simcore::MapStrip S = bWater ? simcore::scenery::StreamSurface(Raw) : Densify(Raw);
 		if (bWater && Reaches.Ready())
@@ -2965,8 +3018,11 @@ void ASimMapActor::BuildStrips(const simcore::MapFrameLink& Link)
 	for (const auto& Raw:Drives) DrawStrip(Raw);
 	if (Paved)
 	{
+		int32 DrawnPatches = 0;
 		for (const auto& Patch : Plan->patches)
 		{
+			if (!LocalView.Contains(Patch.e,Patch.n,6500. + FMath::Max(Patch.width,Patch.length))) continue;
+			++DrawnPatches;
 			const double X = FMath::Cos(Patch.angle), Y = FMath::Sin(Patch.angle);
 			const bool bStamp = Patch.role == "stamp";
 			const bool bTile=Patch.role=="ground" || Patch.role=="border";
@@ -2998,7 +3054,7 @@ void ASimMapActor::BuildStrips(const simcore::MapFrameLink& Link)
 				}
 			}
 		}
-		UE_LOG(LogSAM3D,Log,TEXT("Pannonia: surfaced %d live strips, %d patches"),Resurfaced,int32(Plan->patches.size()));
+		UE_LOG(LogSAM3D,Log,TEXT("Pannonia: surfaced %d live strips, %d patches"),Resurfaced,DrawnPatches);
 	}
 	const TArray<FLinearColor> NoColours;
 	const TArray<FProcMeshTangent> NoTangents;
@@ -3035,6 +3091,7 @@ void ASimMapActor::BuildStrips(const simcore::MapFrameLink& Link)
 
 void ASimMapActor::BuildBoxes(const simcore::MapFrameLink& Link)
 {
+	const FSimSceneryWindow LocalView(GetWorld(), Link);
 	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	constexpr int32 Kinds = static_cast<int32>(simcore::MapPart::Count);
@@ -3060,6 +3117,7 @@ void ASimMapActor::BuildBoxes(const simcore::MapFrameLink& Link)
 	for (const simcore::MapBox& B : Map->Layout().boxes)
 	{
 		if (bReviewGround && B.part != simcore::MapPart::Pad) continue;
+		if (!LocalView.Contains(B.east_m, B.north_m, 8000.)) continue;
 		if (B.part == simcore::MapPart::Bridge) continue; // BuildBridges owns deck collision.
 		if (B.part == simcore::MapPart::Canopy || B.part == simcore::MapPart::TreeRow)
 		{
@@ -3151,6 +3209,7 @@ void ASimMapActor::BuildBoxes(const simcore::MapFrameLink& Link)
 
 void ASimMapActor::BuildTrees(const simcore::MapFrameLink& Link)
 {
+	const FSimSceneryWindow LocalView(GetWorld(), Link);
 	// The woods (roadmap R6, simcore/scenery/map_dressing.hpp): trees where simcore plants them (the map proper's woods'
 	// open sides, the detail areas' woods whole), one instanced component per kind; the rest of each wood a mass, one per
 	// variant. No collision (nothing drives into a wood; the sight lines are simcore's), the trees cast shadows.
@@ -3269,6 +3328,7 @@ void ASimMapActor::BuildTrees(const simcore::MapFrameLink& Link)
 		// Distant crowns follow terrain per pixel. Keep the old meshes on machines
 		// without the material or its far mask. Local tree instances remain unchanged.
 		if (bLandscapeCanopy) break;
+		if (!LocalView.Contains(C.east_m,C.north_m,11000.)) continue;
 		simcore::Vec3 Ae, An, Au;
 		Link.AxesAt(C.east_m, C.north_m, Ae, An, Au);
 		const FVector Forward = DirToUnreal(Ae * FMath::Sin(C.heading_rad) + An * FMath::Cos(C.heading_rad));
@@ -3354,6 +3414,7 @@ void ASimMapActor::BuildTrees(const simcore::MapFrameLink& Link)
 	TArray<FLinearColor> TreeTints[TreeKinds], InsideTints[TreeKinds];
 	const auto Plant=[&](const simcore::scenery::TreeInstance& T)
 	{
+		if (!LocalView.Contains(T.east_m,T.north_m,4500.)) return;
 		simcore::Vec3 Ae, An, Au;
 		Link.AxesAt(T.east_m, T.north_m, Ae, An, Au);
 		const FVector Forward = DirToUnreal(Ae * FMath::Sin(T.yaw_rad) + An * FMath::Cos(T.yaw_rad));
@@ -3676,6 +3737,7 @@ void ASimMapActor::BuildCrops(const simcore::MapFrameLink& Link, const FString& 
 	const int32 Count = Across * FMath::CeilToInt((N - S) / TileM);
 	constexpr int32 BatchSize = 12;
 	const auto* Fields = Standing.get();
+	const FSimSceneryWindow LocalView(GetWorld(), Link);
 	const bool bUV = Plants != nullptr;
 	for (int32 First = 0; First < Count; First += BatchSize)
 	{
@@ -3686,6 +3748,7 @@ void ASimMapActor::BuildCrops(const simcore::MapFrameLink& Link, const FString& 
 			auto& Tile = Batch[Index];
 			Tile.West = W + ((First + Index) % Across) * TileM;
 			Tile.South = S + ((First + Index) / Across) * TileM;
+			if (!LocalView.Intersects(Tile.West,Tile.South,Tile.West+TileM,Tile.South+TileM,6500.)) return;
 			Tile.Mesh = Fields->BlockMesh(Tile.West, Tile.South, Tile.West + TileM, Tile.South + TileM,
 				Top, Side, bUV ? &Tile.UV : nullptr);
 		});
@@ -4289,11 +4352,13 @@ void ASimMapActor::BuildAssets(const FVector& FrameOriginLonLatAlt)
 	const FLinearColor Wreck(0.07f, 0.07f, 0.06f);
 	// One basic model on the ground at (E, N) of the theatre's frame, facing a horizontal direction there: on the ground
 	// the sim samples and the map draws (roadmap R5), down the frame's up.
+	const FSimSceneryWindow LocalView(GetWorld(), MapLink);
 	int32 MissingModels = 0;
 	int32 EmptyLayouts = 0;
 	auto PlaceModel = [&](const std::string& Model, double E, double N, const simcore::Vec3& Facing, bool bWrecked)
 	{
 		const simcore::MapPoint Pm = ToMap.FrameToMap(E, N);
+		if (!LocalView.Contains(Pm.east_m, Pm.north_m, 10000.)) return ToUnreal(MapLink.GroundPoint(Pm.east_m, Pm.north_m, Map->GroundHeight(Pm.east_m, Pm.north_m)));
 		const double H = Map->GroundHeight(Pm.east_m, Pm.north_m);
 		simcore::Vec3 Ae, An, Au;
 		Link.AxesAt(E, N, Ae, An, Au);

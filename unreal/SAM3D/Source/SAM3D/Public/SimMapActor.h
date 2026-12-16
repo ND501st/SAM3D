@@ -308,6 +308,7 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USceneComponent>> AssetParts;  // the assets' holders and their models' parts
 	int32 AssetCount = 0;
+	FVector SceneryAnchor = FVector::ZeroVector;
 	FVector BuiltFor = FVector(1e9);  // the frame origin (lon, lat, alt) the meshes are in
 	int32 BoxCount = 0;
 	float CheckTimer = 0.0f;

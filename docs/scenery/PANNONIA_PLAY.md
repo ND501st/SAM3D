@@ -44,6 +44,16 @@ python -B tools/placement/prepare_play.py --verify --output build/player-overlay
 
 The overlay is a companion to the compiled integration. It is not a standalone game. Its manifest lists SHA-256 hashes. For an installation in a separate player copy, apply its `data` and `unreal/SAM3D/Content` folders first and its `build/placement` folder last. Keep assignments newer than the maps and recipes, as the renderer rejects stale plans. Keep the install's other content, user files and saves. Do not distribute the locally generated asset bundle as a Git commit.
 
+## Bounded Windows preview
+
+Copy the staged `launch_player.py` to the player root beside `data`, `build` and `unreal`. Use 64-bit Python 3 on Windows and set `UE_ROOT` to the engine directory. From the player root use `python -B launch_player.py menu` for the menu, or `python -B launch_player.py capital` for the capital. A direct editor launch bypasses the launcher limits.
+
+The launcher checks free system commit and physical RAM before opening the engine. It requires 18 GiB of commit headroom and 10 GiB of available RAM. It reserves 6 GiB of the initial commit headroom for other activity by limiting the Windows job to the smaller of 18 GiB or the remaining allowance. Other applications can still consume system resources. The limit includes child processes in the same job. Exhausting it may close the game. The launch uses conservative lighting, shadow, frame rate and texture settings for this session.
+
+`-SimLocalScenery` builds terrain tiles within 16 km of the current vehicle on each axis. It draws trees out to 4.5 km, props to 6 km, buildings to 8 km and world layouts to 10 km. It skips the separate distant country meshes. Loading again after 3 km of travel can cause a pause. Local visual detail and distant camera views differ from a full build. The simulation map, vehicle catalogue and mission data remain intact.
+
+Run `python -B tools/placement/test_launch_player.py` in the source checkout for the launch checks. In the installed preview, `python -B launch_player.py check` loads the capital driver scene with the null rendering backend. Inspect `capital-check.log` for the scenery phases and advancing mission time. This checks CPU memory and loading. GPU memory and display stability need separate validation.
+
 ## Checks
 
-The native mission loader accepted the 50 Pannonia menu entries. All eight campaign files resolved their district. The native scenery reader accepted all five placement caches, with zero skipped instances. The original environment covered 957 files. With the fleet, the stage verifier checks 1,177 files plus the installed map level and ground arrays. These checks do not cover individual spawn clearance, camera views, gameplay progression or saved campaigns. Review those in a disposable player copy before replacing any working installation.
+The native mission loader accepted the 50 Pannonia menu entries. All eight campaign files resolved their district. The native scenery reader accepted all five placement caches, with zero skipped instances. The original environment covered 957 files. With the fleet, the stage verifier checks 1,178 files plus the installed map level and ground arrays. These checks do not cover individual spawn clearance, camera views, gameplay progression or saved campaigns. Review those in a disposable player copy before replacing any working installation.

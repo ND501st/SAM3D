@@ -173,6 +173,7 @@ def stage(source, assets, output):
                 (source/'data'/key).read_text(encoding='utf8'), 'Mismatched input '+key)
     output.mkdir(parents=True)
     shutil.copytree(source/'data', output/'data')
+    shutil.copyfile(source/'tools/placement/launch_player.py', output/'launch_player.py')
     counts, converted = menu(output/'data')
     check_data(output/'data')
     for family in ['PannoniaGround', 'PannoniaScenery', 'SAM3D/Map']:

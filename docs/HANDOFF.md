@@ -1,5 +1,7 @@
 # SAM3D — Handoff for the next AI model
 
+The Windows preview uses a [memory-limited launcher](scenery/PANNONIA_PLAY.md#bounded-windows-preview). Regenerate the overlay with the matching game module to keep the local scenery option available.
+
 See [Pannonia play integration](scenery/PANNONIA_PLAY.md) for the mapped menu, campaign district checks and separate player overlay.
 
 [Pass 26 exterior and animation review](scenery/STUDIO.md) replaces the PU-12M body with a BTR-60 derivative, adds the mast loop and revises the exterior art shared by the two Kub vehicles. The local review is out/Fleet/Studio/index.html. Keep .stage, .motion and .mesh files together when exporting. The mission gallery documents which poses are scripted.
