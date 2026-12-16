@@ -102,6 +102,34 @@ inline double ArcAfter(const Route& r, double moving_s) {
     return arc;
 }
 
+// Multipliers on progress through an ordinary travel route. The route and its
+// dry timings stay immutable, including when the weather clears mid-stretch.
+struct TravelPace {
+    double road = 1., track = 1., walking = 1.;
+
+    double Progress(const Mover& m, double seconds) const {
+        const bool foot = m.mobility == "foot" || m.kind == "person";
+        if ((!foot && m.mobility != "truck" && m.mobility != "motorcycle") || m.kind == "train" ||
+            (road == 1. && track == 1. && walking == 1.)) return seconds;
+        double offset = m.moved_s, progress = 0.;
+        for (const auto& st : m.route.stretches) {
+            if (offset >= st.time_s) { offset -= st.time_s; continue; }
+            double rate = 1.;
+            if (st.kind == "road" || st.kind == "off_road") {
+                rate = foot ? walking : (st.kind == "off_road" || st.road == Road::Track ? track : road);
+            }
+            if (rate <= 0.) return progress;
+            const double left = st.time_s - offset;
+            if (seconds * rate < left) return progress + seconds * rate;
+            progress += left;
+            seconds -= left / rate;
+            offset = 0.;
+        }
+        // Preserve actual excess seconds for the exact arrival timestamp.
+        return progress + seconds;
+    }
+};
+
 class Movers {
 public:
     // Within `enter_m` of a viewer a mover comes to M2; it goes back to M1 only beyond `enter_m * (1 + margin)`.
@@ -125,19 +153,19 @@ public:
 
     // Each M0 and M1 mover to time t: it departs at its time, goes at its route's times, waits out a halt; a blocked or
     // broken-down mover stays where it is. M2 movers belong to the session, which hands their place back (SetArc).
-    void Step(double t, double dt) {
+    void Step(double t, double dt, TravelPace pace = {}) {
         for (Mover& m : movers_) {
-            if (m.level != MoverLevel::M2) Advance(m, t, dt);
+            if (m.level != MoverLevel::M2) Advance(m, t, dt, pace);
         }
     }
     // One mover to time t at its route's times (a session moving an M2 mover with nothing finer to drive it uses this too,
     // so its place is the one M1 would have).
-    static void Advance(Mover& m, double t, double dt) {
+    static void Advance(Mover& m, double t, double dt, TravelPace pace = {}) {
         if (m.state == MoverState::Waiting && t + 1e-9 >= m.depart_s) m.state = MoverState::Moving;
         if (m.state == MoverState::Halted && t + 1e-9 >= m.halt_until_s) m.state = MoverState::Moving;
         if (m.state != MoverState::Moving) return;
         const double since = std::max(std::max(m.depart_s, m.halt_until_s), t - dt);  // moving since then in this step
-        m.moved_s += std::max(0.0, t - since);
+        m.moved_s += pace.Progress(m, std::max(0.0, t - since));
         m.arc_m = ArcAfter(m.route, m.moved_s);
         if (m.moved_s + 1e-9 >= m.route.time_s) {
             m.arc_m = PathLength(m.route);

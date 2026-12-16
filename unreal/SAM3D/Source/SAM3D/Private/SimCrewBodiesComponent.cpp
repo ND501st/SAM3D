@@ -160,6 +160,16 @@ bool USimCrewBodiesComponent::Build(USimWorldSubsystem* Sim)
 			LOAD_NoWarn | LOAD_Quiet);
 	}
 	int32 CharacterVariants = 0;
+
+	// The first change of hand pose can otherwise block a moving view on
+	// LoadObject and mesh compilation. Reuse the normal cache and fallback.
+	for (const TCHAR* Shape : {TEXT("Rest"), TEXT("Grip"), TEXT("Point")})
+	{
+		for (const TCHAR* Side : {TEXT("L"), TEXT("R")})
+		{
+			LibraryMesh(FName(*FString::Printf(TEXT("SM_Crew_Hand%s_%s"), Shape, Side)));
+		}
+	}
 	bool bAnyFallback = false;
 	for (const simcore::SeatActivity& A : Runner->CrewActivity())
 	{

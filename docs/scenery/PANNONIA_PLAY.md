@@ -1,0 +1,41 @@
+# Pannonia play build
+
+This integration combines the local play revision `a0e01db` and the complete Pannonia environment from `cdc50b4`. The country and four districts share terrain, settlement, vegetation, water, civil lighting and weather systems. Keep the two parent revisions available for comparison.
+
+## Player data
+
+The source catalogue explicitly selects the Kesmark level for the three additional map missions. The player staging tool creates a separate copy of the data and generated scenery. The staged menu contains the following routes.
+
+| Group | Pannonia entries | Total |
+| --- | ---: | ---: |
+| Lessons | 11 | 11 |
+| Missions | 17 | 17 |
+| Drills | 13 | 13 |
+| Theatre examples | 7 | 7 |
+| Test range | 2 | 4 |
+| Historical and other ranges | 0 | 7 |
+
+The test range includes Kesmark and `dynamic_campaign_test` at the capital. The two camera fixtures retain their own environments. The campaign uses the national map, with eight scenario files across Kesmark, Dombas, South and Rava Dam. The night sky keeps the play build's clock, moon and exposure controls.
+
+The staging tool interprets missions and drills with the Kesmark origin and the seven standalone theatre examples as player scenes in Pannonia. It gives 35 flat scenario files mapped terrain in the disposable copy, including both sides of a linked entry. It leaves the original developer fixtures in the repository. Previously scripted ground shapes such as the single-ridge exercise give way to the generated terrain in that copy. Old scenario notes may still describe flat ground. Authored weather is retained. Mapped menu scenes without a specified preset receive fair cumulus. Campaign district selection and the campaign's weather remain under the campaign's control.
+
+## Prepare a disposable build
+
+Start with a clean play build at the integration revision. Keep existing installations and saves separate. Materialise the Git LFS files for the map, materials and [weather audio](../../data/weather/recordings/README.md). Follow [the scenery runtime instructions](PANNONIA_RUNTIME.md) to generate the four dry plans, wet Kesmark plan, 300 runtime meshes and local Unreal content. A matching generated checkout can supply these files. The three locally licensed ground arrays stay in the installed game.
+
+Run the following in a Visual Studio developer prompt from the integration root. Replace the assets argument with the matching generated checkout if needed. Use a new output directory for each build.
+
+```powershell
+python -B tools/placement/prepare_play.py --assets . --output build/player-overlay --installed .
+cl /nologo /std:c++17 /bigobj /utf-8 /EHsc /W4 /WX /O1 /Isimcore/include tools/placement/check_modes.cpp /Fo:build/check_modes.obj /Fe:build/check_modes.exe
+$campaign = Get-Content build/player-overlay/data/campaign/campaigns.json -Raw | ConvertFrom-Json
+$routes = foreach ($entry in $campaign.adversaries) { $entry.mission; $entry.osa_mission }
+& ./build/check_modes.exe build/player-overlay/data @routes
+python -B tools/placement/prepare_play.py --verify --output build/player-overlay --installed .
+```
+
+The overlay is a companion to the compiled integration. It is not a standalone game. Its manifest lists SHA-256 hashes. For an installation in a separate player copy, apply its `data` and `unreal/SAM3D/Content` folders first and its `build/placement` folder last. Keep assignments newer than the maps and recipes, as the renderer rejects stale plans. Keep the install's other content, user files and saves. Do not distribute the locally generated asset bundle as a Git commit.
+
+## Checks
+
+The native mission loader accepted the 50 Pannonia menu entries. All eight campaign files resolved their district. The native scenery reader accepted all five placement caches, with zero skipped instances. The stage verifier checked 957 files and the installed map level and ground arrays. These checks do not cover individual spawn clearance, camera views, gameplay progression or saved campaigns. Review those in a disposable player copy before replacing any working installation.

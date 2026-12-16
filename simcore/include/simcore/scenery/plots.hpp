@@ -20,6 +20,7 @@
 #include "simcore/json.hpp"
 #include "simcore/scenery/ground_layers.hpp"
 #include "simcore/scenery/map_dressing.hpp"
+#include "simcore/scenery/stream_surface.hpp"
 #include "simcore/scenery/views.hpp"
 #include "simcore/terrain_map.hpp"
 
@@ -73,6 +74,42 @@ inline double Number(const json::Value& v, const char* key, double fallback) {
 inline std::string Text(const json::Value& v, const char* key) {
     const json::Value* f = v.Find(key);
     return f != nullptr && f->Is(json::Type::String) ? f->string : std::string();
+}
+
+// A river view looks from the bank at the centre line. A bank plot
+// needs the margin itself as its target. Follow the rendered, irregular
+// edge and prefer a sheltered stretch with a clear approach on dry land.
+inline bool BankSpot(const MapData& map, const PlotDef& p, views_detail::Spot& spot, double& target_up) {
+    const double anchor_e = spot.eye_e, anchor_n = spot.eye_n;
+    double best = std::numeric_limits<double>::max();
+    ChannelMouths mouths;
+    for (const auto& strip : map.Layout().strips) mouths.Add(strip);
+    for (const auto& strip : map.Layout().strips) {
+        if (strip.surface != MapSurface::Water || strip.id != p.anchor.id) continue;
+        SampleReach(StreamSurface(strip), false, [&](double e, double n) {return map.GroundHeight(e, n);},
+            [](double, double) {return false;}, [&](const ReachRow& row) {
+                if (!row.margins) return;
+                const auto& centre = row.water[2];
+                for (const auto* margin : {row.left, row.right}) {
+                    const auto& lip = margin[1];
+                    const double d = std::hypot(lip.east_m-anchor_e, lip.north_m-anchor_n);
+                    if (d >= best || lip.response >= .78 || lip.level_m-centre.level_m > 1.5) continue;
+                    if (noise::Value(698, lip.east_m, lip.north_m, 10.) < .54) continue;
+                    const double bearing = views_detail::BearingTo(lip.east_m, lip.north_m, centre.east_m, centre.north_m);
+                    const double eu = std::sin(bearing+p.turn_rad), nu = std::cos(bearing+p.turn_rad);
+                    const double e = lip.east_m-eu*PlotCameras()[0].back_m;
+                    const double n = lip.north_m-nu*PlotCameras()[0].back_m;
+                    const double rise = map.GroundHeight(e,n)-lip.level_m;
+                    if (map.WaterAt(e,n) || rise < -3. || rise > 3. || map.ObstacleHeightWithin(e,n,1.) > 0.) continue;
+                    best = d;
+                    spot.e = lip.east_m;
+                    spot.n = lip.north_m;
+                    spot.bearing_rad = bearing;
+                    target_up = std::max(0.,lip.level_m-map.GroundHeight(spot.e,spot.n));
+                }
+            }, &mouths);
+    }
+    return best < std::numeric_limits<double>::max();
 }
 
 }  // namespace plots_detail
@@ -282,6 +319,11 @@ inline std::vector<ResolvedView> ResolvePlot(const MapData& map, const DressingR
     views_detail::Spot s = p.anchor.kind == "field_layer" ? plots_detail::FieldLayerSpot(cover, dressing, layers, day_of_year, p)
                            : !p.stand.empty()              ? plots_detail::StandWoodSpot(map, dressing, p)
                                                            : ResolveSpot(map, cover, p.anchor);
+    double target_up = 0.;
+    if (s.ok && p.anchor.kind == "river" && p.anchor.side_m > 0. && !plots_detail::BankSpot(map,p,s,target_up)) {
+        s.ok = false;
+        s.why = "no open, dry approach to the river bank";
+    }
     if (s.ok && p.edge) {
         // Back toward the cameras, metre by metre, to the field's last point in the layer: the cameras look at its face.
         // The four sides in turn from turn_deg's: the first whose cameras' ground (to the high one's) is open farmland in
@@ -342,9 +384,15 @@ inline std::vector<ResolvedView> ResolvePlot(const MapData& map, const DressingR
         r.eye_e = ee;
         r.eye_n = en;
         r.eye_up_m = c.up_m;
+        // The coarse ground under the bank can be metres below the
+        // water surface. Measure eye clearance from the visible margin.
+        if (p.anchor.kind == "river" && p.anchor.side_m > 0.) {
+            const double bench = map.GroundHeight(s.e,s.n) + target_up;
+            r.eye_up_m += std::max(0.,bench-map.GroundHeight(ee,en));
+        }
         r.target_e = s.e;
         r.target_n = s.n;
-        r.target_up_m = 0.0;
+        r.target_up_m = target_up;
         out.push_back(r);
     }
     return out;

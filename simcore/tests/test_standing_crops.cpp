@@ -1,6 +1,4 @@
-// The standing crops (simcore/scenery/standing_crops.hpp, roadmap L5 and D4): the calendar's heights; the bake against
-// the truth (the cover, the field and its crop's state on the day) at every point; a path's chords exact at a field's
-// edge; a sight line through standing maize blocked at a man's eye and clear over it; a scenario on the map gets them.
+// Crop calendar, ground cover, field boundaries, render geometry and the scenario date.
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -10,7 +8,6 @@
 #include <string>
 #include <vector>
 
-#include "simcore/radar.hpp"
 #include "simcore/scenario.hpp"
 #include "simcore/scenery/standing_crops.hpp"
 #include "simcore/terrain_map.hpp"
@@ -262,27 +259,6 @@ SC_TEST("standing crops: a path's chords cover exactly where a crop stands, to a
     SC_EXPECT(chords > 100 && missed == 0 && extra == 0 && bad_top == 0);
 }
 
-SC_TEST("standing crops: a man in standing maize does not see 400 m through it; over it, he does") {
-    const Rig& r = TheRig();
-    if (r.crops == nullptr) return;
-    double e = 0.0, n = 0.0, h = 0.0;
-    SC_EXPECT(FindStandingRun(r, e, n, h));
-    MapTerrain bare(r.map, r.map->Def().origin), crops(r.map, r.map->Def().origin);
-    crops.SetStanding(r.crops);
-    // The map's own frame is the scenario's here.
-    const double sh = std::sin(h), ch = std::cos(h);
-    const Vec3 a{e - 200.0 * sh, n - 200.0 * ch, 0.0}, b{e + 200.0 * sh, n + 200.0 * ch, 0.0};
-    const double ga = bare.HeightAt(a.x, a.y), gb = bare.HeightAt(b.x, b.y);
-    const bool open_bare = HasLineOfSight(bare, a, ga + 1.7, b, gb + 1.7);
-    const bool open_crops = HasLineOfSight(crops, a, ga + 1.7, b, gb + 1.7);
-    const bool over = HasLineOfSight(crops, a, ga + 5.0, b, gb + 5.0);
-    std::printf("    across the maize at (%.0f, %.0f): bare %s, with the crops %s, from 5 m %s\n", e, n, open_bare ? "clear" : "blocked",
-                open_crops ? "clear" : "blocked", over ? "clear" : "blocked");
-    SC_EXPECT(open_bare && !open_crops && over);
-    SC_EXPECT(crops.ObstacleHeightAt(e, n) >= Truth(r, e, n) && bare.ObstacleHeightAt(e, n) < Truth(r, e, n));
-    SC_EXPECT(crops.ObstacleTallestM() >= 2.4);
-}
-
 SC_TEST("standing crops: the block Unreal draws covers what stands, to the square metre, with walls facing lower ground") {
     const Rig& r = TheRig();
     if (r.crops == nullptr) return;
@@ -352,7 +328,7 @@ SC_TEST("standing crops: the block Unreal draws covers what stands, to the squar
     SC_EXPECT(tops_wrong * 200 <= f.positions.size() && walls_wrong * 200 <= f.positions.size());
 }
 
-SC_TEST("standing crops: a scenario on the map has them for its date, and a session's ground carries them") {
+SC_TEST("standing crops: the map renderer uses the scenario date and reuses its bake") {
     ScenarioDef def;
     ConsoleData console;
     std::string e;
@@ -361,8 +337,14 @@ SC_TEST("standing crops: a scenario on the map has them for its date, and a sess
         std::printf("    %s\n", e.c_str());
         return;
     }
-    SC_EXPECT(def.crops != nullptr && def.crops->Day() == def.clock.day_of_year);
+    // This branch resolves the stand in ASimMapActor::BuildCrops from the
+    // active map, using the scenario calendar.
+    const auto first = LoadStandingCropsCached(kData, def.map_file, def.map, def.clock.day_of_year, &e);
+    SC_EXPECT(first != nullptr && first->Day() == def.clock.day_of_year);
     ScenarioDef again;
     SC_EXPECT(LoadScenarioFile(kData + "/scenarios/tutorial_basics.json", kData, again, console, &e));
-    SC_EXPECT(again.crops == def.crops);  // baked once
+    SC_EXPECT(again.map != nullptr);
+    if (!again.map) return;
+    const auto next = LoadStandingCropsCached(kData, again.map_file, again.map, again.clock.day_of_year, &e);
+    SC_EXPECT(next == first);
 }

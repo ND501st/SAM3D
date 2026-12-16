@@ -1,8 +1,8 @@
 """Build the textured ground (roadmap T1, docs/scenery/TERRAIN_ROADMAP.md) on this machine, without opening the editor:
 
     python tools/fetch_textures.py
-    D:/UE_5.8/Engine/Binaries/Win64/UnrealEditor-Cmd.exe C:/dev/SAM3D/unreal/SAM3D/SAM3D.uproject ^
-        -run=pythonscript -script="C:/dev/SAM3D/tools/ue_build_ground_material.py" -unattended -nullrhi
+    UnrealEditor-Cmd.exe <repo>/unreal/SAM3D/SAM3D.uproject ^
+        -run=pythonscript -script="<repo>/tools/ue_build_ground_material.py" -unattended -nullrhi
 
 (Runs inside Unreal's Python; build the C++ module first: it needs USimEditorScripting.make_texture_array.) It reads the
 ground's layers (data/scenery/ground_layers.json) and the texture register (data/scenery/textures.json), imports each
@@ -16,8 +16,8 @@ line along the texture's U every eighth of a repeat, ridges in the normal map al
 repeat): the furrows' turn, the repeats and the land cover's cells can then be checked in -SimMapShots before any
 texture is fetched.
 
-Everything lands under /Game/ThirdParty/Ground/ (ignored by git: the textures are fetched per machine, so is what is made
-from them). Rerunning replaces it all.
+Arrays live in /Game/ThirdParty/Ground. Set SAM3D_GROUND_REUSE=1 to read existing arrays and layer flags
+without importing or modifying them. The new material pair lives under /Game/PannoniaGround in either mode.
 """
 import colorsys
 import json
@@ -45,7 +45,18 @@ PATTERN = os.environ.get('SAM3D_GROUND_PATTERN', '') == '1'
 GROUND_HLSL = r'''
 struct FSimGround
 {
-    float Hash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+    // Integer lattice hashing avoids bands from large world coordinates.
+    float Hash(float2 p)
+    {
+        uint2 v = asuint(int2(floor(p)));
+        uint x = v.x * 0x8cb92ba7u ^ v.y * 0x9e3779b9u;
+        x ^= x >> 16;
+        x *= 0x7feb352du;
+        x ^= x >> 15;
+        x *= 0x846ca68bu;
+        x ^= x >> 16;
+        return float(x >> 8) * (1.0 / 16777216.0);
+    }
     float Noise(float2 p)
     {
         float2 i = floor(p), f = frac(p);
@@ -66,7 +77,7 @@ struct FSimGround
     float Unit24(uint h) { return (float)(h >> 8) * (1.0 / 16777216.0); }
     // simcore's FieldAt: the field of (east, north) in the map's frame: its number, the furrows' heading and its centre.
     // GridA = (estate, length min, length max, width min), GridB = (width max, seed's high 16 bits, its low 16 bits).
-    uint FieldAt(float4 GridA, float4 GridB, float2 p, out float Heading, out float2 Centre)
+    uint FieldAt(float4 GridA, float4 GridB, float2 p, out float Heading, out float2 Centre, out float Edge)
     {
         uint seed = ((uint)GridB.y << 16) | (uint)GridB.z;
         int ix = (int)floor(p.x / GridA.x), iy = (int)floor(p.y / GridA.x);
@@ -81,6 +92,7 @@ struct FSimGround
         float Offset = Unit24(Hash32(rs ^ 2u)) * Length;
         int col = (int)floor((u + Offset) / Length);
         float uc = (col + 0.5) * Length - Offset, vc = (row + 0.5) * Width;
+        Edge = min(0.5 * Length - abs(u - uc), 0.5 * Width - abs(v - vc));
         Centre = float2(uc * sh + vc * ch, uc * ch - vc * sh);
         return FieldHash(rs, col, 0x77);
     }
@@ -107,6 +119,17 @@ Dy -= PeriodM * round(Dy / PeriodM);
 float2 P = MapOff.xy + float2(dot(MapAxes.xy, Wen), dot(MapAxes.zw, Wen));
 float2 Wp = P + WarpM * (float2(G.Noise(P * 0.045), G.Noise(P * 0.045 + 31.7)) - 0.5) * 2.0;
 float CellM = MaskRect.z * 1000.0 / max(MaskCols, 1.0);
+// Farm boundaries on the regional map follow slow landform bends. Keep
+// local cadastral lines exact where standing crops use the same geometry.
+float2 ParcelP = P;
+if (CellM > 90.0 && UseLandscape > 0.5)
+{
+    float2 Bend = float2(G.Noise(P / 1220.0), G.Noise(P / 1020.0 + 36.1)) - 0.5;
+    float2 Rill = float2(G.Noise(P / 352.0 + 11), G.Noise(P / 428.0 + 41)) - 0.5;
+    float Sidehill = smoothstep(0.012, 0.13, length(GeomNormal.xy));
+    ParcelP += (146.0 + 134.0 * Sidehill) * Bend + (38.0 + 30.0 * Sidehill) * Rill;
+    Wp += ParcelP - P;
+}
 float2 C = (Wp - MaskRect.xy * 1000.0) / CellM - 0.5;
 int2 C0 = (int2)floor(C);
 float2 F = frac(C);
@@ -120,24 +143,29 @@ float Patch4[4];
 float Height4[4];
 float Layer4[4];
 float Has4[4];
+// Preserve the pasture mask before the field centre lookup. The lookup
+// is useful for a planted crop but can reassign a whole natural slope.
+float GrassShare = 0.0, RawFieldShare = 0.0;
 float Depth_m = Depth * 0.01;
 float Far = saturate((Depth_m - FarStartM) / max(FarLengthM, 1.0));
-// The field this pixel lies in, exactly (the field function, not the 25 m cells): its own cells all take the mask's texel at
-// the field's centre, so two fields meet along a straight edge. When the centre lies outside the mask or in another cover,
+// The field's own cells all take the mask's texel at its centre. When
+// the centre lies outside the mask or in another cover,
 // or in another field (an estate's border cuts it), the cells keep their own texels, as before.
 bool FieldOk = false;
 float4 Tf = float4(0, 0, 0, 0);
-float FHeading = 0.0;
+float FHeading = 0.0, FieldEdge = 1e6, UnusedEdge;
 if (FieldGridA.x > 1.0)
 {
     float2 FCentre;
-    uint FieldId = G.FieldAt(FieldGridA, FieldGridB, P, FHeading, FCentre);
+    uint FieldId = G.FieldAt(FieldGridA, FieldGridB, ParcelP, FHeading, FCentre, FieldEdge);
+    float2 ToEstate = (0.5 - abs(frac(ParcelP / FieldGridA.x) - 0.5)) * FieldGridA.x;
+    FieldEdge = min(FieldEdge, min(ToEstate.x, ToEstate.y));
     // Every cell of a field carries the same texel (its layer, shade and strip flag), so any cell whose centre lies in the
     // field will do: the field's own centre first; when that lies outside this mask (a field across a detail area's
     // edge), in other cover or in another field (an estate's border cuts it), the pixel's own cell, then the cell one
     // step towards the field's centre (a pixel within half a cell of the edge, whose own cell's centre is over it).
     float2 Origin = MaskRect.xy * 1000.0;
-    float2 Own = (floor((P - Origin) / CellM) + 0.5) * CellM + Origin;
+    float2 Own = (floor((ParcelP - Origin) / CellM) + 0.5) * CellM + Origin;
     float2 Towards = FCentre - Own;
     float2 Step = abs(Towards.x) > abs(Towards.y) ? float2(sign(Towards.x), 0.0) : float2(0.0, sign(Towards.y));
     float2 Tries[3] = { FCentre, Own, Own + Step * CellM };
@@ -150,7 +178,7 @@ if (FieldGridA.x > 1.0)
             float FHeading2;
             float2 FCentre2;
             // The texel is the cell's centre's: the field there must be this one.
-            FieldOk = Tc.a > 0.25 && G.FieldAt(FieldGridA, FieldGridB, ((float2)Cd + 0.5) * CellM + Origin, FHeading2, FCentre2) == FieldId;
+            FieldOk = Tc.a > 0.25 && G.FieldAt(FieldGridA, FieldGridB, ((float2)Cd + 0.5) * CellM + Origin, FHeading2, FCentre2, UnusedEdge) == FieldId;
             Tf = Tc;
         }
     }
@@ -162,9 +190,13 @@ if (FieldGridA.x > 1.0)
     float4 T = Mask.Load(int3(Cell, 0));
     // A: 0 off the fields, 128 on a field, 255 on a field whose layer turns with the furrows.
     bool OwnField = T.a > 0.25;
+    int Raw = (int)round(T.r*255.0);
+    float2 Tap = lerp(1.0-F, F, float2(O));
+    RawFieldShare += OwnField ? Tap.x * Tap.y : 0.0;
+    GrassShare += (Raw == @meadow@ || Raw == @tall_grass@) ? Tap.x * Tap.y : 0.0;
     // The furrows' heading, clockwise from the map's north: the textures' U runs along them, V across.
     float Heading = T.g * 255.0 / 256.0 * Pi;
-    if (FieldOk && OwnField)
+    if (FieldOk && OwnField && Raw != @meadow@ && Raw != @tall_grass@)
     {
         T = Tf;
         Heading = FHeading;
@@ -229,7 +261,7 @@ if (FieldGridA.x > 1.0)
             float Um = P.x * sin(Heading) + P.y * cos(Heading);
             // The furrow wavers over metres and its slice is broken into lumps a hand or two long.
             float Vw = Vm + (G.Noise(float2(Um * 0.12, Vm * 0.02 + (float)Layer)) - 0.5) * 0.9 * Sp
-                + (G.Noise(float2(Um * 3.1, Vm * 2.3)) - 0.5) * 0.25 * Sp;
+                + (G.Noise(float2(Um * 3.1, Vm * 2.3)) - 0.5) * 0.39 * Sp;
             float Fi = floor(Vw / Sp);
             float Tf2 = frac(Vw / Sp);
             float Back = 0.55 + 0.25 * G.Noise(float2(Um * 0.7, Fi * 2.9));
@@ -239,7 +271,8 @@ if (FieldGridA.x > 1.0)
             float Lump = G.Noise(float2(Um * 4.7, Fi * 1.3 + Tf2 * 3.0));
             float Amp = G.Pick(FurrowDepthA, FurrowDepthB, FurrowDepthC, FurrowDepthD, Layer)
                 * (0.35 + 0.65 * G.Noise(float2(Um * 0.9, Fi * 1.7))) * (0.6 + 0.8 * Lump);
-            FurSlope = Amp * 2.0 * (1.0 - Mm) * Dm / Sp * FurZ;
+            // Weathered shoulders broken by compacted patches and soil crumbs.
+            FurSlope = Amp * (0.81 + 0.87 * Lump) * (1.0 - Mm) * Dm / Sp * FurZ;
             Nxy.y *= 1.0 - 0.35 * FurZ;
             // Crests drier and paler, troughs darker and in shadow, unevenly.
             A *= lerp(1.0, 0.9 + 0.14 * FurH + 0.08 * (Lump - 0.5), FurZ);
@@ -272,6 +305,9 @@ float3 Col = 0;
 float3 Nd = 0;
 float2 Rao = 0;
 float Pa = 0.0;
+// Accumulate habitat with exactly the weights used to blend the
+// scanned layers. Keep dirt lanes, water and paved yards out of it.
+float3 Habitat = 0.0;
 float Sum = 0.0;
 [unroll] for (int m = 0; m < 4; ++m)
 {
@@ -280,6 +316,10 @@ float Sum = 0.0;
     Nd += Normal4[m] * w;
     Rao += RoughAo4[m] * w;
     Pa += Patch4[m] * w;
+    int id = (int)Layer4[m];
+    Habitat += float3((id == @meadow@ || id == @tall_grass@ || id == @verge@) ? 1.0 : 0.0,
+                      id == @forest_floor@ ? 1.0 : 0.0,
+                      (id == @ploughed@ || id == @sown@) ? 1.0 : 0.0) * w;
     Sum += w;
 }
 Col /= max(Sum, 1e-4);
@@ -318,11 +358,222 @@ if (Debug > 0.5)
 }
 // Large patches lighter and darker, about 125 m and 370 m across.
 Col *= lerp(1.0 - MacroAmount, 1.0 + MacroAmount, G.Noise(P * 0.008) * 0.6 + G.Noise(P * 0.0027) * 0.4);
+// The same metric coordinates across every landscape level. Fine texture
+// scans stay at the feet. Above them, read the arrangement of whole stands,
+// gardens, riparian meadows and fields from the map rather than a tile.
+if (UseLandscape > 0.5)
+{
+    float Foot = max(length(Dx), length(Dy));
+    float Detail = 1.0 - smoothstep(3.0, 18.0, Foot);
+    float Regional = step(90.0, CellM);
+    float Blend = smoothstep(35.0, 240.0, Depth_m);
+    float2 Drift = float2(G.Noise(P / 201.0), G.Noise(P / 161.0 + 81.2)) - 0.5;
+    float2 Q = P + Drift * 53.0;
+    float2 Jitter = float2(G.Noise(Q / 48.0), G.Noise(Q / 62.0 + 37.0)) - 0.5;
+    float2 MaskSize = MaskRect.zw * 1000.0;
+    float2 MaskUV = (P - MaskRect.xy * 1000.0) / MaskSize;
+    float4 Place = LandscapeWeights.SampleLevel(LandscapeWeightsSampler, MaskUV, 0);
+    float Stand = LandscapeWeights.SampleLevel(LandscapeWeightsSampler,
+        MaskUV + (Drift * 1.3 + Jitter * 0.7) * (0.42 * CellM) / MaskSize, 0).r;
+    float Elev = Place.a * 3000.0;
+    float Grade = length(GeomNormal.xy);
+    float Big = G.Noise(Q / 480.0);
+    float Scrub = G.Noise(Q / 87.0 + 18.7);
+    float Tuft = G.Noise(P / 21.0 + Drift * 1.9);
+    float Grain = lerp(0.5, G.Noise(P / 5.7), Detail);
+    float Fleck = 0.35 * Scrub + 0.3 * Tuft + 0.35 * Grain - 0.5;
+    float Upland = smoothstep(260.0, 670.0, Elev + 185.0 * (Big - 0.5) + Grade * 970.0);
+    float Bank = smoothstep(0.02, 0.54, Place.g + Place.g * Fleck * 0.82);
+    float Floodplain = smoothstep(0.0, 0.32, Place.g) * (1.0 - Upland);
+    float Town = smoothstep(0.025, 0.64, Place.b + Fleck * 0.18);
+    // Harvest passes in the field's own frame, with occasional uncut
+    // boundaries. Fade out the narrowest bands before they alias.
+    float2 AlongF = float2(sin(FHeading), cos(FHeading));
+    float U = dot(ParcelP, AlongF), V = dot(ParcelP, float2(AlongF.y, -AlongF.x));
+    float2 StripCoord = float2(U / 243.0, V / 13.5);
+    float Bales = G.Noise(StripCoord);
+    float Stripe = G.Hash(float2(floor(V / 16.0), floor(FHeading * 150.0)));
+    float Belt = G.Hash(float2(floor(V / 149.0), floor(FHeading * 150.0)));
+    // Leave irregular uncultivated wedges between tiny clipped plots,
+    // particularly on steep or wet ground. Longer edges carry mixed hedges.
+    float MarginM = (7.0 + 16.0 * Scrub + 54.0 * Bank + 22.0 * Town + 54.0 * smoothstep(0.025, 0.125, Grade));
+    float EdgeM = max(0.0, FieldEdge + Fleck * (8.0 + MarginM * 0.6));
+    float Headland = 1.0 - smoothstep(MarginM * 0.28, MarginM + min(Foot,12.0), EdgeM);
+    float Plots = (FieldOk ? 1.0 : 0.0) * (1.0 - Upland);
+    // Keep the outside of a working parcel legible without painting an
+    // abrupt change of soil right through a grass bank or clipped corner.
+    // At a shared edge, approach one common colour even if the two
+    // parcel headings or the raster lookup change discontinuously.
+    float SoftMargin = smoothstep(1.5, MarginM * .82 + 2. + min(Foot,5.0), FieldEdge);
+    Plots *= SoftMargin * smoothstep(.05,.65,RawFieldShare);
+    float3 Meadow = lerp(float3(0.069,0.084,0.034), float3(0.238,0.186,0.074), saturate(Big * 0.67 + Fleck + Drift.x * 0.35));
+    float3 Harvest = Col * float3(0.96,0.88,0.81);
+    Harvest = lerp(Harvest, Meadow, 0.19 + 0.13 * Big);
+    Harvest *= 1.0 + 0.37 * (Belt - 0.5) + Detail * (0.20 * (Stripe - 0.5) + 0.24 * (Bales - 0.5));
+    Col = lerp(Col, Harvest, Plots * Blend);
+    float Fallow = max(Headland, smoothstep(0.045, 0.145, Grade + Fleck * 0.08));
+    Col = lerp(Col, Meadow * (0.68 + 0.26 * Tuft), Plots * Fallow * (0.65 + 0.34 * Scrub));
+    if (!FieldOk) Col = lerp(Col, Meadow, Regional * 0.43 * Blend);
+    Col = lerp(Col, Meadow * (0.87 + 0.31 * Tuft), Upland * (0.58 + Blend * 0.42));
+    // Match the base of each blade to the grass between the clumps.
+    // Carry broad wet and sun-bleached patches beyond the near ring.
+    float3 LocalCover = Habitat / max(Sum, .0001);
+    LocalCover *= (1.0 - Regional) * (1.0 - Town) * (1.0 - .74 * Bank);
+    float DampTurf = saturate(.75 * Tuft + .42 * Grain + .24 * Scrub - .20);
+    float3 Turf = lerp(float3(.158,.126,.053), float3(.048,.078,.023), DampTurf);
+    float3 Litter = lerp(float3(.049,.033,.014), float3(.137,.088,.033), saturate(Tuft + .52 * Fleck));
+    // Preserve local blade, blade-shadow and leaf detail as luminance.
+    float Fibre = clamp(dot(Col,float3(.26,.58,.16)) * 3.6 + .38, .50, 1.40);
+    // From above, keep the detail at the land-cover boundary and let
+    // patches within a meadow follow drainage and exposure. This avoids
+    // extending a square of the agricultural soil mask across the slope.
+    // Small windrows, lodged stems and hummocks. Filter each scale by
+    // the footprint of a screen pixel to keep the moving view stable.
+    float2 Rake = float2(.84*P.x+.54*P.y,-.54*P.x+.84*P.y);
+    float2 Swirl = Rake + float2(Grain,Tuft)*2.4 + Jitter*7.;
+    float Matting = (G.Noise(Swirl/float2(3.1,1.38))-.5)*(1.-smoothstep(.63,2.65,Foot));
+    float Thatch = (G.Noise(Swirl/float2(.66,.34))-.5)*(1.-smoothstep(.13,.62,Foot));
+    float Chaff = (G.Noise(Rake/float2(.095,.038))-.5)*(1.-smoothstep(.021,.095,Foot));
+    float Hay = saturate(.36*Big+.25*Tuft+.31*Scrub+.35*Fleck+.28*Jitter.y+.26*Matting+.16*Thatch);
+    float3 Sward = lerp(float3(.047,.066,.027),float3(.185,.152,.064),Hay);
+    Sward *= .74 + .23*Grain + .16*Fleck + .14*Jitter.x + .30*Matting + .39*Thatch;
+    float GrassEdge = smoothstep(.015,.72,GrassShare+GrassShare*(1.-GrassShare)*(1.12*Jitter.y+1.36*Fleck));
+    float GrassView = smoothstep(46.,155.,Depth_m) * (1.-Town) * (1.-Bank) * (1.-Regional);
+    LocalCover.xz *= 1.0 - GrassView * GrassEdge;
+    float3 GroundCover = lerp(Col * float3(.4,.38,.27), Turf * Fibre, .76);
+    GroundCover *= clamp(.69 + .32*Matting + .51*Thatch + .56*Chaff,.29,1.29);
+    Col = lerp(Col, GroundCover, LocalCover.x);
+    // Dry leaf seams, damp hollows and irregular moss mats in the
+    // understory. Carry the pattern past the end of the litter geometry.
+    float Moss = smoothstep(.39,.80,.39*Tuft+.41*Grain+.21*Scrub+.48*Matting+.22*Thatch);
+    float3 Floor = lerp(Col*.22,Litter*Fibre,.62);
+    Floor = lerp(Floor, float3(.038,.054,.016)*Fibre, Moss*.79);
+    Floor *= clamp(.74+.32*Matting+.52*Thatch+.45*Chaff,.28,1.28);
+    // Broad skylight occlusion persists between the individual tree shadows.
+    // Keep the fringe brighter. Limit pale ground in open sun without changing
+    // exposure on water, buildings, fields or the overhead sky.
+    float Under = saturate(LocalCover.y * (.57 + .43 * smoothstep(.12,.72,Stand)));
+    float Opening = smoothstep(.32,.79,.53*Tuft+.34*Grain+.13*Big+.19*Matting);
+    float Bounce = lerp(.49,.82,Opening);
+    float Pale = dot(Floor,float3(.24,.65,.11));
+    Floor *= lerp(1.,Bounce/(1.+2.8*Pale),Under);
+    Col = lerp(Col, Floor, LocalCover.y);
+    Rao.y *= 1.-Under*(.14+.19*(1.-Opening));
+    Nd.xy += LocalCover.y*float2(Chaff+.5*Thatch,Thatch-.38*Chaff)*.38;
+    Rao.y *= 1.-saturate(LocalCover.y*(.29-.23*Matting)+LocalCover.x*(.20-.14*Thatch));
+    Col *= 1.0 - LocalCover.z * (.62 + .18 * (1.0 - Tuft) - .12*Matting - .18*Thatch - .24*Chaff);
+    Nd.xy *= 1.0 - .48 * LocalCover.z;
+    Rao.x = lerp(Rao.x, .94, saturate(LocalCover.x + LocalCover.y + LocalCover.z));
+    // Carry unworked grass continuously across adjoining natural cells.
+    // Feather the residual field-centre material at the shared boundary.
+    float Unworked = GrassEdge * GrassView;
+    float Apron = GrassView * RawFieldShare * (1.-SoftMargin);
+    float Natural = max(Unworked,Apron);
+    Col = lerp(Col, Sward, Natural);
+    Nd.xy *= 1.-Natural;
+    Rao = lerp(Rao,float2(.93,.86),Natural);
+    Nd.xy += float2(Thatch,Matting) * (.19*Unworked + .12*LocalCover.x);
+    Nd.xy += float2(Chaff,Thatch)*(.22*LocalCover.z+.19*LocalCover.x);
+    // Stone ribs emerge through turf and scree. Use normals and height
+    // above sea level rather than world Z, which includes frame curvature.
+    float Rib = abs(2.0 * G.Noise(float2(Q.x + Q.y * 0.62, Q.y) / float2(87,292) + Jitter * 0.8) - 1.0);
+    float Rock = smoothstep(1450.0, 1980.0, Elev + Grade * 1560.0 + 385.0 * Fleck + 470.0 * (Rib - 0.5) + 350.0 * (Big - 0.5));
+    float3 Stone = lerp(float3(0.062,0.059,0.050),float3(0.241,0.219,0.189),saturate(0.18 + 0.53 * Rib + 0.38 * Fleck + 0.16 * Big));
+    // Near-vertical facets expose strata below the usual treeline too.
+    float Cliff = smoothstep(0.29, 0.60, Grade + Fleck * 0.17);
+    float Beds = frac((Elev + 0.023 * P.x + 0.009 * P.y + Jitter.x * 9.0) / 42.0);
+    float Ledge = smoothstep(0.62,0.94,Beds) * (1.0 - smoothstep(0.94,1.0,Beds));
+    Stone *= 1.0 + Cliff * (0.22 * (Grain - 0.5) - 0.36 * Ledge + 0.13 * Tuft);
+    Rock = max(Rock,Cliff);
+    Col = lerp(Col, Stone, Rock);
+    // Damp meadow gives way to darker shaded banks, except where a
+    // continuous settlement reaches the water.
+    float3 Reed = lerp(float3(0.039,0.056,0.029),float3(0.172,0.151,0.056),saturate(Scrub + Fleck));
+    Col = lerp(Col, Meadow * 0.84, Floodplain * Blend);
+    Col = lerp(Col, Reed, Bank * (0.42 + Blend * 0.56));
+    float Plot = G.Noise(P / 29.0);
+    float3 Garden = lerp(float3(0.047,0.066,0.026),float3(0.157,0.146,0.084),saturate(Plot + Fleck));
+    float3 Yard = lerp(Garden, float3(0.186,0.152,0.12),smoothstep(0.66,1.02,Place.b + Fleck * 0.44));
+    // The ground between footprints shows the weathering of many plots.
+    // As the town thins, let rough turf and dirt recolonise the back lots.
+    float Packed = G.Noise(P / 8.5 + .35*Jitter);
+    float Dust = G.Noise(P / 2.3 + Packed * .53);
+    float Speck = lerp(.5,G.Noise(P * 3.4),1.-smoothstep(.13,1.2,Foot));
+    float Occupied = smoothstep(.28,.93,Place.b + .46*(Plot-.5));
+    float Worn = smoothstep(.33,.70,.46*Packed + .34*Plot + .20*Dust + .22*Occupied);
+    float3 Verge = lerp(float3(.049,.061,.021),float3(.176,.155,.074),saturate(.55*Tuft+.45*Dust));
+    float3 Rubble = lerp(float3(.088,.078,.057),float3(.225,.204,.166),saturate(.57*Grain+.43*Speck));
+    float3 Aggregate = lerp(Verge, Rubble, Worn);
+    float3 Urban = lerp(float3(.074,.072,.063),float3(.183,.174,.146),.55*Dust+.45*Packed);
+    Aggregate = lerp(Aggregate, Urban, .64*Occupied);
+    Yard = lerp(Yard, Aggregate, .9-.32*Blend);
+    Yard *= 1. + .23*(Speck-.5)+.32*(Packed-.5);
+    Col = lerp(Col, Yard, Town * (.73 + .27 * Blend));
+    Col *= 1.0 + Fleck * 0.57 + (Big - 0.5) * 0.21;
+    // Tree cover follows the actual ground through steep terrain. At
+    // valley scale broken groups of alders also grow beside open water.
+    float Wood = smoothstep(0.16,0.62,Stand + 0.62 * Fleck);
+    float Alder = Bank * smoothstep(0.32,0.62,Scrub + Fleck * 0.75);
+    // Intermittent hedges on field ends and orchard patches behind houses.
+    float Hedge = Plots * (1.0 - smoothstep(4.0, MarginM + 9.0 * Scrub, EdgeM)) *
+        smoothstep(0.36, 0.66, 0.55 * Scrub + 0.45 * Big + Fleck * 0.41);
+    float Orchard = Town * (1.0 - smoothstep(0.52, 0.86, Place.b)) * smoothstep(0.36, 0.63, Plot + Fleck);
+    float Grove = Upland * smoothstep(0.58, 0.80, Big * 0.45 + Scrub * 0.55 + Fleck * 0.27);
+    Wood = max(max(Wood, Alder), max(Grove, Hedge)) * (1.0 - Town * 0.83);
+    Wood = max(Wood, Orchard) * (1.0 - Rock);
+    Wood *= lerp(smoothstep(1150.0,2450.0,Depth_m), 1.0, Regional);
+    Wood = max(Wood, Orchard * 0.85 * smoothstep(160.0, 660.0, Depth_m));
+    if (Wood > 0.001)
+    {
+        // Nearest crown in a jittered neighbourhood with a lit shoulder
+        // and a shaded side. Coarser light and shade outlast each crown.
+        float2 WoodP = P / 10.8 + Jitter * 1.55 + Drift * 2.15;
+        float2 Root = floor(WoodP), Local = frac(WoodP);
+        float Best = 4.0, Variety = 0.0;
+        float2 Radial = 0;
+        [unroll] for (int iy = -1; iy <= 1; ++iy)
+        {
+            [unroll] for (int ix = -1; ix <= 1; ++ix)
+            {
+                float2 I = float2(ix,iy);
+                float2 R = float2(G.Hash(Root + I),G.Hash(Root + I + 61.4));
+                float2 Delta = Local - I - (0.11 + R * 0.78);
+                float D = dot(Delta, Delta);
+                if (D < Best) { Best = D; Radial = Delta; Variety = R.y; }
+            }
+        }
+        float Light = saturate(1.0 - 1.78 * Best + dot(Radial,float2(-0.68,0.54)));
+        float Autumn = saturate(0.54 * Big + 0.36 * Scrub + Fleck * 0.7 + Detail * (Variety - 0.5) * 0.42);
+        float3 Leaf = lerp(float3(0.013,0.034,0.021),float3(0.116,0.106,0.031),Autumn);
+        Leaf *= (0.72 + Tuft * 0.58) * lerp(1.0,0.34 + Light * 1.12, Detail);
+        Col = lerp(Col, Leaf, Wood);
+        Nd.xy += Radial * 0.76 * Detail * Wood;
+    }
+    Rao.x = lerp(Rao.x, 0.91, Blend);
+}
 // Far off, the land cover's own colour (the vertex colours, as before the textures). The edge to the far ground beyond
 // the map proper, coloured otherwise, is left to the colour map (roadmap T3).
 Col = lerp(Col, VColor, saturate((Depth_m - CoverStartM) / max(CoverLengthM, 1.0)));
 // The detail normal on the ground's own: (east, north) is Unreal's (Y, X).
 NormalOut = normalize(GeomNormal + float3(Nd.y, Nd.x, 0.0) * NormalStrength);
+// Rain and retained soil moisture complement permanent shore wetness.
+// Fine patches dry first. Steep faces drain faster and wet organic ground
+// never becomes mirror smooth. The mask is stable in map space.
+// The weather grid is in the same east/north frame as Wen. Only the outer
+// two kilometres blend back to the regional reading, never at a tile edge.
+float dampness = saturate(SoilWater);
+if (WeatherEN.z > 0.) {
+    float2 wx = (Wen - WeatherEN.xy) * WeatherEN.z;
+    float weight = 1.-smoothstep(.41,.486,max(abs(wx.x),abs(wx.y)));
+    dampness = lerp(dampness, WeatherAtlas.SampleLevel(WeatherAtlasSampler, saturate(.5+wx), 0).r, weight);
+}
+if (dampness > .0001) {
+    float retain = .68 * G.Noise(P*.085) + .32 * G.Noise(P*.48);
+    float film = saturate(dampness*(.45 + retain) + .3*dampness*dampness);
+    film *= saturate((GeomNormal.z-.38)/.57) * (1.-.68*Wet);
+    Col *= 1. - film * float3(.33,.295,.24);
+    Rao.x = lerp(Rao.x, max(.32,Rao.x*.52),film);
+}
 RoughOut = Rao.x;
 AoOut = lerp(1.0, Rao.y, AoAmount);
 return Col;
@@ -538,7 +789,7 @@ def build_material(arrays):
     connect(world, '', flat, '')
 
     custom = lib.create_material_expression(mat, unreal.MaterialExpressionCustom, -300, 0)
-    custom.set_editor_property('code', GROUND_HLSL)
+    custom.set_editor_property('code', ground_code())
     custom.set_editor_property('output_type', unreal.CustomMaterialOutputType.CMOT_FLOAT3)
     custom.set_editor_property('description', 'SimGround')
     sources = [
@@ -549,6 +800,8 @@ def build_material(arrays):
         ('VColor', node(unreal.MaterialExpressionVertexColor)),
         ('VWet', 'vertex_alpha'),
         ('GeomNormal', node(unreal.MaterialExpressionVertexNormalWS)),
+        ('UseLandscape', scalar('UseLandscape', 0.0)),
+        ('LandscapeWeights', texture('LandscapeWeights', unreal.EditorAssetLibrary.load_asset('/Engine/EngineResources/WhiteSquareTexture'))),
         ('Mask', texture('Mask', unreal.EditorAssetLibrary.load_asset('/Engine/EngineResources/WhiteSquareTexture'))),
         ('Albedo', texture('Albedo', arrays['TA_GroundAlbedo'])),
         ('Normal', texture('Normal', arrays['TA_GroundNormal'])),
@@ -603,6 +856,9 @@ def build_material(arrays):
         ('AoAmount', scalar('AoAmount', 0.6)),
         ('WetTint', vector('WetTint', (0.55, 0.62, 0.5, 1.0))),
         ('WetSmooth', scalar('WetSmooth', 0.45)),
+        ('SoilWater', scalar('SoilWater', 0.0)),
+        ('WeatherAtlas', texture('WeatherAtlas', unreal.EditorAssetLibrary.load_asset('/Engine/EngineResources/WhiteSquareTexture'))),
+        ('WeatherEN', vector('WeatherEN', (0., 0., 0., 0.))),
     ]
     inputs = []
     for name, _ in sources:
@@ -660,20 +916,94 @@ def build_instance(mat, arrays, has):
                (path, int(sum(has)), MAX_LAYERS, ' (test patterns)' if PATTERN else ''))
 
 
+def ground_code():
+    code = GROUND_HLSL
+    with open(os.path.join(ROOT, 'data', 'scenery', 'ground_layers.json'), encoding='utf8') as stream:
+        for index, layer in enumerate(json.load(stream)['layers']):
+            code = code.replace('@' + layer['id'] + '@', str(index))
+    if '@' in code:
+        raise ValueError('Missing vegetation layer in ground_layers.json')
+    return code
+
+
 def main():
+    global DEST
+    if os.environ.get('SAM3D_GROUND_SHADER_ONLY') == '1':
+        # Update only the existing custom expression. Retain texture
+        # arrays, parameter bindings, material instance and package IDs.
+        path = '/Game/PannoniaGround/M_SimGround'
+        mat = unreal.EditorAssetLibrary.load_asset(path)
+        lib = unreal.MaterialEditingLibrary
+        custom = lib.get_material_property_input_node(mat, unreal.MaterialProperty.MP_BASE_COLOR) if mat else None
+        if not isinstance(custom, unreal.MaterialExpressionCustom) or 'FSimGround' not in custom.get_editor_property('code'):
+            raise RuntimeError('Expected the Pannonia ground shader, use a full ground build first')
+        # Extend old material graphs in place. Existing texture array and
+        # mask bindings must survive both an upgrade and repeated refreshes.
+        for name, cls in [('SoilWater', unreal.MaterialExpressionScalarParameter),
+                          ('WeatherAtlas', unreal.MaterialExpressionTextureObjectParameter),
+                          ('WeatherEN', unreal.MaterialExpressionVectorParameter)]:
+            pins = list(custom.get_editor_property('inputs'))
+            if any(str(pin.get_editor_property('input_name')) == name for pin in pins):
+                continue
+            pin = unreal.CustomInput()
+            pin.set_editor_property('input_name', name)
+            custom.set_editor_property('inputs', pins + [pin])
+            param = lib.create_material_expression(mat, cls, -1100, 4100 + 120 * len(pins))
+            param.set_editor_property('parameter_name', name)
+            if name == 'WeatherAtlas':
+                param.set_editor_property('texture', unreal.EditorAssetLibrary.load_asset('/Engine/EngineResources/WhiteSquareTexture'))
+            elif name == 'WeatherEN':
+                param.set_editor_property('default_value', unreal.LinearColor(0., 0., 0., 0.))
+            else:
+                param.set_editor_property('default_value', 0.)
+            if not lib.connect_material_expressions(param, '', custom, name):
+                raise RuntimeError('Could not connect ' + name)
+        custom.set_editor_property('code', ground_code())
+        lib.recompile_material(mat)
+        if not unreal.EditorAssetLibrary.save_loaded_asset(mat, False):
+            raise RuntimeError('Could not save the ground material')
+        unreal.log('GROUND: refreshed vegetation shader')
+        return
+    if os.environ.get('SAM3D_GROUND_REUSE') == '1':
+        source = DEST + '/MI_SimGround'
+        if not unreal.EditorAssetLibrary.does_asset_exist(source):
+            source = '/Game/PannoniaGround/MI_SimGround'
+        old = unreal.EditorAssetLibrary.load_asset(source)
+        arrays = {name: unreal.EditorAssetLibrary.load_asset(DEST + '/' + name)
+                  for name in ('TA_GroundAlbedo', 'TA_GroundNormal', 'TA_GroundOrm')}
+        if not old or not all(arrays.values()):
+            raise RuntimeError('Build the texture arrays first without SAM3D_GROUND_REUSE')
+        has = []
+        for name in ('HasA', 'HasB', 'HasC', 'HasD'):
+            v = unreal.MaterialEditingLibrary.get_material_instance_vector_parameter_value(old, name)
+            has.extend([v.r, v.g, v.b, v.a])
+    else:
+        arrays, has = import_ground()
+    DEST = '/Game/PannoniaGround'
+    if unreal.EditorAssetLibrary.does_asset_exist(DEST + '/MI_SimGround'):
+        unreal.EditorAssetLibrary.delete_asset(DEST + '/MI_SimGround')
+    mat = build_material(arrays)
+    build_instance(mat, arrays, has)
+
+
+def import_ground():
     with open(os.path.join(ROOT, 'data', 'scenery', 'ground_layers.json'), encoding='utf-8') as f:
         layers = json.load(f)['layers']
     with open(os.path.join(ROOT, 'data', 'scenery', 'textures.json'), encoding='utf-8') as f:
         textures = {t['id']: t for t in json.load(f)['textures']}
     if len(layers) > MAX_LAYERS:
         raise RuntimeError('more than %d ground layers' % MAX_LAYERS)
+    # Release local users of the arrays before a complete reimport.
+    for name in ('MI_SimGround', 'M_SimGround'):
+        path = '/Game/PannoniaGround/' + name
+        if unreal.EditorAssetLibrary.does_asset_exist(path):
+            unreal.EditorAssetLibrary.delete_asset(path)
     # Made afresh: an array saved over its earlier self keeps a stale payload ("invalid payload" on save). Users first.
     for name in ('MI_SimGround', 'M_SimGround', 'TA_GroundAlbedo', 'TA_GroundNormal', 'TA_GroundOrm'):
         if unreal.EditorAssetLibrary.does_asset_exist(DEST + '/' + name):
             unreal.EditorAssetLibrary.delete_asset(DEST + '/' + name)
     arrays, has = build_arrays(layers, textures)
-    mat = build_material(arrays)
-    build_instance(mat, arrays, has)
+    return arrays, has
 
 
 main()

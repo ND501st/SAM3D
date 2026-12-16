@@ -14,6 +14,12 @@
 #define interface struct
 
 #include "simcore/simcore.hpp"
+#include "simcore/scenery/river_port.hpp"
+#include "simcore/scenery/town_trees.hpp"
+#include "simcore/scenery/works_plan.hpp"
+#include "simcore/scenery/civil_power.hpp"
+#include "simcore/scenery/electric_works.hpp"
+#include "simcore/scenery/stream_surface.hpp"
 #include "simcore/air_radio_def.hpp"
 #include "simcore/air_war/air_radio.hpp"
 #include "simcore/air_war/rebuild.hpp"

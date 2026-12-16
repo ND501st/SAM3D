@@ -1,5 +1,19 @@
 # The terrain: a roadmap (track T)
 
+[Pannonia vegetation](../../tools/foliage/README.md) covers the district woodland interiors, weather-driven vegetation, crop surfaces, forest litter, riverbank margins and fixed and moving camera studies for K4–K7 and K12–K14.
+
+[Civil electricity](CIVIL_POWER.md) covers the supply network, terrain checks, outdoor lighting and recorded outage tests.
+
+[River, street and works](REACHES.md) records the water and ground rendering pass.
+
+[Settlement plans and crossings](TOWN_PLANS.md) documents the historical references and the new street and bridge geometry.
+
+[River profiles, cliffs, fields and transport](RIVER_PASS.md) covers the current 21 watercourses and the new review cameras.
+
+[Current realism roadmap and visual checks](REALISM_PASS.md)
+
+**15 December 2026** · [Whole-country landscape update](COUNTRY_PASS.md) covers the current 57 settlements, interior drainage simulation, mountain and river geography, 250 m far grid and 25 m detail patches. Earlier counts below describe prior builds.
+
 **Part A (5 Nov 2026) is the reworked roadmap and comes first.** Part B (from section 1 on) is the roadmap of 3 Nov,
 kept for its research, its rules and the design of what was built (T0-T4, T5.1); where the two disagree, part A wins.
 

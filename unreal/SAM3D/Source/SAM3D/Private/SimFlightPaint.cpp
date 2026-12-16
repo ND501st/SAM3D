@@ -1,4 +1,5 @@
 #include "SimEditorScripting.h"
+#include "UObject/Package.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"

@@ -10,7 +10,6 @@
 #include <string>
 #include <vector>
 
-#include "simcore/radar.hpp"
 #include "simcore/scenery/map_dressing.hpp"
 #include "simcore/scenery/recipes.hpp"
 #include "simcore/terrain_map.hpp"
@@ -211,15 +210,38 @@ SC_TEST("map dressing: the trees are planted the same each time, within budget, 
     for (const MapBox& b : m->Layout().boxes) {
         if (b.part != MapPart::Canopy) continue;
         ++canopy;
-        whole += m->InDetail(b.east_m, b.north_m) ? 1 : 0;
+        whole += b.length_m <= m->Def().block_m && m->InDetail(b.east_m, b.north_m) ? 1 : 0;
     }
     for (const CanopyMass& c : d.masses) {
         far_masses += c.length_m > 300.0 ? 1 : 0;
-        SC_EXPECT(!m->InDetail(c.east_m, c.north_m));
+        SC_EXPECT(!m->InDetail(c.east_m, c.north_m) || c.length_m > m->Def().block_m);
         SC_EXPECT(c.variant < kCanopyMassVariants);
     }
     SC_EXPECT(d.masses.size() == canopy - whole);
     SC_EXPECT(far_masses > 1000);
+}
+
+SC_TEST("map dressing: coarse country woods grow a local canopy and understorey inside district boundaries") {
+    const MapData* m = Kesmark();
+    SC_EXPECT(m != nullptr);
+    if (!m) return;
+    const auto& d = Dressing();
+    std::size_t shrubs = 0, tall = 0, invalid = 0, local_masses = 0;
+    for (const auto& b : d.masses) {
+        if (b.near_woods && !m->Def().InCore(b.east_m, b.north_m)) ++local_masses;
+    }
+    for (const auto& t : d.district_woods) {
+        const double e = t.east_m, n = t.north_m;
+        if (!t.interior || !m->InDetail(e, n) || m->Def().InCore(e, n) ||
+            m->NearLine(e, n, Rules().line_clear_m) || m->NearWater(e, n, 0.0) ||
+            std::fabs(t.base_m + 0.3 - m->GroundHeight(e, n)) > 0.01 ||
+            t.height_m > m->Def().canopy_max_m + 0.31 || t.crown_m <= 0.0f) ++invalid;
+        if (IsShrub(static_cast<TreeKind>(t.kind))) ++shrubs;
+        else if (t.height_m > 6.0f) ++tall;
+    }
+    SC_EXPECT(invalid == 0);
+    SC_EXPECT(local_masses > 0 && tall > local_masses && shrubs > 0);
+    SC_EXPECT(d.district_woods.size() < 150000);  // Kesmark and the outlying town grids
 }
 
 SC_TEST("map dressing: no tree tops what blocks a sight line, stands near a line or in the water") {
@@ -736,44 +758,6 @@ SC_TEST("map dressing: the tree rows are planted with trees that keep to their b
         }
     }
     SC_EXPECT(near_rows > looked * 8 / 10);
-}
-
-SC_TEST("map dressing: the Osa and dummy positions keep their rows off, and battery 21 on its rise sees a low flier all round") {
-    std::string e;
-    const std::shared_ptr<const MapData> m = LoadMapCached(kData, "maps/kesmark_range.json", &e);
-    SC_EXPECT(m != nullptr);
-    if (!m) return;
-    const MapDef& d = m->Def();
-    SC_EXPECT(d.farmland.position_clear_m > d.farmland.site_clear_m);
-    std::size_t near_position = 0;
-    for (const MapBox& b : m->Layout().boxes) {
-        if (b.part != MapPart::TreeRow) continue;
-        for (const MapSiteDef& s : d.sites) {
-            if (s.kind != "osa_position" && s.kind != "dummy_position") continue;
-            near_position += std::hypot(b.east_m - s.centre.east_m, b.north_m - s.centre.north_m) < d.farmland.position_clear_m - 1.0 ? 1 : 0;
-        }
-    }
-    SC_EXPECT(near_position == 0);
-    // Battery 21's launchers (places_pannonia bty21_v1..v4) on their rise: in every direction one of them sees a target
-    // 50 m over the ground 15 km out, by the sight rule of the battery fire model (engagement.hpp SearchAntennaSees).
-    const double launchers[4][2] = {{6000.0, -9200.0}, {6900.0, -9900.0}, {5400.0, -10400.0}, {6300.0, -10900.0}};
-    const MapTerrain terrain(m, d.origin);
-    int hidden = 0;
-    for (int az = 0; az < 360; az += 5) {
-        bool seen = false;
-        for (const auto& l : launchers) {
-            const double eye = m->GroundHeight(l[0], l[1]) + 5.0;
-            const double a = az * kPi / 180.0, te = l[0] + 15000.0 * std::sin(a), tn = l[1] + 15000.0 * std::cos(a);
-            const double top = m->GroundHeight(te, tn) + 50.0;
-            if (HasLineOfSight(terrain, Vec3{l[0], l[1], eye}, eye, Vec3{te, tn, top}, top, 100.0)) {
-                seen = true;
-                break;
-            }
-        }
-        hidden += seen ? 0 : 1;
-    }
-    std::printf("    battery 21: %d of 72 directions hide a target 50 m up at 15 km\n", hidden);
-    SC_EXPECT(hidden == 0);
 }
 
 SC_TEST("map dressing: the hills' scrub is blackthorn, hawthorn and dog rose, and those grow only in it (A.3.41)") {

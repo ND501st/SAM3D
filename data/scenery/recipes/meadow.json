@@ -1,6 +1,6 @@
 {
   "recipe_id": "meadow",
-  "notes": "Grazed or mown grass in October: a closed sward of clumps in greener and drier patches, no bare ground between them at the eye (the look target's K6; terrain roadmap A.3.40). Before A.3.40 9000 clumps a hectare left the ground showing between tussocks.",
+  "notes": "October meadow. A jittered short grass layer covers the spaces between clustered herbs. The 4 m scatter cells share one continuous lattice.",
   "applies": {
     "layers": [
       "meadow"
@@ -13,10 +13,15 @@
       "scatter": [
         {
           "kind": "grass",
+          "process": "blue_noise",
+          "per_ha": 30000
+        },
+        {
+          "kind": "herb",
           "process": "thomas",
-          "per_ha": 30000,
-          "kappa_per_ha": 2500,
-          "spread_m": 1.0
+          "per_ha": 870,
+          "kappa_per_ha": 120,
+          "spread_m": 0.79
         }
       ]
     }
@@ -31,6 +36,6 @@
       ]
     }
   ],
-  "source": "game value: sam3d estimate (judged by eye against the look target's K6, grass everywhere not worked and no bare texture between the clumps; a clump about 0.6 m across, so 30 000 a hectare cover about two thirds of it, the green sward texture the rest)",
+  "source": "game value, sam3d estimate from the K6 meadow review. Clump density held at 30,000 per hectare.",
   "confidence": "estimate"
 }

@@ -15,6 +15,7 @@
 #include "simcore/command.hpp"
 #include "simcore/country_map.hpp"
 #include "simcore/terrain_map.hpp"
+#include "simcore/scenery/stream_surface.hpp"
 #include "test_framework.hpp"
 
 using namespace simcore;
@@ -141,6 +142,26 @@ SC_TEST("country map: the range's far ground is the country's, so what stands th
     }
     std::printf("    the seam at the range's edge: %.2f m at worst\n", seam);
     SC_EXPECT(seam < 0.5);
+    // At the coarse vertices both bakes return the same analytic sample.
+    // Check the intervening edge segments too, on the meshes actually used.
+    const auto& core = r->CoreGrid();
+    const auto& regional = r->FarGrid();
+    double edge_gap = 0.0;
+    const auto compare = [&](double x, double y) {
+        edge_gap = std::max(edge_gap, std::fabs(core.SampleTri(x, y) - regional.SampleTri(x, y)));
+    };
+    for (int i = 0; i <= 2*(core.cols-1); ++i) {
+        const double x = core.west_m + i*0.5*core.spacing_m;
+        compare(x, rd.north_m);
+        compare(x, rd.south_m);
+    }
+    for (int j = 0; j <= 2*(core.rows-1); ++j) {
+        const double y = core.south_m + j*0.5*core.spacing_m;
+        compare(rd.west_m, y);
+        compare(rd.east_m, y);
+    }
+    std::printf("    core and far edge disagreement: %.8f m\n", edge_gap);
+    SC_EXPECT(edge_gap < 1e-6);
     // No wood of the far ground stands in the country's lakes.
     int wet = 0;
     for (const MapBox& b : r->Layout().boxes) {
@@ -815,4 +836,173 @@ SC_TEST("country map: its terrain: ranges along the borders, the rivers' gorges 
     }
     std::printf("    %zu ranges, %zu gorges, %zu lakes, %zu marshes; the border range's gorge: floor %.0f m, shoulder %.0f m\n", g.ridges.size(),
                 g.valleys.size(), g.lakes.size(), g.marshes.size(), floor, shoulder);
+}
+
+SC_TEST("country scenery: each district lays out every town once and every named forest has canopy") {
+    const auto country = Country();
+    SC_EXPECT(country != nullptr);
+    if (!country) return;
+    for (const char* file : {"kesmark_range", "kesmark_dombas", "kesmark_south", "kesmark_rava_dam"}) {
+        std::string error;
+        const auto map = LoadMap(kData, std::string("maps/") + file + ".json", &error);
+        if (!map) std::printf("    %s: %s\n", file, error.c_str());
+        SC_EXPECT(map != nullptr);
+        if (!map) continue;
+        const MapDef& d = map->Def();
+        for (const auto& town : country->Def().settlements) {
+            int layouts = 0;
+            for (const auto* list : {&d.settlements, &d.detail_settlements}) {
+                for (const auto& s : *list) layouts += s.id == town.id ? 1 : 0;
+            }
+            SC_EXPECT(layouts == 1);
+            const double x = town.centre.east_m, y = town.centre.north_m;
+            if (d.InCore(x, y)) continue;
+            const auto* area = d.DetailAt(x, y);
+            SC_EXPECT(area && area->Contains(x - town.radius_m, y - town.radius_m) &&
+                      area->Contains(x + town.radius_m, y + town.radius_m));
+        }
+        for (const auto& forest : country->Def().ground.forests) {
+            bool wooded = false;
+            for (const auto& b : map->Layout().boxes) {
+                if (b.part == MapPart::Canopy && mapgeo::InPolygon(forest.points, b.east_m, b.north_m)) {
+                    wooded = true;
+                    break;
+                }
+            }
+            SC_EXPECT(wooded);
+        }
+        std::printf("    %s: %zu towns, %zu forests, %zu detail grids\n", file, country->Def().settlements.size(),
+                    country->Def().ground.forests.size(), d.detail.size());
+    }
+}
+
+SC_TEST("country map: interior drainage has open outlets, varied divides and the same Kesmark core") {
+    const auto country = Country();
+    const auto range = Range();
+    if (!country || !range) { SC_EXPECT(false); return; }
+    const auto& ground = country->Def().ground;
+    SC_EXPECT(ground.interior && range->Def().far_ground && ground.interior == range->Def().far_ground->interior);
+    if (!ground.interior) return;
+    const LandformBake& b = *ground.interior;
+    SC_EXPECT(b.spacing_m == range->Def().far_spacing_m);
+    SC_EXPECT(!b.brooks.empty());
+    for (int y = -20000; y <= 20000; y += 250) {
+        for (int x = -20000; x <= 20000; x += 250) SC_EXPECT(b.Height(x, y) == 0.0);
+    }
+    for (const auto& river : ground.rivers) {
+        for (std::size_t k = 1; k < river.points.size(); ++k) {
+            const MapPoint a = river.points[k - 1], z = river.points[k];
+            const int steps = 1 + static_cast<int>(std::hypot(z.east_m - a.east_m, z.north_m - a.north_m) / b.spacing_m);
+            for (int i = 0; i <= steps; ++i) {
+                const double f = static_cast<double>(i) / steps;
+                SC_EXPECT(b.Height(a.east_m + f * (z.east_m - a.east_m), a.north_m + f * (z.north_m - a.north_m)) == 0.0);
+            }
+        }
+    }
+    // Reverse the drainage from zero-relief outlets, crossing flats too.
+    // Every raised cell must be reachable without a downhill step.
+    std::vector<char> reached(b.height.size());
+    std::vector<int> queue;
+    std::size_t hills = 0;
+    for (std::size_t i = 0; i < b.height.size(); ++i) {
+        if (b.height[i] > 25.0f) ++hills;
+        if (b.height[i] != 0.0f) continue;
+        reached[i] = 1;
+        queue.push_back(static_cast<int>(i));
+    }
+    for (std::size_t head = 0; head < queue.size(); ++head) {
+        const int i = queue[head];
+        for (int dy = -1; dy <= 1; ++dy) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                const int x = i % b.cols + dx, y = i / b.cols + dy;
+                if (x < 0 || y < 0 || x >= b.cols || y >= b.rows) continue;
+                const auto j = static_cast<std::size_t>(y * b.cols + x);
+                if (reached[j] || b.height[j] < b.height[static_cast<std::size_t>(i)]) continue;
+                reached[j] = 1;
+                queue.push_back(static_cast<int>(j));
+            }
+        }
+    }
+    SC_EXPECT(queue.size() == b.height.size());
+    SC_EXPECT(hills > b.height.size() / 5);
+    std::printf("    %zu of %zu drainage nodes connected, %zu raised over 25 m, %zu stream paths\n",
+                queue.size(), b.height.size(), hills, b.brooks.size());
+    for (const MapPoint p : {MapPoint{-79000, 52000}, MapPoint{-36000, -46000}, MapPoint{85000, -61000}}) {
+        double high = 0.0, low = 1e9;
+        for (int y = -10000; y <= 10000; y += 500) {
+            for (int x = -10000; x <= 10000; x += 500) {
+                const double h = b.Height(p.east_m + x, p.north_m + y);
+                high = std::max(high, h);
+                low = std::min(low, h);
+            }
+        }
+        std::printf("    divide at %.0f, %.0f km: %.0f m of local relief\n", p.east_m / 1000, p.north_m / 1000, high - low);
+        SC_EXPECT(high - low > 475.0);
+    }
+}
+
+SC_TEST("country map: every named watercourse descends to a river, lake or boundary at a shared water level") {
+    const auto c = Country();
+    const auto m = Range();
+    SC_EXPECT(c && m);
+    if (!c || !m) return;
+    const auto& g = c->Def().ground;
+    int outlets = 0, joins = 0, samples = 0, covered = 0;
+    for (const auto& line : g.rivers) {
+        SC_EXPECT(line.stage_m.size() == line.points.size());
+        if (line.stage_m.size() != line.points.size()) continue;
+        SC_EXPECT(line.stage_m.front() > line.stage_m.back());
+        for (std::size_t i = 1; i < line.points.size(); ++i) {
+            const auto& a = line.points[i - 1];
+            const auto& b = line.points[i];
+            SC_EXPECT(line.stage_m[i] <= line.stage_m[i - 1]);
+            const int count = 1 + static_cast<int>(std::hypot(b.east_m - a.east_m, b.north_m - a.north_m) / 125.0);
+            for (int j = 0; j < count; ++j) {
+                const double f = static_cast<double>(j) / count;
+                const double x = a.east_m + f * (b.east_m - a.east_m), y = a.north_m + f * (b.north_m - a.north_m);
+                double distance = 0.01, stage = 0;
+                SC_EXPECT(line.StageAt(x, y, distance, stage));
+                SC_EXPECT_NEAR(stage, line.stage_m[i - 1] + f * (line.stage_m[i] - line.stage_m[i - 1]), 0.001);
+                if (m->GroundHeight(x, y) >= stage) {
+                    if (covered < 15) std::printf("    bed above %s %.2f %.2f by %.3f m\n", line.id.c_str(), x / 1000, y / 1000, m->GroundHeight(x, y) - stage);
+                    ++covered;
+                }
+                ++samples;
+            }
+        }
+        const auto& mouth = line.points.back();
+        if (!c->Inside(mouth.east_m, mouth.north_m)) {
+            ++outlets;
+            continue;
+        }
+        bool joined = false;
+        for (const auto& trunk : g.rivers) {
+            if (line.id == trunk.id) continue;
+            double distance = 0.1, stage = 0;
+            if (trunk.StageAt(mouth.east_m, mouth.north_m, distance, stage)) {
+                SC_EXPECT_NEAR(stage, line.stage_m.back(), 0.001);
+                joined = true;
+            }
+        }
+        for (const auto& lake : g.lakes) {
+            if (mapgeo::DistToLine(lake.points, mouth.east_m, mouth.north_m) < 0.1) {
+                SC_EXPECT_NEAR(lake.level_m, line.stage_m.back(), 0.001);
+                joined = true;
+            }
+        }
+        if (!joined) std::printf("    no receiver for %s\n", line.id.c_str());
+        SC_EXPECT(joined);
+        ++joins;
+    }
+    std::printf("    %d joins, %d outlets, %d of %d samples at or below ground\n", joins, outlets, covered, samples);
+    SC_EXPECT(outlets == 2 && joins >= 16);
+    SC_EXPECT(covered == 0 && samples > 10000);
+    for (const auto& line : m->Layout().strips) {
+        if (line.surface != MapSurface::Water || line.id.rfind("pond_", 0) == 0) continue;
+        const auto drawn = scenery::StreamSurface(line);
+        for (std::size_t i = 0; i < line.points.size(); ++i) {
+            SC_EXPECT(drawn.points[i].z <= line.points[i].z + 0.25001);
+            if (i > 0) SC_EXPECT(drawn.points[i].z <= drawn.points[i - 1].z + 1e-5);
+        }
+    }
 }

@@ -1,0 +1,53 @@
+{
+  "notes": "Close crop views on day 171 for the offscreen summer study. Anchors resolve on the current live field mask.",
+  "plots": [
+    {
+      "id": "summer_wheat",
+      "name": "Standing wheat",
+      "anchor": {
+        "kind": "field_layer",
+        "layer": "wheat",
+        "crop": "wheat",
+        "close_km": [
+          4.0,
+          -12.0
+        ]
+      },
+      "turn_deg": 30,
+      "photos": [],
+      "must_see": "Individual tillers or leaves meeting the distant crop at the local stand height."
+    },
+    {
+      "id": "summer_maize",
+      "name": "Standing maize",
+      "anchor": {
+        "kind": "field_layer",
+        "layer": "maize",
+        "crop": "maize",
+        "close_km": [
+          4.0,
+          -12.0
+        ]
+      },
+      "turn_deg": 30,
+      "photos": [],
+      "must_see": "Individual tillers or leaves meeting the distant crop at the local stand height."
+    },
+    {
+      "id": "summer_sunflower",
+      "name": "Standing sunflower",
+      "anchor": {
+        "kind": "field_layer",
+        "layer": "sunflower",
+        "crop": "sunflower",
+        "close_km": [
+          4.0,
+          -12.0
+        ]
+      },
+      "turn_deg": 30,
+      "photos": [],
+      "must_see": "Individual tillers or leaves meeting the distant crop at the local stand height."
+    }
+  ]
+}

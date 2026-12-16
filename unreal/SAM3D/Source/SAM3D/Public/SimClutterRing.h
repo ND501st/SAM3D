@@ -8,14 +8,18 @@
 #include "SimClutterRing.generated.h"
 
 class UInstancedStaticMeshComponent;
+class UMaterialInterface;
+struct FSimShore;
 
 namespace simcore
 {
 	class MapData;
 	class MapFrameLink;
+	namespace mapgeo { class SegmentIndex; }
 	namespace scenery
 	{
 		struct ClutterRules;
+		class ClutterWindow;
 		struct CoverRaster;
 		struct DressingRules;
 		struct GroundLayerRules;
@@ -26,9 +30,10 @@ namespace simcore
 struct FSimClutterBuild
 {
 	TArray<TArray<FTransform>> Xf;
-	TArray<TArray<FVector3f>> Data;
+	TArray<TArray<float>> Data;  // packed RGB ready for one upload per kind
 	double East = 0.0, North = 0.0;
-	double Ms = 0.0;
+	double Ms = 0.0, QueueMs = 0.0, RecipeMs = 0.0;
+	int32 Reused = 0, Generated = 0, CacheBytes = 0;
 	int32 Count = 0;
 	int32 Generation = 0;
 };
@@ -52,18 +57,36 @@ public:
 	bool Init(const std::shared_ptr<const simcore::MapData>& InMap, const std::shared_ptr<const simcore::MapFrameLink>& InLink,
 		const std::shared_ptr<const simcore::scenery::CoverRaster>& InCover, const std::shared_ptr<const simcore::scenery::DressingRules>& InDressing,
 		const std::shared_ptr<const simcore::scenery::GroundLayerRules>& InLayers, const std::shared_ptr<const simcore::scenery::ClutterRules>& InRules,
-		int32 InDay);
+		int32 InDay, UMaterialInterface* SwardOverride = nullptr);
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 
+	// The sound survey reuses immutable land cover and strip indices.
+	struct FSurface { bool bCanopy, bWater, bHard; };
+	FSurface SoundSurface(double East, double North) const;
+
+	// Inspect the last completed upload without forcing a wait on the worker.
+	struct FUpload
+	{
+		int32 Number = 0, Count = 0;
+		double ScatterMs = 0., SwapMs = 0., QueueMs = 0., RecipeMs = 0.;
+		int32 Reused = 0, Generated = 0, CacheBytes = 0;
+		double East = 0., North = 0.;
+	};
+	const FUpload& LastUpload() const { return Upload; }
+
 private:
+	FUpload Upload;
+	std::shared_ptr<simcore::scenery::ClutterWindow> Window;
 	/** Starts a ring's build round the point on a worker thread. */
 	void Rebuild(double MapEast, double MapNorth);
 	/** Swaps a finished build's instances in. */
 	void Apply(const FSimClutterBuild& Build);
 	void EmptyRing();
 
+	std::shared_ptr<const simcore::mapgeo::SegmentIndex> Paving;
+	std::shared_ptr<const FSimShore> Shore;
 	std::shared_ptr<const simcore::MapData> Map;
 	std::shared_ptr<const simcore::MapFrameLink> Link;
 	std::shared_ptr<const simcore::scenery::CoverRaster> Cover;

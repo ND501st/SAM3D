@@ -367,14 +367,14 @@ public:
     // To time t: the levels by the viewers and the range, then every mover on (the M2 ones by the session, at their route's
     // times stretch by stretch as the M1 ones go, so a hand-over keeps the place).
     // `unlit_range_m` (>= 0): how far a mover with its lights off is seen now (VisualRangeUnlitM; < 0: as the rest).
-    void Step(double t, double dt, const std::vector<MapPoint>& viewers, double range_m, double unlit_range_m = -1.0) {
+    void Step(double t, double dt, const std::vector<MapPoint>& viewers, double range_m, double unlit_range_m = -1.0, TravelPace pace = {}) {
         range_now_m_ = range_m;
         movers_.UpdateLevels(viewers, range_m, {}, unlit_range_m);
-        movers_.Step(t, dt);
+        movers_.Step(t, dt, pace);
         for (const Mover& m : movers_.All()) {
             if (m.level != MoverLevel::M2) continue;
             Mover* w = movers_.Find(m.id);
-            Movers::Advance(*w, t, dt);
+            Movers::Advance(*w, t, dt, pace);
         }
     }
     double RangeNow() const { return range_now_m_; }

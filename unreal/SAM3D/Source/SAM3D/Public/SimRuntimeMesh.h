@@ -25,5 +25,5 @@ public:
 	 * none). Null if it does not build (logged).
 	 */
 	static UStaticMesh* Build(const TArray<simcore::scenery::TriMesh>& Lods, const FString& Name, UMaterialInterface* Material,
-		TArrayView<const float> ScreenSizes, FName SlotName = NAME_None);
+		TArrayView<const float> ScreenSizes, FName SlotName = NAME_None, const TArray<TArray<FVector3f>>* Coordinates = nullptr);
 };

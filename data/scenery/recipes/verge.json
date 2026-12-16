@@ -1,6 +1,6 @@
 {
   "recipe_id": "verge",
-  "notes": "A road's or track's verge, cut late in the summer.",
+  "notes": "A road's or track's verge, cut late in the summer with islands of taller grass left behind.",
   "applies": {
     "layers": [
       "verge"
@@ -15,6 +15,20 @@
           "kind": "grass",
           "process": "uniform",
           "per_ha": 5000
+        },
+        {
+          "kind": "tall_grass",
+          "process": "thomas",
+          "per_ha": 3200,
+          "kappa_per_ha": 470,
+          "spread_m": 0.9
+        },
+        {
+          "kind": "herb",
+          "process": "thomas",
+          "per_ha": 1410,
+          "kappa_per_ha": 120,
+          "spread_m": 0.79
         }
       ]
     }

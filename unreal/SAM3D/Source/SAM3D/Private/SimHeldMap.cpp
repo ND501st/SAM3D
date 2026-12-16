@@ -8,6 +8,7 @@
 // positions, S picks the next launcher and two clicks give its sector's edges, X clears the draft, Enter gives the
 // combat order from the map (the runner's SetBatteryDecision, then the existing combat order).
 #include "SimCabinHUD.h"
+#include "UObject/Package.h"
 
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"

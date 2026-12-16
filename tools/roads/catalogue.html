@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pannonia · Roads and paths · 1985</title>
+<style>
+:root{--paper:#f6f3eb;--ink:#1b322c;--light:#51655f;--rule:#c1c4b7;--red:#a63e1f;--pad:clamp(15px,4vw,74px)}
+*{box-sizing:border-box}
+body{background:var(--paper);font:16px/1.46 system-ui,Arial,sans-serif;color:var(--ink);max-width:1920px;margin:auto;padding:0 var(--pad) 40px}
+header,.row,nav,.bar,footer{display:flex;align-items:center;justify-content:space-between;gap:12px 24px;flex-wrap:wrap}
+header{padding:38px 0 21px;border-bottom:2px solid;align-items:end}
+header a{margin-right:14px}header a:last-child{margin:0}
+small,.id{font-size:12px;letter-spacing:.14em;font-weight:700;color:var(--red);text-transform:uppercase}
+small:before{content:'';display:inline-block;width:32px;height:7px;background:var(--red);margin-right:12px}
+h1,h2{font:normal clamp(52px,6.5vw,105px)/1.02 Georgia,serif;letter-spacing:-.045em;margin:9px 0 0}
+h1 span{font:normal 20px system-ui;letter-spacing:-.03em;margin-left:21px;color:var(--light);white-space:nowrap}
+a,button,input{font:inherit;color:inherit;cursor:pointer}
+a{text-underline-offset:4px;text-decoration-color:var(--rule)}a:hover{color:var(--red)}
+button,input{padding:0;border:0;background:none;text-align:left}
+input{width:min(280px,100%);padding:6px 0;border-bottom:1px solid var(--rule);cursor:text}
+:focus-visible{outline:3px solid var(--red);outline-offset:3px}
+nav{background:var(--paper);padding:22px 0;position:sticky;top:0;z-index:1}
+#tabs,#maps,.links{display:flex;flex-wrap:wrap;gap:7px 20px}
+button.tab{border-bottom:2px solid transparent;padding:5px 0}button.tab[aria-pressed=true]{border-color:var(--red);color:var(--red);font-weight:650}
+#count,footer,.desc,.caption{color:var(--light);font-size:14px}
+#count{padding-bottom:14px}
+main{display:grid;gap:33px 20px;grid-template-columns:repeat(auto-fill,minmax(min(100%,266px),1fr))}
+figure{margin:0 0 11px;aspect-ratio:4/3;display:grid;place-items:center;background:#e9e5da;overflow:hidden}
+figure img{width:100%;height:100%;object-fit:contain;min-height:0}
+main button:hover figure{box-shadow:0 0 0 2px var(--red)}
+main b{font-weight:630;margin-left:12px}
+.caption{display:block;margin:3px 0 0 34px}
+footer{margin-top:42px;border-top:1px solid var(--ink);padding-top:17px}
+dialog{border:0;background:var(--paper);width:min(99vw,1290px);padding:clamp(15px,2.3vw,32px);color:var(--ink);max-height:94vh}
+dialog::backdrop{background:#112522c9}
+h2{font-size:clamp(34px,4vw,56px);margin:15px 0}
+#stage{width:100%;height:clamp(210px,49vh,650px);background-color:#4c5049;background-position:center;background-size:contain;background-repeat:no-repeat;margin:12px 0}
+#maps{gap:6px 16px;font-size:14px}
+#bottom{border-top:1px solid var(--rule);padding-top:15px}
+#download{background:var(--ink);padding:10px 16px;color:white;text-decoration:none}
+#facts{font-variant-numeric:tabular-nums}
+#close{font-size:18px}
+@media(max-width:760px){nav{position:static}h1 span{display:block;margin:7px 0}#tabs{gap:4px 11px;font-size:.9rem}header a{font-size:14px}}
+</style>
+<header><div><small>SAM3D &nbsp; / &nbsp; 15 October 1985</small><h1>Pannonia<span>Roads and paths</span></h1></div><div><a href="Roads.jpg">Overview</a><a href="Period.md">Period notes</a><a href="Pannonia-Roads.blend" download>Blender library ↓</a></div></header>
+<nav><div id="tabs"></div><input id="search" type="search" placeholder="Find a material, feature or number" aria-label="Search"></nav>
+<div id="count" aria-live="polite"></div><main></main>
+<footer><span>Dimensions in metres · Tile repeats follow the U and V directions</span><div class="links"><a href="catalogue.json">Material data</a><a href="README.md">Import guide</a><a href="compatibility/T_MapRibbon.png" download>Legacy ribbon</a></div></footer>
+<dialog aria-labelledby="name"><div class="row"><span class="id" id="serial"></span><button id="close">Close ×</button></div>
+<div class="row"><h2 id="name"></h2><span id="facts"></span></div>
+<div class="row"><div id="maps"></div><button id="tile"></button></div>
+<div id="stage" role="img"></div>
+<p id="desc"></p>
+<div class="row" id="bottom"><div class="links"><button id="prev">← Previous</button><button id="next">Next →</button></div><div class="links"><a id="view" target="_blank" rel="noopener">Full size</a><a id="download" download>Download</a></div></div></dialog>
+<script>
+const entries=/*ITEMS*/;
+const groups={all:'All',surfaces:'Surfaces',ribbons:'Roads & paths',shapes:'Shapes',features:'Details'};
+const $=s=>document.querySelector(s),pad=i=>String(i).padStart(2,'0');
+const sizes=m=>m.metres.join(' × ')+' m';
+const labels={Preview:'Shaded',BaseColor:'Base colour',NormalGL:'Normal +Y',ORM:'ORM',Height:'Height',Masks:'Masks'};
+let group='all',list=[],index=0,selected='Preview',repeating=false;
+function addButton(to,label,key,fn){
+ const b=document.createElement('button');b.textContent=label;b.className='tab';b.dataset.key=key;b.onclick=fn;$(to).append(b);
+}
+function active(root,key){for(const b of $(root).children)b.setAttribute('aria-pressed',b.dataset.key===key)}
+for(const [k,name] of Object.entries(groups)) addButton('#tabs',name,k,()=>{group=k;refresh();window.scrollTo(0,0)});
+function refresh(){
+ const words=$('#search').value.toLowerCase().trim().split(/\s+/);
+ list=entries.filter(m=>(group==='all'||group===m.group)&&words.every(w=>[m.title,pad(m.number),m.id,m.group,m.description].join(' ').toLowerCase().includes(w)));
+ active('#tabs',group);$('main').replaceChildren();
+ $('#count').textContent=list.length?list.length+' of '+entries.length+' materials':'No matches. Change the search or category.';
+ list.forEach((m,i)=>{
+  const b=document.createElement('button'),f=document.createElement('figure'),img=new Image(),id=document.createElement('span'),name=document.createElement('b'),cap=document.createElement('span');
+  img.src=m.preview;img.alt='';img.loading='lazy';f.append(img);
+  id.textContent=pad(m.number);id.className='id';name.textContent=m.title;
+  cap.className='caption';cap.textContent=sizes(m)+'   /   '+groups[m.group];
+  b.append(f,id,name,cap);b.onclick=()=>{selected='Preview';repeating=false;openItem(i);$('dialog').showModal()};$('main').append(b);
+ });
+}
+function display(){
+ const m=list[index],p=selected==='Preview'?m.preview:m.maps[selected],stage=$('#stage');
+ const repeat=repeating&&m.repeat!=='none';
+ active('#maps',selected);$('#tile').hidden=m.repeat==='none';
+ $('#tile').textContent=repeat?'Single tile':'Show repeats';
+ $('#view').href=p;$('#download').href=p;$('#download').textContent='Download '+labels[selected].toLowerCase()+' ↓';
+ stage.style.backgroundImage='url("'+p+'")';
+ stage.setAttribute('aria-label',m.title+' '+labels[selected]);
+ const x=stage.clientWidth,y=stage.clientHeight,q=Math.min(x/m.metres[0],y/m.metres[1])/(repeat?2.4:1);
+ stage.style.backgroundSize=m.metres.map(v=>v*q+'px').join(' ');
+ stage.style.backgroundRepeat=!repeat?'no-repeat':m.repeat==='U'?'repeat-x':'repeat';
+ const info={ORM:'Red · occlusion    Green · roughness    Blue · metallic',Height:'Linear 16-bit height · 0.5 is zero · full span 250 mm',NormalGL:'OpenGL tangent normal · invert green when using DirectX',Masks:'Red · surface    Green · paint    Blue · '+(m.group==='shapes'?'wear':'water')};
+ $('#desc').textContent=info[selected]||m.description;
+}
+function openItem(i){
+ index=(i+list.length)%list.length;
+ const m=list[index];
+ if(selected!=='Preview'&&!m.maps[selected])selected='Preview';
+ $('#serial').textContent=pad(m.number)+' / '+groups[m.group];$('#name').textContent=m.title;
+ $('#facts').textContent=sizes(m)+'   ·   '+m.pixels.join(' × ')+' px   ·   '+(m.repeat==='none'?'Decal':'Repeat '+m.repeat);
+ $('#maps').replaceChildren();
+ for(const k of ['Preview',...Object.keys(m.maps)])addButton('#maps',labels[k],k,()=>{selected=k;display()});
+ requestAnimationFrame(display);
+}
+$('#tile').onclick=()=>{repeating=!repeating;display()};
+$('#close').onclick=()=>$('dialog').close();
+$('#prev').onclick=()=>openItem(index-1);$('#next').onclick=()=>openItem(index+1);
+$('dialog').onkeydown=e=>{if(e.key==='ArrowLeft')openItem(index-1);if(e.key==='ArrowRight')openItem(index+1)};
+window.onresize=()=>{if($('dialog').open)display()};
+$('#search').oninput=refresh;refresh();
+</script>
+</html>

@@ -50,6 +50,15 @@ struct CloudLayerDef {
     double extinction_per_km = 0.0;  // given directly (ice clouds); else from lwc_g_m3
 };
 
+// Local civil hours, with the afternoon temperature as the preset reference.
+// Zero range and no storm preserves an older scenario's constant surface air.
+struct SurfaceCycle {
+    double range_c = 0.0;
+    double storm_hour = 0.0;
+    double storm_hours = 0.0;
+    double peak_mmh = 0.0;
+};
+
 struct WeatherPreset {
     std::string id;
     std::string name;
@@ -67,6 +76,7 @@ struct WeatherPreset {
     std::vector<CloudLayerDef> layers;
     double upper_rh_pct = -1.0;       // optional: relative humidity over water above the boundary layer, between the
                                       // clouds (fx/air.hpp, for contrails); < 0: not given (fx/air.hpp's 40 %)
+    SurfaceCycle cycle{};
 };
 
 // Kunkel (1984): the extinction coefficient of a water cloud of liquid water content `lwc_g_m3`, per km.

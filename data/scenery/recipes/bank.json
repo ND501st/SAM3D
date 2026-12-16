@@ -24,6 +24,13 @@
           "per_ha": 300,
           "kappa_per_ha": 25,
           "spread_m": 2.5
+        },
+        {
+          "kind": "fern",
+          "process": "thomas",
+          "per_ha": 950,
+          "kappa_per_ha": 120,
+          "spread_m": 1.16
         }
       ]
     }

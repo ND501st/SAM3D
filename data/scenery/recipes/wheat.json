@@ -1,0 +1,12 @@
+{
+  "recipe_id": "wheat",
+  "notes": "Standing wheat follows the field calendar, heading and stand height. October uses the separate stubble or sown recipe.",
+  "applies": {"layers": ["wheat"]},
+  "priority": 10,
+  "bands": [{"id": "body", "scatter": [
+    {"kind": "wheat", "process": "rows", "per_ha": 40000, "row_m": 0.5, "crops": ["wheat"]}
+  ]}],
+  "targets": [{"band": "body", "kind": "wheat", "per_ha": [36000, 44000]}],
+  "source": "Game estimate. Each model represents a group of tillers.",
+  "confidence": "estimate"
+}

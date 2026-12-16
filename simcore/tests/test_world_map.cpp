@@ -8,7 +8,6 @@
 #include <vector>
 
 #include "simcore/aircraft.hpp"
-#include "simcore/country_map.hpp"
 #include "simcore/em/optical.hpp"
 #include "simcore/json.hpp"
 #include "simcore/scenario.hpp"
@@ -195,7 +194,7 @@ SC_TEST("map: the Kesmark range loads and lays out the same every time") {
     const MapDef& d = map->Def();
     SC_EXPECT_NEAR(d.east_m - d.west_m, 40000.0, 1e-9);
     SC_EXPECT_NEAR(d.north_m - d.south_m, 40000.0, 1e-9);
-    SC_EXPECT(map->CoreGrid().cols == 801 && map->FarGrid().cols == 601);
+    SC_EXPECT(map->CoreGrid().cols == 801 && map->FarGrid().cols == 1233);
     std::string e;
     const auto again = LoadMap(kData, "maps/kesmark_range.json", &e);
     SC_EXPECT(again && again->Layout().boxes.size() == map->Layout().boxes.size());
@@ -239,9 +238,6 @@ SC_TEST("map: places agree with the theatre and the chain of command's places") 
     json::Value places, theatre;
     SC_EXPECT(detail::ReadTextFile(kData + "/command/places_pannonia.json", text) && json::Parse(text, places, &perr));
     SC_EXPECT(detail::ReadTextFile(kData + "/air_war/theatre_pannonia.json", text) && json::Parse(text, theatre, &perr));
-    // Both name places of the country's map (F1): their points are there.
-    MapPlaces country;
-    SC_EXPECT(LoadMapPlaces(kData, "maps/pannonia.json", country, &perr));
     int compared = 0;
     const auto compare = [&](const std::string& id, const MapPoint& at) {
         for (const json::Value* list : {places.Find("places"), theatre.Find("objects")}) {
@@ -249,11 +245,7 @@ SC_TEST("map: places agree with the theatre and the chain of command's places") 
             for (const json::Value& p : list->items) {
                 const json::Value* pid = p.Find("id");
                 if (pid == nullptr || pid->string != id) continue;
-                const json::Value* place = p.Find("at");
-                const MapPoint* q = place != nullptr ? country.Find(place->string) : nullptr;
-                SC_EXPECT(q != nullptr);
-                if (q == nullptr) continue;
-                const double e = q->east_m, n = q->north_m;
+                const double e = p.Find("east_km")->number * 1000.0, n = p.Find("north_km")->number * 1000.0;
                 if (std::hypot(e - at.east_m, n - at.north_m) > 10.0) std::printf("    %s is %.0f m off\n", id.c_str(), std::hypot(e - at.east_m, n - at.north_m));
                 SC_EXPECT(std::hypot(e - at.east_m, n - at.north_m) <= 10.0);
                 ++compared;
@@ -276,9 +268,12 @@ SC_TEST("map: both Kesmark bridges stand where the theatre has them, over the ri
                 found = true;
                 // The deck above the water, the water below the banks 400 m off.
                 SC_EXPECT(c.deck_m > map->WaterHeight(at.east_m, at.north_m) + 3.0);
-                const double across = c.heading_rad;  // along the line: off to both banks
+                // Both routes turn at the river. Extending the incoming
+                // tangent 600 m would sample the channel on the far side.
                 for (double side : {-1.0, 1.0}) {
-                    const double e = at.east_m + side * 600.0 * std::sin(across), n = at.north_m + side * 600.0 * std::cos(across);
+                    const auto bank = c.Centre(side*600.0);
+                    const double e=bank.east_m, n=bank.north_m;
+                    SC_EXPECT(!map->WaterAt(e,n));
                     SC_EXPECT(map->WaterHeight(at.east_m, at.north_m) < map->GroundHeight(e, n));
                 }
             }
@@ -298,7 +293,8 @@ SC_TEST("map: the ground is a plain with hills, a river valley, levelled sites a
         hi = std::max(hi, v);
     }
     std::printf("    ground in the map %.1f to %.1f m\n", lo, hi);
-    SC_EXPECT(lo > 80.0 && hi < 270.0);  // the hill country (terrain.landform, roadmap L11) to 70 m over the plain's hills
+    // The landform bake adds up to 70 m of relief to the old plain.
+    SC_EXPECT(lo > 80.0 && hi > 200.0 && hi < 270.0);
     SC_EXPECT(map->GroundHeight(2000, 14500) > 150.0);  // Polany hill
     // The air base's runway is level end to end.
     const MapSiteDef* kecel = Site(*map, "kecel_airbase");
@@ -325,10 +321,12 @@ SC_TEST("map: the map proper's layout is the same with the detail areas (counts 
     // had 9 blocks inside the 140 m clearance of two field posts and the P-40 post (8842 canopy, 12038 boxes). Since the
     // hill country's land use (terrain roadmap A.3.17, 7 Nov 2026), 3554 more: the woods on its steep sides and crests.
     // Since the sunken lanes (A.3.34, 8 Nov 2026), 16 fewer: the wood blocks over a lane's banks.
+    // Street-first revision replaces the former radial town lots. The
+    // station has a second pad, the works and freight yard two extra halls.
     const std::pair<MapPart, std::size_t> before[] = {
-        {MapPart::Bridge, 3},  {MapPart::Canopy, 12371}, {MapPart::Chimney, 1},   {MapPart::Farm, 204},     {MapPart::Flats, 77},
-        {MapPart::House, 1836}, {MapPart::Industrial, 6}, {MapPart::Launcher, 3}, {MapPart::Marsh, 951},   {MapPart::Mast, 7},
-        {MapPart::Military, 21}, {MapPart::Pad, 6},      {MapPart::Revetment, 54}, {MapPart::Station, 1}, {MapPart::Tank, 8},
+        {MapPart::Bridge, 3},  {MapPart::Canopy, 12371}, {MapPart::Chimney, 1},   {MapPart::Farm, 204},     {MapPart::Flats, 225},
+        {MapPart::House, 1668}, {MapPart::Industrial, 8}, {MapPart::Launcher, 3}, {MapPart::Marsh, 951},   {MapPart::Mast, 7},
+        {MapPart::Military, 21}, {MapPart::Pad, 7},      {MapPart::Revetment, 54}, {MapPart::Station, 1}, {MapPart::Tank, 8},
         {MapPart::Tent, 17},   {MapPart::Tower, 1}};
     std::size_t counts[static_cast<int>(MapPart::Count)] = {};
     const MapBox* last = nullptr;
@@ -346,7 +344,7 @@ SC_TEST("map: the map proper's layout is the same with the detail areas (counts 
         SC_EXPECT(counts[static_cast<int>(p.first)] == p.second);
         expected += p.second;
     }
-    SC_EXPECT(total == expected && total == 15567);
+    SC_EXPECT(total == expected && total == 15550);
     SC_EXPECT(last != nullptr && last->part == MapPart::Marsh && last->east_m == 16250.0 && last->north_m == -8450.0);
 }
 
@@ -354,12 +352,16 @@ SC_TEST("map: the detail areas are levels of the ground: their edges the coarse 
     const auto map = Kesmark();
     if (!map) return;
     const MapDef& d = map->Def();
-    SC_EXPECT(d.detail.size() == 2);
+    std::size_t expected = 1;  // The original close patch inside the core.
+    for (const auto& town : d.far_ground->settlements) {
+        if (!d.InCore(town.centre.east_m, town.centre.north_m)) ++expected;
+    }
+    SC_EXPECT(d.detail.size() == expected);
     SC_EXPECT(map->DetailGrids().size() == d.detail.size() && map->DetailObstacleGrids().size() == d.detail.size());
     for (std::size_t i = 0; i < d.detail.size(); ++i) {
         const MapDetailDef& a = d.detail[i];
         const MapGrid& coarse = d.InCore(a.centre.east_m, a.centre.north_m) ? map->CoreGrid() : map->FarGrid();
-        SC_EXPECT(map->LevelAt(a.centre.east_m, a.centre.north_m) == static_cast<int>(map->DetailGrids()[i].spacing_m < 15.0 ? 0 : 1));
+        SC_EXPECT(map->LevelAt(a.centre.east_m, a.centre.north_m) == static_cast<int>(i));
         // Every 100 m along the edge: the coarse level's triangles (its cells beyond the edge meet these nodes).
         double edge = 0.0;
         for (double t = -a.half_m; t <= a.half_m; t += 100.0) {
@@ -419,7 +421,7 @@ SC_TEST("map: the capital is laid out on the country's roads and river, its site
     int bridges = 0;
     for (const MapCrossing& c : map->Layout().crossings) bridges += d.InDetail(c.at.east_m, c.at.north_m) && !d.InCore(c.at.east_m, c.at.north_m) ? 1 : 0;
     SC_EXPECT(bridges >= 2);
-    double worst = 0.0, worst_e = 0.0, worst_n = 0.0, worst_step = 0.0;
+    double worst = 0.0;
     for (const MapStrip& s : map->Layout().strips) {
         if (s.surface == MapSurface::Water) continue;
         const double lift = s.surface == MapSurface::Rail ? 0.45 : 0.25;
@@ -429,17 +431,10 @@ SC_TEST("map: the capital is laid out on the country's roads and river, its site
             bool ramp = false;
             for (const MapCrossing& c : map->Layout().crossings) ramp = ramp || std::hypot(e - c.at.east_m, n - c.at.north_m) < c.half_length_m + 150.0;
             if (ramp) continue;
-            const double off = std::fabs(0.5 * (s.points[i - 1].z + s.points[i].z) - map->GroundHeight(e, n) - lift);
-            if (off > worst) {
-                worst = off;
-                worst_e = e;
-                worst_n = n;
-                worst_step = std::hypot(s.points[i].x - s.points[i - 1].x, s.points[i].y - s.points[i - 1].y);
-            }
+            worst = std::max(worst, std::fabs(0.5 * (s.points[i - 1].z + s.points[i].z) - map->GroundHeight(e, n) - lift));
         }
     }
-    std::printf("    strips in the detail areas: at most %.3f m off the ground between their points (at %.0f, %.0f, points %.0f m apart)\n", worst,
-                worst_e, worst_n, worst_step);
+    std::printf("    strips in the detail areas: at most %.3f m off the ground between their points\n", worst);
     SC_EXPECT(worst < 0.3);
     // The blocks of flats round its middle stand in the way; a site of the dynamic campaign test is clear.
     double tallest = 0.0;

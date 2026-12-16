@@ -7,6 +7,9 @@
 #include "GameFramework/Actor.h"
 #include "SimMapActor.generated.h"
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FSimUtilityChanged);
+
+struct FSimCivicPower;
 class ACameraActor;
 class UHierarchicalInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
@@ -170,6 +173,25 @@ public:
 	/** The map drawn now (null before). */
 	const simcore::MapData* GetMapData() const { return Map.get(); }
 
+	/** Apply or restore a crossing closure by its MapCrossing key. */
+	UFUNCTION(BlueprintCallable,Category="Map")
+	bool SetBridgeDestroyed(const FString& Key, bool bDestroyed);
+
+	// Consumers can recheck their own service on change instead of polling every frame.
+	UPROPERTY(BlueprintAssignable,Category="Map|Electricity")
+	FSimUtilityChanged OnUtilityChanged;
+
+	// Generic civilian services. Zero repair duration stays disconnected until restored.
+	UFUNCTION(BlueprintCallable,Category="Map|Electricity")
+	bool SetUtilityOutage(const FString& Service, bool bOffline, double RepairSeconds = 0.0);
+
+	UFUNCTION(BlueprintPure,Category="Map|Electricity")
+	bool HasUtilityPower(const FString& Service) const;
+
+	UFUNCTION(BlueprintPure,Category="Map|Electricity")
+	FString UtilityAt(const FHitResult& Contact) const;
+
+	virtual float TakeDamage(float Amount,const FDamageEvent& Event,AController* InstigatorController,AActor* Cause) override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -177,7 +199,21 @@ public:
 private:
 	bool Build(const FVector& FrameOriginLonLatAlt, const FString& DataDirectory, FString& OutError);
 	void Clear();
+	void StartCivilPower();
+	void RefreshCivilPower();
+	std::shared_ptr<FSimCivicPower> CivilPower;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> PowerMaterial;
+	// Per-world overrides. Never put weather instances on the shared mesh cache.
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> CrownWeather;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SwardWeather;
+	FLinearColor LastFoliageWind = FLinearColor(1.e8f, 0.f, 0.f, 0.f);
 	void RunShots(float DeltaSeconds);
+	void RunFoliageTravel();
+	TSharedPtr<struct FSimFoliageTravel> Travel;
 	void BuildGround(const simcore::MapFrameLink& Link);
 	void BuildStrips(const simcore::MapFrameLink& Link);
 	void BuildBoxes(const simcore::MapFrameLink& Link);
@@ -208,11 +244,13 @@ private:
 	TObjectPtr<UProceduralMeshComponent> Strips;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UProceduralMeshComponent> Bridges;
+	TArray<TObjectPtr<UProceduralMeshComponent>> Bridges;
+	TArray<bool> BridgeCuts;
+	TSet<FString> LocalCuts;
 
-	/** The crops standing on the session's day (roadmap L5): a block per 1 km tile, from the sim's own (BuildCrops). */
+	/** The crops standing on the session's day (roadmap L5): one component per occupied 4 km tile (BuildCrops). */
 	UPROPERTY(Transient)
-	TObjectPtr<UProceduralMeshComponent> Crops;
+	TArray<TObjectPtr<UProceduralMeshComponent>> CropTiles;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> Parts;
@@ -221,6 +259,9 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> MassTiles;
 	TArray<FBox> MassTileBounds;
+	FVector MassLastEye = FVector::ZeroVector;
+	double MassSafeTravelCm = 0., MassLastNearCm = 0.;
+	int32 MassLastCount = 0;
 
 	std::shared_ptr<const simcore::MapData> Map;
 	std::shared_ptr<const simcore::CountryMap> Country;
@@ -243,9 +284,20 @@ private:
 	// The textured ground (roadmap T1): a mask per land cover square and the material made from each (TexturedGround).
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UTexture2D>> GroundMasks;
+	bool bLandscapeCanopy = false;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> TexturedMaterials;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> RoadWeather;
+	UMaterialInterface* WeatherRoadMaterial();
+	TSharedPtr<struct FSimRainField> RainField;
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> WeatherAtlas;
+	float LastSoilWet = -1.f;
+	float LastRoadWet = -1.f;
+	double WeatherStudyHour = -1.;
 
 	// The land cover's grids as textures, and the ground's material for each (GroundMaterialFor), by the grid's id.
 	UPROPERTY(Transient)

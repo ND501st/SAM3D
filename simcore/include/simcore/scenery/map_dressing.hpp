@@ -137,6 +137,8 @@ struct DressingRules {
     // A wood's inside in the map proper (roadmap L7, A.3.19): its canopy trees every interior_spacing_m each way behind the
     // edge rows, flagged `interior`, drawn near the camera in place of the block's mass (which is kept for far off). 0: none.
     double interior_spacing_m = 12.0;
+    double district_spacing_scale = 1.5;  // interior spacing relative to the core
+    double companion_keep = 0.0;          // extra stems in natural regeneration patches
     double interior_crown = 1.4;  // their crowns this much wider than a lone tree's: a closed stand's crowns fill the gaps
     double understorey_keep = 0.2;  // of the inside lattice's cells, the share with a shrub under the crowns (L7, A.3.21)
     double brook_gap_share = 0.25;  // of a brook's alder line, the share left open (a smooth wave: grazed or cut banks, A.3.22)
@@ -265,6 +267,8 @@ inline bool LoadDressingRules(const std::string& path_or_json, DressingRules& ou
     number("mass_inset_m", r.mass_inset_m, 0.0, 20.0);
     number("mass_top", r.mass_top, 0.2, 1.0);
     number("interior_spacing_m", r.interior_spacing_m, 0.0, 50.0);
+    number("district_spacing_scale", r.district_spacing_scale, 1.0, 3.0);
+    number("companion_keep", r.companion_keep, 0.0, 1.0);
     number("interior_crown", r.interior_crown, 0.5, 3.0);
     number("understorey_keep", r.understorey_keep, 0.0, 1.0);
     number("brook_gap_share", r.brook_gap_share, 0.0, 1.0);
@@ -627,6 +631,16 @@ inline CoverRaster BakeCover(const MapData& map, const DressingRules& rules) {
         g.id = id;
         g.west_m = west;
         g.south_m = south;
+        // Clip the list once per square. A parcel centre can lie outside the sampled square.
+        std::vector<const MapSettlementDef*> neighbours;
+        const double pad = std::hypot(map.Fields().length_max_m, map.Fields().width_max_m) + rules.strip_reach_m;
+        for (const auto* towns : {&def.settlements, &def.detail_settlements}) {
+            for (const MapSettlementDef& s : *towns) {
+                const double reach = pad + s.radius_m;
+                if (s.centre.east_m >= west - reach && s.centre.east_m <= east + reach &&
+                    s.centre.north_m >= south - reach && s.centre.north_m <= north + reach) neighbours.push_back(&s);
+            }
+        }
         g.cell_m = cell;
         g.cols = std::max(1, static_cast<int>(std::ceil((east - west) / cell - 1e-9)));
         g.rows = std::max(1, static_cast<int>(std::ceil((north - south) / cell - 1e-9)));
@@ -646,7 +660,8 @@ inline CoverRaster BakeCover(const MapData& map, const DressingRules& rules) {
                     if (crop >= 0) g.crop[g.Index(c, r)] = static_cast<std::uint8_t>(crop);
                 }
                 // A field whose centre is near a settlement's edge is the household's: strips, not a collective's field.
-                for (const MapSettlementDef& s : def.settlements) {
+                for (const MapSettlementDef* town : neighbours) {
+                    const MapSettlementDef& s = *town;
                     if (std::hypot(f.centre_e - s.centre.east_m, f.centre_n - s.centre.north_m) < s.radius_m + rules.strip_reach_m) {
                         g.strips[g.Index(c, r)] = 1;
                         break;
@@ -708,7 +723,7 @@ struct TreeInstance {
     double east_m = 0.0, north_m = 0.0, base_m = 0.0;
     float height_m = 0.0f, crown_m = 0.0f, yaw_rad = 0.0f;
     std::uint8_t kind = 0;  // TreeKind
-    std::uint8_t interior = 0;  // 1: inside a wood of the map proper, behind its edge rows (drawn near only, with the mass far)
+    std::uint8_t interior = 0;  // 1: inside a wood behind its edge rows (drawn near only, with the mass far)
 };
 
 // A wood's block drawn as one mass (scenery/map_meshes.hpp CanopyMassMesh): a box as the map's boxes are.
@@ -717,11 +732,15 @@ struct CanopyMass {
     double length_m = 0.0, width_m = 0.0, height_m = 0.0, heading_rad = 0.0;
     double rise_e = 0.0, rise_n = 0.0;  // its block's top's slope (MapBox::rise_e, rise_n): drawn tilted to the ground's plane
     std::uint8_t variant = 0;
+    bool near_woods = false;  // interior trees replace this fallback mass near the camera
 };
 
 struct MapDressing {
     std::vector<TreeInstance> trees;
     std::vector<CanopyMass> masses;
+    // Near-only layer for coarse woods crossing a detailed district. Keep its budget
+    // separate so changing districts never displaces town and garden trees.
+    std::vector<TreeInstance> district_woods;
 };
 
 // The stand a point of a wood is in: its compartment's type, drawn by the compartment's site (wet within wet_m of water,
@@ -755,7 +774,8 @@ inline StandPick StandAt(const MapData& map, const DressingRules& rules, double 
 }
 
 // Plants the map's woods: a block inside a detail area whole (no mass), a block elsewhere in the map proper with
-// `edge_rows` rows along each side open to the fields and a mass inside, a block of the far ground a mass alone. Each
+// `edge_rows` rows along each side open to the fields and a mass inside, a block of the far ground a mass alone
+// unless a district overlaps it. Large blocks there use a coarser interior lattice. Each
 // tree stands on the ground 0.3 m into it, its top the wood's top less up to top_drop of its height and never above the
 // ground plus the obstacle height there (MapData::ObstacleHeight: what blocks a sight line); none within line_clear_m
 // of a road's, railway's or river's edge, none in the water, none outside the map proper and the detail areas.
@@ -790,7 +810,7 @@ inline MapDressing PlaceTrees(const MapData& map, const DressingRules& rules) {
     const auto stand_at = [&](double e, double n) { return StandAt(map, rules, e, n); };
     using Stand = StandPick;
     // Plants one tree (or, for a shrub's kind, one shrub) of the kind at the point, its height times `height_factor`.
-    const auto plant = [&](const MapBox& b, double e, double n, int kind, double height_factor = 1.0, double crown_factor = 1.0) {
+    const auto plant = [&](std::vector<TreeInstance>& layer, const MapBox& b, double e, double n, int kind, double height_factor = 1.0, double crown_factor = 1.0) {
         if (!def.InCore(e, n) && !map.InDetail(e, n)) return;
         if (map.NearLine(e, n, rules.line_clear_m) || map.NearWater(e, n, 0.0)) return;
         const double ground = map.GroundHeight(e, n);
@@ -803,6 +823,9 @@ inline MapDressing PlaceTrees(const MapData& map, const DressingRules& rules) {
         } else {
             top = b.TopAt(e, n) - At(seed ^ 0x70Full, e, n) * rules.top_drop * b.height_m;  // on a slope, its plane's
         }
+        // A coarse canopy plane can cross a deep hollow. A local tree should
+        // never grow taller than the stand just to reach the plane above it.
+        if (b.part == MapPart::Canopy && b.length_m > def.block_m) top = std::min(top, ground + b.height_m);
         top = std::min(top, top_limit);
         double height = top - base;
         height *= height_factor;  // (a shrub's is 1 but in the scrub's boxes, A.3.41: lower towards a clump's edge)
@@ -817,7 +840,7 @@ inline MapDressing PlaceTrees(const MapData& map, const DressingRules& rules) {
                                        (1.0 + rules.crown_jitter * (2.0 * At(seed ^ 0xC20ull, e, n) - 1.0)));
         t.yaw_rad = static_cast<float>(At(seed ^ 0xA3ull, e, n) * kTwoPi);
         t.kind = static_cast<std::uint8_t>(kind);
-        out.trees.push_back(t);
+        layer.push_back(t);
     };
     // The edge's wave at a point, in [0, 1): one smooth field per use (`salt`), features about edge_wave_m along the side.
     const auto wave = [&](std::uint64_t salt, double e, double n) { return noise::Value(seed ^ salt, e, n, rules.edge_wave_m); };
@@ -829,26 +852,26 @@ inline MapDressing PlaceTrees(const MapData& map, const DressingRules& rules) {
     // whole only: a far wood's two rows stand before its mass, which a bay would bare); the mantle's kind, lower and wider
     // towards the side, within the edge band; else its stand's (or, with no stand types, the species shares, poplar by
     // the water).
-    const auto wood_tree = [&](const MapBox& b, double e, double n, double depth, bool bays) {
+    const auto wood_tree = [&](std::vector<TreeInstance>& layer, const MapBox& b, double e, double n, double depth, bool bays) {
         const double u = At(seed ^ 0x5Full, e, n);
         const Stand s = stand_at(e, n);
         if (depth < rules.edge_band_m) {
             const double back = bays ? setback(e, n) : 0.0;
             if (depth < back) return;
             const double t = noise::Smooth(std::min(1.0, std::max(0.0, (depth - back) / std::max(1.0, rules.edge_band_m - back))));
-            plant(b, e, n, draw(rules.edge_mix, u), (rules.edge_height + (1.0 - rules.edge_height) * t) * s.age,
+            plant(layer, b, e, n, draw(rules.edge_mix, u), (rules.edge_height + (1.0 - rules.edge_height) * t) * s.age,
                   rules.edge_crown + (1.0 - rules.edge_crown) * t);
             return;
         }
         if (s.type != nullptr) {
-            plant(b, e, n, draw(s.type->mix, u), s.age);
+            plant(layer, b, e, n, draw(s.type->mix, u), s.age);
             return;
         }
         if (rules.species_shares[static_cast<std::size_t>(TreeKind::Poplar)] > 0.0 && map.NearWater(e, n, rules.poplar_river_m)) {
-            plant(b, e, n, static_cast<int>(TreeKind::Poplar));
+            plant(layer, b, e, n, static_cast<int>(TreeKind::Poplar));
             return;
         }
-        plant(b, e, n, draw(rules.species_shares, u));
+        plant(layer, b, e, n, draw(rules.species_shares, u));
     };
     // The jitter at a point: a plantation's rows keep nearly to the lattice.
     const auto jitter_at = [&](double e, double n) {
@@ -891,7 +914,7 @@ inline MapDressing PlaceTrees(const MapData& map, const DressingRules& rules) {
                 // Its spread the box's width as far as a bush stays about as wide as tall (A.3.24's bound).
                 const int kind = draw(rules.scrub_mix, At(seed ^ 0x5C0ull, b.east_m, b.north_m));
                 const double crown = b.width_m / std::max(0.5, b.height_m * rules.crown_ratio * rules.shrub_crown);
-                plant(b, b.east_m, b.north_m, kind, 1.0, std::clamp(crown, 0.8, 1.15));
+                plant(out.trees, b, b.east_m, b.north_m, kind, 1.0, std::clamp(crown, 0.8, 1.15));
                 continue;
             }
             const int count_l = std::max(1, static_cast<int>(std::floor(b.length_m / rules.scrub_spacing_m)));
@@ -911,7 +934,7 @@ inline MapDressing PlaceTrees(const MapData& map, const DressingRules& rules) {
                     const double pn = std::floor((n + 3.0 * noise::Value(seed ^ 0x5C7ull, e, n, 4.0)) / 6.0);
                     const double u = At(seed ^ 0x5C4ull, e, n) < 0.35 ? At(seed ^ 0x5C8ull, e, n) : At(seed ^ 0x5C3ull, 0.1 * pe, 0.1 * pn);
                     const double edge = std::min(1.0, r2);
-                    plant(b, e, n, draw(rules.scrub_mix, u), 0.6 + 0.4 * (1.0 - edge), 0.85 + 0.3 * At(seed ^ 0x5C5ull, e, n));
+                    plant(out.trees, b, e, n, draw(rules.scrub_mix, u), 0.6 + 0.4 * (1.0 - edge), 0.85 + 0.3 * At(seed ^ 0x5C5ull, e, n));
                 }
             }
             continue;
@@ -933,7 +956,7 @@ inline MapDressing PlaceTrees(const MapData& map, const DressingRules& rules) {
                     jittered(b, (i + 0.5) * step_l - 0.5 * b.length_m, (j + 0.5) * step_w - 0.5 * b.width_m, std::min(step_l, step_w), e, n);
                     if (b.by_pond) {
                         // A village pond's waterside tree (A.3.37): a white willow, its height and crown uneven.
-                        plant(b, e, n, static_cast<int>(TreeKind::Willow), 0.75 + 0.25 * At(seed ^ 0xA1D6ull, e, n), 1.0 + 0.3 * At(seed ^ 0xA1D7ull, e, n));
+                        plant(out.trees, b, e, n, static_cast<int>(TreeKind::Willow), 0.75 + 0.25 * At(seed ^ 0xA1D6ull, e, n), 1.0 + 0.3 * At(seed ^ 0xA1D7ull, e, n));
                         continue;
                     }
                     if (b.by_water) {
@@ -943,28 +966,35 @@ inline MapDressing PlaceTrees(const MapData& map, const DressingRules& rules) {
                         if (wave(0xA1D0ull, e, n) < brook_gap_cut) continue;
                         const double u = At(seed ^ 0xA1D1ull, e, n);
                         if (u < rules.brook_bush_share) {
-                            plant(b, e, n, draw(rules.shrub_mix, At(seed ^ 0xA1D2ull, e, n)));
+                            plant(out.trees, b, e, n, draw(rules.shrub_mix, At(seed ^ 0xA1D2ull, e, n)));
                             continue;
                         }
                         const int brook_kind = At(seed ^ 0xA1D5ull, e, n) < rules.brook_willow_share ? static_cast<int>(TreeKind::Willow) : kind;
-                        plant(b, e, n, brook_kind, 0.6 + 0.4 * At(seed ^ 0xA1D3ull, e, n), 0.8 + 0.4 * At(seed ^ 0xA1D4ull, e, n));
+                        plant(out.trees, b, e, n, brook_kind, 0.6 + 0.4 * At(seed ^ 0xA1D3ull, e, n), 0.8 + 0.4 * At(seed ^ 0xA1D4ull, e, n));
                         continue;
                     }
-                    plant(b, e, n, kind);
+                    plant(out.trees, b, e, n, kind);
                     // A hedge under the row (A.3.24): in a share of the gaps, half a step on, a bush, in runs.
                     if (rules.row_bush_share > 0.0 && i + 1 < count_l) {
                         double be = 0.0, bn = 0.0;
                         jittered(b, (i + 1.0) * step_l - 0.5 * b.length_m, (j + 0.5) * step_w - 0.5 * b.width_m, 0.5 * std::min(step_l, step_w), be, bn);
                         const double keep = std::min(1.0, rules.row_bush_share * (0.25 + 1.5 * wave(0xB059ull, be, bn)));
-                        if (At(seed ^ 0xB05Aull, be, bn) < keep) plant(b, be, bn, draw(rules.shrub_mix, At(seed ^ 0xB05Bull, be, bn)));
+                        if (At(seed ^ 0xB05Aull, be, bn) < keep) plant(out.trees, b, be, bn, draw(rules.shrub_mix, At(seed ^ 0xB05Bull, be, bn)));
                     }
                 }
             }
             continue;
         }
         if (b.part != MapPart::Canopy) continue;
-        const bool whole = map.InDetail(b.east_m, b.north_m);
+        // A 400 m country block can straddle the boundary of a 25 m terrain grid.
+        // Check for overlap here. Each plant still has to pass the exact bounds above.
+        const bool detailed = map.InDetail(b.east_m, b.north_m);
+        const bool whole = detailed && b.length_m <= def.block_m;
         const bool core = def.InCore(b.east_m, b.north_m);
+        const bool district = !core && !whole && (detailed || std::any_of(def.detail.begin(), def.detail.end(), [&](const MapDetailDef& area) {
+            return std::fabs(area.centre.east_m - b.east_m) < area.half_m + 0.5 * b.width_m &&
+                   std::fabs(area.centre.north_m - b.north_m) < area.half_m + 0.5 * b.length_m;
+        }));
         // The block's sides open to the fields: no wood block of its size next to it (the map's blocks are square and
         // turned north: forward is north, right is east).
         const double size = b.length_m;
@@ -1006,7 +1036,7 @@ inline MapDressing PlaceTrees(const MapData& map, const DressingRules& rules) {
                         if (in_from_open(side[1] + side[3] * in, side[2] + side[4] * in) < rules.shrub_inset_m) continue;
                         const double keep = std::min(1.0, rules.shrub_keep * (0.25 + 1.5 * wave(0x5E7ull, se, sn)));
                         if (At(seed ^ 0x5E7ull, e, n) >= keep) continue;
-                        plant(b, e, n, draw(rules.shrub_mix, At(seed ^ 0x5E8ull, e, n)));
+                        plant(out.trees, b, e, n, draw(rules.shrub_mix, At(seed ^ 0x5E8ull, e, n)));
                     }
                 }
             }
@@ -1020,12 +1050,12 @@ inline MapDressing PlaceTrees(const MapData& map, const DressingRules& rules) {
                     const double fwd = (i + 0.5) * step_l - 0.5 * b.length_m, right = (j + 0.5) * step_w - 0.5 * b.width_m;
                     double e = 0.0, n = 0.0;
                     jittered(b, fwd, right, std::min(step_l, step_w), e, n, true);
-                    wood_tree(b, e, n, in_from_open(fwd, right), true);
+                    wood_tree(out.trees, b, e, n, in_from_open(fwd, right), true);
                 }
             }
             continue;
         }
-        if (core && rules.edge_rows > 0) {
+        if ((core || district) && rules.edge_rows > 0) {
             const double band = std::min(0.5 * size, rules.edge_rows * rules.edge_spacing_m);
             const int along = std::max(1, static_cast<int>(std::floor(size / rules.edge_spacing_m)));
             const double step = size / along;
@@ -1037,31 +1067,35 @@ inline MapDressing PlaceTrees(const MapData& map, const DressingRules& rules) {
                     double e = 0.0, n = 0.0;
                     if (open_n) {
                         jittered(b, 0.5 * size - in, s, rules.edge_spacing_m, e, n);
-                        wood_tree(b, e, n, in, false);
+                        wood_tree(out.trees, b, e, n, in, false);
                     }
                     if (open_s) {
                         jittered(b, -0.5 * size + in, s, rules.edge_spacing_m, e, n);
-                        wood_tree(b, e, n, in, false);
+                        wood_tree(out.trees, b, e, n, in, false);
                     }
                     // The east and west rows stop short of a north or south side's rows (no tree planted twice).
                     if ((open_n && s > 0.5 * size - band) || (open_s && s < -0.5 * size + band)) continue;
                     if (open_e) {
                         jittered(b, s, 0.5 * size - in, rules.edge_spacing_m, e, n);
-                        wood_tree(b, e, n, in, false);
+                        wood_tree(out.trees, b, e, n, in, false);
                     }
                     if (open_w) {
                         jittered(b, s, -0.5 * size + in, rules.edge_spacing_m, e, n);
-                        wood_tree(b, e, n, in, false);
+                        wood_tree(out.trees, b, e, n, in, false);
                     }
                 }
             }
         }
         // Its inside: the stand's canopy trees on a lattice behind the edge rows (the whole block where no side is open).
-        if (core && rules.interior_spacing_m > 0.0) {
+        if ((core || district) && rules.interior_spacing_m > 0.0) {
+            // Large remote blocks have a separate spacing budget. The trees,
+            // saplings and undergrowth all share the same near-only distance limit.
+            auto& inside = district ? out.district_woods : out.trees;
+            const double spacing = rules.interior_spacing_m * (district ? rules.district_spacing_scale : 1.0);
             const double band = rules.edge_rows * rules.edge_spacing_m;
-            const int count = std::max(1, static_cast<int>(std::floor(size / rules.interior_spacing_m)));
+            const int count = std::max(1, static_cast<int>(std::floor(size / spacing)));
             const double step = size / count;
-            const std::size_t first = out.trees.size();
+            const std::size_t first = inside.size();
             for (int i = 0; i < count; ++i) {
                 for (int j = 0; j < count; ++j) {
                     const double fwd = (i + 0.5) * step - 0.5 * size, right = (j + 0.5) * step - 0.5 * size;
@@ -1069,17 +1103,36 @@ inline MapDressing PlaceTrees(const MapData& map, const DressingRules& rules) {
                     if (depth < band) continue;
                     double e = 0.0, n = 0.0;
                     jittered(b, fwd, right, step, e, n, true);
-                    wood_tree(b, e, n, depth, false);
+                    wood_tree(inside, b, e, n, depth, false);
+                    // Regeneration tends to fill groups of neighbouring gaps. Preserve
+                    // regular plantations and leave room for the shrubs at cell corners.
+                    if (!district || rules.companion_keep <= 0.0 || i + 1 >= count || j + 1 >= count) continue;
+                    const double cf = fwd + 0.49 * step, cr = right + 0.45 * step;
+                    const double inset = in_from_open(cf, cr);
+                    if (inset < band) continue;
+                    jittered(b, cf, cr, 0.36 * step, e, n);
+                    const double patch = noise::Value(seed ^ 0x6D33ull, e, n, 42.0);
+                    const double chance = rules.companion_keep * noise::Smooth(std::clamp((patch - 0.31) / 0.46, 0.0, 1.0));
+                    if (At(seed ^ 0x6D34ull, e, n) >= chance) continue;
+                    const Stand group = stand_at(e, n);
+                    if (group.type && group.type->plantation) continue;
+                    const int kind = draw(group.type ? group.type->mix : rules.species_shares, At(seed ^ 0x6D35ull, e, n));
+                    if (!IsShrub(static_cast<TreeKind>(kind)))
+                        plant(inside, b, e, n, kind, group.age * (0.58 + 0.34 * At(seed ^ 0x6D36ull, e, n)));
                 }
             }
             // A closed stand (A.3.23): crowns wide enough to touch, the trees of uneven height (dominant, codominant,
             // suppressed: interior_height_spread under the stand's own), so the canopy is a rough roof, not a lawn of cones.
-            for (std::size_t t = first; t < out.trees.size(); ++t) {
-                TreeInstance& tr = out.trees[t];
-                tr.crown_m = static_cast<float>(tr.crown_m * rules.interior_crown);
+            for (std::size_t t = first; t < inside.size(); ++t) {
+                TreeInstance& tr = inside[t];
+                // Adjacent dominant crowns close together, with lower, more open
+                // runs between them. Vary the canopy over metres, across block seams.
+                const double vigour = noise::Value(seed ^ 0x738ull, tr.east_m, tr.north_m, 34.0);
+                const double spread = rules.interior_crown * (0.97 + 0.24 * vigour);
+                tr.crown_m = static_cast<float>(std::min(tr.height_m * 0.99, tr.crown_m * spread));
                 // (no shorter than a tree is planted at all: 3 m)
                 const double h = std::max(std::min(1.0, 3.01 / std::max(1e-3, static_cast<double>(tr.height_m))),
-                                          1.0 - rules.interior_height_spread * At(seed ^ 0x1A7ull, tr.east_m, tr.north_m));
+                                          1.0 - rules.interior_height_spread * (0.74 * At(seed ^ 0x1A7ull, tr.east_m, tr.north_m) + 0.26 * (1.0 - vigour)));
                 tr.height_m = static_cast<float>(tr.height_m * h);
                 tr.crown_m = static_cast<float>(tr.crown_m * h);  // a suppressed tree narrower too: never wider than tall
             }
@@ -1098,7 +1151,7 @@ inline MapDressing PlaceTrees(const MapData& map, const DressingRules& rules) {
                         const double u = At(seed ^ 0x5AAull, e, n);
                         const int kind = s.type != nullptr ? draw(s.type->mix, u) : draw(rules.species_shares, u);
                         if (IsShrub(static_cast<TreeKind>(kind))) continue;
-                        plant(b, e, n, kind, (0.25 + 0.25 * At(seed ^ 0x5ABull, e, n)) * s.age, 0.8);
+                        plant(inside, b, e, n, kind, (0.25 + 0.25 * At(seed ^ 0x5ABull, e, n)) * s.age, 0.8);
                     }
                 }
             }
@@ -1113,13 +1166,14 @@ inline MapDressing PlaceTrees(const MapData& map, const DressingRules& rules) {
                         jittered(b, fwd, right, step, e, n);
                         const double keep = std::min(1.0, rules.understorey_keep * (0.25 + 1.5 * wave(0x0D57ull, e, n)));
                         if (At(seed ^ 0x0D58ull, e, n) >= keep) continue;
-                        plant(b, e, n, draw(rules.shrub_mix, At(seed ^ 0x0D59ull, e, n)));
+                        plant(inside, b, e, n, draw(rules.shrub_mix, At(seed ^ 0x0D59ull, e, n)));
                     }
                 }
             }
-            for (std::size_t t = first; t < out.trees.size(); ++t) out.trees[t].interior = 1;
+            for (std::size_t t = first; t < inside.size(); ++t) inside[t].interior = 1;
         }
         CanopyMass m;
+        m.near_woods = core || district;
         m.east_m = b.east_m;
         m.north_m = b.north_m;
         m.base_m = b.base_m;

@@ -4,10 +4,14 @@
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <set>
 #include <string>
 
-#include "simcore/scenery/far_cover.hpp"
+#include "simcore/scenery/country_surface.hpp"
 #include "simcore/scenery/ground_layers.hpp"
+#include "simcore/scenery/landscape_mask.hpp"
+#include "simcore/scenery/town_trees.hpp"
+#include "simcore/scenery/stream_surface.hpp"
 #include "simcore/terrain_map.hpp"
 #include "test_framework.hpp"
 
@@ -317,10 +321,81 @@ SC_TEST("far cover: the country's land cover over the far ground at 250 m, its f
     SC_EXPECT(map != nullptr && country != nullptr);
     if (!map || !country) return;
     const auto t0 = std::chrono::steady_clock::now();
-    const CoverGrid far = BakeFarCover(*map, *country, Dressing());
+    MapDressing gardens;
+    const auto local = CountryGardens(*map, Dressing(), &gardens);
+    SC_EXPECT(!gardens.trees.empty());
+    const auto drives = ServiceDrives(*map, nullptr);
+    std::set<std::string> connected_sites;
+    for (const auto& drive : drives) {
+        SC_EXPECT(connected_sites.insert(drive.id).second);
+        SC_EXPECT(drive.points.size()>=2);
+        for (std::size_t i=1; i<drive.points.size(); ++i) {
+            const auto& a=drive.points[i-1];
+            const auto& b=drive.points[i];
+            SC_EXPECT(!map->WaterAt(b.x,b.y));
+            SC_EXPECT(std::abs(a.z-b.z)<=.09*std::hypot(b.x-a.x,b.y-a.y)+1e-8);
+        }
+    }
+    for (const auto& site:map->Def().sites) {
+        if (site.kind=="station" || site.kind=="factory")
+            SC_EXPECT(connected_sites.count("drive_"+site.id)==1);
+    }
+    const auto trees = TownTrees(*map, nullptr, drives);
+    std::printf("    %zu street and garden trees before entrance exclusions\n", trees.size());
+    SC_EXPECT(trees.size()>5000);
+    mapgeo::SegmentIndex paved(64);
+    for (const auto& line : map->Layout().strips) {
+        if (line.surface==MapSurface::Water) continue;
+        std::vector<MapPoint> path;
+        for (const auto& p : line.points) path.push_back({p.x,p.y});
+        paved.Add(path,.5*line.width_m);
+    }
+    for (const auto& t : trees) {
+        SC_EXPECT(!map->WaterAt(t.east_m,t.north_m));
+        SC_EXPECT(!paved.Near(t.east_m,t.north_m,3.5));
+    }
+    const auto report_missing = [](const auto& towns, const auto& connected) {
+        for (const auto& s : towns) {
+            if (!connected.count(s.id)) std::printf("    no side lanes at %s (%s)\n", s.id.c_str(), s.kind.c_str());
+        }
+    };
+    std::set<std::string> places;
+    double lane_m = 0;
+    for (const auto& lane : map->Layout().strips) {
+        if (lane.id.rfind("street_",0)!=0) continue;
+        places.insert(lane.id.substr(7,lane.id.rfind('_')-7));
+        SC_EXPECT(lane.points.size() >= 2);
+        for (std::size_t k = 0; k < lane.points.size(); ++k) {
+            const auto& p = lane.points[k];
+            SC_EXPECT(std::abs(p.z - map->GroundHeight(p.x, p.y) - 0.25) < 1e-6);
+            SC_EXPECT(!map->WaterAt(p.x,p.y));
+            if (k) lane_m += std::hypot(p.x - lane.points[k-1].x, p.y - lane.points[k-1].y);
+        }
+    }
+    std::printf("    %.1f km of lanes through %zu settlements\n", lane_m / 1000.0, places.size());
+    report_missing(map->Def().settlements, places);
+    report_missing(map->Def().detail_settlements, places);
+    SC_EXPECT(places.size() > 50 && lane_m > 500000 && lane_m < 3500000);
+
+    for (const auto& t : gardens.trees) {
+        SC_EXPECT(local.At(t.east_m, t.north_m) == Cover::Field);
+        SC_EXPECT(Dressing().crops[local.CropAt(t.east_m, t.north_m)].id == "pasture");
+    }
+    const CoverGrid far = CountrySurface(*map, *country, Dressing());
+    int high_cells = 0;
+    for (int row = 0; row < far.rows; row += 4) {
+        for (int col = 0; col < far.cols; col += 4) {
+            const auto i = far.Index(col, row);
+            if (far.cover[i] != static_cast<std::uint8_t>(Cover::Field)) continue;
+            if (map->GroundHeight(far.CentreEast(col), far.CentreNorth(row)) < 950.0) continue;
+            SC_EXPECT(Dressing().crops[far.crop[i]].id == "tall_grass");
+            ++high_cells;
+        }
+    }
+    SC_EXPECT(high_cells > 100);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     SC_EXPECT(far.id == "far");
-    SC_EXPECT(far.cols == 1200 && far.rows == 1200 && far.cell_m == 250.0);
+    SC_EXPECT(far.cols == 1440 && far.rows == 1440 && far.cell_m == 250.0);
     SC_EXPECT(far.cover.size() == static_cast<std::size_t>(far.cols) * static_cast<std::size_t>(far.rows));
     std::size_t by_cover[static_cast<std::size_t>(Cover::Count)] = {};
     for (const std::uint8_t c : far.cover) ++by_cover[c];
@@ -356,4 +431,225 @@ SC_TEST("far cover: the country's land cover over the far ground at 250 m, its f
     // A mask baked from it is the same twice (every client).
     const GroundMask a = BakeGroundMask(far, Dressing(), Layers(), 288), b = BakeGroundMask(far, Dressing(), Layers(), 288);
     SC_EXPECT(a.texels == b.texels && a.cols == far.cols);
+}
+
+SC_TEST("realism: gardens, woodland and wet margins trace their own footprints across grid boundaries") {
+    CoverGrid g;
+    g.cols = g.rows = 40;
+    g.cell_m = 20.0;
+    g.west_m = g.south_m = -400.0;
+    MapLayout layout;
+    MapStrip river;
+    river.surface = MapSurface::Water;
+    river.width_m = 22.0;
+    river.points = {{-800.0, 0.0, 0.0}, {800.0, 0.0, 0.0}};
+    layout.strips.push_back(river);
+    MapBox box;
+    box.north_m = 150;
+    layout.boxes.push_back(box);
+    box.north_m = -150;
+    box.part = MapPart::Canopy;
+    box.width_m = 90;
+    box.length_m = 140;
+    layout.boxes.push_back(box);
+    MapGrid grid;
+    const auto a = LandscapeMask(g, layout, grid, grid, nullptr, MapDef{});
+    SC_EXPECT(a.cols == 80 && a.rows == 80 && a.cell_m == 10.0);
+    SC_EXPECT(a.At(0, 40)[1] == 255 && a.At(79, 39)[1] == 255);
+    SC_EXPECT(a.At(40, 41)[1] > a.At(40, 43)[1] && a.At(40, 46)[1] == 0);
+    SC_EXPECT(a.At(40, 55)[2] == 255 && a.At(40, 55)[0] == 0);
+    SC_EXPECT(a.At(40, 25)[0] == 255 && a.At(40, 25)[2] == 0);
+    g.west_m = 0;
+    const auto b = LandscapeMask(g, layout, grid, grid, nullptr, MapDef{});
+    for (int row = 0; row < a.rows; ++row) {
+        SC_EXPECT(std::equal(a.At(40, row), a.At(40, row) + 40 * 4, b.At(0, row)));
+    }
+}
+
+SC_TEST("realism: regional weights follow sea-level heights across the fine and outer grids") {
+    CoverGrid g;
+    g.id = "far";
+    g.cell_m = 250;
+    g.cols = g.rows = 2;
+    g.west_m = g.south_m = 0;
+    MapGrid inner;
+    inner.cols = inner.rows = 2;
+    inner.spacing_m = 250.0;
+    inner.values = {500.0, 500.0, 1500.0, 1500.0};
+    MapGrid outer = inner;
+    outer.spacing_m = 500.0;
+    outer.values = {2000.0, 2000.0, 2000.0, 2000.0};
+    const auto mask = LandscapeMask(g, MapLayout{}, inner, outer, nullptr, MapDef{});
+    SC_EXPECT(mask.cols == 6 && mask.rows == 6);
+    SC_EXPECT(std::abs(mask.cell_m * mask.cols - 500.0) < 1e-6);
+    SC_EXPECT(mask.At(0, 0)[3] < mask.At(0, 1)[3] && mask.At(0, 1)[3] < mask.At(0, 2)[3]);
+    SC_EXPECT(mask.At(0, 1)[3] == 85 && mask.At(3, 1)[3] == 170 && mask.At(0, 3)[3] == 170);
+}
+
+SC_TEST("rivers: wet margins follow bends, preserve stage and lock the bank at a quay") {
+    MapStrip stream;
+    stream.id="arm";
+    stream.surface=MapSurface::Water;
+    stream.width_m=62.;
+    stream.points={{0.,0.,122.},{0.,0.,122.},{0.,140.,119.},{60.,205.,118.},{60.,290.,118.}};
+    const auto ground=[](double,double){return 122.5;};
+    const auto fixed=[](double,double north){return north>30. && north<82.;};
+    for (bool regional:{false,true}) {
+        double last=123.;
+        int count=0,protectedRows=0;
+        bool changed=false;
+        SampleReach(stream,regional,ground,fixed,[&](const ReachRow& r){
+            const auto& mid=r.water[2];
+            SC_EXPECT(r.margins);
+            SC_EXPECT(mid.level_m<=last+1.e-8);
+            SC_EXPECT(std::abs(std::hypot(r.flow_e,r.flow_n)-1.)<1.e-8);
+            last=mid.level_m;
+            double prev=-100.;
+            for (const auto& v:r.water) {
+                SC_EXPECT(v.level_m==mid.level_m && v.response>=0. && v.response<=1.);
+                const double across=(v.east_m-mid.east_m)*r.flow_n-(v.north_m-mid.north_m)*r.flow_e;
+                SC_EXPECT(across>prev);
+                prev=across;
+            }
+            SC_EXPECT(r.water[0].response==0. && r.water[4].response==0. && mid.response>0.);
+            SC_EXPECT(r.left[2].level_m<last && r.right[0].level_m<last);
+            SC_EXPECT(r.left[0].level_m<122.5 && r.right[2].level_m<122.5);
+            if (mid.north_m<110.) {
+                if (fixed(0.,mid.north_m)) {
+                    ++protectedRows;
+                    SC_EXPECT(std::abs(r.water[0].east_m+31.)<1.e-8);
+                    SC_EXPECT(std::abs(r.water[4].east_m-31.)<1.e-8);
+                } else changed|=std::abs(r.water[0].east_m+31.)>.001;
+            }
+            ++count;
+        });
+        SC_EXPECT(count>6 && protectedRows>0 && changed && last==118.);
+    }
+    stream.id="pond_9";
+    SampleReach(stream,false,ground,fixed,[](const ReachRow& r){
+        SC_EXPECT(!r.margins);
+        for (const auto& p:r.water) SC_EXPECT(p.response==0.);
+    });
+}
+
+SC_TEST("rivers: sloping levees keep their waterline and stop short of developed strips") {
+    MapStrip river;
+    river.id="levee";
+    river.surface=MapSurface::Water;
+    river.width_m=64.;
+    river.points={{0.,-60.,100.},{0.,60.,100.}};
+    MapStrip road=river;
+    road.id="lane";
+    road.surface=MapSurface::Track;
+    road.width_m=6.;
+    road.points={{43.,-70.,98.},{43.,70.,98.}};
+    ChannelMouths open,developed;
+    open.Add(river);
+    developed.Add(river);
+    developed.Add(road);
+    const auto rows=[&](const ChannelMouths* index,bool fixed) {
+        std::vector<ReachRow> result;
+        SampleReach(river,false,[](double,double){return 98.;},[&](double,double){return fixed;},
+                    [&](const ReachRow& row){ result.push_back(row); },index);
+        return result;
+    };
+    const auto base=rows(nullptr,false),soft=rows(&open,false),lane=rows(&developed,false),pier=rows(&open,true);
+    SC_EXPECT(!base.empty() && base.size()==soft.size() && base.size()==lane.size() && base.size()==pier.size());
+    for (std::size_t i=0;i<soft.size();++i) {
+        SC_EXPECT(soft[i].right[2].edge_m>base[i].right[2].edge_m);
+        SC_EXPECT(soft[i].right[2].edge_m<=base[i].right[2].edge_m+7.5);
+        SC_EXPECT(soft[i].water[4].east_m==base[i].water[4].east_m);
+        SC_EXPECT(soft[i].right[1].edge_m==base[i].right[1].edge_m);
+        SC_EXPECT(lane[i].right[2].edge_m==base[i].right[2].edge_m);
+        SC_EXPECT(lane[i].left[0].edge_m==soft[i].left[0].edge_m);
+        SC_EXPECT(pier[i].right[2].edge_m==2.2);
+    }
+}
+
+SC_TEST("rivers: banks taper below stage at confluences and stay intact on the opposite bank") {
+    MapStrip mainStem;
+    mainStem.id="trunk";
+    mainStem.surface=MapSurface::Water;
+    mainStem.width_m=110.;
+    mainStem.points={{0.,-144.,100.},{0.,0.,100.},{0.,144.,100.}};
+    MapStrip feeder=mainStem;
+    feeder.id="arm";
+    feeder.width_m=26.;
+    feeder.points={{180.,0.,101.},{0.,0.,100.}};
+    ChannelMouths channels;
+    channels.Add(mainStem);
+    channels.Add(feeder);
+    const auto ground=[](double,double){return 101.5;};
+    const auto fixed=[](double,double){return false;};
+    for (bool regional:{false,true}) {
+        bool mouth=false,end=false;
+        SampleReach(mainStem,regional,ground,fixed,[&](const ReachRow& r) {
+            SC_EXPECT(r.left[1].level_m>100.);
+            SC_EXPECT(r.water[2].level_m==100.);
+            if (std::abs(r.water[2].north_m)<1.) {
+                for (const auto& v:r.right) SC_EXPECT(v.level_m<100.);
+                mouth=true;
+            } else if (std::abs(r.water[2].north_m)>75.) SC_EXPECT(r.right[1].level_m>100.);
+        },&channels);
+        SampleReach(feeder,regional,ground,fixed,[&](const ReachRow& r) {
+            if (r.water[2].east_m>=40.) return;
+            for (const auto& v:r.left) SC_EXPECT(v.level_m<r.water[2].level_m);
+            for (const auto& v:r.right) SC_EXPECT(v.level_m<r.water[2].level_m);
+            end=true;
+        },&channels);
+        SC_EXPECT(mouth && end);
+    }
+}
+
+SC_TEST("rivers: both banks advance through the Rava bridge turn without folding back") {
+    MapStrip line;
+    line.id="rava";
+    line.surface=MapSurface::Water;
+    line.width_m=90.;
+    line.points={{12600.,-4700.,110.},{12000.,-6000.,108.},{13400.,-7800.,105.}};
+    for (bool regional:{false,true}) {
+        ReachRow previous{};
+        bool bridge=false;
+        SampleReach(line,regional,[](double,double){return 109.;},[](double,double){return true;},
+            [&](const ReachRow& row) {
+                const auto& mid=row.water[2];
+                if (std::hypot(mid.east_m-12000.,mid.north_m+6000.)<.001) {
+                    bridge=true;
+                    SC_EXPECT(std::abs(mid.level_m-108.)<.001);
+                }
+                if (previous.margins) {
+                    const auto advance=[&](const ReachVertex& a,const ReachVertex& b) {
+                        const double x=b.east_m-a.east_m, y=b.north_m-a.north_m;
+                        SC_EXPECT(x*previous.flow_e+y*previous.flow_n>0.);
+                        SC_EXPECT(x*row.flow_e+y*row.flow_n>0.);
+                    };
+                    for (int k=0;k<3;++k) {
+                        advance(previous.left[k],row.left[k]);
+                        advance(previous.right[k],row.right[k]);
+                    }
+                    for (int k=0;k<5;++k) advance(previous.water[k],row.water[k]);
+                }
+                previous=row;
+            });
+        SC_EXPECT(bridge);
+    }
+}
+
+SC_TEST("works: production bays clear their neighbours, chimney, access gates and loading spur") {
+    for (const char* site:{"kesmark_sugar","csepely_works","place_kamenec_factory","place_kralovo_factory",
+                          "place_starov_factory","place_zelezna_factory","place_novy_most_factory"}) {
+        const auto works=WorksFor(site);
+        const auto along=[](const WorksHall& b){return .5*(b.cross ? b.width : b.length);};
+        const auto across=[](const WorksHall& b){return .5*(b.cross ? b.length : b.width);};
+        SC_EXPECT(works.halls.size()>=5);
+        for (const auto& b:works.halls) {
+            const double x=along(b),y=across(b);
+            SC_EXPECT(b.f-x>-156. && b.f+x<123. && b.r+y<114. && std::abs(b.r)>y+5.);
+            SC_EXPECT(std::abs(b.f-works.stack_f)>x+3. || std::abs(b.r-works.stack_r)>y+3.);
+            SC_EXPECT(std::abs(b.f-works.spur_f)>x+5. ||
+                b.r-y>std::max(0.,works.spur_end)+5. || b.r+y<std::min(0.,works.spur_end)-5.);
+            for (const auto& c:works.halls) if (&b!=&c)
+                SC_EXPECT(std::abs(b.f-c.f)>x+along(c)+2. || std::abs(b.r-c.r)>y+across(c)+2.);
+        }
+    }
 }

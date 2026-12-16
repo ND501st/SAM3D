@@ -1,0 +1,4696 @@
+{
+  "licence": "Own",
+  "author": "SAM3D",
+  "units": "m",
+  "size_axes": [
+    "x",
+    "y",
+    "height"
+  ],
+  "source": "Original scenery art",
+  "confidence": "estimate",
+  "groups": {
+    "harvest": "Farm & harvest",
+    "fences": "Fences & gates",
+    "lighting": "Lights & utilities",
+    "signs": "Signs & wayfinding",
+    "cargo": "Boxes & freight",
+    "timber": "Timber & forestry",
+    "bulk": "Piles & bulk goods",
+    "steelwork": "Steel & construction",
+    "yard": "Workshop & yard",
+    "street": "Street & garden"
+  },
+  "models": [
+    {
+      "number": 1,
+      "id": "p001_round_hay_bale",
+      "title": "Round hay bale",
+      "category": "harvest",
+      "group": "Farm & harvest",
+      "view": [
+        53,
+        18
+      ],
+      "materials": [
+        "sacking",
+        "straw"
+      ],
+      "model": "models/p001_round_hay_bale.glb",
+      "triangles": 10812,
+      "size_m": [
+        1.273,
+        1.431,
+        1.432
+      ],
+      "parts": 2
+    },
+    {
+      "number": 2,
+      "id": "p002_tied_straw_brick",
+      "title": "Tied straw brick",
+      "category": "harvest",
+      "group": "Farm & harvest",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "oak",
+        "straw"
+      ],
+      "model": "models/p002_tied_straw_brick.glb",
+      "triangles": 240,
+      "size_m": [
+        1.034,
+        0.55,
+        0.414
+      ],
+      "parts": 2
+    },
+    {
+      "number": 3,
+      "id": "p003_rye_sheaf",
+      "title": "Rye sheaf",
+      "category": "harvest",
+      "group": "Farm & harvest",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "oak",
+        "straw"
+      ],
+      "model": "models/p003_rye_sheaf.glb",
+      "triangles": 3456,
+      "size_m": [
+        0.616,
+        0.622,
+        1.221
+      ],
+      "parts": 1
+    },
+    {
+      "number": 4,
+      "id": "p004_haycock",
+      "title": "Haycock",
+      "category": "harvest",
+      "group": "Farm & harvest",
+      "view": [
+        27,
+        16
+      ],
+      "materials": [
+        "oak",
+        "straw"
+      ],
+      "model": "models/p004_haycock.glb",
+      "triangles": 10332,
+      "size_m": [
+        2.741,
+        2.759,
+        2.75
+      ],
+      "parts": 2
+    },
+    {
+      "number": 5,
+      "id": "p005_wheat_stook",
+      "title": "Wheat stook",
+      "category": "harvest",
+      "group": "Farm & harvest",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "oak",
+        "sacking",
+        "straw"
+      ],
+      "model": "models/p005_wheat_stook.glb",
+      "triangles": 17856,
+      "size_m": [
+        1.269,
+        1.303,
+        1.229
+      ],
+      "parts": 5
+    },
+    {
+      "number": 6,
+      "id": "p006_field_drying_rack",
+      "title": "Field drying rack",
+      "category": "harvest",
+      "group": "Farm & harvest",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "oak"
+      ],
+      "model": "models/p006_field_drying_rack.glb",
+      "triangles": 168,
+      "size_m": [
+        2.93,
+        1.27,
+        1.977
+      ],
+      "parts": 2
+    },
+    {
+      "number": 7,
+      "id": "p007_beet_hopper",
+      "title": "Beet hopper",
+      "category": "harvest",
+      "group": "Farm & harvest",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "earth",
+        "iron",
+        "oak",
+        "paint"
+      ],
+      "model": "models/p007_beet_hopper.glb",
+      "triangles": 3420,
+      "size_m": [
+        1.29,
+        0.896,
+        0.896
+      ],
+      "parts": 2
+    },
+    {
+      "number": 8,
+      "id": "p008_pumpkin_patch",
+      "title": "Pumpkin patch",
+      "category": "harvest",
+      "group": "Farm & harvest",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "earth",
+        "oak"
+      ],
+      "model": "models/p008_pumpkin_patch.glb",
+      "triangles": 4072,
+      "size_m": [
+        1.137,
+        0.744,
+        0.485
+      ],
+      "parts": 4
+    },
+    {
+      "number": 9,
+      "id": "p009_grain_spill",
+      "title": "Grain spill",
+      "category": "harvest",
+      "group": "Farm & harvest",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "earth"
+      ],
+      "model": "models/p009_grain_spill.glb",
+      "triangles": 9828,
+      "size_m": [
+        1.263,
+        1.067,
+        0.188
+      ],
+      "parts": 1
+    },
+    {
+      "number": 10,
+      "id": "p010_tied_feed_sack",
+      "title": "Tied feed sack",
+      "category": "harvest",
+      "group": "Farm & harvest",
+      "view": [
+        25,
+        21
+      ],
+      "materials": [
+        "oak",
+        "sacking"
+      ],
+      "model": "models/p010_tied_feed_sack.glb",
+      "triangles": 818,
+      "size_m": [
+        0.473,
+        0.477,
+        0.675
+      ],
+      "parts": 1
+    },
+    {
+      "number": 11,
+      "id": "p011_seed_sacks_on_skid",
+      "title": "Seed sacks on skid",
+      "category": "harvest",
+      "group": "Farm & harvest",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "oak",
+        "paint",
+        "sacking"
+      ],
+      "model": "models/p011_seed_sacks_on_skid.glb",
+      "triangles": 3000,
+      "size_m": [
+        1.2,
+        0.8,
+        0.461
+      ],
+      "parts": 2
+    },
+    {
+      "number": 12,
+      "id": "p012_maize_drying_screen",
+      "title": "Maize drying screen",
+      "category": "harvest",
+      "group": "Farm & harvest",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "oak",
+        "paint",
+        "sacking"
+      ],
+      "model": "models/p012_maize_drying_screen.glb",
+      "triangles": 2816,
+      "size_m": [
+        1.75,
+        0.81,
+        2.0
+      ],
+      "parts": 2
+    },
+    {
+      "number": 13,
+      "id": "p013_manure_heap",
+      "title": "Manure heap",
+      "category": "harvest",
+      "group": "Farm & harvest",
+      "view": [
+        32,
+        19
+      ],
+      "materials": [
+        "earth",
+        "straw"
+      ],
+      "model": "models/p013_manure_heap.glb",
+      "triangles": 11148,
+      "size_m": [
+        3.575,
+        2.688,
+        0.883
+      ],
+      "parts": 2
+    },
+    {
+      "number": 14,
+      "id": "p014_compost_bay",
+      "title": "Compost bay",
+      "category": "harvest",
+      "group": "Farm & harvest",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "earth",
+        "oak"
+      ],
+      "model": "models/p014_compost_bay.glb",
+      "triangles": 5076,
+      "size_m": [
+        1.726,
+        1.329,
+        1.1
+      ],
+      "parts": 2
+    },
+    {
+      "number": 15,
+      "id": "p015_cattle_manger",
+      "title": "Cattle manger",
+      "category": "harvest",
+      "group": "Farm & harvest",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "oak"
+      ],
+      "model": "models/p015_cattle_manger.glb",
+      "triangles": 444,
+      "size_m": [
+        2.34,
+        1.231,
+        1.348
+      ],
+      "parts": 2
+    },
+    {
+      "number": 16,
+      "id": "p016_milk_churn",
+      "title": "Milk churn",
+      "category": "harvest",
+      "group": "Farm & harvest",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron"
+      ],
+      "model": "models/p016_milk_churn.glb",
+      "triangles": 2648,
+      "size_m": [
+        0.523,
+        0.354,
+        0.656
+      ],
+      "parts": 2
+    },
+    {
+      "number": 17,
+      "id": "p017_orchard_hive",
+      "title": "Orchard hive",
+      "category": "harvest",
+      "group": "Farm & harvest",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "oak",
+        "paint"
+      ],
+      "model": "models/p017_orchard_hive.glb",
+      "triangles": 180,
+      "size_m": [
+        0.728,
+        0.719,
+        0.856
+      ],
+      "parts": 2
+    },
+    {
+      "number": 18,
+      "id": "p018_field_scarecrow",
+      "title": "Field scarecrow",
+      "category": "harvest",
+      "group": "Farm & harvest",
+      "view": [
+        24,
+        14
+      ],
+      "materials": [
+        "oak",
+        "paint",
+        "sacking",
+        "straw"
+      ],
+      "model": "models/p018_field_scarecrow.glb",
+      "triangles": 960,
+      "size_m": [
+        1.817,
+        0.622,
+        2.181
+      ],
+      "parts": 2
+    },
+    {
+      "number": 19,
+      "id": "p019_farm_barrow",
+      "title": "Farm barrow",
+      "category": "harvest",
+      "group": "Farm & harvest",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "rubber"
+      ],
+      "model": "models/p019_farm_barrow.glb",
+      "triangles": 932,
+      "size_m": [
+        1.725,
+        0.716,
+        0.693
+      ],
+      "parts": 2
+    },
+    {
+      "number": 20,
+      "id": "p020_watering_trough",
+      "title": "Watering trough",
+      "category": "harvest",
+      "group": "Farm & harvest",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "china",
+        "iron",
+        "stone"
+      ],
+      "model": "models/p020_watering_trough.glb",
+      "triangles": 280,
+      "size_m": [
+        2.31,
+        0.82,
+        0.843
+      ],
+      "parts": 2
+    },
+    {
+      "number": 21,
+      "id": "p021_picket_fence",
+      "title": "Picket fence",
+      "category": "fences",
+      "group": "Fences & gates",
+      "view": [
+        25,
+        16
+      ],
+      "materials": [
+        "iron",
+        "oak",
+        "paint"
+      ],
+      "model": "models/p021_picket_fence.glb",
+      "triangles": 912,
+      "size_m": [
+        2.696,
+        0.19,
+        1.443
+      ],
+      "parts": 2
+    },
+    {
+      "number": 22,
+      "id": "p022_closeboard_screen",
+      "title": "Closeboard screen",
+      "category": "fences",
+      "group": "Fences & gates",
+      "view": [
+        25,
+        16
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p022_closeboard_screen.glb",
+      "triangles": 1032,
+      "size_m": [
+        2.696,
+        0.245,
+        1.983
+      ],
+      "parts": 2
+    },
+    {
+      "number": 23,
+      "id": "p023_split_rail_fence",
+      "title": "Split rail fence",
+      "category": "fences",
+      "group": "Fences & gates",
+      "view": [
+        25,
+        16
+      ],
+      "materials": [
+        "bark",
+        "endgrain",
+        "oak"
+      ],
+      "model": "models/p023_split_rail_fence.glb",
+      "triangles": 312,
+      "size_m": [
+        3.932,
+        0.311,
+        1.45
+      ],
+      "parts": 2
+    },
+    {
+      "number": 24,
+      "id": "p024_woven_willow_hurdle",
+      "title": "Woven willow hurdle",
+      "category": "fences",
+      "group": "Fences & gates",
+      "view": [
+        25,
+        16
+      ],
+      "materials": [
+        "oak"
+      ],
+      "model": "models/p024_woven_willow_hurdle.glb",
+      "triangles": 6068,
+      "size_m": [
+        3.15,
+        0.149,
+        1.314
+      ],
+      "parts": 2
+    },
+    {
+      "number": 25,
+      "id": "p025_stock_wire_fence",
+      "title": "Stock wire fence",
+      "category": "fences",
+      "group": "Fences & gates",
+      "view": [
+        25,
+        16
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p025_stock_wire_fence.glb",
+      "triangles": 652,
+      "size_m": [
+        3.676,
+        0.176,
+        1.288
+      ],
+      "parts": 2
+    },
+    {
+      "number": 26,
+      "id": "p026_chain_link_panel",
+      "title": "Chain link panel",
+      "category": "fences",
+      "group": "Fences & gates",
+      "view": [
+        25,
+        16
+      ],
+      "materials": [
+        "iron"
+      ],
+      "model": "models/p026_chain_link_panel.glb",
+      "triangles": 1320,
+      "size_m": [
+        3.142,
+        0.116,
+        2.244
+      ],
+      "parts": 2
+    },
+    {
+      "number": 27,
+      "id": "p027_garden_railing",
+      "title": "Garden railing",
+      "category": "fences",
+      "group": "Fences & gates",
+      "view": [
+        25,
+        16
+      ],
+      "materials": [
+        "iron",
+        "paint"
+      ],
+      "model": "models/p027_garden_railing.glb",
+      "triangles": 900,
+      "size_m": [
+        2.63,
+        0.12,
+        1.348
+      ],
+      "parts": 2
+    },
+    {
+      "number": 28,
+      "id": "p028_paddock_gate",
+      "title": "Paddock gate",
+      "category": "fences",
+      "group": "Fences & gates",
+      "view": [
+        25,
+        16
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p028_paddock_gate.glb",
+      "triangles": 372,
+      "size_m": [
+        3.442,
+        0.239,
+        1.558
+      ],
+      "parts": 2
+    },
+    {
+      "number": 29,
+      "id": "p029_double_yard_gate",
+      "title": "Double yard gate",
+      "category": "fences",
+      "group": "Fences & gates",
+      "view": [
+        25,
+        16
+      ],
+      "materials": [
+        "iron",
+        "oak",
+        "paint"
+      ],
+      "model": "models/p029_double_yard_gate.glb",
+      "triangles": 732,
+      "size_m": [
+        4.532,
+        0.262,
+        1.558
+      ],
+      "parts": 2
+    },
+    {
+      "number": 30,
+      "id": "p030_garden_wicket",
+      "title": "Garden wicket",
+      "category": "fences",
+      "group": "Fences & gates",
+      "view": [
+        25,
+        16
+      ],
+      "materials": [
+        "iron",
+        "oak",
+        "paint"
+      ],
+      "model": "models/p030_garden_wicket.glb",
+      "triangles": 488,
+      "size_m": [
+        1.452,
+        0.239,
+        1.558
+      ],
+      "parts": 2
+    },
+    {
+      "number": 31,
+      "id": "p031_sliding_depot_gate",
+      "title": "Sliding depot gate",
+      "category": "fences",
+      "group": "Fences & gates",
+      "view": [
+        25,
+        16
+      ],
+      "materials": [
+        "iron",
+        "paint"
+      ],
+      "model": "models/p031_sliding_depot_gate.glb",
+      "triangles": 2100,
+      "size_m": [
+        4.87,
+        0.305,
+        2.258
+      ],
+      "parts": 2
+    },
+    {
+      "number": 32,
+      "id": "p032_stone_boundary_wall",
+      "title": "Stone boundary wall",
+      "category": "fences",
+      "group": "Fences & gates",
+      "view": [
+        25,
+        16
+      ],
+      "materials": [
+        "rock",
+        "stone"
+      ],
+      "model": "models/p032_stone_boundary_wall.glb",
+      "triangles": 648,
+      "size_m": [
+        3.009,
+        0.48,
+        1.276
+      ],
+      "parts": 2
+    },
+    {
+      "number": 33,
+      "id": "p033_brick_garden_wall",
+      "title": "Brick garden wall",
+      "category": "fences",
+      "group": "Fences & gates",
+      "view": [
+        25,
+        16
+      ],
+      "materials": [
+        "stone"
+      ],
+      "model": "models/p033_brick_garden_wall.glb",
+      "triangles": 2040,
+      "size_m": [
+        2.979,
+        0.327,
+        1.276
+      ],
+      "parts": 2
+    },
+    {
+      "number": 34,
+      "id": "p034_precast_panel_fence",
+      "title": "Precast panel fence",
+      "category": "fences",
+      "group": "Fences & gates",
+      "view": [
+        25,
+        16
+      ],
+      "materials": [
+        "stone"
+      ],
+      "model": "models/p034_precast_panel_fence.glb",
+      "triangles": 588,
+      "size_m": [
+        3.226,
+        0.226,
+        2.248
+      ],
+      "parts": 2
+    },
+    {
+      "number": 35,
+      "id": "p035_roadside_guardrail",
+      "title": "Roadside guardrail",
+      "category": "fences",
+      "group": "Fences & gates",
+      "view": [
+        25,
+        16
+      ],
+      "materials": [
+        "iron"
+      ],
+      "model": "models/p035_roadside_guardrail.glb",
+      "triangles": 144,
+      "size_m": [
+        4.0,
+        0.281,
+        0.854
+      ],
+      "parts": 2
+    },
+    {
+      "number": 36,
+      "id": "p036_cross_braced_barrier",
+      "title": "Cross braced barrier",
+      "category": "fences",
+      "group": "Fences & gates",
+      "view": [
+        25,
+        16
+      ],
+      "materials": [
+        "oak",
+        "paint"
+      ],
+      "model": "models/p036_cross_braced_barrier.glb",
+      "triangles": 156,
+      "size_m": [
+        3.21,
+        0.862,
+        1.145
+      ],
+      "parts": 2
+    },
+    {
+      "number": 37,
+      "id": "p037_pedestrian_stile",
+      "title": "Pedestrian stile",
+      "category": "fences",
+      "group": "Fences & gates",
+      "view": [
+        25,
+        16
+      ],
+      "materials": [
+        "oak"
+      ],
+      "model": "models/p037_pedestrian_stile.glb",
+      "triangles": 156,
+      "size_m": [
+        1.51,
+        1.15,
+        1.694
+      ],
+      "parts": 2
+    },
+    {
+      "number": 38,
+      "id": "p038_orchard_trellis",
+      "title": "Orchard trellis",
+      "category": "fences",
+      "group": "Fences & gates",
+      "view": [
+        25,
+        16
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p038_orchard_trellis.glb",
+      "triangles": 216,
+      "size_m": [
+        4.72,
+        0.88,
+        2.0
+      ],
+      "parts": 2
+    },
+    {
+      "number": 39,
+      "id": "p039_folding_livestock_pen",
+      "title": "Folding livestock pen",
+      "category": "fences",
+      "group": "Fences & gates",
+      "view": [
+        25,
+        16
+      ],
+      "materials": [
+        "paint"
+      ],
+      "model": "models/p039_folding_livestock_pen.glb",
+      "triangles": 792,
+      "size_m": [
+        1.921,
+        1.92,
+        1.208
+      ],
+      "parts": 3
+    },
+    {
+      "number": 40,
+      "id": "p040_estate_entrance",
+      "title": "Estate entrance",
+      "category": "fences",
+      "group": "Fences & gates",
+      "view": [
+        25,
+        16
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "stone"
+      ],
+      "model": "models/p040_estate_entrance.glb",
+      "triangles": 5708,
+      "size_m": [
+        4.086,
+        0.386,
+        2.586
+      ],
+      "parts": 2
+    },
+    {
+      "number": 41,
+      "id": "p041_park_lantern",
+      "title": "Park lantern",
+      "category": "lighting",
+      "group": "Lights & utilities",
+      "view": [
+        23,
+        13
+      ],
+      "materials": [
+        "china",
+        "iron",
+        "paint"
+      ],
+      "model": "models/p041_park_lantern.glb",
+      "triangles": 2156,
+      "size_m": [
+        0.67,
+        0.58,
+        4.327
+      ],
+      "parts": 2
+    },
+    {
+      "number": 42,
+      "id": "p042_twin_boulevard_lamps",
+      "title": "Twin boulevard lamps",
+      "category": "lighting",
+      "group": "Lights & utilities",
+      "view": [
+        23,
+        13
+      ],
+      "materials": [
+        "china",
+        "iron",
+        "paint"
+      ],
+      "model": "models/p042_twin_boulevard_lamps.glb",
+      "triangles": 2748,
+      "size_m": [
+        4.974,
+        0.468,
+        6.287
+      ],
+      "parts": 2
+    },
+    {
+      "number": 43,
+      "id": "p043_gooseneck_street_lamp",
+      "title": "Gooseneck street lamp",
+      "category": "lighting",
+      "group": "Lights & utilities",
+      "view": [
+        23,
+        13
+      ],
+      "materials": [
+        "china",
+        "iron",
+        "paint"
+      ],
+      "model": "models/p043_gooseneck_street_lamp.glb",
+      "triangles": 2464,
+      "size_m": [
+        1.66,
+        0.718,
+        4.858
+      ],
+      "parts": 2
+    },
+    {
+      "number": 44,
+      "id": "p044_concrete_avenue_light",
+      "title": "Concrete avenue light",
+      "category": "lighting",
+      "group": "Lights & utilities",
+      "view": [
+        23,
+        13
+      ],
+      "materials": [
+        "china",
+        "iron",
+        "stone"
+      ],
+      "model": "models/p044_concrete_avenue_light.glb",
+      "triangles": 500,
+      "size_m": [
+        2.658,
+        0.468,
+        7.088
+      ],
+      "parts": 2
+    },
+    {
+      "number": 45,
+      "id": "p045_square_yard_floodlight",
+      "title": "Square yard floodlight",
+      "category": "lighting",
+      "group": "Lights & utilities",
+      "view": [
+        23,
+        13
+      ],
+      "materials": [
+        "china",
+        "iron",
+        "paint"
+      ],
+      "model": "models/p045_square_yard_floodlight.glb",
+      "triangles": 2132,
+      "size_m": [
+        1.604,
+        1.02,
+        4.436
+      ],
+      "parts": 2
+    },
+    {
+      "number": 46,
+      "id": "p046_rail_platform_lamps",
+      "title": "Rail platform lamps",
+      "category": "lighting",
+      "group": "Lights & utilities",
+      "view": [
+        23,
+        13
+      ],
+      "materials": [
+        "china",
+        "iron",
+        "paint"
+      ],
+      "model": "models/p046_rail_platform_lamps.glb",
+      "triangles": 2280,
+      "size_m": [
+        3.278,
+        0.672,
+        4.453
+      ],
+      "parts": 2
+    },
+    {
+      "number": 47,
+      "id": "p047_globe_promenade_lamp",
+      "title": "Globe promenade lamp",
+      "category": "lighting",
+      "group": "Lights & utilities",
+      "view": [
+        23,
+        13
+      ],
+      "materials": [
+        "china",
+        "iron",
+        "paint"
+      ],
+      "model": "models/p047_globe_promenade_lamp.glb",
+      "triangles": 2444,
+      "size_m": [
+        0.684,
+        0.684,
+        3.282
+      ],
+      "parts": 2
+    },
+    {
+      "number": 48,
+      "id": "p048_three_arm_candelabrum",
+      "title": "Three arm candelabrum",
+      "category": "lighting",
+      "group": "Lights & utilities",
+      "view": [
+        23,
+        13
+      ],
+      "materials": [
+        "china",
+        "iron",
+        "paint"
+      ],
+      "model": "models/p048_three_arm_candelabrum.glb",
+      "triangles": 3516,
+      "size_m": [
+        2.102,
+        0.58,
+        4.407
+      ],
+      "parts": 2
+    },
+    {
+      "number": 49,
+      "id": "p049_short_path_light",
+      "title": "Short path light",
+      "category": "lighting",
+      "group": "Lights & utilities",
+      "view": [
+        23,
+        13
+      ],
+      "materials": [
+        "china",
+        "iron",
+        "paint"
+      ],
+      "model": "models/p049_short_path_light.glb",
+      "triangles": 2232,
+      "size_m": [
+        0.436,
+        0.436,
+        1.14
+      ],
+      "parts": 2
+    },
+    {
+      "number": 50,
+      "id": "p050_workshop_tripod_light",
+      "title": "Workshop tripod light",
+      "category": "lighting",
+      "group": "Lights & utilities",
+      "view": [
+        23,
+        13
+      ],
+      "materials": [
+        "china",
+        "iron",
+        "paint"
+      ],
+      "model": "models/p050_workshop_tripod_light.glb",
+      "triangles": 480,
+      "size_m": [
+        0.93,
+        1.017,
+        2.319
+      ],
+      "parts": 2
+    },
+    {
+      "number": 51,
+      "id": "p051_timber_utility_pole",
+      "title": "Timber utility pole",
+      "category": "lighting",
+      "group": "Lights & utilities",
+      "view": [
+        23,
+        13
+      ],
+      "materials": [
+        "bark",
+        "china",
+        "iron",
+        "oak"
+      ],
+      "model": "models/p051_timber_utility_pole.glb",
+      "triangles": 1036,
+      "size_m": [
+        2.41,
+        0.334,
+        6.9
+      ],
+      "parts": 2
+    },
+    {
+      "number": 52,
+      "id": "p052_concrete_line_pole",
+      "title": "Concrete line pole",
+      "category": "lighting",
+      "group": "Lights & utilities",
+      "view": [
+        23,
+        13
+      ],
+      "materials": [
+        "china",
+        "iron",
+        "stone"
+      ],
+      "model": "models/p052_concrete_line_pole.glb",
+      "triangles": 1848,
+      "size_m": [
+        2.41,
+        0.212,
+        6.9
+      ],
+      "parts": 2
+    },
+    {
+      "number": 53,
+      "id": "p053_telegraph_crossarms",
+      "title": "Telegraph crossarms",
+      "category": "lighting",
+      "group": "Lights & utilities",
+      "view": [
+        23,
+        13
+      ],
+      "materials": [
+        "bark",
+        "china",
+        "iron",
+        "oak"
+      ],
+      "model": "models/p053_telegraph_crossarms.glb",
+      "triangles": 6520,
+      "size_m": [
+        3.29,
+        0.334,
+        6.9
+      ],
+      "parts": 2
+    },
+    {
+      "number": 54,
+      "id": "p054_pole_transformer",
+      "title": "Pole transformer",
+      "category": "lighting",
+      "group": "Lights & utilities",
+      "view": [
+        23,
+        13
+      ],
+      "materials": [
+        "bark",
+        "china",
+        "iron",
+        "oak",
+        "paint"
+      ],
+      "model": "models/p054_pole_transformer.glb",
+      "triangles": 3036,
+      "size_m": [
+        2.41,
+        1.172,
+        6.9
+      ],
+      "parts": 3
+    },
+    {
+      "number": 55,
+      "id": "p055_street_junction_cabinet",
+      "title": "Street junction cabinet",
+      "category": "lighting",
+      "group": "Lights & utilities",
+      "view": [
+        23,
+        13
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "stone"
+      ],
+      "model": "models/p055_street_junction_cabinet.glb",
+      "triangles": 292,
+      "size_m": [
+        1.324,
+        0.638,
+        1.339
+      ],
+      "parts": 2
+    },
+    {
+      "number": 56,
+      "id": "p056_meter_pedestal",
+      "title": "Meter pedestal",
+      "category": "lighting",
+      "group": "Lights & utilities",
+      "view": [
+        23,
+        13
+      ],
+      "materials": [
+        "china",
+        "iron",
+        "paint",
+        "stone"
+      ],
+      "model": "models/p056_meter_pedestal.glb",
+      "triangles": 280,
+      "size_m": [
+        0.663,
+        0.548,
+        1.689
+      ],
+      "parts": 2
+    },
+    {
+      "number": 57,
+      "id": "p057_cast_iron_hydrant",
+      "title": "Cast iron hydrant",
+      "category": "lighting",
+      "group": "Lights & utilities",
+      "view": [
+        23,
+        13
+      ],
+      "materials": [
+        "iron",
+        "paint"
+      ],
+      "model": "models/p057_cast_iron_hydrant.glb",
+      "triangles": 728,
+      "size_m": [
+        0.594,
+        0.398,
+        0.926
+      ],
+      "parts": 2
+    },
+    {
+      "number": 58,
+      "id": "p058_village_hand_pump",
+      "title": "Village hand pump",
+      "category": "lighting",
+      "group": "Lights & utilities",
+      "view": [
+        23,
+        13
+      ],
+      "materials": [
+        "iron",
+        "oak",
+        "paint"
+      ],
+      "model": "models/p058_village_hand_pump.glb",
+      "triangles": 2116,
+      "size_m": [
+        1.349,
+        0.418,
+        1.564
+      ],
+      "parts": 2
+    },
+    {
+      "number": 59,
+      "id": "p059_water_standpipe",
+      "title": "Water standpipe",
+      "category": "lighting",
+      "group": "Lights & utilities",
+      "view": [
+        23,
+        13
+      ],
+      "materials": [
+        "iron",
+        "paint"
+      ],
+      "model": "models/p059_water_standpipe.glb",
+      "triangles": 2192,
+      "size_m": [
+        0.671,
+        0.418,
+        1.412
+      ],
+      "parts": 2
+    },
+    {
+      "number": 60,
+      "id": "p060_drain_inspection_cover",
+      "title": "Drain inspection cover",
+      "category": "lighting",
+      "group": "Lights & utilities",
+      "view": [
+        30,
+        48
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "stone"
+      ],
+      "model": "models/p060_drain_inspection_cover.glb",
+      "triangles": 2136,
+      "size_m": [
+        0.902,
+        0.902,
+        0.084
+      ],
+      "parts": 2
+    },
+    {
+      "number": 61,
+      "id": "p061_octagonal_stop",
+      "title": "Octagonal stop",
+      "category": "signs",
+      "group": "Signs & wayfinding",
+      "view": [
+        19,
+        12
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "stone"
+      ],
+      "model": "models/p061_octagonal_stop.glb",
+      "triangles": 624,
+      "size_m": [
+        0.885,
+        0.232,
+        2.583
+      ],
+      "parts": 2
+    },
+    {
+      "number": 62,
+      "id": "p062_give_way_triangle",
+      "title": "Give way triangle",
+      "category": "signs",
+      "group": "Signs & wayfinding",
+      "view": [
+        19,
+        12
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "stone"
+      ],
+      "model": "models/p062_give_way_triangle.glb",
+      "triangles": 256,
+      "size_m": [
+        1.024,
+        0.202,
+        2.435
+      ],
+      "parts": 2
+    },
+    {
+      "number": 63,
+      "id": "p063_no_entry_disc",
+      "title": "No entry disc",
+      "category": "signs",
+      "group": "Signs & wayfinding",
+      "view": [
+        19,
+        12
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "stone"
+      ],
+      "model": "models/p063_no_entry_disc.glb",
+      "triangles": 408,
+      "size_m": [
+        0.844,
+        0.214,
+        2.562
+      ],
+      "parts": 2
+    },
+    {
+      "number": 64,
+      "id": "p064_village_speed_limit",
+      "title": "Village speed limit",
+      "category": "signs",
+      "group": "Signs & wayfinding",
+      "view": [
+        19,
+        12
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "stone"
+      ],
+      "model": "models/p064_village_speed_limit.glb",
+      "triangles": 732,
+      "size_m": [
+        0.844,
+        0.24,
+        2.562
+      ],
+      "parts": 2
+    },
+    {
+      "number": 65,
+      "id": "p065_priority_diamond",
+      "title": "Priority diamond",
+      "category": "signs",
+      "group": "Signs & wayfinding",
+      "view": [
+        19,
+        12
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "stone"
+      ],
+      "model": "models/p065_priority_diamond.glb",
+      "triangles": 288,
+      "size_m": [
+        0.98,
+        0.232,
+        2.63
+      ],
+      "parts": 2
+    },
+    {
+      "number": 66,
+      "id": "p066_parking_marker",
+      "title": "Parking marker",
+      "category": "signs",
+      "group": "Signs & wayfinding",
+      "view": [
+        19,
+        12
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "stone"
+      ],
+      "model": "models/p066_parking_marker.glb",
+      "triangles": 376,
+      "size_m": [
+        0.622,
+        0.248,
+        2.508
+      ],
+      "parts": 2
+    },
+    {
+      "number": 67,
+      "id": "p067_one_way_arrow",
+      "title": "One way arrow",
+      "category": "signs",
+      "group": "Signs & wayfinding",
+      "view": [
+        19,
+        12
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "stone"
+      ],
+      "model": "models/p067_one_way_arrow.glb",
+      "triangles": 324,
+      "size_m": [
+        0.993,
+        0.237,
+        2.355
+      ],
+      "parts": 2
+    },
+    {
+      "number": 68,
+      "id": "p068_crossroads_fingerpost",
+      "title": "Crossroads fingerpost",
+      "category": "signs",
+      "group": "Signs & wayfinding",
+      "view": [
+        19,
+        12
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "stone"
+      ],
+      "model": "models/p068_crossroads_fingerpost.glb",
+      "triangles": 1440,
+      "size_m": [
+        2.828,
+        0.224,
+        2.821
+      ],
+      "parts": 2
+    },
+    {
+      "number": 69,
+      "id": "p069_town_name_board",
+      "title": "Town name board",
+      "category": "signs",
+      "group": "Signs & wayfinding",
+      "view": [
+        19,
+        12
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "stone"
+      ],
+      "model": "models/p069_town_name_board.glb",
+      "triangles": 952,
+      "size_m": [
+        2.181,
+        0.231,
+        2.196
+      ],
+      "parts": 2
+    },
+    {
+      "number": 70,
+      "id": "p070_kilometre_stone",
+      "title": "Kilometre stone",
+      "category": "signs",
+      "group": "Signs & wayfinding",
+      "view": [
+        19,
+        12
+      ],
+      "materials": [
+        "paint",
+        "stone"
+      ],
+      "model": "models/p070_kilometre_stone.glb",
+      "triangles": 204,
+      "size_m": [
+        0.405,
+        0.255,
+        0.818
+      ],
+      "parts": 2
+    },
+    {
+      "number": 71,
+      "id": "p071_railway_crossbuck",
+      "title": "Railway crossbuck",
+      "category": "signs",
+      "group": "Signs & wayfinding",
+      "view": [
+        19,
+        12
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "stone"
+      ],
+      "model": "models/p071_railway_crossbuck.glb",
+      "triangles": 332,
+      "size_m": [
+        1.632,
+        0.202,
+        2.683
+      ],
+      "parts": 2
+    },
+    {
+      "number": 72,
+      "id": "p072_bus_timetable",
+      "title": "Bus timetable",
+      "category": "signs",
+      "group": "Signs & wayfinding",
+      "view": [
+        19,
+        12
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "stone"
+      ],
+      "model": "models/p072_bus_timetable.glb",
+      "triangles": 968,
+      "size_m": [
+        0.831,
+        0.228,
+        2.681
+      ],
+      "parts": 2
+    },
+    {
+      "number": 73,
+      "id": "p073_tram_stop_flag",
+      "title": "Tram stop flag",
+      "category": "signs",
+      "group": "Signs & wayfinding",
+      "view": [
+        19,
+        12
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "stone"
+      ],
+      "model": "models/p073_tram_stop_flag.glb",
+      "triangles": 644,
+      "size_m": [
+        0.68,
+        0.274,
+        2.78
+      ],
+      "parts": 2
+    },
+    {
+      "number": 74,
+      "id": "p074_platform_number",
+      "title": "Platform number",
+      "category": "signs",
+      "group": "Signs & wayfinding",
+      "view": [
+        19,
+        12
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "stone"
+      ],
+      "model": "models/p074_platform_number.glb",
+      "triangles": 500,
+      "size_m": [
+        1.526,
+        0.246,
+        2.645
+      ],
+      "parts": 2
+    },
+    {
+      "number": 75,
+      "id": "p075_lane_name_plates",
+      "title": "Lane name plates",
+      "category": "signs",
+      "group": "Signs & wayfinding",
+      "view": [
+        19,
+        12
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "stone"
+      ],
+      "model": "models/p075_lane_name_plates.glb",
+      "triangles": 884,
+      "size_m": [
+        1.072,
+        1.506,
+        2.991
+      ],
+      "parts": 1
+    },
+    {
+      "number": 76,
+      "id": "p076_farm_shop_sandwich_board",
+      "title": "Farm shop sandwich board",
+      "category": "signs",
+      "group": "Signs & wayfinding",
+      "view": [
+        19,
+        12
+      ],
+      "materials": [
+        "iron",
+        "oak",
+        "paint"
+      ],
+      "model": "models/p076_farm_shop_sandwich_board.glb",
+      "triangles": 604,
+      "size_m": [
+        0.832,
+        0.846,
+        1.317
+      ],
+      "parts": 2
+    },
+    {
+      "number": 77,
+      "id": "p077_community_notice_board",
+      "title": "Community notice board",
+      "category": "signs",
+      "group": "Signs & wayfinding",
+      "view": [
+        19,
+        12
+      ],
+      "materials": [
+        "iron",
+        "oak",
+        "paint"
+      ],
+      "model": "models/p077_community_notice_board.glb",
+      "triangles": 1008,
+      "size_m": [
+        2.33,
+        0.535,
+        2.266
+      ],
+      "parts": 2
+    },
+    {
+      "number": 78,
+      "id": "p078_road_chevrons",
+      "title": "Road chevrons",
+      "category": "signs",
+      "group": "Signs & wayfinding",
+      "view": [
+        19,
+        12
+      ],
+      "materials": [
+        "iron",
+        "paint"
+      ],
+      "model": "models/p078_road_chevrons.glb",
+      "triangles": 228,
+      "size_m": [
+        2.279,
+        0.176,
+        1.586
+      ],
+      "parts": 2
+    },
+    {
+      "number": 79,
+      "id": "p079_service_station_pylon",
+      "title": "Service station pylon",
+      "category": "signs",
+      "group": "Signs & wayfinding",
+      "view": [
+        19,
+        12
+      ],
+      "materials": [
+        "iron",
+        "paint"
+      ],
+      "model": "models/p079_service_station_pylon.glb",
+      "triangles": 888,
+      "size_m": [
+        1.653,
+        0.472,
+        4.011
+      ],
+      "parts": 2
+    },
+    {
+      "number": 80,
+      "id": "p080_market_clock",
+      "title": "Market clock",
+      "category": "signs",
+      "group": "Signs & wayfinding",
+      "view": [
+        19,
+        12
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "stone"
+      ],
+      "model": "models/p080_market_clock.glb",
+      "triangles": 780,
+      "size_m": [
+        1.052,
+        0.383,
+        3.368
+      ],
+      "parts": 2
+    },
+    {
+      "number": 81,
+      "id": "p081_open_fruit_crate",
+      "title": "Open fruit crate",
+      "category": "cargo",
+      "group": "Boxes & freight",
+      "view": [
+        35,
+        33
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p081_open_fruit_crate.glb",
+      "triangles": 492,
+      "size_m": [
+        0.627,
+        0.427,
+        0.345
+      ],
+      "parts": 1
+    },
+    {
+      "number": 82,
+      "id": "p082_diagonal_shipping_crate",
+      "title": "Diagonal shipping crate",
+      "category": "cargo",
+      "group": "Boxes & freight",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p082_diagonal_shipping_crate.glb",
+      "triangles": 1204,
+      "size_m": [
+        1.16,
+        0.997,
+        0.993
+      ],
+      "parts": 2
+    },
+    {
+      "number": 83,
+      "id": "p083_apple_lug",
+      "title": "Apple lug",
+      "category": "cargo",
+      "group": "Boxes & freight",
+      "view": [
+        31,
+        35
+      ],
+      "materials": [
+        "iron",
+        "oak",
+        "paint"
+      ],
+      "model": "models/p083_apple_lug.glb",
+      "triangles": 3844,
+      "size_m": [
+        0.632,
+        0.424,
+        0.318
+      ],
+      "parts": 2
+    },
+    {
+      "number": 84,
+      "id": "p084_bottle_crate",
+      "title": "Bottle crate",
+      "category": "cargo",
+      "group": "Boxes & freight",
+      "view": [
+        38,
+        35
+      ],
+      "materials": [
+        "china",
+        "iron",
+        "oak",
+        "paint"
+      ],
+      "model": "models/p084_bottle_crate.glb",
+      "triangles": 2944,
+      "size_m": [
+        0.632,
+        0.424,
+        0.344
+      ],
+      "parts": 2
+    },
+    {
+      "number": 85,
+      "id": "p085_stacking_steel_cage",
+      "title": "Stacking steel cage",
+      "category": "cargo",
+      "group": "Boxes & freight",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p085_stacking_steel_cage.glb",
+      "triangles": 1976,
+      "size_m": [
+        1.2,
+        0.8,
+        1.051
+      ],
+      "parts": 2
+    },
+    {
+      "number": 86,
+      "id": "p086_tea_chest",
+      "title": "Tea chest",
+      "category": "cargo",
+      "group": "Boxes & freight",
+      "view": [
+        45,
+        29
+      ],
+      "materials": [
+        "iron",
+        "oak",
+        "paint"
+      ],
+      "model": "models/p086_tea_chest.glb",
+      "triangles": 1164,
+      "size_m": [
+        0.58,
+        0.606,
+        0.729
+      ],
+      "parts": 2
+    },
+    {
+      "number": 87,
+      "id": "p087_twine_parcel",
+      "title": "Twine parcel",
+      "category": "cargo",
+      "group": "Boxes & freight",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "paint",
+        "sacking"
+      ],
+      "model": "models/p087_twine_parcel.glb",
+      "triangles": 456,
+      "size_m": [
+        0.463,
+        0.335,
+        0.23
+      ],
+      "parts": 1
+    },
+    {
+      "number": 88,
+      "id": "p088_open_carton",
+      "title": "Open carton",
+      "category": "cargo",
+      "group": "Boxes & freight",
+      "view": [
+        38,
+        35
+      ],
+      "materials": [
+        "sacking"
+      ],
+      "model": "models/p088_open_carton.glb",
+      "triangles": 108,
+      "size_m": [
+        0.712,
+        0.729,
+        0.613
+      ],
+      "parts": 1
+    },
+    {
+      "number": 89,
+      "id": "p089_archive_box",
+      "title": "Archive box",
+      "category": "cargo",
+      "group": "Boxes & freight",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "paint",
+        "sacking"
+      ],
+      "model": "models/p089_archive_box.glb",
+      "triangles": 228,
+      "size_m": [
+        0.455,
+        0.342,
+        0.332
+      ],
+      "parts": 2
+    },
+    {
+      "number": 90,
+      "id": "p090_tin_toolbox",
+      "title": "Tin toolbox",
+      "category": "cargo",
+      "group": "Boxes & freight",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "rubber"
+      ],
+      "model": "models/p090_tin_toolbox.glb",
+      "triangles": 440,
+      "size_m": [
+        0.499,
+        0.27,
+        0.297
+      ],
+      "parts": 2
+    },
+    {
+      "number": 91,
+      "id": "p091_travelling_trunk",
+      "title": "Travelling trunk",
+      "category": "cargo",
+      "group": "Boxes & freight",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "rubber"
+      ],
+      "model": "models/p091_travelling_trunk.glb",
+      "triangles": 512,
+      "size_m": [
+        0.998,
+        0.576,
+        0.597
+      ],
+      "parts": 2
+    },
+    {
+      "number": 92,
+      "id": "p092_wine_barrel",
+      "title": "Wine barrel",
+      "category": "cargo",
+      "group": "Boxes & freight",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p092_wine_barrel.glb",
+      "triangles": 2440,
+      "size_m": [
+        0.682,
+        0.682,
+        0.923
+      ],
+      "parts": 1
+    },
+    {
+      "number": 93,
+      "id": "p093_pickling_tub",
+      "title": "Pickling tub",
+      "category": "cargo",
+      "group": "Boxes & freight",
+      "view": [
+        32,
+        38
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p093_pickling_tub.glb",
+      "triangles": 748,
+      "size_m": [
+        0.638,
+        0.638,
+        0.389
+      ],
+      "parts": 1
+    },
+    {
+      "number": 94,
+      "id": "p094_oil_drum",
+      "title": "Oil drum",
+      "category": "cargo",
+      "group": "Boxes & freight",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "paint"
+      ],
+      "model": "models/p094_oil_drum.glb",
+      "triangles": 1860,
+      "size_m": [
+        0.62,
+        0.62,
+        0.902
+      ],
+      "parts": 1
+    },
+    {
+      "number": 95,
+      "id": "p095_lidded_paint_tin",
+      "title": "Lidded paint tin",
+      "category": "cargo",
+      "group": "Boxes & freight",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "paint"
+      ],
+      "model": "models/p095_lidded_paint_tin.glb",
+      "triangles": 1244,
+      "size_m": [
+        0.309,
+        0.295,
+        0.434
+      ],
+      "parts": 1
+    },
+    {
+      "number": 96,
+      "id": "p096_wicker_hamper",
+      "title": "Wicker hamper",
+      "category": "cargo",
+      "group": "Boxes & freight",
+      "view": [
+        42,
+        36
+      ],
+      "materials": [
+        "oak",
+        "sacking"
+      ],
+      "model": "models/p096_wicker_hamper.glb",
+      "triangles": 6564,
+      "size_m": [
+        0.642,
+        0.642,
+        0.682
+      ],
+      "parts": 2
+    },
+    {
+      "number": 97,
+      "id": "p097_export_pallet",
+      "title": "Export pallet",
+      "category": "cargo",
+      "group": "Boxes & freight",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "oak"
+      ],
+      "model": "models/p097_export_pallet.glb",
+      "triangles": 264,
+      "size_m": [
+        1.2,
+        0.8,
+        0.146
+      ],
+      "parts": 1
+    },
+    {
+      "number": 98,
+      "id": "p098_strapped_cartons",
+      "title": "Strapped cartons",
+      "category": "cargo",
+      "group": "Boxes & freight",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "oak",
+        "paint",
+        "sacking"
+      ],
+      "model": "models/p098_strapped_cartons.glb",
+      "triangles": 1344,
+      "size_m": [
+        1.2,
+        0.8,
+        1.133
+      ],
+      "parts": 2
+    },
+    {
+      "number": 99,
+      "id": "p099_machinery_packing_case",
+      "title": "Machinery packing case",
+      "category": "cargo",
+      "group": "Boxes & freight",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p099_machinery_packing_case.glb",
+      "triangles": 1788,
+      "size_m": [
+        2.44,
+        1.375,
+        1.219
+      ],
+      "parts": 2
+    },
+    {
+      "number": 100,
+      "id": "p100_glass_transport_rack",
+      "title": "Glass transport rack",
+      "category": "cargo",
+      "group": "Boxes & freight",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "china",
+        "oak"
+      ],
+      "model": "models/p100_glass_transport_rack.glb",
+      "triangles": 492,
+      "size_m": [
+        1.982,
+        1.026,
+        1.689
+      ],
+      "parts": 2
+    },
+    {
+      "number": 101,
+      "id": "p101_felled_trunk",
+      "title": "Felled trunk",
+      "category": "timber",
+      "group": "Timber & forestry",
+      "view": [
+        47,
+        23
+      ],
+      "materials": [
+        "bark",
+        "endgrain"
+      ],
+      "model": "models/p101_felled_trunk.glb",
+      "triangles": 236,
+      "size_m": [
+        4.192,
+        0.746,
+        0.577
+      ],
+      "parts": 1
+    },
+    {
+      "number": 102,
+      "id": "p102_sawlog_pyramid",
+      "title": "Sawlog pyramid",
+      "category": "timber",
+      "group": "Timber & forestry",
+      "view": [
+        56,
+        21
+      ],
+      "materials": [
+        "bark",
+        "endgrain"
+      ],
+      "model": "models/p102_sawlog_pyramid.glb",
+      "triangles": 1520,
+      "size_m": [
+        3.948,
+        2.103,
+        1.543
+      ],
+      "parts": 5
+    },
+    {
+      "number": 103,
+      "id": "p103_split_firewood_stack",
+      "title": "Split firewood stack",
+      "category": "timber",
+      "group": "Timber & forestry",
+      "view": [
+        19,
+        17
+      ],
+      "materials": [
+        "bark",
+        "endgrain",
+        "oak"
+      ],
+      "model": "models/p103_split_firewood_stack.glb",
+      "triangles": 6804,
+      "size_m": [
+        2.222,
+        0.547,
+        1.02
+      ],
+      "parts": 1
+    },
+    {
+      "number": 104,
+      "id": "p104_round_woodpile",
+      "title": "Round woodpile",
+      "category": "timber",
+      "group": "Timber & forestry",
+      "view": [
+        28,
+        25
+      ],
+      "materials": [
+        "bark",
+        "endgrain",
+        "oak",
+        "straw"
+      ],
+      "model": "models/p104_round_woodpile.glb",
+      "triangles": 19016,
+      "size_m": [
+        2.573,
+        2.573,
+        1.846
+      ],
+      "parts": 1
+    },
+    {
+      "number": 105,
+      "id": "p105_chopping_block",
+      "title": "Chopping block",
+      "category": "timber",
+      "group": "Timber & forestry",
+      "view": [
+        35,
+        38
+      ],
+      "materials": [
+        "bark",
+        "endgrain",
+        "oak"
+      ],
+      "model": "models/p105_chopping_block.glb",
+      "triangles": 137,
+      "size_m": [
+        0.535,
+        0.537,
+        0.724
+      ],
+      "parts": 1
+    },
+    {
+      "number": 106,
+      "id": "p106_rooted_stump",
+      "title": "Rooted stump",
+      "category": "timber",
+      "group": "Timber & forestry",
+      "view": [
+        41,
+        37
+      ],
+      "materials": [
+        "bark",
+        "endgrain"
+      ],
+      "model": "models/p106_rooted_stump.glb",
+      "triangles": 345,
+      "size_m": [
+        1.238,
+        1.313,
+        0.32
+      ],
+      "parts": 2
+    },
+    {
+      "number": 107,
+      "id": "p107_branch_bundle",
+      "title": "Branch bundle",
+      "category": "timber",
+      "group": "Timber & forestry",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "oak",
+        "sacking"
+      ],
+      "model": "models/p107_branch_bundle.glb",
+      "triangles": 3328,
+      "size_m": [
+        1.501,
+        0.503,
+        0.447
+      ],
+      "parts": 2
+    },
+    {
+      "number": 108,
+      "id": "p108_kindling_basket",
+      "title": "Kindling basket",
+      "category": "timber",
+      "group": "Timber & forestry",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "oak",
+        "sacking"
+      ],
+      "model": "models/p108_kindling_basket.glb",
+      "triangles": 3888,
+      "size_m": [
+        0.646,
+        0.646,
+        0.581
+      ],
+      "parts": 1
+    },
+    {
+      "number": 109,
+      "id": "p109_sawhorse",
+      "title": "Sawhorse",
+      "category": "timber",
+      "group": "Timber & forestry",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p109_sawhorse.glb",
+      "triangles": 124,
+      "size_m": [
+        1.69,
+        0.847,
+        0.957
+      ],
+      "parts": 2
+    },
+    {
+      "number": 110,
+      "id": "p110_plank_stack",
+      "title": "Plank stack",
+      "category": "timber",
+      "group": "Timber & forestry",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "oak"
+      ],
+      "model": "models/p110_plank_stack.glb",
+      "triangles": 1188,
+      "size_m": [
+        3.303,
+        1.147,
+        0.909
+      ],
+      "parts": 1
+    },
+    {
+      "number": 111,
+      "id": "p111_rail_sleepers",
+      "title": "Rail sleepers",
+      "category": "timber",
+      "group": "Timber & forestry",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "oak"
+      ],
+      "model": "models/p111_rail_sleepers.glb",
+      "triangles": 360,
+      "size_m": [
+        2.48,
+        1.147,
+        1.07
+      ],
+      "parts": 1
+    },
+    {
+      "number": 112,
+      "id": "p112_fence_stake_bundle",
+      "title": "Fence stake bundle",
+      "category": "timber",
+      "group": "Timber & forestry",
+      "view": [
+        47,
+        24
+      ],
+      "materials": [
+        "bark",
+        "endgrain",
+        "oak",
+        "sacking"
+      ],
+      "model": "models/p112_fence_stake_bundle.glb",
+      "triangles": 3704,
+      "size_m": [
+        2.047,
+        0.406,
+        0.406
+      ],
+      "parts": 2
+    },
+    {
+      "number": 113,
+      "id": "p113_timber_offcuts",
+      "title": "Timber offcuts",
+      "category": "timber",
+      "group": "Timber & forestry",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "oak"
+      ],
+      "model": "models/p113_timber_offcuts.glb",
+      "triangles": 276,
+      "size_m": [
+        1.252,
+        0.833,
+        0.413
+      ],
+      "parts": 1
+    },
+    {
+      "number": 114,
+      "id": "p114_covered_log_rack",
+      "title": "Covered log rack",
+      "category": "timber",
+      "group": "Timber & forestry",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "bark",
+        "endgrain",
+        "oak"
+      ],
+      "model": "models/p114_covered_log_rack.glb",
+      "triangles": 8060,
+      "size_m": [
+        2.739,
+        0.95,
+        1.821
+      ],
+      "parts": 2
+    },
+    {
+      "number": 115,
+      "id": "p115_wood_cable_reel",
+      "title": "Wood cable reel",
+      "category": "timber",
+      "group": "Timber & forestry",
+      "view": [
+        53,
+        26
+      ],
+      "materials": [
+        "iron",
+        "oak",
+        "rubber"
+      ],
+      "model": "models/p115_wood_cable_reel.glb",
+      "triangles": 5692,
+      "size_m": [
+        1.106,
+        1.394,
+        1.394
+      ],
+      "parts": 2
+    },
+    {
+      "number": 116,
+      "id": "p116_ladder",
+      "title": "Ladder",
+      "category": "timber",
+      "group": "Timber & forestry",
+      "view": [
+        32,
+        16
+      ],
+      "materials": [
+        "oak"
+      ],
+      "model": "models/p116_ladder.glb",
+      "triangles": 156,
+      "size_m": [
+        0.647,
+        0.073,
+        3.31
+      ],
+      "parts": 1
+    },
+    {
+      "number": 117,
+      "id": "p117_folding_stepladder",
+      "title": "Folding stepladder",
+      "category": "timber",
+      "group": "Timber & forestry",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p117_folding_stepladder.glb",
+      "triangles": 168,
+      "size_m": [
+        0.687,
+        1.25,
+        1.921
+      ],
+      "parts": 1
+    },
+    {
+      "number": 118,
+      "id": "p118_hay_wagon_wheel",
+      "title": "Hay wagon wheel",
+      "category": "timber",
+      "group": "Timber & forestry",
+      "view": [
+        27,
+        19
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p118_hay_wagon_wheel.glb",
+      "triangles": 1288,
+      "size_m": [
+        1.362,
+        0.294,
+        1.362
+      ],
+      "parts": 1
+    },
+    {
+      "number": 119,
+      "id": "p119_garden_poles",
+      "title": "Garden poles",
+      "category": "timber",
+      "group": "Timber & forestry",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "oak",
+        "sacking"
+      ],
+      "model": "models/p119_garden_poles.glb",
+      "triangles": 456,
+      "size_m": [
+        1.307,
+        1.337,
+        2.37
+      ],
+      "parts": 1
+    },
+    {
+      "number": 120,
+      "id": "p120_sawmill_cradle",
+      "title": "Sawmill cradle",
+      "category": "timber",
+      "group": "Timber & forestry",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "bark",
+        "endgrain",
+        "iron",
+        "oak"
+      ],
+      "model": "models/p120_sawmill_cradle.glb",
+      "triangles": 200,
+      "size_m": [
+        2.462,
+        1.054,
+        1.285
+      ],
+      "parts": 2
+    },
+    {
+      "number": 121,
+      "id": "p121_coal_pile",
+      "title": "Coal pile",
+      "category": "bulk",
+      "group": "Piles & bulk goods",
+      "view": [
+        34,
+        26
+      ],
+      "materials": [
+        "rock"
+      ],
+      "model": "models/p121_coal_pile.glb",
+      "triangles": 14544,
+      "size_m": [
+        4.852,
+        3.421,
+        1.403
+      ],
+      "parts": 2
+    },
+    {
+      "number": 122,
+      "id": "p122_coal_bunker",
+      "title": "Coal bunker",
+      "category": "bulk",
+      "group": "Piles & bulk goods",
+      "view": [
+        34,
+        26
+      ],
+      "materials": [
+        "iron",
+        "oak",
+        "rock"
+      ],
+      "model": "models/p122_coal_bunker.glb",
+      "triangles": 7968,
+      "size_m": [
+        3.079,
+        1.836,
+        1.38
+      ],
+      "parts": 2
+    },
+    {
+      "number": 123,
+      "id": "p123_coal_scuttle",
+      "title": "Coal scuttle",
+      "category": "bulk",
+      "group": "Piles & bulk goods",
+      "view": [
+        34,
+        26
+      ],
+      "materials": [
+        "iron",
+        "rock"
+      ],
+      "model": "models/p123_coal_scuttle.glb",
+      "triangles": 2776,
+      "size_m": [
+        0.43,
+        0.426,
+        0.507
+      ],
+      "parts": 2
+    },
+    {
+      "number": 124,
+      "id": "p124_briquette_stack",
+      "title": "Briquette stack",
+      "category": "bulk",
+      "group": "Piles & bulk goods",
+      "view": [
+        34,
+        26
+      ],
+      "materials": [
+        "rock"
+      ],
+      "model": "models/p124_briquette_stack.glb",
+      "triangles": 3456,
+      "size_m": [
+        1.392,
+        0.55,
+        0.473
+      ],
+      "parts": 1
+    },
+    {
+      "number": 125,
+      "id": "p125_gravel_windrow",
+      "title": "Gravel windrow",
+      "category": "bulk",
+      "group": "Piles & bulk goods",
+      "view": [
+        34,
+        26
+      ],
+      "materials": [
+        "rock"
+      ],
+      "model": "models/p125_gravel_windrow.glb",
+      "triangles": 29052,
+      "size_m": [
+        6.187,
+        2.468,
+        1.078
+      ],
+      "parts": 3
+    },
+    {
+      "number": 126,
+      "id": "p126_sand_bank",
+      "title": "Sand bank",
+      "category": "bulk",
+      "group": "Piles & bulk goods",
+      "view": [
+        34,
+        26
+      ],
+      "materials": [
+        "earth"
+      ],
+      "model": "models/p126_sand_bank.glb",
+      "triangles": 3816,
+      "size_m": [
+        4.493,
+        3.006,
+        1.473
+      ],
+      "parts": 1
+    },
+    {
+      "number": 127,
+      "id": "p127_crushed_limestone_bay",
+      "title": "Crushed limestone bay",
+      "category": "bulk",
+      "group": "Piles & bulk goods",
+      "view": [
+        34,
+        26
+      ],
+      "materials": [
+        "rock",
+        "stone"
+      ],
+      "model": "models/p127_crushed_limestone_bay.glb",
+      "triangles": 9324,
+      "size_m": [
+        3.382,
+        2.722,
+        1.38
+      ],
+      "parts": 2
+    },
+    {
+      "number": 128,
+      "id": "p128_river_boulders",
+      "title": "River boulders",
+      "category": "bulk",
+      "group": "Piles & bulk goods",
+      "view": [
+        34,
+        26
+      ],
+      "materials": [
+        "rock"
+      ],
+      "model": "models/p128_river_boulders.glb",
+      "triangles": 1620,
+      "size_m": [
+        2.558,
+        1.954,
+        0.629
+      ],
+      "parts": 1
+    },
+    {
+      "number": 129,
+      "id": "p129_excavated_earth",
+      "title": "Excavated earth",
+      "category": "bulk",
+      "group": "Piles & bulk goods",
+      "view": [
+        34,
+        26
+      ],
+      "materials": [
+        "earth",
+        "oak"
+      ],
+      "model": "models/p129_excavated_earth.glb",
+      "triangles": 14296,
+      "size_m": [
+        3.949,
+        2.062,
+        0.75
+      ],
+      "parts": 2
+    },
+    {
+      "number": 130,
+      "id": "p130_brick_rubble",
+      "title": "Brick rubble",
+      "category": "bulk",
+      "group": "Piles & bulk goods",
+      "view": [
+        34,
+        26
+      ],
+      "materials": [
+        "rock",
+        "stone"
+      ],
+      "model": "models/p130_brick_rubble.glb",
+      "triangles": 5508,
+      "size_m": [
+        3.18,
+        1.938,
+        0.643
+      ],
+      "parts": 2
+    },
+    {
+      "number": 131,
+      "id": "p131_ash_heap",
+      "title": "Ash heap",
+      "category": "bulk",
+      "group": "Piles & bulk goods",
+      "view": [
+        34,
+        26
+      ],
+      "materials": [
+        "bark",
+        "earth",
+        "endgrain"
+      ],
+      "model": "models/p131_ash_heap.glb",
+      "triangles": 5284,
+      "size_m": [
+        1.528,
+        1.19,
+        0.253
+      ],
+      "parts": 2
+    },
+    {
+      "number": 132,
+      "id": "p132_slag_mound",
+      "title": "Slag mound",
+      "category": "bulk",
+      "group": "Piles & bulk goods",
+      "view": [
+        34,
+        26
+      ],
+      "materials": [
+        "iron",
+        "rock"
+      ],
+      "model": "models/p132_slag_mound.glb",
+      "triangles": 6336,
+      "size_m": [
+        2.964,
+        2.752,
+        1.304
+      ],
+      "parts": 1
+    },
+    {
+      "number": 133,
+      "id": "p133_scrap_iron_bin",
+      "title": "Scrap iron bin",
+      "category": "bulk",
+      "group": "Piles & bulk goods",
+      "view": [
+        34,
+        26
+      ],
+      "materials": [
+        "iron",
+        "paint"
+      ],
+      "model": "models/p133_scrap_iron_bin.glb",
+      "triangles": 4344,
+      "size_m": [
+        1.95,
+        1.445,
+        1.547
+      ],
+      "parts": 2
+    },
+    {
+      "number": 134,
+      "id": "p134_tyre_dump",
+      "title": "Tyre dump",
+      "category": "bulk",
+      "group": "Piles & bulk goods",
+      "view": [
+        34,
+        26
+      ],
+      "materials": [
+        "paint",
+        "rubber"
+      ],
+      "model": "models/p134_tyre_dump.glb",
+      "triangles": 8400,
+      "size_m": [
+        2.105,
+        2.097,
+        0.859
+      ],
+      "parts": 1
+    },
+    {
+      "number": 135,
+      "id": "p135_broken_paving",
+      "title": "Broken paving",
+      "category": "bulk",
+      "group": "Piles & bulk goods",
+      "view": [
+        34,
+        26
+      ],
+      "materials": [
+        "stone"
+      ],
+      "model": "models/p135_broken_paving.glb",
+      "triangles": 432,
+      "size_m": [
+        1.452,
+        1.054,
+        0.198
+      ],
+      "parts": 1
+    },
+    {
+      "number": 136,
+      "id": "p136_leaf_drift",
+      "title": "Leaf drift",
+      "category": "bulk",
+      "group": "Piles & bulk goods",
+      "view": [
+        34,
+        26
+      ],
+      "materials": [
+        "earth",
+        "paint"
+      ],
+      "model": "models/p136_leaf_drift.glb",
+      "triangles": 8040,
+      "size_m": [
+        2.274,
+        1.644,
+        0.351
+      ],
+      "parts": 2
+    },
+    {
+      "number": 137,
+      "id": "p137_peat_stack",
+      "title": "Peat stack",
+      "category": "bulk",
+      "group": "Piles & bulk goods",
+      "view": [
+        34,
+        26
+      ],
+      "materials": [
+        "earth"
+      ],
+      "model": "models/p137_peat_stack.glb",
+      "triangles": 2304,
+      "size_m": [
+        2.101,
+        0.567,
+        0.75
+      ],
+      "parts": 1
+    },
+    {
+      "number": 138,
+      "id": "p138_sawdust_pile",
+      "title": "Sawdust pile",
+      "category": "bulk",
+      "group": "Piles & bulk goods",
+      "view": [
+        34,
+        26
+      ],
+      "materials": [
+        "earth",
+        "oak"
+      ],
+      "model": "models/p138_sawdust_pile.glb",
+      "triangles": 4464,
+      "size_m": [
+        2.654,
+        2.441,
+        0.844
+      ],
+      "parts": 2
+    },
+    {
+      "number": 139,
+      "id": "p139_skip_of_spoil",
+      "title": "Skip of spoil",
+      "category": "bulk",
+      "group": "Piles & bulk goods",
+      "view": [
+        34,
+        26
+      ],
+      "materials": [
+        "earth",
+        "iron",
+        "paint"
+      ],
+      "model": "models/p139_skip_of_spoil.glb",
+      "triangles": 5912,
+      "size_m": [
+        3.928,
+        1.882,
+        1.672
+      ],
+      "parts": 2
+    },
+    {
+      "number": 140,
+      "id": "p140_potato_clamp",
+      "title": "Potato clamp",
+      "category": "bulk",
+      "group": "Piles & bulk goods",
+      "view": [
+        34,
+        26
+      ],
+      "materials": [
+        "earth",
+        "straw"
+      ],
+      "model": "models/p140_potato_clamp.glb",
+      "triangles": 9192,
+      "size_m": [
+        2.962,
+        1.936,
+        0.655
+      ],
+      "parts": 2
+    },
+    {
+      "number": 141,
+      "id": "p141_rolled_sheet_coil",
+      "title": "Rolled sheet coil",
+      "category": "steelwork",
+      "group": "Steel & construction",
+      "view": [
+        48,
+        26
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p141_rolled_sheet_coil.glb",
+      "triangles": 9976,
+      "size_m": [
+        1.176,
+        1.402,
+        1.514
+      ],
+      "parts": 2
+    },
+    {
+      "number": 142,
+      "id": "p142_i_beam_pack",
+      "title": "I beam pack",
+      "category": "steelwork",
+      "group": "Steel & construction",
+      "view": [
+        55,
+        21
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p142_i_beam_pack.glb",
+      "triangles": 564,
+      "size_m": [
+        3.724,
+        1.217,
+        0.958
+      ],
+      "parts": 2
+    },
+    {
+      "number": 143,
+      "id": "p143_channel_sections",
+      "title": "Channel sections",
+      "category": "steelwork",
+      "group": "Steel & construction",
+      "view": [
+        55,
+        21
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p143_channel_sections.glb",
+      "triangles": 564,
+      "size_m": [
+        3.724,
+        1.217,
+        0.958
+      ],
+      "parts": 2
+    },
+    {
+      "number": 144,
+      "id": "p144_angle_iron_bundle",
+      "title": "Angle iron bundle",
+      "category": "steelwork",
+      "group": "Steel & construction",
+      "view": [
+        55,
+        21
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p144_angle_iron_bundle.glb",
+      "triangles": 384,
+      "size_m": [
+        3.724,
+        1.217,
+        0.538
+      ],
+      "parts": 2
+    },
+    {
+      "number": 145,
+      "id": "p145_round_pipe_pyramid",
+      "title": "Round pipe pyramid",
+      "category": "steelwork",
+      "group": "Steel & construction",
+      "view": [
+        55,
+        21
+      ],
+      "materials": [
+        "iron"
+      ],
+      "model": "models/p145_round_pipe_pyramid.glb",
+      "triangles": 2880,
+      "size_m": [
+        3.74,
+        1.34,
+        1.197
+      ],
+      "parts": 1
+    },
+    {
+      "number": 146,
+      "id": "p146_box_section_bundle",
+      "title": "Box section bundle",
+      "category": "steelwork",
+      "group": "Steel & construction",
+      "view": [
+        55,
+        21
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p146_box_section_bundle.glb",
+      "triangles": 984,
+      "size_m": [
+        3.037,
+        0.851,
+        0.778
+      ],
+      "parts": 2
+    },
+    {
+      "number": 147,
+      "id": "p147_rebar_cage",
+      "title": "Rebar cage",
+      "category": "steelwork",
+      "group": "Steel & construction",
+      "view": [
+        37,
+        23
+      ],
+      "materials": [
+        "iron"
+      ],
+      "model": "models/p147_rebar_cage.glb",
+      "triangles": 1904,
+      "size_m": [
+        3.9,
+        0.701,
+        0.699
+      ],
+      "parts": 2
+    },
+    {
+      "number": 148,
+      "id": "p148_wire_rod_coil",
+      "title": "Wire rod coil",
+      "category": "steelwork",
+      "group": "Steel & construction",
+      "view": [
+        39,
+        43
+      ],
+      "materials": [
+        "iron"
+      ],
+      "model": "models/p148_wire_rod_coil.glb",
+      "triangles": 6096,
+      "size_m": [
+        1.294,
+        1.294,
+        0.468
+      ],
+      "parts": 2
+    },
+    {
+      "number": 149,
+      "id": "p149_stacked_steel_plates",
+      "title": "Stacked steel plates",
+      "category": "steelwork",
+      "group": "Steel & construction",
+      "view": [
+        55,
+        21
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p149_stacked_steel_plates.glb",
+      "triangles": 204,
+      "size_m": [
+        2.421,
+        1.232,
+        0.595
+      ],
+      "parts": 2
+    },
+    {
+      "number": 150,
+      "id": "p150_rail_lengths",
+      "title": "Rail lengths",
+      "category": "steelwork",
+      "group": "Steel & construction",
+      "view": [
+        55,
+        21
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p150_rail_lengths.glb",
+      "triangles": 312,
+      "size_m": [
+        4.677,
+        1.203,
+        0.34
+      ],
+      "parts": 2
+    },
+    {
+      "number": 151,
+      "id": "p151_corrugated_sheets",
+      "title": "Corrugated sheets",
+      "category": "steelwork",
+      "group": "Steel & construction",
+      "view": [
+        55,
+        21
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p151_corrugated_sheets.glb",
+      "triangles": 2616,
+      "size_m": [
+        2.314,
+        1.232,
+        0.443
+      ],
+      "parts": 2
+    },
+    {
+      "number": 152,
+      "id": "p152_cable_tray",
+      "title": "Cable tray",
+      "category": "steelwork",
+      "group": "Steel & construction",
+      "view": [
+        55,
+        21
+      ],
+      "materials": [
+        "iron"
+      ],
+      "model": "models/p152_cable_tray.glb",
+      "triangles": 276,
+      "size_m": [
+        2.573,
+        0.688,
+        0.146
+      ],
+      "parts": 1
+    },
+    {
+      "number": 153,
+      "id": "p153_flanged_elbow",
+      "title": "Flanged elbow",
+      "category": "steelwork",
+      "group": "Steel & construction",
+      "view": [
+        55,
+        21
+      ],
+      "materials": [
+        "iron",
+        "paint"
+      ],
+      "model": "models/p153_flanged_elbow.glb",
+      "triangles": 2372,
+      "size_m": [
+        2.09,
+        0.592,
+        1.217
+      ],
+      "parts": 1
+    },
+    {
+      "number": 154,
+      "id": "p154_valve_spool",
+      "title": "Valve spool",
+      "category": "steelwork",
+      "group": "Steel & construction",
+      "view": [
+        55,
+        21
+      ],
+      "materials": [
+        "iron",
+        "paint"
+      ],
+      "model": "models/p154_valve_spool.glb",
+      "triangles": 1728,
+      "size_m": [
+        2.248,
+        0.592,
+        1.008
+      ],
+      "parts": 2
+    },
+    {
+      "number": 155,
+      "id": "p155_concrete_culverts",
+      "title": "Concrete culverts",
+      "category": "steelwork",
+      "group": "Steel & construction",
+      "view": [
+        55,
+        21
+      ],
+      "materials": [
+        "stone"
+      ],
+      "model": "models/p155_concrete_culverts.glb",
+      "triangles": 1152,
+      "size_m": [
+        2.303,
+        1.806,
+        1.689
+      ],
+      "parts": 1
+    },
+    {
+      "number": 156,
+      "id": "p156_kerbstone_pallet",
+      "title": "Kerbstone pallet",
+      "category": "steelwork",
+      "group": "Steel & construction",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "oak",
+        "stone"
+      ],
+      "model": "models/p156_kerbstone_pallet.glb",
+      "triangles": 456,
+      "size_m": [
+        1.2,
+        0.8,
+        0.902
+      ],
+      "parts": 2
+    },
+    {
+      "number": 157,
+      "id": "p157_hollow_blocks",
+      "title": "Hollow blocks",
+      "category": "steelwork",
+      "group": "Steel & construction",
+      "view": [
+        32,
+        38
+      ],
+      "materials": [
+        "oak",
+        "stone"
+      ],
+      "model": "models/p157_hollow_blocks.glb",
+      "triangles": 3144,
+      "size_m": [
+        1.2,
+        0.8,
+        0.892
+      ],
+      "parts": 2
+    },
+    {
+      "number": 158,
+      "id": "p158_roof_tile_pallet",
+      "title": "Roof tile pallet",
+      "category": "steelwork",
+      "group": "Steel & construction",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "oak",
+        "stone"
+      ],
+      "model": "models/p158_roof_tile_pallet.glb",
+      "triangles": 6744,
+      "size_m": [
+        1.2,
+        0.8,
+        0.705
+      ],
+      "parts": 2
+    },
+    {
+      "number": 159,
+      "id": "p159_pipe_stillage",
+      "title": "Pipe stillage",
+      "category": "steelwork",
+      "group": "Steel & construction",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "oak",
+        "paint"
+      ],
+      "model": "models/p159_pipe_stillage.glb",
+      "triangles": 4104,
+      "size_m": [
+        3.324,
+        1.535,
+        1.39
+      ],
+      "parts": 2
+    },
+    {
+      "number": 160,
+      "id": "p160_scaffold_bay",
+      "title": "Scaffold bay",
+      "category": "steelwork",
+      "group": "Steel & construction",
+      "view": [
+        33,
+        17
+      ],
+      "materials": [
+        "iron",
+        "oak",
+        "paint"
+      ],
+      "model": "models/p160_scaffold_bay.glb",
+      "triangles": 1968,
+      "size_m": [
+        2.906,
+        1.277,
+        3.417
+      ],
+      "parts": 2
+    },
+    {
+      "number": 161,
+      "id": "p161_workshop_bench",
+      "title": "Workshop bench",
+      "category": "yard",
+      "group": "Workshop & yard",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p161_workshop_bench.glb",
+      "triangles": 228,
+      "size_m": [
+        2.039,
+        0.854,
+        0.956
+      ],
+      "parts": 2
+    },
+    {
+      "number": 162,
+      "id": "p162_bench_vice",
+      "title": "Bench vice",
+      "category": "yard",
+      "group": "Workshop & yard",
+      "view": [
+        45,
+        28
+      ],
+      "materials": [
+        "iron",
+        "paint"
+      ],
+      "model": "models/p162_bench_vice.glb",
+      "triangles": 432,
+      "size_m": [
+        0.365,
+        0.254,
+        0.261
+      ],
+      "parts": 2
+    },
+    {
+      "number": 163,
+      "id": "p163_rolling_tool_chest",
+      "title": "Rolling tool chest",
+      "category": "yard",
+      "group": "Workshop & yard",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "rubber"
+      ],
+      "model": "models/p163_rolling_tool_chest.glb",
+      "triangles": 2936,
+      "size_m": [
+        0.892,
+        0.579,
+        0.927
+      ],
+      "parts": 2
+    },
+    {
+      "number": 164,
+      "id": "p164_parts_shelving",
+      "title": "Parts shelving",
+      "category": "yard",
+      "group": "Workshop & yard",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "paint"
+      ],
+      "model": "models/p164_parts_shelving.glb",
+      "triangles": 1416,
+      "size_m": [
+        1.751,
+        0.551,
+        2.081
+      ],
+      "parts": 2
+    },
+    {
+      "number": 165,
+      "id": "p165_locker_bank",
+      "title": "Locker bank",
+      "category": "yard",
+      "group": "Workshop & yard",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "paint"
+      ],
+      "model": "models/p165_locker_bank.glb",
+      "triangles": 684,
+      "size_m": [
+        1.519,
+        0.608,
+        1.931
+      ],
+      "parts": 2
+    },
+    {
+      "number": 166,
+      "id": "p166_sack_trolley",
+      "title": "Sack trolley",
+      "category": "yard",
+      "group": "Workshop & yard",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "rubber"
+      ],
+      "model": "models/p166_sack_trolley.glb",
+      "triangles": 1664,
+      "size_m": [
+        0.708,
+        0.636,
+        1.269
+      ],
+      "parts": 1
+    },
+    {
+      "number": 167,
+      "id": "p167_platform_cart",
+      "title": "Platform cart",
+      "category": "yard",
+      "group": "Workshop & yard",
+      "view": [
+        43,
+        29
+      ],
+      "materials": [
+        "iron",
+        "oak",
+        "paint",
+        "rubber"
+      ],
+      "model": "models/p167_platform_cart.glb",
+      "triangles": 2960,
+      "size_m": [
+        1.441,
+        0.812,
+        1.045
+      ],
+      "parts": 1
+    },
+    {
+      "number": 168,
+      "id": "p168_farm_handcart",
+      "title": "Farm handcart",
+      "category": "yard",
+      "group": "Workshop & yard",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p168_farm_handcart.glb",
+      "triangles": 2260,
+      "size_m": [
+        3.072,
+        1.472,
+        1.209
+      ],
+      "parts": 2
+    },
+    {
+      "number": 169,
+      "id": "p169_hose_reel",
+      "title": "Hose reel",
+      "category": "yard",
+      "group": "Workshop & yard",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "oak",
+        "paint"
+      ],
+      "model": "models/p169_hose_reel.glb",
+      "triangles": 4004,
+      "size_m": [
+        0.719,
+        0.821,
+        0.805
+      ],
+      "parts": 2
+    },
+    {
+      "number": 170,
+      "id": "p170_coiled_rope",
+      "title": "Coiled rope",
+      "category": "yard",
+      "group": "Workshop & yard",
+      "view": [
+        34,
+        42
+      ],
+      "materials": [
+        "sacking"
+      ],
+      "model": "models/p170_coiled_rope.glb",
+      "triangles": 8064,
+      "size_m": [
+        1.145,
+        0.696,
+        0.027
+      ],
+      "parts": 1
+    },
+    {
+      "number": 171,
+      "id": "p171_water_tank",
+      "title": "Water tank",
+      "category": "yard",
+      "group": "Workshop & yard",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "stone"
+      ],
+      "model": "models/p171_water_tank.glb",
+      "triangles": 1556,
+      "size_m": [
+        3.916,
+        1.792,
+        2.212
+      ],
+      "parts": 2
+    },
+    {
+      "number": 172,
+      "id": "p172_wash_basin",
+      "title": "Wash basin",
+      "category": "yard",
+      "group": "Workshop & yard",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "paint"
+      ],
+      "model": "models/p172_wash_basin.glb",
+      "triangles": 912,
+      "size_m": [
+        1.186,
+        0.759,
+        1.18
+      ],
+      "parts": 1
+    },
+    {
+      "number": 173,
+      "id": "p173_zinc_bucket",
+      "title": "Zinc bucket",
+      "category": "yard",
+      "group": "Workshop & yard",
+      "view": [
+        38,
+        31
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p173_zinc_bucket.glb",
+      "triangles": 1456,
+      "size_m": [
+        0.38,
+        0.376,
+        0.544
+      ],
+      "parts": 1
+    },
+    {
+      "number": 174,
+      "id": "p174_watering_can",
+      "title": "Watering can",
+      "category": "yard",
+      "group": "Workshop & yard",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "paint"
+      ],
+      "model": "models/p174_watering_can.glb",
+      "triangles": 1084,
+      "size_m": [
+        0.864,
+        0.384,
+        0.525
+      ],
+      "parts": 1
+    },
+    {
+      "number": 175,
+      "id": "p175_straw_broom",
+      "title": "Straw broom",
+      "category": "yard",
+      "group": "Workshop & yard",
+      "view": [
+        21,
+        13
+      ],
+      "materials": [
+        "oak",
+        "paint",
+        "straw"
+      ],
+      "model": "models/p175_straw_broom.glb",
+      "triangles": 1412,
+      "size_m": [
+        0.359,
+        0.103,
+        1.598
+      ],
+      "parts": 2
+    },
+    {
+      "number": 176,
+      "id": "p176_garden_rake",
+      "title": "Garden rake",
+      "category": "yard",
+      "group": "Workshop & yard",
+      "view": [
+        22,
+        14
+      ],
+      "materials": [
+        "iron",
+        "oak"
+      ],
+      "model": "models/p176_garden_rake.glb",
+      "triangles": 656,
+      "size_m": [
+        0.661,
+        0.075,
+        1.592
+      ],
+      "parts": 2
+    },
+    {
+      "number": 177,
+      "id": "p177_long_handled_spade",
+      "title": "Long handled spade",
+      "category": "yard",
+      "group": "Workshop & yard",
+      "view": [
+        19,
+        15
+      ],
+      "materials": [
+        "iron",
+        "oak",
+        "paint"
+      ],
+      "model": "models/p177_long_handled_spade.glb",
+      "triangles": 524,
+      "size_m": [
+        0.263,
+        0.064,
+        1.758
+      ],
+      "parts": 2
+    },
+    {
+      "number": 178,
+      "id": "p178_cart_axle",
+      "title": "Cart axle",
+      "category": "yard",
+      "group": "Workshop & yard",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "rubber"
+      ],
+      "model": "models/p178_cart_axle.glb",
+      "triangles": 1844,
+      "size_m": [
+        0.868,
+        2.015,
+        0.868
+      ],
+      "parts": 1
+    },
+    {
+      "number": 179,
+      "id": "p179_yard_scales",
+      "title": "Yard scales",
+      "category": "yard",
+      "group": "Workshop & yard",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "oak",
+        "paint"
+      ],
+      "model": "models/p179_yard_scales.glb",
+      "triangles": 652,
+      "size_m": [
+        1.185,
+        0.681,
+        1.485
+      ],
+      "parts": 1
+    },
+    {
+      "number": 180,
+      "id": "p180_drum_trolley",
+      "title": "Drum trolley",
+      "category": "yard",
+      "group": "Workshop & yard",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "rubber"
+      ],
+      "model": "models/p180_drum_trolley.glb",
+      "triangles": 4748,
+      "size_m": [
+        0.914,
+        0.697,
+        1.14
+      ],
+      "parts": 1
+    },
+    {
+      "number": 181,
+      "id": "p181_park_bench",
+      "title": "Park bench",
+      "category": "street",
+      "group": "Street & garden",
+      "view": [
+        29,
+        19
+      ],
+      "materials": [
+        "iron",
+        "oak",
+        "paint"
+      ],
+      "model": "models/p181_park_bench.glb",
+      "triangles": 1148,
+      "size_m": [
+        2.071,
+        0.753,
+        1.052
+      ],
+      "parts": 2
+    },
+    {
+      "number": 182,
+      "id": "p182_backless_platform_seat",
+      "title": "Backless platform seat",
+      "category": "street",
+      "group": "Street & garden",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "oak",
+        "stone"
+      ],
+      "model": "models/p182_backless_platform_seat.glb",
+      "triangles": 108,
+      "size_m": [
+        2.071,
+        0.696,
+        0.513
+      ],
+      "parts": 2
+    },
+    {
+      "number": 183,
+      "id": "p183_picnic_table",
+      "title": "Picnic table",
+      "category": "street",
+      "group": "Street & garden",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "oak"
+      ],
+      "model": "models/p183_picnic_table.glb",
+      "triangles": 228,
+      "size_m": [
+        2.227,
+        1.955,
+        0.866
+      ],
+      "parts": 2
+    },
+    {
+      "number": 184,
+      "id": "p184_cafe_chair",
+      "title": "Cafe chair",
+      "category": "street",
+      "group": "Street & garden",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "paint"
+      ],
+      "model": "models/p184_cafe_chair.glb",
+      "triangles": 300,
+      "size_m": [
+        0.461,
+        0.476,
+        0.909
+      ],
+      "parts": 2
+    },
+    {
+      "number": 185,
+      "id": "p185_cafe_table",
+      "title": "Cafe table",
+      "category": "street",
+      "group": "Street & garden",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "china",
+        "iron",
+        "paint"
+      ],
+      "model": "models/p185_cafe_table.glb",
+      "triangles": 852,
+      "size_m": [
+        0.948,
+        0.948,
+        0.776
+      ],
+      "parts": 1
+    },
+    {
+      "number": 186,
+      "id": "p186_bicycle_rack",
+      "title": "Bicycle rack",
+      "category": "street",
+      "group": "Street & garden",
+      "view": [
+        38,
+        27
+      ],
+      "materials": [
+        "iron"
+      ],
+      "model": "models/p186_bicycle_rack.glb",
+      "triangles": 5512,
+      "size_m": [
+        2.837,
+        0.656,
+        0.631
+      ],
+      "parts": 2
+    },
+    {
+      "number": 187,
+      "id": "p187_road_bollard",
+      "title": "Road bollard",
+      "category": "street",
+      "group": "Street & garden",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "paint"
+      ],
+      "model": "models/p187_road_bollard.glb",
+      "triangles": 60,
+      "size_m": [
+        0.173,
+        0.181,
+        1.086
+      ],
+      "parts": 1
+    },
+    {
+      "number": 188,
+      "id": "p188_chain_posts",
+      "title": "Chain posts",
+      "category": "street",
+      "group": "Street & garden",
+      "view": [
+        29,
+        16
+      ],
+      "materials": [
+        "iron",
+        "paint"
+      ],
+      "model": "models/p188_chain_posts.glb",
+      "triangles": 4716,
+      "size_m": [
+        2.618,
+        0.294,
+        0.975
+      ],
+      "parts": 2
+    },
+    {
+      "number": 189,
+      "id": "p189_street_litter_bin",
+      "title": "Street litter bin",
+      "category": "street",
+      "group": "Street & garden",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "oak",
+        "paint"
+      ],
+      "model": "models/p189_street_litter_bin.glb",
+      "triangles": 1072,
+      "size_m": [
+        0.564,
+        0.564,
+        0.837
+      ],
+      "parts": 2
+    },
+    {
+      "number": 190,
+      "id": "p190_galvanised_dustbin",
+      "title": "Galvanised dustbin",
+      "category": "street",
+      "group": "Street & garden",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron"
+      ],
+      "model": "models/p190_galvanised_dustbin.glb",
+      "triangles": 1860,
+      "size_m": [
+        0.7,
+        0.568,
+        0.926
+      ],
+      "parts": 1
+    },
+    {
+      "number": 191,
+      "id": "p191_post_box",
+      "title": "Post box",
+      "category": "street",
+      "group": "Street & garden",
+      "view": [
+        28,
+        17
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "stone"
+      ],
+      "model": "models/p191_post_box.glb",
+      "triangles": 528,
+      "size_m": [
+        0.699,
+        0.562,
+        1.719
+      ],
+      "parts": 2
+    },
+    {
+      "number": 192,
+      "id": "p192_public_telephone",
+      "title": "Public telephone",
+      "category": "street",
+      "group": "Street & garden",
+      "view": [
+        31,
+        17
+      ],
+      "materials": [
+        "iron",
+        "paint",
+        "rubber",
+        "stone"
+      ],
+      "model": "models/p192_public_telephone.glb",
+      "triangles": 860,
+      "size_m": [
+        0.824,
+        0.721,
+        1.943
+      ],
+      "parts": 2
+    },
+    {
+      "number": 193,
+      "id": "p193_drinking_fountain",
+      "title": "Drinking fountain",
+      "category": "street",
+      "group": "Street & garden",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "stone"
+      ],
+      "model": "models/p193_drinking_fountain.glb",
+      "triangles": 524,
+      "size_m": [
+        0.726,
+        0.726,
+        1.149
+      ],
+      "parts": 2
+    },
+    {
+      "number": 194,
+      "id": "p194_concrete_flower_box",
+      "title": "Concrete flower box",
+      "category": "street",
+      "group": "Street & garden",
+      "view": [
+        29,
+        25
+      ],
+      "materials": [
+        "earth",
+        "paint",
+        "stone"
+      ],
+      "model": "models/p194_concrete_flower_box.glb",
+      "triangles": 14824,
+      "size_m": [
+        1.557,
+        0.657,
+        1.03
+      ],
+      "parts": 2
+    },
+    {
+      "number": 195,
+      "id": "p195_geranium_pot",
+      "title": "Geranium pot",
+      "category": "street",
+      "group": "Street & garden",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "earth",
+        "paint",
+        "stone"
+      ],
+      "model": "models/p195_geranium_pot.glb",
+      "triangles": 5078,
+      "size_m": [
+        0.498,
+        0.498,
+        0.815
+      ],
+      "parts": 2
+    },
+    {
+      "number": 196,
+      "id": "p196_market_awning_stall",
+      "title": "Market awning stall",
+      "category": "street",
+      "group": "Street & garden",
+      "view": [
+        36,
+        19
+      ],
+      "materials": [
+        "oak",
+        "sacking"
+      ],
+      "model": "models/p196_market_awning_stall.glb",
+      "triangles": 900,
+      "size_m": [
+        2.817,
+        1.854,
+        2.584
+      ],
+      "parts": 2
+    },
+    {
+      "number": 197,
+      "id": "p197_striped_parasol",
+      "title": "Striped parasol",
+      "category": "street",
+      "group": "Street & garden",
+      "view": [
+        29,
+        19
+      ],
+      "materials": [
+        "iron",
+        "oak",
+        "sacking",
+        "stone"
+      ],
+      "model": "models/p197_striped_parasol.glb",
+      "triangles": 1016,
+      "size_m": [
+        2.518,
+        2.518,
+        2.576
+      ],
+      "parts": 2
+    },
+    {
+      "number": 198,
+      "id": "p198_clothesline",
+      "title": "Clothesline",
+      "category": "street",
+      "group": "Street & garden",
+      "view": [
+        33,
+        17
+      ],
+      "materials": [
+        "oak",
+        "paint",
+        "sacking"
+      ],
+      "model": "models/p198_clothesline.glb",
+      "triangles": 468,
+      "size_m": [
+        3.654,
+        1.347,
+        2.211
+      ],
+      "parts": 2
+    },
+    {
+      "number": 199,
+      "id": "p199_tree_guard",
+      "title": "Tree guard",
+      "category": "street",
+      "group": "Street & garden",
+      "view": [
+        32,
+        23
+      ],
+      "materials": [
+        "iron",
+        "paint"
+      ],
+      "model": "models/p199_tree_guard.glb",
+      "triangles": 3168,
+      "size_m": [
+        1.242,
+        1.242,
+        1.934
+      ],
+      "parts": 1
+    },
+    {
+      "number": 200,
+      "id": "p200_village_well",
+      "title": "Village well",
+      "category": "street",
+      "group": "Street & garden",
+      "view": [
+        32,
+        21
+      ],
+      "materials": [
+        "bark",
+        "endgrain",
+        "iron",
+        "oak",
+        "sacking",
+        "stone"
+      ],
+      "model": "models/p200_village_well.glb",
+      "triangles": 5684,
+      "size_m": [
+        2.226,
+        1.572,
+        2.04
+      ],
+      "parts": 2
+    }
+  ]
+}

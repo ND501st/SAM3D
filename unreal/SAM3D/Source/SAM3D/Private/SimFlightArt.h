@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "UObject/WeakObjectPtr.h"
 
 class UStaticMeshComponent;
 class UProceduralMeshComponent;

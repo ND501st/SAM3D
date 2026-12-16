@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pannonia · 200 scenery objects</title>
+<style>
+*{box-sizing:border-box}
+:root{--paper:#f6f3ec;--ink:#213731;--red:#a34223;--dim:#51615c;--line:#bcbeb6}
+body{margin:0 auto;max-width:1920px;padding:0 4vw 5vh;background:var(--paper);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,Arial,sans-serif}
+a,button{color:inherit;cursor:pointer}button,input{font:inherit;border:none;background:none;padding:0}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-offset:3px}
+header,nav,footer,.actions,.bar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+header{padding:34px 0 20px;border-bottom:2px solid var(--ink);align-items:flex-end}
+header a{margin-left:18px}header a:first-child{margin:0}
+small,.num{font-size:.76rem;letter-spacing:.12em;font-weight:700;color:var(--red);font-variant-numeric:tabular-nums}
+small:before{content:"";display:inline-block;width:24px;height:7px;background:var(--red);margin-right:12px}
+h1,h2{font:normal clamp(48px,7vw,100px)/1.1 Georgia,serif;letter-spacing:-.045em;margin:5px 0 0}
+h1 i{font:normal 18px Arial;letter-spacing:0;color:var(--dim);margin-left:16px;white-space:nowrap}
+a{text-underline-offset:5px;text-decoration-color:var(--line)}
+a:hover{color:var(--red);text-decoration-color:currentColor}
+nav{background:var(--paper);padding:18px 0;position:sticky;top:0;z-index:1}
+#tabs{display:flex;flex-wrap:wrap;gap:4px 19px;flex:1 1 770px}
+#tabs button{padding:5px 0;border-bottom:2px solid transparent}
+#tabs [aria-pressed=true]{color:var(--red);border-color:currentColor;font-weight:600}
+input{border-bottom:1px solid var(--line);padding:6px;color:var(--ink);width:min(322px,100%)}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:30px 17px}
+main button{text-align:left;line-height:1.25}
+main img{width:100%;display:block;margin:0 0 11px;aspect-ratio:5/4}
+main button:hover img{box-shadow:0 0 0 2px var(--red)}
+main b{font-weight:600}main .num{margin-right:11px}
+main span:last-child{display:block;margin:5px 0 0 40px;color:var(--dim);font-size:.87rem}
+footer{margin-top:36px;padding:15px 0;border-top:1px solid var(--ink);font-size:.88rem;color:var(--dim)}
+dialog{background:var(--paper);color:var(--ink);padding:20px;width:min(800px,95vw);max-height:95vh;border:none}
+dialog::backdrop{background:#142622bb}dialog img{display:block;width:100%;height:min(49vh,555px);object-fit:contain;background:#bfbbb5}
+.bar{margin-bottom:14px}dialog h2{font-size:clamp(28px,4vw,48px);margin:18px 0 6px}
+#meta{margin:0 0 18px;color:var(--dim)}.actions{padding-top:15px;border-top:1px solid var(--line)}
+.actions a:last-child{display:inline-block;background:var(--ink);color:var(--paper);padding:9px 16px;text-decoration:none}
+.actions button+button{margin-left:20px}
+@media(max-width:830px){nav{position:static}h1 i{display:block;margin:9px 0 0;font-size:15px}header a{font-size:14px}#tabs{gap:4px 12px}}
+</style>
+<header><div><small>SAM3D &nbsp; / &nbsp; SCENERY &nbsp; / &nbsp; 1985</small><h1>Pannonia<i>200 scenery objects</i></h1></div>
+<div><a href="renders/Farmyard.png">Farmyard</a><a href="renders/Market.png">Market</a><a href="renders/Stockyard.png">Stockyard</a><a href="renders/gallery.png">Scale comparison</a><a href="Objects.jpg">All 200</a><a href="Pannonia-Props.blend" download>Blender file ↓</a></div></header>
+<nav><div id="tabs"></div><input id="search" type="search" placeholder="Find an object, material or number" aria-label="Find an object, material or number"></nav>
+<main></main><p id="empty" hidden>No matches. Try a different search or category.</p>
+<footer><span id="total" aria-live="polite"></span><span>Overall dimensions in metres · Individual views scaled to fit</span></footer>
+<dialog aria-labelledby="title"><div class="bar"><span class="num" id="serial"></span><button id="close">Close ×</button></div>
+<img id="preview" alt=""><h2 id="title"></h2><p id="meta"></p>
+<div class="actions"><div><button id="prev">← Previous</button><button id="next">Next →</button></div><a id="render">Full render</a><a id="download" download>GLB ↓</a></div></dialog>
+<script>
+const entries=/*MODELS*/;
+const $=s=>document.querySelector(s);
+const groups=/*GROUPS*/;
+const imageOf=m=>'data:image/jpeg;base64,'+m.thumb;
+const label=m=>String(m.number).padStart(3,'0');
+const norm=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+let kind='all',results=entries,selection=0;
+for(const [key,name] of Object.entries(groups)){
+ const b=document.createElement('button'); b.textContent=name; b.dataset.key=key;
+ b.onclick=()=>{kind=key;refresh();window.scrollTo(0,0)};$('#tabs').append(b);
+}
+function refresh(){
+ const q=norm($('#search').value.trim()).split(/\s+/);
+ results=entries.filter(m=>(kind==='all'||kind===m.category)&&q.every(t=>norm([label(m),m.title,m.group,m.category,m.materials.join(" "),m.id].join(' ')).includes(t)));
+ for(const b of $('#tabs').children)b.setAttribute('aria-pressed',b.dataset.key===kind);
+ $('main').replaceChildren();
+ results.forEach((m,i)=>{
+  const b=document.createElement('button'),pic=new Image(),n=document.createElement('span'),title=document.createElement('b'),place=document.createElement('span');
+  pic.alt='';pic.loading='lazy';pic.src=imageOf(m);n.className='num';n.textContent=label(m);
+  title.textContent=m.title;place.textContent=m.group;
+  b.append(pic,n,title,place);b.onclick=()=>{detail(i);$('dialog').showModal()};$('main').append(b);
+ });
+ $('#empty').hidden=!!results.length;$('#total').textContent=results.length+' of '+entries.length+' objects';
+}
+function detail(i){
+ selection=(i+results.length)%results.length;const m=results[selection];
+ $('#preview').src=imageOf(m);$('#preview').alt=m.title;
+ $('#title').textContent=m.title;$('#serial').textContent=label(m)+'   /   '+groups[m.category].toUpperCase();
+ $('#meta').textContent=[m.group,m.size_m.map(x=>x.toFixed(1)).join(' × ')+' m',m.triangles.toLocaleString()+' triangles',m.parts+(m.parts===1?' part':' parts'),m.materials.join(', ')].join('   ·   ');
+ $('#render').href='renders/'+m.id+'.png';$('#download').href=m.model;
+}
+$('#close').onclick=()=>$('dialog').close();
+$('#prev').onclick=()=>detail(selection-1);$('#next').onclick=()=>detail(selection+1);
+$('dialog').onkeydown=e=>{if(e.key==='ArrowLeft')detail(selection-1);if(e.key==='ArrowRight')detail(selection+1)};
+$('#search').oninput=refresh;refresh();
+</script>
+</html>

@@ -353,7 +353,7 @@ public:
             if (mapgeo::InPolygon(l.points, e, n)) return "lake";
         }
         for (const MapLineDef& r : def_.ground.rivers) {
-            if (mapgeo::DistToLine(r.points, e, n) < 0.5 * r.width_m) return "river";
+            if (mapgeo::DistToLine(r.points, e, n, 0.5 * r.width_m) < 0.5 * r.width_m) return "river";
         }
         for (const MapPolygonDef& m : def_.ground.marshes) {
             if (mapgeo::InPolygon(m.points, e, n)) return "marsh";

@@ -219,11 +219,74 @@ inline bool LoadClutterRecipes(const std::string& dir, const GroundLayerRules& l
     return true;
 }
 
+// One worker and one immutable set of map inputs per window. Cache the recipe
+// results before camera-dependent falloff, so crossing a cell boundary or
+// reversing direction gives exactly the same plants as a fresh query.
+class ClutterWindow {
+    struct Cell {
+        std::int64_t x = 0, y = 0;
+        bool valid = false;
+        std::vector<RecipeCandidate> candidates;
+    };
+    std::vector<Cell> cells_;
+    std::array<const void*, 4> inputs_{};
+    std::int64_t stride_ = 0;
+    int day_ = 0;
+    std::size_t slots_ = 0;
+
+public:
+    static constexpr std::size_t kCapacity = (16u * 1024u * 1024u) / sizeof(RecipeCandidate);
+    std::size_t hits = 0, misses = 0;
+    std::size_t Bytes() const { return slots_ * sizeof(RecipeCandidate); }
+
+    void Begin(const ClutterRules& rules, const CoverRaster& cover, const DressingRules& dressing,
+               const GroundLayerRules& layers, int day) {
+        hits = misses = 0;
+        const std::array<const void*, 4> inputs{{&rules, &cover, &dressing, &layers}};
+        // More cells than a row can touch. Very fine grids may evict early.
+        const auto side = static_cast<std::int64_t>(std::min(128., 2. + std::ceil(2. * rules.ring_m / rules.cell_m)));
+        if (day == day_ && inputs == inputs_ && side == stride_) return;
+        day_ = day;
+        inputs_ = inputs;
+        stride_ = side;
+        cells_.clear();
+        cells_.resize(static_cast<std::size_t>(side * side));
+        slots_ = 0;
+    }
+
+    template<class Generate>
+    const std::vector<RecipeCandidate>& Get(std::int64_t x, std::int64_t y, std::vector<RecipeCandidate>& scratch, Generate generate) {
+        const auto wrap = [&](std::int64_t i) { return (i % stride_ + stride_) % stride_; };
+        auto& cell = cells_[static_cast<std::size_t>(wrap(y) * stride_ + wrap(x))];
+        if (cell.valid && cell.x == x && cell.y == y) {
+            ++hits;
+            return cell.candidates;
+        }
+        ++misses;
+        slots_ -= cell.candidates.capacity();
+        cell.valid = false;
+        cell.candidates.clear();
+        generate(cell.candidates);
+        if (slots_ + cell.candidates.capacity() > kCapacity) {
+            // An unusually dense cell still renders. Do not grow the cache for it.
+            scratch = std::move(cell.candidates);
+            std::vector<RecipeCandidate>().swap(cell.candidates);
+            return scratch;
+        }
+        slots_ += cell.candidates.capacity();
+        cell.x = x;
+        cell.y = y;
+        cell.valid = true;
+        return cell.candidates;
+    }
+};
+
 // The plants of the ring round (east, north) on the day: the cells whose centres lie within ring_m, each plant a recipe's
 // candidate (the recipe of the layer under it, in its band) kept by its threshold under the ring's falloff. Appends to
 // `out`.
 inline void ClutterAround(const ClutterRules& rules, const CoverRaster& cover, const DressingRules& dressing, const GroundLayerRules& layers,
-                          int day_of_year, double east_m, double north_m, std::vector<ClutterPlant>& out) {
+                          int day_of_year, double east_m, double north_m, std::vector<ClutterPlant>& out, ClutterWindow* window = nullptr) {
+    if (window) window->Begin(rules, cover, dressing, layers, day_of_year);
     using clutter_detail::Unit;
     const double cell = rules.cell_m;
     const std::int64_t c0 = static_cast<std::int64_t>(std::floor((east_m - rules.ring_m) / cell));
@@ -248,9 +311,16 @@ inline void ClutterAround(const ClutterRules& rules, const CoverRaster& cover, c
         for (std::int64_t cx = c0; cx <= c1; ++cx) {
             const double ce = (static_cast<double>(cx) + 0.5) * cell, cn = (static_cast<double>(cy) + 0.5) * cell;
             if (std::hypot(ce - east_m, cn - north_m) > rules.ring_m + cell) continue;
-            found.clear();
-            RecipeCandidates(rules.recipes, cover, dressing, layers, day_of_year, cx, cy, cell, keep, found);
-            for (const RecipeCandidate& c : found) {
+            const auto generate = [&](std::vector<RecipeCandidate>& candidates) {
+                RecipeCandidates(rules.recipes, cover, dressing, layers, day_of_year, cx, cy, cell,
+                                 [](double, double, double) { return true; }, candidates);
+            };
+            if (!window) {
+                found.clear();
+                RecipeCandidates(rules.recipes, cover, dressing, layers, day_of_year, cx, cy, cell, keep, found);
+            }
+            const auto& candidates = window ? window->Get(cx, cy, found, generate) : found;
+            for (const RecipeCandidate& c : candidates) {
                 if (c.kind < 0 || static_cast<std::size_t>(c.kind) >= rules.kinds.size()) continue;
                 const ClutterKind& kind = rules.kinds[static_cast<std::size_t>(c.kind)];
                 const double dp = std::hypot(c.east_m - east_m, c.north_m - north_m);

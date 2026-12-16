@@ -84,7 +84,7 @@
       "id": "p14_river_bank",
       "name": "River bank with reeds",
       "anchor": { "kind": "river", "river": "rava", "close_km": [16.0, -10.0], "side_m": 60 },
-      "turn_deg": 90,
+      "turn_deg": 64,
       "photos": ["P26"],
       "must_see": "A reed belt 1-5 m wide, reeds 2-4 m tall, willows on the bank."
     },

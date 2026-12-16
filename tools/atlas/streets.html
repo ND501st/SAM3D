@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pannonia | Streets and crossings</title>
+<style>
+*{box-sizing:border-box}
+body{background:#0d2728;color:#eeeadd;font:15px/1.55 system-ui;margin:0}
+main{width:min(100% - 44px,1420px);margin:0 auto;padding:28px 0}
+header,nav,footer,.row{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
+small,dt{font:bold 11px/1.4 system-ui;letter-spacing:2px;text-transform:uppercase;color:#e7bf86}
+h1,h2{margin:6px 0;font:clamp(30px,3.3vw,58px)/1.08 Georgia}
+h2{font-size:clamp(24px,2.5vw,37px)}
+a{color:inherit;text-underline-offset:4px}header{margin-bottom:18px}
+figure{margin:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(236px,21vw,288px);gap:22px}
+figure>a{display:block;background:#132f2e;align-self:start}
+#plate{width:100%;display:block;aspect-ratio:16/9;object-fit:contain}
+button{font:inherit;padding:7px 12px;background:#163a38;color:#eeeadd;border:1px solid #51716a;border-radius:4px;cursor:pointer}
+button:hover{background:#39625a}button[aria-pressed=true]{color:#183733;background:#f2d59e}
+button:focus-visible,a:focus-visible{outline:3px solid #e7bf86;outline-offset:2px}
+#note{color:#cbdbcc;margin:16px 0}
+figcaption{padding:6px 0;display:flex;flex-direction:column;align-items:start}
+#states{display:flex;flex-wrap:wrap;gap:7px;margin:4px 0 20px}
+footer{margin-top:auto;width:100%;font-variant-numeric:tabular-nums}
+nav{gap:8px;display:grid;grid-template-columns:repeat(8,1fr);margin:22px 0 12px}
+nav button{padding:4px;color:#bcd0c6;background:none;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;border-color:transparent}
+nav img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;margin-bottom:5px}
+#hint{font-size:13px;color:#afc7b7}
+@media(max-width:930px){figure{grid-template-columns:1fr;gap:12px}nav{grid-template-columns:repeat(4,1fr)}#note{margin:6px 0}footer{margin-top:14px}}
+@media(max-width:530px){main{width:calc(100% - 26px)}nav{grid-template-columns:repeat(3,1fr)}}
+</style>
+<main>
+<header><div><small>Pannonia &nbsp; / &nbsp; October 1985</small><h1>Streets and crossings</h1></div><a href="Pannonia-Towns.html">Explore the 57 town plans ↗</a></header>
+<figure>
+<a id="full" title="Open the original Unreal capture"><img id="plate" alt=""></a>
+<figcaption aria-live="polite">
+<small id="district"></small><h2 id="title"></h2><p id="note"></p>
+<div id="states"></div>
+<footer><button id="prev" aria-label="Previous view">←</button><span id="number"></span><button id="next" aria-label="Next view">→</button></footer>
+</figcaption>
+</figure>
+<nav aria-label="Select view"></nav>
+<div class="row" id="hint"><span>Use the arrow keys to move through the views. Select the main image to see it at full resolution.</span><span>Unreal Engine 5.8 · 1280 × 720</span></div>
+</main>
+<script>
+const road="The kerbs and deck follow the bend in the road. Switch between open and destroyed for the same view, then inspect the restored span from the river.";
+const rail="The railway has its own ballast bed, sleepers and rails. Inspect the missing track and separated ends in the destroyed view.";
+const views=[
+ ["road_open","Road · open","Rava crossing","Road bridge",road],
+ ["road_closed","Road · destroyed","Rava crossing","Road bridge",road],
+ ["road_reopened","Road · restored","Rava crossing","Road bridge",road],
+ ["rail_open","Rail · open","Rava crossing","Rail bridge",rail],
+ ["rail_closed","Rail · destroyed","Rava crossing","Rail bridge",rail],
+ ["market","Market","Kesmark","The market street","Shop fronts face a long open space. Smaller garden plots and later housing sit behind the first row."],
+ ["kesmark","Kesmark","Market town","Kesmark","The old centre sits on the main road. The large housing estate breaks away from the grain of the earlier town."],
+ ["vrbice","Vrbice","Street village","Vrbice","Gabled houses line a single main street. A shorter rear lane leaves open land behind the last occupied plots."],
+ ["green","Polany","Village green","Polany","A lane divides around a long central green. The parish building gives the two sides of the village a shared focus."],
+ ["station","Station","Kesmark","The station","A passenger forecourt, platform and separate goods shed organise the railway frontage."],
+ ["sugar","Sugar works","Kesmark","The sugar works","Parallel sheds form two working fronts. Follow the service yard between the staggered rows."],
+ ["works","Factory","Industry","Production halls","Look for a central yard and return lane, with the stack separated from the production bays."],
+ ["capital","Capital","River city","The capital","The two banks develop at different densities. The main routes set the direction of streets near the river."],
+ ["estate","Housing estate","The capital","New estates","Apartment slabs and point blocks meet the pitched roofs and smaller plots of the earlier suburbs."],
+ ["varosd","Varosd","Regional city","Varosd","Changes in street direction separate the older centre from later detached housing and the estate."],
+ ["tiszavar","Tiszavar","Industrial town","Tiszavar","Parallel production-era housing rows give the workers’ estate a different rhythm from the market towns."]
+];
+const el=id=>document.getElementById(id),nav=document.querySelector("nav"),file=i=>"urban/shots/"+views[i][0]+".png";
+let index=0;
+function button(i,label,parent){
+ const b=document.createElement("button");
+ b.type="button";b.textContent=label;b.onclick=()=>go(i);
+ parent.append(b);return b;
+}
+views.forEach((v,i)=>{
+ const b=button(i,v[1],nav),img=document.createElement("img");
+ img.alt="";img.src=file(i);b.prepend(img);
+});
+function go(i){
+ index=(i+views.length)%views.length;
+ const v=views[index];
+ el("plate").alt=v[1]+" — "+v[3];el("plate").src=el("full").href=file(index);
+ ["district","title","note"].forEach((key,j)=>el(key).textContent=v[j+2]);
+ el("number").textContent=(index+1)+" / "+views.length;
+ Array.from(nav.children).forEach((btn,j)=>btn.setAttribute("aria-pressed",j===index));
+ const states=el("states");
+ states.replaceChildren();
+ if(index<5){
+   for(const j of index<3?[0,1,2]:[3,4])
+     button(j,["Open","Destroyed","Restored","Open","Destroyed"][j],states).setAttribute("aria-pressed",j===index);
+ }
+ location.hash=v[0];
+}
+function restore(){go(Math.max(0,views.findIndex(v=>v[0]===location.hash.slice(1))))}
+window.onhashchange=()=>{if(location.hash.slice(1)!==views[index][0])restore()};
+el("prev").onclick=()=>go(index-1);el("next").onclick=()=>go(index+1);
+window.onkeydown=e=>{if(e.key==="ArrowLeft")go(index-1);else if(e.key==="ArrowRight")go(index+1)};
+restore();
+</script>
+</html>

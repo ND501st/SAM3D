@@ -8,9 +8,8 @@ the default material. The flags belong to the master; each instance is updated a
 every launch. The masters are tools/ue_build_tree_material.py's; this keeps the existing assets (and their instances'
 parents).
 
-Headless, with the editor closed (from PowerShell):
-    & 'D:\\UE_5.8\\Engine\\Binaries\\Win64\\UnrealEditor-Cmd.exe' C:\\dev\\SAM3D-wt\\terrain\\unreal\\SAM3D\\SAM3D.uproject `
-        -run=pythonscript -script=C:\\dev\\SAM3D-wt\\terrain\\tools\\ue_fix_map_material_usage.py -unattended -nosplash -nullrhi
+With the editor closed, run UnrealEditor-Cmd on the project from the root
+with -run=pythonscript, -script=<absolute path to this script>, -unattended and -nullrhi.
 """
 import unreal
 
@@ -18,6 +17,7 @@ MAP = '/Game/SAM3D/Map'
 # master: the flags it needs (each is a UMaterial editor property)
 MASTERS = {
     'M_SimFoliage': ('used_with_nanite', 'used_with_instanced_static_meshes'),
+    'M_SimGrass': ('used_with_nanite', 'used_with_instanced_static_meshes'),
     'M_SimMapVertexColor': ('used_with_nanite', 'used_with_instanced_static_meshes'),
     'M_SimMapClutter': ('used_with_nanite', 'used_with_instanced_static_meshes'),
     'M_SimMapTree': ('used_with_nanite', 'used_with_instanced_static_meshes'),  # the procedural trees' season tint

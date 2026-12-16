@@ -294,12 +294,33 @@ private:
         }
     }
 
+    // The close row models turn green and dry by parcel. Use the same
+    // state for their distant surface, preserving the species variation.
+    std::array<float,3> FieldTone(std::uint64_t field_id) const {
+        const int crop = CropOf(dressing_, field_id);
+        auto rgb = layers_.BlockTone(crop);
+        const int layer = layers_.LayerOnDay(Cover::Field, crop, field_id, day_);
+        if (layer >= 0 && static_cast<std::size_t>(layer) < layers_.layers.size()) {
+            const auto& id = layers_.layers[static_cast<std::size_t>(layer)].id;
+            if (id == "maize" || id == "sunflower") {
+                const float light = id == "sunflower" ? 1.52f : 1.f;
+                rgb[0] *= .29f * light;
+                rgb[1] *= .83f * light;
+                rgb[2] *= .45f * light;
+            } else if (id == "wheat") {
+                rgb[0] *= 1.18f;
+                rgb[1] *= 1.09f;
+                rgb[2] *= .85f;
+            }
+        }
+        return rgb;
+    }
     void AddPrism(TriMesh& m, const std::vector<std::array<double, 2>>& poly, double stand, const FieldCell& field, const std::array<float, 3>& top_colour,
                   const std::array<float, 3>& side_colour, std::vector<std::array<float, 2>>* uvs) const {
         if (stand <= 0.0 || poly.size() < 3) return;
         // The field's own shade, and its crop's tone (GroundLayerRules::BlockTone: dry sunflower darker than dry maize).
         const float shade = static_cast<float>(0.9 + 0.2 * Unit24(Hash32(static_cast<std::uint32_t>(field.id >> 32) ^ 0x5EEDu)));
-        const std::array<float, 3> tone = layers_.BlockTone(CropOf(dressing_, field.id));
+        const std::array<float, 3> tone = FieldTone(field.id);
         const std::array<float, 3> top{top_colour[0] * shade * tone[0], top_colour[1] * shade * tone[1], top_colour[2] * shade * tone[2]};
         const std::array<float, 3> side{side_colour[0] * shade * tone[0], side_colour[1] * shade * tone[1], side_colour[2] * shade * tone[2]};
         const auto vertex = [&](double e, double n, double z, const Vec3& normal, const std::array<float, 3>& colour, double u, double v) {

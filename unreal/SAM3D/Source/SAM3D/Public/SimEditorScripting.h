@@ -5,9 +5,9 @@
 #include "SimEditorScripting.generated.h"
 
 class UStaticMesh;
+class UStaticMeshComponent;
 class UTexture2D;
 class UTexture2DArray;
-class UStaticMeshComponent;
 
 /**
  * Asset settings the import scripts (tools/ue_import_*.py) need and the editor's Python can't reach from a commandlet:
@@ -35,6 +35,10 @@ public:
 	/** A mesh's distance field resolution scale (-1 if it has none to read). */
 	UFUNCTION(BlueprintCallable, Category = "SAM3D|Editor")
 	static float GetDistanceFieldScale(UStaticMesh* Mesh);
+
+	/** Discard the local reimport history of the generated leaf atlas. Its source is the procedural recipe. */
+	UFUNCTION(BlueprintCallable, Category = "SAM3D|Editor")
+	static bool FinalizeFoliageAtlas(UTexture2D* Texture);
 
 	/** A texture array asset at a package path (/Game/...), its slices the textures in order, built and marked dirty
 	 *  for the caller to save (roadmap T1: the ground's layers, tools/ue_build_ground_material.py). An asset already

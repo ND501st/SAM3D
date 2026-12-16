@@ -27,6 +27,27 @@
           "per_ha": 8000,
           "kappa_per_ha": 1200,
           "spread_m": 0.8
+        },
+        {
+          "kind": "litter",
+          "process": "thomas",
+          "per_ha": 2100,
+          "kappa_per_ha": 1150,
+          "spread_m": 1.45
+        },
+        {
+          "kind": "fern",
+          "process": "thomas",
+          "per_ha": 1500,
+          "kappa_per_ha": 240,
+          "spread_m": 1.2
+        },
+        {
+          "kind": "herb",
+          "process": "thomas",
+          "per_ha": 1100,
+          "kappa_per_ha": 160,
+          "spread_m": 0.8
         }
       ]
     },
@@ -42,6 +63,20 @@
           "per_ha": 5000,
           "kappa_per_ha": 400,
           "spread_m": 1.5
+        },
+        {
+          "kind": "litter",
+          "process": "thomas",
+          "per_ha": 11800,
+          "kappa_per_ha": 1680,
+          "spread_m": 1.25
+        },
+        {
+          "kind": "fern",
+          "process": "thomas",
+          "per_ha": 3240,
+          "kappa_per_ha": 240,
+          "spread_m": 1.2
         }
       ]
     },
@@ -54,6 +89,20 @@
           "per_ha": 1500,
           "kappa_per_ha": 100,
           "spread_m": 2.0
+        },
+        {
+          "kind": "litter",
+          "process": "thomas",
+          "per_ha": 11800,
+          "kappa_per_ha": 1680,
+          "spread_m": 1.25
+        },
+        {
+          "kind": "fern",
+          "process": "thomas",
+          "per_ha": 3240,
+          "kappa_per_ha": 240,
+          "spread_m": 1.2
         }
       ]
     }

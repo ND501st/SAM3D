@@ -380,10 +380,10 @@ inline TriMesh ClutterMesh(const std::string& part, int lod) {
     TriMesh m;
     if (lod < 0 || lod > 1) return m;
     SolidBuilder b(m);
-    if (part.rfind("clutter_grass", 0) == 0 || part.rfind("clutter_tall", 0) == 0) {
+    if (part.rfind("clutter_grass", 0) == 0 || part.rfind("clutter_tall", 0) == 0 || part == "clutter_fern" || part == "clutter_herb") {
         const int sides = lod == 0 ? 5 : 3;
         b.Loft({Ring(sides, 0.0, 0.5), Ring(sides, 0.45, 0.32, 0.3), Ring(sides, 1.0, 0.0)}, {kGrassBase, kGrassTip}, kGrassBase, kGrassTip);
-    } else if (part == "clutter_straw") {
+    } else if (part == "clutter_straw" || part == "clutter_wheat") {
         const int sides = lod == 0 ? 6 : 4;
         b.Loft({Ring(sides, 0.0, 0.5), Ring(sides, 1.0, 0.42)}, {kStrawFoot}, kStrawFoot, kStrawCut);
     } else if (part == "clutter_clod") {
@@ -402,7 +402,7 @@ inline TriMesh ClutterMesh(const std::string& part, int lod) {
         const int sides = lod == 0 ? 4 : 3;
         b.Loft({Ring(sides, 0.0, 0.04), Ring(sides, 0.3, 0.04), Ring(sides, 0.6, 0.22), Ring(sides, 0.9, 0.25), Ring(sides, 1.0, 0.03)},
                {kReedFoot, kReedFoot, kReedHead, kReedHead}, kReedFoot, kReedHead);
-    } else if (part == "clutter_swath") {
+    } else if (part == "clutter_swath" || part == "clutter_litter") {
         // A combine's swath of chopped straw lying along local x: a low mound a unit long, 0.55 across and a unit high (the
         // instance's width its length, its height its depth), pale on top, its ends tapering.
         const int sides = lod == 0 ? 10 : 6;
@@ -705,7 +705,8 @@ inline TriMesh MapPartMesh(const std::string& part, int variant, int lod) {
 inline std::vector<std::string> MapMeshParts() {
     std::vector<std::string> out;
     for (int k = 0; k < static_cast<int>(TreeKind::Count); ++k) out.push_back(std::string("tree_") + TreeKindName(static_cast<TreeKind>(k)));
-    for (const char* p : {"canopy_mass", "house", "barn", "flats", "industrial", "clutter_grass", "clutter_grass_b", "clutter_tall", "clutter_tall_b", "clutter_straw", "clutter_reed", "clutter_clod", "clutter_stalk", "clutter_maize", "clutter_maize_b", "clutter_maize_c", "clutter_maize_d", "clutter_maize_e", "clutter_maize_f", "clutter_sunflower", "clutter_sunflower_b", "clutter_sunflower_c", "clutter_swath"}) out.push_back(p);
+    for (const char* p : {"canopy_mass", "house", "barn", "flats", "industrial", "clutter_grass", "clutter_grass_b", "clutter_tall", "clutter_tall_b", "clutter_straw", "clutter_reed", "clutter_clod", "clutter_stalk", "clutter_maize", "clutter_maize_b", "clutter_maize_c", "clutter_maize_d", "clutter_maize_e", "clutter_maize_f", "clutter_sunflower", "clutter_sunflower_b", "clutter_sunflower_c", "clutter_swath",
+                          "clutter_wheat", "clutter_herb", "clutter_fern", "clutter_litter"}) out.push_back(p);
     return out;
 }
 

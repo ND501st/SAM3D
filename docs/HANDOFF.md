@@ -1,5 +1,13 @@
 # SAM3D — Handoff for the next AI model
 
+See [Pannonia play integration](scenery/PANNONIA_PLAY.md) for the mapped menu, campaign district checks and separate player overlay.
+
+The primary checkout includes the Pannonia country and four district maps, procedural scenery and civil power. See [Pannonia runtime](scenery/PANNONIA_RUNTIME.md) for the 16 December map checks and regeneration instructions. See [civil electricity](scenery/CIVIL_POWER.md) for the service audit. Use the map and data in the same checkout as the executable.
+
+See [the spatial audio study](scenery/WEATHER_ROADMAP.md#spatial-atmosphere) for weather controls, sound previews and audio-enabled driving checks. See [Pannonia weather](scenery/WEATHER_ROADMAP.md) for moving fronts, local soil and road moisture, valley mist, distant rain, lightning, thunder and the camera and drive tests. On existing installations close the editor and run `tools/weather/study.ps1 -Phase materials` to refresh the ground, road and storm shaders together. See [weather authoring](../data/weather/README.md) for the JSON.
+
+For the current vegetation pass, see [Pannonia vegetation](../tools/foliage/README.md). Refresh the local generated ground shader after updating. The crown, sward and crop materials ship with the checkout. Match them with the current code for scenario wind. The vegetation guide includes the woodland survey and road tests. See `tools/foliage/drive_study.ps1` for the cached and uncached comparisons.
+
 *15 Dec 2026 | Local playtest branch | [Installed art checks](agents/notes/play-art.md). Crew82 integration, persistent green hover cue, click feedback, duplicate speech filtering and rendering diagnostics. Six launcher tests, the flight geometry check and the crew body test passed. Manual input and voice playback still need verification.*
 
 *14 Dec 2026 · [Implemented Osa surface pass](research/OSA_FINISH_IMPLEMENTATION.md). Use the art branch with `tools/check_cabin_checkout.py --ref HEAD`. The November baseline is still available separately.*
