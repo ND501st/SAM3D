@@ -19,6 +19,7 @@ namespace simcore
 	namespace scenery
 	{
 		struct ClutterRules;
+		class ClutterWindow;
 		struct CoverRaster;
 		struct DressingRules;
 		struct GroundLayerRules;
@@ -31,7 +32,8 @@ struct FSimClutterBuild
 	TArray<TArray<FTransform>> Xf;
 	TArray<TArray<float>> Data;  // packed RGB ready for one upload per kind
 	double East = 0.0, North = 0.0;
-	double Ms = 0.0;
+	double Ms = 0.0, QueueMs = 0.0, RecipeMs = 0.0;
+	int32 Reused = 0, Generated = 0, CacheBytes = 0;
 	int32 Count = 0;
 	int32 Generation = 0;
 };
@@ -61,11 +63,18 @@ public:
 	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 
 	// Inspect the last completed upload without forcing a wait on the worker.
-	struct FUpload { int32 Number = 0, Count = 0; double ScatterMs = 0., SwapMs = 0.; };
+	struct FUpload
+	{
+		int32 Number = 0, Count = 0;
+		double ScatterMs = 0., SwapMs = 0., QueueMs = 0., RecipeMs = 0.;
+		int32 Reused = 0, Generated = 0, CacheBytes = 0;
+		double East = 0., North = 0.;
+	};
 	const FUpload& LastUpload() const { return Upload; }
 
 private:
 	FUpload Upload;
+	std::shared_ptr<simcore::scenery::ClutterWindow> Window;
 	/** Starts a ring's build round the point on a worker thread. */
 	void Rebuild(double MapEast, double MapNorth);
 	/** Swaps a finished build's instances in. */

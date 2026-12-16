@@ -64,9 +64,12 @@ def summer_strip(run):
             ''.join(cards) + '</div></section>')
 
 
-def build(original,current,summer=None,previous=None,*,name='Pannonia-Foliage',bank=False,motion=None,breeze=False,busy_baseline=False,districts=False):
+def build(original,current,summer=None,previous=None,*,name='Pannonia-Foliage',bank=False,motion=None,breeze=False,busy_baseline=False,districts=False,drives=None,collection=None):
     assert name and all(c.isalnum() or c in '-_' for c in name)
     sections=groups.copy()
+    if drives:
+        woods=sections.pop('Woodland')
+        sections={'Woodland':['p21',*[p for p in woods if p!='p21']],**sections}
     if bank:
         sections['Wet margins']=[*sections['Wet margins'],'p14']
     rows=[]
@@ -105,10 +108,14 @@ def build(original,current,summer=None,previous=None,*,name='Pannonia-Foliage',b
     data=json.dumps(rows,ensure_ascii=False,separators=(',',':')).replace('<','\\u003c')
     links=[]
     extra=[]
+    if drives:
+        from drive import drive_report
+        links.append('<a href="#drives">Road tests</a>')
+        extra.append(drive_report(out,drives,names,name,collection))
     if districts:
         from districts import gallery
         links.append('<a href="#districts">Districts</a>')
-        extra.append(gallery(names,load,folder))
+        extra.append(gallery(names,load,folder,'wood' if districts is True else districts))
     if motion:
         from travel import report
         links.append('<a href="#motion">Moving camera</a>')
@@ -148,11 +155,15 @@ if __name__=='__main__':
     cli.add_argument('--motion-repeat',help='One further set of the same routes in the revised build')
     cli.add_argument('--breeze',action='store_true',help='Include the two optional -SimBreezePair repeats')
     cli.add_argument('--busy-baseline',action='store_true',help='Flag CPU test overlap during the original travel run')
-    cli.add_argument('--districts',action='store_true',help='Audit and show the three additional district runs')
+    cli.add_argument('--drives',nargs=2,metavar=('COLD','CACHED'),help='Paired road captures under out/foliage')
+    cli.add_argument('--districts',nargs='?',const='wood',help='Audit and show the three additional district runs')
+    cli.add_argument('--collection',nargs=2,metavar=('DEFAULT','INCREMENTAL'),help='Add the optional collector comparison to --drives')
     opts=cli.parse_args()
+    if opts.collection and not opts.drives:
+        cli.error('--collection requires --drives')
     if opts.motion_repeat:
         if not opts.motion:
             cli.error('--motion-repeat needs --motion BEFORE AFTER')
         opts.motion.append(opts.motion_repeat)
     build(opts.original,opts.current,opts.summer,opts.previous,name=opts.name,
-          bank=opts.include_bank,motion=opts.motion,breeze=opts.breeze,busy_baseline=opts.busy_baseline,districts=opts.districts)
+          bank=opts.include_bank,motion=opts.motion,breeze=opts.breeze,busy_baseline=opts.busy_baseline,districts=opts.districts,drives=opts.drives,collection=opts.collection)

@@ -2,7 +2,7 @@
 
 The primary checkout includes the Pannonia country and four district maps, procedural scenery and civil power. See [Pannonia runtime](scenery/PANNONIA_RUNTIME.md) for the 16 December map checks and regeneration instructions. See [civil electricity](scenery/CIVIL_POWER.md) for the service audit. Use the map and data in the same checkout as the executable.
 
-For the current vegetation pass, see [Pannonia vegetation](../tools/foliage/README.md). Refresh the local generated ground shader after updating. The crown, sward and crop materials ship with the checkout. Match them with the current code for scenario wind. The vegetation guide includes the district woodland survey and the steps for repeating the moving camera and local habitat checks.
+For the current vegetation pass, see [Pannonia vegetation](../tools/foliage/README.md). Refresh the local generated ground shader after updating. The crown, sward and crop materials ship with the checkout. Match them with the current code for scenario wind. The vegetation guide includes the woodland survey and road tests. See `tools/foliage/drive_study.ps1` for the cached and uncached comparisons.
 
 *3D interior work (5 Oct 2026): see `docs/INTERIOR_HANDOFF.md` first.*
 *Electromagnetic layer — radar, ESM, EW, C2 (7 Oct 2026, branch `feature/em-environment`): see `docs/EM_HANDOFF.md`.*

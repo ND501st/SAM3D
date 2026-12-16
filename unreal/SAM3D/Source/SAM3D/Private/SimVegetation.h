@@ -28,6 +28,11 @@ namespace SimVegetation
 		return Mat;
 	}
 
+	inline bool IsStandingCrop(const FString& Part)
+	{
+		return Part == TEXT("clutter_wheat") || Part.StartsWith(TEXT("clutter_maize")) || Part.StartsWith(TEXT("clutter_sunflower"));
+	}
+
 	inline UStaticMesh* Mesh(const FString& Key, UMaterialInterface* Material, int32 Species = -1, int32 Form = 0)
 	{
 		if (!Enabled() || !Material) return nullptr;
@@ -52,8 +57,11 @@ namespace SimVegetation
 			{
 				// In the grass material UV1.x is flexibility. Only live stems
 				// bend, with the root pinned.
+				// UV0 uses a separate tile for standing plants. The sward shader
+				// can tuck their tips under the distant crop without affecting grass.
+				const double Tile = IsStandingCrop(Key) ? 4.0 : 0.0;
 				for (const auto& P : Surface.mesh.positions)
-					Layer.Emplace(float(P.x + .5), float(P.y + .5), float(P.z * P.z));
+					Layer.Emplace(float(P.x + .5 + Tile), float(P.y + .5), float(P.z * P.z));
 			}
 			Lods.Add(MoveTemp(Surface.mesh));
 		}

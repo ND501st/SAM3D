@@ -449,7 +449,16 @@ if (UseLandscape > 0.5)
     float3 Floor = lerp(Col*.22,Litter*Fibre,.62);
     Floor = lerp(Floor, float3(.038,.054,.016)*Fibre, Moss*.79);
     Floor *= clamp(.74+.32*Matting+.52*Thatch+.45*Chaff,.28,1.28);
+    // Broad skylight occlusion persists between the individual tree shadows.
+    // Keep the fringe brighter. Limit pale ground in open sun without changing
+    // exposure on water, buildings, fields or the overhead sky.
+    float Under = saturate(LocalCover.y * (.57 + .43 * smoothstep(.12,.72,Stand)));
+    float Opening = smoothstep(.32,.79,.53*Tuft+.34*Grain+.13*Big+.19*Matting);
+    float Bounce = lerp(.49,.82,Opening);
+    float Pale = dot(Floor,float3(.24,.65,.11));
+    Floor *= lerp(1.,Bounce/(1.+2.8*Pale),Under);
     Col = lerp(Col, Floor, LocalCover.y);
+    Rao.y *= 1.-Under*(.14+.19*(1.-Opening));
     Nd.xy += LocalCover.y*float2(Chaff+.5*Thatch,Thatch-.38*Chaff)*.38;
     Rao.y *= 1.-saturate(LocalCover.y*(.29-.23*Matting)+LocalCover.x*(.20-.14*Thatch));
     Col *= 1.0 - LocalCover.z * (.62 + .18 * (1.0 - Tuft) - .12*Matting - .18*Thatch - .24*Chaff);

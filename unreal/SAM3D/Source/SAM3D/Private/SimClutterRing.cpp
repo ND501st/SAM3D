@@ -54,6 +54,9 @@ bool USimClutterRing::Init(const std::shared_ptr<const simcore::MapData>& InMap,
 	Layers = InLayers;
 	Rules = InRules;
 	Day = InDay;
+	// Only one worker can be pending. Keep its window alive through teardown.
+	if (!FParse::Param(FCommandLine::Get(), TEXT("SimColdClutter")))
+		Window = std::make_shared<simcore::scenery::ClutterWindow>();
 	if (!Map || !Link || !Cover || !Dressing || !Layers || !Rules)
 	{
 		return false;
@@ -157,7 +160,7 @@ bool USimClutterRing::Init(const std::shared_ptr<const simcore::MapData>& InMap,
 		{
 			Ism->SetMaterial(0, SwardOverride ? SwardOverride : Sward);
 			Ism->bEvaluateWorldPositionOffset = true;
-			Ism->SetWorldPositionOffsetDisableDistance(3600);
+			Ism->SetWorldPositionOffsetDisableDistance(SimVegetation::IsStandingCrop(Part) ? 11000 : 3600);
 		}
 		else if (Material != nullptr && !bReal)
 		{
@@ -275,7 +278,7 @@ void USimClutterRing::Rebuild(double MapEast, double MapNorth)
 	const int32 Gen = Generation;
 	Pending = Async(EAsyncExecution::ThreadPool,
 		[MapP = Map, LinkP = Link, HardP = Paving, Banks = Shore, CoverP = Cover, DressingP = Dressing, LayersP = Layers, RulesP = Rules, D = Day, MapEast, MapNorth, NumParts, PartFixes,
-			bWithData, Gen]() -> TSharedPtr<FSimClutterBuild>
+			bWithData, Gen, Cache = Window, Queued = FPlatformTime::Seconds()]() -> TSharedPtr<FSimClutterBuild>
 		{
 			const double T0 = FPlatformTime::Seconds();
 			TSharedPtr<FSimClutterBuild> B = MakeShared<FSimClutterBuild>();
@@ -283,7 +286,16 @@ void USimClutterRing::Rebuild(double MapEast, double MapNorth)
 			B->North = MapNorth;
 			B->Generation = Gen;
 			std::vector<simcore::scenery::ClutterPlant> Plants;
-			simcore::scenery::ClutterAround(*RulesP, *CoverP, *DressingP, *LayersP, D, MapEast, MapNorth, Plants);
+			B->QueueMs = (T0 - Queued) * 1000.;
+			Plants.reserve(32768);
+			simcore::scenery::ClutterAround(*RulesP, *CoverP, *DressingP, *LayersP, D, MapEast, MapNorth, Plants, Cache.get());
+			B->RecipeMs = (FPlatformTime::Seconds() - T0) * 1000.;
+			if (Cache)
+			{
+				B->Reused = static_cast<int32>(Cache->hits);
+				B->Generated = static_cast<int32>(Cache->misses);
+				B->CacheBytes = static_cast<int32>(Cache->Bytes());
+			}
 			B->Xf.SetNum(NumParts);
 			B->Data.SetNum(NumParts);
 			const int32 Litter = static_cast<int32>(std::find(RulesP->parts.begin(), RulesP->parts.end(),
@@ -423,7 +435,8 @@ void USimClutterRing::Apply(const FSimClutterBuild& Build)
 	LastEast = Build.East;
 	LastNorth = Build.North;
 	LastCount = Build.Count;
-	Upload = {Upload.Number + 1, LastCount, Build.Ms, (FPlatformTime::Seconds() - T0) * 1000.};
+	Upload = {Upload.Number + 1, LastCount, Build.Ms, (FPlatformTime::Seconds() - T0) * 1000., Build.QueueMs, Build.RecipeMs,
+		Build.Reused, Build.Generated, Build.CacheBytes, Build.East, Build.North};
 	UE_LOG(LogSAM3D, Verbose, TEXT("Clutter: %d plants round (%.0f, %.0f), scattered in %.1f ms on a worker, swapped in in %.1f ms"), LastCount, Build.East,
 		Build.North, Build.Ms, (FPlatformTime::Seconds() - T0) * 1000.0);
 }

@@ -36,8 +36,9 @@ def prepare():
     (BUILD/'runs.json').write_text(json.dumps(requests,indent=2),encoding='utf8')
 
 
-def audit(key,weather,out):
-    folder='wood-'+key
+def audit(key,weather,out,prefix='wood'):
+    assert re.fullmatch(r'[A-Za-z0-9_-]+',prefix)
+    folder=prefix+'-'+key
     log=(ROOT/'build/grove'/(folder+'-game.log')).read_text(encoding='utf8',errors='replace')
     district='kesmark_'+key
     detail=read(ROOT/'data/maps'/(district+'.json'))['terrain']['detail'][0]
@@ -83,17 +84,17 @@ def audit(key,weather,out):
     return summary
 
 
-def gallery(names,load,out):
+def gallery(names,load,out,prefix='wood'):
     sections=['<section class="june" id="districts"><small class="caption">Across Pannonia</small>'
               '<p>Live terrain searches for six habitats near each district centre. '
               'Only targets inside the detail area appear. Wind and cloud cover follow each scenario. All runs use the same time setting.</p>']
     for key,title,weather in DISTRICTS:
-        folder='wood-'+key
-        s=audit(key,weather,out)
+        folder=prefix+'-'+key
+        s=audit(key,weather,out,prefix)
         w=s['wind']
         cards=[]
         costs=[]
-        baseline=folder+'-open'
+        baseline=folder+'-open' if prefix=='wood' else 'wood-'+key
         before=out/baseline/'review.json'
         prior=read(before) if before.is_file() else None
         for plot,xy in s['locations_km'].items():
@@ -105,10 +106,10 @@ def gallery(names,load,out):
                 repeat=escape(load(folder,plot+'_eye_later')['src'])
                 links+=f' · <a href="{repeat}" target="_blank">Later</a>'
             compare=''
-            if plot=='p11_forest_edge' and prior and prior['district']==s['district'] and prior['weather']==s['weather'] and prior['locations_km'].get(plot)==xy:
+            if prior and prior['district']==s['district'] and prior['weather']==s['weather'] and prior['locations_km'].get(plot)==xy:
                 near,above=(escape(load(baseline,plot+'_'+cam)['src']) for cam in ['eye','low'])
-                compare=(f'<details><summary>Before the woodland fix</summary><a href="{near}" target="_blank">'
-                         f'<img loading="lazy" src="{near}" alt="Same forest edge before adding the interior"></a>'
+                compare=(f'<details><summary>Earlier view</summary><a href="{near}" target="_blank">'
+                         f'<img loading="lazy" src="{near}" alt="Earlier view of the same location"></a>'
                          f'<a href="{above}" target="_blank">Earlier low view</a></details>')
             cards.append(f'<article><a href="{frames[0]}" target="_blank"><img loading="lazy" '
                          f'src="{frames[0]}" alt="{escape(names[plot])}"></a><h3>{escape(names[plot])}</h3>'
@@ -125,9 +126,10 @@ def gallery(names,load,out):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--audit',action='store_true')
+    parser.add_argument('--prefix',default='wood')
     args=parser.parse_args()
     if args.audit:
         for key,_,weather in DISTRICTS:
-            audit(key,weather,ROOT/'out/foliage')
+            audit(key,weather,ROOT/'out/foliage',args.prefix)
     else:
         prepare()

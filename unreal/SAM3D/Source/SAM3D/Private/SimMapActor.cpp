@@ -380,7 +380,77 @@ void ASimMapActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 // searches, screenshot readbacks and file I/O out of the measured intervals.
 struct FSimFoliageTravel
 {
-	struct FRoute { FString Name; FVector2D End, Direction; float Fov; bool bHigh; };
+	struct FRoute
+	{
+		FString Name;
+		FVector2D End, Direction;
+		float Fov;
+		bool bHigh;
+		// Map east, north, road elevation and cumulative horizontal distance.
+		TArray<FVector4d> Road;
+		double StartM = 0.;
+
+		FVector RoadEye(const simcore::MapData& MapData, double DistanceM) const
+		{
+			int32 Low = 0, High = Road.Num() - 1;
+			while (High - Low > 1)
+			{
+				const int32 Mid = (Low + High) / 2;
+				if (Road[Mid].W < DistanceM) Low = Mid;
+				else High = Mid;
+			}
+			const auto& A = Road[Low];
+			const auto& B = Road[High];
+			const double Alpha = FMath::Clamp((DistanceM - A.W) / (B.W - A.W), 0., 1.);
+			const double E = FMath::Lerp(A.X, B.X, Alpha), N = FMath::Lerp(A.Y, B.Y, Alpha);
+			const double Lift = FMath::Lerp(A.Z - MapData.GroundHeight(A.X, A.Y), B.Z - MapData.GroundHeight(B.X, B.Y), Alpha);
+			const double H = Lift >= 1. ? FMath::Lerp(A.Z, B.Z, Alpha) : MapData.GroundHeight(E, N) + Lift;
+			return FVector(E, N, H);
+		}
+
+		// Resolve the nearest sufficiently long road to this existing plot.
+		// Follow the live strip, including bends and elevated crossings.
+		bool FindRoad(const simcore::MapData& MapData, double LengthM)
+		{
+			double Best = TNumericLimits<double>::Max();
+			FString RoadName;
+			for (const auto& Strip : MapData.Layout().strips)
+			{
+				if (Strip.surface != simcore::MapSurface::Road && Strip.surface != simcore::MapSurface::MainRoad) continue;
+				double Along = 0., Closest = Best, Station = 0.;
+				TArray<FVector4d> Points;
+				for (const auto& P : Strip.points)
+				{
+					if (!Points.IsEmpty())
+					{
+						const auto& Prev = Points.Last();
+						const FVector2D A(Prev.X, Prev.Y), Segment(P.x - Prev.X, P.y - Prev.Y);
+						const double Len = Segment.Size();
+						if (Len < .01) continue;
+						const double T = FMath::Clamp(FVector2D::DotProduct(End - A, Segment) / (Len * Len), 0., 1.);
+						const double D = (End - A - T * Segment).SizeSquared();
+						if (D < Closest)
+						{
+							Closest = D;
+							Station = Along + T * Len;
+						}
+						Along += Len;
+					}
+					Points.Emplace(P.x, P.y, P.z, Along);
+				}
+				if (Along < LengthM + 30. || Closest >= Best) continue;
+				Best = Closest;
+				Road = MoveTemp(Points);
+				RoadName = UTF8_TO_TCHAR(Strip.id.c_str());
+				StartM = FMath::Clamp(Station - LengthM * .5, 0., Along - LengthM - 30.);
+			}
+			if (Road.IsEmpty()) return false;
+			UE_LOG(LogSAM3D, Log, TEXT("Foliage road %s on %s from %.1f m for %.1f m"), *Name, *RoadName, StartM, LengthM);
+			return true;
+		}
+	};
+	double DriveSeconds = 0.;
+	static constexpr double SpeedMps = 16.;
 	TArray<FRoute> Routes;
 	TWeakObjectPtr<USimClutterRing> Ring;
 	FString Rows;
@@ -412,18 +482,26 @@ void ASimMapActor::RunFoliageTravel()
 	{
 		Test.Start = Now + (Test.Route == 0 ? 12. : 3.);
 		Test.Last = Now;
-		Test.Rows.Reset(100000);
-		Test.Rows += TEXT("elapsed_s,wall_ms,gpu_ms,game_ms,render_ms,upload,plants,scatter_ms,swap_ms\n");
+		Test.Rows.Reset(Route.Road.IsEmpty() ? 100000 : 1600000);
+		Test.Rows += TEXT("elapsed_s,wall_ms,gpu_ms,game_ms,render_ms,upload,plants,scatter_ms,swap_ms,queue_ms,recipe_ms,hits,misses,cache_bytes,east_m,north_m,lag_m\n");
 	}
 	const double Elapsed = Now - Test.Start;
-	constexpr double Seconds = 10.;
+	const bool bDrive = !Route.Road.IsEmpty();
+	const double Seconds = bDrive ? Test.DriveSeconds : 10.;
+	const double Remaining = 1. - FMath::Clamp(Elapsed / Seconds, 0., 1.);
+	const double Station = Route.StartM + (1. - Remaining) * Seconds * FSimFoliageTravel::SpeedMps;
+	const FVector Car = bDrive ? Route.RoadEye(*Map, Station) : FVector::ZeroVector;
+	const FVector2D Position = bDrive ? FVector2D(Car.X, Car.Y) :
+		Route.End - Route.Direction * (Remaining * (Route.bHigh ? 240. : 120.));
 	if (Test.Last >= Test.Start)
 	{
 		const auto Upload = Test.Ring.IsValid() ? Test.Ring->LastUpload() : USimClutterRing::FUpload{};
-		Test.Rows += FString::Printf(TEXT("%.5f,%.3f,%.3f,%.3f,%.3f,%d,%d,%.3f,%.3f\n"),
+		Test.Rows += FString::Printf(TEXT("%.5f,%.3f,%.3f,%.3f,%.3f,%d,%d,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%.3f,%.3f,%.3f\n"),
 			Elapsed, (Now - Test.Last) * 1000., FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()),
 			FPlatformTime::ToMilliseconds(GGameThreadTime), FPlatformTime::ToMilliseconds(GRenderThreadTime),
-			Upload.Number, Upload.Count, Upload.ScatterMs, Upload.SwapMs);
+			Upload.Number, Upload.Count, Upload.ScatterMs, Upload.SwapMs, Upload.QueueMs, Upload.RecipeMs,
+			Upload.Reused, Upload.Generated, Upload.CacheBytes, Position.X, Position.Y,
+			(Position - FVector2D(Upload.East, Upload.North)).Size());
 	}
 	Test.Last = Now;
 	if (Elapsed >= Seconds)
@@ -436,14 +514,17 @@ void ASimMapActor::RunFoliageTravel()
 		Test.Start = 0.;
 		return;
 	}
-	const double Remaining = 1. - FMath::Max(0., Elapsed / Seconds);
 	const auto At = [&](FVector2D XY, double Up)
 	{
 		return ToUnreal(GroundLink->GroundPoint(XY.X, XY.Y, Map->GroundHeight(XY.X, XY.Y) + Up));
 	};
-	const FVector2D Position = Route.End - Route.Direction * (Remaining * (Route.bHigh ? 240. : 120.));
-	const FVector From = At(Position, Route.bHigh ? 8. + 37. * Remaining : 1.75);
-	const FVector To = At(Position + Route.Direction * (Route.bHigh ? 80. : 28.), Route.bHigh ? 2. : 1.45);
+	const auto RoadPoint = [&](const FVector& Point, double Height)
+	{
+		return ToUnreal(GroundLink->GroundPoint(Point.X, Point.Y, Point.Z + Height));
+	};
+	const FVector From = bDrive ? RoadPoint(Car, 1.75) : At(Position, Route.bHigh ? 8. + 37. * Remaining : 1.75);
+	const FVector To = bDrive ? RoadPoint(Route.RoadEye(*Map, Station + 25.), 1.45) :
+		At(Position + Route.Direction * (Route.bHigh ? 80. : 28.), Route.bHigh ? 2. : 1.45);
 	if (!ShotCamera) ShotCamera = GetWorld()->SpawnActor<ACameraActor>(From, (To - From).Rotation());
 	ShotCamera->SetActorLocationAndRotation(From, (To - From).Rotation());
 	if (bCut)
@@ -902,6 +983,8 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 		Travel = MakeShared<FSimFoliageTravel>();
 		Travel->Ring = FindComponentByClass<USimClutterRing>();
 		Travel->bThenShots = bThenShots;
+		if (FParse::Value(FCommandLine::Get(), TEXT("SimDriveSeconds="), Travel->DriveSeconds))
+			Travel->DriveSeconds = FMath::Clamp(Travel->DriveSeconds, 10., 300.);
 		TArray<FString> Selected;
 		RouteList.ParseIntoArray(Selected, TEXT(","), true);
 		for (const auto& V : All)
@@ -910,8 +993,14 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 			if (bThenShots && !Selected.Contains(V.Name.LeftChop(4))) continue;
 			const auto Dir = FVector2D(V.Te - V.E, V.Tn - V.N).GetSafeNormal();
 			if (Dir.IsNearlyZero()) continue;
-			Travel->Routes.Add(FSimFoliageTravel::FRoute{V.Name, FVector2D(V.E, V.N) * 1000., Dir,
-				V.FovDeg > 0. ? float(V.FovDeg) : 70.f, V.Name.StartsWith(TEXT("p25_"))});
+			FSimFoliageTravel::FRoute Route{V.Name, FVector2D(V.E, V.N) * 1000., Dir,
+				V.FovDeg > 0. ? float(V.FovDeg) : 70.f, V.Name.StartsWith(TEXT("p25_")), {}, 0.};
+			if (Travel->DriveSeconds > 0. && !Route.FindRoad(*Map, Travel->DriveSeconds * FSimFoliageTravel::SpeedMps))
+			{
+				UE_LOG(LogSAM3D, Error, TEXT("No long road for %s"), *V.Name);
+				continue;
+			}
+			Travel->Routes.Add(MoveTemp(Route));
 		}
 		if (Travel->Routes.IsEmpty())
 			UE_LOG(LogSAM3D, Error, TEXT("No matching eye views for foliage travel"));
@@ -1447,6 +1536,9 @@ bool ASimMapActor::Build(const FVector& FrameOriginLonLatAlt, const FString& Dat
 			USimClutterRing* Ring = NewObject<USimClutterRing>(this, TEXT("Map_clutter"));
 			Ring->SetupAttachment(Root);
 			Ring->RegisterComponent();
+			if (SwardWeather)
+				SwardWeather->SetVectorParameterValue(TEXT("CropBandCm"), FLinearColor(
+					float(ClutterRules->crop_fade_from_m * 100.), float(ClutterRules->crop_fade_to_m * 100.), 0.f));
 			if (Ring->Init(Map, GroundLink, Cover, DressRules, GroundLayers, ClutterRules, GroundDay(GetWorld()), SwardWeather.Get()))
 			{
 				AssetParts.Add(Ring);

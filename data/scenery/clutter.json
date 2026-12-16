@@ -29,5 +29,5 @@
     "green_maize": {"part": ["clutter_maize", "clutter_maize_b", "clutter_maize_c", "clutter_maize_d", "clutter_maize_e", "clutter_maize_f"], "height_m": [0.9, 1.06], "width_m": [0.55, 0.8], "brightness": 0.15, "along_rows_deg": 20, "near_m": 70, "to_stand": true, "tints": [[0.19, 0.59, 0.26], [0.32, 0.83, 0.46], [0.56, 0.97, 0.58]], "tint_patch_m": 13},
     "green_sunflower": {"part": ["clutter_sunflower", "clutter_sunflower_b", "clutter_sunflower_c"], "height_m": [0.85, 1.06], "width_m": [0.55, 0.8], "brightness": 0.15, "along_rows_deg": 20, "near_m": 70, "to_stand": true, "tints": [[0.56, 0.64, 0.26], [0.77, 0.83, 0.46], [0.91, 0.97, 0.58]], "tint_patch_m": 13}
   },
-  "crop_fade_m": [41, 54]
+  "crop_fade_m": [31, 49]
 }

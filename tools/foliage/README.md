@@ -85,7 +85,7 @@ cl /bigobj /O2 /W4 /WX /EHsc /std:c++17 /Isimcore/include /Fobuild/foliage/surve
 build/foliage/survey.exe kesmark_range kesmark_dombas kesmark_south kesmark_rava_dam
 ```
 
-These four maps overlap. Each row reports one complete map after the district woodland fix. The total includes all 14 species, young trees, shrubs, gardens, street trees and the additional woodland layer after parcel exclusions. The last column includes woods across the entire loaded map, including outlying town grids. It counts instances available for rendering at their locations.
+These four maps overlap. Each row reports one complete map after the first district woodland fix. See the later road study for the revised counts. The total includes all 14 species, young trees, shrubs, gardens, street trees and the additional woodland layer after parcel exclusions. The last column includes woods across the entire loaded map, including outlying town grids. It counts instances available for rendering at their locations.
 
 | District | Woody hosts | Young trees | Shrubs | Street and garden hosts | Additional woodland |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -160,7 +160,7 @@ The two repeat frames show moving grass at p24 and changing sprays at p11. Compa
 
 ## Weather, ground cover and district woods
 
-The old follow-up above records the first moving comparison. The current pass uses the same cameras and day 288, with `meadow` as its baseline and `timber` as the revised build.
+The old follow-up above records the first moving comparison. The weather pass used the same cameras and day 288, with `meadow` as its baseline and `timber` as the revised build.
 
 - The grass base uses a jittered lattice. Flowers and dry seed heads keep their clusters. The test at the meadow found 7 of 3,600 ground samples outside the estimated footprint of the short blades. This checks spacing. Screen coverage also depends on the gaps between blades.
 - A litter cluster now contains curled leaves, raised midribs and broken twigs. The renderer aligns it with the slope. Fern and litter colours change in patches over mottled ground. Ploughed clods gather in uneven groups. Drilled fields have a thinner scattering.
@@ -220,6 +220,117 @@ The four ten-second paths in Kesmark have three sets of measurements. The revise
 
 On the repeat, median synchronous plant upload took 2.64 ms. On the initial run some background scatter jobs took over a second, with fewer completed uploads. Profile contention over a longer drive before relying on the repeat for a frame budget. These results cover short editor runs on one machine.
 
+## Woodland variation and road tests
+
+The follow-up to the weather pass uses `timber` as its reference. Keep that build's captures and the three audited `wood-<district>` directories. Generate fresh images in `growth` and `growth-<district>`. The comparison shows an earlier district image only when its habitat and target coordinates match.
+
+### Changes to the view
+
+- The larger woodland blocks have 23 rows per axis in place of 22 at the current scale. In natural stands, groups of smaller trees occupy some of the gaps. Plantation rows keep their regular spacing within each block. A 34 m variation in height and spread continues across block boundaries. The extra trunks use the same terrain, road, shore and development checks as the original trees. The near interiors still cull by 2.5 km.
+- The forest floor uses the woodland mask and ground texture variation to approximate reduced skylight under trees, while keeping brighter patches in openings. The plant material limits high reflectance. Unreal still casts the tree shadows. The shader has no per-tree calculation of incoming sunlight.
+- The crop surface now fades in from 31 to 49 m, with a patchy edge and smaller features along the rows. A second, darker row fills gaps at the parcel edge. The outer face and the top share the same fade to avoid a dark slot under the top. The upper part of a standing crop bends down into this surface. A separate UV tile identifies maize, wheat and sunflowers. Roots stay in place. The 100 m ring includes standing crops within 70 m. This leaves 5 m beyond the full surface plus the 16 m ring step. The upper surface still uses the existing field mesh.
+- A moving camera reuses the candidates in the overlapping 4 m cells. The cache retains at most 16 MiB of candidate storage plus the cell table. Crowded cells that do not fit are still evaluated. Every query reapplies distance falloff, plant width and crop range. A new map, set of rules or day invalidates the cached cells. Each live component has one worker and one window. The cold path remains available with `-SimColdClutter`.
+
+### Reproduce the checks
+
+For the native check, run in a Visual Studio developer shell from the repository root. It compares all plant fields in order at every 16 m step over the first 4 km of two named roads in June and October.
+
+```powershell
+New-Item -ItemType Directory -Force build/woodrun | Out-Null
+cl /nologo /utf-8 /std:c++17 /W4 /WX /bigobj /O2 /EHsc /I simcore/include tools/foliage/drive_scatter.cpp /Fo:build/woodrun/paired.obj /Fe:build/woodrun/paired.exe
+& build/woodrun/paired.exe
+```
+
+Build the editor and refresh the local ground material as described above. The standing crop and sward materials ship with the code. To rebuild only the sward with `tools/foliage/material.py`, set `SAM3D_SWARD_ONLY=1` for that commandlet. This keeps the existing atlas and crown package.
+
+```powershell
+& ./tools/foliage/drive_study.ps1
+python -B tools/foliage/districts.py --audit --prefix growth
+python -B tools/foliage/review.py growth --original timber --name Pannonia-Forest-Roads --include-bank --breeze --districts growth --drives growth-cold growth
+```
+
+The script expects `UE_ROOT`, an editor that is closed and empty output paths. Set `-Tag` to use a different prefix and change the report arguments accordingly. The script records other editor and compiler processes at three-second intervals. Logs stay under the ignored build directory.
+
+`-SimDriveSeconds=120` turns the short camera paths into 120-second road runs at 16 m/s. For each eye plot the camera follows the nearest sufficiently long road strip, using its elevation over terrain and across raised decks. This is a moving scenery camera without vehicle physics. The two modes run separately. The second takes stills only after the drives. The report verifies the road IDs, stations, lengths and cache mode. Frame samples carry the last completed upload, so worker and upload statistics use only rows where the upload number changes. Queue time precedes worker start. Recipe time is part of worker time. Lag measures the horizontal distance to the last uploaded centre.
+
+For a separate collection test and a fresh set of stills, use the following after the first study finishes.
+
+```powershell
+& ./tools/foliage/drive_study.ps1 -Phase collection -Seconds 180
+& ./tools/foliage/drive_study.ps1 -Phase stills -Tag growth-harvest
+& ./tools/foliage/drive_study.ps1 -Phase summer -Tag growth
+python -B tools/foliage/review.py growth-harvest --summer growth-june --original timber --name Pannonia-Forest-Roads --include-bank --breeze --districts growth --drives growth-cold growth --collection growth-default growth-incremental
+```
+
+Run `& ./tools/foliage/drive_study.ps1 -Phase control -Tag growth-repeat -Seconds 180` to repeat just the first of the longer runs. Supply `growth-repeat-default` in place of `growth-default` to compare that repeat.
+
+The two longer runs use the cache and verbose garbage collection logs. The second run enables incremental reachability and gathering with a 2 ms reachability time limit for this process only. These tests leave the project settings alone. The stills pass records verbose vegetation events to check loading after camera cuts.
+
+### Current woodland survey
+
+All 14 species were present on each map. The new counts include the extra regeneration trees and the revised sapling share. The last two columns show the separate, distance-limited layer for outer woods. They are already included in their respective map totals.
+
+| Map | All woody plants | Young trees | Shrubs | Previous outer woods | Revised outer woods |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Kesmark | 1,775,708 | 126,618 | 387,380 | 119,731 | 144,594 |
+| Dombas | 1,845,334 | 133,912 | 394,585 | 168,349 | 203,310 |
+| Lenta valley | 1,939,024 | 143,383 | 405,384 | 247,646 | 298,237 |
+| Rava gorge | 2,217,084 | 172,453 | 435,622 | 467,430 | 563,082 |
+
+### Native road results
+
+All 24,322,586 records matched across 1,000 paired queries in each of two passes. The second run of the native tool gave these medians. The Unreal build was running concurrently. These times exclude instance transforms, uploads and rendering.
+
+| Road | Day | Matched plant records | Cells reused | Cold | Cached |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Lazne | 288 | 4,745,379 | 89.92% | 62.04 ms | 12.97 ms |
+| Dubnik | 288 | 4,852,779 | 89.79% | 37.24 ms | 9.47 ms |
+| Lazne | 171 | 9,057,837 | 87.64% | 52.26 ms | 16.77 ms |
+| Dubnik | 171 | 5,666,591 | 84.08% | 42.19 ms | 15.95 ms |
+
+The June routes reached 16,777,152 bytes of retained candidates. June simulations exercise the crop calendar. The new editor captures use October.
+
+### October road study
+
+The Development editor build and 84 focused tests passed. The comparison uses two 120 s road sections on the same Lazne road at 1280 × 720. They overlap by 319 m. The first 12 s after launch of the first route and the first 3 s after the camera change are excluded. Each measurement saw 119 plant uploads. These are the original matched road tests, before the final adjustment to the crop edge shader. A later stills pass checks that adjustment.
+
+| Section | Cell reuse | Median worker | Median upload | Median frame | 95th frame | Peak frame | Frames above 33.3 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Maize | off | 105.20 ms | 1.72 ms | 11.43 ms | 13.13 ms | 52.02 ms | 2 |
+| Maize | 90.1% | 48.10 ms | 1.76 ms | 11.57 ms | 13.60 ms | 51.82 ms | 2 |
+| Forest | off | 103.36 ms | 2.38 ms | 11.51 ms | 12.92 ms | 50.99 ms | 2 |
+| Forest | 90.2% | 67.97 ms | 2.52 ms | 11.80 ms | 14.25 ms | 66.82 ms | 2 |
+
+Median plant selection fell from 72.57 to 14.28 ms and 57.22 to 14.46 ms. Worker time includes selection, ground sampling and transform preparation. Cached candidate memory peaked at 11.71 MiB. The furthest camera distance to the last upload was 20.14 m, within the 21 m overlap. The cache reduced CPU work. Measured frame times were slightly higher in the second pass. The cached forest section rose from an 11.71 ms median in its first quarter to 12.93 ms in its last. The other three sections stayed within 0.05 ms. The three-second peer samples saw shader workers during the first few seconds of the uncached maize run.
+
+All eight pauses above 33.3 ms occurred on the game thread, away from the exact upload frame. Each pair was about 61.1 seconds apart.
+
+### Pauses during longer runs
+
+The collection comparison follows 2.88 km of Lazne road from station 16,485.9 m with the cache on. Each run lasts three minutes. The game log records collector starts. The report uses the frame number at the final CSV sample and timestamps to resolve frame number wraps. The recorded cost can appear after the start tick, so each event peak covers that tick and the next two. The comparison in the gallery uses the isolated repeat and the incremental run.
+
+| Run | First and last quarter medians | 95th frame | Peaks at the three collections | Frames above 33.3 ms |
+| --- | --- | ---: | --- | ---: |
+| Default with concurrent editor commandlet | 13.80 to 25.93 ms | 33.08 ms | 52.0, 52.7, 58.3 ms | 482 |
+| Default repeat | 11.59 to 11.80 ms | 13.95 ms | 53.2, 49.3, 52.6 ms | 3 |
+| Incremental trial | 11.37 to 11.19 ms | 13.02 ms | 43.6, 44.5, 48.4 ms | 3 |
+
+During the repeat each collection traversed about 927,000 references in 28 to 31 ms. The three slow frames arrived about 61.1 seconds apart. None coincided with a vegetation upload. Incremental mode still spent 23 to 25 ms on the first iteration of each scan, despite the 2 ms target. The trial left the same number of frames over 33.3 ms. Keep the collector change confined to the test process. A project-wide change needs broader lifetime and gameplay testing.
+
+The first default pass overlapped another editor commandlet throughout the measurement and reached 98.7 ms on its slowest frame. The vegetation centre briefly lagged by 29.15 m, beyond the 21 m overlap. The sustained slowdown did not reproduce in the isolated repeat. Its maximum lag was 19.08 m. Private memory samples at the start and end of that measurement were around 18,600 and 18,100 MiB. A three-minute camera run cannot rule out longer-term growth or vehicle-specific stalls. For a field comparison close other editor and compiler jobs and record which ones were active.
+
+### Capture review
+
+The Dombas clearing gained a young layer under the canopy. In the lower three quarters of its p21 eye view, the proportion of bright pixels fell from 3.87% to 2.13%. This counts 8-bit screenshot values with 0.2126 R + 0.7152 G + 0.0722 B at least 240. The tree distribution and shadows changed as well as the shader, so this measures the combined appearance. The sunlit slope beyond the stand can still wash out.
+
+The October gallery uses the last full Kesmark stills pass. All 18 eye cameras had an intervening vegetation upload, with 16,537 plants at p21. Across the 54 views, the median GPU time was 8.96 ms against 9.00 ms previously. Median game and render thread times were 10.28 and 10.98 ms against 10.99 and 11.81 ms. These are fixed-camera comparisons under different system loads. Another commandlet ran during the June shots and shader workers overlapped the start of the Dombas captures.
+
+All four map logs recorded zero stale placements. The selected runs had no material compilation failures, failed ensures or virtual shadow map overflow messages. The three district runs predate the final crop-face adjustment. The June run shifts the plant calendar to day 171. It drew 5,519,670 triangles in 279 field tiles. Review wheat and maize from the low camera for the brightness of the ground between the rows. The last field adjustment removed a wide dark strip under the dry maize top in October. A small vertical seam still shows at p03. Compare the edge at eye level as well as from above.
+
+One early Kesmark frame after a long drive showed a bare woodland floor. The isolated repeat at the same camera had 16,537 plants. One intermediate capture with a second commandlet running spent over three seconds on a plant update, longer than the camera's 2.5 s settle time. For sudden camera cuts check verbose clutter messages before trusting a bare frame.
+
+The editor commandlets logged the existing GameFeatureData configuration errors and returned nonzero even when the material save markers succeeded. Check the markers and the actual game log. Experimental Python toolset errors also remain in game startup.
+
 ## Where the scenes still need work
 
 | Look target | Review in engine | Remaining gap |
@@ -228,6 +339,6 @@ On the repeat, median synchronous plant upload took 2.64 ms. On the initial run 
 | K6 and K12, ground | Inspect the grass at p24, the grazed slope and the verge. Blades now emerge from the turf and the gaps share its colour. | Bare patches remain between some clumps, especially on steep slopes. Direct light can wash out fine stems. |
 | K7, crops | Inspect summer rows and the dry October plants separately. The height and colour of the distant crop follow the parcel's state. | The transition from individual plants to the far surface can still show from above. Distant crop surfaces still have a level top between sampled terrain vertices. |
 | K13, banks | Check the reeds on the waterline and the stubble beyond the Rava. The older camera was submerged. | Where a bank cannot spread, a steep embankment can still show. |
-| K14, distance | Compare the same location from the ground and both aerial heights. | Distant trees use silhouettes. Test longer drives, changes of weather and settlement transitions separately from these short plot routes. |
+| K14, distance | Compare the same location from the ground and both aerial heights. | Distant trees use silhouettes. The road trials use a camera. A long play session with vehicle physics and multiple towns can have different costs. |
 
 Keep the photographic and lighting comparison open. These are procedural assets. This pass reads the weather and leaves the country relief, sky and water simulation unchanged.

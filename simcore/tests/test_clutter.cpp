@@ -146,6 +146,30 @@ SC_TEST("clutter: the rules load, and the ring is deterministic, inside the ring
     }
 }
 
+SC_TEST("clutter: moving window matches cold scatter on turns, jumps and a change of season") {
+    ClutterWindow window;
+    const auto& rules = Rules();
+    const auto& cover = Raster();
+    for (int day : {288, 171}) {
+        for (double e : {-16.3, -0.1, 16.2, -0.1, -6120.2, -16.3}) {
+            std::vector<ClutterPlant> a, b;
+            ClutterAround(rules, cover, Dressing(), Layers(), day, e, -1025.3, a);
+            ClutterAround(rules, cover, Dressing(), Layers(), day, e, -1025.3, b, &window);
+            SC_EXPECT(a.size() == b.size());
+            if (e == -0.1) SC_EXPECT(window.hits > 5 * window.misses);
+            if (e == -6120.2) SC_EXPECT(window.hits == 0);
+            SC_EXPECT(window.Bytes() <= 16u * 1024u * 1024u);
+            for (std::size_t i = 0; i < std::min(a.size(), b.size()); ++i) {
+                const auto& x = a[i];
+                const auto& y = b[i];
+                SC_EXPECT(x.east_m == y.east_m && x.north_m == y.north_m && x.kind == y.kind && x.part == y.part &&
+                          x.width_m == y.width_m && x.height_m == y.height_m && x.yaw_rad == y.yaw_rad &&
+                          x.brightness == y.brightness && x.tint == y.tint);
+            }
+        }
+    }
+}
+
 SC_TEST("clutter: a plant is the same plant wherever the ring is (moving it thins and thickens, it does not reshuffle)") {
     const ClutterRules& rules = Rules();
     std::vector<ClutterPlant> a, b;

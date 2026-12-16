@@ -18,19 +18,34 @@ import unreal
 MATERIAL_DIR = '/Game/SAM3D/Map'
 MATERIAL = 'M_SimMapCrop'
 
+PLANT_SLOT = r'''
+// Vary plant spacing and lean along the edge without a seam at 230 m.
+float phase=UV.x/.23;
+float bend=.32*sin(phase*.56548668)+.24*sin(phase*1.13097336);
+phase+=bend+.15*sin(UV.y*4.5+phase*.62831853);
+float slot=floor(phase);
+'''
+
 TONE = r'''
 float wall = 1.0 - saturate(abs(N.z) * 2.0 - 0.5);
-float slot = floor(UV.x / 0.23);
+''' + PLANT_SLOT + r'''
 float r1 = frac(sin(slot * 12.9898) * 43758.5453);
 float r2 = frac(sin(slot * 78.233) * 43758.5453);
-float x = frac(UV.x / 0.23) - 0.5;
+float x=frac(phase)-.5;
 float h = UV.y;
 float stalk = 1.0 - smoothstep(0.05, 0.10, abs(x - (r2 - 0.5) * 0.4));
 float leafy = 0.5 + 0.5 * sin(h * 23.0 + r1 * 6.2832 + UV.x * 3.1);
 float low = smoothstep(-0.05, 0.5, h);
-float wallTone = lerp(.19, .97, low) * (.56 + .57*r1) * (.55+.63*leafy) * (.91+.36*stalk);
+float wallTone = lerp(.27, .92, low) * (.64 + .49*r1) * (.71+.44*leafy) * (.91+.34*stalk);
 float gap = smoothstep(0.28, 0.48, abs(x)) * (0.3 + 0.45 * (1.0 - low));
-wallTone *= 1.0 - 0.65 * gap;
+// Leaves and stalks from the next row occupy the spaces in the first.
+// Break up the silhouette without cutting full-height regular slits.
+float back=UV.x*8.2+.36*sin(h*4.6+UV.x*.9)+.27*sin(UV.x*3.71);
+float flank=abs(frac(back)-.5);
+float rearLeaf=sin(21.*h+3.2*back+sin(13.*h-5.*back));
+float second=lerp(.19,.66,low)*(.81+.26*rearLeaf+.31*(1.-smoothstep(.02,.16,flank)));
+float fold=saturate(.54+2.*(abs(x)-.39)+.34*sin(h*27.+8.*x+r1*6.28));
+wallTone=lerp(wallTone*(1.-.42*gap),second,fold);
 // Afar a pixel spans many plants: their average, not a shimmer.
 float wallDetail = saturate(1.0 - fwidth(UV.x) / 0.15);
 wallTone = lerp(lerp(0.5, 0.95, low) * 0.85, wallTone, wallDetail);
@@ -69,17 +84,25 @@ float lane=abs(frac(across/18.75+.5)-.5)*18.75;
 float blur=min(.60,footprint.y*.6);
 float tracks=1.-smoothstep(.09,.28+blur,abs(lane-.81));
 tracks*=saturate(.25+.95*growth)*(.19/(.19+blur))*(1.-smoothstep(.55,2.,footprint.y));
-float topTone=(.39+.23*(growth-.5)+.17*(windrow-.5)+detail*.28*(stems-.5));
+// Tassels break up the bright, flat strip on oblique approaches.
+// Filter the fine scale out before a pixel spans several rows.
+float tips=1.-smoothstep(.075,.39,max(footprint.y,.49*footprint.x));
+float panicle=G.Noise(UV,float2(307.,721.))-.5;
+float flecks=(G.Noise(UV,float2(949.,1327.))-.5)*tips;
+float tufts=(.68+.32*row)*tips*panicle+.64*flecks;
+float topTone=(.355+.24*(growth-.5)+.21*(windrow-.5)+detail*.33*(stems-.5)+.39*tufts);
 topTone*=1.+.135*row-.48*tracks-.23*fallen+.18*(wet-.5);
 // The height signal is already filtered for the current footprint.
 // Resolve a world-space gradient on the top only. No extra geometry,
 // moving shadows or displacement at neighbouring tile boundaries.
-float z=.23*growth+.085*windrow+detail*.12*stems+.027*row-.085*tracks-.18*fallen;
+float z=.055*tufts+.23*growth+.085*windrow+detail*.12*stems+.027*row-.085*tracks-.18*fallen;
 float2 dx=ddx(site), dy=ddy(site);
 float area=dx.x*dy.y-dy.x*dx.y;
 float2 slope=float2(ddy(site.y)*ddx(z)-ddx(site.y)*ddy(z),
                     ddx(site.x)*ddy(z)-ddy(site.x)*ddx(z))*sign(area)/max(.00001,abs(area));
-NormalOut=normalize(N-float3(clamp(slope,-.39,.39),0.)*(1.-wall));
+// Tip the normals of the edge leaves up, so the gaps do not read as a
+// dark vertical fence beneath the bright tops.
+NormalOut=normalize(N+float3(0.,0.,.52*wall)-float3(clamp(slope,-.39,.39),0.)*(1.-wall));
 float3 ripened=lerp(float3(.83,.86,.68),float3(1.1,1.,.79),saturate(growth+.32*stems));
 return C*lerp(topTone*ripened,wallTone*.77,wall);
 
@@ -87,17 +110,18 @@ return C*lerp(topTone*ripened,wallTone*.77,wall);
 
 RAGGED = r'''
 if (abs(N.z) > 0.5) return Fade;
-float slot = floor(UV.x / 0.23);
+''' + PLANT_SLOT + r'''
 float r1 = frac(sin(slot * 12.9898) * 43758.5453);
 float r3 = frac(sin(slot * 39.425) * 43758.5453);
-float x = frac(UV.x / 0.23) - 0.5;
+float x=frac(phase)-.5;
 float edge = 0.86 + 0.20 * r1 - 0.10 * abs(x) * (1.0 + r3) + 0.025 * sin(UV.x * 41.0 + r3 * 6.2832);
 // A porous fringe where real stalks meet the far surface. The mask
 // closes beyond the transition to preserve the distant silhouette.
 float stem=abs(x-.14*sin(5.*UV.y+6.28*r3));
 float frond=sin(31.*UV.y+3.*x+6.28*r1);
-float opening=(1.-smoothstep(5000.,7900.,Dist))*(.43-.16*frond-.12*saturate(UV.y));
-return (UV.y < edge && stem <= .55-opening ? 1.0 : 0.0) * Fade;
+float fringe=1.-smoothstep(.10,.32,UV.y)+smoothstep(.67,.94,UV.y);
+float opening=(1.-smoothstep(4100.,7600.,Dist))*(.08+.13*r3-.16*frond)*fringe;
+return (UV.y < edge && stem <= .64-opening ? 1.0 : 0.0) * Fade;
 '''
 
 
@@ -141,10 +165,10 @@ def build():
         assert lib.connect_material_expressions(src, '', metric, pin)
     fade_from = lib.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -1000, 350)
     fade_from.set_editor_property('parameter_name', 'FadeFromCm')
-    fade_from.set_editor_property('default_value', 2800.0)
+    fade_from.set_editor_property('default_value', 3100.0)
     fade_to = lib.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -1000, 500)
     fade_to.set_editor_property('parameter_name', 'FadeToCm')
-    fade_to.set_editor_property('default_value', 4200.0)
+    fade_to.set_editor_property('default_value', 4900.0)
     over = lib.create_material_expression(mat, unreal.MaterialExpressionSubtract, -800, 200)
     lib.connect_material_expressions(metric, '', over, 'A')
     lib.connect_material_expressions(fade_from, '', over, 'B')
@@ -156,12 +180,24 @@ def build():
     lib.connect_material_expressions(span, '', share, 'B')
     sat = lib.create_material_expression(mat, unreal.MaterialExpressionSaturate, -450, 300)
     lib.connect_material_expressions(share, '', sat, '')
+    # Break the circular transition into patches anchored to world space.
+    # Both ends stay exact, including the all-surface fallback with no ring.
+    feather=custom(lib,mat,'''
+float2 m=PositionCm.xy*.01;
+float t=saturate(Share);
+// Keep the top and outer row on exactly the same fade. Delaying the
+// face exposes the shadow under the top on low aerial approaches.
+float variation=sin(.83*m.x+.48*m.y)*sin(1.32*m.y-.23*m.x);
+return smoothstep(0.,1.,t+.33*t*(1.-t)*variation);
+''', ['PositionCm','Share'],unreal.CustomMaterialOutputType.CMOT_FLOAT1,-430,580)
+    assert lib.connect_material_expressions(world,'',feather,'PositionCm')
+    assert lib.connect_material_expressions(sat,'',feather,'Share')
     dither = lib.create_material_expression(mat, unreal.MaterialExpressionMaterialFunctionCall, -300, 300)
     func = unreal.load_asset('/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA.DitherTemporalAA')
     if func is None:
         raise RuntimeError('no DitherTemporalAA material function')
     dither.set_editor_property('material_function', func)
-    if not lib.connect_material_expressions(sat, '', dither, 'Alpha Threshold'):
+    if not lib.connect_material_expressions(feather, '', dither, 'Alpha Threshold'):
         raise RuntimeError('the fade did not connect to DitherTemporalAA')
     tone = custom(lib, mat, TONE, ['UV', 'N', 'C', 'WorldCm'], unreal.CustomMaterialOutputType.CMOT_FLOAT3, -300, -200)
     mat.set_editor_property('tangent_space_normal', False)
