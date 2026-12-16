@@ -21,6 +21,7 @@ BASE = 'maps/kesmark_range.json'
 COUNTRY = 'maps/pannonia.json'
 DISTRICTS = ('kesmark_range', 'kesmark_dombas', 'kesmark_south', 'kesmark_rava_dam')
 CONTENT = Path('unreal/SAM3D/Content')
+POST_RIG = Path('art/pu12m/pu12m_rig.json')
 
 
 def require(condition, message):
@@ -121,13 +122,16 @@ def stage_fleet(source, assets, output):
         target = output/path
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(assets/path, target)
-    return paths
+    # The player's moving mast uses a separate, versioned mesh rig.
+    copy_asset(source/POST_RIG, output/POST_RIG, 'rig')
+    return paths + [POST_RIG]
 
 
 def verify(output, installed):
     manifest = read(output/'pannonia-stage.json')
     check_data(output/'data')
-    for path in fleet_files(output, output):
+    require(read(output/POST_RIG).get('mast'), 'Missing post mast data')
+    for path in fleet_files(output, output) + [POST_RIG]:
         require(path.as_posix() in manifest['sha256'], 'Untracked fleet asset '+str(path))
     for name, digest in manifest['sha256'].items():
         file = (output/name).resolve()
