@@ -376,6 +376,87 @@ void ASimMapActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+// -SimFoliageTravel with -SimShotSet=plots. Resolve sites once, then keep site
+// searches, screenshot readbacks and file I/O out of the measured intervals.
+struct FSimFoliageTravel
+{
+	struct FRoute { FString Name; FVector2D End, Direction; float Fov; bool bHigh; };
+	TArray<FRoute> Routes;
+	TWeakObjectPtr<USimClutterRing> Ring;
+	FString Rows;
+	int32 Route = 0;
+	bool bThenShots = false, bFinished = false;
+	double Start = 0., Last = 0.;
+};
+
+void ASimMapActor::RunFoliageTravel()
+{
+	auto& Test = *Travel;
+	if (!Test.Routes.IsValidIndex(Test.Route) || !GroundLink)
+	{
+		UE_LOG(LogSAM3D, Log, TEXT("Foliage travel complete (%d routes)"), Test.Route);
+		if (Test.bThenShots && GroundLink)
+		{
+			Test.bFinished = true;
+			ShotTimer = 1.5f;
+			return;
+		}
+		ShotIndex = -1;
+		FGenericPlatformMisc::RequestExit(false);
+		return;
+	}
+	const auto& Route = Test.Routes[Test.Route];
+	const double Now = FPlatformTime::Seconds();
+	const bool bCut = Test.Start == 0.;
+	if (bCut)
+	{
+		Test.Start = Now + (Test.Route == 0 ? 12. : 3.);
+		Test.Last = Now;
+		Test.Rows.Reset(100000);
+		Test.Rows += TEXT("elapsed_s,wall_ms,gpu_ms,game_ms,render_ms,upload,plants,scatter_ms,swap_ms\n");
+	}
+	const double Elapsed = Now - Test.Start;
+	constexpr double Seconds = 10.;
+	if (Test.Last >= Test.Start)
+	{
+		const auto Upload = Test.Ring.IsValid() ? Test.Ring->LastUpload() : USimClutterRing::FUpload{};
+		Test.Rows += FString::Printf(TEXT("%.5f,%.3f,%.3f,%.3f,%.3f,%d,%d,%.3f,%.3f\n"),
+			Elapsed, (Now - Test.Last) * 1000., FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()),
+			FPlatformTime::ToMilliseconds(GGameThreadTime), FPlatformTime::ToMilliseconds(GRenderThreadTime),
+			Upload.Number, Upload.Count, Upload.ScatterMs, Upload.SwapMs);
+	}
+	Test.Last = Now;
+	if (Elapsed >= Seconds)
+	{
+		const FString Path = FPaths::Combine(ShotFolder, Route.Name + TEXT(".csv"));
+		if (!FFileHelper::SaveStringToFile(Test.Rows, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+			UE_LOG(LogSAM3D, Error, TEXT("Could not write %s"), *Path);
+		UE_LOG(LogSAM3D, Log, TEXT("Foliage travel recorded %s"), *Route.Name);
+		++Test.Route;
+		Test.Start = 0.;
+		return;
+	}
+	const double Remaining = 1. - FMath::Max(0., Elapsed / Seconds);
+	const auto At = [&](FVector2D XY, double Up)
+	{
+		return ToUnreal(GroundLink->GroundPoint(XY.X, XY.Y, Map->GroundHeight(XY.X, XY.Y) + Up));
+	};
+	const FVector2D Position = Route.End - Route.Direction * (Remaining * (Route.bHigh ? 240. : 120.));
+	const FVector From = At(Position, Route.bHigh ? 8. + 37. * Remaining : 1.75);
+	const FVector To = At(Position + Route.Direction * (Route.bHigh ? 80. : 28.), Route.bHigh ? 2. : 1.45);
+	if (!ShotCamera) ShotCamera = GetWorld()->SpawnActor<ACameraActor>(From, (To - From).Rotation());
+	ShotCamera->SetActorLocationAndRotation(From, (To - From).Rotation());
+	if (bCut)
+	{
+		ShotCamera->GetCameraComponent()->SetFieldOfView(Route.Fov);
+		if (auto* Pc = UGameplayStatics::GetPlayerController(this, 0))
+		{
+			Pc->SetViewTarget(ShotCamera);
+			if (Pc->MyHUD) Pc->MyHUD->bShowHUD = false;
+		}
+	}
+}
+
 void ASimMapActor::RunShots(float DeltaSeconds)
 {
 	// Views: a camera over the map's (east, north) km, metres above the ground there, looking at another point.
@@ -401,6 +482,11 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 	};
 	if (ShotIndex < 0 || !Map || BuiltFor.X > 1e8)
 	{
+		return;
+	}
+	if (Travel && !Travel->bFinished)
+	{
+		RunFoliageTravel();
 		return;
 	}
 	// And R6's close views, found on the map as it is laid out: a tree at a wood's edge in the Lazne woods, a street of
@@ -629,6 +715,13 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 						}
 						PlotList.Add(FView{Name, C.eye_e / 1000.0, C.eye_n / 1000.0, C.eye_up_m, C.target_e / 1000.0, C.target_n / 1000.0, C.target_up_m,
 							FMath::RadiansToDegrees(C.fov_rad)});
+						if (FParse::Param(FCommandLine::Get(), TEXT("SimBreezePair")) &&
+							(Name == TEXT("p24_tall_grass_eye") || Name == TEXT("p11_forest_edge_eye")))
+						{
+							FView Later = PlotList.Last();
+							Later.Name += TEXT("_later");
+							PlotList.Add(MoveTemp(Later));
+						}
 						// -SimSkyShots (A.3.32, a measurement): from each eye camera also the sky ahead, 1 km on and 600 m up (31 deg up
 						// the middle), named <plot>_sky, to measure the clouds' share of it.
 						static const bool bSkyShots = FParse::Param(FCommandLine::Get(), TEXT("SimSkyShots"));
@@ -789,6 +882,28 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 			const double DX=(B.east_m-A.east_m)/1000.,DY=(B.north_m-A.north_m)/1000.;
 			All.Add(FView{TEXT("towers"),X-.19*DX+.16*DY,Y-.19*DY-.16*DX,18.,X+.06*DX,Y+.06*DY,13.,65});
 		}
+	}
+	FString RouteList;
+	const bool bThenShots = bPlotShots && !Travel && FParse::Value(FCommandLine::Get(), TEXT("SimTravelFirst="), RouteList, false);
+	if (bThenShots || (bPlotShots && !Travel && FParse::Param(FCommandLine::Get(), TEXT("SimFoliageTravel"))))
+	{
+		Travel = MakeShared<FSimFoliageTravel>();
+		Travel->Ring = FindComponentByClass<USimClutterRing>();
+		Travel->bThenShots = bThenShots;
+		TArray<FString> Selected;
+		RouteList.ParseIntoArray(Selected, TEXT(","), true);
+		for (const auto& V : All)
+		{
+			if (!V.Name.EndsWith(TEXT("_eye"))) continue;
+			if (bThenShots && !Selected.Contains(V.Name.LeftChop(4))) continue;
+			const auto Dir = FVector2D(V.Te - V.E, V.Tn - V.N).GetSafeNormal();
+			if (Dir.IsNearlyZero()) continue;
+			Travel->Routes.Add(FSimFoliageTravel::FRoute{V.Name, FVector2D(V.E, V.N) * 1000., Dir,
+				V.FovDeg > 0. ? float(V.FovDeg) : 70.f, V.Name.StartsWith(TEXT("p25_"))});
+		}
+		if (Travel->Routes.IsEmpty())
+			UE_LOG(LogSAM3D, Error, TEXT("No matching eye views for foliage travel"));
+		return;
 	}
 	const int32 Count = All.Num();
 	ShotTimer -= DeltaSeconds;
@@ -2833,10 +2948,10 @@ void ASimMapActor::BuildTrees(const simcore::MapFrameLink& Link)
 		}
 		if (Botanical || Mesh->GetStaticMaterials().Num() > 1)
 		{
-			// A registered model with its own materials (A.3.25: a Megaplant's foliage) may move its vertices (wind, world
-			// position offset): on Nanite that costs a programmable raster per frame and throws away the virtual shadow maps'
-			// cache. The map's trees stand still, so neither is asked for.
-			H->bEvaluateWorldPositionOffset = false;
+			// Small movements of the leaf sprays only. Stop the vertex
+			// work past the near trees and keep cached shadows stable.
+			H->bEvaluateWorldPositionOffset = Botanical != nullptr;
+			if (Botanical) H->SetWorldPositionOffsetDisableDistance(7000);
 			H->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Static;
 		}
 		H->RegisterComponent();

@@ -134,18 +134,40 @@ inline Surface Crown(TreeKind species, bool young, int variant, int lod) {
     const int crown=fir?5:(h.tile==6?6:4);
     const double low=h.foot*(bush?.42:1.);
     if (lod>=2) {
-        if (!bush) out.Limb({},leader(low+.25),h.trunk,h.trunk*.56,3,wood);
-        const int parts=lod==2?7:2;
+        // Spend the last ten triangles on projected area from above as
+        // well as the skyline. The two tapering trunk faces are crossed.
+        const bool far=lod==3;
+        const double twist=rng.Range(0.,tau);
+        if (!bush && far) {
+            for (int j=0;j<2;++j) {
+                const Vec3 n=Radial(twist+j*tau*.25), w=Cross(up,n)*h.trunk*1.22;
+                const auto i=out.Vertex(w*-1.,n,wood*.58,7,0.,1.);
+                out.Vertex(w,n,wood*.58,7,1.,1.);
+                out.Vertex(leader(low+.35),n,wood,7,.5,0.);
+                out.Face(i,i+1,i+2);
+            }
+        } else if (!bush) out.Limb({},leader(low+.3),h.trunk,h.trunk*.56,3,wood);
+
+        const double rise=1.-low;
+        const double radius=(young?.33:.22+h.spread*.62);
+        const int parts=far?3:8;
         for (int j=0;j<parts;++j) {
-            const double a=j*(lod==2?2.40:1.571);
-            const Vec3 d=Radial(a), side=Radial(a+tau*.25);
-            const double t=lod==2?j/7.:0.;
-            const double length=(1.-low)*(lod==2?.57:1.);
-            const Vec3 anchor=leader(low+(1.-low)*t*.51)+d*(lod==2?.175*(1.-t):0.);
-            out.Spray(anchor,up*length+d*(lod==2?.11:.03),side*(lod==2?.31:.51),
-                      d*.38+up*.83,h.leaf*rng.Range(.75,1.16),crown);
+            const double a=twist+j*(far?tau/3.:2.39996);
+            const Vec3 d=Radial(a), side=Cross(up,d);
+            const double t=far?0.:double(j)/(parts-1);
+            const double z=low+rise*(.44*t+.047*rng.Unit());
+            const double width=radius*(far?1.02:.85)*(1.-t*(fir?.71:.25));
+            const double length=rise*(far?.96:.59)*rng.Range(.89,1.06);
+            // A flank leans back across the leader. Leave irregular gaps
+            // between the lower branches, closing them towards the top.
+            const Vec3 base=leader(z)+d*width*(far?.31:.64);
+            const Vec3 stem=up*length+side*rng.Range(-.081,.081)-d*width*(far?.45:.48);
+            out.Spray(base,stem,side*width,d*.63+up*.78,h.leaf*rng.Range(.76,1.07),crown,.54);
         }
-        if (lod==2) out.Spray(leader(.76)-Vec3{.27,0.,0.},{.54,0.,0.},{0.,.31,0.},up,h.leaf,crown);
+        const Vec3 d=Radial(twist+.53), side=Cross(up,d);
+        const double r=radius*(fir?.65:.95);
+        out.Spray(leader(low+rise*(fir?.42:.64))-d*r,d*(2.*r)+up*.083,side*(.94*r),
+                  up,h.leaf*.95, fir?4:crown);
         out.Fit();
         return out;
     }
@@ -198,14 +220,24 @@ inline Surface Crown(TreeKind species, bool young, int variant, int lod) {
             const Vec3 joint=bush ? base+(tip-base)*(.3+.7*f) : fork+(tip-fork)*f;
             const Vec3 at=joint+side*(rng.Range(.035,.102)*sign)+up*rng.Range(-.03,.047);
             if (lod==0) out.Limb(joint,at,.0024,.00065,3,wood);
-            const double size=(lod==0?.164:.278)*rng.Range(.82,1.22)*(young?1.06:1.);
+            const double size=(lod==0?.164:.262)*rng.Range(.82,1.22)*(young?1.06:1.);
             const Vec3 axis=(d*rng.Range(.57,1.05)+side*(sign*.57)+up*(hanging?-1.79:fir?.12:bush?rng.Range(-.08,1.42):rng.Range(-.58,.66)+.75*t)).Normalized();
             const Vec3 width=(side+up*rng.Range(-.7,.79)-d*(sign*.34)).Normalized();
             const Vec3 n=(d*.51+side*(sign*.31)+up*(.92+t*.54)).Normalized();
             const Vec3 shade=h.leaf*(rng.Range(.72,1.16)*(.77+t*.34)*(bush?.72:1.));
             const int tile=((lod!=0 && (!bush || k!=1)) || (k==1 && !hanging && !fir && !bush))?crown:h.tile;
             out.Spray(at-axis*.026,axis*size,width*(size*.64),n,shade,tile);
-            if (lod==0) out.Spray(at,axis*(size*.92),Cross(axis,width).Normalized()*(size*.51),n,shade*.94,h.tile);
+            // Cross the spray with a folded fan so edge-on leaves do
+            // not collapse to disconnected stripes in the middle LOD.
+            const Vec3 fan=Cross(axis,width).Normalized();
+            if (lod==0) out.Spray(at,axis*(size*.92),fan*(size*.51),n,shade*.94,h.tile);
+            else out.Spray(at-axis*.090,(axis+up*(hanging?-.19:.29))*size,fan*(size*.60),
+                           n+fan*.24,shade*.87,h.tile);
+        }
+        if (lod==1 && !fir) {
+            const Vec3 center=base+(tip-base)*(bush?.50:.67);
+            out.Spray(center-up*.13,up*.34+d*.105,side*.174,d*.44+up*.86,h.leaf*(.59+t*.28),crown);
+
         }
     }
     out.Fit();
@@ -254,6 +286,17 @@ inline Surface Plants(const std::string& part, int lod) {
                     const Vec3 tip=middle+dir*.27+up*(reed?.06:.17);
                     out.Blade(a+up*.19,middle+dir*.13,tip,bend*.024,colour);
                 }
+            }
+        }
+        // Young shoots and bent last-season blades hug the outside
+        // of the tuft. No extra instances or triangles at distance.
+        if (grass && lod<2) {
+            const int shoots=lod==0?(tall?30:62):17;
+            for (int j=0;j<shoots;++j) {
+                const Vec3 dir=rng.Around(), side=Cross(up,dir);
+                const Vec3 root=dir*rng.Range(.26,.47);
+                const Vec3 tip=root+dir*rng.Range(.041,.171)+up*rng.Range(.105,.37);
+                out.Blade(root,{},tip,side*rng.Range(.009,.025),Vec3{.52,.411,.19}*rng.Range(.61,.98),.17,true);
             }
         }
     } else if (part=="clutter_straw" || part=="clutter_swath" || part=="clutter_stalk") {

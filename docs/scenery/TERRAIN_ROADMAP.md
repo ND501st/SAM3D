@@ -1,6 +1,6 @@
 # The terrain: a roadmap (track T)
 
-[Pannonia vegetation](../../tools/foliage/README.md) covers the tree and understorey models, crop calendar checks and the matched camera study for K4–K7, K12 and K14.
+[Pannonia vegetation](../../tools/foliage/README.md) covers the tree and understorey models, crop calendar checks, riverbank margins and fixed and moving camera studies for K4–K7 and K12–K14.
 
 [Civil electricity](CIVIL_POWER.md) covers the supply network, terrain checks, outdoor lighting and recorded outage tests.
 

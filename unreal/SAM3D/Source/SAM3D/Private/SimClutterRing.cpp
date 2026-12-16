@@ -132,13 +132,19 @@ bool USimClutterRing::Init(const std::shared_ptr<const simcore::MapData>& InMap,
 		Material = FSimMapAssets::Material();
 		UE_LOG(LogSAM3D, Log, TEXT("Clutter: no M_SimMapClutter (tools/ue_build_tree_material.py): every plant of a kind the same brightness"));
 	}
+	UMaterialInterface* Sward = SimVegetation::Enabled() ? LoadObject<UMaterialInterface>(nullptr,
+		TEXT("/Game/SAM3D/Map/M_PannoniaSward.M_PannoniaSward"), nullptr, LOAD_Quiet | LOAD_NoWarn) : nullptr;
+	if (Sward) bTinted = true;
 	for (const std::string& PartStd : Rules->parts)
 	{
 		const FString Part = UTF8_TO_TCHAR(PartStd.c_str());
 		FTransform Fix = FTransform::Identity;
 		// The flowering form precedes the first dry sunflower parcels.
 		const bool bBloom = InDay >= 157 && InDay < 210 && Part.StartsWith(TEXT("clutter_sunflower"));
-		UStaticMesh* Mesh = SimVegetation::Mesh(bBloom ? Part + TEXT("_bloom") : Part, Material);
+		const bool bLiving = !Part.Contains(TEXT("straw")) && !Part.Contains(TEXT("stalk")) &&
+			!Part.Contains(TEXT("swath")) && !Part.Contains(TEXT("litter"));
+		UMaterialInterface* PlantMat = bLiving && Sward ? Sward : Material;
+		UStaticMesh* Mesh = SimVegetation::Mesh(bBloom ? Part + TEXT("_bloom") : Part, PlantMat);
 		const bool bBotanical = Mesh != nullptr;
 		if (!Mesh) Mesh = FSimMapAssets::MeshFor(Part, 0, Fix);
 		UInstancedStaticMeshComponent* Ism = NewObject<UInstancedStaticMeshComponent>(GetOwner(), FName(*FString::Printf(TEXT("Clutter_%s"), *Part)));
@@ -147,7 +153,13 @@ bool USimClutterRing::Init(const std::shared_ptr<const simcore::MapData>& InMap,
 		// A registered model (a card with its alpha texture) keeps its own materials, which read each plant's brightness
 		// from the instance's custom data (M_SimFoliage); a procedural part wears the vertex-colour clutter material.
 		const bool bReal = !bBotanical && Reg != nullptr && Reg->AssetFor(PartStd, 0) != nullptr;
-		if (Material != nullptr && !bReal)
+		if (bBotanical && Sward && PlantMat == Sward)
+		{
+			Ism->SetMaterial(0, Sward);
+			Ism->bEvaluateWorldPositionOffset = true;
+			Ism->SetWorldPositionOffsetDisableDistance(3600);
+		}
+		else if (Material != nullptr && !bReal)
 		{
 			Ism->SetMaterial(0, Material);
 		}
@@ -292,7 +304,8 @@ void USimClutterRing::Rebuild(double MapEast, double MapNorth)
 				if (bWithData)
 				{
 					// Its brightness times its colour (A.3.40: the kind's tints), read by M_SimMapClutter or M_SimFoliage.
-					B->Data[Part].Add(FVector3f(Plant.brightness * Plant.tint[0], Plant.brightness * Plant.tint[1], Plant.brightness * Plant.tint[2]));
+					for (int32 Channel = 0; Channel < 3; ++Channel)
+						B->Data[Part].Add(float(Plant.brightness * Plant.tint[Channel]));
 				}
 			}
 			const auto PartFor=[&](const char* Name)
@@ -317,10 +330,13 @@ void USimClutterRing::Rebuild(double MapEast, double MapNorth)
 					// Wider reaches have a band of sedges behind the first reed belt.
 					// Bound the work by the actual width and soften the bank in patches.
 					const float Width=FVector3f::Dist(V[0],V[2]);
-					const int32 Trials=FMath::CeilToInt(Span*FMath::Clamp(Width*2.8f,11.f,27.f));
+					// A dry apron needs a continuous root mat on the slope
+					// even if the coarse land-cover cell is a harvested field.
+					const bool bLevee=V[1].Z-V[2].Z>.55f && A[1].Z-A[2].Z>.55f;
+					const int32 Trials=FMath::CeilToInt(Span*FMath::Clamp(Width*(bLevee?3.7f:2.8f),11.f,bLevee?49.f:27.f));
 					for (int32 J=0;J<Trials;++J)
 					{
-						const bool bReed=Panel.bReeds && Rng.FRand()<.35f;
+						const bool bReed=Panel.bReeds && Rng.FRand()<(bLevee?.22f:.35f);
 						const int32 Part=bReed ? Reed : (Rng.FRand()<.5f ? Grass : GrassB);
 						if (Part>=NumParts) continue;
 						const float Depth=bReed ? Rng.FRandRange(.04f,.69f) : Rng.FRandRange(.54f,2.f);
@@ -334,14 +350,22 @@ void USimClutterRing::Rebuild(double MapEast, double MapNorth)
 							: V[R]+(1.f-U)*(A[R]-V[R])+(1.f-W)*(V[L]-V[R]);
 						const double E=P.X,N=P.Y;
 						const double Density=simcore::noise::Value(bReed ? 698 : 813,E,N,bReed ? 10. : 3.6);
-						if (Density<(bReed ? .48 : .34) || HardP->Near(E,N,.35) || MapP->ObstacleHeightWithin(E,N,1.)>0) continue;
+						if (Density<(bReed ? .48 : bLevee ? .23 : .34) || HardP->Near(E,N,.35) || MapP->ObstacleHeightWithin(E,N,1.)>0) continue;
 						const double H=FMath::Max(double(P.Z),MapP->GroundHeight(E,N))-(bReed ? .13 : .055);
 						const FVector At=USimWorldSubsystem::EnuToUnreal(LinkP->GroundPoint(E,N,H));
-						const double Size=Rng.FRandRange(.57f,1.1f);
+						const double Size=Rng.FRandRange(.57f,1.1f)*(!bReed && bLevee ? 1.22 : 1.);
 						const FTransform Tm(FRotator(0.,Rng.FRand()*360.,0.),At,FVector(Size,Size,Size*(bReed ? 2.56 : .61)));
 						B->Xf[Part].Add(PartFixes[Part]*Tm);
-						const FVector3f Tint=bReed ? FVector3f(.84f,.69f,.4f) : FVector3f(.45f,.54f,.23f);
-						if (bWithData) B->Data[Part].Add(Tint*Rng.FRandRange(.69f,1.07f));
+						// Damp greens near the reeds give way to straw on the
+						// drier slope. Match coherent patches across panel seams.
+						const float Dry=FMath::Clamp((Depth-.76f)*.57f+.46f*(1.f-float(Density)),0.f,1.f);
+						const FVector3f Tint=bReed ? FVector3f(.84f,.69f,.4f)
+							: FMath::Lerp(FVector3f(.18f,.37f,.14f),FVector3f(.49f,.51f,.30f),Dry);
+						if (bWithData)
+						{
+							const FVector3f C = Tint*Rng.FRandRange(.69f,1.07f);
+							B->Data[Part].Append({C.X, C.Y, C.Z});
+						}
 					}
 				}
 			}
@@ -356,7 +380,7 @@ void USimClutterRing::Apply(const FSimClutterBuild& Build)
 {
 	const double T0 = FPlatformTime::Seconds();
 	const TArray<TArray<FTransform>>& Xf = Build.Xf;
-	const TArray<TArray<FVector3f>>& Data = Build.Data;
+	const TArray<TArray<float>>& Data = Build.Data;
 	for (int32 K = 0; K < Parts.Num() && K < Xf.Num(); ++K)
 	{
 		UInstancedStaticMeshComponent* Ism = Parts[K];
@@ -370,13 +394,14 @@ void USimClutterRing::Apply(const FSimClutterBuild& Build)
 			continue;
 		}
 		Ism->AddInstances(Xf[K], false, true);
-		if (bTinted && K < Data.Num())
+		if (bTinted && K < Data.Num() && ensure(Data[K].Num() == 3 * Xf[K].Num()))
 		{
-			for (int32 I = 0; I < Data[K].Num(); ++I)
+			// UE 5.8's last index is inclusive.
+			const TConstArrayView<float> Colours(Data[K]);
+			if (!Ism->SetCustomData(0, Xf[K].Num() - 1, Colours, false))
 			{
-				const FVector3f& C = Data[K][I];
-				const float V[3] = {C.X, C.Y, C.Z};
-				Ism->SetCustomData(I, MakeArrayView(V, 3), false);
+				for (int32 I = 0; I < Xf[K].Num(); ++I)
+					Ism->SetCustomData(I, Colours.Slice(3 * I, 3), false);
 			}
 			Ism->MarkRenderStateDirty();
 		}
@@ -385,6 +410,7 @@ void USimClutterRing::Apply(const FSimClutterBuild& Build)
 	LastEast = Build.East;
 	LastNorth = Build.North;
 	LastCount = Build.Count;
+	Upload = {Upload.Number + 1, LastCount, Build.Ms, (FPlatformTime::Seconds() - T0) * 1000.};
 	UE_LOG(LogSAM3D, Verbose, TEXT("Clutter: %d plants round (%.0f, %.0f), scattered in %.1f ms on a worker, swapped in in %.1f ms"), LastCount, Build.East,
 		Build.North, Build.Ms, (FPlatformTime::Seconds() - T0) * 1000.0);
 }

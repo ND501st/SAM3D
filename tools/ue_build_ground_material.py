@@ -145,7 +145,7 @@ float Layer4[4];
 float Has4[4];
 // Preserve the pasture mask before the field centre lookup. The lookup
 // is useful for a planted crop but can reassign a whole natural slope.
-float GrassShare = 0.0;
+float GrassShare = 0.0, RawFieldShare = 0.0;
 float Depth_m = Depth * 0.01;
 float Far = saturate((Depth_m - FarStartM) / max(FarLengthM, 1.0));
 // The field's own cells all take the mask's texel at its centre. When
@@ -192,10 +192,11 @@ if (FieldGridA.x > 1.0)
     bool OwnField = T.a > 0.25;
     int Raw = (int)round(T.r*255.0);
     float2 Tap = lerp(1.0-F, F, float2(O));
+    RawFieldShare += OwnField ? Tap.x * Tap.y : 0.0;
     GrassShare += (Raw == @meadow@ || Raw == @tall_grass@) ? Tap.x * Tap.y : 0.0;
     // The furrows' heading, clockwise from the map's north: the textures' U runs along them, V across.
     float Heading = T.g * 255.0 / 256.0 * Pi;
-    if (FieldOk && OwnField)
+    if (FieldOk && OwnField && Raw != @meadow@ && Raw != @tall_grass@)
     {
         T = Tf;
         Heading = FHeading;
@@ -260,7 +261,7 @@ if (FieldGridA.x > 1.0)
             float Um = P.x * sin(Heading) + P.y * cos(Heading);
             // The furrow wavers over metres and its slice is broken into lumps a hand or two long.
             float Vw = Vm + (G.Noise(float2(Um * 0.12, Vm * 0.02 + (float)Layer)) - 0.5) * 0.9 * Sp
-                + (G.Noise(float2(Um * 3.1, Vm * 2.3)) - 0.5) * 0.25 * Sp;
+                + (G.Noise(float2(Um * 3.1, Vm * 2.3)) - 0.5) * 0.39 * Sp;
             float Fi = floor(Vw / Sp);
             float Tf2 = frac(Vw / Sp);
             float Back = 0.55 + 0.25 * G.Noise(float2(Um * 0.7, Fi * 2.9));
@@ -270,7 +271,8 @@ if (FieldGridA.x > 1.0)
             float Lump = G.Noise(float2(Um * 4.7, Fi * 1.3 + Tf2 * 3.0));
             float Amp = G.Pick(FurrowDepthA, FurrowDepthB, FurrowDepthC, FurrowDepthD, Layer)
                 * (0.35 + 0.65 * G.Noise(float2(Um * 0.9, Fi * 1.7))) * (0.6 + 0.8 * Lump);
-            FurSlope = Amp * 2.0 * (1.0 - Mm) * Dm / Sp * FurZ;
+            // Weathered shoulders broken by compacted patches and soil crumbs.
+            FurSlope = Amp * (0.81 + 0.87 * Lump) * (1.0 - Mm) * Dm / Sp * FurZ;
             Nxy.y *= 1.0 - 0.35 * FurZ;
             // Crests drier and paler, troughs darker and in shadow, unevenly.
             A *= lerp(1.0, 0.9 + 0.14 * FurH + 0.08 * (Lump - 0.5), FurZ);
@@ -398,6 +400,12 @@ if (UseLandscape > 0.5)
     float EdgeM = max(0.0, FieldEdge + Fleck * (8.0 + MarginM * 0.6));
     float Headland = 1.0 - smoothstep(MarginM * 0.28, MarginM + min(Foot,12.0), EdgeM);
     float Plots = (FieldOk ? 1.0 : 0.0) * (1.0 - Upland);
+    // Keep the outside of a working parcel legible without painting an
+    // abrupt change of soil right through a grass bank or clipped corner.
+    // At a shared edge, approach one common colour even if the two
+    // parcel headings or the raster lookup change discontinuously.
+    float SoftMargin = smoothstep(1.5, MarginM * .82 + 2. + min(Foot,5.0), FieldEdge);
+    Plots *= SoftMargin * smoothstep(.05,.65,RawFieldShare);
     float3 Meadow = lerp(float3(0.069,0.084,0.034), float3(0.238,0.186,0.074), saturate(Big * 0.67 + Fleck + Drift.x * 0.35));
     float3 Harvest = Col * float3(0.96,0.88,0.81);
     Harvest = lerp(Harvest, Meadow, 0.19 + 0.13 * Big);
@@ -419,19 +427,36 @@ if (UseLandscape > 0.5)
     // From above, keep the detail at the land-cover boundary and let
     // patches within a meadow follow drainage and exposure. This avoids
     // extending a square of the agricultural soil mask across the slope.
-    float Hay = saturate(.41*Big+.34*Tuft+.30*Scrub+.39*Fleck+.28*Jitter.y);
+    // Small windrows, lodged stems and hummocks. Filter each scale by
+    // the footprint of a screen pixel to keep the moving view stable.
+    float2 Rake = float2(.84*P.x+.54*P.y,-.54*P.x+.84*P.y);
+    float2 Swirl = Rake + float2(Grain,Tuft)*2.4 + Jitter*7.;
+    float Matting = (G.Noise(Swirl/float2(3.1,1.38))-.5)*(1.-smoothstep(.63,2.65,Foot));
+    float Thatch = (G.Noise(Swirl/float2(.66,.34))-.5)*(1.-smoothstep(.13,.62,Foot));
+    float Chaff = (G.Noise(Rake/float2(.095,.038))-.5)*(1.-smoothstep(.021,.095,Foot));
+    float Hay = saturate(.36*Big+.25*Tuft+.31*Scrub+.35*Fleck+.28*Jitter.y+.26*Matting+.16*Thatch);
     float3 Sward = lerp(float3(.047,.066,.027),float3(.185,.152,.064),Hay);
-    Sward *= .84 + .25*Grain + .21*Fleck + .16*Jitter.x;
-    float GrassEdge = smoothstep(.04,.94,GrassShare+GrassShare*(1.-GrassShare)*(1.12*Jitter.y+1.36*Fleck));
+    Sward *= .74 + .23*Grain + .16*Fleck + .14*Jitter.x + .30*Matting + .39*Thatch;
+    float GrassEdge = smoothstep(.015,.72,GrassShare+GrassShare*(1.-GrassShare)*(1.12*Jitter.y+1.36*Fleck));
     float GrassView = smoothstep(46.,155.,Depth_m) * (1.-Town) * (1.-Bank) * (1.-Regional);
     LocalCover.xz *= 1.0 - GrassView * GrassEdge;
     float3 GroundCover = lerp(Col * float3(.4,.38,.27), Turf * Fibre, .76);
+    GroundCover *= clamp(.86 + .29*Matting + .46*Thatch + .54*Chaff,.4,1.35);
     Col = lerp(Col, GroundCover, LocalCover.x);
     Col = lerp(Col, lerp(Col * .32, Litter * Fibre, .65), LocalCover.y);
-    Col *= 1.0 - LocalCover.z * (.52 + .21 * (1.0 - Tuft));
+    Col *= 1.0 - LocalCover.z * (.62 + .18 * (1.0 - Tuft) - .12*Matting - .18*Thatch - .24*Chaff);
     Nd.xy *= 1.0 - .48 * LocalCover.z;
     Rao.x = lerp(Rao.x, .94, saturate(LocalCover.x + LocalCover.y + LocalCover.z));
-    Col = lerp(Col, Sward, .96*GrassEdge*GrassView);
+    // Carry unworked grass continuously across adjoining natural cells.
+    // Feather the residual field-centre material at the shared boundary.
+    float Unworked = GrassEdge * GrassView;
+    float Apron = GrassView * RawFieldShare * (1.-SoftMargin);
+    float Natural = max(Unworked,Apron);
+    Col = lerp(Col, Sward, Natural);
+    Nd.xy *= 1.-Natural;
+    Rao = lerp(Rao,float2(.93,.86),Natural);
+    Nd.xy += float2(Thatch,Matting) * (.19*Unworked + .12*LocalCover.x);
+    Nd.xy += float2(Chaff,Thatch)*(.22*LocalCover.z+.19*LocalCover.x);
     // Stone ribs emerge through turf and scree. Use normals and height
     // above sea level rather than world Z, which includes frame curvature.
     float Rib = abs(2.0 * G.Noise(float2(Q.x + Q.y * 0.62, Q.y) / float2(87,292) + Jitter * 0.8) - 1.0);

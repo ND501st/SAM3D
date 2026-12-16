@@ -206,6 +206,8 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> PowerMaterial;
 	void RunShots(float DeltaSeconds);
+	void RunFoliageTravel();
+	TSharedPtr<struct FSimFoliageTravel> Travel;
 	void BuildGround(const simcore::MapFrameLink& Link);
 	void BuildStrips(const simcore::MapFrameLink& Link);
 	void BuildBoxes(const simcore::MapFrameLink& Link);

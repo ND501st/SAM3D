@@ -28,7 +28,7 @@ namespace simcore
 struct FSimClutterBuild
 {
 	TArray<TArray<FTransform>> Xf;
-	TArray<TArray<FVector3f>> Data;
+	TArray<TArray<float>> Data;  // packed RGB ready for one upload per kind
 	double East = 0.0, North = 0.0;
 	double Ms = 0.0;
 	int32 Count = 0;
@@ -59,7 +59,12 @@ public:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 
+	// Inspect the last completed upload without forcing a wait on the worker.
+	struct FUpload { int32 Number = 0, Count = 0; double ScatterMs = 0., SwapMs = 0.; };
+	const FUpload& LastUpload() const { return Upload; }
+
 private:
+	FUpload Upload;
 	/** Starts a ring's build round the point on a worker thread. */
 	void Rebuild(double MapEast, double MapNorth);
 	/** Swaps a finished build's instances in. */

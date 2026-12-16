@@ -532,6 +532,40 @@ SC_TEST("rivers: wet margins follow bends, preserve stage and lock the bank at a
     });
 }
 
+SC_TEST("rivers: sloping levees keep their waterline and stop short of developed strips") {
+    MapStrip river;
+    river.id="levee";
+    river.surface=MapSurface::Water;
+    river.width_m=64.;
+    river.points={{0.,-60.,100.},{0.,60.,100.}};
+    MapStrip road=river;
+    road.id="lane";
+    road.surface=MapSurface::Track;
+    road.width_m=6.;
+    road.points={{43.,-70.,98.},{43.,70.,98.}};
+    ChannelMouths open,developed;
+    open.Add(river);
+    developed.Add(river);
+    developed.Add(road);
+    const auto rows=[&](const ChannelMouths* index,bool fixed) {
+        std::vector<ReachRow> result;
+        SampleReach(river,false,[](double,double){return 98.;},[&](double,double){return fixed;},
+                    [&](const ReachRow& row){ result.push_back(row); },index);
+        return result;
+    };
+    const auto base=rows(nullptr,false),soft=rows(&open,false),lane=rows(&developed,false),pier=rows(&open,true);
+    SC_EXPECT(!base.empty() && base.size()==soft.size() && base.size()==lane.size() && base.size()==pier.size());
+    for (std::size_t i=0;i<soft.size();++i) {
+        SC_EXPECT(soft[i].right[2].edge_m>base[i].right[2].edge_m);
+        SC_EXPECT(soft[i].right[2].edge_m<=base[i].right[2].edge_m+7.5);
+        SC_EXPECT(soft[i].water[4].east_m==base[i].water[4].east_m);
+        SC_EXPECT(soft[i].right[1].edge_m==base[i].right[1].edge_m);
+        SC_EXPECT(lane[i].right[2].edge_m==base[i].right[2].edge_m);
+        SC_EXPECT(lane[i].left[0].edge_m==soft[i].left[0].edge_m);
+        SC_EXPECT(pier[i].right[2].edge_m==2.2);
+    }
+}
+
 SC_TEST("rivers: banks taper below stage at confluences and stay intact on the opposite bank") {
     MapStrip mainStem;
     mainStem.id="trunk";

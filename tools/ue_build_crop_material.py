@@ -9,7 +9,7 @@ The block's UVs (StandingCrops::BlockMesh with uvs): on a wall, metres along it 
 the top, metres along the field's rows and across them. The walls are drawn as plants, each 23 cm slot of a face a plant
 with its own tone, a stalk and a dark gap where the rows go in, darker at the foot; their top is cut ragged (each plant's
 own height, 0.86-1.06 of the stand) over the top, which lies under the fringe; the top is drawn in the rows, 75 cm apart.
-Masked: the opacity is that ragged cut times the dither of saturate((distance to the camera - FadeFromCm) / (FadeToCm -
+Masked: the opacity is that ragged cut times the dither of saturate((effective distance - FadeFromCm) / (FadeToCm -
 FadeFromCm)), so the block is gone within FadeFromCm and whole beyond FadeToCm. The map actor sets both from clutter.json's
 crop_fade_m on a dynamic instance. Without this material the blocks are drawn whole in the plain vertex colour material.
 """
@@ -28,31 +28,47 @@ float h = UV.y;
 float stalk = 1.0 - smoothstep(0.05, 0.10, abs(x - (r2 - 0.5) * 0.4));
 float leafy = 0.5 + 0.5 * sin(h * 23.0 + r1 * 6.2832 + UV.x * 3.1);
 float low = smoothstep(-0.05, 0.5, h);
-float wallTone = lerp(0.45, 1.0, low) * (0.75 + 0.3 * r1) * (0.82 + 0.18 * leafy) * (1.0 + 0.2 * stalk);
+float wallTone = lerp(.19, .97, low) * (.56 + .57*r1) * (.55+.63*leafy) * (.91+.36*stalk);
 float gap = smoothstep(0.28, 0.48, abs(x)) * (0.3 + 0.45 * (1.0 - low));
 wallTone *= 1.0 - 0.65 * gap;
 // Afar a pixel spans many plants: their average, not a shimmer.
 float wallDetail = saturate(1.0 - fwidth(UV.x) / 0.15);
 wallTone = lerp(lerp(0.5, 0.95, low) * 0.85, wallTone, wallDetail);
-// The top: the rows faint, fading where a pixel spans a row; broad lumps of plants leaning and gaps.
-float rowDetail = saturate(1.0 - max(fwidth(UV.x), fwidth(UV.y)) / 0.35);
-float row = 0.5 + 0.5 * cos(UV.y * 6.2832 / 0.75);
-// Value noise, two octaves (some 3 m and 1 m): plants leaning together and gaps, no pattern.
-float lump = 0.0;
-float2 p = UV * 0.33;
-for (int o = 0; o < 2; o++) {
-    float2 i = floor(p);
-    float2 f = frac(p);
-    f = f * f * (3.0 - 2.0 * f);
-    float a = frac(sin(dot(i, float2(127.1, 311.7))) * 43758.5453);
-    float b = frac(sin(dot(i + float2(1.0, 0.0), float2(127.1, 311.7))) * 43758.5453);
-    float c = frac(sin(dot(i + float2(0.0, 1.0), float2(127.1, 311.7))) * 43758.5453);
-    float d = frac(sin(dot(i + float2(1.0, 1.0), float2(127.1, 311.7))) * 43758.5453);
-    lump += lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y) * (o == 0 ? 0.65 : 0.35);
-    p = p * 2.9 + 17.0;
-}
-float topTone = (1.0 - 0.18 * rowDetail * (1.0 - row)) * (0.82 + 0.28 * lump);
-return C * lerp(topTone, wallTone, wall);
+// The top UV is in metres along and across the rows. Its origin wraps
+// every 225 m. Periodic noise keeps the offsets continuous between cells.
+struct FPlanting {
+    float H(float2 i,float2 repeat) {
+        i -= repeat*floor(i/repeat);
+        float3 p=frac(float3(i.xyx)*float3(.1031,.1030,.0973));
+        p+=dot(p,p.yzx+33.33);
+        return frac((p.x+p.y)*p.z);
+    }
+    float Noise(float2 coord,float2 repeat) {
+        float2 p=coord*repeat/225.;
+        float2 i=floor(p),f=frac(p);
+        f=f*f*(3.-2.*f);
+        return lerp(lerp(H(i,repeat),H(i+float2(1,0),repeat),f.x),
+                    lerp(H(i+float2(0,1),repeat),H(i+1.,repeat),f.x),f.y);
+    }
+};
+FPlanting G;
+float2 footprint=fwidth(UV);
+float detail=1.-smoothstep(.55,2.5,max(footprint.x,footprint.y));
+float growth=G.Noise(UV,float2(6.,9.));
+float stems=G.Noise(UV,float2(94.,137.));
+float windrow=G.Noise(UV,float2(13.,66.));
+float across=UV.y+.28*(growth-.5)+.067*(stems-.5);
+float row=cos(across*6.283185/.75)*(1.-smoothstep(.17,.64,footprint.y));
+// Paired tractor wheels across a selection of the longer passes.
+float lane=abs(frac(across/18.75+.5)-.5)*18.75;
+float blur=min(.60,footprint.y*.6);
+float tracks=1.-smoothstep(.09,.28+blur,abs(lane-.81));
+tracks*=saturate(.25+.95*growth)*(.19/(.19+blur))*(1.-smoothstep(.55,2.,footprint.y));
+float topTone=(.39+.23*(growth-.5)+.17*(windrow-.5)+detail*.28*(stems-.5));
+topTone*=1.+.145*row-.53*tracks;
+float3 ripened=lerp(float3(.83,.86,.68),float3(1.1,1.,.79),saturate(growth+.32*stems));
+return C*lerp(topTone*ripened,wallTone*.77,wall);
+
 '''
 
 RAGGED = r'''
@@ -62,7 +78,12 @@ float r1 = frac(sin(slot * 12.9898) * 43758.5453);
 float r3 = frac(sin(slot * 39.425) * 43758.5453);
 float x = frac(UV.x / 0.23) - 0.5;
 float edge = 0.86 + 0.20 * r1 - 0.10 * abs(x) * (1.0 + r3) + 0.025 * sin(UV.x * 41.0 + r3 * 6.2832);
-return (UV.y < edge ? 1.0 : 0.0) * Fade;
+// A porous fringe where real stalks meet the far surface. The mask
+// closes beyond the transition to preserve the distant silhouette.
+float stem=abs(x-.14*sin(5.*UV.y+6.28*r3));
+float frond=sin(31.*UV.y+3.*x+6.28*r1);
+float opening=(1.-smoothstep(5000.,7900.,Dist))*(.43-.16*frond-.12*saturate(UV.y));
+return (UV.y < edge && stem <= .55-opening ? 1.0 : 0.0) * Fade;
 '''
 
 
@@ -82,9 +103,11 @@ def custom(lib, mat, code, inputs, out_type, x, y):
 def build():
     path = MATERIAL_DIR + '/' + MATERIAL
     if unreal.EditorAssetLibrary.does_asset_exist(path):
-        unreal.EditorAssetLibrary.delete_asset(path)
-    tools = unreal.AssetToolsHelpers.get_asset_tools()
-    mat = tools.create_asset(MATERIAL, MATERIAL_DIR, unreal.Material, unreal.MaterialFactoryNew())
+        mat = unreal.EditorAssetLibrary.load_asset(path)
+        unreal.MaterialEditingLibrary.delete_all_material_expressions(mat)
+    else:
+        tools = unreal.AssetToolsHelpers.get_asset_tools()
+        mat = tools.create_asset(MATERIAL, MATERIAL_DIR, unreal.Material, unreal.MaterialFactoryNew())
     mat.set_editor_property('blend_mode', unreal.BlendMode.BLEND_MASKED)
     mat.set_editor_property('opacity_mask_clip_value', 0.5)
     lib = unreal.MaterialEditingLibrary
@@ -96,6 +119,12 @@ def build():
     dist = lib.create_material_expression(mat, unreal.MaterialExpressionDistance, -1000, 150)
     lib.connect_material_expressions(cam, '', dist, 'A')
     lib.connect_material_expressions(world, '', dist, 'B')
+    # Individual plants are scattered in a horizontal disk. Carry that
+    # footprint into oblique views, reverting to blocks at altitude.
+    metric = custom(lib, mat, 'return max(length(Eye.xy-Rest.xy), .74*RangeCm);',
+                    ['Eye','Rest','RangeCm'], unreal.CustomMaterialOutputType.CMOT_FLOAT1, -870, -40)
+    for src, pin in ((cam,'Eye'),(world,'Rest'),(dist,'RangeCm')):
+        assert lib.connect_material_expressions(src, '', metric, pin)
     fade_from = lib.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -1000, 350)
     fade_from.set_editor_property('parameter_name', 'FadeFromCm')
     fade_from.set_editor_property('default_value', 2800.0)
@@ -103,7 +132,7 @@ def build():
     fade_to.set_editor_property('parameter_name', 'FadeToCm')
     fade_to.set_editor_property('default_value', 4200.0)
     over = lib.create_material_expression(mat, unreal.MaterialExpressionSubtract, -800, 200)
-    lib.connect_material_expressions(dist, '', over, 'A')
+    lib.connect_material_expressions(metric, '', over, 'A')
     lib.connect_material_expressions(fade_from, '', over, 'B')
     span = lib.create_material_expression(mat, unreal.MaterialExpressionSubtract, -800, 450)
     lib.connect_material_expressions(fade_to, '', span, 'A')
@@ -124,19 +153,22 @@ def build():
     for src, pin in ((uv, 'UV'), (nrm, 'N'), (vc, 'C')):
         if not lib.connect_material_expressions(src, '', tone, pin):
             raise RuntimeError('the tone did not take ' + pin)
-    ragged = custom(lib, mat, RAGGED, ['UV', 'N', 'Fade'], unreal.CustomMaterialOutputType.CMOT_FLOAT1, -100, 300)
-    for src, pin in ((uv, 'UV'), (nrm, 'N'), (dither, 'Fade')):
+    ragged = custom(lib, mat, RAGGED, ['UV', 'N', 'Fade', 'Dist'], unreal.CustomMaterialOutputType.CMOT_FLOAT1, -100, 300)
+    for src, pin in ((uv, 'UV'), (nrm, 'N'), (dither, 'Fade'), (dist, 'Dist')):
         if not lib.connect_material_expressions(src, '', ragged, pin):
             raise RuntimeError('the ragged top did not take ' + pin)
     rough = lib.create_material_expression(mat, unreal.MaterialExpressionConstant, -300, 0)
     rough.set_editor_property('r', 0.95)
     lib.connect_material_property(tone, '', unreal.MaterialProperty.MP_BASE_COLOR)
     lib.connect_material_property(rough, '', unreal.MaterialProperty.MP_ROUGHNESS)
+    spec = lib.create_material_expression(mat, unreal.MaterialExpressionConstant, -310, 90)
+    spec.set_editor_property('r', .11)
+    lib.connect_material_property(spec, '', unreal.MaterialProperty.MP_SPECULAR)
     lib.connect_material_property(ragged, '', unreal.MaterialProperty.MP_OPACITY_MASK)
     lib.recompile_material(mat)
     if lib.get_material_property_input_node(mat, unreal.MaterialProperty.MP_OPACITY_MASK) is None:
         raise RuntimeError('the fade did not connect to the opacity mask')
-    unreal.EditorAssetLibrary.save_asset(path)
+    assert unreal.EditorAssetLibrary.save_loaded_asset(mat, False)
     unreal.log('CROP MATERIAL: %s' % path)
 
 

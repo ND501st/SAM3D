@@ -447,6 +447,21 @@ SC_TEST("vegetation: branches, saplings and ground plants have deterministic bou
             for (int l=0;l<4;++l) {
                 const auto s=Crown(k,form==2,form,l);
                 SC_EXPECT(check(s,true));
+                // At altitude every woody form needs a real canopy, with
+                // both side and plan coverage even in the last LOD.
+                if (l>=2) {
+                    double top=0., front=0., side=0.;
+                    const auto& mesh=s.mesh;
+                    for (std::size_t t=0;t<mesh.indices.size();t+=3) {
+                        const auto a=mesh.indices[t], b=mesh.indices[t+1], c=mesh.indices[t+2];
+                        if (s.uv[a].z==0.) continue;
+                        const Vec3 area=Cross(mesh.positions[b]-mesh.positions[a],mesh.positions[c]-mesh.positions[a])*.5;
+                        top+=std::abs(area.z);
+                        front+=std::abs(area.x);
+                        side+=std::abs(area.y);
+                    }
+                    SC_EXPECT(top>.18 && front>.27 && side>.27);
+                }
                 SC_EXPECT(s.mesh.Triangles()<budget);
                 budget=s.mesh.Triangles();
                 SC_EXPECT(s.mesh.colours==Crown(k,form==2,form,l).mesh.colours);

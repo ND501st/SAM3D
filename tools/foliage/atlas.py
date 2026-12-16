@@ -70,14 +70,29 @@ def spray(a,b,scale,brightness):
 
 
 def cloud(center,rx,ry,size):
-    # Build the more distant crowns in lobes, keeping gaps between clusters.
-    for j in range(84):
-        a = angle(j*2.39996)
-        pos=center+complex(rx*a.real,ry*a.imag)*math.sqrt(rand(0,.91))
-        value=rand(108,209)*(.77+.29*pos.imag)
-        for k in range(51):
-            p=pos+angle(rand(-3.14,3.14))*rand(0,.088)
-            leaf(p,angle(rand(-2,4)),size*rand(.48,1.18),rand(.7,1.28)*value)
+    # The middle and distant sprays resolve as connected, backlit lobes.
+    # Keep branching gaps at the perimeter, with a darker interior behind.
+    crotch=center-ry*.73j
+    stem(.0j,crotch,.016)
+    for layer in range(2):
+        for j in range(23 if layer else 15):
+            a=angle(j*2.39996+rand(-.33,.33))
+            radius=rand(.51,.98) if layer else rand(.09,.54)
+            tip=center+complex(rx*a.real,ry*a.imag)*radius
+            fork=crotch+(tip-crotch)*rand(.36,.69)+a*.034j
+            stem(crotch,fork,.009)
+            stem(fork,tip,.005)
+            light=rand(120,193)*(.82+.20*layer)*(.83+.24*tip.imag)
+            for sign in (-1,1):
+                d=a*angle(sign*rand(.38,1.02))
+                pos=tip+d*rand(.014,.054)
+                stem(tip,pos,.003)
+                for k in range(44):
+                    r=angle(rand(-3.14,3.14))*rand(0.,.081)
+                    p=pos+r
+                    if abs(p.real)>.454 or p.imag>.928 or p.imag<.043:
+                        continue
+                    leaf(p,d*angle(rand(-1.73,1.73)),size*rand(.48,1.09),rand(.71,1.23)*light)
 
 
 for tile in range(8):
@@ -89,14 +104,14 @@ for tile in range(8):
             spray(y*1j,x+1j*(y+rand(.14,.25)),.89,rand(142,215))
         spray(.53j,.06+.87j,.83,209)
     elif tile==4:
-        cloud(.5j,.389,.385,.056)
+        cloud(.49j,.37,.355,.049)
     elif tile==5:
         for i in range(16):
             y=.085+i*.049
             x=(1-2*(i%2))*(1-y)*rand(.32,.44)
             spray(1j*(y+.09),x*.88+1j*(y+.035),.61,rand(129,197))
     elif tile==6:
-        cloud(.51j,.37,.35,.097)
+        cloud(.51j,.36,.349,.065)
         for i in range(64):
             p=angle(rand(-3.1,3.1))*rand(.16,.389)+.51j
             x,y=xy(p)

@@ -48,6 +48,36 @@ def connect(n,prop,which=''):
     assert edit.connect_material_property(n,which,prop)
 
 
+def breeze(flex, canopy):
+    # Use the same travelling wave in both materials. Tree bark and
+    # plant roots have zero weight. Coordinates and amplitudes are cm.
+    world=node('WorldPosition',-1390,1540,
+               world_position_shader_offset=ue.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
+    camera=node('CameraPositionWS',-1390,1740)
+    clock=node('Time',-1390,1860)
+    code="""
+float fade = 1.0 - smoothstep(ENDM * .64, ENDM, distance(Rest,Eye));
+float2 p = Rest.xy*.01;
+float crest = dot(p,float2(.61,.31)) - ClockSec*2.13;
+float gust = .49 + .34*sin(crest*.57+.15*Rest.z*.01) + .17*sin(crest*1.48);
+float curl = sin(dot(p,float2(-1.21,2.07)) - 3.74*ClockSec + Rest.z*.018);
+float a = Flex.x * fade * AMP * (.24+.76*gust);
+return a*float3(.58+.36*sin(crest)+.20*curl, .21+.28*curl, -.076-.04*sin(crest));
+""".replace('ENDM','6500.' if canopy else '3200.').replace('AMP','3.7' if canopy else '6.3')
+    inputs=[]
+    sources={'Rest':world,'Eye':camera,'ClockSec':clock,'Flex':flex}
+    for name in sources:
+        ci=ue.CustomInput()
+        ci.set_editor_property('input_name',name)
+        inputs.append(ci)
+    wave=node('Custom',-480,1550,inputs=inputs,code=code,
+              output_type=ue.CustomMaterialOutputType.CMOT_FLOAT3,description='Local breeze')
+    for name,src in sources.items():
+        assert edit.connect_material_expressions(src,'',wave,name)
+    connect(wave,ue.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+    mat.set_editor_property('max_world_position_offset_displacement',5. if canopy else 8.)
+
+
 # Branches keep bark colour. UV1.x is zero on wood and one on foliage.
 base=node('TextureSample',-930,-80, texture=tex)
 vc=node('VertexColor',-930,140)
@@ -65,10 +95,32 @@ colour=product(product(base,vc,-590,0),lerp,-180,50)
 side=node('TwoSidedSign',-650,870)
 up=node('Constant3Vector',-650,1010,constant=ue.LinearColor(0.,0.,1.,1.))
 connect(product(side,up,-180,880),ue.MaterialProperty.MP_NORMAL)
-connect(colour,ue.MaterialProperty.MP_BASE_COLOR)
+mat.set_editor_property('shading_model',ue.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
+# Filtered light reaches leaf backs. Dark, solid wood has no transmission.
+transmission=product(mask,node('Constant',-830,1200,r=.24),-580,1190)
+connect(product(colour,transmission,-220,1190),ue.MaterialProperty.MP_SUBSURFACE_COLOR)
+diffuse=product(colour,node('Constant',-620,-300,r=.86),-110,-190)
+connect(diffuse,ue.MaterialProperty.MP_BASE_COLOR)
+breeze(uv,True)
 connect(base,ue.MaterialProperty.MP_OPACITY_MASK,'A')
 connect(node('Constant',-170,520,r=.89),ue.MaterialProperty.MP_ROUGHNESS)
-connect(node('Constant',-170,660,r=.19),ue.MaterialProperty.MP_SPECULAR)
+connect(node('Constant',-170,660,r=.12),ue.MaterialProperty.MP_SPECULAR)
 edit.recompile_material(mat)
 assert asset.save_loaded_asset(mat,False)
-ue.log('WOODLAND: saved M_PannoniaCrown and T_PannoniaSprays')
+path=dest+'/M_PannoniaSward'
+if asset.does_asset_exist(path):
+    mat=asset.load_asset(path)
+    edit.delete_all_material_expressions(mat)
+else:
+    mat=tools.create_asset('M_PannoniaSward',dest,ue.Material,ue.MaterialFactoryNew())
+mat.set_editor_property('used_with_instanced_static_meshes',True)
+vc=node('VertexColor',-930,-40)
+tint=node('PerInstanceCustomData3Vector',-930,240,data_index=0,
+          const_default_value=ue.LinearColor(1.,1.,1.,1.))
+connect(product(vc,tint,-210,40),ue.MaterialProperty.MP_BASE_COLOR)
+connect(node('Constant',-170,410,r=.91),ue.MaterialProperty.MP_ROUGHNESS)
+connect(node('Constant',-170,550,r=.13),ue.MaterialProperty.MP_SPECULAR)
+breeze(node('TextureCoordinate',-930,1210,coordinate_index=1),False)
+edit.recompile_material(mat)
+assert asset.save_loaded_asset(mat,False)
+ue.log('WOODLAND: saved M_PannoniaSward, M_PannoniaCrown and T_PannoniaSprays')

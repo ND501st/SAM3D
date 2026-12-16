@@ -50,6 +50,11 @@ footer{color:var(--muted);font-size:13px;padding:18px 0 30px;border-top:1px soli
 .june img{width:100%;aspect-ratio:16/9}
 .june h3{font:normal 21px/1.3 Georgia,serif;margin:7px 0}
 .june a{font-size:13px}
+#motion article{font-size:13px}
+#motion svg{display:block;width:100%;background:#fffef9;margin:8px 0}
+#motion h3{margin:24px 0 0}
+#motion>div{margin-top:8px}
+#wind button{margin-top:10px}
 </style>
 <header><div class="wrap"><h1>Pannonia <span>Vegetation field study</span></h1><small>Kesmark &nbsp; / &nbsp; 15 October 1985 &nbsp; / &nbsp; 14.30</small></div></header>
 <div class="wrap"><main><section>
@@ -62,15 +67,14 @@ footer{color:var(--muted);font-size:13px;padding:18px 0 30px;border-top:1px soli
 <span>Drag across the scene to compare</span><div><a id="raw1" target="_blank">Original PNG</a> &nbsp; <a id="raw2" target="_blank">Revised PNG</a></div></div>
 <div class="stats"><div><small class="caption">Selected view · milliseconds</small><table id="one"></table></div>
 <div><small id="overall" class="caption"></small><table id="many"></table></div></div>
-<footer>Matched Unreal Engine 5.8 captures at 1280 × 720. Each view reports average thread times over its sampling window. The second table shows the median across all 17 sites at the selected height. Lower times are better. Threads can overlap. These are fixed views, so they do not measure streaming or driving hitches. <span id="samples"></span> <a href="Pannonia-Foliage.csv" download>Download all 51 timing pairs</a>__PRIOR__</footer>
-__BANK__
-__SUMMER__
-</section><aside><label for="pick" class="caption">Field sites</label><select id="pick"></select><nav aria-label="Additional field studies"><a href="#bank">Riverbank</a>__JUNE_LINK__</nav><div id="places"></div></aside></main></div>
+<footer>Matched Unreal Engine 5.8 captures at 1280 × 720. Each view reports average thread times over its sampling window. The second table shows the median across all __COUNT__ sites at the selected height. Lower times are better. Threads can overlap. These are fixed views, so they do not measure streaming or driving hitches. <span id="samples"></span> <a href="__CSV__" download>Download all __PAIRS__ timing pairs</a>__PRIOR__</footer>
+__EXTRA__
+</section><aside><label for="pick" class="caption">Field sites</label><select id="pick"></select><nav aria-label="Additional field studies">__LINKS__</nav><div id="places"></div></aside></main></div>
 <script>
 const data=__EVIDENCE__, $=id=>document.getElementById(id)
 let index=0, cam='eye'
 const cameras=[...document.querySelectorAll('[data-c]')], choices=[]
-const median=a=>{const b=a.slice().sort((x,y)=>x-y);return b[Math.floor(b.length/2)]}
+const median=a=>{const b=a.slice().sort((x,y)=>x-y);return (b[Math.floor((b.length-1)/2)]+b[Math.floor(b.length/2)])/2}
 function stats(rows){
  let html='<thead><tr><th>Thread</th><th>Original</th><th>Revised</th><th>Change</th></tr></thead><tbody>'
  for(const [label,k] of [['GPU','gpu_ms'],['Game','game_ms'],['Render','render_ms']]){
@@ -90,7 +94,7 @@ function update(){
  $('new').src=$('raw2').href=now.src
  $('one').innerHTML=stats([r.shots[cam]])
  $('many').innerHTML=stats(data.map(d=>d.shots[cam]))
- $('overall').textContent='17 sites · '+cameras.find(b=>b.dataset.c===cam).textContent+' median'
+ $('overall').textContent='__COUNT__ sites · '+cameras.find(b=>b.dataset.c===cam).textContent+' median'
  $('samples').textContent='Selected view sample counts are '+old.samples+' original and '+now.samples+' revised.'
  cameras.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.c===cam)))
  choices.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)))
@@ -111,6 +115,15 @@ $('divider').oninput=e=>{
  const v=Number(e.target.value)
  document.querySelector('figure').style.setProperty('--split',v+'%')
  $('before').hidden=v<17;$('after').hidden=v>83;$('handle').hidden=v===0||v===100
+}
+for(const button of document.querySelectorAll('.breeze')){
+ button.onclick=()=>{
+  const image=button.previousElementSibling
+  const original=image.getAttribute('src')
+  image.src=image.dataset.other
+  image.dataset.other=original
+  button.textContent=original.endsWith('_later.png')?'Show later frame':'Show first frame'
+ }
 }
 update()
 </script></html>

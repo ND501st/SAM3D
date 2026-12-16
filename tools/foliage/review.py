@@ -64,9 +64,13 @@ def summer_strip(run):
             ''.join(cards) + '</div></section>')
 
 
-def build(original,current,summer=None,previous=None):
+def build(original,current,summer=None,previous=None,*,name='Pannonia-Foliage',bank=False,motion=None,breeze=False,busy_baseline=False):
+    assert name and all(c.isalnum() or c in '-_' for c in name)
+    sections=groups.copy()
+    if bank:
+        sections['Wet margins']=[*sections['Wet margins'],'p14']
     rows=[]
-    for group,ids in groups.items():
+    for group,ids in sections.items():
         for key in ids:
             pid,= [k for k in names if k.startswith(key+'_')]
             shots={}
@@ -74,7 +78,7 @@ def build(original,current,summer=None,previous=None):
                 view=pid+'_'+cam
                 shots[cam]=[load(p,view) for p in (original,current)]
             rows.append(dict(id=key,title=names[pid],group=group,shots=shots))
-    assert len(rows)==17 and len(set(r['id'] for r in rows))==17
+    assert len(rows)==len(set(r['id'] for r in rows))==17+int(bank)
     for cam in [*cameras,'all']:
         for k in units:
             pairs=[[s[k] for s in pair] for r in rows for angle,pair in r['shots'].items() if cam in (angle,'all')]
@@ -85,7 +89,7 @@ def build(original,current,summer=None,previous=None):
     for row in rows:
         old,new=row['shots']['eye']
         print(row['id'],old['gpu_ms'],new['gpu_ms'],new['render_ms'])
-    with (out/'Pannonia-Foliage.csv').open('w', encoding='utf8', newline='') as stream:
+    with (out/(name+'.csv')).open('w', encoding='utf8', newline='') as stream:
         writer = csv.writer(stream)
         writer.writerow(['site', 'title', 'angle', 'samples_before', 'samples_after',
                          *[prefix + key for key in units for prefix in ('before_', 'after_', 'delta_')],
@@ -99,10 +103,33 @@ def build(original,current,summer=None,previous=None):
                                  *([earlier['samples'], *[earlier[key] for key in units]] if earlier else [])])
     doc=Path(__file__).with_name('review.html').read_text(encoding='utf8')
     data=json.dumps(rows,ensure_ascii=False,separators=(',',':')).replace('<','\\u003c')
-    doc = doc.replace('__JUNE_LINK__', '<a href="#summer">June crops</a>' if summer else '')
-    doc = doc.replace('__EVIDENCE__', data).replace('__SUMMER__', summer_strip(summer)).replace('__BANK__', bank_strip(current))
+    links=[]
+    extra=[]
+    if motion:
+        from travel import report
+        links.append('<a href="#motion">Moving camera</a>')
+        extra.append(report(out,motion,names,name,busy_baseline))
+    if breeze:
+        links.append('<a href="#wind">Breeze</a>')
+        cards=[]
+        for plot in ('p24_tall_grass','p11_forest_edge'):
+            src,later=[escape(load(current,plot+suffix)['src']) for suffix in ('_eye','_eye_later')]
+            cards.append(f'<article><h3>{escape(names[plot])}</h3><img src="{src}" alt="Two moments at one camera" '
+                         f'data-other="{later}"><button class="breeze">Show later frame</button></article>')
+        extra.append('<section id="wind" class="june"><small class="caption">Two moments · same camera</small>'
+                     '<p>Toggle the frame to inspect leaf and blade movement. Clouds and temporal sampling also change.</p>'
+                     '<div>'+''.join(cards)+'</div></section>')
+    if not bank:
+        links.append('<a href="#bank">Riverbank</a>')
+        extra.append(bank_strip(current))
+    if summer:
+        links.append('<a href="#summer">June crops</a>')
+        extra.append(summer_strip(summer))
+    doc = doc.replace('__LINKS__',''.join(links)).replace('__EXTRA__',''.join(extra))
+    doc = doc.replace('__CSV__',name+'.csv').replace('__COUNT__',str(len(rows))).replace('__PAIRS__',str(len(rows)*3))
+    doc = doc.replace('__EVIDENCE__', data)
     note = ' The CSV also retains the previous revised run under the prior columns.' if previous else ''
-    (out/'Pannonia-Foliage.html').write_text(doc.replace('__PRIOR__', note), encoding='utf8')
+    (out/(name+'.html')).write_text(doc.replace('__PRIOR__', note), encoding='utf8')
 
 
 if __name__=='__main__':
@@ -111,5 +138,11 @@ if __name__=='__main__':
     cli.add_argument('--original',default='base')
     cli.add_argument('--summer',help='Optional June plot run under out/foliage')
     cli.add_argument('--previous',help='Keep timings from an earlier revised run in the CSV')
+    cli.add_argument('--include-bank',action='store_true',help='Both runs must use the revised p14 anchor')
+    cli.add_argument('--name',default='Pannonia-Foliage')
+    cli.add_argument('--motion',nargs=2,metavar=('BEFORE','AFTER'),help='Travel folders under out/grove')
+    cli.add_argument('--breeze',action='store_true',help='Include the two optional -SimBreezePair repeats')
+    cli.add_argument('--busy-baseline',action='store_true',help='Flag CPU test overlap during the original travel run')
     opts=cli.parse_args()
-    build(opts.original,opts.current,opts.summer,opts.previous)
+    build(opts.original,opts.current,opts.summer,opts.previous,name=opts.name,
+          bank=opts.include_bank,motion=opts.motion,breeze=opts.breeze,busy_baseline=opts.busy_baseline)

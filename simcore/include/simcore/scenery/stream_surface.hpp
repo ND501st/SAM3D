@@ -46,6 +46,7 @@ struct ReachRow {
 class ChannelMouths {
     struct Segment { MapPoint a,b; double half; std::size_t owner; };
     std::unordered_map<long long,std::vector<Segment>> cells_;
+    mapgeo::SegmentIndex dry_{96.};
     static long long Cell(double x) { return static_cast<long long>(std::floor(x/128.)); }
     static long long Key(long long x,long long y) { return x*1000003LL+y; }
     void AddLine(const std::string& id,double width,const std::vector<MapPoint>& line) {
@@ -64,10 +65,13 @@ class ChannelMouths {
 public:
     static std::size_t Owner(const std::string& id) { return std::hash<std::string>{}(id); }
     void Add(const MapStrip& channel) {
-        if (channel.surface!=MapSurface::Water) return;
         std::vector<MapPoint> line;
         for (const auto& p:channel.points) line.push_back({p.x,p.y});
-        AddLine(channel.id,channel.width_m,line);
+        if (channel.surface==MapSurface::Water) AddLine(channel.id,channel.width_m,line);
+        else dry_.Add(line,.5*channel.width_m);
+    }
+    bool ApronClear(std::size_t owner,double east,double north,double radius) const {
+        return !dry_.Near(east,north,radius) && Clearance(owner,east,north)>radius;
     }
     void Add(const MapLineDef& river,double width) { AddLine(river.id,width,river.points); }
 
@@ -178,7 +182,31 @@ void SampleReach(const MapStrip& s,bool regional,const Ground& ground,const Shel
             land[1-side]=at(side*(edge-std::min(.28,edge*.12)),centre.z-.048,0.,rock);
             const double bench=std::max(centre.z+.17+.18*grain+.21*cut,bank(middle)+.065);
             land[1]=at(side*(edge+middle),bench,middle,rock);
-            land[1+side]=at(side*(edge+reach),outer-.065,reach,rock);
+            // Where the terrain raster dips below the stage, spread the
+            // landward slope of the levee. Keep the wet edge, bench and
+            // upstream profile unchanged. Only extend into clear ground.
+            double foot=reach,level=outer;
+            if (!regional && !fixed && mouths && half>=8. && cut<.65 && bench-outer>.55) {
+                const double grade=.21+.11*patch+.15*cut;
+                const double extra=Clamp((bench-outer)/grade-(reach-middle),0.,7.5);
+                if (extra>.15) {
+                    const auto mid=at(side*(edge+reach+.5*extra),0.,0.,0.);
+                    const auto end=at(side*(edge+reach+extra),0.,0.,0.);
+                    const double buffer=scale*.5*extra+spacing*.62;
+                    if (!sheltered(end.east_m,end.north_m) &&
+                        mouths->ApronClear(owner,mid.east_m,mid.north_m,buffer)) {
+                        const double candidate=bank(reach+extra);
+                        // Do not bridge a second depression or climb a
+                        // terrace just to make the strip wider.
+                        if (std::abs(bench-candidate)/(reach+extra-middle)<(bench-outer)/(reach-middle)
+                            && candidate<bench) {
+                            foot+=extra;
+                            level=candidate;
+                        }
+                    }
+                }
+            }
+            land[1+side]=at(side*(edge+foot),level-.065,foot,rock);
             if (mouths) {
                 const auto& lip=land[1];
                 const double clear=mouths->Clearance(owner,lip.east_m,lip.north_m);
