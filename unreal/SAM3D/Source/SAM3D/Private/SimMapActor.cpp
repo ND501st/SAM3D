@@ -1383,7 +1383,15 @@ void ASimMapActor::UpdateMassTiles()
 		return;
 	}
 	const FVector At = Cam->GetCameraLocation();
-	const double Near = 0.9 * 100.0 * FMath::Min(InteriorTreeDistanceM, TreeCullDistanceM);
+	const double Near = bDrawTrees ? .9 * 100. * FMath::Min(InteriorTreeDistanceM, TreeCullDistanceM) : 0.;
+	// Distance to a box changes by at most the distance travelled. Until
+	// the closest transition is reachable all visibility decisions stand.
+	if (MassLastCount == MassTiles.Num() && Near == MassLastNearCm &&
+		FVector::DistSquared(At, MassLastEye) < MassSafeTravelCm * MassSafeTravelCm) return;
+	MassLastEye = At;
+	MassLastNearCm = Near;
+	MassLastCount = MassTiles.Num();
+	MassSafeTravelCm = 100000.;
 	for (int32 I = 0; I < MassTiles.Num(); ++I)
 	{
 		UHierarchicalInstancedStaticMeshComponent* T = MassTiles[I];
@@ -1391,7 +1399,9 @@ void ASimMapActor::UpdateMassTiles()
 		{
 			continue;
 		}
-		const bool bShow = !bDrawTrees || MassTileBounds[I].ComputeSquaredDistanceToPoint(At) >= Near * Near;
+		const double DistSq = MassTileBounds[I].ComputeSquaredDistanceToPoint(At);
+		MassSafeTravelCm = FMath::Min(MassSafeTravelCm, FMath::Abs(FMath::Sqrt(DistSq) - Near));
+		const bool bShow = !bDrawTrees || DistSq >= Near * Near;
 		if (T->IsVisible() != bShow)
 		{
 			T->SetVisibility(bShow);
@@ -1680,6 +1690,7 @@ void ASimMapActor::Clear()
 	}
 	Parts.Reset();
 	MassTiles.Reset();
+	MassLastCount = 0;
 	MassTileBounds.Reset();
 	for (UProceduralMeshComponent* T : GroundTiles)
 	{

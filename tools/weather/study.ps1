@@ -3,12 +3,16 @@
 param([ValidateSet('all','materials','fair','storm','lean','prepare','ribbons','drive')][string]$Phase='all',
       [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Tag='weather',
       [ValidateRange(0,23.999)][double]$DriveHour=15.97,
+      [ValidateRange(75,300)][int]$DriveSeconds=75,
+      [switch]$WithAudio,
       [switch]$IncrementalGC)
 $ErrorActionPreference='Stop'
 $project=(Resolve-Path unreal/SAM3D/SAM3D.uproject).Path
 if ($Phase -ne 'prepare') { $engine=Join-Path $env:UE_ROOT 'Engine/Binaries/Win64' }
 $work=New-Item -Path "build/sky/$Tag" -ItemType Directory -Force
-$common=@(('"{0}"' -f $project),'-unattended','-NoLiveCoding','-NoSound','-NoSplash')
+$common=@(('"{0}"' -f $project),'-unattended','-NoLiveCoding','-NoSplash')
+if ($WithAudio -and $Phase -eq 'drive') { $common+=@('-AudioMixer','-EnableSound') }
+else { $common+='-NoSound' }
 function Invoke-SkySession([string]$Exe,[string[]]$Flags,[string]$Label,[string]$Marker) {
     $log=Join-Path $work.FullName "$Label.log"
     $arguments=$common+$Flags+@(('"-abslog={0}"' -f $log))
@@ -76,7 +80,7 @@ foreach ($run in 'storm','fair','lean') {
         $flags=@('/Game/Maps/KesmarkRange','-game','-RenderOffscreen','-ResX=1280','-ResY=720','-windowed',
             "-SimScenario=../build/sky/$Tag/$run.json",'-SimShotSet=plots','-SimTime=hour',("-SimHour="+$DriveHour.ToString([Globalization.CultureInfo]::InvariantCulture)),
             '"-LogCmds=LogGarbage Verbose"',
-            '-SimFoliageTravel','-SimDriveSeconds=75','-SimPlots=p03_standing_maize',
+            '-SimFoliageTravel',"-SimDriveSeconds=$DriveSeconds",'-SimPlots=p03_standing_maize',
             ('"-SimMapShots={0}"' -f $folder.FullName.Replace('\','/')))
         # Opt-in, process-local profiling experiment. Keep the project configuration unchanged.
         if ($IncrementalGC) {

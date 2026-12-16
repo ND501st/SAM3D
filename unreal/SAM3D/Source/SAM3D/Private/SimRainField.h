@@ -80,6 +80,12 @@ struct FSimRainField
 	int32 Curtains(AActor* Owner, const simcore::MapFrameLink& Link, const simcore::WindDef& Wind)
 	{
 		const auto& G = Current->Grid;
+		if (bLean || Current->Light <= .02f || std::none_of(G.cells.begin(), G.cells.end(),
+			[](const auto& Cell) { return Cell.rain_mmh > .45; }))
+		{
+			if (Veils.IsValid()) Veils->SetVisibility(false);
+			return 0;
+		}
 		const FVector Centre = Current->Eye;
 		const auto Origin = USimWorldSubsystem::UnrealToEnu(Centre);
 		const double Yaw = FMath::DegreesToRadians(Wind.from_deg);
@@ -92,7 +98,9 @@ struct FSimRainField
 		TArray<FLinearColor> Colours;
 		TArray<int32> Triangles;
 		int32 Wet = 0;
-		if (!bLean && Current->Light > .02f)
+		Vertices.Reserve(4 * (Steps + 1) * Layers);
+		Colours.Reserve(4 * (Steps + 1) * Layers);
+		Triangles.Reserve(4 * Steps * (Layers - 1) * 6);
 		{
 			// Back to front. Keep a gap around the observer for the local drops.
 			for (const double Radius : {9900., 6300., 3300., 1400.})

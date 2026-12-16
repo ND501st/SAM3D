@@ -32,3 +32,7 @@ At other locations the peak can come earlier or later. Wind direction sets front
 The full sky samples wet ground at 750 m spacing. Reduced cost uses 1.5 km spacing and omits distant rain curtains. Both modes keep the local rain and separate road and soil stores. The camera reads exact conditions and the surfaces interpolate between samples.
 
 With the editor closed and `UE_ROOT` set, run `./tools/weather/study.ps1 -Phase materials` once on an existing installation to update the storm, ground and road shaders together. See the [comparison procedure](../../docs/scenery/WEATHER_ROADMAP.md) for the gallery and rain map.
+
+## Listening
+
+Wind, precipitation, local ground cover, temperature and the sun drive the procedural sound mix. No audio import is required. Use `sam3d.WeatherVolume 0.5` in the console for half gain or `-SimNoWeatherAudio` at launch for a silent sky. The default gain is 1. The [listening study](../../docs/scenery/WEATHER_ROADMAP.md#listening-study) includes six stereo examples and the commands to reproduce them. For an audio-enabled drive use `-Phase drive -WithAudio`.

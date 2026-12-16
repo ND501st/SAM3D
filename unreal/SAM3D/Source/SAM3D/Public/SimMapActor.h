@@ -259,6 +259,9 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> MassTiles;
 	TArray<FBox> MassTileBounds;
+	FVector MassLastEye = FVector::ZeroVector;
+	double MassSafeTravelCm = 0., MassLastNearCm = 0.;
+	int32 MassLastCount = 0;
 
 	std::shared_ptr<const simcore::MapData> Map;
 	std::shared_ptr<const simcore::CountryMap> Country;

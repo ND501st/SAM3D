@@ -19,14 +19,68 @@ Stages 4 and 5 cover local showers, valley fog and the wet ground left after a s
 
 - **Moving rain.** `WeatherSite` uses horizontal map coordinates in metres. The front follows the wind, with a crosswind bend and a propagation speed of 6 m/s plus the 10 m wind speed, capped at 20 m/s. Smooth bands within it create local showers and dry gaps. This is a fictional weather pattern with a daily repeat. The front passes the map origin at the authored peak hour. The sun stays on local time. Each site reconstructs its own 24-hour history when sampled.
 - **Valley air.** Eight terrain samples 640 m from the site estimate the depth of a hollow. Water within the sampled neighbourhood and woodland shelter encourage cooling. Mixing and sunlight disperse the accumulated fog. A pool of at most 21 local Unreal fog volumes follows the camera on a map-aligned 510 m grid. The lower-cost mode uses only regional height fog with local weather inputs. Cloud shadows, directional light shaft occlusion and bloom are enabled in the full mode.
-- **Rain and shelter.** A single mesh of wind-slanted, tapered ribbons wraps around the observer. Its topology stays fixed at 1,152 quads or 448 with `-SimLeanSky`. Dry and sheltered cameras hide the mesh. One upward visibility trace every 120 ms checks overhead cover when needed. This shelters a camera under a solid roof. It can miss nonblocking geometry and does not clip individual drops against nearby eaves or glass.
+- **Rain and shelter.** A single mesh of wind-slanted, tapered ribbons wraps around the observer. It keeps up to 1,152 quads or 448 with `-SimLeanSky`. Eight intensity bands let the renderer skip invisible drops in lighter rain. Dry and sheltered cameras hide the mesh. One upward visibility trace every 120 ms checks overhead cover when needed. This shelters a camera under a solid roof. It can miss nonblocking geometry and does not clip individual drops against nearby eaves or glass.
 - **Lightning and thunder.** Simcore tests potential strikes against rain at the source every 24 seconds. The nearest active event within 11 km can illuminate the sky and produce a short jagged bolt. The bolt and brief light pulses can be disabled with `-SimNoLightning`. Thunder still follows after the estimated sound path divided by 343 m/s. The procedural mono sample combines a filtered crack, a low rumble and decaying returns. Only the closest event in each interval plays. The pulse, frequency, storm shapes and thermal coefficients are game estimates.
 - **Rain in the distance.** Four partly transparent bands at 1.4, 3.3, 6.3 and 9.9 km sample the ground, cloud base and rain intensity. Wind moves the tops upwind. One mesh draws the active sections in daylight. Dry weather hides it. These are an approximation of rain seen through haze. There is still one dominant cloud layer. Near the low sun the light shafts now have a longer occlusion range, stronger forward scattering and less bloom.
 - **Local wet ground.** A worker samples a 30 km square at 750 m intervals. It reconstructs the same history as the camera at each point, including terrain and tree shelter. A single 41 × 41 texture stores soil and pavement separately. The shaders sample the red and green channels using world east and north. The terrain shader still applies slope drainage, local variation and shoreline wetness. Beyond about 12.6 km along either axis from the grid centre, both shaders blend towards regional values. Untextured terrain keeps its existing colours.
 - **Refresh cost.** The grid centre snaps to 3 km increments. Overlapping samples stay in the same place as the observer moves. One task can run at a time. In normal play the field refreshes every eight simulated seconds, or earlier after a large camera move or a change of preset. A seek discards outdated results. In `-SimLeanSky` the field uses 21 × 21 points at 1.5 km intervals every 16 seconds and omits the distant curtains. Use `-SimRegionalWeather` to skip the grid and curtains for diagnosis. In this mode the textured surfaces use the single camera value.
 - **Scope.** The sky, nearby rain and foliage use the camera sample. Wetness between grid points is interpolated, so it can differ from the exact sample, particularly along a shower boundary. The gallery reports both readings. Local pace values illustrate the estimate for that location. The simulation still uses regional weather for travel.
 
-The next priorities are roof edges and windows, splashes, runoff, spatial rain sound, then seasonal conditions in stage 6. Check the glare of wet soil in low sun and the visibility of distant rain through dense haze on the next lighting pass.
+The next priorities are roof edges and windows, splashes, visible runoff, then seasonal conditions in stage 6. Check the glare of wet soil in low sun and the visibility of distant rain through dense haze on the next lighting pass.
+
+## Spatial atmosphere
+
+The sky provides eleven independently positioned mono sources and two reusable thunder channels. Each active source generates original 24 kHz PCM on request. Unreal handles listener rotation and speaker layout. Weather has lower priority than speech. No sound files or external samples are needed for play.
+
+- **Wind and vegetation.** Speed, shelter and gusts change the noise bands. The main wind comes from upwind, modified by listener motion. A second source carries crosswind fluctuations. Nearby woodland adds rustle from the direction of the trees.
+- **Rain and wet surfaces.** The shower and ground impacts arrive from separate bearings. Higher rainfall increases the rate of individual impacts. An overhead trace redirects the balance to roof impacts. Four short side traces estimate how enclosed the camera is. Wet foliage and eaves keep dripping after rain. Motion over wet hard ground brings up spray behind the listener.
+- **Banks and wildlife.** The survey samples eight directions at 9 and 32 m. It reuses the map cover raster, water queries and strip index. A nearby bank produces a low, irregular wash. The nearest group of trees carries short bird phrases during quiet daylight, strongest near dawn and dusk. Warm dark conditions bring out insects. Storms suppress both. Surface identity, habitat, tone, gain and timing are artistic estimates.
+- **Thunder.** Each delayed cue retains its original strike position. Synthesis starts on a worker at the flash. The game thread checks readiness without waiting. The next flash can occur before the first roll ends. The two sounds can overlap. Shelter lowers the level and cuts the high end of an ongoing roll. `-SimNoLightning` preserves audio.
+- **Budget.** The mix updates about ten times per simulated second and the land survey twice per second or after a large move. Voices fade to silence and stop when idle. Camera motion moves the local emitters between surveys. Paused simulation time suspends them after a brief grace period. The mix follows `sam3d.fx.Audio` and `sam3d.fx.AudioVolume`. Set `sam3d.WeatherVolume` from 0 to 2 for an independent trim, with 1 as the default. `-SimNoWeatherAudio` disables weather audio alone. Fast-forward above twice real time silences the mix.
+- **Limitations.** Roof and wall tests depend on visibility collision. They estimate openness and cannot identify a roof material or every open window. A fast low camera moving over pavement can produce the spray cue. The listener survey estimates wind, vegetation and water locally. It does not simulate sound reflection through whole buildings or river valleys.
+
+### Listening study
+
+From the repository root in an x64 Visual Studio developer prompt, run the commands below with assertions enabled. Open `out/Pannonia-Sound/index.html` beside the six WAVs. This is a stereo monitor of the generators, with scripted environments and a simple panner. The engine performs its own spatialisation. Listen to the wind rotation, the thunder from the left, the step under a roof at four seconds, the dripping woodland, the riverbank at dusk and the wet road. The checks cover channel balance, spatial changes, wet and dry transitions, occlusion, clip bounds, day and night and repeatability.
+
+```bat
+if not exist build\sky mkdir build\sky
+if not exist out\Pannonia-Sound mkdir out\Pannonia-Sound
+cl /nologo /utf-8 /std:c++17 /W4 /WX /bigobj /O2 /EHsc /I simcore/include /I unreal/SAM3D/Source/SAM3D/Private tools/weather/listen.cpp /Fo:build/sky/listen.obj /Fe:build/sky/listen.exe
+build\sky\listen.exe
+python -B tools/weather/listen.py
+```
+
+### Driving with sound
+
+The forest tile visibility test records how far the camera can move before the nearest distance threshold could be crossed. It skips unchanged decisions until that distance is reached. The first appearance of a different hand pose could trigger a synchronous static mesh load during a drive. The normal body cache now loads the six hand variants during setup. The foliage ring reserves instance storage before each upload and skips navigation updates for nonblocking ground cover. Rain buckets reuse precomputed positions and thresholds. Dry skies skip the distant rain mesh calculation.
+
+```powershell
+./tools/weather/study.ps1 -Phase drive -Tag audioRain -WithAudio
+./tools/weather/study.ps1 -Phase drive -Tag soundRoad -DriveHour 16.273 -WithAudio
+./tools/weather/study.ps1 -Phase drive -Tag audioLong -DriveHour 16.273 -DriveSeconds 150 -WithAudio -IncrementalGC
+python -B tools/weather/drive.py --tag audioRain
+python -B tools/weather/drive.py --tag soundRoad --compare audioRain
+python -B tools/weather/drive.py --tag audioLong
+```
+
+The longer route seeks the nearest sufficiently long road to the same starting plot. Its timings include additional terrain. `-WithAudio` enables the Unreal mixer for the drive only. The log records the number of weather callbacks, sampled mix update time and active voices. Sampled control cost excludes rendering PCM and Unreal's audio processing. The check counts a foliage upload only when its sequence number changes.
+
+### Sound and driving results
+
+The Development editor built with UE 5.8. All six listening examples rendered twice with identical samples. The strongest peak was 0.371 of full scale. At the shelter transition, energy above 2.5 kHz went from about 40% outdoors to 4% under cover and back to 41% outside. These values describe the scripted stereo example. They do not measure the player's headphones or room.
+
+The 1280 × 720 offscreen checks followed the Lazne road at 16 m/s with Unreal audio enabled. The first two seconds of an earlier heavy run peaked at 89.32 ms during a wait for a hand mesh. With the alternate meshes preloaded, the repeat peaked at 23.46 ms over that section and the log showed no mesh wait during travel. Report full-run timings separately from that local result. Several launches reported low cache space, so these figures are specific to this machine.
+
+| Rain and collection | Distance | Average FPS | p95 frame | p99 frame | Maximum frame | Audio callbacks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Light, default | 1.2 km | 63.2 | 18.76 ms | 20.99 ms | 53.22 ms | 12,536 |
+| Heavy, default | 1.2 km | 62.4 | 19.07 ms | 22.41 ms | 53.11 ms | 10,582 |
+| Heavy, incremental test | 2.4 km | 63.5 | 18.12 ms | 20.13 ms | 49.27 ms | 19,074 |
+
+The light shower drew a median of 308 rain quads and ranged from 143 to 439. The heavy runs used all 1,152. All nine completed thunder buffers across the three runs drained to zero bytes. No route logged a mixer underrun or a mesh wait. Both 75-second drives peaked at garbage collection around 47.5 seconds.
+
+The longer run included 148 foliage uploads with a median game-thread swap of 1.91 ms. Mixer controls took a median 0.029 ms in sampled updates, with up to seven concurrent ambience sources. The two garbage collections coincided with peaks of 49.27 and 47.65 ms. Incremental collection stays opt-in. The longer drive changes the route, so a direct comparison cannot isolate the setting's effect. Next, verify the live directional mix in an occupied interior, at a mapped river bend and at a forest edge. Check the first collection iteration again on a machine with more free cache space.
 
 ## First playable pass
 
@@ -87,7 +141,7 @@ python -B tools/weather/drive.py --tag heavy --compare light
 python -B tools/weather/drive.py --tag phased --compare heavy
 ```
 
-The comparison checks the 40 m segment around the earlier run's longest frame. Timing relative to log messages is approximate because the completion message follows the CSV write. A match in time alone does not prove the source of a stall. Each run uses `-NoSound`, so timing measures dispatch of thunder cues. Playback and mixing need a separate check.
+The comparison checks the 40 m segment around the earlier run's longest frame. Timing relative to log messages is approximate because the completion message follows the CSV write. A match in time alone does not prove the source of a stall. By default the drive uses `-NoSound`, so timing measures dispatch of thunder cues. Playback and mixing need a separate check.
 
 The `-IncrementalGC` switch applies only to the launched drive process. It requests incremental reachability and gathering with a soft 2 ms reachability budget. Check the drive log for the applied variables and actual collection times. [Epic’s guidance on incremental garbage collection](https://dev.epicgames.com/documentation/en-us/unreal-engine/incremental-garbage-collection-in-unreal-engine) describes the experimental status and reference-tracking requirements. Review UObject references and run endurance tests before considering a default change.
 

@@ -62,6 +62,10 @@ public:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 
+	// The sound survey reuses immutable land cover and strip indices.
+	struct FSurface { bool bCanopy, bWater, bHard; };
+	FSurface SoundSurface(double East, double North) const;
+
 	// Inspect the last completed upload without forcing a wait on the worker.
 	struct FUpload
 	{

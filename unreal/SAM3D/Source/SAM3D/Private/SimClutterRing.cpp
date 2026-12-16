@@ -218,6 +218,15 @@ void USimClutterRing::EmptyRing()
 	++Generation;
 }
 
+USimClutterRing::FSurface USimClutterRing::SoundSurface(double East, double North) const
+{
+	using ECover = simcore::scenery::Cover;
+	const auto C = Cover ? Cover->At(East, North) : ECover::Field;
+	const bool bWater = C == ECover::Water || (Map && Map->WaterAt(East, North));
+	const bool bHard = !bWater && (C == ECover::Road || (Paving && Paving->Near(East, North, .15)));
+	return {C == ECover::Forest, bWater, bHard};
+}
+
 void USimClutterRing::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
@@ -418,7 +427,8 @@ void USimClutterRing::Apply(const FSimClutterBuild& Build)
 		{
 			continue;
 		}
-		Ism->AddInstances(Xf[K], false, true);
+		Ism->PreAllocateInstancesMemory(Xf[K].Num());
+		Ism->AddInstances(Xf[K], false, true, false);
 		if (bTinted && K < Data.Num() && ensure(Data[K].Num() == 3 * Xf[K].Num()))
 		{
 			// UE 5.8's last index is inclusive.

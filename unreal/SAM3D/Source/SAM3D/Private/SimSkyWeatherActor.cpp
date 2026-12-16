@@ -123,8 +123,9 @@ void ASimSkyWeatherActor::Tick(float DeltaSeconds)
 	const simcore::World* W = Sim != nullptr ? Sim->GetSimWorld() : nullptr;
 	if (W && Sim->GetScenarioRunner() && StormFx)
 	{
-		StormFx->Tick(this, *Sim->GetScenarioRunner(), W->GetWeather().Preset(), Sim->GetSimTimeSeconds(), StudyHour);
+		StormFx->Tick(this, *Sim->GetScenarioRunner(), W->GetWeather().Preset(), Sim->GetSimTimeSeconds(), StudyHour, Sim->GetTimeScale() <= 2.f);
 	}
+	else if (StormFx && StormFx->LastTime >= 0.) StormFx->Reset();
 	if (!bRefresh) return;
 	if (W != nullptr)
 	{
