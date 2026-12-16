@@ -497,6 +497,9 @@ inline views_detail::Spot ResolveSpot(const MapData& map, const CoverRaster& cov
         // trees and understorey throughout, A.3.19, A.3.21), the cameras looking at its middle along the bearing.
         const MapBox* wood = nullptr;
         double best = std::numeric_limits<double>::max();
+        // A district can be far outside the core. A coarse block is deep enough
+        // for an interior view even without neighbours on all four sides.
+        const auto* local = def.InCore(a.close_e_m, a.close_n_m) ? nullptr : def.DetailAt(a.close_e_m, a.close_n_m);
         const auto canopy_at = [&](double e, double n, double size) {
             for (const MapBox& o : map.Layout().boxes) {
                 if (o.part == MapPart::Canopy && o.length_m == size && std::fabs(o.east_m - e) < 1.0 && std::fabs(o.north_m - n) < 1.0) return true;
@@ -504,19 +507,22 @@ inline views_detail::Spot ResolveSpot(const MapData& map, const CoverRaster& cov
             return false;
         };
         for (const MapBox& b : map.Layout().boxes) {
-            if (b.part != MapPart::Canopy || !def.InCore(b.east_m, b.north_m) || map.InDetail(b.east_m, b.north_m)) continue;
+            if (b.part != MapPart::Canopy) continue;
+            if (local) {
+                if (b.length_m <= def.block_m || !local->Contains(b.east_m, b.north_m)) continue;
+            } else if (!def.InCore(b.east_m, b.north_m) || map.InDetail(b.east_m, b.north_m)) continue;
             const double d = std::hypot(b.east_m - a.close_e_m, b.north_m - a.close_n_m);
             if (d >= best) continue;
             const double z = b.length_m;
-            if (!canopy_at(b.east_m + z, b.north_m, z) || !canopy_at(b.east_m - z, b.north_m, z) || !canopy_at(b.east_m, b.north_m + z, z) ||
-                !canopy_at(b.east_m, b.north_m - z, z)) {
+            if (!local && (!canopy_at(b.east_m + z, b.north_m, z) || !canopy_at(b.east_m - z, b.north_m, z) || !canopy_at(b.east_m, b.north_m + z, z) ||
+                !canopy_at(b.east_m, b.north_m - z, z))) {
                 continue;
             }
             best = d;
             wood = &b;
         }
         if (wood == nullptr) {
-            s = Missing("no wood of the map proper with wood on its four sides");
+            s = Missing(local ? "no large woodland in the district" : "no wood of the map proper with wood on its four sides");
         } else {
             s.ok = true;
             s.e = s.eye_e = wood->east_m;

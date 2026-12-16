@@ -85,14 +85,14 @@ cl /bigobj /O2 /W4 /WX /EHsc /std:c++17 /Isimcore/include /Fobuild/foliage/surve
 build/foliage/survey.exe kesmark_range kesmark_dombas kesmark_south kesmark_rava_dam
 ```
 
-The four maps overlap. Never sum the district counts. All 14 species were present in each of the current runs.
+These four maps overlap. Each row reports one complete map after the district woodland fix. The total includes all 14 species, young trees, shrubs, gardens, street trees and the additional woodland layer after parcel exclusions. The last column includes woods across the entire loaded map, including outlying town grids. It counts instances available for rendering at their locations.
 
-| District | Woody hosts | Young trees | Shrubs | Street and garden hosts |
-| --- | ---: | ---: | ---: | ---: |
-| Kesmark | 1,624,884 | 104,907 | 370,404 | 131,281 |
-| Dombas | 1,635,450 | 106,364 | 370,399 | 131,491 |
-| South | 1,634,213 | 105,164 | 370,719 | 132,306 |
-| Rava Dam | 1,647,398 | 104,970 | 371,438 | 134,082 |
+| District | Woody hosts | Young trees | Shrubs | Street and garden hosts | Additional woodland |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Kesmark | 1,745,078 | 118,271 | 385,839 | 131,281 | 119,731 |
+| Dombas | 1,804,262 | 124,587 | 392,454 | 131,491 | 168,349 |
+| Lenta valley | 1,882,322 | 132,730 | 402,393 | 132,306 | 247,646 |
+| Rava gorge | 2,115,321 | 158,068 | 429,962 | 134,082 | 467,430 |
 
 ## Evidence from 16 December 2026
 
@@ -129,12 +129,12 @@ Nine June captures compare two iterations of the new models, before and after ti
 
 Both material scripts logged successful asset saves. The editor commandlets still returned project-level errors about the unrelated missing `GameFeatureData` asset manager rule. The offscreen editor also logged existing experimental Python toolset errors. The captures used the saved assets and no Pannonia shader compile failure was observed. The earlier builds reported a virtual shadow map queue overflow during startup. The last two October runs and the tiled June run logged no such overflow.
 
-## December follow-up
+## First December follow-up
 
 The October comparison above records the first pass. The follow-up uses that revision as its reference.
 
 - The middle crown uses crossed sprays, branch forks and shaded interior foliage. The last two levels use overlapping banks of leaves and a sloping top. The last level retains the ten-triangle cap. Tests check nonzero projected area along all three axes before masking. The atlas keeps small gaps between leaf clusters.
-- The masked crown uses Unreal's two-sided foliage lighting. Only leaves transmit light. The near breeze moves leaf tips and bends the live ground cover according to squared height. Wood, roots, straw and litter remain anchored. Motion fades out by 65 m on crowns and 32 m on ground plants. Instance components disable the vertex offset beyond 70 m and 36 m respectively. Cached tree shadows stay still. The breeze is art-directed and independent of scenario wind.
+- The masked crown uses Unreal's two-sided foliage lighting. Only leaves transmit light. The near breeze moves leaf tips and bends the live ground cover according to squared height. Wood, roots, straw and litter remain anchored. Motion fades out by 65 m on crowns and 32 m on ground plants. Instance components disable the vertex offset beyond 70 m and 36 m respectively. Cached tree shadows stay still. This first breeze was art-directed. The next pass connects it to the weather.
 - Shorter blades at the base of a tuft, wider tall grass, earth-coloured clods and broken furrows help at eye height. The terrain shader blends a shared grassy margin across parcel edges. Ground detail fades by screen footprint. A standing crop uses its existing row coordinates with filtered furrows, paired wheel lines, and varying crop colour and vigour. Its 225 m UV wrap now also tiles the colour noise. The individual crop radius is 70 m, leaving 16 m for the ring to move after the surface finishes fading in at 54 m. The material blends from 41 to 54 m using the larger of horizontal distance and 74% of slant distance. The upper bound keeps the surface closed when viewed from high above.
 - Where the raster terrain lies low below a raised riverbank, the dry slope can extend up to 7.5 m. This needs clearance from transport strips and other channels. Narrow streams, protected bridge sections, still water and regional ribbons keep their profiles. The wet edge and bench are unchanged. Procedural reeds and grasses use the same four sloping triangles per bank segment, with denser grass towards the landward foot of a levee.
 - The renderer uploads packed tint data for an entire plant kind in one operation. The moving benchmark samples the last completed upload without synchronising with the scatter worker.
@@ -158,14 +158,76 @@ Across the 54 matched views (18 sites at three heights), median GPU time rose fr
 
 The two repeat frames show moving grass at p24 and changing sprays at p11. Compare the still furrows below the trees with the canopy above. The pictures also contain temporal antialiasing and sky changes. The final log records all four travel routes and 56 captures, with no Pannonia material compile failures or virtual shadow map overflow.
 
+## Weather, ground cover and district woods
+
+The old follow-up above records the first moving comparison. The current pass uses the same cameras and day 288, with `meadow` as its baseline and `timber` as the revised build.
+
+- The grass base uses a jittered lattice. Flowers and dry seed heads keep their clusters. The test at the meadow found 7 of 3,600 ground samples outside the estimated footprint of the short blades. This checks spacing. Screen coverage also depends on the gaps between blades.
+- A litter cluster now contains curled leaves, raised midribs and broken twigs. The renderer aligns it with the slope. Fern and litter colours change in patches over mottled ground. Ploughed clods gather in uneven groups. Drilled fields have a thinner scattering.
+- Beyond the individual plants, crop shading follows the rows, tramlines and patches of flattened growth. A filtered height signal changes the surface normal. Larger changes in colour follow world position across the UV wrap. This is relief in the material. The distant mesh still has a flat upper contour between terrain samples.
+- Each world has one dynamic crown material and one ground plant material. The map actor reads air velocity at 10 m and 1.5 m from the scenario weather. Wind uses Unreal X north and Y east. The simulation supplies the direction the air travels. The actor sends changes to the materials twice a second at most. Leaf tips and stems respond to gusts along that direction. Roots and litter stay fixed. The two levels share the scenario wind profile across the map. Trees do not generate individual wind shadows.
+- A district can contain woods made of 400 m blocks. Previously these had edge trees and an empty interior when the terrain shader replaced the distant canopy. The new near layer uses a nominal spacing of 18 m for those blocks and keeps the existing 12 m core lattice. The same species, age, sapling and understorey rules apply to both. Height is capped in hollows. The overlap test includes partial blocks, then tests every plant against the actual area, road and water bounds. Building and driveway exclusions apply before rendering.
+- The additional layer has its own instance list so its size cannot consume the garden allocation. Unreal shares the existing species instances, LODs and 2.5 km upper culling distance for woodland interiors. Generation and instance storage still cost time and memory at load. Culling applies to drawing.
+
+### Repeat the district checks
+
+Use the editor, project and ground preparation above. Create the Kesmark `timber` run with the same moving camera switches as `meadow`. Keep the two sets of PNGs, timings and travel CSVs. These commands prepare separate review scenarios under the ignored build directory, leaving the game scenarios intact. Each one changes the map and weather only. Use fresh output folders for the district runs and save the log before opening the next map.
+
+```powershell
+python -B tools/foliage/districts.py
+New-Item -ItemType Directory -Force build/grove | Out-Null
+foreach ($study in (Get-Content build/understory/runs.json -Raw | ConvertFrom-Json)) {
+    $outdir = New-Item -ItemType Directory -Path ("out/foliage/wood-"+$study.key)
+    $argsForDistrict = @($project,'/Game/Maps/KesmarkRange','-game','-RenderOffscreen',
+        "-SimMapShots=$($outdir.FullName)",'-SimTime=hour','-SimHour=14.3','-SimCloudCoverage=-1',
+        '-unattended','-NoSound','-NoSplash','-ResX=1280','-ResY=720','-windowed','-NoLiveCoding') + $study.args
+    Start-Process -FilePath $editor -ArgumentList $argsForDistrict -WindowStyle Hidden -Wait
+    Copy-Item unreal/SAM3D/Saved/Logs/SAM3D.log -Destination ("build/grove/wood-"+$study.key+"-game.log")
+}
+python -B tools/foliage/districts.py --audit
+New-Item -ItemType Directory -Force out/grove/final,out/grove/timber | Out-Null
+Copy-Item out/foliage/meadow/*.csv -Destination out/grove/final
+Copy-Item out/foliage/timber/*.csv -Destination out/grove/timber
+python -B tools/foliage/review.py timber --original meadow --name Pannonia-Woodland --include-bank --motion final timber --breeze --districts
+```
+
+The report can also include a repeat of the four routes without still images. Use a new output folder under `out/grove/timber-repeat`. Pass the four route IDs as `-SimPlots` with `-SimFoliageTravel` and the same time and resolution. Add `--motion-repeat timber-repeat` to the report command. This preserves the first four traces and shows the repeat beside them.
+
+The two optional plot switches `-SimPlotEastKm` and `-SimPlotNorthKm` change the origin for the habitat search. Every request still uses the live map. The audit checks the map ID, completed shots, stale placements, wind components and target coordinates. Only local targets are shown. For a before view of the forest edge, keep its PNGs, timings and audited `review.json` from the earlier run under `wood-<key>-open` beside `wood-<key>`. The report requires the same district, weather and target coordinates before linking it.
+
+### Results on 16 December 2026
+
+The Unreal 5.8 Win64 Development build, standalone C++17 header check and all 83 focused tests passed. The current material generators saved their assets. The editor still reports the earlier project-level GameFeatureData and experimental Python toolset errors. All four game logs show zero stale placements. No material compilation failures, failed ensures or virtual shadow map overflows were recorded in these four captures.
+
+The table gives the median of the per-camera averages at 1280 × 720. The times for different threads overlap. Dressing includes generating the trees and the land cover. The editor also builds ground meshes, roads and the rest of the scene. Full startup takes much longer. The district scenarios overlap and differ in weather and visible scenery, so their times do not isolate the cost of trees.
+
+| Map | Local views | Wind at 10 m / 1.5 m | Dressing | GPU | Game thread | Render thread |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Kesmark | 54 | 5 / 2.94 m/s | 5.10 s | 9.00 ms | 10.99 ms | 11.81 ms |
+| Dombas | 12 | 3 / 1.77 m/s | 3.45 s | 8.44 ms | 10.49 ms | 9.80 ms |
+| Lenta valley | 12 | 2 / 1.18 m/s | 3.42 s | 8.55 ms | 10.50 ms | 10.01 ms |
+| Rava gorge | 12 | 8 / 4.70 m/s | 3.70 s | 8.64 ms | 10.22 ms | 10.16 ms |
+
+The Kesmark comparison sampled 80–142 frames per revised view. Its previous medians were 8.90 ms GPU, 10.42 ms game and 11.44 ms render. Each other district supplied local maize, forest edge, woodland interior and tall grass at three heights. The pasture bush and scrub thicket searches returned locations in the core map and were excluded. The forest edge at Dombas now has visible trees at the same target where the first capture showed an empty field. A district's interior camera used to resolve back in the core. It now searches inside the requested detail grid.
+
+The four ten-second paths in Kesmark have three sets of measurements. The revised runs used the same binary and assets. Another Unreal commandlet was active during startup of the first revised run. The repeat sampled editor and compiler processes every three seconds and saw no other editor, shader compiler or MSVC compiler in 61 samples. Neither observation establishes the cause of the first run's stalls. Both traces are retained in the comparison.
+
+| Kesmark travel | Frames | Median | 95th | 99th | Worst | Above 33.3 ms | Plant uploads |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Previous build | 3,505 | 11.36 ms | 12.88 ms | 13.81 ms | 18.58 ms | 0 | 35 |
+| Revised, before stills | 2,144 | 15.61 ms | 34.18 ms | 46.71 ms | 126.39 ms | 117 | 23 |
+| Revised, movement alone | 3,550 | 11.20 ms | 12.56 ms | 14.01 ms | 19.09 ms | 0 | 35 |
+
+On the repeat, median synchronous plant upload took 2.64 ms. On the initial run some background scatter jobs took over a second, with fewer completed uploads. Profile contention over a longer drive before relying on the repeat for a frame budget. These results cover short editor runs on one machine.
+
 ## Where the scenes still need work
 
 | Look target | Review in engine | Remaining gap |
 | --- | --- | --- |
-| K4 and K5, woodland | Compare the forks, bark, saplings and undergrowth in the locust and poplar stands. Check the changing branch heights at the ploughed boundary. | Individual sprays remain visible in backlit bushes and some stands still have open gaps along their lower edge. |
-| K6 and K12, ground | Inspect the grass at p24, the grazed slope and the verge. Blades now emerge from the turf and the gaps share its colour. | Bare patches and the regular spacing of clods still stand out. Direct light can wash out fine stems. |
+| K4 and K5, woodland | Compare the forks, bark, saplings and undergrowth in the locust and poplar stands. Check the changing branch heights at the ploughed boundary. | Individual sprays remain visible in backlit bushes. The coarser district trees can look widely spaced, and sunlit clearings can be overexposed. |
+| K6 and K12, ground | Inspect the grass at p24, the grazed slope and the verge. Blades now emerge from the turf and the gaps share its colour. | Bare patches remain between some clumps, especially on steep slopes. Direct light can wash out fine stems. |
 | K7, crops | Inspect summer rows and the dry October plants separately. The height and colour of the distant crop follow the parcel's state. | The transition from individual plants to the far surface can still show from above. Distant crop surfaces still have a level top between sampled terrain vertices. |
 | K13, banks | Check the reeds on the waterline and the stubble beyond the Rava. The older camera was submerged. | Where a bank cannot spread, a steep embankment can still show. |
 | K14, distance | Compare the same location from the ground and both aerial heights. | Distant trees use silhouettes. Test longer drives, changes of weather and settlement transitions separately from these short plot routes. |
 
-Keep the photographic and lighting comparison open. These are procedural assets. The country-scale relief, sky, weather and water simulation did not change in this pass.
+Keep the photographic and lighting comparison open. These are procedural assets. This pass reads the weather and leaves the country relief, sky and water simulation unchanged.

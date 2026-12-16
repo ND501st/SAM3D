@@ -67,14 +67,14 @@
         {
           "kind": "litter",
           "process": "thomas",
-          "per_ha": 9500,
-          "kappa_per_ha": 1150,
-          "spread_m": 1.45
+          "per_ha": 11800,
+          "kappa_per_ha": 1680,
+          "spread_m": 1.25
         },
         {
           "kind": "fern",
           "process": "thomas",
-          "per_ha": 2850,
+          "per_ha": 3240,
           "kappa_per_ha": 240,
           "spread_m": 1.2
         }
@@ -93,14 +93,14 @@
         {
           "kind": "litter",
           "process": "thomas",
-          "per_ha": 9500,
-          "kappa_per_ha": 1150,
-          "spread_m": 1.45
+          "per_ha": 11800,
+          "kappa_per_ha": 1680,
+          "spread_m": 1.25
         },
         {
           "kind": "fern",
           "process": "thomas",
-          "per_ha": 2850,
+          "per_ha": 3240,
           "kappa_per_ha": 240,
           "spread_m": 1.2
         }

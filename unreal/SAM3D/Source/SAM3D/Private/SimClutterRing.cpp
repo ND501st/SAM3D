@@ -45,7 +45,7 @@ USimClutterRing::USimClutterRing()
 bool USimClutterRing::Init(const std::shared_ptr<const simcore::MapData>& InMap, const std::shared_ptr<const simcore::MapFrameLink>& InLink,
 	const std::shared_ptr<const simcore::scenery::CoverRaster>& InCover, const std::shared_ptr<const simcore::scenery::DressingRules>& InDressing,
 	const std::shared_ptr<const simcore::scenery::GroundLayerRules>& InLayers, const std::shared_ptr<const simcore::scenery::ClutterRules>& InRules,
-	int32 InDay)
+	int32 InDay, UMaterialInterface* SwardOverride)
 {
 	Map = InMap;
 	Link = InLink;
@@ -155,7 +155,7 @@ bool USimClutterRing::Init(const std::shared_ptr<const simcore::MapData>& InMap,
 		const bool bReal = !bBotanical && Reg != nullptr && Reg->AssetFor(PartStd, 0) != nullptr;
 		if (bBotanical && Sward && PlantMat == Sward)
 		{
-			Ism->SetMaterial(0, Sward);
+			Ism->SetMaterial(0, SwardOverride ? SwardOverride : Sward);
 			Ism->bEvaluateWorldPositionOffset = true;
 			Ism->SetWorldPositionOffsetDisableDistance(3600);
 		}
@@ -286,6 +286,8 @@ void USimClutterRing::Rebuild(double MapEast, double MapNorth)
 			simcore::scenery::ClutterAround(*RulesP, *CoverP, *DressingP, *LayersP, D, MapEast, MapNorth, Plants);
 			B->Xf.SetNum(NumParts);
 			B->Data.SetNum(NumParts);
+			const int32 Litter = static_cast<int32>(std::find(RulesP->parts.begin(), RulesP->parts.end(),
+				"clutter_litter") - RulesP->parts.begin());
 			for (const simcore::scenery::ClutterPlant& Plant : Plants)
 			{
 				// The part the plant drew among its kind's variants.
@@ -299,7 +301,18 @@ void USimClutterRing::Rebuild(double MapEast, double MapNorth)
 				const double Embed = FMath::Min(.02, .095 * Plant.height_m);
 				const double H = MapP->GroundHeight(Plant.east_m, Plant.north_m);
 				const FVector At = USimWorldSubsystem::EnuToUnreal(LinkP->GroundPoint(Plant.east_m, Plant.north_m, H - Embed));
-				const FTransform T(FRotator(0.0, FMath::RadiansToDegrees(Plant.yaw_rad), 0.0), At, FVector(Plant.width_m, Plant.width_m, Plant.height_m));
+				FRotator Rotation(0.0, FMath::RadiansToDegrees(Plant.yaw_rad), 0.0);
+				if (Part == Litter)
+				{
+					// Thin leaves otherwise disappear into one side of the slope
+					// and float on the other. Living stems stay upright.
+					const double E = Plant.east_m, N = Plant.north_m;
+					const double North = MapP->GroundHeight(E, N + .5) - MapP->GroundHeight(E, N - .5);
+					const double East = MapP->GroundHeight(E + .5, N) - MapP->GroundHeight(E - .5, N);
+					const auto Normal = FVector(-North, -East, 1.).GetSafeNormal();
+					Rotation = FRotationMatrix::MakeFromZX(Normal, Rotation.Vector()).Rotator();
+				}
+				const FTransform T(Rotation, At, FVector(Plant.width_m, Plant.width_m, Plant.height_m));
 				B->Xf[Part].Add(PartFixes[Part] * T);
 				if (bWithData)
 				{

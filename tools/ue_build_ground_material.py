@@ -441,9 +441,17 @@ if (UseLandscape > 0.5)
     float GrassView = smoothstep(46.,155.,Depth_m) * (1.-Town) * (1.-Bank) * (1.-Regional);
     LocalCover.xz *= 1.0 - GrassView * GrassEdge;
     float3 GroundCover = lerp(Col * float3(.4,.38,.27), Turf * Fibre, .76);
-    GroundCover *= clamp(.86 + .29*Matting + .46*Thatch + .54*Chaff,.4,1.35);
+    GroundCover *= clamp(.69 + .32*Matting + .51*Thatch + .56*Chaff,.29,1.29);
     Col = lerp(Col, GroundCover, LocalCover.x);
-    Col = lerp(Col, lerp(Col * .32, Litter * Fibre, .65), LocalCover.y);
+    // Dry leaf seams, damp hollows and irregular moss mats in the
+    // understory. Carry the pattern past the end of the litter geometry.
+    float Moss = smoothstep(.39,.80,.39*Tuft+.41*Grain+.21*Scrub+.48*Matting+.22*Thatch);
+    float3 Floor = lerp(Col*.22,Litter*Fibre,.62);
+    Floor = lerp(Floor, float3(.038,.054,.016)*Fibre, Moss*.79);
+    Floor *= clamp(.74+.32*Matting+.52*Thatch+.45*Chaff,.28,1.28);
+    Col = lerp(Col, Floor, LocalCover.y);
+    Nd.xy += LocalCover.y*float2(Chaff+.5*Thatch,Thatch-.38*Chaff)*.38;
+    Rao.y *= 1.-saturate(LocalCover.y*(.29-.23*Matting)+LocalCover.x*(.20-.14*Thatch));
     Col *= 1.0 - LocalCover.z * (.62 + .18 * (1.0 - Tuft) - .12*Matting - .18*Thatch - .24*Chaff);
     Nd.xy *= 1.0 - .48 * LocalCover.z;
     Rao.x = lerp(Rao.x, .94, saturate(LocalCover.x + LocalCover.y + LocalCover.z));

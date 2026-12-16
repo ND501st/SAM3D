@@ -221,6 +221,29 @@ SC_TEST("map dressing: the trees are planted the same each time, within budget, 
     SC_EXPECT(far_masses > 1000);
 }
 
+SC_TEST("map dressing: coarse country woods grow a local canopy and understorey inside district boundaries") {
+    const MapData* m = Kesmark();
+    SC_EXPECT(m != nullptr);
+    if (!m) return;
+    const auto& d = Dressing();
+    std::size_t shrubs = 0, tall = 0, invalid = 0, local_masses = 0;
+    for (const auto& b : d.masses) {
+        if (b.near_woods && !m->Def().InCore(b.east_m, b.north_m)) ++local_masses;
+    }
+    for (const auto& t : d.district_woods) {
+        const double e = t.east_m, n = t.north_m;
+        if (!t.interior || !m->InDetail(e, n) || m->Def().InCore(e, n) ||
+            m->NearLine(e, n, Rules().line_clear_m) || m->NearWater(e, n, 0.0) ||
+            std::fabs(t.base_m + 0.3 - m->GroundHeight(e, n)) > 0.01 ||
+            t.height_m > m->Def().canopy_max_m + 0.31 || t.crown_m <= 0.0f) ++invalid;
+        if (IsShrub(static_cast<TreeKind>(t.kind))) ++shrubs;
+        else if (t.height_m > 6.0f) ++tall;
+    }
+    SC_EXPECT(invalid == 0);
+    SC_EXPECT(local_masses > 0 && tall > local_masses && shrubs > 0);
+    SC_EXPECT(d.district_woods.size() < 150000);  // Kesmark and the outlying town grids
+}
+
 SC_TEST("map dressing: no tree tops what blocks a sight line, stands near a line or in the water") {
     const MapData* m = Kesmark();
     SC_EXPECT(m != nullptr);

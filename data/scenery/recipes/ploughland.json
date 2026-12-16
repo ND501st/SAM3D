@@ -1,6 +1,6 @@
 {
   "recipe_id": "ploughland",
-  "notes": "An autumn-ploughed parcel (plot lab p01). Clods on a jittered lattice (none closer than a fifth of their spacing), more on the headlands at the parcel's ends, where the plough turns and the ground is worked twice; a weedy strip the plough leaves at every edge. The furrows themselves are the ground material's (ground_layers.json furrow_m).",
+  "notes": "An autumn-ploughed parcel (plot lab p01). Clods in broken groups, more on the headlands at the parcel's ends, where the plough turns and the ground is worked twice; a weedy strip the plough leaves at every edge. The furrows themselves are the ground material's (ground_layers.json furrow_m).",
   "applies": {
     "layers": [
       "ploughed"
@@ -31,7 +31,9 @@
       "scatter": [
         {
           "kind": "clod",
-          "process": "blue_noise",
+          "process": "thomas",
+          "kappa_per_ha": 7000,
+          "spread_m": 0.39,
           "per_ha": 22000
         }
       ]
@@ -41,7 +43,9 @@
       "scatter": [
         {
           "kind": "clod",
-          "process": "blue_noise",
+          "process": "thomas",
+          "kappa_per_ha": 5500,
+          "spread_m": 0.34,
           "per_ha": 18000
         }
       ]

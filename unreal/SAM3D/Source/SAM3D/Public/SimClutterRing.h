@@ -8,6 +8,7 @@
 #include "SimClutterRing.generated.h"
 
 class UInstancedStaticMeshComponent;
+class UMaterialInterface;
 struct FSimShore;
 
 namespace simcore
@@ -54,7 +55,7 @@ public:
 	bool Init(const std::shared_ptr<const simcore::MapData>& InMap, const std::shared_ptr<const simcore::MapFrameLink>& InLink,
 		const std::shared_ptr<const simcore::scenery::CoverRaster>& InCover, const std::shared_ptr<const simcore::scenery::DressingRules>& InDressing,
 		const std::shared_ptr<const simcore::scenery::GroundLayerRules>& InLayers, const std::shared_ptr<const simcore::scenery::ClutterRules>& InRules,
-		int32 InDay);
+		int32 InDay, UMaterialInterface* SwardOverride = nullptr);
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;

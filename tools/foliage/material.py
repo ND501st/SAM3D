@@ -55,17 +55,26 @@ def breeze(flex, canopy):
                world_position_shader_offset=ue.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
     camera=node('CameraPositionWS',-1390,1740)
     clock=node('Time',-1390,1860)
+    wind=node('VectorParameter',-1390,2070,parameter_name='AirVelocity',
+              default_value=ue.LinearColor(0.,0.,0.,0.))
     code="""
 float fade = 1.0 - smoothstep(ENDM * .64, ENDM, distance(Rest,Eye));
+// Parameters are wind towards north/east in m/s. Saturate response
+// in strong winds and let a calm preset bring all motion to rest.
+float speed = length(Air.xy);
+float2 flow = Air.xy / max(.001,speed);
+float2 side = float2(-flow.y,flow.x);
 float2 p = Rest.xy*.01;
-float crest = dot(p,float2(.61,.31)) - ClockSec*2.13;
-float gust = .49 + .34*sin(crest*.57+.15*Rest.z*.01) + .17*sin(crest*1.48);
-float curl = sin(dot(p,float2(-1.21,2.07)) - 3.74*ClockSec + Rest.z*.018);
-float a = Flex.x * fade * AMP * (.24+.76*gust);
-return a*float3(.58+.36*sin(crest)+.20*curl, .21+.28*curl, -.076-.04*sin(crest));
-""".replace('ENDM','6500.' if canopy else '3200.').replace('AMP','3.7' if canopy else '6.3')
+float phase = dot(p,flow)*.68 - ClockSec*(.78+.34*min(speed,9.));
+float gust = .52 + .31*sin(phase*.57 + Rest.z*.0015) + .17*sin(phase*1.48);
+float curl = sin(dot(p,side)*2.39 - 3.74*ClockSec + Rest.z*.018);
+float amount = Flex.x * fade * AMP * saturate(speed / SCALE) * (.26+.74*gust);
+float bend = .61+.24*sin(phase)+.11*curl;
+return amount*float3(flow*bend + side*(.19*curl), -.11*bend*bend);
+""".replace('ENDM','6500.' if canopy else '3200.').replace('AMP','4.8' if canopy else '7.8').replace(
+        'SCALE','6.' if canopy else '3.4')
     inputs=[]
-    sources={'Rest':world,'Eye':camera,'ClockSec':clock,'Flex':flex}
+    sources={'Rest':world,'Eye':camera,'ClockSec':clock,'Flex':flex,'Air':wind}
     for name in sources:
         ci=ue.CustomInput()
         ci.set_editor_property('input_name',name)
@@ -97,9 +106,9 @@ up=node('Constant3Vector',-650,1010,constant=ue.LinearColor(0.,0.,1.,1.))
 connect(product(side,up,-180,880),ue.MaterialProperty.MP_NORMAL)
 mat.set_editor_property('shading_model',ue.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
 # Filtered light reaches leaf backs. Dark, solid wood has no transmission.
-transmission=product(mask,node('Constant',-830,1200,r=.24),-580,1190)
+transmission=product(mask,node('Constant',-830,1200,r=.175),-580,1190)
 connect(product(colour,transmission,-220,1190),ue.MaterialProperty.MP_SUBSURFACE_COLOR)
-diffuse=product(colour,node('Constant',-620,-300,r=.86),-110,-190)
+diffuse=product(colour,node('Constant',-620,-300,r=.78),-110,-190)
 connect(diffuse,ue.MaterialProperty.MP_BASE_COLOR)
 breeze(uv,True)
 connect(base,ue.MaterialProperty.MP_OPACITY_MASK,'A')
@@ -120,7 +129,14 @@ tint=node('PerInstanceCustomData3Vector',-930,240,data_index=0,
 connect(product(vc,tint,-210,40),ue.MaterialProperty.MP_BASE_COLOR)
 connect(node('Constant',-170,410,r=.91),ue.MaterialProperty.MP_ROUGHNESS)
 connect(node('Constant',-170,550,r=.13),ue.MaterialProperty.MP_SPECULAR)
-breeze(node('TextureCoordinate',-930,1210,coordinate_index=1),False)
+weight=node('TextureCoordinate',-930,1210,coordinate_index=1)
+breeze(weight,False)
+# Keep a contact gradient through every LOD without per-blade shadows.
+red=node('ComponentMask',-660,1030,r=True,g=False,b=False,a=False)
+assert edit.connect_material_expressions(weight,'',red,'')
+ao=node('LinearInterpolate',-220,900,const_a=.43,const_b=1.)
+assert edit.connect_material_expressions(red,'',ao,'Alpha')
+connect(ao,ue.MaterialProperty.MP_AMBIENT_OCCLUSION)
 edit.recompile_material(mat)
 assert asset.save_loaded_asset(mat,False)
 ue.log('WOODLAND: saved M_PannoniaSward, M_PannoniaCrown and T_PannoniaSprays')

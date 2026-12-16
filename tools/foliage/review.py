@@ -64,7 +64,7 @@ def summer_strip(run):
             ''.join(cards) + '</div></section>')
 
 
-def build(original,current,summer=None,previous=None,*,name='Pannonia-Foliage',bank=False,motion=None,breeze=False,busy_baseline=False):
+def build(original,current,summer=None,previous=None,*,name='Pannonia-Foliage',bank=False,motion=None,breeze=False,busy_baseline=False,districts=False):
     assert name and all(c.isalnum() or c in '-_' for c in name)
     sections=groups.copy()
     if bank:
@@ -105,6 +105,10 @@ def build(original,current,summer=None,previous=None,*,name='Pannonia-Foliage',b
     data=json.dumps(rows,ensure_ascii=False,separators=(',',':')).replace('<','\\u003c')
     links=[]
     extra=[]
+    if districts:
+        from districts import gallery
+        links.append('<a href="#districts">Districts</a>')
+        extra.append(gallery(names,load,folder))
     if motion:
         from travel import report
         links.append('<a href="#motion">Moving camera</a>')
@@ -141,8 +145,14 @@ if __name__=='__main__':
     cli.add_argument('--include-bank',action='store_true',help='Both runs must use the revised p14 anchor')
     cli.add_argument('--name',default='Pannonia-Foliage')
     cli.add_argument('--motion',nargs=2,metavar=('BEFORE','AFTER'),help='Travel folders under out/grove')
+    cli.add_argument('--motion-repeat',help='One further set of the same routes in the revised build')
     cli.add_argument('--breeze',action='store_true',help='Include the two optional -SimBreezePair repeats')
     cli.add_argument('--busy-baseline',action='store_true',help='Flag CPU test overlap during the original travel run')
+    cli.add_argument('--districts',action='store_true',help='Audit and show the three additional district runs')
     opts=cli.parse_args()
+    if opts.motion_repeat:
+        if not opts.motion:
+            cli.error('--motion-repeat needs --motion BEFORE AFTER')
+        opts.motion.append(opts.motion_repeat)
     build(opts.original,opts.current,opts.summer,opts.previous,name=opts.name,
-          bank=opts.include_bank,motion=opts.motion,breeze=opts.breeze,busy_baseline=opts.busy_baseline)
+          bank=opts.include_bank,motion=opts.motion,breeze=opts.breeze,busy_baseline=opts.busy_baseline,districts=opts.districts)

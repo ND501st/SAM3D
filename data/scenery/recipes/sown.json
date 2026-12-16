@@ -28,7 +28,7 @@
       "scatter": [
         {
           "kind": "clod",
-          "process": "blue_noise",
+          "process": "uniform",
           "per_ha": 6000
         }
       ]

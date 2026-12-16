@@ -205,6 +205,12 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> PowerMaterial;
+	// Per-world overrides. Never put weather instances on the shared mesh cache.
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> CrownWeather;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SwardWeather;
+	FLinearColor LastFoliageWind = FLinearColor(1.e8f, 0.f, 0.f, 0.f);
 	void RunShots(float DeltaSeconds);
 	void RunFoliageTravel();
 	TSharedPtr<struct FSimFoliageTravel> Travel;

@@ -352,6 +352,21 @@ SC_TEST("clutter: a meadow's grass is greener and drier in patches, and farther 
     SC_EXPECT(outside == 0 && untinted_other == 0);
     SC_EXPECT(close_by.size() > 500 && n_out > 50);
     if (close_by.size() < 2 || n_out == 0) return;
+    // Near the camera a ring of short, low blades reaches roughly 38%
+    // of a tuft's full width. Count uncovered samples independently of
+    // the eye camera, so enlarging distant LODs cannot hide bald patches.
+    int uncovered=0;
+    for (int i=-30;i<30;++i) for (int j=-30;j<30;++j) {
+        const double e=ce+.25*i, n=cn+.25*j;
+        bool found=false;
+        for (const auto* plant:close_by) {
+            const double x=e-plant->east_m, y=n-plant->north_m;
+            if (x*x+y*y < .38*.38*plant->width_m*plant->width_m) { found=true; break; }
+        }
+        if (!found) ++uncovered;
+    }
+    std::printf("    meadow ground samples beyond short blades: %d of 3600\n",uncovered);
+    SC_EXPECT(uncovered<360);  // at least 90% within a tuft at this plot
     // The green channel's spread, and the gap between neighbours (within 1.5 m) against pairs drawn anywhere.
     float g_lo = 10.0f, g_hi = 0.0f;
     for (const ClutterPlant* p : close_by) g_lo = std::min(g_lo, p->tint[0]), g_hi = std::max(g_hi, p->tint[0]);
@@ -487,6 +502,10 @@ SC_TEST("vegetation: branches, saplings and ground plants have deterministic bou
             const auto s=Plants(part,l);
             if (!check(s,false) || s.mesh.Triangles()>=budget) std::printf("    %s LOD %d, %zu triangles\n",part.c_str(),l,s.mesh.Triangles());
             SC_EXPECT(check(s,false));
+            if (part=="clutter_litter" && l==0) {
+                SC_EXPECT(s.mesh.Triangles()>=200);
+                SC_EXPECT(s.mesh.colours==Plants(part,l).mesh.colours);
+            }
             SC_EXPECT(s.mesh.Triangles()<budget);
             budget=s.mesh.Triangles();
         }
@@ -502,6 +521,9 @@ SC_TEST("vegetation: ripening wheat stands on its calendar and leaves stubble af
     const auto& layers=Layers();
     const int wheat=LayerId("wheat");
     const int stalk=rules.PartIndex("clutter_wheat");
+    double radius=0.;
+    for (const auto& k:rules.kinds) if (k.id=="wheat" && k.to_stand) radius=k.near_m;
+    SC_EXPECT(stalk>=0 && radius>=rules.crop_fade_to_m+rules.rebuild_m && radius<=rules.ring_m);
     bool found=false;
     for (const auto& g:cover.grids) {
         for (int r=0;r<g.rows && !found;r+=4) for (int c=0;c<g.cols && !found;c+=4) {
@@ -516,7 +538,7 @@ SC_TEST("vegetation: ripening wheat stands on its calendar and leaves stubble af
                 ++stems;
                 SC_EXPECT(PointLayer(cover,Dressing(),layers,p.east_m,p.north_m,171)==wheat);
                 SC_EXPECT(p.height_m>0 && p.height_m<=1.31);
-                SC_EXPECT(std::hypot(p.east_m-e,p.north_m-n)<=60.0001);
+                SC_EXPECT(std::hypot(p.east_m-e,p.north_m-n)<=radius+1.e-6);
             }
             for (const auto& p:autumn) {
                 SC_EXPECT(p.part!=stalk);

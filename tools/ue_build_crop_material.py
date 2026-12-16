@@ -54,7 +54,12 @@ struct FPlanting {
 FPlanting G;
 float2 footprint=fwidth(UV);
 float detail=1.-smoothstep(.55,2.5,max(footprint.x,footprint.y));
-float growth=G.Noise(UV,float2(6.,9.));
+// A stand varies over a whole slope, not once per wrapped parcel UV.
+// Put lodging and moisture in world space. The planted rows stay in UV.
+float2 site=WorldCm.xy*.01;
+float wet=G.Noise(site*.38,float2(5.,8.));
+float growth=G.Noise(UV,float2(6.,9.))*.58 + .42*wet;
+float fallen=smoothstep(.58,.86,.55*wet+.45*G.Noise(site*.63,float2(13.,19.)));
 float stems=G.Noise(UV,float2(94.,137.));
 float windrow=G.Noise(UV,float2(13.,66.));
 float across=UV.y+.28*(growth-.5)+.067*(stems-.5);
@@ -65,7 +70,16 @@ float blur=min(.60,footprint.y*.6);
 float tracks=1.-smoothstep(.09,.28+blur,abs(lane-.81));
 tracks*=saturate(.25+.95*growth)*(.19/(.19+blur))*(1.-smoothstep(.55,2.,footprint.y));
 float topTone=(.39+.23*(growth-.5)+.17*(windrow-.5)+detail*.28*(stems-.5));
-topTone*=1.+.145*row-.53*tracks;
+topTone*=1.+.135*row-.48*tracks-.23*fallen+.18*(wet-.5);
+// The height signal is already filtered for the current footprint.
+// Resolve a world-space gradient on the top only. No extra geometry,
+// moving shadows or displacement at neighbouring tile boundaries.
+float z=.23*growth+.085*windrow+detail*.12*stems+.027*row-.085*tracks-.18*fallen;
+float2 dx=ddx(site), dy=ddy(site);
+float area=dx.x*dy.y-dy.x*dx.y;
+float2 slope=float2(ddy(site.y)*ddx(z)-ddx(site.y)*ddy(z),
+                    ddx(site.x)*ddy(z)-ddy(site.x)*ddx(z))*sign(area)/max(.00001,abs(area));
+NormalOut=normalize(N-float3(clamp(slope,-.39,.39),0.)*(1.-wall));
 float3 ripened=lerp(float3(.83,.86,.68),float3(1.1,1.,.79),saturate(growth+.32*stems));
 return C*lerp(topTone*ripened,wallTone*.77,wall);
 
@@ -149,8 +163,13 @@ def build():
     dither.set_editor_property('material_function', func)
     if not lib.connect_material_expressions(sat, '', dither, 'Alpha Threshold'):
         raise RuntimeError('the fade did not connect to DitherTemporalAA')
-    tone = custom(lib, mat, TONE, ['UV', 'N', 'C'], unreal.CustomMaterialOutputType.CMOT_FLOAT3, -300, -200)
-    for src, pin in ((uv, 'UV'), (nrm, 'N'), (vc, 'C')):
+    tone = custom(lib, mat, TONE, ['UV', 'N', 'C', 'WorldCm'], unreal.CustomMaterialOutputType.CMOT_FLOAT3, -300, -200)
+    mat.set_editor_property('tangent_space_normal', False)
+    normal=unreal.CustomOutput()
+    normal.set_editor_property('output_name','NormalOut')
+    normal.set_editor_property('output_type',unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    tone.set_editor_property('additional_outputs',[normal])
+    for src, pin in ((uv, 'UV'), (nrm, 'N'), (vc, 'C'), (world, 'WorldCm')):
         if not lib.connect_material_expressions(src, '', tone, pin):
             raise RuntimeError('the tone did not take ' + pin)
     ragged = custom(lib, mat, RAGGED, ['UV', 'N', 'Fade', 'Dist'], unreal.CustomMaterialOutputType.CMOT_FLOAT1, -100, 300)
@@ -159,7 +178,8 @@ def build():
             raise RuntimeError('the ragged top did not take ' + pin)
     rough = lib.create_material_expression(mat, unreal.MaterialExpressionConstant, -300, 0)
     rough.set_editor_property('r', 0.95)
-    lib.connect_material_property(tone, '', unreal.MaterialProperty.MP_BASE_COLOR)
+    assert lib.connect_material_property(tone, '', unreal.MaterialProperty.MP_BASE_COLOR)
+    assert lib.connect_material_property(tone, 'NormalOut', unreal.MaterialProperty.MP_NORMAL)
     lib.connect_material_property(rough, '', unreal.MaterialProperty.MP_ROUGHNESS)
     spec = lib.create_material_expression(mat, unreal.MaterialExpressionConstant, -310, 90)
     spec.set_editor_property('r', .11)

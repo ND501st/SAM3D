@@ -698,11 +698,21 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 			else if (DressRules && Cover && GroundLayers)
 			{
 				const int Day = GroundDay(GetWorld());
-				for (const simcore::scenery::PlotDef& Def : Set.plots)
+				// District comparisons keep each habitat query and change
+				// only its search origin. Report the resolved location.
+				double StudyE = 0., StudyN = 0.;
+				const bool bLocal = FParse::Value(FCommandLine::Get(), TEXT("SimPlotEastKm="), StudyE)
+					&& FParse::Value(FCommandLine::Get(), TEXT("SimPlotNorthKm="), StudyN);
+				for (auto Def : Set.plots)
 				{
 					if (OnlyIds.Num() > 0 && !OnlyIds.Contains(FString(UTF8_TO_TCHAR(Def.id.c_str()))))
 					{
 						continue;
+					}
+					if (bLocal)
+					{
+						Def.anchor.close_e_m = StudyE * 1000.;
+						Def.anchor.close_n_m = StudyN * 1000.;
 					}
 					for (const simcore::scenery::ResolvedView& C : simcore::scenery::ResolvePlot(*Map, *DressRules, *Cover, *GroundLayers, Day, Def))
 					{
@@ -713,6 +723,8 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 							FFileHelper::SaveStringToFile(FString(UTF8_TO_TCHAR(C.missing_reason.c_str())), *FPaths::Combine(ShotFolder, Name + TEXT(".missing.txt")));
 							continue;
 						}
+						if (bLocal && Name.EndsWith(TEXT("_eye")))
+							UE_LOG(LogSAM3D, Log, TEXT("District plot %s target %.1f %.1f m"), *Name, C.target_e, C.target_n);
 						PlotList.Add(FView{Name, C.eye_e / 1000.0, C.eye_n / 1000.0, C.eye_up_m, C.target_e / 1000.0, C.target_n / 1000.0, C.target_up_m,
 							FMath::RadiansToDegrees(C.fov_rad)});
 						if (FParse::Param(FCommandLine::Get(), TEXT("SimBreezePair")) &&
@@ -1285,6 +1297,26 @@ void ASimMapActor::Tick(float DeltaSeconds)
 		}
 		bWarnedFlat = false;
 	}
+	// The weather supplies ENU air velocity towards the destination.
+	// Unreal X is north. Sample the surface layer separately at stem
+	// and crown height, keeping simulation state read-only.
+	if (CrownWeather || SwardWeather)
+	{
+		const auto& Weather = W->GetWeather();
+		const auto High = Weather.WindAt(Weather.GroundM() + 10., 10.);
+		const auto Low = Weather.WindAt(Weather.GroundM() + 1.5, 1.5);
+		const FLinearColor Wind(float(High.y), float(High.x), float(Low.y), float(Low.x));
+		if (!Wind.Equals(LastFoliageWind, .001f))
+		{
+			if (CrownWeather)
+				CrownWeather->SetVectorParameterValue(TEXT("AirVelocity"), FLinearColor(Wind.R, Wind.G, 0.f));
+			if (SwardWeather)
+				SwardWeather->SetVectorParameterValue(TEXT("AirVelocity"), FLinearColor(Wind.B, Wind.A, 0.f));
+			UE_LOG(LogSAM3D, Log, TEXT("Foliage weather %s: crown EN %.2f %.2f, grass EN %.2f %.2f m/s"),
+				UTF8_TO_TCHAR(Weather.Preset().id.c_str()), High.x, High.y, Low.x, Low.y);
+			LastFoliageWind = Wind;
+		}
+	}
 	// The sim's ground should be the map's: say so once if the scenario plays on its own flat ground here.
 	if (Map && GroundLink) BuildBridges(*GroundLink);
 	RefreshCivilPower();
@@ -1387,6 +1419,17 @@ bool ASimMapActor::Build(const FVector& FrameOriginLonLatAlt, const FString& Dat
 	StartCivilPower();
 	if (PreviousPower && CivilPower) CivilPower->Grid.Resume(PreviousPower->Grid);
 	BuildBoxes(Link);
+	CrownWeather = nullptr;
+	SwardWeather = nullptr;
+	LastFoliageWind = FLinearColor(1.e8f, 0.f, 0.f, 0.f);
+	if (bDrawTrees && SimVegetation::Enabled())
+	{
+		if (auto* Base = SimVegetation::CrownMaterial())
+			CrownWeather = UMaterialInstanceDynamic::Create(Base, this);
+		if (auto* Base = LoadObject<UMaterialInterface>(nullptr,
+			TEXT("/Game/SAM3D/Map/M_PannoniaSward.M_PannoniaSward"), nullptr, LOAD_Quiet | LOAD_NoWarn))
+			SwardWeather = UMaterialInstanceDynamic::Create(Base, this);
+	}
 	BuildTrees(Link);
 	BuildBridges(Link);
 	BuildCrops(Link, DataDirectory);
@@ -1404,7 +1447,7 @@ bool ASimMapActor::Build(const FVector& FrameOriginLonLatAlt, const FString& Dat
 			USimClutterRing* Ring = NewObject<USimClutterRing>(this, TEXT("Map_clutter"));
 			Ring->SetupAttachment(Root);
 			Ring->RegisterComponent();
-			if (Ring->Init(Map, GroundLink, Cover, DressRules, GroundLayers, ClutterRules, GroundDay(GetWorld())))
+			if (Ring->Init(Map, GroundLink, Cover, DressRules, GroundLayers, ClutterRules, GroundDay(GetWorld()), SwardWeather.Get()))
 			{
 				AssetParts.Add(Ring);
 			}
@@ -1723,7 +1766,7 @@ void ASimMapActor::LoadDressing(const FString& DataDirectory)
 		C.Cover = std::make_shared<const simcore::scenery::CoverRaster>(simcore::scenery::CountryGardens(*Map, *Rules, Trees.get()));
 		C.Dressing = Trees;
 		UE_LOG(LogSAM3D, Log, TEXT("Map %s: dressing %d trees, %d wood masses, the land cover in %d squares (%.2f s)"), *MapFile,
-			static_cast<int32>(C.Dressing->trees.size()), static_cast<int32>(C.Dressing->masses.size()), static_cast<int32>(C.Cover->grids.size()),
+			static_cast<int32>(C.Dressing->trees.size() + C.Dressing->district_woods.size()), static_cast<int32>(C.Dressing->masses.size()), static_cast<int32>(C.Cover->grids.size()),
 			FPlatformTime::Seconds() - T0);
 	}
 	DressRules = C.Rules;
@@ -2943,7 +2986,7 @@ void ASimMapActor::BuildTrees(const simcore::MapFrameLink& Link)
 		const bool bTinted = Tints != nullptr && bTints && Tints->Num() == Placed.Num() && Mesh->GetStaticMaterials().Num() == 1;
 		if (bTinted)
 		{
-			H->SetMaterial(0, Botanical ? Crown : TreeMaterial);
+			H->SetMaterial(0, Botanical ? (CrownWeather ? CrownWeather.Get() : Crown) : TreeMaterial);
 			H->NumCustomDataFloats = 3;  // before the instances: each carries its colour multiplier
 		}
 		if (Botanical || Mesh->GetStaticMaterials().Num() > 1)
@@ -2972,7 +3015,6 @@ void ASimMapActor::BuildTrees(const simcore::MapFrameLink& Link)
 	};
 	// The masses: the box the wood's block was, inset, on the engine cube's frame. The far ground's by variant; the map
 	// proper's (whose insides are trees near the camera) by 2 km tile, each tile one variant, so a tile can be hidden.
-	const simcore::MapDef& MapDefinition = Map->Def();
 	TArray<FTransform> Masses[simcore::scenery::kCanopyMassVariants];
 	TMap<FIntPoint, TArray<FTransform>> TileMasses;
 	constexpr double MassTileM = 2000.0;
@@ -2989,7 +3031,7 @@ void ASimMapActor::BuildTrees(const simcore::MapFrameLink& Link)
 		const FRotator Rot = FRotationMatrix::MakeFromZX(Up, Forward).Rotator();
 		const FVector At = ToUnreal(Link.GroundPoint(C.east_m, C.north_m, C.base_m + 0.5 * C.height_m));
 		const FTransform Xf(Rot, At, FVector(C.length_m, C.width_m, C.height_m));
-		if (MapDefinition.InCore(C.east_m, C.north_m))
+		if (C.near_woods)
 		{
 			TileMasses.FindOrAdd(FIntPoint(FMath::FloorToInt32(C.east_m / MassTileM), FMath::FloorToInt32(C.north_m / MassTileM))).Add(Xf);
 		}
@@ -3083,8 +3125,9 @@ void ASimMapActor::BuildTrees(const simcore::MapFrameLink& Link)
 	const auto Drives=simcore::scenery::ServiceDrives(*Map,Plan);
 	simcore::mapgeo::SegmentIndex Developed(48);
 	simcore::scenery::ReserveDevelopedGround(Developed,Plan,Drives,true);
-	for (const auto& T:Dr.trees)
-		if (!Developed.Near(T.east_m,T.north_m,1.8)) Plant(T);
+	for (const auto* Layer : {&Dr.trees, &Dr.district_woods})
+		for (const auto& T : *Layer)
+			if (!Developed.Near(T.east_m, T.north_m, 1.8)) Plant(T);
 	const auto StreetTrees=simcore::scenery::TownTrees(*Map,Plan,Drives);
 	for (const auto& T:StreetTrees) Plant(T);
 	UE_LOG(LogSAM3D,Log,TEXT("Town trees: %d along streets, gardens and banks"),static_cast<int32>(StreetTrees.size()));

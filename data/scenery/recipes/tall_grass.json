@@ -1,6 +1,6 @@
 {
   "recipe_id": "tall_grass",
-  "notes": "Meadow left uncut or ungrazed in October (terrain roadmap L13 step 1, A.3.40): tall grass 0.5-1 m, dry stalks with their seed heads and wheatgrass with its ears, in dense clumps over a shorter green sward, no bare ground between them.",
+  "notes": "Clustered tall seed heads and flowers over an even but jittered layer of short grass.",
   "applies": {
     "layers": [
       "tall_grass"
@@ -20,7 +20,7 @@
         },
         {
           "kind": "grass",
-          "process": "uniform",
+          "process": "blue_noise",
           "per_ha": 14000
         },
         {

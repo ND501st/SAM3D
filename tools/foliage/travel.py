@@ -43,7 +43,11 @@ def report(out,folders,names,name,busy_baseline):
     note=('CPU tests overlapped the original capture, so the difference between runs includes background activity. '
           if busy_baseline else '')
     shots=sorted(dirs[0].glob('*.csv'))
-    assert shots and {p.name for p in shots}=={p.name for p in dirs[1].glob('*.csv')}
+    assert len(dirs) in (2,3) and shots
+    for directory in dirs[1:]:
+        assert {p.name for p in shots}=={p.name for p in directory.glob('*.csv')}, directory
+    if len(dirs)==3:
+        note+='The last two runs use the same build. The repeat records movement alone. '
     details=[]
     summary=[]
     for file in shots:
@@ -55,14 +59,15 @@ def report(out,folders,names,name,busy_baseline):
             stats=summarize(rows)
             assert stats['uploads']>0, file
             summary.append(dict(route=file.stem,run=folder.name,**stats))
-            label=['Original','Revised'][index]
+            label=['Original','Revised','Repeat'][index]
             src=escape((folder/file.name).relative_to(out).as_posix())
-            chart=trace(rows,limit,['#956433','#265b47'][index])
+            chart=trace(rows,limit,['#956433','#265b47','#28537a'][index])
             cards.append(f"""<article><strong>{label}</strong> · {stats['frames']:,} frames
                 {chart}<p>Median {stats['median_ms']:.2f} ms · 95th {stats['p95_ms']:.2f} ms ·
                 99th {stats['p99_ms']:.2f} ms · peak {stats['worst_ms']:.2f} ms</p>
                 <p>GPU {stats['gpu_ms']:.2f} ms · swap {stats['swap_ms']:.2f} ms ·
                 {stats['over_30hz']} frames over 33.3 ms</p>
+                <p>{stats['uploads']} uploads · median scatter {stats['scatter_ms']:.1f} ms</p>
                 <a href="{src}" download>Download frame data</a></article>""")
         distance='240 m across the hillside, descending 37 m' if file.stem.startswith('p25_') else '120 m at eye level'
         details.append(f'<h3>{title}</h3><small>{distance} · scale 0–{limit} ms</small><div>{"".join(cards)}</div>')

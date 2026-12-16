@@ -264,15 +264,16 @@ inline Surface Plants(const std::string& part, int lod) {
         for (int i=0;i<count;++i) {
             const double r=std::sqrt(rng.Unit());
             const Vec3 dir=rng.Around(), cross=rng.Around(), bend=rng.Around();
-            const Vec3 a=wheat?Vec3{rng.Range(-.47,.47),rng.Range(-.32,.32),0.}:dir*(r*.417);
+            const Vec3 a=wheat?Vec3{rng.Range(-.47,.47),rng.Range(-.32,.32),0.}:dir*(r*(grass?.453:.417));
             const double height=grass?rng.Range(.29,1.)*(1.-r*.16):rng.Range(.69,.99);
-            const Vec3 lean=breeze+dir*(grass?.147*r:.048)+bend*rng.Range(.01,grass?.2:.1);
+            // Long flowering culms rise above a lower, spreading mat.
+            const Vec3 lean=breeze*(grass?.66:1.)+dir*(grass?.068*r:.048)+bend*rng.Range(.01,grass?.125:.1);
             const Vec3 middle=a+up*(height*.61)+lean*.29+bend*(grass?.027:0.);
             const Vec3 b=a+up*height+lean;
             const double radius=(lod==0?.009:lod==1?.017:.034)*(reed?1.1:.88)*rng.Range(.56,1.28);
             const double value=rng.Range(.56,1.02);
-            const Vec3 colour=grass?Vec3{.72,.485,.34}*value:(wheat?straw:olive)*value;
-            out.Blade(a,middle,b,cross*radius,colour,.26,lod>=1);
+            const Vec3 colour=grass?Vec3{.63,.444,.289}*value:(wheat?straw:olive)*value;
+            out.Blade(a,middle,b,cross*radius,colour,grass?.15:.26,lod>=1);
             if ((tall && i%6==0) || !grass) {
                 const Vec3 spike=wheat?b+up*.128+lean*.16:b+up*.181+lean*.34;
                 const Vec3 ripe=wheat?Vec3{.72,.51,.2}:(tall?Vec3{.98,.72,.53}:straw);
@@ -294,8 +295,8 @@ inline Surface Plants(const std::string& part, int lod) {
             const int shoots=lod==0?(tall?30:62):17;
             for (int j=0;j<shoots;++j) {
                 const Vec3 dir=rng.Around(), side=Cross(up,dir);
-                const Vec3 root=dir*rng.Range(.26,.47);
-                const Vec3 tip=root+dir*rng.Range(.041,.171)+up*rng.Range(.105,.37);
+                const Vec3 root=dir*rng.Range(.30,.478);
+                const Vec3 tip=root+dir*rng.Range(.025,.105)+up*rng.Range(.13,.42);
                 out.Blade(root,{},tip,side*rng.Range(.009,.025),Vec3{.52,.411,.19}*rng.Range(.61,.98),.17,true);
             }
         }
@@ -395,11 +396,39 @@ inline Surface Plants(const std::string& part, int lod) {
             }
         }
     } else if (part=="clutter_litter") {
-        for (int i=0;i<choose(17,8,3);++i) {
-            const Vec3 p=rng.Around()*rng.Range(0.,.465);
+        // Folded dead leaves with a raised midrib, independently curled
+        // edges and dark undersides. Fewer, broader leaves at distance.
+        for (int i=0;i<choose(28,14,6);++i) {
+            const Vec3 p=rng.Around()*(.432*std::sqrt(rng.Unit()));
             const Vec3 d=rng.Around(),side=Cross(up,d);
-            const Vec3 c=Vec3{.195,.089,.021}*rng.Range(.27,1.04);
-            out.Blade(p,p+up*rng.Range(.23,.69)+d*.042,p+d*.101+up*.17,side*.034,c,.69);
+            const double size=rng.Range(.071,.158)*(1.+lod*.16);
+            const Vec3 colour=(i%3==0?Vec3{.226,.128,.038}:i%3==1?
+                               Vec3{.153,.059,.018}:Vec3{.089,.064,.026})*rng.Range(.51,1.19);
+            if (lod==2) {
+                out.Blade(p,p+d*size*.6+up*.36,p+d*size+up*.21,side*.058,colour,.47,true);
+                continue;
+            }
+            const Vec3 centre=p+d*(size*.47)+up*rng.Range(.25,.59);
+            const Vec3 tip=p+d*size+up*rng.Range(.15,.68);
+            const auto a=out.Vertex(p,up,colour*.38);
+            const auto b=out.Vertex(tip,up,colour);
+            const auto c=out.Vertex(centre,up,colour*.89);
+            for (int sign:{-1,1}) {
+                const Vec3 normal=up+side*(sign*.42);
+                const auto edge=out.Vertex(centre+side*(sign*size*rng.Range(.26,.43))+up*rng.Range(-.13,.21),
+                                           normal,colour*(sign<0?.58:.78));
+                out.Face(a,c,edge,true);
+                out.Face(c,b,edge,true);
+            }
+        }
+        if (lod<2) for (int j=0;j<choose(3,1,0);++j) {
+            // Broken twig, side spur and exposed light fracture.
+            const Vec3 d=rng.Around(),side=Cross(up,d),wood{.082,.047,.021};
+            const Vec3 a=rng.Around()*.19+up*.13;
+            const Vec3 b=a+d*.158+up*.41, c=b+d*.137+side*.031-up*.35;
+            out.Blade(a,b,c,side*.007,wood,.58);
+            out.Blade(b,b+side*.035,b+d*.043+side*.084-up*.32,d*.005,wood,.69,true);
+            out.Blade(c,c+d*.007,c+d*.014+up*.04,side*.006,wood*2.,.82,true);
         }
     } else if (part=="clutter_herb") {
         for (int i=0;i<choose(5,3,2);++i) {
