@@ -1,12 +1,16 @@
 // A day for the Kesmark visual study. Build standalone from the repository root.
 #include <chrono>
+#include <cstdlib>
 #include <cstdio>
 #include <string>
 #include <vector>
 #include "simcore/surface_weather.hpp"
 #include "simcore/weather_data.hpp"
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc != 1 && argc != 6) return 2;
+    simcore::WeatherSite site;
+    if (argc == 6) site = {std::atof(argv[1]), std::atof(argv[2]), std::atof(argv[3]), std::atof(argv[4]), std::atof(argv[5])};
     std::string error;
     std::vector<simcore::WeatherPreset> profiles;
     if (!simcore::LoadWeatherPresets("data", profiles, &error)) {
@@ -24,7 +28,7 @@ int main() {
         for (int minute = 0; minute < 1440; ++minute) {
             const double t = minute * 60.;
             const auto start = std::chrono::steady_clock::now();
-            const auto w = simcore::SurfaceAt(p, clock, t);
+            const auto w = simcore::SurfaceAt(p, clock, t, argc == 6 ? &site : nullptr);
             elapsed += std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
             ++count;
             std::printf("%s,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f,%.3f,%.3f,%.4f,%.4f,%.4f\n", p.id.c_str(), minute,

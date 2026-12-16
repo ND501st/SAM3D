@@ -1,6 +1,6 @@
 # Run in the repo root with UE_ROOT pointing to the installed engine.
 [CmdletBinding()]
-param([ValidateSet('all','materials','fair','storm','lean','prepare')][string]$Phase='all',
+param([ValidateSet('all','materials','fair','storm','lean','prepare','ribbons','drive')][string]$Phase='all',
       [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Tag='weather')
 $ErrorActionPreference='Stop'
 $project=(Resolve-Path unreal/SAM3D/SAM3D.uproject).Path
@@ -26,6 +26,11 @@ function Invoke-SkySession([string]$Exe,[string[]]$Flags,[string]$Label,[string]
     }
 }
 
+if ($Phase -in 'all','materials','ribbons') {
+    $script=(Resolve-Path "tools/weather/material.py").Path
+    Invoke-SkySession 'UnrealEditor-Cmd.exe' @('-run=pythonscript',('"-script={0}"' -f $script),'-nullrhi') 'ribbons' 'STORM: saved /Game/PannoniaGround/M_SimStorm'
+}
+
 if ($Phase -in 'all','materials') {
     $oldGroups=$env:PANNONIA_GROUPS
     $oldReimport=$env:PANNONIA_REIMPORT
@@ -47,7 +52,8 @@ if ($Phase -in 'all','materials') {
 }
 
 foreach ($run in 'storm','fair','lean') {
-    if ($Phase -notin 'all','prepare',$run -or ($Phase -eq 'prepare' -and $run -eq 'lean')) { continue }
+    if ($Phase -eq 'drive' -and $run -ne 'storm') { continue }
+    if ($Phase -notin 'all','prepare','drive',$run -or ($Phase -eq 'prepare' -and $run -eq 'lean')) { continue }
     $preset=if ($run -eq 'fair') {'fair_cumulus'} else {'thunderstorm'}
     $source=Get-Content data/scenarios/kesmark_range_test.json -Raw -Encoding utf8
     $scenario=$source.Replace('"weather": "cloudy"',('"weather": "{0}"' -f $preset))
@@ -57,11 +63,20 @@ foreach ($run in 'storm','fair','lean') {
         Write-Output "Use -SimScenario=../build/sky/$Tag/$run.json -SimHour=16"
         continue
     }
+    if ($Phase -eq 'drive') {
+        $folder=New-Item -ItemType Directory -Path "out/$Tag/drive"
+        $flags=@('/Game/Maps/KesmarkRange','-game','-RenderOffscreen','-ResX=1280','-ResY=720','-windowed',
+            "-SimScenario=../build/sky/$Tag/$run.json",'-SimShotSet=plots','-SimTime=hour','-SimHour=15.97',
+            '-SimFoliageTravel','-SimDriveSeconds=75','-SimPlots=p03_standing_maize',
+            ('"-SimMapShots={0}"' -f $folder.FullName.Replace('\','/')))
+        Invoke-SkySession 'UnrealEditor.exe' $flags 'drive' 'Foliage travel complete (1 routes)'
+        continue
+    }
     $folder=New-Item -ItemType Directory -Path "out/$Tag/$run"
     $flags=@('/Game/Maps/KesmarkRange','-game','-RenderOffscreen','-ResX=1280','-ResY=720','-windowed',
         "-SimScenario=../build/sky/$Tag/$run.json",'-SimShotSet=weather','-SimTime=hour','-SimHour=14',
         ('"-SimMapShots={0}"' -f $folder.FullName.Replace('\','/')))
     if ($run -eq 'lean') { $flags+='-SimLeanSky' }
     Invoke-SkySession 'UnrealEditor.exe' $flags $run 'Map shots: done'
-    if ((Get-ChildItem $folder.FullName -Filter '*.png').Count -ne 20) { throw "Missing views for $run" }
+    if ((Get-ChildItem $folder.FullName -Filter '*.png').Count -ne 26) { throw "Missing views for $run" }
 }

@@ -9,9 +9,9 @@ content or extinction). Typical days chosen inside textbook ranges (`wmo_cloud_a
 
 ## Daily cycle
 
-Set a scenario's `"weather": "thunderstorm"` for the afternoon test, or choose `fair_cumulus` to compare the same time in fair weather. The existing scenario choices stay in place. The `-SimTime=hour -SimHour=16` launch options select the peak of the supplied storm. Use `-SimLeanSky` to turn off the near volumetric fog and cloud shadows while retaining the same simulation.
+Set a scenario's `"weather": "thunderstorm"` for the afternoon test, or choose `fair_cumulus` to compare the same time in fair weather. The existing scenario choices stay in place. The `-SimTime=hour -SimHour=16` launch options select the peak at the map origin. Use `-SimLeanSky` to turn off the near volumetric fog and cloud shadows while retaining the same simulation.
 
-For a live preview without changing any source scenario, run `./tools/weather/study.ps1 -Phase prepare` in PowerShell 7 at the repository root. Launch the Kesmark map with `-game -SimScenario=../build/sky/weather/storm.json -SimHour=16`. Use `fair.json` for the comparison or `-SimHour=17.05` for the wet road in fading light. The rain stops at `-SimHour=17.5`, when the unlit road is already dark.
+For a live preview without changing any source scenario, run `./tools/weather/study.ps1 -Phase prepare` in PowerShell 7 at the repository root. Launch the Kesmark map with `-game -SimScenario=../build/sky/weather/storm.json -SimHour=16`. Use `fair.json` for the comparison or `-SimHour=17.05` for the wet road in fading light. The regional storm ends at `-SimHour=17.5`, when the unlit road is already dark.
 
 Each named preset can include this optional member.
 
@@ -24,3 +24,9 @@ Each named preset can include this optional member.
 - The preset surface rain rate is the background. Without a cycle, dry profiles retain their original temperature, dew point and visibility. Persistent rain still wets the ground.
 
 See the [weather roadmap](../../docs/scenery/WEATHER_ROADMAP.md) for scope, material refresh and the comparison run.
+
+## Moving weather
+
+At other locations the peak can come earlier or later. Wind direction sets front travel. Local bands can leave one road dry while a neighbouring road is wet. A nearby strike may produce thunder even when the observer is out of the rain. Use `-SimNoLightning` to suppress flashes and the visible bolt while keeping the sound. The `-SimLeanSky` setting also cuts the number of rain ribbons and disables local fog volumes and light shafts.
+
+Run `./tools/weather/study.ps1 -Phase ribbons` once on an existing installation to generate the new translucent rain and lightning material. See the [comparison procedure](../../docs/scenery/WEATHER_ROADMAP.md) for the gallery and rain map.

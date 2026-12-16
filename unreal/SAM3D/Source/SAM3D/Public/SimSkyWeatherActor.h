@@ -93,6 +93,8 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
+	TSharedPtr<struct FSimStormFx> StormFx;
+	FVector LastSampleAt = FVector(1.e12);
 	void ApplyWeather();
 	void UpdateSun();
 	void SetSunDirection(const simcore::SunPosition& S);

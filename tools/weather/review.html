@@ -36,6 +36,13 @@ footer{align-items:start;justify-content:space-between}footer p{max-width:950px}
 #handle:after{content:'↔';position:absolute;top:50%;left:1px;transform:translate(-50%,-50%);border-radius:100%;background:white;color:#173341;font-size:20px;text-align:center;line-height:34px;width:34px}
 #comparison small{position:absolute;top:10px;color:white;background:#081118ba;padding:7px 10px;border-radius:3px;letter-spacing:.1em}
 #left{left:10px}#right{right:10px}
+#front{display:grid;grid-template-columns:minmax(285px,420px) 1fr;gap:30px;margin-bottom:30px;padding:23px 0;border-bottom:1px solid var(--line)}
+#front svg{width:100%;background:#13272f;display:block}
+#front h2{margin:10px 0 14px}#front p{margin:10px 0;max-width:600px}
+#scrub{width:100%;display:block}#front audio{width:min(360px,100%)}
+#key{height:9px;background:linear-gradient(90deg,#13272f,#3b8295,#64c8bc,#f2ca79,#f2825c)}
+#rainTime{font-size:26px;font-variant-numeric:tabular-nums}
+@media(max-width:720px){#front{grid-template-columns:1fr;gap:12px}}
 </style>
 <main>
 <header><div><small>Pannonia &nbsp; / &nbsp; Landscape study</small><h1>Weather <span>over Kesmark</span></h1></div><small>15 October &nbsp;·&nbsp; Local time &nbsp;·&nbsp; Unreal 5.8</small></header>
@@ -59,19 +66,46 @@ footer{align-items:start;justify-content:space-between}footer p{max-width:950px}
 <div><div class="label"><span>Road film</span><span id="roadValue"></span></div><div class="bar"><i id="roadFill"></i></div>
 <div class="label" style="margin-top:12px"><span>Soil water</span><span id="soilValue"></span></div><div class="bar"><i id="soilFill"></i></div>
 <p class="sub" style="margin-top:9px">Percent of modelled storage capacity.</p></div>
-<hr><div><small>Travel pace · % of dry speed</small><dl style="margin-top:6px" id="speed"></dl></div>
+<hr><div><small>Local pace estimate · % of dry speed</small><dl style="margin-top:6px" id="speed"></dl></div>
 </aside></article>
 <section class="chart"><div class="label"><h2>From midnight to midnight</h2>
 <div class="key"><span style="color:var(--dew)">Humidity</span><span style="color:var(--rain)">Road film</span><span style="color:var(--soil)">Soil water</span><span style="color:#8999ad">Rain</span></div></div>
 <p class="sub" id="readout"></p>
 <svg id="trend" viewBox="0 0 1000 140" preserveAspectRatio="none" role="img" aria-label="Surface moisture, humidity and rainfall through the day"></svg>
 </section>
-<footer class="sub"><p>Values are simulation estimates for the whole district. The blue-grey fill shows rain on a 0–20 mm/h scale. The three lines run from 0 to 100%. Reduced cost keeps the same weather with volumetric fog and cloud shadows disabled. These stills vary the sky and ground at fixed camera locations. Individual falling drops, thunder and lightning are outside this pass.</p><a href="Pannonia-Weather.csv" download>Download timings and conditions</a></footer>
+<section class="chart">
+<h2>Morning in the hollow</h2>
+<p class="sub" style="margin:8px 0">A camera above low ground, chosen from the terrain and nearby water. Change weather mode above to compare the same viewpoint.</p>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+<a id="dawnView" target="_blank"><img id="dawn" style="width:100%" alt="The hollow at 06:25">06:25</a>
+<a id="dayView" target="_blank"><img id="day" style="width:100%" alt="The hollow at 09:30">09:30</a></div>
+</section>
+<section id="front">
+<div><svg viewBox="0 0 410 410" role="img" aria-label="Simulated rainfall in the Kesmark district, north up">
+<g id="cells"></g>
+<path d="M105 0V410 M205 0V410 M305 0V410 M0 105H410 M0 205H410 M0 305H410" stroke="#b5d2d2" opacity=".2"/>
+<g fill="#fff" stroke="#10232c" stroke-width="3" paint-order="stroke" font-size="14">
+<text x="14" y="23">N ↑</text><circle cx="255" cy="250" r="4"/><text x="244" y="246" text-anchor="end">Fields</text>
+<circle cx="298" cy="270" r="4"/><text x="307" y="276">Road</text>
+<text x="16" y="395">10 km</text></g><path d="M16 371v4h100v-4" stroke="#fff" fill="none"/></svg>
+<div id="key"></div><div class="label sub"><span>Dry</span><span>5</span><span>10</span><span>15</span><span>20 mm/h</span></div></div>
+<div><small>Storm day · Kesmark · 40 km across</small>
+<h2>Rain crossing the district</h2>
+<p class="sub">The front moves from the southwest. Each square shows the modelled rain at one point, sampled every five minutes. The two markers locate the cameras.</p>
+<div class="row"><span id="rainTime"></span><button id="playRain" style="border-color:var(--line)">Play front</button></div>
+<input type="range" id="scrub" min="0" max="72" aria-label="Time of the storm">
+<div class="label sub"><span>13:00</span><span>16:00</span><span>19:00</span></div>
+<p id="rainInfo"></p><p id="eventInfo" class="sub"></p>
+<small>Thunder sample · 1.8 km</small>
+<p class="sub">The game delays the sound by distance. This preview starts at the first audible crack.</p>
+<audio controls preload="none" src="Pannonia-Thunder.wav"></audio></div>
+</section>
+<footer class="sub"><p>Values are estimates at the camera. The blue-grey fill shows rain on a 0–20 mm/h scale. The three lines run from 0 to 100%. Reduced cost keeps the same weather with volumetric fog and cloud shadows disabled. The study freezes local conditions at two camera locations. At 15:42 and 16:28 the storm views capture the instant of a strike.</p><a href="Pannonia-Weather.csv" download>Download timings and conditions</a></footer>
 </main>
 <script>
 const study=__STUDY__
 const el=id=>document.getElementById(id), modes=[...document.querySelectorAll('[data-mode]')],views=[...document.querySelectorAll('[data-view]')]
-let mode='storm',view='road',index=4
+let mode='storm',view='road',index=7
 const showTime=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')
 const pct=x=>Math.round(x)+'%'
 const pairs=rows=>rows.map(([k,v])=>'<dt>'+k+'</dt><dd>'+v+'</dd>').join('')
@@ -80,7 +114,7 @@ const records=()=>study.records.filter(r=>r.mode===mode && r.view===view)
 const x=t=>40+t*944/1440
 function note(r){el('readout').textContent=showTime(r.minute)+'    ·    '+pct(r.humidity_pct)+' humidity    ·    '+pct(r.road_pct)+' on roads    ·    '+pct(r.soil_pct)+' in soil    ·    '+r.rain_mmh.toFixed(1)+' mm/h rain'}
 function plot(r){
- const a=study.curves[study.profiles[mode]]
+ const a=study.curves[study.profiles[mode]+view]
  const pts=(key,k=1)=>a.map(p=>x(p.minute).toFixed(1)+','+(113-k*p[key]).toFixed(1)).join(' ')
  let code='<g stroke="#31444d" fill="#9fb5bd" font-size="12">'
  for(let n=0;n<=100;n+=50)code+='<path d="M40 '+(113-n)+'H984"/><text x="0" y="'+(117-n)+'" stroke="none">'+n+'%</text>'
@@ -90,8 +124,27 @@ function plot(r){
  el('trend').innerHTML=code+'<path stroke="#f3efde" stroke-width="1.4" d="M'+x(r.minute)+' 6v112"/>'
  note(r)
 }
+const ramp=[[19,39,47],[59,130,149],[100,200,188],[242,202,121],[242,130,92]]
+const tint=v=>{const i=Math.min(3,Math.floor(v/50)),f=Math.min(1,v/50-i);return 'rgb('+ramp[i].map((c,j)=>Math.round(c*(1-f)+ramp[i+1][j]*f)).join(',')+')'}
+const palette=Array.from({length:201},(_,i)=>tint(i))
+let timer
+function stopRain(){clearInterval(timer);timer=null;el('playRain').textContent='Play front'}
+function drawFront(i){
+ const [t,...a]=study.grid[i]
+ el('scrub').value=i
+ el('rainTime').textContent=showTime(t)
+ el('cells').innerHTML=a.map((v,k)=>v?'<rect width="10.1" height="10.1" x="'+k%41*10+'" y="'+Math.floor(k/41)*10+'" fill="'+palette[Math.min(200,v)]+'"/>':'').join('')
+ el('rainInfo').textContent='Nearest samples   ·   Road '+(a[26*41+29]/10).toFixed(1)+' mm/h   ·   Fields '+(a[25*41+25]/10).toFixed(1)+' mm/h'
+ const s=study.strikes.find(e=>e[0]===(view==='road'?9337:5000)&&e[1]>=t*60)
+ el('eventInfo').textContent=s?'Next strike audible from the '+(view==='road'?'road':'fields')+' at '+showTime(Math.floor(s[1]/60))+':'+String(s[1]%60).padStart(2,'0')+' local time. Distance '+(s[4]/1000).toFixed(1)+' km. Thunder follows '+s[5].toFixed(1)+' seconds later.':'No more nearby strikes in this study.'
+}
+el('playRain').onclick=()=>{if(timer)return stopRain();el('playRain').textContent='Pause';timer=setInterval(()=>drawFront((Number(el('scrub').value)+1)%73),210)}
+el('scrub').oninput=e=>{stopRain();drawFront(+e.target.value)}
 function render(){
  const rows=records(),r=rows[index]
+ const hollow=study.records.filter(a=>a.mode===mode&&a.view==='hollow')
+ el('dawn').src=el('dawnView').href=hollow[0].src
+ el('day').src=el('dayView').href=hollow[1].src
  modes.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)))
  views.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)))
  buttons.forEach((b,i)=>{b.innerHTML='<img alt="" src="'+rows[i].src+'">'+showTime(rows[i].minute);b.setAttribute('aria-pressed',String(i===index))})
@@ -112,16 +165,17 @@ function render(){
  for(const k of ['road','soil'])el(k+'Value').textContent=el(k+'Fill').style.width=pct(r[k+'_pct'])
  el('speed').innerHTML=pairs([['Road',pct(100*r.road_pace)],['Track',pct(100*r.track_pace)],['Walking',pct(100*r.walk_pace)]])
  plot(r)
+ stopRain();drawFront(Math.min(72,Math.max(0,Math.round((r.minute-780)/5))))
 }
 modes.forEach(b=>b.onclick=()=>{mode=b.dataset.mode;render()})
 views.forEach(b=>b.onclick=()=>{view=b.dataset.view;render()})
 const minuteAt=e=>Math.max(0,Math.min(1439,(((e.clientX-el('trend').getBoundingClientRect().left)/el('trend').getBoundingClientRect().width)*1000-40)*1440/944))
 const closest=(a,t)=>a.reduce((i,v,j)=>Math.abs(v-t)<Math.abs(a[i]-t)?j:i,0)
-el('trend').onpointermove=e=>{const a=study.curves[study.profiles[mode]];note(a[closest(a.map(p=>p.minute),minuteAt(e))])}
+el('trend').onpointermove=e=>{const a=study.curves[study.profiles[mode]+view];note(a[closest(a.map(p=>p.minute),minuteAt(e))])}
 el('trend').onpointerleave=()=>note(records()[index])
 el('trend').onclick=e=>{index=closest(study.minutes,minuteAt(e));render()}
 el('compare').onchange=render
 el('slide').oninput=e=>el('stage').style.setProperty('--position',e.target.value+'%')
-document.onkeydown=e=>{if(e.target!==el('slide')&&['ArrowLeft','ArrowRight'].includes(e.key)){index=(index+(e.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length;render()}}
+document.onkeydown=e=>{if(e.target!==el('slide')&&e.target!==el('scrub')&&['ArrowLeft','ArrowRight'].includes(e.key)){index=(index+(e.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length;render()}}
 render()
 </script></html>

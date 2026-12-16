@@ -15,6 +15,7 @@
 #include "SAM3D.h"
 #include "SimCoreIncludes.h"
 #include "SimWorldSubsystem.h"
+#include "SimStormFx.h"
 
 namespace
 {
@@ -94,6 +95,14 @@ void ASimSkyWeatherActor::BeginPlay()
 	Sun->CloudShadowOnAtmosphereStrength = 1.f;
 	Sun->CloudShadowOnSurfaceStrength = .78f;
 	Sun->SetCastVolumetricShadow(bWeatherVolumes);
+	Sun->SetEnableLightShaftOcclusion(bWeatherVolumes);
+	Sun->SetOcclusionMaskDarkness(.48f);
+	Sun->SetOcclusionDepthRange(70000.f);
+	Sun->SetEnableLightShaftBloom(bWeatherVolumes);
+	Sun->SetBloomThreshold(.84f);
+	Sun->SetBloomMaxBrightness(2.8f);
+	StormFx = MakeShared<FSimStormFx>();
+	StormFx->Init(this, bWeatherVolumes);
 	Sun->MarkRenderStateDirty();
 	Timer = 0.0f;
 }
@@ -102,16 +111,21 @@ void ASimSkyWeatherActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	Timer -= DeltaSeconds;
-	if (Timer > 0.0f)
+	const bool bRefresh = Timer <= 0.f;
+	if (bRefresh)
 	{
-		return;
+		Timer = .5f;
+		ApplyWeather();
+		UpdateSun();
 	}
-	Timer = 0.5f;
-	ApplyWeather();
-	UpdateSun();
 	// The cells drift with the wind at each layer's height.
 	USimWorldSubsystem* Sim = GetWorld()->GetSubsystem<USimWorldSubsystem>();
 	const simcore::World* W = Sim != nullptr ? Sim->GetSimWorld() : nullptr;
+	if (W && Sim->GetScenarioRunner() && StormFx)
+	{
+		StormFx->Tick(this, *Sim->GetScenarioRunner(), W->GetWeather().Preset(), Sim->GetSimTimeSeconds(), StudyHour);
+	}
+	if (!bRefresh) return;
 	if (W != nullptr)
 	{
 		const simcore::Weather& Wx = W->GetWeather();
@@ -139,22 +153,29 @@ void ASimSkyWeatherActor::ApplyWeather()
 	const FString PresetId = UTF8_TO_TCHAR(Wx.Preset().id.c_str());
 	const bool bChanged = PresetId != AppliedPreset || !Origin.Equals(AppliedOrigin, 1e-9);
 	const double Second = StudyHour >= 0. ? 86400. + StudyHour * 3600. : FMath::FloorToDouble(Sim->GetSimTimeSeconds());
-	if (!bChanged && LastWeatherSecond == Second) return;
+	const FVector Eye = SimLocalWeather::Eye(this);
+	if (!bChanged && LastWeatherSecond == Second && LastSampleAt.Equals(Eye, 100.)) return;
+	LastSampleAt = Eye;
 	LastWeatherSecond = Second;
 	AppliedPreset = PresetId;
 	AppliedOrigin = Origin;
 	const auto* Runner = Sim->GetScenarioRunner();
 	simcore::SurfaceWeather Air;
-	if (Runner && StudyHour >= 0.)
-	{
-		auto Clock = Runner->Clock();
-		Clock.start_local_h = StudyHour;
-		Air = simcore::SurfaceAt(Wx.Preset(), Clock, 0.);
-	}
-	else if (Runner)
-		Air = Runner->SurfaceConditions();
-	else
-		Air.visibility_km = Wx.Preset().visibility_km;
+	const auto* Ground = Runner ? Runner->MapGround() : nullptr;
+	const auto Site = SimLocalWeather::AtEye(Ground, Eye);
+	if (Runner) Air = SimLocalWeather::Sample(*Runner, Wx.Preset(), Site, Second, StudyHour);
+	else Air.visibility_km = Wx.Preset().visibility_km;
+
+	if (bChanged || StudyHour >= 0.) StormFx->Reset();
+	StormFx->Site = Site;
+	StormFx->Air = Air;
+	StormFx->bStudy = StudyHour >= 0.;
+	const auto Wind = Wx.WindAt(Wx.GroundM() + 10., 10.);
+	StormFx->Drift = FVector(Wind.y, Wind.x, 0.);
+	StormFx->UpdateMist(this, Ground, bWeatherVolumes && bHeightFog, bChanged || StudyHour >= 0.);
+	if (StudyHour >= 0.)
+		UE_LOG(LogSAM3D, Log, TEXT("Storm site %.4f %.4f %.5f %.5f %.5f"), Site.east_m, Site.north_m,
+			Site.relief_m, Site.water, Site.shelter);
 
 	Storm = float(Air.storm);
 	Moisture = float(FMath::Clamp(.9 * Air.fog + .34 * Air.rain_mmh / 8., 0., 1.));
@@ -189,13 +210,23 @@ void ASimSkyWeatherActor::ApplyWeather()
 	int32 Main = -1;
 	for (int32 i = 0; i < static_cast<int32>(Wx.LayerCount()); ++i)
 		if (Main < 0 || Wx.LayerCover(i) > Wx.LayerCover(Main)) Main = i;
+	// The camera can also be well above the cloud deck. Fade visible
+	// precipitation into the cloud rather than wrapping drops around a high view.
+	StormFx->RainTopCm = (Wx.GroundM() + 1800. - O.alt_m) * 100.;
+	double CeilingM = 0.;
+	if (Main >= 0)
+	{
+		const auto& Layer = Wx.LayerDef(static_cast<std::size_t>(Main));
+		CeilingM = Layer.base_from_lcl ? Wx.GroundM() + FMath::Max(380.,
+			simcore::LiftingCondensationHeightM(Air.temperature_c, Air.dewpoint_c)) : Layer.base_m;
+		StormFx->RainTopCm = (CeilingM + FMath::Min(450., Layer.thickness_m * .4) - O.alt_m) * 100.;
+	}
 	const bool bClouds = bVolumetricClouds && Main >= 0;
 	Clouds->SetVisibility(bClouds);
 	if (bClouds)
 	{
 		const simcore::CloudLayerDef& L = Wx.LayerDef(static_cast<std::size_t>(Main));
-		const double BaseM = L.base_from_lcl ? Wx.GroundM() + FMath::Max(380., simcore::LiftingCondensationHeightM(Air.temperature_c, Air.dewpoint_c)) : L.base_m;
-		Clouds->SetLayerBottomAltitude(float(FMath::Max(.05, (BaseM - O.alt_m) / 1000.)));
+		Clouds->SetLayerBottomAltitude(float(FMath::Max(.05, (CeilingM - O.alt_m) / 1000.)));
 		Clouds->SetLayerHeight(static_cast<float>(FMath::Max(0.1, L.thickness_m / 1000.0 + 4.5 * Storm)));
 		if (CloudMaterial != nullptr)
 		{
@@ -305,6 +336,8 @@ void ASimSkyWeatherActor::SetSunDirection(const simcore::SunPosition& S)
 	const float Low = 1.f - FMath::SmoothStep(1.f, 19.f, Alt);
 	const float Warm = Low * FMath::SmoothStep(-6.f, .3f, Alt) * (1.f - .74f * Storm);
 	const float SkyDay = FMath::SmoothStep(-7.f, 5.f, Alt);
+	StormFx->Light = .009f + .86f * SkyDay * (1.f - .74f * Storm);
+	Sun->SetBloomScale(.16f * Daylight * (.25f + .75f * Low) * (1.f - Storm));
 	Sun->SetLightColor(FLinearColor(1.f, 1.f - .24f * Warm, 1.f - .46f * Warm));
 	Sun->SetIntensity(10.f * Daylight * (1.f - .18f * Overcast - .60f * Storm));
 	Sun->SetVolumetricScatteringIntensity(1.f + Low * 1.25f + Moisture * .45f);

@@ -1,4 +1,4 @@
-#include "simcore/surface_weather.hpp"
+#include "simcore/storm.hpp"
 #include "simcore/weather_data.hpp"
 #include "simcore/nav/movers.hpp"
 #include "test_framework.hpp"
@@ -83,5 +83,72 @@ SC_TEST("road weather: carry time across road and track, preserve stops, arrival
     nav::Movers::Advance(m, 42., 20., pace);
     SC_EXPECT_NEAR(m.arrived_s, 39., 1e-9);
     SC_EXPECT_NEAR(m.arc_m, 150., 1e-9);
+}
+SC_TEST("front: travels downwind, leaves wet roads and repeats at midnight") {
+    auto p = Day("thunderstorm");
+    p.surface_wind.from_deg = 270.;
+    p.surface_wind.speed_mps = 4.;
+    SkyClock clock;
+    clock.start_local_h = 16.;
+    const WeatherSite origin{}, east{36000.,0.}, west{-36000.,0.};
+    const auto dry = SurfaceAt(p, clock, -7200., &east);
+    SC_EXPECT_NEAR(SurfaceAt(p, clock, -3600., &west).rain_mmh, 19., .001);
+    SC_EXPECT_NEAR(SurfaceAt(p, clock, 0., &origin).rain_mmh, 19., .001);
+    SC_EXPECT_NEAR(SurfaceAt(p, clock, 3600., &east).rain_mmh, 19., .001);
+    SC_EXPECT(SurfaceAt(p, clock, -3600., &east).rain_mmh == 0.);
+    SC_EXPECT(SurfaceAt(p, clock, 5400., &origin).SoilWet() > dry.SoilWet());
+    p.cycle.storm_hour = 23.95;
+    const auto before = SurfaceAt(p, clock, 28799.99, &east);
+    const auto after = SurfaceAt(p, clock, 28800., &east);
+    SC_EXPECT_NEAR(before.rain_mmh, after.rain_mmh, .001);
+    SC_EXPECT_NEAR(before.PavementWet(), after.PavementWet(), .001);
+}
+
+SC_TEST("front: shaded river hollow and exposed crest at dawn and noon") {
+    const auto p = Day("fair_cumulus");
+    const WeatherSite valley{0.,0.,60.,1.,.7}, crest{0.,0.,-60.,0.,0.};
+    SkyClock clock;
+    clock.start_local_h = 6.;
+    const auto low = SurfaceAt(p, clock, 0., &valley);
+    const auto high = SurfaceAt(p, clock, 0., &crest);
+    SC_EXPECT(low.temperature_c < high.temperature_c && low.fog > high.fog);
+    SC_EXPECT(low.visibility_km < high.visibility_km && low.wind_factor < high.wind_factor);
+    SC_EXPECT_NEAR(SurfaceAt(p, clock, 21600., &valley).fog, 0., .001);
+}
+
+SC_TEST("front: thinning background rain cannot remove all atmospheric extinction") {
+    auto p = Day("poor");
+    p.rain_mmh = 15.;
+    p.visibility_km = 30.;
+    const WeatherSite site{1200., -1500.};
+    for (int i = 0; i < 96; ++i) {
+        const double km = SurfaceAt(p, SkyClock{}, 900. * i, &site).visibility_km;
+        SC_EXPECT(km > 0. && km <= 30. / .55 + 1.e-9);
+    }
+}
+
+SC_TEST("front: distant strikes use rain at the source and delayed thunder") {
+    const auto p = Day("thunderstorm");
+    const WeatherSite road{9336.77,-6456.55};
+    int active = 0, dry = 0;
+    SkyClock clock;
+    clock.start_local_h = 0.;
+    for (int slot = 2100; slot < 2800; ++slot) {
+        const auto strike = storm::Nearest(p, slot, road);
+        if (!strike.active) continue;
+        ++active;
+        const WeatherSite site{strike.east_m, strike.north_m};
+        SC_EXPECT(SurfaceAt(p, clock, slot * 24., &site).rain_mmh >= 3.999);
+        if (SurfaceAt(p, clock, slot * 24., &road).rain_mmh < .1) ++dry;
+        SC_EXPECT_NEAR(strike.delay_s * 343., std::hypot(300., strike.distance_m), 1e-6);
+        SC_EXPECT(strike.seed == storm::Nearest(p, slot, road).seed);
+        SC_EXPECT(!storm::Nearest(Day("fair_cumulus"), slot, road).active);
+    }
+    SC_EXPECT(active > 5 && dry > 0);
+    SC_EXPECT(storm::Flash(-.01) == 0. && storm::Flash(0.) == 1. && storm::Flash(.5) == 0.);
+    std::vector<std::int16_t> samples(storm::sample_count);
+    storm::Thunder(613u, 1800., samples.data());
+    SC_EXPECT(*std::max_element(samples.begin(), samples.end()) > 3000);
+    SC_EXPECT(samples.front() == 0 && std::abs(samples.back()) < 10);
 }
 }  // namespace

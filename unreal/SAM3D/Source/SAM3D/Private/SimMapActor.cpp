@@ -52,6 +52,7 @@
 #include "UnrealClient.h"
 #include "EngineUtils.h"
 #include "SimSkyWeatherActor.h"
+#include "SimLocalWeather.h"
 #include "UObject/UObjectIterator.h"
 
 namespace
@@ -978,9 +979,9 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 			All.Add(FView{TEXT("towers"),X-.19*DX+.16*DY,Y-.19*DY-.16*DX,18.,X+.06*DX,Y+.06*DY,13.,65});
 		}
 	}
-	// A fixed pair on the Lazne road and above the river, repeated through
+	// A fixed pair on the Lazne road and over the fields, repeated through
 	// one day. Study hours never alter the running scenario or simulation.
-	static constexpr double StudyHours[] = {5.85, 6.42, 9.5, 14., 15.35, 16., 16.70, 17.05, 17.50, 18.35};
+	static constexpr double StudyHours[] = {5.85, 385. / 60., 9.5, 14., 15.35, 15.70, 961. / 60., 988. / 60., 1003. / 60., 17.05, 17.50, 18.35};
 	if (bWeatherShots)
 	{
 		All.Reset();
@@ -991,6 +992,24 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 			All.Add(FView{TEXT("road_") + Label, 9.33677,-6.45655,1.75, 9.414,-6.4433,4.8, 77.});
 			All.Add(FView{TEXT("valley_") + Label, 5.,-4.5,158., 1.,-6.5,350., 78.});
 		}
+		// Compare the same hollow at first light and after morning mixing.
+		// Search the local fog lattice once per study, never in normal play.
+		struct FBasin { double E, N; };
+		static const FBasin Basin = [this]()
+		{
+			FBasin Best{};
+			double High = -1.;
+			for (int32 I = -22; I <= 22; ++I) for (int32 J = -22; J <= 22; ++J)
+			{
+				const double E = I * 510., N = J * 510.;
+				const auto Local = SimLocalWeather::Site(*Map, E, N);
+				const double Score = Local.water + FMath::Clamp(Local.relief_m / 42., 0., 1.) + Local.shelter * .15;
+				if (Score > High) { High = Score; Best = {E * .001, N * .001}; }
+			}
+			return Best;
+		}();
+		for (const TCHAR* Name : {TEXT("hollow_0625"), TEXT("hollow_0930")})
+			All.Add(FView{Name, Basin.E - .21,Basin.N + .07,32., Basin.E,Basin.N,12., 73.});
 	}
 	FString RouteList;
 	const bool bThenShots = bPlotShots && !Travel && FParse::Value(FCommandLine::Get(), TEXT("SimTravelFirst="), RouteList, false);
@@ -1048,7 +1067,7 @@ void ASimMapActor::RunShots(float DeltaSeconds)
 	{
 		if (bWeatherShots)
 		{
-			WeatherStudyHour = StudyHours[ShotIndex / 4];
+			WeatherStudyHour = V.Name.StartsWith(TEXT("hollow_")) ? (V.Name.EndsWith(TEXT("0625")) ? 385. / 60. : 9.5) : StudyHours[ShotIndex / 4];
 			for (TActorIterator<ASimSkyWeatherActor> It(GetWorld()); It; ++It)
 				It->SetWeatherStudyHour(WeatherStudyHour);
 		}
@@ -1413,13 +1432,8 @@ void ASimMapActor::Tick(float DeltaSeconds)
 	simcore::SurfaceWeather Air;
 	if (const auto* Session = Sim->GetScenarioRunner())
 	{
-		Air = Session->SurfaceConditions();
-		if (WeatherStudyHour >= 0.)
-		{
-			auto Clock = Session->Clock();
-			Clock.start_local_h = WeatherStudyHour;
-			Air = simcore::SurfaceAt(W->GetWeather().Preset(), Clock, 0.);
-		}
+		const auto Site = SimLocalWeather::AtEye(Session->MapGround(), SimLocalWeather::Eye(this));
+		Air = SimLocalWeather::Sample(*Session, W->GetWeather().Preset(), Site, Sim->GetSimTimeSeconds(), WeatherStudyHour);
 	}
 	const float GroundWater = float(Air.SoilWet());
 	const float RoadWater = float(Air.PavementWet());

@@ -13,9 +13,21 @@ The aim is a place whose weather can be read from the light and ground. On a col
 | 5. Precipitation and sound | Add wind-bent rain, splash and runoff masks, falling drops on exposed glass, roof shelter, thunder delay and lightning. Test night readability and offer a flash reduction setting. | Compare outside, under a roof and inside. Avoid rain indoors and avoid covering the entire view with a screen filter. |
 | 6. Seasonal conditions and endurance | Extend surface storage to frost, snow and thaw. Profile long sessions and multiple hardware tiers. | Compare a full daily cycle, seasonal starts, pause and resume, the forest drive and the riverbank under consistent background load. |
 
+## Moving fronts and storm effects
+
+Stages 4 and 5 now have a first pass. Set `"weather": "thunderstorm"` and use `-SimHour=15.7` to begin at 15:42 local time. The [weather settings](../../data/weather/README.md) describe the scenario copy tool. Existing local installations need the new generated material. With the editor closed and `UE_ROOT` set, run `./tools/weather/study.ps1 -Phase ribbons`. The complete materials phase also builds this asset.
+
+- **Moving rain.** `WeatherSite` uses horizontal map coordinates in metres. The front follows the wind, with a crosswind bend and a propagation speed of 6 m/s plus the 10 m wind speed, capped at 20 m/s. Smooth bands within it create local showers and dry gaps. This is a fictional weather pattern with a daily repeat. The front passes the map origin at the authored peak hour. The sun stays on local time. Each site reconstructs its own 24-hour history when sampled.
+- **Valley air.** Eight terrain samples 640 m from the site estimate the depth of a hollow. Water within the sampled neighbourhood and woodland shelter encourage cooling. Mixing and sunlight disperse the accumulated fog. A pool of at most 21 local Unreal fog volumes follows the camera on a map-aligned 510 m grid. The lower-cost mode uses only regional height fog with local weather inputs. Cloud shadows, directional light shaft occlusion and bloom are enabled in the full mode.
+- **Rain and shelter.** A single mesh of wind-slanted, tapered ribbons wraps around the observer. Its topology stays fixed at 1,152 quads or 448 with `-SimLeanSky`. Dry and sheltered cameras hide the mesh. One upward visibility trace every 120 ms checks overhead cover when needed. This shelters a camera under a solid roof. It can miss nonblocking geometry and does not clip individual drops against nearby eaves or glass.
+- **Lightning and thunder.** Simcore tests potential strikes against rain at the source every 24 seconds. The nearest active event within 11 km can illuminate the sky and produce a short jagged bolt. The bolt and brief light pulses can be disabled with `-SimNoLightning`. Thunder still follows after the estimated sound path divided by 343 m/s. The procedural mono sample combines a filtered crack, a low rumble and decaying returns. Only the closest event in each interval plays. The pulse, frequency, storm shapes and thermal coefficients are game estimates.
+- **Scope.** The sky, rain, foliage and shared road and soil materials follow the local camera reading. A single rendered view still has one cloud layer and one weather input for each surface type. Distant tiles do not receive independent rain masks. The original regional sample remains the travel clock. The gallery's local pace values illustrate the estimate for that location. Simulated traffic still uses the district value.
+
+Next work includes a world-space wetness texture, visible distant rain curtains, individual roof edges and windows, splashes, runoff, spatial rain audio and the seasonal work in stage 6.
+
 ## First playable pass
 
-Stages 1–3 have an initial implementation. The new [scenario settings](../../data/weather/README.md) drive the whole district. The existing cloud field and preset definitions remain separate from this near-ground model. Local showers, terrain shelter, visible drops and storm audio are future work.
+Stages 1–3 provide the regional forecast. The existing cloud field and preset definitions remain separate from this near-ground model.
 
 `SurfaceAt` reconstructs the last 24 hours in five-minute steps. The session caches one result per simulated second. The road film can hold 0.55 mm of water and drains more quickly than the 3 mm store for surface soil. Both receive dew and rain and lose water to drainage and evaporation. These depths represent game storage capacities. The patchy road reflections are a material effect and do not transfer water downhill. Terrain shading retains existing shoreline wetness and reduces the new effect on steep slopes.
 
@@ -33,13 +45,33 @@ For the complete study run the following from a Visual Studio developer command 
 if not exist build\sky mkdir build\sky
 cl /nologo /utf-8 /std:c++17 /W4 /WX /bigobj /O2 /EHsc /I simcore/include tools/weather/day.cpp /Fo:build/sky/day.obj /Fe:build/sky/day.exe
 build\sky\day.exe >build\sky\day.csv
+cl /nologo /utf-8 /std:c++17 /W4 /WX /bigobj /O2 /EHsc /I simcore/include tools/weather/front.cpp /Fo:build/sky/rainfield.obj /Fe:build/sky/rainfield.exe
+build\sky\rainfield.exe >build\sky\field.csv 2>build\sky\strikes.csv
 pwsh -File tools/weather/study.ps1 -Tag weather
 python -B tools/weather/review.py --tag weather
 ```
 
-The default run refreshes the materials, makes temporary scenario copies in the build directory and renders two fixed cameras at ten times in fair weather, the storm and the reduced-cost storm. One view faces east down the Lazne road. The other looks west over the fields. The camera study changes only the presentation time, leaving the live scenario clock alone. The review script checks logged values against the native samples and produces `out/Pannonia-Weather.html` and `out/Pannonia-Weather.csv`. Keep the capture directory beside the HTML. Choose a time and check **Compare skies and surfaces** to drag a divider across the same frame. In reduced-cost mode the reference is the full storm. The timing numbers in the gallery cover the entire view, including the landscape and buildings.
+The default run refreshes the materials, makes temporary scenario copies in the build directory and renders two fixed cameras at twelve times and a hollow at two times in fair weather, the storm and the reduced-cost storm. One view faces east down the Lazne road. The other looks west over the fields. The camera study changes only the presentation time, leaving the live scenario clock alone. The review script checks logged values against the native samples and produces `out/Pannonia-Weather.html` and `out/Pannonia-Weather.csv`. Keep the capture directory and the generated `Pannonia-Thunder.wav` beside the HTML. The study freezes the flash at its start at 15:42 and 16:28. In live play it decays in under half a second. Choose a time and check **Compare skies and surfaces** to drag a divider across the same frame. In reduced-cost mode the reference is the full storm. The timing numbers in the gallery cover the entire view, including the landscape and buildings.
 
-## October checks
+## Local weather checks
+
+At 16:28 on the storm day, the road recorded zero rainfall and 94% of road film capacity. The fields 4.8 km away received 13.87 mm/h. The same event was 3,532 m from the road and 7,589 m from the fields. Simcore returned thunder delays of 10.33 and 22.14 seconds. The hollow on the western side of the district had seven active fog volumes at 06:25 and none at 09:30.
+
+All 78 images at 1280 × 720 matched the native readings at the three camera locations. The 27 selected native tests passed. After adding a bound on how much thinning rain can reduce extinction for custom presets, the eight focused tests including the new regression passed. The commandlet saved the weather material and reported the same existing GameFeatureData error described below.
+
+| Camera study on RTX 3060 Ti | GPU median | Game thread median | Render thread median |
+| --- | ---: | ---: | ---: |
+| Fair | 11.76 ms | 11.09 ms | 14.91 ms |
+| Storm | 12.65 ms | 11.01 ms | 14.89 ms |
+| Storm with `-SimLeanSky` | 11.68 ms | 11.31 ms | 14.01 ms |
+
+The stills use a frozen clock. They include the cost to draw rain where present. To measure the moving mesh and thunder scheduler on a 75-second road drive, run `./tools/weather/study.ps1 -Phase drive -Tag front`, then `python -B tools/weather/drive.py --tag front`. The capture uses `-NoSound`. Verify playback with the supplied WAV and check the in-game mix separately. The preview WAV and in-game thunder share the same synthesis code. The gallery displays a simulation estimate of the nearest audible strike and an animation of 73 rainfall grids covering 13:00 to 19:00.
+
+The final Development editor build passed. On the 1.2 km moving-camera check at 1280 × 720, the full storm averaged 65.4 fps over 4,902 frames. Median frame time was 15.05 ms, p95 17.75 ms and p99 19.98 ms. Median GPU time was 13.26 ms. A single game-thread spike reached 53.15 ms at 49.16 seconds of travel. The trace does not identify its cause. Logged outdoor rainfall decreased from 1.93 to 0.11 mm/h. This drive covered light rain. It is not a worst-case storm benchmark.
+
+The live run scheduled three strikes. Two thunder cues were due during the run and were issued 43 ms and 32 ms after their scheduled times. The third was due after the route ended. The timing check covers dispatch with audio muted. The standalone five-second sample was auditioned independently. Full indoor sound mixing and long drives through heavy rain remain to be tested. The dawn views show mostly diffuse shafts, and the storm can still wash out the horizon during a flash.
+
+## Regional baseline before local weather
 
 The first pass covers six presets at one-minute intervals for 8,640 samples. The native tool averaged 0.164 ms to reconstruct one sample on the development machine during compilation. The scenario samples at most once per simulated second. All 77 tests in the selected native suites passed, including four new cases for surface weather and travel. The 60-second Kesmark smoke check completed six runs with zero gaps.
 
