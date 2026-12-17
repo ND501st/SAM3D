@@ -98,9 +98,19 @@ Copy the staged `launch_player.py` to the player root beside `data`, `build` and
 
 The launcher checks free system commit and physical RAM before opening the engine. It requires 18 GiB of commit headroom and 10 GiB of available RAM. It reserves 6 GiB of the initial commit headroom for other activity by limiting the Windows job to the smaller of 18 GiB or the remaining allowance. Other applications can still consume system resources. The limit includes child processes in the same job. Exhausting it may close the game. For menu and capital launches the preview budgets shader work and sets a 512 MiB texture streaming pool before the first frame. It uses screen-space reflections and conventional shadows with Lumen and distance-field shading disabled. These settings apply to that process only. The launcher also caps the frame rate at 45 fps.
 
+When you resume a campaign, the engine can load the terrain, cabin and vehicle textures at once. The preview uses the Binned2 allocator, a 128 MiB Nanite streaming pool and 100% TSR history. It budgets 16 MiB for temporary texture streaming memory and spreads texture uploads over multiple frames. It can reduce individual textures by one mip level when the texture pool fills. Some close-up detail may look softer while textures load.
+
+The cabin HUD keeps a dark loading card for the first six rendered frames and fades it out by frame 18. The mission continues during the fade.
+
 `-SimLocalScenery` builds terrain tiles within 10 km of the current vehicle on each axis. It draws trees out to 4.5 km, props to 6 km, buildings to 8 km and world layouts to 10 km. It skips the separate distant country meshes. After 3 km of travel, the previous scenery stays visible for the rest of the frame. Before the next frame, the game unregisters those components, waits for rendering work, collects the discarded objects and releases unused allocator memory before creating new meshes. This can pause the game during travel. Local visual detail and distant camera views differ from a full build. The simulation map, vehicle catalogue and mission data remain intact.
 
 Run `python -B tools/placement/test_launch_player.py` in the source checkout for the launch checks. In the installed preview, `python -B launch_player.py check` loads the capital driver scene with the null rendering backend. Inspect `capital-check.log` for the scenery phases and advancing mission time. This checks CPU memory and loading. GPU memory and display stability need separate validation.
+
+### Checking Continue the campaign
+
+Use a disposable player copy with a copy of the campaign save. Use the normal menu launch arguments from `tools/placement/launch_player.py`, including the startup settings, memory allocator and plugin switches. Limit the job to 12 GiB for this check. Append `-unattended -RenderOffscreen -SimMenuTest=<capture-folder> -SimMenuPick=continue -SimStartupFrames=<capture-folder> -benchmark -FPS=15 -BENCHMARKSECONDS=32`. Supply an absolute capture folder. Add `-SimSceneryReloadCheck` to exercise three changes of scenery as well.
+
+Confirm that the log records the saved campaign choice before the mission begins. Inspect the menu image and cabin frames 2, 20 and 64. Frame 2 should still show the loading card. Check both later frames for exposure, detail and missing textures. Record the whole job's peak separately from the process readings at each scenery phase. A direct level launch skips the menu and can have a smaller memory peak.
 
 ### Testing scenery reloads
 

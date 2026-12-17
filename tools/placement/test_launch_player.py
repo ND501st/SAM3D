@@ -32,6 +32,18 @@ class PlayerLaunchTests(unittest.TestCase):
                       'r.Lumen.Reflections.Allow=0', 'r.Streaming.PoolSize=512'):
             self.assertIn('[SystemSettings]:' + value, option.split(','))
 
+    def test_streaming_budget(self):
+        settings = launcher.startup_settings().split(',')
+        for key, value in [('MaxTempMemoryAllowed', 16), ('AmortizeCPUToGPUCopy', 1),
+                           ('MaxNumTexturesToStreamPerFrame', 2), ('LimitPoolSizeToVRAM', 1),
+                           ('MipBias', 1), ('UsePerTextureBias', 1), ('MaxEffectiveScreenSize', 1280)]:
+            self.assertIn(f'[SystemSettings]:r.Streaming.{key}={value}', settings)
+
+    def test_rendering_startup(self):
+        settings = launcher.startup_settings().split(',')
+        self.assertIn('[SystemSettings]:r.TSR.History.ScreenPercentage=100', settings)
+        self.assertIn('[SystemSettings]:r.Nanite.Streaming.StreamingPoolSize=128', settings)
+
     def test_commands(self):
         with TemporaryDirectory() as name, patch.dict('os.environ', {'UE_ROOT': name}):
             root = Path(name)
@@ -52,6 +64,8 @@ class PlayerLaunchTests(unittest.TestCase):
                     args=spawn.call_args.args[0]
                     self.assertIn('-SimLocalScenery',args)
                     self.assertEqual(launcher.startup_settings() in args, mode != 'check')
+                    for switch in ['-binnedmalloc2', '-NoPython', '-EnablePlugins=GameFeatures']:
+                        self.assertEqual(switch in args, mode != 'check')
                     self.assertNotIn('-SimPannoniaLegacy',args)
                     self.assertEqual('-nullrhi' in args, mode=='check')
                     self.assertEqual(any('dynamic_campaign_test' in a for a in args),mode!='menu')

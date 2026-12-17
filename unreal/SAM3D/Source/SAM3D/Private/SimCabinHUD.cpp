@@ -2,6 +2,10 @@
 
 #include "SimTravelCard.h"
 #include "Engine/Canvas.h"
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Paths.h"
+#include "UnrealClient.h"
 #include "Engine/Engine.h"
 #include "GameFramework/PlayerController.h"
 #include "SimCabinComponent.h"
@@ -25,6 +29,36 @@ void ASimCabinHUD::DrawHUD()
 	ASimOsaVehicle* MapVehicle = OwnerPc != nullptr ? Cast<ASimOsaVehicle>(OwnerPc->GetPawn()) : nullptr;
 	if (Canvas && MapVehicle && !bShowHeldMap && !MapVehicle->IsMissionMenuOpen() && MapVehicle->GetViews() &&
 		MapVehicle->GetViews()->DrawObserverMap(*this, *Canvas)) return;
+	// Travel leaves the outgoing card on screen while the level is built. Continue
+	// it for the first rendered frames as textures and lighting become available.
+	// Use presented frames here since a single loading frame can take seconds.
+	if (ArrivalFrames < 65 && Canvas && GEngine && Sim && Sim->IsScenarioRunning() && MapVehicle &&
+		FParse::Param(FCommandLine::Get(), TEXT("SimLocalScenery")))
+	{
+		++ArrivalFrames;
+#if WITH_DEV_AUTOMATION_TESTS
+		if (FApp::IsUnattended() && (ArrivalFrames == 2 || ArrivalFrames == 20 || ArrivalFrames == 64))
+		{
+			FString Folder;
+			if (FParse::Value(FCommandLine::Get(), TEXT("SimStartupFrames="), Folder) && !Folder.IsEmpty())
+			{
+				const FString Name = FString::Printf(TEXT("arrival-%02d.png"), ArrivalFrames);
+				FScreenshotRequest::RequestScreenshot(FPaths::Combine(Folder, Name), false, false);
+			}
+		}
+#endif
+		if (MapVehicle->IsMissionMenuOpen() || bShowHeldMap) ArrivalFrames = 65;
+		if (ArrivalFrames <= 6)
+		{
+			SimTravelCard::DrawStatus(*this, Canvas, TEXT("Loading the view"));
+			return;
+		}
+		if (ArrivalFrames < 18)
+		{
+			const float Opacity = 1.0f - FMath::SmoothStep(6.0f, 18.0f, float(ArrivalFrames));
+			DrawRect(FLinearColor(0.012f, 0.016f, 0.012f, Opacity), 0.0f, 0.0f, Canvas->ClipX, Canvas->ClipY);
+		}
+	}
 	TickHeldMapShot(Sim, MapVehicle, OwnerPc);
 	// The PU-12M's table: a click on the working map on the commander's desk opens it as M does.
 	const bool bTableClicked = MapVehicle != nullptr && MapVehicle->TakeWorkingMapRequest() && !bShowHeldMap;

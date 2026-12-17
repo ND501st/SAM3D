@@ -95,6 +95,19 @@ def startup_settings():
         'r.DistanceFieldShadowing=0',
         'r.DistanceFieldAO=0',
         'r.Streaming.PoolSize=512',
+        # Bound concurrent DDC reads and GPU uploads as the cabin and terrain
+        # stream in together. Bias textures only when the pool is under pressure.
+        'r.Streaming.MaxTempMemoryAllowed=16',
+        'r.Streaming.AmortizeCPUToGPUCopy=1',
+        'r.Streaming.MaxNumTexturesToStreamPerFrame=2',
+        'r.Streaming.LimitPoolSizeToVRAM=1',
+        'r.Streaming.MaxEffectiveScreenSize=1280',
+        'r.Streaming.MipBias=1',
+        'r.Streaming.UsePerTextureBias=1',
+        'r.TSR.History.ScreenPercentage=100',
+        'r.Nanite.Streaming.StreamingPoolSize=128',
+        'r.PSOPrecache.KeepInMemoryForActiveMaterials=0',
+        'r.PSOPrecache.GlobalShaders=0',
     )
     shaders = (f'{threshold}[DevOptions.Shaders]:NumUnusedShaderCompilingThreads={reserve},'
                f'[DevOptions.Shaders]:NumUnusedShaderCompilingThreadsDuringGame={reserve}')
@@ -117,7 +130,8 @@ def launch(root, mode):
     if test:
         args.append('/Game/Maps/KesmarkRange?SimMission=dynamic_campaign_test?SimSeat=driver')
     else:
-        args.append(startup_settings())
+        args.extend([startup_settings(), '-binnedmalloc2', '-NoPython',
+                     '-DisablePlugins=ModelContextProtocol,AllToolsets', '-EnablePlugins=GameFeatures'])
     args.extend(['-game', '-NoLiveCoding', '-SimLocalScenery', '-NoRayTracing', '-NoSaveConfig',
                  '-windowed', '-ResX=1280', '-ResY=720',
                  '-ExecCmds=sg.GlobalIlluminationQuality 1,sg.ReflectionQuality 1,sg.ShadowQuality 1,'

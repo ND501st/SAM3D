@@ -9,6 +9,7 @@
 #include "InputKeyEventArgs.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
+#include "Misc/App.h"
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -74,6 +75,8 @@ void ASimMissionMenuHUD::BeginPlay()
 	if (USimWorldSubsystem* Sim = GetWorld() != nullptr ? GetWorld()->GetSubsystem<USimWorldSubsystem>() : nullptr)
 	{
 		Sim->GetMissions(Missions, LoadError);
+		// Listing missions temporarily parses the full set of district maps.
+		if (FParse::Param(FCommandLine::Get(), TEXT("SimLocalScenery"))) FMemory::Trim();
 		// The campaigns, with the Osa's mission beside the post's (track O, O3: campaigns.json "osa_mission").
 		simcore::campaign::CampaignsData Data;
 		std::string Error;
@@ -1474,6 +1477,12 @@ void ASimMissionMenuHUD::RunScriptedCheck(float DeltaSeconds)
 	}
 	else if (TestStep == 1 && TestClock >= 6.0f)
 	{
+		if (TestPick == TEXT("continue") && FApp::IsUnattended())
+		{
+			TestStep = 4;
+			ContinueSavedCampaign();
+			return;
+		}
 		if (TestPick.IsEmpty())
 		{
 			FGenericPlatformMisc::RequestExit(false);

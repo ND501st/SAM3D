@@ -60,6 +60,7 @@ public:
 	float AirPictureLineSeconds = 6.f;
 
 private:
+	int32 ArrivalFrames = 0;
 	/** The radio lines, the newest at the bottom, ending above Bottom (clear of the PU-12M's aids); with bGloss (the
 	 *  helper on) what a line's abbreviations and azimuths mean, under it. */
 	void DrawRadio(class USimWorldSubsystem* Sim, class UFont* Font, float Bottom, const FString& Station, bool bGloss = false);

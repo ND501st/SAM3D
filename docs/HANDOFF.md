@@ -1,5 +1,7 @@
 # SAM3D — Handoff for the next AI model
 
+[Continue the campaign](scenery/PANNONIA_PLAY.md#checking-continue-the-campaign) has a guarded menu-to-cabin test with screenshots. Include this path in renderer memory checks.
+
 [Scenery reloads](scenery/PANNONIA_PLAY.md#testing-scenery-reloads) use a frame boundary to release the old local meshes before allocating replacements. For memory checks use the guarded player with rendering enabled and make multiple trips across the loading boundary.
 
 [F10 live observer map](scenery/PANNONIA_PLAY.md#live-observer-map) documents the overlay, side restrictions and automated mission check. Keep observer data separate from crew reports and the M map. Test late arrivals as well as the opening frame.
