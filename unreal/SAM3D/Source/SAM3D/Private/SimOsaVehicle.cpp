@@ -242,7 +242,8 @@ void ASimOsaVehicle::Tick(float DeltaSeconds)
 		HandleJournal(Pc, Sim);
 	}
 	// The held map open (M) takes the keys and the mouse the same way.
-	APlayerController* KeysPc = bWasAtJournal || bHeldMapOpen ? nullptr : Pc;
+	const bool bMapWasOpen = Views->InMap();
+	APlayerController* KeysPc = bWasAtJournal || bHeldMapOpen || bMapWasOpen ? nullptr : Pc;
 	// Esc: the mission's menu (unless the crew menu is open: Esc closes that). Nothing else moves while it is open.
 	if (KeysPc != nullptr && Sim != nullptr && Sim->IsScenarioRunning() && !bMenuOpen && !bTouring && Pc->WasInputKeyJustPressed(EKeys::Escape))
 	{
@@ -256,7 +257,8 @@ void ASimOsaVehicle::Tick(float DeltaSeconds)
 	// The camera views (F1-F12) and the time keys; the free camera's W A S D are its own, not the driver's.
 	if (!bTouring && ShotDelayLeft < 0.0f)
 	{
-		Views->UpdateViews(bHeldMapOpen ? nullptr : Pc, DeltaSeconds);
+		Views->UpdateViews(bHeldMapOpen || bWasAtJournal || bMenuOpen || bInstructorOpen ? nullptr : Pc, DeltaSeconds);
+		if (Views->InMap()) KeysPc = nullptr;
 	}
 	// W A S D are the walker's feet while he is up in the cabin or out of the vehicle, not the driver's. In a mission only
 	// the driver's seat drives the hull (the commander orders it); with no scenario running the hull is the player's.
@@ -302,7 +304,7 @@ void ASimOsaVehicle::Tick(float DeltaSeconds)
 		}
 		if (bInstructorOpen)
 		{
-			HandleInstructor(Pc, Sim);
+			HandleInstructor(KeysPc, Sim);
 		}
 		else if (!bMenuOpen)
 		{

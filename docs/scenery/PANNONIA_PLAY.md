@@ -29,6 +29,32 @@ Generate the [70 ground models](GROUND_FLEET.md) and [their animation files](STU
 
 The staging tool checks each rig against its meshes and each stage file against its rig. The manifest includes 75 meshes, 70 motion files, 70 stage files and four material and texture packages, plus the separate PU-12M mast rig from the source checkout. A missing file or mismatched export stops staging. The fleet path is enabled by default. The legacy flag also disables the generated scenery.
 
+### Live observer map
+
+Press **F10** during a mission to open a north-up view. Press **F10** again or **Esc** to return to the previous view. The mission keeps running. The gold ring marks your vehicle. Blue and red identify the two sides. Look for rectangles and diamonds on the ground, directional aircraft symbols in the air and gold-tipped streaks for missiles. A number beside a symbol counts the members in a stack. Zoom in to separate them or click repeatedly to inspect each one.
+
+| Action | Controls |
+| --- | --- |
+| Inspect a unit | Hover or left-click. Click empty ground to clear. |
+| Keep the selection centred | F or the Follow button. Panning releases it. |
+| Move around | Right-drag to pan. Use the wheel or + and - to zoom. |
+| Find yourself or fit all visible units | Home or End |
+| Toggle friendly units, enemies, missiles | 1, 2, 3 or the three counters |
+| Toggle labels and recent trails | L and T |
+| Measure distance and bearing | R, then click two points. Press R to exit. |
+
+Auto Fit expands the overview when new units approach the edge. Zoom, pan or follow to take control of the view. Press End to restore Auto Fit.
+
+The three top counters describe the whole available picture. Missiles have their own count and respect their side's filter. Your own symbol stays visible. A stack only joins symbols of the same side and type. The map draws terrain, towns and transport lines from the game data in a shared frame, even when the mission origin differs from the country origin. The grid shows map distances. The lower right shows the pointer location.
+
+The default local observer view (`sam3d.Views 2`) includes both sides. Level 1 limits the view to friendlies and level 0 disables F10. Mirror clients use the friendly subset of their replicated state. The observer never sends contacts, orders or edits into simcore. **M** still opens the crew's paper map.
+
+The map shows live simulation entities, the placed site vehicles, moving columns beyond camera range, campaign units and in-flight missiles. A formation represented only at campaign scale has a formation symbol. The display cannot resolve individual vehicles that the scenario does not simulate. Entity-backed exhaust effects do not add a second missile. Selections and recent trails expire when their source disappears.
+
+The interaction follows the [Eagle Dynamics F10 guide](https://www.digitalcombatsimulator.com/upload/iblock/c07/DCS-A-10C_GUI_Manual_EN.pdf#page=30). The map uses original artwork and Pannonia terrain. Symbol priority and alternate label positions follow [Mapbox's label placement guidance](https://docs.mapbox.com/help/dive-deeper/optimize-map-label-placement/). Shape and text supplement colour as recommended by [W3C](https://www.w3.org/WAI/WCAG22/Understanding/use-of-color).
+
+Run `SAM3D.Views.LiveMap` in Unreal automation. For a disposable development run, add `-unattended -SimLiveMapCheck` to a mission. The observer opens, returns to the previous view, reopens and logs unit and missile counts under `ObserverCheck`. Drawing records under `Saved/LiveMap` support checking the layout without a graphics device. For a final visual check in a window, zoom over an aircraft, cycle a ground stack, follow a track, measure two points, then return to the same seat.
+
 ### Driving and campaign movement
 
 Sit in the driver's seat in a manually driven mission. W accelerates forward and S requests reverse. Holding the opposite key brakes to zero, pauses briefly and then engages the other direction. A and D steer. Release them to centre the steering, release the pedal to coast, or hold Space to brake. Walking and the free camera keep their own controls. Campaign, linked and remote vehicles follow the simulation so camera input cannot displace them.

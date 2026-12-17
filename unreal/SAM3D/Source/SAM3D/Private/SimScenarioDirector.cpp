@@ -626,6 +626,16 @@ void ASimScenarioDirector::DriveSites(USimWorldSubsystem* Sim)
 	if (bViewsChanged) Sim->SetViewPlaces(TEXT("Scenario"), TArray<FSimViewPlace>(SiteViews));
 }
 
+void ASimScenarioDirector::VisitMapSites(TFunctionRef<void(const FString&, int32, const FString&, const AActor&)> Visit) const
+{
+	for (int32 I = 0; I < SiteMembers.Num(); ++I)
+	{
+		const auto& M = SiteMembers[I];
+		const auto* Actor = NeighbourSites[I].Get();
+		if (!M.Id.IsEmpty() && IsValid(Actor) && !Actor->IsHidden()) Visit(M.Id, I, M.Model, *Actor);
+	}
+}
+
 void ASimScenarioDirector::SpawnNeighbourSites(USimWorldSubsystem* Sim)
 {
 	const simcore::ScenarioRunner* Runner = Sim->GetScenarioRunner();
@@ -665,7 +675,7 @@ void ASimScenarioDirector::SpawnNeighbourSites(USimWorldSubsystem* Sim)
 		if (Visuals && !Group.IsEmpty()) Visuals->Register(Site, Group, Individual, UTF8_TO_TCHAR(Model.c_str()));
 		NeighbourSites.Add(Site);
 		NeighbourSiteAt.Add(At);
-		SiteMembers.Add(FSiteMember{Group, FVector2D::ZeroVector, Places.Num()});
+		SiteMembers.Add(FSiteMember{Group, FVector2D::ZeroVector, Places.Num(), UTF8_TO_TCHAR(Model.c_str())});
 		// On a map's level its drawn ground at once (one ground, roadmap R5: the sim's GroundEnu is on it already).
 		FVector Ground;
 		const bool bOnMap = Sim->GetGroundMap() != nullptr && Sim->GroundAt(At, Ground, nullptr, Site);

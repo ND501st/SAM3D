@@ -1,5 +1,7 @@
 # SAM3D — Handoff for the next AI model
 
+[F10 live observer map](scenery/PANNONIA_PLAY.md#live-observer-map) documents the overlay, side restrictions and automated mission check. Keep observer data separate from crew reports and the M map. Test late arrivals as well as the opening frame.
+
 [Driving and campaign movement](scenery/PANNONIA_PLAY.md#driving-and-campaign-movement) covers the driver controls, route playback, ground hierarchy orders and the Unreal check. Campaign motion stays in simcore. The renderer uses individual wheel pivots and track geometry. Battery members currently translate in formation, and session column orders apply to represented groups.
 
 [Vehicle effects](scenery/PANNONIA_PLAY.md#effects-on-the-placed-vehicles) now bind launch, AAA and flak visuals to the site artwork. Check the individual and group-only source cases separately.

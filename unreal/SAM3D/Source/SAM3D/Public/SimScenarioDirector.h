@@ -41,6 +41,8 @@ public:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaSeconds) override;
+	// Iterate the actual placed models, including support vehicles without an effects rig.
+	void VisitMapSites(TFunctionRef<void(const FString&, int32, const FString&, const AActor&)> Visit) const;
 
 	/** When the missions menu shows first. A mission chosen there reopens the level with ?SimMission=<id> (and
 	 *  ?SimVehicle, ?SimSeat), which the director plays whatever this says; ?SimMenu opens the menu again. */
@@ -192,6 +194,7 @@ private:
 		FString Id;
 		FVector2D Offset;
 		int32 View;
+		FString Model;
 	};
 	TArray<FSiteMember> SiteMembers;
 	TArray<FSimViewPlace> SiteViews;

@@ -175,18 +175,15 @@ As in DCS: each F key is a kind of view, and pressing it again moves to the next
 | F6 | Your missile in flight (the newest first); it stays where the missile ended | the next missile |
 | F7 | Ground units: your vehicle, then the battery's others | the next |
 | F8 | Aircraft | the next |
-| F10 | The map, from above | back to the middle, the first height |
+| F10 | Live observer map | return to the previous view |
 | F11 | Free camera: W A S D, Q down, E up, Shift faster, wheel the speed | |
 | F12 | Every asset in turn, ours and the enemy's: your vehicle, the aircraft, their bombs and missiles, our missiles, the battery's vehicles, then the air defence sites, radars and the map's objects; the label says whose | the next (Shift+F12: the one before) |
 
-Right mouse + drag turns the camera (F2, F7, F8, F12; looks in F11; pans in F10). The wheel brings it closer or further,
-closes F5's lens, sets F10's height. F3, F4 and F10 follow whatever the last view followed: F8 then F4 chases the
-drone. F5 looks through the air as it is: a drone 50 km out is lost in the haze, and comes out of it as it closes.
+Right-drag turns the camera in F2, F7, F8 and F12 and looks around in F11. Use the wheel for camera distance and the F5 lens. F3 and F4 follow the subject of the last camera. For example, F8 then F4 chases the aircraft.
 
-The views are the game's cameras, not the crew's knowledge: they never tell the crew anything, and their labels carry
-no ranges or heights (docs/command/: the player's character knows only what reaches it). The console variable
-`sam3d.Views` limits them for a stricter game: 1 our own side only (the cabin, our vehicles, our missiles, the map),
-0 the cabin and our own vehicle.
+**F10** opens the [live observer map](scenery/PANNONIA_PLAY.md#live-observer-map). It starts with both sides and in-flight missiles. Use the wheel to zoom and right-drag to pan. Click a symbol to select it, click again to cycle through a stack, or press **F** to follow. **Home** finds your vehicle and **End** fits the map to all visible units. **R** starts a two-point ruler. **F10** or **Esc** returns to the preceding view.
+
+The observer views leave the crew's information unchanged. **M** still opens the paper map. The console variable `sam3d.Views` sets the view policy. Use 2 for unrestricted local views, 1 for friendly views only or 0 for the cabin and your own vehicle.
 
 ## Time
 

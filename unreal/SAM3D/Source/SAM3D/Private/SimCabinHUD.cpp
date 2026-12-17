@@ -23,6 +23,8 @@ void ASimCabinHUD::DrawHUD()
 	UFont* SmallFont = GEngine != nullptr ? GEngine->GetSmallFont() : nullptr;
 	// M: the holder's map full screen (track O, O2); while it is open it has the keys and the mouse, and nothing else is drawn.
 	ASimOsaVehicle* MapVehicle = OwnerPc != nullptr ? Cast<ASimOsaVehicle>(OwnerPc->GetPawn()) : nullptr;
+	if (Canvas && MapVehicle && !bShowHeldMap && !MapVehicle->IsMissionMenuOpen() && MapVehicle->GetViews() &&
+		MapVehicle->GetViews()->DrawObserverMap(*this, *Canvas)) return;
 	TickHeldMapShot(Sim, MapVehicle, OwnerPc);
 	// The PU-12M's table: a click on the working map on the commander's desk opens it as M does.
 	const bool bTableClicked = MapVehicle != nullptr && MapVehicle->TakeWorkingMapRequest() && !bShowHeldMap;
@@ -901,7 +903,7 @@ void ASimCabinHUD::DrawKeys(const ASimOsaVehicle* Vehicle)
 				TEXT("F3    fly-by of what the camera follows"), TEXT("F4    chase; again: from ahead"),
 				TEXT("F5    the nearest aircraft from your vehicle; again: the next"), TEXT("F6    your missile in flight; again: the next"),
 				TEXT("F7    the battery's vehicles; again: the next"), TEXT("F8    the aircraft; again: the next"),
-				TEXT("F10   the map from above (wheel: height, right drag: pan)"), TEXT("F11   free camera (W A S D Q E, Shift faster)"),
+				TEXT("F10   live map   /   scroll to zoom, drag to pan, click a unit"), TEXT("F11   free camera (W A S D Q E, Shift faster)"),
 				TEXT("F12   every asset, ours and the enemy's (again: next, Shift: back)"),
 				TEXT("Right mouse + drag   turn the camera"), TEXT("Wheel   closer / further, the lens on F5")}},
 		{TEXT("Time"), {TEXT("Ctrl+Z   faster (x2 .. x32)"), TEXT("Alt+Z    slower"), TEXT("Shift+Z  normal time")}},
@@ -1845,4 +1847,3 @@ void ASimCabinHUD::DrawBoard(USimWorldSubsystem* Sim, UFont* Font, const FString
 				   : FString::Printf(TEXT("Designations heard from the PU-12 (%d)   (B to close)"), Last.Num()),
 		Grid, Origin.X + 8.f, Origin.Y + Size - 18.f, Font);
 }
-

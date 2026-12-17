@@ -30,7 +30,7 @@ enum class ESimView : uint8
 	Ground,
 	/** F8: the aircraft (again: the next). */
 	Air,
-	/** F10: the map, from above (wheel: height, right drag: pan). */
+	/** F10: the live observer map. Press again to restore the previous view. */
 	Map,
 	/** F11: a free camera (W A S D Q E, right mouse looks, Shift faster). */
 	Free,
@@ -87,6 +87,8 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "SAM3D|Views")
 	ESimView GetView() const { return View; }
+	bool InMap() const { return View == ESimView::Map; }
+	bool DrawObserverMap(class AHUD& Hud, class UCanvas& Surface);
 
 	/** "F1" .. "F12". */
 	UFUNCTION(BlueprintPure, Category = "SAM3D|Views")
@@ -180,8 +182,10 @@ private:
 	FVector FlyByPoint = FVector::ZeroVector;
 	/** F5's lens: how much of the view the aircraft fills (the wheel). */
 	double PadlockFill = 1.0;
-	double MapHeightM = 1500.0;
-	FVector MapPan = FVector::ZeroVector;
+	ESimView BeforeMap = ESimView::Vehicle;
+	bool bMapCursor = false;
+	bool bPreviousCursor = false;
+	TSharedPtr<struct FSimLiveMap> LiveMap;
 	/** F12's place in its list when last pressed, and the list's length then (its label). */
 	int32 AssetIndex = 0;
 	int32 AssetCount = 0;

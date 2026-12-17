@@ -1,4 +1,5 @@
 #include "SimViewComponent.h"
+#include "SimLiveMap.h"
 
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -11,6 +12,7 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
+#include "Misc/App.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
@@ -263,6 +265,27 @@ void USimViewComponent::Press(ESimView InView, bool bBack)
 		Note(FString::Printf(TEXT("%s: not allowed in this game (sam3d.Views)"), *NameOf(InView)));
 		return;
 	}
+	// A map overlays the current view, including a seated driver. It never changes seat or moves the camera.
+	if (InView == ESimView::Map)
+	{
+		if (InMap())
+		{
+			View = IsAllowed(BeforeMap) ? BeforeMap : ESimView::Vehicle;
+			LiveMap.Reset();
+		}
+		else
+		{
+			BeforeMap = View;
+			LiveMap = MakeShared<FSimLiveMap>();
+			View = ESimView::Map;
+		}
+		return;
+	}
+	if (InMap())
+	{
+		View = IsAllowed(BeforeMap) ? BeforeMap : ESimView::Vehicle;
+		LiveMap.Reset();
+	}
 	const bool bRepeat = View == InView;
 	if (InView == ESimView::Cabin)
 	{
@@ -321,18 +344,13 @@ void USimViewComponent::Press(ESimView InView, bool bBack)
 	{
 		bChaseAhead = !bChaseAhead;
 	}
-	else if (InView == ESimView::Map && bRepeat)
-	{
-		MapPan = FVector::ZeroVector;
-		MapHeightM = 1500.0;
-	}
 	if (V->IsInCabin())
 	{
 		V->SetInCabin(false);
 	}
 	// What the camera follows is lost: back to our own vehicle for the views that follow the current one.
 	FSubjectState S;
-	if ((InView == ESimView::FlyBy || InView == ESimView::Chase || InView == ESimView::Map) && (!StateOf(Subject, S) || !S.bAlive))
+	if ((InView == ESimView::FlyBy || InView == ESimView::Chase) && (!StateOf(Subject, S) || !S.bAlive))
 	{
 		Subject = FSubject();
 	}
@@ -386,7 +404,13 @@ void USimViewComponent::UpdateViews(APlayerController* Pc, float DeltaSeconds)
 		OrbitYawDeg = V->GetActorRotation().Yaw + 155.0;  // first look: from behind and to the side
 	}
 	// C (the vehicle's own key) or the menu's seat may have moved the camera into the cabin or out of it.
-	if (V->IsInCabin() && View != ESimView::Cabin)
+	if (InMap() && !IsAllowed(ESimView::Map))
+	{
+		View = V->IsInCabin() ? ESimView::Cabin : ESimView::Vehicle;
+		Subject = FSubject();
+		LiveMap.Reset();
+	}
+	if (V->IsInCabin() && View != ESimView::Cabin && !InMap())
 	{
 		View = ESimView::Cabin;
 	}
@@ -411,9 +435,41 @@ void USimViewComponent::UpdateViews(APlayerController* Pc, float DeltaSeconds)
 			Press(K.Mode, bShift);
 		}
 	}
+	if (InMap() && Pc->WasInputKeyJustPressed(EKeys::Escape)) Press(ESimView::Map);
 	ClearDebugKeyBindings(Pc);
 	RunViewShots(Pc, DeltaSeconds);
 	HandleTimeKeys(Pc);
+#if WITH_DEV_AUTOMATION_TESTS
+	if (FApp::IsUnattended() && FParse::Param(FCommandLine::Get(), TEXT("SimLiveMapCheck")) && Sim())
+	{
+		const double T = Sim()->GetSimTimeSeconds();
+		const bool bWanted = T >= 1.0 && !(T >= 10. && T < 11.);
+		if (bWanted != InMap() && IsAllowed(ESimView::Map))
+		{
+			Press(ESimView::Map);
+			UE_LOG(LogSAM3D, Log, TEXT("ObserverCheck view=%s t=%.2f"), *GetViewKey(), T);
+		}
+	}
+#endif
+	if (InMap() != bMapCursor)
+	{
+		bMapCursor = InMap();
+		if (bMapCursor)
+		{
+			bPreviousCursor = Pc->bShowMouseCursor;
+			FInputModeGameAndUI Mode;
+			Mode.SetHideCursorDuringCapture(false);
+			Pc->SetInputMode(Mode);
+			Pc->SetShowMouseCursor(true);
+		}
+		else
+		{
+			Pc->SetShowMouseCursor(bPreviousCursor);
+			if (!bPreviousCursor) Pc->SetInputMode(FInputModeGameOnly());
+		}
+	}
+	if (InMap() && LiveMap && Sim())
+		LiveMap->Update(*Sim(), *Pc, CVarSimViews.GetValueOnGameThread() >= 2 && !Sim()->IsMirrorOnly());
 	// A scripted photographer owns the camera (the scenario's photographs and the gallery, ASimModelGallery; the map's,
 	// ASimMapActor; the air battle's, FSimAirShots): taking the view back every frame would photograph this view instead of theirs.
 	static const bool bPhotographer = []()
@@ -422,7 +478,7 @@ void USimViewComponent::UpdateViews(APlayerController* Pc, float DeltaSeconds)
 		return FParse::Value(FCommandLine::Get(), TEXT("SimShots="), Folder) || FParse::Value(FCommandLine::Get(), TEXT("SimModelGallery="), Folder) ||
 			   FParse::Value(FCommandLine::Get(), TEXT("SimMapShots="), Folder) || FParse::Value(FCommandLine::Get(), TEXT("SimAirShots="), Folder);
 	}();
-	if (!bPhotographer)
+	if (!bPhotographer && !InMap())
 	{
 		PlaceCamera(Pc, DeltaSeconds);
 	}
@@ -745,21 +801,7 @@ void USimViewComponent::PlaceCamera(APlayerController* Pc, float DeltaSeconds)
 		Aim(From, Target, Fov);
 		break;
 	}
-	case ESimView::Map:
-	{
-		if (Wheel != 0)
-		{
-			MapHeightM = FMath::Clamp(MapHeightM * (Wheel > 0 ? 0.8 : 1.25), 150.0, 150000.0);
-		}
-		if (bLook)
-		{
-			// Drag the map: north up (X), east right (Y).
-			MapPan += FVector(-Dy, -Dx, 0.0) * MapHeightM * 0.4;
-		}
-		ViewCamera->SetActorLocationAndRotation(Target + MapPan + Up() * MapHeightM * 100.0, FRotator(-89.9, 0.0, 0.0));
-		ViewCamera->GetCamera()->SetFieldOfView(60.0f);
-		break;
-	}
+	case ESimView::Map: break;
 	default:
 		break;
 	}
@@ -787,7 +829,7 @@ FString USimViewComponent::GetViewLabel() const
 	}
 	if (View == ESimView::Map)
 	{
-		return FString::Printf(TEXT("%s  Map, above %s"), *KeyOf(View), *Name);
+		return TEXT("F10  Live map");
 	}
 	if (View == ESimView::Asset)
 	{
@@ -810,4 +852,11 @@ void USimViewComponent::ReportToTutorial()
 	const bool bIn = V->IsInCabin();
 	W->SetTutorialView(KeyOf(View), bIn, bIn ? V->GetStationId() : FString(), V->IsHoldingSeat() ? V->GetStationId() : FString());
 	LastReportedView = KeyOf(View);
+}
+
+bool USimViewComponent::DrawObserverMap(AHUD& Hud, UCanvas& Surface)
+{
+	if (!InMap() || !LiveMap || !IsAllowed(ESimView::Map)) return false;
+	LiveMap->Draw(Hud, Surface);
+	return true;
 }
