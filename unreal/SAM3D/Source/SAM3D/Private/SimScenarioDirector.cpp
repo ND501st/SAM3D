@@ -1,4 +1,6 @@
 #include "SimScenarioDirector.h"
+#include "SimFxSubsystem.h"
+#include "SimFleetVisuals.h"
 
 #include "SimPositionWork.h"
 
@@ -384,6 +386,10 @@ void ASimScenarioDirector::ForgetScenarioActors()
 			Site->Destroy();
 		}
 	}
+	if (USimFxSubsystem* Fx = GetWorld()->GetSubsystem<USimFxSubsystem>())
+	{
+		if (FSimFleetVisuals* Visuals = Fx->SiteVisuals()) Visuals->Clear();
+	}
 	NeighbourSites.Empty();
 	NeighbourSiteAt.Empty();
 	NeighbourSiteGrounded.Empty();
@@ -594,7 +600,11 @@ void ASimScenarioDirector::SpawnNeighbourSites(USimWorldSubsystem* Sim)
 	TArray<FSimViewPlace> Places;  // each site, and each scenery model, for the views (F12)
 	// One model standing on the ground at (east, north) of the scenario, facing a true heading: kept with the sites, so
 	// it is put on the level's ground as they are.
-	auto Stand = [&](const std::string& Model, double East, double North, double HeadingDeg)
+	USimFxSubsystem* Fx = MyWorld->GetSubsystem<USimFxSubsystem>();
+	FSimFleetVisuals* Visuals = Fx ? Fx->SiteVisuals() : nullptr;
+	if (Visuals) Visuals->Clear();
+	auto Stand = [&](const std::string& Model, double East, double North, double HeadingDeg,
+		const FString& Group = FString(), const FString& Individual = FString())
 	{
 		const simcore::Vec3 Enu = Runner->GroundEnu(East, North);
 		FActorSpawnParameters Params;
@@ -611,6 +621,7 @@ void ASimScenarioDirector::SpawnNeighbourSites(USimWorldSubsystem* Sim)
 		const FVector At = Sim->ToUnreal(Enu);  // through the level's georeference where it has one (Cesium's X is east)
 		Site->SetActorLocationAndRotation(At, FRotator(0.0, Sim->HeadingToYawDeg(At, HeadingDeg), 0.0));
 		FSimBasicModels::Build(UTF8_TO_TCHAR(Model.c_str()), Root);
+		if (Visuals && !Group.IsEmpty()) Visuals->Register(Site, Group, Individual, UTF8_TO_TCHAR(Model.c_str()));
 		NeighbourSites.Add(Site);
 		NeighbourSiteAt.Add(At);
 		// On a map's level its drawn ground at once (one ground, roadmap R5: the sim's GroundEnu is on it already).
@@ -630,7 +641,8 @@ void ASimScenarioDirector::SpawnNeighbourSites(USimWorldSubsystem* Sim)
 		// An Osa battery that fights stands where its launchers fire from (the battery's combat formation); the others
 		// as their system's site.
 		std::vector<std::pair<std::string, simcore::Vec3>> Layout;
-		if (Runner->NeighbourFights(Nb.id))
+		const bool bNumbered = Runner->NeighbourFights(Nb.id);
+		if (bNumbered)
 		{
 			for (const std::pair<std::string, simcore::Vec3>& L : Fighting)
 			{
@@ -644,11 +656,15 @@ void ASimScenarioDirector::SpawnNeighbourSites(USimWorldSubsystem* Sim)
 		{
 			Layout = Lib->SiteLayout(Nb.system);
 		}
+		const FString Group(UTF8_TO_TCHAR(Nb.id.c_str()));
+		int32 Ordinal = 0;
 		for (const std::pair<std::string, simcore::Vec3>& V : Layout)
 		{
 			// Each vehicle faces out from the site's centre (an S-75's launchers round its radar).
 			const double HeadingDeg = V.second.HorizontalLength() > 1.0 ? FMath::RadiansToDegrees(FMath::Atan2(V.second.x, V.second.y)) : 0.0;
-			Stand(V.first, Nb.position.x + V.second.x, Nb.position.y + V.second.y, HeadingDeg);
+			// Same identity convention as NeighbourLaunchers and the neighbour event feed.
+			const FString Individual = bNumbered ? Group + TEXT("/") + FString::FromInt(++Ordinal) : FString();
+			Stand(V.first, Nb.position.x + V.second.x, Nb.position.y + V.second.y, HeadingDeg, Group, Individual);
 		}
 		FSimViewPlace Place;
 		Place.Name = UTF8_TO_TCHAR(Nb.name.c_str());

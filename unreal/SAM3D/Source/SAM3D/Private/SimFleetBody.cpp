@@ -241,6 +241,28 @@ int32 USimFleetBody::Attach(const FString& Key, USceneComponent* Parent, UMateri
     }
     USimFleetBody* Main=NewObject<USimFleetBody>(Host);
     Main->Spin=ExistingSpin;
+    // Local sockets from the artwork. The quad in pavilion.orchard has staggered rows,
+    // so averaging all leading vertices would put its effect between the tubes.
+    for (const auto& Info : *Set)
+    {
+        if (Info.Kind!=3) continue;
+        if (Key==TEXT("fleet_zsu_23_4"))
+        {
+            for (double Sign : {-1.,1.})
+            {
+                Main->LocalTips.Add(FVector(330.3,7.9*Sign,276.3)-Info.Centre);
+                Main->LocalTips.Add(FVector(328.4,7.9*Sign,293.7)-Info.Centre);
+            }
+        }
+        else if (Key==TEXT("fleet_zu23"))
+        {
+            for (double Side : {-15.5,15.5})
+                Main->LocalTips.Add(FVector(Info.Edge.X,Side,Info.Edge.Z));
+        }
+        else Main->LocalTips.Add(Info.Edge);
+        Main->ArtworkPitch=Info.Edge.Rotation().Pitch;
+        break;
+    }
     Main->bDisplay=bReview;
     Main->bCargo=Key.EndsWith(TEXT("_transloader"));
     TArray<UStaticMeshComponent*> Drawn;
@@ -487,6 +509,69 @@ void USimFleetBody::Shine(const FJoint& J)
     Light->SetWorldLocation(J.Part->GetComponentTransform().TransformPosition(J.Edge));
     SetGlow(1.f);
     Glow=.12;
+}
+
+bool USimFleetBody::CanPoseForEffect() const
+{
+    return IsRegistered() && IsVisible() && IsValid(GetOwner()) && !GetOwner()->IsHidden() &&
+        !bDisplay && !bCargo && GetAttachParent() && Joints.ContainsByPredicate(
+            [](const FJoint& J){ return J.Kind==3 && J.Part.IsValid(); });
+}
+
+void USimFleetBody::MuzzlePoints(TArray<FVector>& Out) const
+{
+    Out.Reset();
+    for (const FJoint& J : Joints)
+    {
+        if (J.Kind!=3 || !J.Part.IsValid()) continue;
+        const FTransform& Transform=J.Part->GetComponentTransform();
+        for (const FVector& Tip : LocalTips) Out.Add(Transform.TransformPosition(Tip));
+        break;
+    }
+}
+
+bool USimFleetBody::PoseForEffect(const FVector& WorldLookAt, bool bLaunch, bool bPulse, FVector& OutOrigin)
+{
+    if (!CanPoseForEffect() || WorldLookAt.ContainsNaN()) return false;
+    FJoint* Upper=Joints.FindByPredicate([](const FJoint& J){return J.Kind==3 && J.Part.IsValid();});
+    if (!Upper) return false;
+    FJoint* Piece=nullptr;
+    if (bLaunch)
+    {
+        for (FJoint& J : Joints)
+        {
+            if (J.Kind!=5 || !J.Part.IsValid()) continue;
+            if (!Piece) Piece=&J;
+            if (J.ReturnAfter<=0.) {Piece=&J; break;}
+        }
+    }
+    // The published art has a combined upper pivot, not separate barrel hinges.
+    // Preserve the ring contact by limiting its tilt. World heading is unconstrained.
+    const FTransform& Frame=GetAttachParent()->GetComponentTransform();
+    const FVector Local=Frame.InverseTransformPosition(WorldLookAt)-Upper->Centre;
+    if (Local.IsNearlyZero()) return false;
+    const double Rest=Piece ? Piece->Edge.Rotation().Pitch : ArtworkPitch;
+    const FRotator Facing=Local.Rotation();
+    const double Yaw=Local.SizeSquared2D()>1.e-6 ? Facing.Yaw : Upper->Part->GetRelativeRotation().Yaw;
+    const double Tilt=FMath::Clamp(Facing.Pitch-Rest,-7.,12.);
+    Upper->ReturnAfter=0.;
+    Upper->Part->SetRelativeRotation(FRotator(Tilt,Yaw,0.));
+    for (FJoint& J : Joints)
+    {
+        if (J.Kind!=2 || !J.Part.IsValid()) continue;
+        // The radar is a sibling of the turret. Its own azimuth animation still runs.
+        J.Part->SetRelativeLocation(Upper->Centre+FRotator(0.,Yaw,0.).RotateVector(J.Centre-Upper->Centre));
+    }
+    FJoint* Socket=Piece ? Piece : Upper;
+    const FVector Tip=!bLaunch && !LocalTips.IsEmpty() ? LocalTips[0] : Socket->Edge;
+    OutOrigin=Socket->Part->GetComponentTransform().TransformPosition(Tip);
+    if (bPulse && Piece && Piece->ReturnAfter<=0.)
+    {
+        Piece->Part->SetVisibility(false);
+        Piece->ReturnAfter=9.;
+    }
+    // The FX world draws the flash at OutOrigin, so there is no second gallery light.
+    return true;
 }
 
 // Consume the presentation feed only. No simulation callbacks, inventory writes or target logic.

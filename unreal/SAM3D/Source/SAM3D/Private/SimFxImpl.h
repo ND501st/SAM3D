@@ -7,6 +7,7 @@
 #include "CoreMinimal.h"
 #include "SimCoreIncludes.h"
 #include "SimFxLogic.h"
+#include "SimFleetVisuals.h"
 #include "SimFxTuning.h"
 #include "Stats/Stats.h"
 
@@ -187,6 +188,7 @@ struct FSimFxRibbon
 /** A missile drawn with plume and smoke: an entity of the snapshot (our missiles, EM ARMs), or flown here. */
 struct FSimFxMissile
 {
+	TWeakObjectPtr<USimFleetBody> Launcher;
 	enum class EMode : uint8 { Entity, Flown };
 	EMode Mode = EMode::Entity;
 	int32 EntityId = -1;
@@ -290,6 +292,7 @@ struct FSimFxFlare
 /** One round of a gun pass in flight. */
 struct FSimFxRound
 {
+	TOptional<FVector> FlashPosition; // keep an exact air burst independent of its cosmetic flash
 	double FireT = 0.0;
 	simcore::Vec3 Muzzle, Dir;  // ENU
 	double SdT = 0.0;           // when it destroys itself (0: never)
@@ -302,6 +305,10 @@ struct FSimFxRound
 /** A defence's guns through a pass at an aircraft. */
 struct FSimFxGunPass
 {
+	FString Source;
+	TWeakObjectPtr<USimFleetBody> Mount;
+	int32 MountBurst = INDEX_NONE;
+	TArray<FVector> Tips;  // current barrel endpoints in Unreal cm
 	simcore::Vec3 Site;
 	FVector SiteU = FVector::ZeroVector;
 	int32 TargetId = -1;
@@ -463,6 +470,7 @@ public:
 	USimWorldSubsystem* Sim = nullptr;
 	simcore::ScenarioRunner* Runner = nullptr;
 	FSimFxFeedCursor Cursor;
+	FSimFleetVisuals Fleet;
 
 	// The snapshot this frame, by id.
 	TMap<int32, int32> StateIndex;

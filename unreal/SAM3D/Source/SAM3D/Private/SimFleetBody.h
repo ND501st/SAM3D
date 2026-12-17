@@ -15,6 +15,10 @@ public:
         TArray<UStaticMeshComponent*>* Out, double ExistingSpin, bool bReview);
     virtual void TickComponent(float Delta, ELevelTick TickType, FActorComponentTickFunction* TickFunction) override;
     void ShowPose();
+    // These points belong to rendered parts in world centimetres.
+    bool CanPoseForEffect() const;
+    bool PoseForEffect(const FVector& WorldLookAt, bool bLaunch, bool bPulse, FVector& OutOrigin);
+    void MuzzlePoints(TArray<FVector>& Out) const;
     // Purely visual. Never owns simulation state or input.
     static void PaintCue(UWorld* World, const FVector& Near, bool bCut);
     void ReviewFrame(double Seconds, int32 Hidden, bool bPulse);
@@ -35,6 +39,8 @@ private:
         double ReturnAfter = 0;
     };
     TArray<FJoint> Joints;
+    TArray<FVector> LocalTips;
+    double ArtworkPitch = 0.;
     FTransform LastPose;
     double Spin = 0;
     double Phase = 0;

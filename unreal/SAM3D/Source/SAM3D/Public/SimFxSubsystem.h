@@ -15,6 +15,7 @@ class UProceduralMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 class FSimFxWorld;
+struct FSimFleetVisuals;
 class FSimFxShots;
 class FSimAirShots;
 
@@ -48,6 +49,9 @@ public:
 	bool GetWreckPose(int32 EntityId, FVector& OutLocation, FRotator& OutRotation, bool& bOutVisible) const;
 
 	bool HasGunFlash(int32 EntityId) const;
+
+	/** Site art for this world, populated only by its scenario director. */
+	FSimFleetVisuals* SiteVisuals();
 
 	/** A second view the effects must look right in (the TV sight's scene capture), set each frame it is seen. Field of
 	 *  view horizontal in degrees, the picture's width in pixels. A view not set for a moment counts no more. */

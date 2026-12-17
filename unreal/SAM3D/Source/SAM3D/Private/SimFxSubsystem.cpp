@@ -5,6 +5,8 @@
 
 #include "SimFxSubsystem.h"
 #include "SimFleetBody.h"
+#include "Misc/App.h"
+
 
 #include "SimFxImpl.h"
 #include "SimAirShots.h"
@@ -197,6 +199,11 @@ namespace
 
 // ------------------------------------------------------------------ subsystem
 
+FSimFleetVisuals* USimFxSubsystem::SiteVisuals()
+{
+	return Fx.IsValid() ? &Fx->Fleet : nullptr;
+}
+
 void USimFxSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
@@ -288,6 +295,10 @@ void USimFxSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		UE_LOG(LogSimFxSubsystem, Log, TEXT("Air battle photographer started: %s"), *AirFolder);
 	}
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+void SimCheckFleetOrigins(FSimFxWorld& Live);
+#endif
 
 void USimFxSubsystem::Tick(float DeltaTime)
 {
@@ -383,15 +394,21 @@ void USimFxSubsystem::Tick(float DeltaTime)
 		{
 			W.OnEvent(E);
 			using simcore::fx::EventKind;
-			const bool bProp=E.kind==EventKind::SamLaunch || E.kind==EventKind::MissileLaunch;
-			if (bProp || E.kind==EventKind::DistantFire || E.kind==EventKind::FlakBurst)
+			// Neighbour launches and both gun paths bind inside the effect itself.
+			if (E.kind==EventKind::MissileLaunch || E.kind==EventKind::DistantFire)
 			{
-				USimFleetBody::PaintCue(World,Sim->ToUnreal(E.position),bProp);
+				USimFleetBody::PaintCue(World,Sim->ToUnreal(E.position),E.kind==EventKind::MissileLaunch);
 			}
 			W.Cursor.Seq = E.seq;
 		}
 		Stage(1);
 		W.UpdateEffects();
+#if WITH_DEV_AUTOMATION_TESTS
+		if (W.Frame == 120 && FApp::IsUnattended() && FParse::Param(FCommandLine::Get(), TEXT("SimFleetFxProbe")))
+		{
+			SimCheckFleetOrigins(W);
+		}
+#endif
 		Stage(2);
 
 		// The lights brightest first (by their light at the camera): the first few light the smoke and the trails (T9),

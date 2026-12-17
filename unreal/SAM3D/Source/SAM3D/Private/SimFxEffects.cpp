@@ -2,6 +2,10 @@
 // simulation's clock and put into the frame's draw lists. USimFxSubsystem (SimFxSubsystem.cpp) runs the frame and draws.
 
 #include "SimFxImpl.h"
+#include "SimFleetBody.h"
+#include "SAM3D.h"
+#include "GameFramework/Actor.h"
+#include "Misc/CommandLine.h"
 
 #include "SimBasicModels.h"
 #include "SimMapAssets.h"
@@ -12,6 +16,15 @@
 namespace
 {
 	using simcore::Vec3;
+
+	void TraceFleetOrigin(const TCHAR* Kind, const FString& Source, const USimFleetBody* Rig, const FVector& Start, const FVector& Feed)
+	{
+		static const bool bTrace = FParse::Param(FCommandLine::Get(), TEXT("SimFleetFxTrace"));
+		if (!bTrace) return;
+		UE_LOG(LogSAM3D, Display, TEXT("Fleet origin %s source=%s actor=%s socketToRootCm=%.2f shiftCm=%.2f"),
+			Kind, *Source, Rig ? *GetNameSafe(Rig->GetOwner()) : TEXT("unbound"),
+			Rig ? FVector::Dist(Start, Rig->GetComponentLocation()) : -1., FVector::Dist(Start, Feed));
+	}
 	using EFxBurstStyle = FSimFxBurst::EStyle;
 
 	FLinearColor SimFxEffHex(const std::string& Hex, const FLinearColor& Default, bool& bOutFound)
@@ -605,6 +618,7 @@ void FSimFxWorld::ClearAll()
 	Bombs.Reset();
 	GunRuns.Reset();
 	GunPasses.Reset();
+	Fleet.Cycle.Reset();
 	for (FSimFxFlare& F : Flares)
 	{
 		ReleaseRibbon(F.Ribbon, F.Key);
@@ -1029,17 +1043,31 @@ void FSimFxWorld::FlownMissile(const simcore::fx::Event& E, bool bArm)
 	M.LaunchT = E.t_s;
 	M.T0 = E.t_s;
 	M.P0 = E.position;
-	M.Pos = E.position;
+	if (!bArm)
+	{
+		// P0 is local to the presentation. Source/target/number remain intact for SamEnd.
+		if (USimFleetBody* Body = Fleet.Pick(M.Source, true))
+		{
+			FVector Tip;
+			if (Body->PoseForEffect(ToU(E.aim), true, true, Tip))
+			{
+				M.Launcher = Body;
+				M.P0 = ToE(Tip);
+			}
+		}
+	}
+	M.Pos = M.P0;
+	if (!bArm) TraceFleetOrigin(TEXT("launch"), M.Source, M.Launcher.Get(), ToU(M.P0), ToU(E.position));
 	M.Aim = E.aim;
 	M.TargetId = bArm ? -1 : E.world_id;
 	M.TargetName = bArm ? FString() : FString(UTF8_TO_TCHAR(E.target.c_str()));
 	M.SpeedMps = bArm ? Tune.Missile.ArmSpeedMps : Tune.Missile.SamSpeedMps;
-	const double Dist = (E.aim - E.position).Length();
+	const double Dist = (E.aim - M.P0).Length();
 	M.EndT = E.end_t_s > E.t_s + 0.5 ? E.end_t_s : E.t_s + Dist / M.SpeedMps;
 	Vec3 Dir = E.velocity.Normalized();
 	if (Dir.LengthSquared() < 0.5)
 	{
-		Dir = (E.aim - E.position + Vec3{0.0, 0.0, 0.3 * Dist}).Normalized();
+		Dir = (E.aim - M.P0 + Vec3{0.0, 0.0, 0.3 * Dist}).Normalized();
 	}
 	M.V0 = Dir * (bArm ? FMath::Max(E.velocity.Length(), 200.0) : 30.0);
 	M.Vel = M.V0;
@@ -1051,9 +1079,9 @@ void FSimFxWorld::FlownMissile(const simcore::fx::Event& E, bool bArm)
 	{
 		// A neighbour's launch: a flash and a smaller cloud at the site.
 		FSimFxBurst& B = Bursts.AddDefaulted_GetRef();
-		B.Enu = E.position;
-		B.Pos = ToU(E.position);
-		B.Wind = WindAt(E.position);
+		B.Enu = M.P0;
+		B.Pos = ToU(M.P0);
+		B.Wind = WindAt(M.P0);
 		B.T = E.t_s;
 		B.Look = simcore::fx::LookFor(1.0, true, true);
 		B.Look.smoke_m = Tune.Missile.LaunchCloudM * Tune.Missile.LaunchCloudGrow * 0.35;
@@ -1067,7 +1095,7 @@ void FSimFxWorld::FlownMissile(const simcore::fx::Event& E, bool bArm)
 		// A shoulder-fired missile's ejection charge and first metres of motor: a small puff, not a launcher's cloud.
 		const bool bManpads = M.Mun->Kind == TEXT("sam") && M.Mun->DiameterM > 0.0 && M.Mun->DiameterM <= Tune.Missile.HelixMaxDiameterM;
 		B.LaunchScale = bManpads ? 0.15f : 0.6f;
-		B.Dir = (ToU(E.position + Dir) - B.Pos).GetSafeNormal();
+		B.Dir = (ToU(M.P0 + Dir) - B.Pos).GetSafeNormal();
 	}
 }
 
@@ -1180,6 +1208,7 @@ void FSimFxWorld::Release(const simcore::fx::Event& E)
 void FSimFxWorld::StartGunPass(const simcore::fx::Event& E)
 {
 	FSimFxGunPass& G = GunPasses.AddDefaulted_GetRef();
+	G.Source = UTF8_TO_TCHAR(E.source.c_str());
 	G.Site = E.position + Vec3{0.0, 0.0, 2.0};
 	G.SiteU = ToU(G.Site);
 	G.TargetId = E.world_id;
@@ -1234,6 +1263,17 @@ void FSimFxWorld::FlakShell(const simcore::fx::Event& E)
 	R.BurstT = FMath::Max(E.end_t_s - E.t_s, 0.05);
 	R.bTracer = false;
 	R.bExact = true;
+	G.Source = UTF8_TO_TCHAR(E.source.c_str());
+	if (USimFleetBody* Body = Fleet.Pick(G.Source, false))
+	{
+		FVector Tip;
+		if (Body->PoseForEffect(ToU(E.aim), false, true, Tip))
+		{
+			G.Mount = Body;
+			R.FlashPosition = Tip;
+		}
+	}
+	TraceFleetOrigin(TEXT("flak"), G.Source, G.Mount.Get(), R.FlashPosition.Get(G.SiteU), G.SiteU);
 	G.Rounds.Add(R);
 }
 
@@ -2515,6 +2555,11 @@ void FSimFxWorld::UpdateMissiles()
 				Tgt = ToE(P);
 				TgtVel = ToE(P + S->Velocity) - Tgt;
 			}
+			if (USimFleetBody* Body = M.Launcher.Get())
+			{
+				FVector Ignored;
+				Body->PoseForEffect(ToU(Tgt), true, false, Ignored);
+			}
 			const double Since = Now - M.LaunchT;
 			const double Left = M.EndT - Now;
 			const Vec3 To = Tgt + TgtVel * FMath::Clamp(Left, 0.0, 5.0) * 0.5 - M.Pos;
@@ -2879,6 +2924,28 @@ void FSimFxWorld::UpdateGunPasses()
 			TgtPos = ToE(P);
 			TgtVel = ToE(P + Tgt->Velocity) - TgtPos;
 		}
+		// One live gun per visual burst. All shots within it share a rig, even at
+		// high time scale when more than one burst can pass during a single frame.
+		auto RefreshMount = [&]()
+		{
+			if (G.bAir || G.Source.IsEmpty() || G.T1 <= G.T0 || G.BurstIndex >= G.Bursts.Num()) return;
+			const bool bNewBurst = G.MountBurst != G.BurstIndex;
+			const FVector LastSite = G.SiteU;
+			if (bNewBurst)
+			{
+				G.MountBurst = G.BurstIndex;
+				G.Mount = Fleet.Pick(G.Source, false);
+			}
+			G.Tips.Reset();
+			USimFleetBody* Body = G.Mount.Get();
+			if (Body && Body->PoseForEffect(ToU(TgtPos), false, false, G.SiteU))
+			{
+				Body->MuzzlePoints(G.Tips);
+				G.Site = ToE(G.SiteU);
+			}
+			if (bNewBurst) TraceFleetOrigin(TEXT("gun"), G.Source, Body, G.SiteU, LastSite);
+		};
+		if (G.NextShotT < G.T1 && (G.MountBurst == G.BurstIndex || G.NextShotT <= Now)) RefreshMount();
 		// Which of the belt's rounds carry a tracer (LOOK 14: the Shilka's 1 in 4, the ZU-23's 1 in 5); the rest unseen.
 		int32 Every = T.TracedEveryDefault;
 		for (const TPair<FString, int32>& Each : T.TracedEvery)
@@ -2908,6 +2975,7 @@ void FSimFxWorld::UpdateGunPasses()
 				G.NextShotT = G.NextBurstT;
 				G.BurstEndT = G.Bursts[G.BurstIndex].EndS;
 				G.bBurstSmoked = false;
+				if (G.NextShotT <= Now) RefreshMount();
 				continue;
 			}
 			bFiring = true;
@@ -2918,7 +2986,7 @@ void FSimFxWorld::UpdateGunPasses()
 				FSimFxRound R;
 				R.FireT = G.NextShotT;
 				const double Side = Barrels > 1 ? (G.Barrel % Barrels - 0.5 * (Barrels - 1)) * T.BarrelSpacingM : 0.0;
-				R.Muzzle = G.Site + Across * Side;
+				R.Muzzle = G.Tips.IsEmpty() ? G.Site + Across * Side : ToE(G.Tips[G.Barrel % G.Tips.Num()]);
 				if (G.bAir && G.SiteVel.LengthSquared() > 1.0)
 				{
 					R.Muzzle = R.Muzzle + G.SiteVel.Normalized() * 5.0;  // the gun in the nose, not the aircraft's middle
@@ -2968,12 +3036,14 @@ void FSimFxWorld::UpdateGunPasses()
 			const FLinearColor MuzzleColour(1.0f, 0.578f, 0.262f);
 			const FVector AcrossU = ToU(G.Site + Across) - G.SiteU;
 			const FVector AimU = (ToU(TgtPos) - G.SiteU).GetSafeNormal();
-			for (int32 B = 0; B < Barrels; ++B)
+			const int32 FlashCount = G.Tips.IsEmpty() ? Barrels : G.Tips.Num();
+			for (int32 B = 0; B < FlashCount; ++B)
 			{
 				const double Side = Barrels > 1 ? (B - 0.5 * (Barrels - 1)) * T.BarrelSpacingM : 0.0;
 				FSimFxSprite F;
 				F.Layer = ESimFxLayer::Glow;
-				F.Pos = G.bAir ? G.SiteU + AimU * 400.0 : G.SiteU + FVector(0.0, 0.0, 150.0) + AcrossU * Side + AimU * 150.0;
+				F.Pos = !G.Tips.IsEmpty() ? G.Tips[B] :
+					(G.bAir ? G.SiteU + AimU * 400.0 : G.SiteU + FVector(0.0, 0.0, 150.0) + AcrossU * Side + AimU * 150.0);
 				F.Width = F.Length = static_cast<float>(100.0 * T.MuzzleFlashM * (G.bFlak ? 2.0 : 1.0)) * SimFxEffFlicker(Now, I * 3.0 + B * 1.37);
 				F.Tint = MuzzleColour * Brightness(T.MuzzleBrightness);
 				F.MinPx = B == 0 ? 1.5f : 0.0f;
@@ -2981,7 +3051,7 @@ void FSimFxWorld::UpdateGunPasses()
 			}
 			if (Sun.bNight)
 			{
-				AddLight(G.SiteU + FVector(0.0, 0.0, 150.0), MuzzleColour, T.MuzzleLightLumens * (G.bFlak ? 2.0 : 1.0), 2500.0);
+				AddLight(G.Tips.IsEmpty() ? G.SiteU + FVector(0.0, 0.0, 150.0) : G.SiteU, MuzzleColour, T.MuzzleLightLumens * (G.bFlak ? 2.0 : 1.0), 2500.0);
 			}
 			// Each burst's gun smoke, pale grey, drifting off the mount on the wind (LOOK 14: 2-4 m, 4-8 s).
 			if (!G.bBurstSmoked && !G.bAir)
@@ -2994,7 +3064,9 @@ void FSimFxWorld::UpdateGunPasses()
 					{
 						FSimFxParticle P;
 						P.Layer = ESimFxLayer::Smoke;
-						P.Pos = G.SiteU + FVector(0.0, 0.0, 180.0) + AimU * RandRange(100.0, 300.0) + AcrossU * RandRange(-80.0, 80.0);
+						P.Pos = G.Tips.IsEmpty()
+							? G.SiteU + FVector(0.0, 0.0, 180.0) + AimU * RandRange(100.0, 300.0) + AcrossU * RandRange(-80.0, 80.0)
+							: G.Tips[K % G.Tips.Num()];
 						P.Vel = AimU * 250.0 + FVector(0.0, 0.0, 40.0);
 						P.Wind = Wind;
 						P.Life = static_cast<float>(T.SmokeS * RandRange(0.67, 1.33));
@@ -3052,7 +3124,7 @@ void FSimFxWorld::UpdateGunPasses()
 				// The simulation's shell leaving the muzzle: the gun's flash (its passes fire no rounds of their own).
 				FSimFxSprite F;
 				F.Layer = ESimFxLayer::Glow;
-				F.Pos = ToU(R.Muzzle + R.Dir * 1.5);
+				F.Pos = R.FlashPosition.IsSet() ? R.FlashPosition.GetValue() : ToU(R.Muzzle + R.Dir * 1.5);
 				F.Width = F.Length = static_cast<float>(200.0 * T.MuzzleFlashM);
 				F.Tint = FLinearColor(1.0f, 0.578f, 0.262f) * Brightness(T.MuzzleBrightness);
 				F.MinPx = 1.5f;

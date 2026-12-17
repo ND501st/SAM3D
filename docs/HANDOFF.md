@@ -1,5 +1,7 @@
 # SAM3D — Handoff for the next AI model
 
+[Vehicle effects](scenery/PANNONIA_PLAY.md#effects-on-the-placed-vehicles) now bind launch, AAA and flak visuals to the site artwork. Check the individual and group-only source cases separately.
+
 The Windows preview uses a [memory-limited launcher](scenery/PANNONIA_PLAY.md#bounded-windows-preview). Regenerate the overlay with the matching game module to keep the local scenery option available.
 
 See [Pannonia play integration](scenery/PANNONIA_PLAY.md) for the mapped menu, campaign district checks and separate player overlay.

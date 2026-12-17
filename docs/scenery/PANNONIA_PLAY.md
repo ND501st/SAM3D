@@ -29,6 +29,16 @@ Generate the [70 ground models](GROUND_FLEET.md) and [their animation files](STU
 
 The staging tool checks each rig against its meshes and each stage file against its rig. The manifest includes 75 meshes, 70 motion files, 70 stage files and four material and texture packages, plus the separate PU-12M mast rig from the source checkout. A missing file or mismatched export stops staging. The fleet path is enabled by default. The legacy flag also disables the generated scenery.
 
+### Effects on the placed vehicles
+
+The scenario director registers each live site launcher and gun with the effects world as it places the actor. Display rigs, transports, radars and unrelated scenery stay outside the list. Level and scenario changes clear the list. A feed rewind restarts each group's independent animation order.
+
+A numbered launch uses its own actor. When an event identifies only a group, the visible launch or burst cycles through that group's eligible vehicles in layout order. This assignment is cosmetic. It cannot identify an individual shooter that the event never named. Sources without supported vehicle art, including shoulder-carried launches, keep their original feed position.
+
+The upper turns in the vehicle's local frame during a pass or displayed flight. The rig combines the rotating housing and raised assembly, so tilt is limited. The base stays still. Visible pieces use their existing nine-second restore clip. Each gun burst stays on one mount, using the rotating barrel points for its flashes and tracers. Exact flak keeps the original air burst independent of the ground flash. Simulation state, player controls, audio and hit outcomes are unchanged.
+
+Run the editor test `SAM3D.Fleet.VisualCycle`. For a disposable game check, start the capital driver mission with `-unattended -SimFleetFxProbe` in an editor build with automation enabled. At frame 120 an isolated FX world applies controlled visual events to the live art. Inspect the `Fleet probe` totals and `Fleet check` rows. Do not use this flag in a play session. In a separate mission use `-SimFleetFxTrace` alone to log actual source ids, actor names and origin offsets. The gun trace reports the displacement from the previous mount after the first burst. Keep the preview memory guard in both cases.
+
 ### Player checks
 
 Run the following in a Visual Studio developer prompt from the integration root. Replace the assets argument with the matching generated checkout if needed. Use a new output directory for each build.
