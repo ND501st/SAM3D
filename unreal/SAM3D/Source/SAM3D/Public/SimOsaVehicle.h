@@ -4,6 +4,7 @@
 #include "GameFramework/Pawn.h"
 #include "InputCoreTypes.h"
 #include "SimWorldSubsystem.h"
+#include "SimRoadPose.h"
 #include "SimOsaVehicle.generated.h"
 
 class UCameraComponent;
@@ -630,6 +631,12 @@ private:
 	 *  it, their brightness back when it leaves. */
 	void SetDaylightShut(bool bShut);
 
+	simcore::nav::RoadDriver PreviewDriver;
+	FSimRoadPose RoadPose;
+	double LastDriveSample = -1.;
+	int32 LastDriveLog = -1;
+	UPROPERTY(Transient)
+	TObjectPtr<USceneComponent> OsaExterior;
 	double SpeedMps = 0.0;
 	double HeadingDeg = 0.0;
 

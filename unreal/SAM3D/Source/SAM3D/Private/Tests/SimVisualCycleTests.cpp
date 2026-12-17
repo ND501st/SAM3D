@@ -1,4 +1,5 @@
 #include "SimVisualCycle.h"
+#include "SimRoadPose.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -41,6 +42,29 @@ bool FSimVisualCycleTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Reset restarts Osa"), Cycle.Pick(TEXT("Osa"), 3), 0);
 	TestEqual(TEXT("Reset restarts TZM"), Cycle.Pick(TEXT("TZM"), 2), 0);
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSimRoadPoseTest, "SAM3D.Fleet.Driving",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSimRoadPoseTest::RunTest(const FString& Parameters)
+{
+	FSimRoadPose Pose;
+	FVector P = FVector::ZeroVector;
+	double Yaw = 179.;
+	Pose.Sample(P, Yaw, 0., 0., false);
+	P.X = 80.;
+	Yaw = -179.;
+	Pose.Sample(P, Yaw, .05, .075, false);
+	TestTrue(TEXT("half a fixed step"), FMath::IsNearlyEqual(P.X, 40., 1.e-5));
+	TestTrue(TEXT("short path around north"), FMath::IsNearlyEqual(Yaw, 180., 1.e-5));
+	P.X = 80.;
+	Pose.Sample(P, Yaw, .05, .05, true);
+	TestEqual(TEXT("pause at exact sim position"), P.X, 80.);
+	P.X = 12000.;
+	Pose.Sample(P, Yaw, .10, .125, false);
+	TestEqual(TEXT("skip across a teleport"), P.X, 12000.);
 	return true;
 }
 

@@ -1976,6 +1976,7 @@ private:
 	mutable TMap<int32, int32> EntityIndex;
 	/** The last state of each display entity that left the list (a finished missile, a mover out of sight), not alive. */
 	mutable TMap<int32, FSimEntityState> GoneEntities;
+	mutable TMap<FString, int32> GroundIdentities;
 	mutable uint64 EntityCacheFrame = MAX_uint64;
 	mutable bool bEntityCacheDirty = true;
 	mutable TMap<int32, FSimAircraftLook> AircraftLooks;

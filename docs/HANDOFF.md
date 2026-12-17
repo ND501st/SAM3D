@@ -1,5 +1,7 @@
 # SAM3D — Handoff for the next AI model
 
+[Driving and campaign movement](scenery/PANNONIA_PLAY.md#driving-and-campaign-movement) covers the driver controls, route playback, ground hierarchy orders and the Unreal check. Campaign motion stays in simcore. The renderer uses individual wheel pivots and track geometry. Battery members currently translate in formation, and session column orders apply to represented groups.
+
 [Vehicle effects](scenery/PANNONIA_PLAY.md#effects-on-the-placed-vehicles) now bind launch, AAA and flak visuals to the site artwork. Check the individual and group-only source cases separately.
 
 The Windows preview uses a [memory-limited launcher](scenery/PANNONIA_PLAY.md#bounded-windows-preview). Regenerate the overlay with the matching game module to keep the local scenery option available.

@@ -808,6 +808,16 @@ public:
     }
     // Every move begun, in order, as it went (the stages, the hours, the march on the roads).
     const std::vector<UnitMove>& UnitMoves() const { return moves_; }
+    const UnitMove* RoadTrip(std::size_t i, double h) const {
+        const auto local = local_moves_.find(i);
+        const UnitMove* last = local == local_moves_.end() || local->second.depart_h > h ? nullptr : &local->second;
+        for (auto it = moves_.rbegin(); it != moves_.rend(); ++it) {
+            if (it->object != static_cast<int>(i) || it->depart_h > h) continue;
+            if (last && last->depart_h >= it->depart_h) return last;
+            return it->stage < 0 ? nullptr : &*it;
+        }
+        return last;
+    }
     // Units that move on orders the enemy's line overran before they got away (lost with the ground).
     int UnitsOverrun() const { return units_overrun_; }
 
@@ -2478,6 +2488,7 @@ private:
         move_anchor_.clear();
         move_mobility_.clear();
         moves_.clear();
+        local_moves_.clear();
         active_moves_.clear();
         move_keys_.clear();
         inbox_.clear();
@@ -2559,6 +2570,7 @@ private:
                 m.road_km = road_km;
                 m.cross_km = cross_km;
                 m.on_roads = true;
+                for (const auto& p : r.path) m.AddPoint({p.east_m, p.north_m, 0.0});
                 return road_km / kmh + cross_km / c.cross_kmh;
             }
         }
@@ -2568,13 +2580,79 @@ private:
         return m.road_km / kmh;
     }
 
+    // Explicit campaign orders may also move another mobile Osa battery. Reuse the
+    // game's mobile column timing without adding it to the autonomous strategy planner.
+    int OrderedClass(std::size_t i) const {
+        if (!moves_on_) return -1;
+        if (move_class_[i] >= 0) return move_class_[i];
+        const auto& o = data_.theatre.objects[i];
+        if (!o.mobile || o.player || o.decoy || o.defence.system != "osa") return -1;
+        for (std::size_t j = 0; j < move_rules_.classes.size(); ++j) {
+            if (move_rules_.classes[j].id == "kub") return static_cast<int>(j);
+        }
+        return -1;
+    }
+
+    // Routine positional updates retain their strategic timing. Record a local
+    // road trip for the continuous session view, including when a trip changes mid-drive.
+    void LocalTrip(std::size_t i, const Vec3& from, const Vec3& to) {
+        const auto& o = data_.theatre.objects[i];
+        if (o.player || o.decoy || !o.mobile || (!o.defence.present && o.kind != ObjectKind::EwRadar)) return;
+        if (Dist2d(from, to) < 0.1) return;
+        UnitMove m;
+        m.object = static_cast<int>(i);
+        const auto* last = RoadTrip(i, now_h_);
+        double yaw = 0.;
+        m.from = last && last->arrive_h > now_h_ ? last->AtHour(now_h_, yaw) : from;
+        m.to = to;
+        m.start_h = m.depart_h = now_h_;
+        m.cls = OrderedClass(i);
+        m.AddPoint(m.from);
+        const double duration = m.cls >= 0 ? MarchHours(m.cls, m.from, to, now_h_, m) : Dist2d(m.from, to) / 21600.;
+        m.AddPoint(m.to);
+        m.arrive_h = m.ready_h = now_h_ + duration;
+        local_moves_[i] = std::move(m);
+    }
+
+    // A parent order translates its available mobile theatre objects together. Record each
+    // accepted leaf through the usual path, so replay does not need a second expansion.
+    bool MoveGroupNow(const UnitOrder& o, bool in_step) {
+        if (o.unit.empty()) return false;
+        command::OrderOfBattle standalone;
+        if (!ground_on_ && !command::LoadOrderOfBattle(data_.data_dir, "command/oob_pannonia.json", standalone)) return false;
+        const auto& tree = ground_on_ ? ground_war_.Data().ours.oob : standalone;
+        if (!tree.Find(o.unit)) return false;
+        Vec3 centre{};
+        std::vector<std::size_t> members;
+        for (std::size_t i = 0; i < truth_.size(); ++i) {
+            const ObjectState& st = truth_[i];
+            if (OrderedClass(i) < 0 || st.overrun || st.function <= 0.05 || st.march != 0) continue;
+            const auto* owner = tree.OwnerOfObject(data_.theatre.objects[i].id);
+            if (!owner || !tree.Under(owner->id, o.unit)) continue;
+            members.push_back(i);
+            centre = centre + st.pos;
+        }
+        if (members.empty()) return false;
+        const Vec3 shift = o.to - centre / static_cast<double>(members.size());
+        bool any = false;
+        for (const auto i : members) {
+            UnitOrder child = o;
+            child.unit = data_.theatre.objects[i].id;
+            child.to = truth_[i].pos + shift;
+            child.to.z = o.to.z;
+            if (any) child.key += "/" + child.unit;
+            if (MoveUnitNow(child, in_step)) any = true;
+        }
+        return any;
+    }
+
     // A move begun now on an order its unit heard (in_step: the order source's, at a whole hour of a step).
     bool MoveUnitNow(const UnitOrder& o, bool in_step) {
         if (!moves_on_ || o.key.empty() || move_keys_.count(o.key) > 0) return false;
         const int idx = data_.theatre.IndexOf(o.unit);
-        if (idx < 0) return false;
+        if (idx < 0) return MoveGroupNow(o, in_step);
         const std::size_t i = static_cast<std::size_t>(idx);
-        const int cls = move_class_[i];
+        const int cls = OrderedClass(i);
         ObjectState& st = truth_[i];
         if (cls < 0 || st.overrun || st.function <= 0.05 || st.march != 0) return false;
         move_keys_.insert(o.key);
@@ -2595,7 +2673,9 @@ private:
         m.heard_h = o.heard_h;
         m.start_h = now_h_;
         m.depart_h = now_h_ + c.pack_h;
+        m.AddPoint(m.from);
         m.arrive_h = m.depart_h + MarchHours(cls, m.from, m.to, m.depart_h, m);
+        m.AddPoint(m.to);
         m.ready_h = m.arrive_h + c.setup_h + c.checks_h;
         st.march = 1;
         moves_.push_back(m);
@@ -2771,6 +2851,7 @@ private:
     std::vector<Vec3> move_anchor_;             // by object: what its prepared positions are about (home, then its last order's place)
     std::vector<nav::Mobility> move_mobility_;  // by class: for the route service
     std::vector<UnitMove> moves_;
+    std::map<std::size_t, UnitMove> local_moves_;  // most recent unscheduled relocation per mobile site
     std::vector<int> active_moves_;             // moves_ not ended
     std::set<std::string> move_keys_;           // the orders' keys taken
     std::vector<Recorded> inbox_;               // a load's moves heard inside a step, at their hours
@@ -2939,7 +3020,7 @@ private:
                 ground_war_.TieOf(i) >= 0 || st.overrun || st.function <= 0.0) {
                 continue;
             }
-            if (moves_on_ && move_class_[i] >= 0) continue;  // it moves on its commander's order, or is lost with the ground (F4.2)
+            if (st.march != 0 || (moves_on_ && move_class_[i] >= 0)) continue;  // it moves on its commander's order, or is lost with the ground (F4.2)
             const double behind = BehindLine(i);
             if (behind >= 8000.0) continue;
             double best = 1e18;
@@ -2951,6 +3032,7 @@ private:
                     to = &q;
                 }
             }
+            const Vec3 prior = st.pos;
             if (to != nullptr) {
                 st.pos = *to;
             } else {
@@ -2958,6 +3040,7 @@ private:
                 st.pos += front_line_.InwardNormal(pl.along_m) * (8000.0 + std::max(0.0, o.relocate_m) - behind);
             }
             st.last_moved_h = now_h_;
+            LocalTrip(i, prior, st.pos);
             ++ground_air_.escapes;
             Log("ground", "the ground war", o.name + " moves back from the line of contact.", false);
         }
@@ -3998,7 +4081,7 @@ private:
             // A unit that moves on orders (F4.2): not while it is on a move; its own hops about where its last order put it,
             // inside the sector it stands in and as far from the line as its orders would keep it.
             const int cls = moves_on_ ? move_class_[i] : -1;
-            if (cls >= 0 && st.march != 0) continue;
+            if (st.march != 0) continue;
             const double every = player ? posture_.relocate_every_h : o.relocate_h;
             if (every <= 0.0 || now_h_ - st.last_moved_h < every || st.function <= 0.0) continue;
             const int sector_now = cls >= 0 ? front_line_.SectorOf(st.pos) : -1;
@@ -4015,7 +4098,9 @@ private:
                     if (Dist2d(q, st.pos) > 1.0 && BehindFront(q) >= keep_m && (cls < 0 || front_line_.SectorOf(q) == sector_now)) options.push_back(q);
                 }
                 if (!options.empty()) {
-                    st.pos = options[static_cast<std::size_t>(rng_.Index(static_cast<int>(options.size())))];
+                    const auto& next = options[static_cast<std::size_t>(rng_.Index(static_cast<int>(options.size())))];
+                    LocalTrip(i, st.pos, next);
+                    st.pos = next;
                     st.last_moved_h = now_h_;
                     if (tie >= 0) ground_air_.supply_reroutes += supply_.MoveEnd(data_, static_cast<int>(i), st.pos, truth_);
                 }
@@ -4030,6 +4115,7 @@ private:
                 if (player) {
                     MoveBattery(to);
                 } else {
+                    LocalTrip(i, st.pos, to);
                     st.pos = to;
                     st.last_moved_h = now_h_;
                     if (tie >= 0) ground_air_.supply_reroutes += supply_.MoveEnd(data_, static_cast<int>(i), st.pos, truth_);

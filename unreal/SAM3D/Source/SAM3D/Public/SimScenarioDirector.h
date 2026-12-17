@@ -187,6 +187,15 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<AActor>> NeighbourSites;
 	/** Each neighbour vehicle's place by the sim, and whether it stands on the level's ground yet. */
+	struct FSiteMember
+	{
+		FString Id;
+		FVector2D Offset;
+		int32 View;
+	};
+	TArray<FSiteMember> SiteMembers;
+	TArray<FSimViewPlace> SiteViews;
+	void DriveSites(USimWorldSubsystem* Sim);
 	TArray<FVector> NeighbourSiteAt;
 	TArray<bool> NeighbourSiteGrounded;
 	bool bNeighboursSpawned = false;

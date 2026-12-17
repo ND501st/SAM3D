@@ -22,6 +22,8 @@
 #include "SimCrewVoiceComponent.h"
 #include "SimPu12MastComponent.h"
 #include "SimBasicModels.h"
+#include "SimFleetBody.h"
+#include "Misc/App.h"
 #include "SimMapActor.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "SimViewComponent.h"
@@ -1449,7 +1451,6 @@ void ASimOsaVehicle::TakeMenuMouse(float& Dx, float& Dy)
 
 void ASimOsaVehicle::Drive(float DeltaSeconds, APlayerController* Pc)
 {
-	const double Dt = DeltaSeconds;
 	double Throttle = 0.0;
 	double Steer = 0.0;
 	bool bBrake = false;
@@ -1465,20 +1466,48 @@ void ASimOsaVehicle::Drive(float DeltaSeconds, APlayerController* Pc)
 		Throttle = AutoThrottle;
 	}
 	bBrake = bBrake || bAutoBrake;
-	if (bBrake || Throttle == 0.0)
+	USimWorldSubsystem* Sim = GetWorld()->GetSubsystem<USimWorldSubsystem>();
+	auto* Wheels = FindComponentByClass<USimFleetBody>();
+	simcore::nav::DriveLimits Limits{MaxSpeedMps, AccelerationMps2, BrakingMps2, TurnRateDegPerS, 4.1, 1.7};
+	if (Wheels && Wheels->HasSteering())
 	{
-		const double Decel = (bBrake ? BrakingMps2 : 0.5 * BrakingMps2) * Dt;
-		SpeedMps = FMath::Abs(SpeedMps) <= Decel ? 0.0 : SpeedMps - FMath::Sign(SpeedMps) * Decel;
+		Limits.wheelbase_m = Wheels->BaseMetres();
+		Limits.rear_offset_m = Wheels->RearOffsetMetres();
 	}
-	else
+	if (Sim && Sim->IsScenarioRunning())
 	{
-		SpeedMps = FMath::Clamp(SpeedMps + Throttle * AccelerationMps2 * Dt, -0.3 * MaxSpeedMps, MaxSpeedMps);
+		auto* Runner = Sim->GetScenarioRunner();
+		if (!Runner || Sim->IsCampaign() || Sim->IsBatteryLink() || Sim->IsMirrorOnly() || Runner->Def().battery_drive_own) return;
+		if (Sim->IsSimPaused()) { Runner->Drive({}, Limits); return; }
+#if WITH_DEV_AUTOMATION_TESTS
+		if (FApp::IsUnattended() && FParse::Param(FCommandLine::Get(), TEXT("SimDriveCheck")))
+		{
+			const double T = Runner->Time();
+			Throttle = T < 1. ? 0. : T < 6. ? 1. : T < 12. ? -1. : 0.;
+			Steer = T > 2. && T < 11. ? .55 : 0.;
+			bBrake = T >= 12.;
+			if (FMath::FloorToInt(T * 4.) != LastDriveLog)
+			{
+				LastDriveLog = FMath::FloorToInt(T * 4.);
+				const FVector Front = Wheels ? Wheels->ReadFrontWheels() : FVector::ZeroVector;
+				const auto P = Runner->UnitPosition();
+				UE_LOG(LogSAM3D, Log, TEXT("DriveCheck t=%.3f east=%.3f north=%.3f heading=%.3f speed=%.3f left=%.4f right=%.4f roll=%.4f wheels=%d"),
+					T, P.x, P.y, Runner->Def().unit_heading_deg, Runner->Driver().speed_mps,
+					Front.X, Front.Y, Front.Z, Wheels ? Wheels->CountGroup(1) : 0);
+			}
+		}
+#endif
+		Runner->Drive({Throttle, Steer, bBrake}, Limits);
+		SpeedMps = Runner->Driver().speed_mps;
+		if (Wheels) Wheels->DriverSteer(Runner->Driver().steer_rad);
+		return;
 	}
-	// Turn rate scales with speed (no turning on the spot), capped at the full-lock rate from 10 m/s.
-	const double SpeedFactor = FMath::Clamp(SpeedMps / 10.0, -1.0, 1.0);
-	HeadingDeg += Steer * TurnRateDegPerS * SpeedFactor * Dt;
-	const FRotator Heading(0.0, HeadingDeg, 0.0);
-	SetActorLocation(GetActorLocation() + Heading.Vector() * SpeedMps * 100.0 * Dt);
+	// A free preview has no runner. In this local frame yaw zero is +X.
+	FVector P = GetActorLocation();
+	double East = P.Y * .01, North = P.X * .01;
+	PreviewDriver.Advance(East, North, HeadingDeg, FMath::Min(.1, double(DeltaSeconds)), {Throttle, Steer, bBrake}, Limits);
+	SpeedMps = PreviewDriver.speed_mps;
+	SetActorLocation(FVector(North * 100., East * 100., P.Z));
 }
 
 void ASimOsaVehicle::FollowGround()
@@ -1501,31 +1530,27 @@ void ASimOsaVehicle::FollowGround()
 
 void ASimOsaVehicle::UpdateSim(USimWorldSubsystem* Sim)
 {
-	if (Sim->IsCampaign())
+	const auto* Runner = Sim->GetScenarioRunner();
+	if (!Runner) return;
+	const bool bOrdered = Sim->IsCampaign() || Sim->IsBatteryLink() || Sim->IsMirrorOnly() || Runner->Def().battery_drive_own;
+	FVector At = Sim->GetUnitLocation();
+	const FVector Here = GetActorLocation();
+	double Yaw = Sim->HeadingToYawDeg(At, Sim->GetUnitHeading());
+	const double T = Runner->Time();
+	if (bOrdered && LastDriveSample >= 0. && T > LastDriveSample && T > RoadPose.Time)
 	{
-		// The campaign moves the vehicle (the post's battery: its marches, its formation, the spot the commander chose):
-		// the hull follows the simulation's unit and never writes its own place back. Two writers made the Osa's place
-		// jump between the hull and the battery every frame, and the TZM beside it lose it and come alongside again and
-		// again (the owner's campaign, 27 Nov 2026).
-		// Its heading and whether it is halted are the simulation's too (MissionSession::SyncOsa, from the battery's
-		// vehicle): written from here, the hull's standing speed kept it "halted" all through a march, so the first
-		// halt's Qc was never cleared and the gyro never agreed with the new heading (the owner's campaign, 2 Dec 2026).
-		const FVector At = Sim->GetUnitLocation();
-		const FVector Here = GetActorLocation();
-		const FVector2D Moved(At.X - Here.X, At.Y - Here.Y);
-		const double Yaw = Sim->HeadingToYawDeg(At, Sim->GetUnitHeading());
-		if (Moved.Size() > 10.0 || FMath::Abs(FMath::FindDeltaAngleDegrees(HeadingDeg, Yaw)) > 0.05)  // 10 cm, or turned
-		{
-			HeadingDeg = Yaw;
-			SetActorLocation(FVector(At.X, At.Y, Here.Z));
-			FollowGround();
-		}
-		return;
+		const double Signed = FVector::DotProduct(FVector(At.X-RoadPose.End.X, At.Y-RoadPose.End.Y, 0.), FRotator(0., Yaw, 0.).Vector());
+		SpeedMps = FMath::Clamp(Signed * .01 / (T - LastDriveSample), -MaxSpeedMps, MaxSpeedMps);
 	}
-	// The sim unit sits about 3 m above the ground, where the antennas are.
-	Sim->SetUnitLocation(GetActorLocation() + GetActorUpVector() * 300.0);
-	Sim->SetUnitHeading(Sim->YawToHeadingDeg(GetActorLocation(), HeadingDeg));  // HeadingDeg is the Unreal yaw
-	Sim->SetSimInput(StoppedInput, FMath::Abs(SpeedMps) < StoppedBelowMps);
+	RoadPose.Sample(At, Yaw, T, Sim->GetRenderTimeSeconds(), LastDriveSample < 0. || Sim->IsSimPaused() || Sim->IsMirrorOnly());
+	LastDriveSample = T;
+	if (FVector::DistSquared2D(At, Here) > 1.e-6 || FMath::Abs(FMath::FindDeltaAngleDegrees(HeadingDeg, Yaw)) > .001)
+	{
+		HeadingDeg = Yaw;
+		SetActorLocation(FVector(At.X, At.Y, Here.Z));
+		FollowGround();
+	}
+	if (!bOrdered) Sim->SetSimInput(StoppedInput, FMath::Abs(SpeedMps) < StoppedBelowMps);
 }
 
 void ASimOsaVehicle::ConfigureForScenario(USimWorldSubsystem* Sim)
@@ -1546,6 +1571,14 @@ void ASimOsaVehicle::ConfigureForScenario(USimWorldSubsystem* Sim)
 		SetActorLocation(At - FVector(0.0, 0.0, 300.0));
 		FollowGround();
 		// (renamed first: the next switch makes them again under the same names)
+		if (OsaExterior)
+		{
+			TArray<USceneComponent*> Art;
+			OsaExterior->GetChildrenComponents(true, Art);
+			for (int32 I = Art.Num()-1; I >= 0; --I) if (IsValid(Art[I])) Art[I]->DestroyComponent();
+			OsaExterior->DestroyComponent();
+			OsaExterior = nullptr;
+		}
 		if (PostExterior != nullptr)
 		{
 			TArray<USceneComponent*> Art;
@@ -1569,6 +1602,7 @@ void ASimOsaVehicle::ConfigureForScenario(USimWorldSubsystem* Sim)
 		FeedbackSecondsLeft = 3.0f;
 	}
 	ConfiguredFor = Now;
+	LastDriveSample = -1.;
 	// The helper's level the scenario started with (the missions menu's choice, kept between missions).
 	AssistLevel = Sim->GetAssistLevel();
 	bAssist = AssistLevel == TEXT("guided") || AssistLevel == TEXT("hint") || AssistLevel == TEXT("demonstrate");
@@ -1577,11 +1611,21 @@ void ASimOsaVehicle::ConfigureForScenario(USimWorldSubsystem* Sim)
 	bIsPost = Sim->IsCommandPost();
 	if (!bIsPost)
 	{
+		if (!FParse::Param(FCommandLine::Get(), TEXT("SimPannoniaLegacy")) &&
+			FPaths::FileExists(FPaths::ProjectDir()/TEXT("../../build/placement/runtime/fleet_osa_9a33.motion")))
+		{
+			OsaExterior = NewObject<USceneComponent>(this);
+			OsaExterior->SetupAttachment(Root);
+			OsaExterior->ComponentTags.Add(TEXT("PlayerExterior"));
+			OsaExterior->RegisterComponent();
+			if (FSimBasicModels::Build(TEXT("osa_9a33"), OsaExterior) > 0) OsaExterior->SetVisibility(!bInCabin, true);
+			else { OsaExterior->DestroyComponent(); OsaExterior = nullptr; }
+		}
 		for (UStaticMeshComponent* Box : {Hull.Get(), Turret.Get(), SearchAntenna.Get()})
 		{
 			if (Box != nullptr)
 			{
-				Box->SetVisibility(!bInCabin);
+				Box->SetVisibility(!bInCabin && !OsaExterior);
 			}
 		}
 		Cabin->SetCabinHidden(false);
@@ -1679,6 +1723,11 @@ void ASimOsaVehicle::AnimateFromSim(const USimWorldSubsystem* Sim)
 		AntennaYaw = FRotator::NormalizeAxis(AntennaTrueAz - AzimuthFromNorth);
 	}
 	AntennaHinge->SetRelativeRotation(FRotator(-90.0 * (1.0 - Raised), AntennaYaw, 0.0));
+	if (OsaExterior)
+	{
+		if (auto* Rig = FindComponentByClass<USimFleetBody>())
+			Rig->CrewPose(AzimuthFromNorth - Sim->GetUnitHeading(), AntennaHinge->GetRelativeRotation());
+	}
 }
 
 void ASimOsaVehicle::HandleHotkeys(APlayerController* Pc, USimWorldSubsystem* Sim)
@@ -2128,9 +2177,10 @@ bool ASimOsaVehicle::SetInCabin(bool bEnter)
 	{
 		if (Outside != nullptr)
 		{
-			Outside->SetVisibility(!bEnter && !bIsPost);
+			Outside->SetVisibility(!bEnter && !bIsPost && !OsaExterior);
 		}
 	}
+	if (OsaExterior) OsaExterior->SetVisibility(!bEnter, true);
 	if (PostExterior != nullptr)
 	{
 		PostExterior->SetVisibility(!bEnter,true);
@@ -2834,9 +2884,10 @@ void ASimOsaVehicle::SetOutsideLook(bool bOutside)
 	{
 		if (Outside != nullptr)
 		{
-			Outside->SetVisibility(bOutside && !bIsPost);
+			Outside->SetVisibility(bOutside && !bIsPost && !OsaExterior);
 		}
 	}
+	if (OsaExterior) OsaExterior->SetVisibility(bOutside, true);
 	if (PostExterior != nullptr)
 	{
 		PostExterior->SetVisibility(bOutside,true);

@@ -392,6 +392,8 @@ void ASimScenarioDirector::ForgetScenarioActors()
 	}
 	NeighbourSites.Empty();
 	NeighbourSiteAt.Empty();
+	SiteMembers.Reset();
+	SiteViews.Reset();
 	NeighbourSiteGrounded.Empty();
 	bNeighboursSpawned = false;
 	bNeighbourFallbackPlaced = false;
@@ -456,6 +458,7 @@ void ASimScenarioDirector::Tick(float DeltaSeconds)
 		NextNeighbourGroundAt = TimeSinceBeginPlay + 1.0f;
 		GroundNeighbourSites(TimeSinceBeginPlay - NeighboursSpawnedAt >= 60.0f);
 	}
+	if (bNeighboursSpawned && Sim->IsCampaign()) DriveSites(Sim);
 	ShowStatus(Sim);
 	if (!MenuTestFolder.IsEmpty())
 	{
@@ -585,6 +588,44 @@ void ASimScenarioDirector::SpawnMissingEntityActors()
 	}
 }
 
+// One sample per battery, preserving each member's identity and offset through packing, travel and setup.
+void ASimScenarioDirector::DriveSites(USimWorldSubsystem* Sim)
+{
+	const auto* Session = Sim->GetCampaignSession();
+	const auto* Runner = Sim->GetScenarioRunner();
+	if (!Session || !Runner || !Session->Campaign()) return;
+	bool bViewsChanged = false, bTrip = false;
+	int32 LastView = INDEX_NONE;
+	simcore::Vec3 Centre{};
+	double Heading = 0.;
+	for (int32 I = 0; I < SiteMembers.Num(); ++I)
+	{
+		const FSiteMember& M = SiteMembers[I];
+		AActor* Site = NeighbourSites[I];
+		if (!IsValid(Site) || M.Id.IsEmpty() || !SiteViews.IsValidIndex(M.View)) continue;
+		if (LastView != M.View)
+		{
+			LastView = M.View;
+			bTrip = Session->SiteDrive(TCHAR_TO_UTF8(*M.Id), Centre, Heading);
+			if (!bTrip) continue;
+			const FVector View = Sim->ToUnreal(Runner->GroundEnu(Centre.x, Centre.y));
+			bViewsChanged |= !SiteViews[M.View].Location.Equals(View, .01);
+			SiteViews[M.View].Location = View;
+		}
+		if (!bTrip) continue;
+		const FVector At = Sim->ToUnreal(Runner->GroundEnu(Centre.x + M.Offset.X, Centre.y + M.Offset.Y));
+		if (NeighbourSiteAt[I].Equals(At, .01)) continue;
+		NeighbourSiteAt[I] = At;
+		FVector Ground, Normal;
+		const bool bGround = Sim->GroundAt(At, Ground, &Normal, Site);
+		NeighbourSiteGrounded[I] = bGround;
+		const FRotator Facing(0., Sim->HeadingToYawDeg(At, Heading), 0.);
+		const FRotator Pose = bGround ? FRotationMatrix::MakeFromXZ(Facing.Vector(), Normal).Rotator() : Facing;
+		Site->SetActorLocationAndRotation(bGround ? Ground : At, Pose);
+	}
+	if (bViewsChanged) Sim->SetViewPlaces(TEXT("Scenario"), TArray<FSimViewPlace>(SiteViews));
+}
+
 void ASimScenarioDirector::SpawnNeighbourSites(USimWorldSubsystem* Sim)
 {
 	const simcore::ScenarioRunner* Runner = Sim->GetScenarioRunner();
@@ -624,6 +665,7 @@ void ASimScenarioDirector::SpawnNeighbourSites(USimWorldSubsystem* Sim)
 		if (Visuals && !Group.IsEmpty()) Visuals->Register(Site, Group, Individual, UTF8_TO_TCHAR(Model.c_str()));
 		NeighbourSites.Add(Site);
 		NeighbourSiteAt.Add(At);
+		SiteMembers.Add(FSiteMember{Group, FVector2D::ZeroVector, Places.Num()});
 		// On a map's level its drawn ground at once (one ground, roadmap R5: the sim's GroundEnu is on it already).
 		FVector Ground;
 		const bool bOnMap = Sim->GetGroundMap() != nullptr && Sim->GroundAt(At, Ground, nullptr, Site);
@@ -636,7 +678,32 @@ void ASimScenarioDirector::SpawnNeighbourSites(USimWorldSubsystem* Sim)
 		return At;
 	};
 	const std::vector<std::pair<std::string, simcore::Vec3>> Fighting = Runner->NeighbourLaunchers();
-	for (const simcore::ScenarioNeighbour& Nb : Runner->Neighbours())
+	// Include other mobile sites in a nationwide session even when the scenario
+	// only described the immediate neighbourhood. Keep the runner's existing ids once.
+	auto Sites = Runner->Neighbours();
+	const auto* Session = Sim->GetCampaignSession();
+	if (Session && Session->Campaign())
+	{
+		const auto& War = *Session->Campaign();
+		const auto& Theatre = War.Data().theatre;
+		for (size_t K = 0; K < Theatre.objects.size(); ++K)
+		{
+			const auto& Obj = Theatre.objects[K];
+			if (!Obj.mobile || Obj.player || Obj.decoy || !Obj.defence.present || War.Truth()[K].overrun ||
+				War.Truth()[K].function <= .05 || Lib->SiteLayout(Obj.defence.system).empty()) continue;
+			bool bKnown = false;
+			for (const auto& Record : Sites) if (Record.id == Obj.id) { bKnown = true; break; }
+			if (bKnown) continue;
+			simcore::ScenarioNeighbour Extra;
+			Extra.id = Obj.id;
+			Extra.name = Obj.name;
+			Extra.system = Obj.defence.system;
+			Extra.position = simcore::airwar::MoveFrame(simcore::LocalFrame(Theatre.origin),
+				simcore::LocalFrame(Runner->Def().origin), War.Truth()[K].pos);
+			Sites.push_back(Extra);
+		}
+	}
+	for (const simcore::ScenarioNeighbour& Nb : Sites)
 	{
 		// An Osa battery that fights stands where its launchers fire from (the battery's combat formation); the others
 		// as their system's site.
@@ -644,6 +711,16 @@ void ASimScenarioDirector::SpawnNeighbourSites(USimWorldSubsystem* Sim)
 		const bool bNumbered = Runner->NeighbourFights(Nb.id);
 		if (bNumbered)
 		{
+			if (Session && Session->Campaign() && Nb.launchers <= 0)
+			{
+				const auto& War = *Session->Campaign();
+				const int Index = War.Data().theatre.IndexOf(Nb.id);
+				if (Index >= 0 && War.Truth()[static_cast<size_t>(Index)].march != 0)
+				{
+					for (const auto& P : Runner->TravellingMembers(Nb))
+						Layout.push_back({"osa_9a33", P - Nb.position});
+				}
+			}
 			for (const std::pair<std::string, simcore::Vec3>& L : Fighting)
 			{
 				if (L.first == Nb.id)
@@ -664,7 +741,9 @@ void ASimScenarioDirector::SpawnNeighbourSites(USimWorldSubsystem* Sim)
 			const double HeadingDeg = V.second.HorizontalLength() > 1.0 ? FMath::RadiansToDegrees(FMath::Atan2(V.second.x, V.second.y)) : 0.0;
 			// Same identity convention as NeighbourLaunchers and the neighbour event feed.
 			const FString Individual = bNumbered ? Group + TEXT("/") + FString::FromInt(++Ordinal) : FString();
+			const int32 Before = SiteMembers.Num();
 			Stand(V.first, Nb.position.x + V.second.x, Nb.position.y + V.second.y, HeadingDeg, Group, Individual);
+			if (SiteMembers.Num() > Before) SiteMembers.Last().Offset = FVector2D(V.second.x, V.second.y);
 		}
 		FSimViewPlace Place;
 		Place.Name = UTF8_TO_TCHAR(Nb.name.c_str());
@@ -682,6 +761,7 @@ void ASimScenarioDirector::SpawnNeighbourSites(USimWorldSubsystem* Sim)
 		Place.SizeM = 15.0;
 		Places.Add(Place);
 	}
+	SiteViews = Places;
 	Sim->SetViewPlaces(TEXT("Scenario"), MoveTemp(Places));
 	if (!Runner->Neighbours().empty() || !Runner->Scenery().empty())
 	{

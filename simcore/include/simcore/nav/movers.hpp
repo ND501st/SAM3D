@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "simcore/nav/routes.hpp"
+#include "simcore/nav/driving.hpp"
 
 namespace simcore {
 namespace nav {
@@ -59,6 +60,9 @@ struct Mover {
     bool ground_war = false;
     bool lit = true;               // its lights on at night (false: a column under blackout, roadmap C2)
 
+    // At a change of route, previous locations at one spacing behind the head, then two, etc.
+    std::vector<MapPoint> queue;
+
     double Length() const { return std::max(0, vehicles - 1) * spacing_m; }
 };
 
@@ -79,6 +83,43 @@ inline MapPoint PointAlong(const Route& r, double arc_m, double* heading_rad = n
     }
     return r.path.back();
 }
+// Follow the old trail on a change of route, including when the previous queue has not cleared.
+inline MapPoint QueuedPoint(const Mover& m, double arc, double& heading) {
+    if (arc >= 0.0 || m.route.path.size() < 2) return PointAlong(m.route, arc, &heading);
+    const auto& a = m.route.path.front();
+    if (!m.queue.empty() && m.spacing_m > 0.0) {
+        const double slot = std::min(-arc / m.spacing_m, static_cast<double>(m.queue.size()));
+        const auto k = std::min(static_cast<std::size_t>(slot), m.queue.size() - 1);
+        const auto& front = k == 0 ? a : m.queue[k - 1];
+        const auto& back = m.queue[k];
+        const double f = slot - static_cast<double>(k);
+        heading = std::atan2(front.east_m - back.east_m, front.north_m - back.north_m);
+        return {front.east_m + f * (back.east_m - front.east_m), front.north_m + f * (back.north_m - front.north_m)};
+    }
+    for (const auto& b : m.route.path) {
+        const double dx = b.east_m - a.east_m, dy = b.north_m - a.north_m;
+        const double len = std::hypot(dx, dy);
+        if (len <= 1e-6) continue;
+        heading = std::atan2(dx, dy);
+        return {a.east_m + dx * arc / len, a.north_m + dy * arc / len};
+    }
+    return a;
+}
+
+inline double DisplayArc(const Mover& m) {
+    if (m.route.time_s <= 0.0 || m.route.length_m <= 0.0) return m.arc_m;
+    const double ramp = std::min(30.0, 3.0 * m.route.length_m / m.route.time_s);
+    return EaseJourney(m.arc_m, m.route.length_m, ramp);
+}
+
+inline void RememberQueue(Mover& m) {
+    std::vector<MapPoint> tail;
+    double hdg = 0.0;
+    const double head = DisplayArc(m);
+    for (int i = 1; i < m.vehicles; ++i) tail.push_back(QueuedPoint(m, head - i * m.spacing_m, hdg));
+    m.queue.swap(tail);
+}
+
 inline double PathLength(const Route& r) {
     double s = 0.0;
     for (std::size_t i = 0; i + 1 < r.path.size(); ++i) s += std::hypot(r.path[i + 1].east_m - r.path[i].east_m, r.path[i + 1].north_m - r.path[i].north_m);

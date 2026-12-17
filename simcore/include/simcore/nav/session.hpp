@@ -409,16 +409,14 @@ public:
                 s.model = model;
                 s.moving = m.state == MoverState::Moving;
                 s.enemy = m.enemy;
-                const double arc = m.arc_m - i * m.spacing_m;
-                if (arc >= 0.0) {
-                    s.at = PointAlong(m.route, arc, &s.heading_rad);
-                } else {
-                    const MapPoint& p0 = m.route.path[0];
-                    const MapPoint& p1 = m.route.path[1];
-                    const double len = std::max(1e-6, std::hypot(p1.east_m - p0.east_m, p1.north_m - p0.north_m));
-                    s.at = {p0.east_m + (p1.east_m - p0.east_m) / len * arc, p0.north_m + (p1.north_m - p0.north_m) / len * arc};
-                    s.heading_rad = std::atan2(p1.east_m - p0.east_m, p1.north_m - p0.north_m);
-                }
+                const double arc = DisplayArc(m) - i * m.spacing_m;
+                s.at = QueuedPoint(m, arc, s.heading_rad);
+                // Aim the body along a wheelbase-sized chord at corners.
+                double ignored = 0.0;
+                const auto back = QueuedPoint(m, arc - 2.5, ignored);
+                const auto nose = QueuedPoint(m, arc + 2.5, ignored);
+                const double de = nose.east_m - back.east_m, dn = nose.north_m - back.north_m;
+                if (de * de + dn * dn > 0.01) s.heading_rad = std::atan2(de, dn);
                 out.push_back(s);
             }
         }

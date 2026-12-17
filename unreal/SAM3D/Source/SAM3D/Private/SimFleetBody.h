@@ -15,6 +15,14 @@ public:
         TArray<UStaticMeshComponent*>* Out, double ExistingSpin, bool bReview);
     virtual void TickComponent(float Delta, ELevelTick TickType, FActorComponentTickFunction* TickFunction) override;
     void ShowPose();
+    void DriverSteer(double Angle) { ManualSteer = Angle; bManual = true; }
+    void CrewPose(double Yaw, const FRotator& Antenna);
+    double BaseMetres() const { return (Front-Rear)*.01; }
+    double RearOffsetMetres() const { return -Rear*.01; }
+    bool HasSteering() const { return !bTracked && Front-Rear > 1.; }
+#if WITH_DEV_AUTOMATION_TESTS
+    FVector ReadFrontWheels() const;
+#endif
     // These points belong to rendered parts in world centimetres.
     bool CanPoseForEffect() const;
     bool PoseForEffect(const FVector& WorldLookAt, bool bLaunch, bool bPulse, FVector& OutOrigin);
@@ -44,6 +52,9 @@ private:
     FTransform LastPose;
     double Spin = 0;
     double Phase = 0;
+    double Front = -1.e9, Rear = 1.e9, SteerFrom = 0.;
+    double ManualSteer = 0., Steering = 0.;
+    bool bManual = false, bTracked = false, bCrew = false;
     bool bHasPose = false;
     bool bDisplay = false;
     bool bCargo = false;

@@ -285,6 +285,12 @@ int32 USimFleetBody::Attach(const FString& Key, USceneComponent* Parent, UMateri
         {
             FJoint& J=Main->Joints.AddDefaulted_GetRef();
             J.Part=C; J.Centre=Info.Centre; J.Radius=Info.Radius; J.Kind=Info.Kind;
+            if (Info.Kind==1)
+            {
+                Main->Front=FMath::Max(Main->Front,J.Centre.X);
+                Main->Rear=FMath::Min(Main->Rear,J.Centre.X);
+            }
+            Main->bTracked |= Info.Kind==4;
             J.Path=Info.Path;
             J.Edge=Info.Edge;
             if (J.Kind==4)
@@ -294,6 +300,20 @@ int32 USimFleetBody::Attach(const FString& Key, USceneComponent* Parent, UMateri
             }
         }
     }
+    if (Main->HasSteering())
+    {
+        // Use the centre of the fixed axles as the virtual rear pivot. The front
+        // two axles of an eight-wheeler steer, each over its own radius.
+        Main->SteerFrom=Main->Rear+.6*(Main->Front-Main->Rear);
+        double Sum=0.;
+        int32 Fixed=0;
+        for (const FJoint& J : Main->Joints)
+        {
+            if (J.Kind==1 && J.Centre.X<=Main->SteerFrom) { Sum+=J.Centre.X; ++Fixed; }
+        }
+        if (Fixed) Main->Rear=Sum/Fixed;
+    }
+    Main->AddTickPrerequisiteActor(Host);
     Main->SetComponentTickEnabled(!bReview && !Main->Joints.IsEmpty());
     return Set->Num();
 }
@@ -305,16 +325,73 @@ void USimFleetBody::TickComponent(float Delta, ELevelTick TickType, FActorCompon
     Advance(Delta);
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
+// Read the animated components themselves. Using the axle vector avoids Euler flips when the wheel rolls.
+FVector USimFleetBody::ReadFrontWheels() const
+{
+    FVector Sample=FVector::ZeroVector;
+    for (const FJoint& J : Joints)
+    {
+        if (J.Kind!=1 || FMath::Abs(J.Centre.X-Front)>1. || !J.Part.IsValid()) continue;
+        const FQuat Q=J.Part->GetRelativeTransform().GetRotation();
+        const FVector Axle=Q.RotateVector(FVector::RightVector);
+        const double Turn=FMath::Atan2(-Axle.X,Axle.Y);
+        if (J.Centre.Y<0.) Sample.X=Turn;
+        else
+        {
+            Sample.Y=Turn;
+            const FVector Up=Q.RotateVector(FVector::UpVector);
+            Sample.Z=FMath::Atan2(Up.X*Axle.Y-Up.Y*Axle.X,Up.Z);
+        }
+    }
+    return Sample;
+}
+#endif
+
+void USimFleetBody::CrewPose(double Yaw, const FRotator& Antenna)
+{
+    bCrew=true;
+    for (const FJoint& J : Joints)
+    {
+        auto* Part=J.Part.Get();
+        if (!Part) continue;
+        if (J.Kind==3) Part->SetRelativeRotation(FRotator(0.,Yaw,0.));
+        if (J.Kind==2)
+        {
+            FRotator Local=Antenna;
+            if (Part->GetAttachParent()==GetAttachParent()) Local.Yaw+=Yaw;
+            Part->SetRelativeRotation(Local);
+        }
+    }
+}
+
 void USimFleetBody::Advance(double Delta)
 {
     if (!GetAttachParent()) return;
     const FTransform Now=GetAttachParent()->GetComponentTransform();
+    if (GetOwner() && GetOwner()->IsHidden()) { bHasPose=false; return; }
     const bool bMoved=bHasPose && !Now.Equals(LastPose,1.e-6);
     const bool bContinuous=bMoved && FVector::DistSquared(Now.GetLocation(),LastPose.GetLocation())<2500.*2500.;
     if (Glow>0)
     {
         Glow=FMath::Max(0.,Glow-Delta);
         SetGlow(float(Glow/.12));
+    }
+    // Infer road-wheel angle in the vehicle's own axes, independent of the map projection.
+    // At 20 Hz several rendered frames can share one pose. Hold steering across those frames.
+    const double Base=Front-Rear;
+    if (!bTracked && Base>1.)
+    {
+        if (bManual) Steering=ManualSteer;
+        else if (!bHasPose || (bMoved && !bContinuous)) Steering=0.;
+        else if (bContinuous)
+        {
+            const FVector Chord=Now.GetLocation()-LastPose.GetLocation();
+            const double Forward=.5*(Now.InverseTransformVector(Chord).X+LastPose.InverseTransformVector(Chord).X);
+            const double Yaw=FMath::DegreesToRadians(FMath::FindDeltaAngleDegrees(LastPose.Rotator().Yaw,Now.Rotator().Yaw));
+            const double Target=FMath::Abs(Forward)>.01 ? FMath::Atan(Base*Yaw/Forward) : 0.;
+            Steering=FMath::Clamp(Target,-.58,.58);
+        }
     }
     Phase=FMath::Fmod(Phase+Delta,5.);
     for (FJoint& J : Joints)
@@ -323,19 +400,24 @@ void USimFleetBody::Advance(double Delta)
         if (!Part) continue;
         if (J.Kind==1 || J.Kind==4)
         {
-            if (!bContinuous) continue;
-            // Each wheel follows its own signed arc through turns. Work in unscaled centimetres.
-            const FVector Difference=Now.TransformPosition(J.Centre)-LastPose.TransformPosition(J.Centre);
-            const double Travel=.5*(Now.InverseTransformVector(Difference).X+LastPose.InverseTransformVector(Difference).X);
+            const bool bTurns=HasSteering() && J.Centre.X>SteerFrom;
+            if (!bContinuous && !(bTurns && bManual)) continue;
+            const FVector Difference=bContinuous ? Now.TransformPosition(J.Centre)-LastPose.TransformPosition(J.Centre) : FVector::ZeroVector;
+            const FVector Local=.5*(Now.InverseTransformVector(Difference)+LastPose.InverseTransformVector(Difference));
             if (J.Kind==4)
             {
-                J.Angle=FMath::Fmod(J.Angle-Travel/FMath::Max(1.,J.Radius),1.);
+                J.Angle=FMath::Fmod(J.Angle-Local.X/FMath::Max(1.,J.Radius),1.);
                 Links(J);
                 continue;
             }
-            J.Angle=FMath::Fmod(J.Angle+Travel/J.Radius,2.*UE_DOUBLE_PI);
-            Part->SetRelativeRotation(FQuat(FVector::RightVector,J.Angle));
+            // Inside wheel steers more tightly. A positive turn goes toward local +Y.
+            const double Curvature=bTurns ? FMath::Tan(Steering)/Base : 0.;
+            const double Steer=FMath::Atan2((J.Centre.X-Rear)*Curvature,FMath::Max(.25,1.-J.Centre.Y*Curvature));
+            const double Travel=Local.X*FMath::Cos(Steer)+Local.Y*FMath::Sin(Steer);
+            J.Angle=FMath::Fmod(J.Angle+Travel/FMath::Max(1.,J.Radius),2.*UE_DOUBLE_PI);
+            Part->SetRelativeRotation(FQuat(FVector::UpVector,Steer)*FQuat(FVector::RightVector,J.Angle));
         }
+        else if (bCrew && (J.Kind==2 || J.Kind==3)) continue;
         else if (J.Kind==2 && (bDisplay || Spin!=0))
         {
             J.Angle=bDisplay ? Phase*2.*UE_DOUBLE_PI/5. : FMath::Fmod(J.Angle+FMath::DegreesToRadians(Spin)*Delta,2.*UE_DOUBLE_PI);

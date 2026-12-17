@@ -259,7 +259,10 @@ bool FSimBatteryLinkTest::RunTest(const FString& Parameters)
 			bExterior = bExterior || (C->GetName() == TEXT("PostExterior") && IsValid(C) && !C->IsBeingDestroyed());
 		}
 		TestFalse(TEXT("without the post's exterior"), bExterior);
-		TestNull(TEXT("without the post's animation rig"), Car->FindComponentByClass<USimFleetBody>());
+		if (auto* Returning = Car->FindComponentByClass<USimFleetBody>())
+		{
+			TestTrue(TEXT("the Osa has its own six wheel rig"), Returning->CountGroup(1) == 6);
+		}
 	}
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);

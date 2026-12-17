@@ -29,6 +29,18 @@ Generate the [70 ground models](GROUND_FLEET.md) and [their animation files](STU
 
 The staging tool checks each rig against its meshes and each stage file against its rig. The manifest includes 75 meshes, 70 motion files, 70 stage files and four material and texture packages, plus the separate PU-12M mast rig from the source checkout. A missing file or mismatched export stops staging. The fleet path is enabled by default. The legacy flag also disables the generated scenery.
 
+### Driving and campaign movement
+
+Sit in the driver's seat in a manually driven mission. W accelerates forward and S requests reverse. Holding the opposite key brakes to zero, pauses briefly and then engages the other direction. A and D steer. Release them to centre the steering, release the pedal to coast, or hold Space to brake. Walking and the free camera keep their own controls. Campaign, linked and remote vehicles follow the simulation so camera input cannot displace them.
+
+Simcore advances the driver's signed speed and steering in fixed steps. The exterior rig supplies the wheelbase and the centre of the fixed axles. Unreal draws between snapshots, converts compass headings through the map projection and rolls the wheels or tracks from the distance travelled on each side. A vehicle returning from a road job keeps its callsign and model.
+
+- Use `MissionSession::DirectColumns(id, side, to)` for a column, regiment or parent represented among the current ground units. Destinations are session-local east and north in metres. Group orders move the centre of the column heads and preserve their spacing. The next strategic redeployment takes precedence. The campaign continues to simulate distant formations at its normal level of detail.
+- Use `MissionSession::DirectSites(id, to, key)` in the same coordinates, or `AirCampaign::MoveUnit(id, to, key)` in theatre coordinates, to direct a mobile site or an owning command group. Give each order a unique key. A direct site ID takes precedence. The campaign records accepted members separately for replay. Busy, overrun, disabled, decoy and player sites are skipped. Existing campaign movement settings still apply.
+- Send battery 22 with `MoveUnit("osa_22", destination, "demo-single")`, then the other available members with `MoveUnit("sam_15", destination, "demo-group")`. Explicit Osa orders use the existing mobile column travel schedule. Routine relocations also retain a journey for display. The individual models keep their formation offsets from the battery centre. There is no individual obstacle avoidance or traffic control at junctions.
+
+Run the simcore tests filtered by `driving:` for gear changes, wheel paths, fixed-step playback, group orders, rerouting and campaign replay. In an unattended development build, `-SimDriveCheck` with the dynamic campaign test mission and the driver's seat runs a forward turn, reverse turn and brake. The `DriveCheck` lines contain metres, compass degrees, signed m/s, both front steering angles and right-wheel roll in radians read from the actual mesh components. Run `SAM3D.Fleet.Driving` and `SAM3D.PU12M` for interpolation, vehicle changes and the mast.
+
 ### Effects on the placed vehicles
 
 The scenario director registers each live site launcher and gun with the effects world as it places the actor. Display rigs, transports, radars and unrelated scenery stay outside the list. Level and scenario changes clear the list. A feed rewind restarts each group's independent animation order.

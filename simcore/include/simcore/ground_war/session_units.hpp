@@ -277,7 +277,7 @@ public:
                 const double al = std::hypot(u.along.x, u.along.y);
                 Deploy(nm, u.place, al > 1e-9 ? MapPoint{u.along.x / al, u.along.y / al} : MapPoint{1.0, 0.0}, t_s);
                 nav.AddMover(nm, u.model);
-                held_.push_back({u.id, u.side, u.place, true});
+                held_.push_back({u.id, u.side, u.place, true, u.regiment});
                 ++made_;
                 continue;
             }
@@ -308,7 +308,31 @@ public:
         Side side = Side::Ours;
         Vec3 place;     // where it was last sent (the session's frame)
         bool nearby = false;
+        std::string regiment;
     };
+    // Explicit session order, even for displacements below the strategic line's noise threshold.
+    // The next actual strategic redeployment supersedes it. A parent translates the group as a whole.
+    std::size_t Direct(const std::string& id, Side side, const command::OrderOfBattle& oob, const Vec3& to,
+                       nav::SessionNav& nav, double t_s, bool night = false) {
+        if (id.empty()) return 0;
+        std::vector<nav::Mover*> column;
+        Vec3 centre{};
+        for (const Held& h : held_) {
+            if (h.side != side || !h.nearby || (h.id != id && h.regiment != id && !oob.Under(h.regiment, id))) continue;
+            auto* m = nav.GetMovers().Find(h.id);
+            if (!m || m->vehicles < 1 || m->state == nav::MoverState::BrokenDown) continue;
+            const auto p = nav::PointAlong(m->route, nav::DisplayArc(*m));
+            centre = centre + Vec3{p.east_m, p.north_m, 0.0};
+            column.push_back(m);
+        }
+        if (column.empty()) return 0;
+        const Vec3 shift = to - centre / static_cast<double>(column.size());
+        for (auto* m : column) {
+            const auto p = nav::PointAlong(m->route, nav::DisplayArc(*m));
+            March(*m, nav, Vec3{p.east_m, p.north_m, 0.0} + shift, t_s, night);
+        }
+        return column.size();
+    }
     const std::vector<Held>& All() const { return held_; }
 
     static constexpr double kSpacingM = 50.0;  // between vehicles, as a column's 25-50 m (fm_100_2_1_1984 p. 5-3) and in line
@@ -346,7 +370,7 @@ private:
     // From where its head is to `to`: on the roads for the ground war's column, straight across country when short or when
     // the roads have no way.
     void March(nav::Mover& m, const nav::SessionNav& nav, const Vec3& to, double t_s, bool night) {
-        const MapPoint from = nav::PointAlong(m.route, m.arc_m);
+        const MapPoint from = nav::PointAlong(m.route, nav::DisplayArc(m));
         const MapPoint dest{to.x, to.y};
         const double straight = std::hypot(dest.east_m - from.east_m, dest.north_m - from.north_m);
         nav::Route r;
@@ -373,6 +397,7 @@ private:
             r.length_m = s.length_m;
             r.time_s = s.time_s;
         }
+        nav::RememberQueue(m);
         m.route = r;
         m.arc_m = 0.0;
         m.moved_s = 0.0;

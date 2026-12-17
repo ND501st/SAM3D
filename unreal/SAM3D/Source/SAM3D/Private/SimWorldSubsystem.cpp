@@ -2707,6 +2707,7 @@ void USimWorldSubsystem::ResetEntityCache()
 	EntityCachePrev.Reset();
 	EntityIndex.Reset();
 	GoneEntities.Reset();
+	GroundIdentities.Reset();
 	EntityCacheFrame = MAX_uint64;
 	bEntityCacheDirty = true;
 	AircraftLooks.Reset();
@@ -2974,8 +2975,11 @@ void USimWorldSubsystem::BuildEntityList(const simcore::World& InWorld, TArray<F
 			{
 				const simcore::em::ViewVehicle& V = X->battery[static_cast<size_t>(I)];
 				// On its ground point (roadmap R5): the row's position is where its antennas are.
-				FSimEntityState S = MakeState(GroundIdBase + I, UTF8_TO_TCHAR(V.id.c_str()), false, true, V.ground, simcore::Vec3{});
-				S.Rotation = FRotator(0.0, V.heading_deg, 0.0);
+				// A vehicle can leave on a road job and later rejoin. Never lend its rig to the next row.
+				const FString Name = ToF(V.id);
+				const int32 Id = GroundIdentities.FindOrAdd(Name, GroundIdBase + GroundIdentities.Num());
+				FSimEntityState S = MakeState(Id, Name, false, true, V.ground, simcore::Vec3{});
+				S.Rotation = FRotator(0.0, HeadingToYawDeg(S.Location, V.heading_deg), 0.0);
 				S.bIsGround = true;
 				S.bFriendly = true;
 				S.Kind = UTF8_TO_TCHAR(V.kind.c_str());
@@ -3023,7 +3027,7 @@ void USimWorldSubsystem::BuildEntityList(const simcore::World& InWorld, TArray<F
 		{
 			FSimEntityState S = MakeState(VisitorIdBase + V.index, ToF(V.from.empty() ? V.id : V.from), false, true, V.position,
 				simcore::Vec3{});
-			S.Rotation = FRotator(0.0, V.heading_deg, 0.0);
+			S.Rotation = FRotator(0.0, HeadingToYawDeg(S.Location, V.heading_deg), 0.0);
 			S.bIsGround = true;
 			S.Kind = TEXT("visitor");
 			S.bFriendly = true;
@@ -3037,7 +3041,7 @@ void USimWorldSubsystem::BuildEntityList(const simcore::World& InWorld, TArray<F
 		for (const simcore::ScenarioRunner::WorldMover& V : Runner->MoversInView())
 		{
 			FSimEntityState S = MakeState(MoverIdBase + V.id, ToF(V.mover), false, true, V.position, simcore::Vec3{});
-			S.Rotation = FRotator(0.0, V.heading_deg, 0.0);
+			S.Rotation = FRotator(0.0, HeadingToYawDeg(S.Location, V.heading_deg), 0.0);
 			S.bIsGround = true;
 			S.Kind = ToF(V.kind);
 			S.bFriendly = !V.enemy;
@@ -4084,4 +4088,3 @@ TArray<FString> USimWorldSubsystem::GetDocumentLines(const FString& Document) co
 	}
 	return Out;
 }
-

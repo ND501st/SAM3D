@@ -61,6 +61,7 @@
 #include "simcore/instructor.hpp"
 #include "simcore/launcher.hpp"
 #include "simcore/battery.hpp"
+#include "simcore/nav/driving.hpp"
 #include "simcore/battery_fire.hpp"
 #include "simcore/c2_sources.hpp"
 #include "simcore/command_post.hpp"
@@ -276,6 +277,18 @@ public:
         UpdateVoice();
         UpdateOsaNet();
         UpdateIntercomCheck();
+        if (driving_ && !def_.battery_drive_own) {
+            Vec3 p = UnitPosition();
+            double heading = def_.unit_heading_deg;
+            const double old_ground = GroundEnu(p.x, p.y).z;
+            driver_.Advance(p.x, p.y, heading, dt, pedals_, limits_);
+            p.z += GroundEnu(p.x, p.y).z - old_ground;
+            SetUnitPosition(p);
+            SetUnitHeading(heading);
+            console_.equipment.SetInput("vehicle_stopped", std::abs(driver_.speed_mps) <= 0.1);
+            if (driver_.speed_mps == 0.0 && driver_.steer_rad == 0.0 && pedals_.throttle == 0.0 &&
+                pedals_.steering == 0.0 && !pedals_.brake) driving_ = false;
+        }
         UpdateBattery(dt);
         clock_.Lap(StepProfile::Crew);
         StepNav(dt);
@@ -424,6 +437,15 @@ public:
     int Launches() const { return launches_; }
     // Designations the NPC commander passed on with a digit wrong (roadmap 7.2).
     int DesignationSlips() const { return designation_slips_; }
+
+    void Drive(const nav::Pedals& input, const nav::DriveLimits& limits) {
+        if (def_.battery_drive_own) return;
+        pedals_ = input;
+        limits_ = limits;
+        if (input.throttle != 0.0 || input.steering != 0.0 || input.brake) driving_ = true;
+    }
+    bool Driving() const { return driving_; }
+    const nav::RoadDriver& Driver() const { return driver_; }
 
     const ScenarioDef& Def() const { return def_; }
     // The session's sky (roadmap R7, light.hpp): the scenario's clock and the light of its sun now, which the TV, the
@@ -10602,6 +10624,27 @@ public:
         }
         return true;
     }
+    // The same numbered vehicles arrive at a new stand. Keep their existing identities.
+    void ParkNeighbour(const std::string& id, const Vec3& at) {
+        for (auto& n : def_.neighbours) {
+            if (n.id != id) continue;
+            n.position = at;
+            if (neighbour_fire_) {
+                auto layout = n;
+                layout.launchers = 4;
+                const auto places = NeighbourLauncherPlaces(layout);
+                for (std::size_t k = 0; k < places.size(); ++k) {
+                    if (auto* s = neighbour_fire_->Find(id + "/" + std::to_string(k + 1))) s->position = places[k];
+                }
+            }
+            return;
+        }
+    }
+    std::vector<Vec3> TravellingMembers(ScenarioNeighbour n) const {
+        n.launchers = 4;
+        return NeighbourLauncherPlaces(n);
+    }
+
     // 21.6: a fighting neighbour's strength as the war leaves it (MissionSession::FollowOurNeighbours): its working
     // launchers, those past them withdrawn from its fire and those back from repair set up again in its formation, and
     // its missiles ready shared among them (-1: the shooters keep their own; one set up again gets its share of the
@@ -13056,6 +13099,7 @@ private:
         } else if (console_.equipment.HasInput("vehicle_stopped") && !console_.equipment.GetInput("vehicle_stopped")) {
             w.speed_mps = 5.0;  // on the move with no battery to say how fast: a speed to run the engine by
         }
+        if (driving_) w.speed_mps = std::abs(driver_.speed_mps);
         w.dark = light_.dark;
         if (fuel_) w.fuel_l = fuel_->LevelL();
         return w;
@@ -13353,6 +13397,10 @@ private:
     int designations_made_ = 0;
     int plots_made_ = 0;
     CommandPost::PlotResult last_plot_;
+    nav::RoadDriver driver_;
+    nav::Pedals pedals_;
+    nav::DriveLimits limits_;
+    bool driving_ = false;
     ScenarioDef def_;
     ConsoleData console_;
     RidgeTerrain ground_;  // the scenario's flat ground and its ridges

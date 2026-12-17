@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "SimRoadPose.h"
 #include "SimEntityActor.generated.h"
 
 class USceneComponent;
@@ -95,9 +96,11 @@ private:
 	bool bDarkened = false;
 
 	/** The ground trace: when and from where it was last made, and the ground's offset from there. */
+	FSimRoadPose RoadPose;
 	double LastGroundTraceSeconds = -1.0;
 	FVector LastGroundTraceFrom = FVector::ZeroVector;
 	FVector GroundOffset = FVector::ZeroVector;
+	FVector GroundNormal = FVector::UpVector;
 
 	UPROPERTY()
 	TObjectPtr<UStaticMesh> BoxMesh;

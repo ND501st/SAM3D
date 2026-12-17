@@ -218,7 +218,7 @@ int32 FSimBasicModels::Build(const FString& ModelId, USceneComponent* Parent, TA
 		const bool bReview = FParse::Param(FCommandLine::Get(), TEXT("FleetMotionReview")) &&
 			FParse::Param(FCommandLine::Get(), TEXT("FleetReview"));
 		const bool bStudio = FParse::Param(FCommandLine::Get(), TEXT("FleetStudioReview")) && Parent->ComponentHasTag(TEXT("StudioDisplay"));
-		if (!Override && Owner && (bReview || bStudio || Parent == Owner->GetRootComponent() || ModelId==TEXT("pu12m")))
+		if (!Override && Owner && (bReview || bStudio || Parent == Owner->GetRootComponent() || ModelId==TEXT("pu12m") || Parent->ComponentHasTag(TEXT("PlayerExterior"))))
 		{
 			const int32 Count = USimFleetBody::Attach(FleetKey, Parent, Paint, OutParts, Model->antenna_rpm * 6., bReview || bStudio);
 			if (Count) return Count;

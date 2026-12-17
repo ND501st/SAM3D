@@ -133,6 +133,10 @@ bool ASimEntityActor::UseVehicleModel(const FString& Kind)
 		}
 		return true;
 	}
+	const FString RoadModel = Kind == TEXT("reload") ? TEXT("tzm_9t217") : Kind == TEXT("fuel") ? TEXT("atz_38") : TEXT("");
+	if (!RoadModel.IsEmpty() && !FParse::Param(FCommandLine::Get(), TEXT("SimPannoniaLegacy")) &&
+		FPaths::FileExists(FPaths::ProjectDir() / TEXT("../../build/placement/runtime") / (TEXT("fleet_") + RoadModel + TEXT(".motion"))) &&
+		UseBasicModel(RoadModel)) return true;
 	const TCHAR* Path = Kind == TEXT("reload") ? TEXT("/Game/SAM3D/Vehicles/SM_TZM_9T217.SM_TZM_9T217")
 		: Kind == TEXT("fuel") ? TEXT("/Game/SAM3D/Vehicles/SM_ATZ_38_131.SM_ATZ_38_131")
 		: Kind == TEXT("command_post") ? TEXT("/Game/SAM3D/Vehicles/SM_PU12M.SM_PU12M")
@@ -164,7 +168,7 @@ FVector ASimEntityActor::GroundBelow(const FVector& At, const USimWorldSubsystem
 	// One ground (roadmap R5): on a map's level the map's drawn ground at this east and north, the very triangles the sim
 	// samples, so a battery row's ground point is already on it.
 	FVector Ground;
-	if (Sim.GetGroundMap() != nullptr && Sim.GroundAt(At, Ground, nullptr, this))
+	if (Sim.GetGroundMap() != nullptr && Sim.GroundAt(At, Ground, &GroundNormal, this))
 	{
 		return Ground;
 	}
@@ -178,7 +182,8 @@ FVector ASimEntityActor::GroundBelow(const FVector& At, const USimWorldSubsystem
 		LastGroundTraceSeconds = Now;
 		LastGroundTraceFrom = At;
 		GroundOffset = FVector::ZeroVector;
-		if (Sim.GroundAt(At, Ground, nullptr, this))
+		GroundNormal = FVector::UpVector;
+		if (Sim.GroundAt(At, Ground, &GroundNormal, this))
 		{
 			GroundOffset = Ground - At;
 		}
@@ -285,6 +290,7 @@ void ASimEntityActor::Tick(float DeltaSeconds)
 	{
 		if (bReportedInactive)
 		{
+			RoadPose.Time = -1.;
 			// Back in the list: a mover come into sight again, a visitor come back.
 			bReportedInactive = false;
 			SetActorHiddenInGame(false);
@@ -305,13 +311,15 @@ void ASimEntityActor::Tick(float DeltaSeconds)
 			}
 		}
 #endif
-		// Drawn at the render time, between sim steps: carried on by its velocity (ground vehicles stand still in a step).
 		FVector At = Sim->GetRenderLocation(*State);
+		FRotator Facing = State->Rotation;
 		if (State->bIsGround)
 		{
+			RoadPose.Sample(At, Facing.Yaw, State->SimTimeSeconds, Sim->GetRenderTimeSeconds(), Sim->IsSimPaused() || Sim->IsMirrorOnly());
 			At = GroundBelow(At, *Sim);
+			if (GroundNormal.Z > .15) Facing = FRotationMatrix::MakeFromXZ(Facing.Vector(), GroundNormal).Rotator();
 		}
-		SetActorLocationAndRotation(At, State->Rotation);
+		SetActorLocationAndRotation(At, Facing);
 		if (!State->bIsGround && !State->bIsMissile && ModelParts.Num()==1 && ModelParts[0] && ModelParts[0]->GetStaticMesh())
 		{
 			const auto* Camera = UGameplayStatics::GetPlayerCameraManager(this,0);

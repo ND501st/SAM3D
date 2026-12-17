@@ -551,6 +551,36 @@ public:
         CpAcrossCountry(col);
     }
     double RegimentOverlandS() const { return cp_overland_s_; }
+    // Local ENU. Session vehicle columns can be directed singly, by regiment or by a parent in the campaign tree.
+    std::size_t DirectColumns(const std::string& id, groundwar::Side side, const Vec3& to) {
+        if (!units_.Started() || !campaign_ || !campaign_->Ground() || !runner_ || !runner_->MutableNav()) return 0;
+        const auto& d = campaign_->Ground()->Data();
+        const auto& oob = side == groundwar::Side::Ours ? d.ours.oob : d.enemy.oob;
+        return units_.Direct(id, side, oob, to, *runner_->MutableNav(), runner_->Time(), runner_->LightNow().dark);
+    }
+
+    // Site or parent id, in session metres. Child orders are logged individually by AirCampaign.
+    bool DirectSites(const std::string& id, const Vec3& to, const std::string& key) {
+        return campaign_ && runner_ && campaign_->MoveUnit(id, ToTheatre(to), key);
+    }
+
+    // Continuous display between coarse strategic steps. Both frames are local ENU.
+    bool SiteDrive(const std::string& id, Vec3& at, double& heading) const {
+        if (!campaign_ || !runner_) return false;
+        const int idx = campaign_->Data().theatre.IndexOf(id);
+        if (idx < 0) return false;
+        const double h = h0_ + runner_->Time() / 3600.0;
+        const auto* trip = campaign_->RoadTrip(static_cast<std::size_t>(idx), h);
+        if (!trip) return false;
+        double hdg = 0.;
+        const Vec3 p = trip->AtHour(h, hdg);
+        at = FromTheatre(p);
+        const double rad = DegToRad(hdg);
+        const auto nose = FromTheatre(p + Vec3{std::sin(rad) * 5., std::cos(rad) * 5., 0.});
+        heading = RadToDeg(std::atan2(nose.x - at.x, nose.y - at.y));
+        return true;
+    }
+
     const airwar::AirCampaign* Campaign() const { return campaign_.get(); }
     airwar::AirCampaign* MutableCampaign() { return campaign_.get(); }
     const airwar::LivePackages* Packages() const { return live_.get(); }
@@ -2660,13 +2690,20 @@ private:
         const bool quiet = !(live_ && live_->Active());
         for (OurNeighbour& n : nb_) {
             const airwar::ObjectState& st = campaign_->Truth()[n.index];
-            const int fit = NeighbourFit(n, st);
+            const double h = h0_ + runner_->Time() / 3600.0;
+            const auto* trip = campaign_->RoadTrip(n.index, h);
+            const bool travelling = trip && h < trip->arrive_h;
+            if (trip && !travelling && st.march == 0 && (FromTheatre(st.pos) - n.at).HorizontalLength() > .1) {
+                n.at = FromTheatre(st.pos);
+                runner_->ParkNeighbour(n.object, n.at);
+            }
+            const int fit = travelling ? 0 : NeighbourFit(n, st);
             const int stock = st.missiles < 0 ? -1 : std::min(kNeighbourMissiles, st.missiles);
             const int have = runner_->NeighbourMissiles(n.object);
             // What its fit launchers can hold of the stock (six each) against what they hold.
             const bool restock = quiet && stock >= 0 && have >= 0 && std::min(stock, 6 * fit) != have;
             const Vec3 now = FromTheatre(st.pos);
-            const bool gone = st.march != 0 || std::hypot(now.x - n.at.x, now.y - n.at.y) > kNeighbourMovedM;
+            const bool gone = travelling || st.march != 0 || std::hypot(now.x - n.at.x, now.y - n.at.y) > kNeighbourMovedM;
             if (fit == n.launchers && !restock) {
                 n.gone = gone;
                 continue;

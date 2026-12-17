@@ -19,6 +19,7 @@
 #include "simcore/console_data.hpp"
 #include "simcore/json.hpp"
 #include "simcore/vec3.hpp"
+#include "simcore/nav/driving.hpp"
 
 namespace simcore {
 namespace airwar {
@@ -93,6 +94,31 @@ struct UnitMove {
     int stage = 0;         // 0 packing, 1 on the road, 2 setting up and checks, 3 ready; -1 overrun before it got away; -2 wrecked on the way
     bool escaped = false;  // the line of contact later passed where it had stood, after it had left
     double end_h = -1.0;   // when it ended (ready, overrun or wrecked)
+
+    // Own a copy, never a pointer into the route cache. Distances follow the road geometry.
+    std::vector<Vec3> path;
+    std::vector<double> arc;
+    void AddPoint(const Vec3& p) {
+        double d = path.empty() ? 0.0 : (p - path.back()).HorizontalLength();
+        if (!path.empty() && d < 1e-6) return;
+        path.push_back(p);
+        arc.push_back(arc.empty() ? 0.0 : arc.back() + d);
+    }
+    Vec3 AtDistance(double d) const {
+        if (path.size() < 2) return from;
+        if (d <= 0.0) return path.front();
+        if (d >= arc.back()) return path.back();
+        const auto i = static_cast<std::size_t>(std::upper_bound(arc.begin(), arc.end(), d) - arc.begin());
+        return path[i - 1] + (path[i] - path[i - 1]) * ((d - arc[i - 1]) / (arc[i] - arc[i - 1]));
+    }
+    Vec3 AtHour(double h, double& heading) const {
+        if (path.size() < 2 || h <= depart_h) return from;
+        const double f = arrive_h > depart_h ? std::min(1.0, (h - depart_h) / (arrive_h - depart_h)) : 1.0;
+        const double d = nav::EaseJourney(f * arc.back(), arc.back(), 30.0);
+        const auto delta = AtDistance(d + 3.0) - AtDistance(d - 3.0);
+        if (delta.HorizontalLength() > 1e-5) heading = std::atan2(delta.x, delta.y) * 57.29577951308232;
+        return f >= 1.0 ? to : AtDistance(d);
+    }
 
     double MarchHours() const { return arrive_h - depart_h; }
     // Off the air between from_h and to_h: from packing to ready (or its end).

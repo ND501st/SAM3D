@@ -1394,39 +1394,32 @@ private:
         Vec3 d = v.goal - v.position;
         d.z = 0.0;
         const double dist = d.Length();
-        if (dist < 0.5) {
-            // Close enough: onto the goal (on the road never backwards). A goal that moves (the slot behind the vehicle
-            // ahead in a column) is followed at its own speed, never stop-and-go: with a stop here, a step shorter than half
-            // a metre over the column's speed (the game's 0.05 s) stopped the vehicle every other step, and its driver
-            // reported «Стою!» all through the march (the owner's campaign, 2 Dec 2026).
-            const double hd = DegToRad(v.heading_deg);
-            const bool behind = on_road && dist > 1.0e-3 && Dot(Vec3{std::sin(hd), std::cos(hd), 0.0}, d / dist) < 0.0;
-            if (behind || dt <= 0.0) {
-                v.speed_mps = 0.0;
-                return;
-            }
-            v.position.x = v.goal.x;
-            v.position.y = v.goal.y;
-            v.speed_mps = dist > 0.02 ? dist / dt : 0.0;  // a goal's last centimetres are no move
-            return;
-        }
         v.wanted_mps = speed;
         if (v.speed_cap_mps >= 0.0) speed = std::min(speed, v.speed_cap_mps);
-        const Vec3 dir = d / dist;
-        if (on_road) {
-            const double hd = DegToRad(v.heading_deg);
-            const Vec3 facing{std::sin(hd), std::cos(hd), 0.0};
-            if (v.speed_mps > 0.0 && Dot(facing, dir) < 0.0 && dist < 2.0 * Spacing()) {
-                v.speed_mps = 0.0;
-                return;
-            }
+        if (dt <= 0.0 || dist < 1.0e-5 || speed <= 0.0) {
+            v.speed_mps = 0.0;
+            return;
         }
-        const double step = std::min(dist, speed * dt);
+        const Vec3 dir = d / dist;
+        const double hd = DegToRad(v.heading_deg);
+        const double dot = Dot(Vec3{std::sin(hd), std::cos(hd), 0.0}, dir);
+        if (on_road && dot < 0.0 && (dist < 0.5 || (v.speed_mps > 0.0 && dist < 2.0 * Spacing()))) {
+            v.speed_mps = 0.0;
+            return;
+        }
+        // Back into a nearby stand. On a march the slot ahead is moving, so a small gap
+        // is normal and should not make the driver brake on every tick.
+        const bool reverse = !on_road && dist < 12.0 && dot < -0.65;
+        if (reverse) speed = std::min(speed, 3.0);
+        if (!on_road) speed = std::min(speed, std::sqrt(2.0 * 3.0 * dist));
+        const double rolling = std::min(speed, v.speed_mps + 2.0 * dt);
+        const double step = std::min(dist, rolling * dt);
         v.position = v.position + dir * step;
-        v.speed_mps = step / (dt > 0.0 ? dt : 1.0);
-        double hdg = RadToDeg(std::atan2(dir.x, dir.y));
-        if (hdg < 0.0) hdg += 360.0;
-        v.heading_deg = hdg;
+        v.speed_mps = step / dt;
+        if (dist > 0.02) {
+            const double hdg = RadToDeg(std::atan2(dir.x, dir.y)) + (reverse ? 180.0 : 0.0);
+            v.heading_deg = std::fmod(hdg + 360.0, 360.0);
+        }
     }
 
     BatteryTactics tactics_;

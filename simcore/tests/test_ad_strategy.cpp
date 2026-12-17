@@ -670,3 +670,47 @@ SC_TEST("unit moves (F4.2): on the nation the units move only on orders heard at
     SC_EXPECT_NEAR(z.Data().tuning.Get("ad_strategy.mode"), 0.0, 1e-12);
     SC_EXPECT(!z.UnitMovesOn() && Fnv(z) == Fnv(c0));
 }
+
+SC_TEST("driving: campaign moves a non-player battery alone, then its available siblings by regiment, with replay") {
+    AirWarData d;
+    AirCampaign c;
+    const bool built = Nation(d, c, 1.0);
+    SC_EXPECT(built);
+    if (!built) return;
+    const auto index = [&](const std::string& id) { return static_cast<std::size_t>(d.theatre.IndexOf(id)); };
+    const Vec3 start = c.Truth()[index("osa_22")].pos;
+    const Vec3 to = start + Vec3{4000., 2000., 0.};
+    SC_EXPECT(!c.MoveUnit("osa_21", to, "skip-player"));
+    SC_EXPECT(c.MoveUnit("osa_22", to, "one"));
+    SC_EXPECT(c.UnitMoves().size() == 1);
+    if (c.UnitMoves().empty()) return;
+    SC_EXPECT(c.MoveUnit("sam_15", to, "group"));
+    SC_EXPECT(!c.MoveUnit("sam_15", to, "group"));
+    SC_EXPECT(c.UnitMoves().size() >= 4);
+    int members = 0;
+    Vec3 offset{};
+    for (const auto& m : c.UnitMoves()) {
+        SC_EXPECT(m.object != c.PlayerIndex());
+        const auto& id = d.theatre.objects[static_cast<std::size_t>(m.object)].id;
+        if (id == "osa_23" || id == "osa_24" || id == "osa_25") {
+            if (!members) offset = m.to - m.from;
+            ++members;
+            SC_EXPECT_NEAR((m.to - m.from - offset).HorizontalLength(), 0., 1e-5);
+        }
+        SC_EXPECT(m.path.size() > 1 && m.arc.size() == m.path.size());
+        double heading = 0.;
+        SC_EXPECT_NEAR((m.AtHour(m.arrive_h, heading) - m.to).Length(), 0., 1e-5);
+    }
+    SC_EXPECT(members == 3);
+    const std::string saved = SaveCampaignJson(c, "air_war/theatre_pannonia_nation.json", "air_war/faction_warsaw_pact.json");
+    AirCampaign back;
+    std::string why;
+    SC_EXPECT(LoadCampaignJson(saved, kData, back, &why));
+    SC_EXPECT(back.UnitMoves().size() == c.UnitMoves().size());
+    for (std::size_t i = 0; i < c.UnitMoves().size() && i < back.UnitMoves().size(); ++i) {
+        const auto& a = c.UnitMoves()[i];
+        const auto& b = back.UnitMoves()[i];
+        SC_EXPECT(a.key == b.key && a.object == b.object && a.path.size() == b.path.size());
+        SC_EXPECT_NEAR(a.arrive_h, b.arrive_h, 1e-6);
+    }
+}

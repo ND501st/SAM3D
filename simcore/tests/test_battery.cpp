@@ -1364,3 +1364,33 @@ SC_TEST("battery fire: a launcher behind a ridge neither takes nor captures a ta
     }
     SC_EXPECT(launch3 >= 0.0 && result3 >= launch3 + 3.5);  // 2 km at 500 m/s: about 4 s
 }
+
+SC_TEST("driving: a battery vehicle backs into a stand, respects a cap even over centimetres and comes to rest") {
+    auto vehicles = Vehicles();
+    vehicles[0].own = true;
+    Battery b(Tactics(), vehicles);
+    b.SetDriveOwn(true);
+    BatteryOrder formation;
+    formation.kind = BatteryOrder::Kind::CombatFormation;
+    b.Order(formation, 0.);
+    SC_EXPECT(b.Mirror("21", {}, 0., 0., false));
+    SC_EXPECT(b.SetSpot("21", {0., -.2, 0.}, 0.));
+    b.SetOwnSpeedCap(0.);
+    double t = 0.;
+    Run(b, t, .5, .05);
+    const auto* car = b.Find("21");
+    SC_EXPECT(car != nullptr);
+    if (!car) return;
+    SC_EXPECT_NEAR(car->position.y, 0., 1e-6);
+    b.SetOwnSpeedCap(.5);
+    SC_EXPECT(b.SetSpot("21", {0., -6., 0.}, t));
+    Run(b, t, .05, .05);
+    SC_EXPECT(car->speed_mps > 0. && car->speed_mps <= .101);
+    Run(b, t, 1., .05);
+    SC_EXPECT(car->position.y < -.3 && car->position.y > -.55 && car->speed_mps <= .501);
+    SC_EXPECT_NEAR(car->heading_deg, 0., 1e-6);
+    Run(b, t, 15., .05);
+    SC_EXPECT_NEAR(car->position.y, -6., 1e-6);
+    SC_EXPECT_NEAR(car->speed_mps, 0., 1e-6);
+    SC_EXPECT_NEAR(car->heading_deg, 0., 1e-6);
+}
