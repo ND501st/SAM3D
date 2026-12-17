@@ -75,6 +75,32 @@ def guarded_job():
     return api, job
 
 
+def startup_settings():
+    """Set the preview budget before the renderer creates its first pools.
+
+    ExecCmds runs after startup. Disabling a renderer there can leave both
+    the initial buffers and their replacements in the same peak allocation.
+    """
+    cores = os.cpu_count() or 4
+    reserve = max(1, cores - 2)
+    # High core counts otherwise switch Unreal to a percentage of the machine.
+    threshold = f'[DevOptions.Shaders]:ShaderCompilerCoreCountThreshold={cores + 1},' if cores > 12 else ''
+    settings = (
+        'r.PSO.PrecompileThreadPoolSize=2',
+        'r.Shadow.Virtual.Enable=0',
+        'r.DynamicGlobalIlluminationMethod=0',
+        'r.ReflectionMethod=2',
+        'r.Lumen.DiffuseIndirect.Allow=0',
+        'r.Lumen.Reflections.Allow=0',
+        'r.DistanceFieldShadowing=0',
+        'r.DistanceFieldAO=0',
+        'r.Streaming.PoolSize=512',
+    )
+    shaders = (f'{threshold}[DevOptions.Shaders]:NumUnusedShaderCompilingThreads={reserve},'
+               f'[DevOptions.Shaders]:NumUnusedShaderCompilingThreadsDuringGame={reserve}')
+    return '-ini:Engine:' + shaders + ''.join(',[SystemSettings]:' + item for item in settings)
+
+
 def launch(root, mode):
     if not os.environ.get('UE_ROOT'):
         raise RuntimeError('Set UE_ROOT to the Unreal installation directory.')
@@ -90,6 +116,8 @@ def launch(root, mode):
         args.extend(['/Game/Maps/KesmarkRange', '-SimScenario=scenarios/dynamic_campaign_test.json'])
     if test:
         args.append('/Game/Maps/KesmarkRange?SimMission=dynamic_campaign_test?SimSeat=driver')
+    else:
+        args.append(startup_settings())
     args.extend(['-game', '-NoLiveCoding', '-SimLocalScenery', '-NoRayTracing', '-NoSaveConfig',
                  '-windowed', '-ResX=1280', '-ResY=720',
                  '-ExecCmds=sg.GlobalIlluminationQuality 1,sg.ReflectionQuality 1,sg.ShadowQuality 1,'

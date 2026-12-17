@@ -197,7 +197,9 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
-	bool Build(const FVector& FrameOriginLonLatAlt, const FString& DataDirectory, FString& OutError);
+	bool Build(const FVector& FrameOriginLonLatAlt, const FString& DataDirectory, FString& OutError, bool bReleaseWindow = false);
+	void ReloadLocalScenery();
+	FDelegateHandle PendingSceneryReload;
 	void Clear();
 	void StartCivilPower();
 	void RefreshCivilPower();

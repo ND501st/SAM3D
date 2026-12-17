@@ -16,6 +16,22 @@ class PlayerLaunchTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 capacity(commit, ram)
 
+    def test_shader_budget(self):
+        for cores, reserved in [(None, 2), (2, 1), (12, 10), (32, 30)]:
+            with patch.object(launcher.os, 'cpu_count', return_value=cores):
+                option = launcher.startup_settings()
+                self.assertIn(f'NumUnusedShaderCompilingThreads={reserved},', option)
+                self.assertIn(f'NumUnusedShaderCompilingThreadsDuringGame={reserved},', option)
+                self.assertIn('r.PSO.PrecompileThreadPoolSize=2', option)
+                self.assertEqual('ShaderCompilerCoreCountThreshold' in option, cores == 32)
+
+    def test_first_frame_budget(self):
+        option = launcher.startup_settings()
+        self.assertTrue(option.startswith('-ini:Engine:'))
+        for value in ('r.Shadow.Virtual.Enable=0', 'r.DynamicGlobalIlluminationMethod=0',
+                      'r.Lumen.Reflections.Allow=0', 'r.Streaming.PoolSize=512'):
+            self.assertIn('[SystemSettings]:' + value, option.split(','))
+
     def test_commands(self):
         with TemporaryDirectory() as name, patch.dict('os.environ', {'UE_ROOT': name}):
             root = Path(name)
@@ -35,6 +51,7 @@ class PlayerLaunchTests(unittest.TestCase):
                     self.assertEqual(launcher.launch(root,mode),0)
                     args=spawn.call_args.args[0]
                     self.assertIn('-SimLocalScenery',args)
+                    self.assertEqual(launcher.startup_settings() in args, mode != 'check')
                     self.assertNotIn('-SimPannoniaLegacy',args)
                     self.assertEqual('-nullrhi' in args, mode=='check')
                     self.assertEqual(any('dynamic_campaign_test' in a for a in args),mode!='menu')

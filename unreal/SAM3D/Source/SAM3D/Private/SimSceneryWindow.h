@@ -2,12 +2,17 @@
 
 #include "CoreMinimal.h"
 #include "Engine/World.h"
+#include "Misc/App.h"
 #include "SimWorldSubsystem.h"
 
 // Bound the work done BEFORE actors, HISM buffers and collision bodies are allocated.
 // Distances in this class are map metres. Unreal actor positions are centimetres.
 struct FSimSceneryWindow
 {
+	// Cover every local placement out to 10 km, including a full tile at the edge.
+	// The campaign and the observer map continue to use the entire district.
+	static constexpr double TerrainReachM = 10000.;
+
 	static bool Enabled()
 	{
 		static const bool bLocal = FParse::Param(FCommandLine::Get(), TEXT("SimLocalScenery"));
@@ -17,7 +22,20 @@ struct FSimSceneryWindow
 	static FVector PlayerLocation(UWorld* World)
 	{
 		const auto* Sim = World ? World->GetSubsystem<USimWorldSubsystem>() : nullptr;
-		return Sim && Sim->IsScenarioRunning() ? Sim->GetUnitLocation() : FVector::ZeroVector;
+		if (!Sim || !Sim->IsScenarioRunning()) return FVector::ZeroVector;
+		FVector Centre = Sim->GetUnitLocation();
+#if WITH_DEV_AUTOMATION_TESTS
+		// Exercise streaming with the observer open without changing campaign positions.
+		static const bool bCheck = FApp::IsUnattended() &&
+			FParse::Param(FCommandLine::Get(), TEXT("SimSceneryReloadCheck"));
+		if (bCheck)
+		{
+			const double T = World->GetRealTimeSeconds();
+			if (T >= 4. && T < 14.) Centre.Y += 330000.;
+			if (T >= 8. && T < 14.) Centre.X += 340000.;
+		}
+#endif
+		return Centre;
 	}
 
 	explicit FSimSceneryWindow(UWorld* World, const simcore::MapFrameLink& Link)

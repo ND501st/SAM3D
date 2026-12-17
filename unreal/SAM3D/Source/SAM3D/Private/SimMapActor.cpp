@@ -51,6 +51,9 @@
 #include "SimWorldSubsystem.h"
 #include "SimSceneryWindow.h"
 #include "HAL/PlatformMemory.h"
+#include "Misc/CoreDelegates.h"
+#include "RenderingThread.h"
+#include "UObject/GarbageCollection.h"
 #include "UnrealClient.h"
 #include "EngineUtils.h"
 #include "SimSkyWeatherActor.h"
@@ -399,6 +402,8 @@ void ASimMapActor::BeginPlay()
 
 void ASimMapActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	FCoreDelegates::OnBeginFrame.Remove(PendingSceneryReload);
+	PendingSceneryReload.Reset();
 	if (USimWorldSubsystem* Sim = GetWorld() != nullptr ? GetWorld()->GetSubsystem<USimWorldSubsystem>() : nullptr)
 	{
 		if (Sim->GetGroundMap() == this)
@@ -1439,6 +1444,29 @@ void ASimMapActor::UpdateMassTiles()
 	}
 }
 
+void ASimMapActor::ReloadLocalScenery()
+{
+	FCoreDelegates::OnBeginFrame.Remove(PendingSceneryReload);
+	PendingSceneryReload.Reset();
+	UWorld* World = GetWorld();
+	auto* Sim = World ? World->GetSubsystem<USimWorldSubsystem>() : nullptr;
+	if (!Sim || !Sim->IsScenarioRunning() || !Sim->GetSimWorld() || Sim->GetGroundMap() != this) return;
+	const auto& O = Sim->GetSimWorld()->Frame().Origin();
+	const FVector Origin(O.LonDeg(), O.LatDeg(), O.alt_m);
+	if (const auto* R = Sim->GetScenarioRunner())
+	{
+		if (!R->Def().map_file.empty()) MapFile = UTF8_TO_TCHAR(R->Def().map_file.c_str());
+	}
+	FString Error;
+	if (!Build(Origin, Sim->GetDataDirectory(), Error, true))
+	{
+		UE_LOG(LogSAM3D, Error, TEXT("Local scenery reload failed for %s: %s"), *MapFile, *Error);
+		return;
+	}
+	CheckTimer = 0.f;
+	bWarnedFlat = false;
+}
+
 void ASimMapActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -1475,9 +1503,17 @@ void ASimMapActor::Tick(float DeltaSeconds)
 	if (!SceneryMemory(nullptr)) return;
 	// Keep at least 1.5 km of detailed vegetation ahead of a moving player.
 	const bool bMoveWindow = FSimSceneryWindow::Enabled() &&
-		FVector::DistSquared2D(Sim->GetUnitLocation(), SceneryAnchor) > FMath::Square(300000.);
+		FVector::DistSquared2D(FSimSceneryWindow::PlayerLocation(GetWorld()), SceneryAnchor) > FMath::Square(300000.);
 	if (bOtherMap || bMoveWindow || !Origin.Equals(BuiltFor, 1e-9))
 	{
+		// The old window is still live for this frame. At the next frame boundary
+		// no actor tick or physics task can be using components during the purge.
+		if (FSimSceneryWindow::Enabled() && !GroundTiles.IsEmpty())
+		{
+			if (!PendingSceneryReload.IsValid())
+				PendingSceneryReload = FCoreDelegates::OnBeginFrame.AddUObject(this, &ASimMapActor::ReloadLocalScenery);
+			return;
+		}
 		FString Error;
 		if (!Build(Origin, Sim->GetDataDirectory(), Error))
 		{
@@ -1600,7 +1636,7 @@ bool ASimMapActor::BuildMap(FString& OutError)
 	return Build(FVector(O.LonDeg(), O.LatDeg(), O.alt_m), Data, OutError);
 }
 
-bool ASimMapActor::Build(const FVector& FrameOriginLonLatAlt, const FString& DataDirectory, FString& OutError)
+bool ASimMapActor::Build(const FVector& FrameOriginLonLatAlt, const FString& DataDirectory, FString& OutError, bool bReleaseWindow)
 {
 	const double T0 = FPlatformTime::Seconds();
 	std::string Error;
@@ -1636,7 +1672,18 @@ bool ASimMapActor::Build(const FVector& FrameOriginLonLatAlt, const FString& Dat
 	}
 	const double T1 = FPlatformTime::Seconds();
 	const auto PreviousPower=MoveTemp(CivilPower);
+	if (bReleaseWindow) SceneryMemory(TEXT("before release"));
 	Clear();
+	if (bReleaseWindow)
+	{
+		// DestroyComponent unregisters the scene proxies but the tile buffers and
+		// collision data live until GC. Do not allocate a second district on top.
+		FlushRenderingCommands();
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+		FlushRenderingCommands();
+		FMemory::Trim();
+		if (!SceneryMemory(TEXT("after release"))) return false;
+	}
 	SceneryAnchor = FSimSceneryWindow::PlayerLocation(GetWorld());
 	if (!SceneryMemory(TEXT("layout"))) return false;
 	GroundLink = std::make_shared<const simcore::MapFrameLink>(Map->Def().origin,
@@ -1729,6 +1776,8 @@ void ASimMapActor::Clear()
 {
 	CivilPower.reset();
 	PowerMaterial=nullptr;
+	CrownWeather=nullptr;
+	SwardWeather=nullptr;
 	for (UHierarchicalInstancedStaticMeshComponent* P : Parts)
 	{
 		if (P != nullptr)
@@ -2111,7 +2160,7 @@ TArray<UMaterialInterface*> ASimMapActor::TexturedGround(const simcore::MapFrame
 	{
 		const simcore::MapGrid& G = *Levels[L];
 		const simcore::scenery::CoverGrid* Square = nullptr;
-		if (!LocalView.Intersects(G.west_m, G.south_m, G.EastOf(G.cols-1), G.NorthOf(G.rows-1), 16000.)) continue;
+		if (!LocalView.Intersects(G.west_m, G.south_m, G.EastOf(G.cols-1), G.NorthOf(G.rows-1), FSimSceneryWindow::TerrainReachM)) continue;
 		// Both levels share the same country mask, including the western and southern border.
 		if (&G == &Map->CountryGrid() && L > 0 && Levels[L - 1] == &Map->FarGrid())
 		{
@@ -2444,7 +2493,7 @@ void ASimMapActor::BuildGround(const simcore::MapFrameLink& Link)
 	auto AddSection = [&](std::size_t Level, int32 C0, int32 C1, int32 R0, int32 R1)
 	{
 		const simcore::MapGrid& G = *Levels[Level];
-		if (!LocalView.Intersects(G.EastOf(C0), G.NorthOf(R0), G.EastOf(C1), G.NorthOf(R1), 16000.)) return;
+		if (!LocalView.Intersects(G.EastOf(C0), G.NorthOf(R0), G.EastOf(C1), G.NorthOf(R1), FSimSceneryWindow::TerrainReachM)) return;
 		if (!ReviewSites.IsEmpty())
 		{
 			const double West=FMath::Min(G.EastOf(C0),G.EastOf(C1))-750.;
