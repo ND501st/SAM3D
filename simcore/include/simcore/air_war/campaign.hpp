@@ -258,7 +258,8 @@ public:
             const auto org = data_.fire_units.find(o.id);
             if (org != data_.fire_units.end() && !o.decoy)
                 s.equipment.Muster(org->second, o.id, o.defence.system, s.missiles);
-            truth_.push_back(s);
+            if (!o.decoy) s.equipment.Sections(o.id, ObjectKindName(o.kind), data_.TargetOf(o).aim_points);
+            truth_.push_back(std::move(s));
         }
         player_ = data_.theatre.IndexOf(data_.theatre.PlayerBattery()->id);
         dummies_.clear();
@@ -1411,6 +1412,7 @@ private:
             StepGround(t1);  // after the hour's air results, before the next plan reads the line (F3.3)
             TroopsSync();    // the tied troops from their units; overrun, escapes and the FSCL on the line moved (F3.7)
         }
+        for (auto& st : truth_) st.equipment.SyncSections(st.function);
         if (review_) review_->Staff(*this, t1, arrived);
         SeenOnTheMarch(t0, t1);
         now_h_ = t1;
@@ -2131,6 +2133,7 @@ private:
                 if (i < 0) continue;
                 ObjectState& st = truth_[static_cast<std::size_t>(i)];
                 st.function = std::max(0.0, st.function - d.second);
+                st.equipment.SyncSections(st.function);
             }
             for (const std::string& id : o.decoys_hit) {
                 const int i = data_.theatre.IndexOf(id);
@@ -2174,20 +2177,19 @@ private:
                 if (s.id == fl.squadron) s.combat_sorties += std::max(0, fl.count - down);
             }
         }
-        // The damaged back in service after their repair (damage.mode 1, roadmap S4: by its level, a heavy one
-        // damage.heavy_repair_factor times as long; a played session's on their own flights, the rest drawn as before and
-        // heavy by a keyed draw of damage.heavy_share); damage.mode 0 as before S4.
+        // Repair the returning aircraft in the squadron that actually flew it.
+        // Only unassigned legacy outcomes require a flight draw.
         const bool by_level = data_.tuning.Get("damage.mode") >= 1.0;
         for (int k = 0; k < o.damaged; ++k) {
             if (p.flights.empty()) break;
-            const bool listed = by_level && static_cast<std::size_t>(k) < o.damaged_list.size() && o.damaged_list[static_cast<std::size_t>(k)].flight >= 0 &&
+            const bool listed = static_cast<std::size_t>(k) < o.damaged_list.size() && o.damaged_list[static_cast<std::size_t>(k)].flight >= 0 &&
                                 o.damaged_list[static_cast<std::size_t>(k)].flight < static_cast<int>(p.flights.size());
             const std::size_t fi = listed ? static_cast<std::size_t>(o.damaged_list[static_cast<std::size_t>(k)].flight)
                                           : static_cast<std::size_t>(rng_.Index(static_cast<int>(p.flights.size())));
             const Flight& fl = p.flights[fi];
             double repair_h = f.logistics.damaged_return_h;
             if (by_level) {
-                const bool heavy = listed ? o.damaged_list[static_cast<std::size_t>(k)].heavy
+                const bool heavy = listed && !o.damaged_list[static_cast<std::size_t>(k)].slot ? o.damaged_list[static_cast<std::size_t>(k)].heavy
                                           : em::Uniform01(em::DrawHash(seed_, em::Stream::Opportunity, static_cast<std::uint64_t>(p.id), 0xDA5u,
                                                                        static_cast<std::uint64_t>(k))) < data_.tuning.Get("damage.heavy_share");
                 if (heavy) repair_h *= data_.tuning.Get("damage.heavy_repair_factor");

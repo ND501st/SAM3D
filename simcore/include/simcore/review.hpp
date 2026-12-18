@@ -30,6 +30,7 @@ class Recorder final : public Awareness {
         std::size_t logs = 0, events = 0, radio = 0, shots = 0, kills = 0;
         std::map<std::string, int> launches;
         std::map<int, std::string> targets;
+        std::map<int, DamageLevel> severity;
         double next = -1.0, event_t = -1.0;
         std::set<std::string> active, down;
         std::map<std::string, std::pair<int, std::string>> inflight;
@@ -136,10 +137,12 @@ class Recorder final : public Awareness {
     }
     void State(double h, const std::string& id, const Vec3& p, const std::string& status, double health,
                const std::string& detail = {}, const std::string& host = {}, bool interpolate = false) {
-        const auto value = XYZ(p) + "," + Quote(status) + "," + N(health * 1000.0) + "," + Quote(detail) + "," +
+        const bool precise = id.find("/member/") != std::string::npos || id.find("/a/") != std::string::npos;
+        const auto position = precise ? std::to_string(p.x) + "," + std::to_string(p.y) + "," + std::to_string(p.z) : XYZ(p);
+        const auto value = position + "," + Quote(status) + "," + N(health * 1000.0) + "," + Quote(detail) + "," +
                            Quote(host) + (interpolate ? ",1" : ",0");
         pos_[id] = p;
-        if (last_[id] == value) return;
+        if (last_[id] == value && id.find("/member/") == std::string::npos) return;
         last_[id] = value;
         Row("\"s\"," + Ms(h) + "," + Quote(id) + "," + value);
     }
@@ -252,7 +255,7 @@ class Recorder final : public Awareness {
             else if (known && old.condition <= 0.0 && st.function > 0.0)
                 Event(h, "repairs", id, "Restored · " + ob.name, Pct(st.function) + " operational", {}, &st.pos);
             else if (known && st.function + 0.0001 < old.condition)
-                Event(h, "damage", id, "Damage · " + ob.name, Pct(old.condition) + " → " + Pct(st.function), {}, &st.pos);
+                Event(h, "condition", id, "Function reduced · " + ob.name, Pct(old.condition) + " → " + Pct(st.function), {}, &st.pos);
             else if (known && old.condition < 0.999 && st.function >= 0.999)
                 Event(h, "repairs", id, "Repairs complete", ob.name, {}, &st.pos);
             if (known && st.march != old.march) Event(h, layer, id, status, ob.name, {}, &st.pos);
@@ -272,7 +275,7 @@ class Recorder final : public Awareness {
                             st.march ? "Redeploying" : part.capacity && !part.loaded ? "Empty" : "In position";
         std::string info = part.role;
         if (part.capacity) info += "\nReady " + N(part.loaded) + "/" + N(part.capacity) + " · fired " + N(part.fired);
-        State(h, part.id, st.pos, state, part.disabled ? 0.0 : st.function, info, st.id);
+        State(h, part.id, st.pos, state, part.disabled ? 0.0 : 1.0, info, st.id);
     }
     void Ground(const War& game, double h) {
         const auto& front = game.FrontLine();
@@ -333,6 +336,7 @@ class Recorder final : public Awareness {
         std::string info = f.regiment + "\n" + base + "\n" + std::to_string(f.fuel_kg) + " kg fuel" + (f.armed ? " · armed" : "");
         Vec3 position = at ? *at : places_[f.field];
         if (f.duty == Duty::Lost) {
+            if (f.loss_h >= 0.0) h = f.loss_h;
             if (f.loss == Loss::Combat && !at && pos_.count(id)) position = pos_.at(id);
             info = f.regiment + "\n" + base + " · " + cause;
             if (f.loss_fraction > 0) info += "\nField lost " + Pct(f.loss_fraction) + " of remaining function";
@@ -400,12 +404,30 @@ class Recorder final : public Awareness {
             cause_[hit.first] += "\n" + p.name + " · package report, weapon unresolved";
             attacker_[hit.first] = attacker;
         }
-        Event(h, "damage", hit.first, "Strike · " + p.name, "Reported function loss " + Pct(hit.second), attacker);
+        Event(h, "reports", hit.first, "Strike · " + p.name, "Reported function loss " + Pct(hit.second), attacker);
+    }
+    void Member(const Package& p, std::size_t fi, int slot, double h, const Vec3& at,
+                const std::string& status, const std::string& note = {}) {
+        const auto& flight = p.flights[fi];
+        if (slot < 1 || flight.role == airwar::FlightRole::Missile) return;
+        const auto parent = Element(p.id, fi);
+        const auto id = parent + "/member/" + std::to_string(slot);
+        Name(id, "air", "enemy", flight.callsign + "-" + std::to_string(slot) + " · " + flight.aircraft, "member", parent);
+        State(h, id, at, status, status == "Lost" ? 0.0 : 1.0, note, parent, true);
+    }
+    void Wounded(const Package& p, std::size_t fi, int slot, double h, const Vec3& pos, const std::string& by) override {
+        Member(p, fi, slot, h, pos, "Damaged", "Hit by " + by);
+        Event(h, "damage", Element(p.id, fi), "Aircraft damaged · " + p.flights[fi].aircraft,
+              "Flight member " + std::to_string(slot) + "\nCredited to " + by, by, &pos, "aircraft");
     }
     void Down(const Package& p, const airwar::LossRecord& loss, double h) {
         const auto j = static_cast<std::size_t>(std::max(0, loss.flight));
         const auto id = Element(p.id, j);
+        if (loss.when_h >= 0.0) h = loss.when_h;
+        if (j < p.flights.size() && loss.slot > 0)
+            Member(p, j, loss.slot, h, loss.where, "Lost", loss.by + (loss.captured ? "\nCrew captured" : ""));
         Event(h, "kills", id, "Aircraft lost · " + (j < p.flights.size() ? p.flights[j].aircraft : p.name),
+              (loss.slot ? "Flight member " + std::to_string(loss.slot) + "\n" : "") +
               (loss.by.empty() ? "Unknown cause" : "Credited to " + loss.by) +
               (loss.fighter && shot_.count(id) ? " · " + shot_[id] : systems_[loss.by].empty() ? "" : " · " + systems_[loss.by]) + std::string(loss.captured ? "\nCrew captured" : ""),
               loss.by, &loss.where, loss.own_fire ? "friendly fire" : loss.fighter ? "fighter" : "air defence");
@@ -457,7 +479,8 @@ public:
         const std::string detail = f.callsign + " · " + f.aircraft + " · " +
             (weapon.empty() ? (f.role == airwar::FlightRole::Missile ? "missile" : "munition unspecified") : weapon) +
             " · " + Pct(before) + " → " + Pct(target.function);
-        Event(h, "damage", target.id, "Hit · " + p.name, detail, id, &target.pos);
+        if (target.function > 0.0 && target.function < before)
+            Event(h, "damage", target.id, "Hit · " + p.name, detail, id, &target.pos);
         // Commit the objective transition here. The next snapshot compares against this
         // condition, including when repairs begin before the next campaign tick.
         const auto it = std::find(names_.begin(), names_.end(), target.id);
@@ -558,10 +581,18 @@ public:
         const auto group = Raid(p.id);
         if (!last_.count(id)) {
             Name(id, f.role == airwar::FlightRole::Missile ? "missiles" : "air", "enemy", f.callsign + " · " + f.aircraft, airwar::FlightRoleName(f.role), group);
-            State(a.t_h, id, pt(a), "Airborne", 1.0, load, group, true);
+            State(a.t_h, id, pt(a), "Airborne", 1.0, std::to_string(f.count) + " remaining · departure\n" + load, group, true);
             Event(a.t_h, "sorties", id, f.callsign + " · " + f.aircraft + " × " + std::to_string(f.count), p.name + "\n" + load, group);
         }
         const double h = b.t_h;
+        if (f.role != airwar::FlightRole::Missile) for (int slot = 1; slot <= f.count; ++slot) {
+            if (!point) Member(p, fi, slot, a.t_h, f.MemberPoint(point, slot), "Airborne");
+            const auto k = static_cast<std::size_t>(slot - 1);
+            const int condition = k < f.members.size() ? f.members[k] : 0;
+            if (condition == 2) continue;
+            const char* status = f.aborted ? "Aborted" : run.FlightDone(p, fi) ? "Exited" : condition == 1 ? "Damaged" : "Airborne";
+            Member(p, fi, slot, h, f.MemberPoint(point+1, slot), status, condition == 1 ? "Damaged" : "");
+        }
         const auto where = pt(b);
         const auto& result = run.out;
         std::size_t loss = losses;
@@ -582,6 +613,7 @@ public:
         const auto alive = std::max(0, f.count - f.lost);
         const auto status = alive == 0 ? "Lost" : f.aborted ? "Aborted" : run.FlightDone(p, fi) ? "Exited" : "Airborne";
         std::string info = p.name + "\n" + std::to_string(alive) + " remaining · " + b.tag + "\n" + load;
+        if (f.damaged) info += "\nDamage reports in flight " + std::to_string(f.damaged);
         if (fi < run.fuel.size() && run.fuel[fi].capacity_kg > 0.0) info += "\n" + N(run.fuel[fi].left_kg) + " kg fuel";
         State(h, id, where, status, double(alive) / std::max(1, f.count), info, group, true);
         if (run.FlightDone(p, fi)) Event(h, "sorties", id, std::string(status) + " · " + f.callsign, info, group, &where);
@@ -1012,8 +1044,22 @@ public:
             const auto it = std::find_if(defs.begin(), defs.end(), [&](const auto& target) { return target.id == key; });
             const bool weapon = it != defs.end() && it->weapon;
             const char* side = it == defs.end() ? "scene" : it->friendly ? "own" : "enemy";
+            const auto* damage = weapon || it == defs.end() ? nullptr : runner.TargetDamage(key);
+            const bool damaged = damage && damage->level != DamageLevel::None && damage->level != DamageLevel::Destroyed;
+            std::string info = N(a.velocity.Length()) + " m/s · " + a.type + " · " + a.name;
+            if (damaged) {
+                const auto level = damage->level;
+                const std::string severity = level == DamageLevel::Heavy ? "Heavy" : level == DamageLevel::Moderate ? "Moderate" : "Light";
+                info += "\n" + severity + " damage";
+                if (scene.severity[a.id] != level) {
+                    const auto at = project(a.position);
+                    Event(h, "damage", channel + "/a/" + std::to_string(a.id), severity + " damage · " + key,
+                          damage->by.empty() ? "Cause unresolved" : "Credited to " + damage->by, {}, &at, "aircraft");
+                    scene.severity[a.id] = level;
+                }
+            }
             unit("a/" + std::to_string(a.id), weapon ? "missiles" : "localAir", side, key, a.position,
-                 "Flying", N(a.velocity.Length()) + " m/s · " + a.type + " · " + a.name);
+                 damaged ? "Damaged" : "Flying", info);
         }
         const auto& def = runner.Def();
         const auto* launcher = def.has_launcher_tuning ? &def.launcher_tuning : &def.tuning;

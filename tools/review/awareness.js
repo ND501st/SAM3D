@@ -205,11 +205,12 @@ function personalObject(o){
     const copy=s.slice();
     if(o.id.includes('/launcher/'))copy[8]=s[8].split(' · ').slice(0,2).join(' · ');
     if(isDead(s))copy[8]='Unit no longer operational';
-    if(o.layer==='air'||o.layer==='missiles')copy[8]=s[8].split('\n').filter(t=>!t.includes(' remaining · ')).join('\n');
+    else if(o.slot)copy[8]='';
+    else if(o.layer==='air'||o.layer==='missiles')copy[8]=s[8].split('\n').filter(t=>!t.includes(' remaining · ')).join('\n');
     copy[9]='';copy[10]=0;
     return copy;
   });
-  return {...o,parent:o.layer==='equipment'?o.parent:'',states,self:true};
+  return {...o,loss:undefined,memberDamage:undefined,parent:o.layer==='equipment'||o.slot?o.parent:'',states,self:true};
 }
 function projection(id){
   const r=recording, obs=r.observers.get(id), side=obs?.side||id;
@@ -355,6 +356,7 @@ function changeView(id,field=false){
   if(log.changes.length&&!matrix.includes('contacts'))matrix.push('contacts');
   disabled.delete('log/contacts');
   document.querySelector('[data-tab="losses"]').hidden=!!id;
+  document.querySelector('[data-tab="damage"]').hidden=!!id;
   syncPicture();paintViews();filterPanel();setTab('events');
 }
 function available(o){

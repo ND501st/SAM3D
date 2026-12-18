@@ -23,7 +23,10 @@ function feedback(message){
 const codeLabel=id=>id&&log.objects.has(id)?log.objects.get(id).name:'';
 function viewCode(){
   const event=focusEvent?['events','changes'].map(k=>log[k].indexOf(focusEvent)):null;
+  const plane=log.objects.get(selected);
+  const position=!knownView()&&plane?.slot&&!plane.shared?sample(plane)?.slice(3,6):null;
   const state={
+    eastNorthAgl:position,
     run:library[recording.index][0],clock:clock(now,false,true),asset:selected,name:codeLabel(selected),
     pin:pinned,other:codeLabel(pinned),pov:perspective,field:$('field').checked,
     map:[cx,cy,z,fitZoom],follow,followEye,window:[left,span],tab,scope:$('scope').value,
@@ -71,8 +74,8 @@ async function restoreCode(input){
     v.map[3]>100||v.map[2]<1e-10||v.map.some(n=>Math.abs(n)>1e12)||
     (v.event&&(!Array.isArray(v.event)||v.event.length!==2||!v.event.every(Number.isSafeInteger)))||
     ['asset','pin','query','scope','pov','cause'].some(k=>v[k]!=null&&typeof v[k]!=='string')||
-    v.window[1]<1||!['events','losses','inspect'].includes(v.tab)||
-    (v.pov&&v.tab==='losses')||![v.off||[],v.views||[]].every(a=>Array.isArray(a)&&a.every(x=>typeof x==='string'))||
+    v.window[1]<1||!['events','damage','losses','inspect'].includes(v.tab)||
+    (v.pov&&['damage','losses'].includes(v.tab))||![v.off||[],v.views||[]].every(a=>Array.isArray(a)&&a.every(x=>typeof x==='string'))||
     (v.views||[]).some(k=>!Object.hasOwn(mapLayers,k)))throw Error('Invalid view settings.');
   const i=recording?.fingerprint===fingerprint?recording.index:fingerprints.indexOf(fingerprint);
   if(i<0)throw Error('Open the matching recording first · '+String(v.run)+' · '+fingerprint);

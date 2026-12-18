@@ -84,7 +84,51 @@ In objective mode the decoder can report the last recorded state, related events
 explicitly linked plots. The viewer interpolates moving objects between states. For an
 observer's picture restore the code in the viewer so the correct visibility rules apply.
 
+## Damage and losses
+
+**Damage** shows confirmed non-terminal hits in amber. Filter by aircraft, ground units,
+infrastructure or transport. **Losses** records terminal events in red. A single fatal
+strike is counted once. A damaged aircraft can later appear in Losses at a different
+time. Repair queues include only survivors. In **Events**, use **Condition** for
+changes in aggregate function such as supply attrition, and **Reports** for claims.
+The two objective ledgers stay hidden in faction and observer views.
+
+In the NATO 14-day run, select **Damage → Aircraft** and search for **Buick 72**.
+Member 1 takes damage at **D04 16:40:15.432**. The same F-4G is lost to friendly fire
+at **D04 17:00:33.593**. Select its earlier damage entry to return to the hit.
+The CSV exports use the same aircraft identifier for both events. Damage times and
+position samples use elapsed milliseconds. The existing loss export uses elapsed seconds.
+
 ## Follow an aircraft or inspect a battery
+
+Select **NATO · 14 days · Individual tracks** or **Warsaw Pact · 14 days · Individual tracks**.
+Select a flight, then **Fit formation** to frame its surviving members. Each row opens
+one aircraft. The number is a persistent slot for that sortie. A lost aircraft stays
+at its last recorded position while the others continue. Select **Back to flight** to
+return to the formation. The roster separates confirmed losses, damage and exits.
+
+In the Warsaw Pact run try **D01 05:57:56.410**, flight **201 80**, a four-aircraft Su-25
+formation. Scrub back a second and follow member 1 through the loss. The other three exit.
+Archived recordings keep their original identifiers. A roster marked **Legacy recording**
+uses the shared track and the recorded loss points. Its individual positions and identities
+cannot be recovered.
+
+Campaign raid members use the faction's formation for the aircraft role and route phase.
+SimCore records each slot's east, north and height above ground at route vertices and at
+its damage and loss events. The viewer interpolates between the recorded points. Campaign
+combat still resolves many engagements at flight level. A slot identifies a casualty
+within that model. Local Unreal tracks come from the running world. Pannonian rear-area
+aircraft retain their existing individual duty and assigned-leg records.
+
+The **Equipment & sections** layer shows the known vehicle roster where present.
+Other campaign targets use the number of aim points defined in their theatre profiles.
+Their sections represent functional capacity, including grouped vehicles and storage.
+The review draws these schematically around the parent. Select **Fit formation** for
+aircraft positions at true map scale.
+
+Use `tools/review/audit.py --aircraft aircraft.csv --damage damage.csv` with the recordings to export the
+individual campaign samples. Times are elapsed milliseconds from the recording origin.
+
 
 * Choose **Air & air defence** and select an aircraft. Blue dashed circles appear on
   entry to nominal search coverage and amber circles on entry to nominal engagement
@@ -196,7 +240,7 @@ munition evidence stay in objective view. A claim of destruction can be wrong.
   radar returns. Launcher 22 holds track 6202 and launcher 24 holds 6203. Rewind before
   00:02:54 and launcher 22 has yet to acquire its first lock.
 * Open **NATO · Revised** with seed 6. In **Losses** choose **Ground assets** and search
-  for Dombas. Select the helicopter base loss at **D01 17:00**. Use **See plot** for NATO.
+  for Dombas. Select the helicopter base loss at **D01 16:48:54.297**. Use **See plot** for NATO.
   The Tornado IDS strike at D01 16:48:54 used a JP233. The base is recorded as destroyed.
   The pre-war assessment on the enemy map still says 100% operational. At **D01 18:00**
   the staff receives the pilot account, records the destruction claim and estimates 46%

@@ -57,14 +57,21 @@ def evidence(raw, time, view):
         return {'note': 'Restricted picture. Restore in the viewer to apply report delays and visibility.'}
     ids = {s for s in (view.get('asset'), view.get('pin')) if s}
     parents, states, events, coverage, plots, fixes = {}, {}, [], [], {}, {}
+    following, members = {}, set()
+    for subject in list(ids):
+        if '/shared/' in subject:
+            ids.add(subject.split('/shared/')[0])
     end = None
     for line in raw.splitlines():
         if not line.strip():
             continue
         row = json.loads(line)
-        if row[0] == 'n' and row[1] in ids and row[2] == 'equipment':
+        if row[0] == 'n' and row[5] == 'member' and (row[1] in ids or row[6] in ids):
+            members.add(row[1])
+        if row[0] == 'n' and row[1] in ids and (row[2] == 'equipment' or row[5] == 'member'):
             parents[row[1]] = row[6]
     ids.update(parents.values())
+    ids.update(members)
     if not ids:
         return {}
     for line in raw.splitlines():
@@ -80,6 +87,9 @@ def evidence(raw, time, view):
             key = row[3] if kind == 'k' else row[2]
             if key not in plots or row[1] >= plots[key][1]:
                 plots[key] = row
+        if kind == 's' and row[2] in members and row[1] > time:
+            if row[2] not in following or row[1] < following[row[2]][1]:
+                following[row[2]] = row
         if kind == 's' and row[2] in ids and row[1] <= time:
             if row[2] not in states or row[1] >= states[row[2]][1]:
                 states[row[2]] = row
@@ -90,7 +100,16 @@ def evidence(raw, time, view):
     for key, row in plots.items():
         if row[0] == 'k' and row[4] in ids and row[17] == 'local' and row[18] in ids:
             fixes[key] = row
-    return {'last_samples': states, 'local_fixes_between_subjects': list(fixes.values()),
+    locations = {}
+    for key in sorted(members & states.keys()):
+        start = states[key]
+        stop = following.get(key)
+        pos = start[3:6]
+        if stop and start[10] and stop[10] and start[6] not in ('Exited', 'Aborted', 'Lost', 'Destroyed'):
+            share = (time - start[1]) / (stop[1] - start[1])
+            pos = [a + (b - a) * share for a, b in zip(pos, stop[3:6])]
+        locations[key] = {'east_north_agl_m': pos, 'status': start[6]}
+    return {'flight_members': locations, 'last_samples': states, 'local_fixes_between_subjects': list(fixes.values()),
             'campaign_coverage_only': coverage, 'recent_related_events': sorted(events, key=lambda e: e[1])[-10:]}
 
 

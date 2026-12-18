@@ -36,6 +36,7 @@ struct Airframe {
     enum class Loss { None, Combat, Exposed, Covered, Captured, NoField, NoFuel };
     Loss loss = Loss::None;
     double loss_fraction = 0.0;
+    double loss_h = -1.0;
     std::string regiment;
     std::string type;
     std::size_t field = 0;   // destination during a ferry, recovery field during an intercept
@@ -209,9 +210,11 @@ public:
     }
 
     // Capture and combat losses before this step's repairs. Stock in transit belongs only to the column.
-    void Damage(const AirWarData& d, const std::vector<ObjectState>& truth) {
+    void Damage(const AirWarData& d, const std::vector<ObjectState>& truth, int target = -1, double at_h = -1.0) {
         if (!On()) return;
-        for (std::size_t i = 0; i < nodes_.size(); ++i) {
+        const auto first = target < 0 ? 0u : static_cast<std::size_t>(target);
+        const auto end = target < 0 ? nodes_.size() : std::min(nodes_.size(), first + 1);
+        for (std::size_t i = first; i < end; ++i) {
             auto& n = nodes_[i];
             const auto& ob = d.theatre.objects[i];
             const double fn = truth[i].overrun ? 0.0 : truth[i].function;
@@ -241,6 +244,7 @@ public:
                 damage += truth[i].overrun ? 1.0 : fraction * (sheltered ? 0.25 * (1.0 - ob.hardness) : 0.8);
                 if (damage >= 1.0) {
                     f.loss_fraction = fraction;
+                    f.loss_h = at_h;
                     Lose(f, truth[i].overrun ? Airframe::Loss::Captured :
                             sheltered ? Airframe::Loss::Covered : Airframe::Loss::Exposed);
                     damage -= 1.0;

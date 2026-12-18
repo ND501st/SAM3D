@@ -17,6 +17,57 @@ const std::string data = SIMCORE_DATA_DIR;
 const std::string theatre = "air_war/theatre_pannonia_supply.json";
 const std::string kReviewFaction = "air_war/faction_nato.json";
 
+SC_TEST("review: campaign member positions use the phase table and preserve identity through damage") {
+    Flight f;
+    f.count = 4;
+    f.route.resize(2);
+    f.route.front().agl_m = 1200;
+    f.route.back().agl_m = 2400;
+    f.route.back().pos = {10000,0,0};
+    f.route.back().t_h = 1;
+    f.slot_table["transit"] = {{}, {400,600,100}, {-400,600,0}, {0,1200,0}};
+    const auto member = f.MemberAt(0.5, 2);
+    SC_EXPECT_NEAR(member.x,4400.0,1e-6);
+    SC_EXPECT_NEAR(member.y,-400.0,1e-6);
+    SC_EXPECT_NEAR(member.z,1900.0,1e-6);
+    SC_EXPECT(f.RecordAircraft(false) == 1);
+    SC_EXPECT(f.RecordAircraft(true) == 2);
+    SC_EXPECT(f.RecordAircraft(true,true) == 1);
+    SC_EXPECT(f.damaged == 0 && f.members[0] == 2 && f.members[1] == 2 && f.members[2] == 0);
+}
+
+SC_TEST("review: repair records belong to survivors of the named flight") {
+    PackageOutcome outcome;
+    Flight a, b;
+    SC_EXPECT(outcome.DamageAircraft(a, 3) == 1);
+    SC_EXPECT(outcome.DamageAircraft(b, 6) == 1);
+    SC_EXPECT(outcome.LoseAircraft(a, 3, true) == 1);
+    SC_EXPECT(outcome.damaged == 1 && outcome.damaged_list.size() == 1);
+    SC_EXPECT(outcome.damaged_list.front().flight == 6 && outcome.damaged_list.front().slot == 1);
+    SC_EXPECT(a.damaged == 0 && b.damaged == 1);
+}
+
+SC_TEST("review: every theatre target with a profile has equipment or persistent damage sections") {
+    AirWarData d;
+    std::string error;
+    SC_EXPECT(LoadAirWarData(data, theatre, kReviewFaction, d, &error));
+    auto game = std::make_unique<AirCampaign>();
+    SC_EXPECT(game->Init(d, 6, &error));
+    for (std::size_t i = 0; i < d.theatre.objects.size(); ++i) {
+        const auto& def = d.theatre.objects[i];
+        if (def.decoy) continue;
+        auto equipment = game->Truth()[i].equipment;
+        SC_EXPECT(!equipment.parts.empty());
+        if (!equipment.Segmented()) continue;
+        const int total = d.TargetOf(def).aim_points;
+        SC_EXPECT(equipment.Working() == total);
+        equipment.SyncSections(0.0);
+        SC_EXPECT(equipment.Working() == 0);
+        equipment.Restore(1.0);
+        SC_EXPECT(equipment.Working() == total);
+    }
+}
+
 SC_TEST("review: radar companies lose individual vehicles and restore redundant channels") {
     command::OobUnit unit;
     unit.equipment = {{"p14",1},{"p18",1},{"prv11",1},{"diesel_generator",2},{"ural_truck",3}};

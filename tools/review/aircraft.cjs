@@ -42,6 +42,88 @@ async function main(){
         buffer:Buffer.from(data.map(r=>JSON.stringify(r)).join('\n')+'\n')});
       await ready();
     };
+    if(labels.includes('NATO · 14 days · Individual tracks')){
+      await open('NATO · 14 days · Individual tracks');
+      const ledger=await p.evaluate(()=>{
+        const id='raid/60/3/member/1';
+        setTab('damage','aircraft');
+        const damage=matches.find(e=>e.member===id);
+        showEvent(damage);
+        const before=sample(log.objects.get(selected))[6];
+        setTab('losses','enemy');
+        const loss=matches.find(e=>e.member===id);
+        showEvent(loss);
+        const after=sample(log.objects.get(selected))[6];
+        seek(loss[1]-1);
+        return [before,after,sample(log.objects.get(selected))[6],damage[1],loss[1],loss[10]];
+      });
+      assert.deepEqual(ledger,['Damaged','Lost','Damaged',304815432,306033593,'friendly fire']);
+      console.log('Buick 72-1 · damage, later friendly-fire loss and rewind passed');
+    }
+    if(labels.includes('Warsaw Pact · 14 days · Individual tracks')){
+      await open('Warsaw Pact · 14 days · Individual tracks');
+      await p.click('[data-tab="damage"]');
+      await p.selectOption('#scope','aircraft');
+      const damage=await p.evaluate(async()=>{
+        const e=matches.find(x=>x[1]===6550787&&x.member==='raid/13/4/member/1');
+        const clean=matches.length>0&&matches.every(x=>x[2]==='damage'&&damageGroup(x)==='aircraft');
+        const code=viewCode();
+        setTab('losses','all');
+        const independent=matches.every(x=>x[2]==='kills'&&x!==e);
+        await restoreCode(code);
+        const restored=tab==='damage'&&$('scope').value==='aircraft';
+        showEvent(e);
+        const target=log.objects.get(selected), at=sample(target)[6];
+        seek(e[1]-1);
+        const before=sample(target)[6];
+        changeView('enemy');
+        const hidden=document.querySelector('[data-tab="damage"]').hidden;
+        changeView('');
+        return [clean,independent,restored,target.id,at,before,hidden];
+      });
+      assert.deepEqual(damage,[true,true,true,'raid/13/4/member/1','Damaged','Airborne',true]);
+      const report=await p.evaluate(async()=>{
+        const flight=log.objects.get('raid/16/1'), t=7076410;
+        const planes=flight.members.map(id=>log.objects.get(id));
+        seek(t-1);inspect(flight.id);
+        const before=flightStatus(flight);
+        const locations=new Set(planes.map(o=>sample(o).slice(3,6).join(',')));
+        seek(t);
+        const after=flightStatus(flight);
+        const loss=sample(planes[0]).slice(3,7);
+        const buttons=$('summary').querySelectorAll('.flightRoster button:has(span)');
+        buttons[0].click();
+        const code=viewCode();
+        seek(7864213);
+        const ended=planes.map(o=>sample(o)[6]);
+        const stopped=JSON.stringify(sample(planes[0]).slice(3,7))===JSON.stringify(loss);
+        await restoreCode(code);
+        const restored=[selected,now];
+        seek(t-1);
+        return [before,locations.size,after,loss,buttons.length,ended,stopped,restored,sample(planes[0])[6]];
+      });
+      console.log('Damage ledger, scope, timecode and perspective isolation passed');
+      assert.deepEqual(report,['4 of 4 remaining',4,'3 of 4 remaining · 1 lost',
+        [-50754.716981,78358.490566,2500,'Lost'],4,['Lost','Exited','Exited','Exited'],true,['raid/16/1/member/1',7076410],'Airborne']);
+    }
+    if(labels.includes('Warsaw Pact · Revised')){
+      await open('Warsaw Pact · Revised');
+      const status=await p.evaluate(async()=>{
+        const id='raid/175/1',t=612827755;
+        const view={run:'new-warsaw pact-6',asset:id,map:[17500,-57700,.0293825,.002254],
+          window:[0,1209600000],tab:'inspect',scope:'all',event:[14523,-1],views:['air']};
+        await restoreCode('PCR1.a58a2557.'+t+'.'+btoa(JSON.stringify(view)).replace(/=+$/,''));
+        const group=log.objects.get(id);
+        const at=flightStatus(group);
+        const roster=$('summary').querySelector('.flightRoster').textContent;
+        seek(t-1);const before=flightStatus(group);
+        seek(614245968);
+        return [at,before,roster.includes('crew captured'),roster.includes('shared flight positions'),
+          group.members.map(k=>sample(log.objects.get(k))[6])];
+      });
+      console.log('Archived MiG-27 roster and timecode restored');
+      assert.deepEqual(status,['3 of 4 remaining · 1 lost','4 of 4 remaining',true,true,['Lost','Exited','Exited','Exited']]);
+    }
     if(labels.includes('Warsaw Pact · Bor impact review')){
       await open('Warsaw Pact · Bor impact review');
       const timing=await p.evaluate(()=>{

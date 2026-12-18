@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "simcore/air_war/data.hpp"
+#include "simcore/flights.hpp"
 #include "simcore/air_war/fire_unit.hpp"
 #include "simcore/air_war/types.hpp"
 
@@ -62,6 +63,50 @@ struct Flight {
     // What happened (filled by the resolution).
     int lost = 0;
     int damaged = 0;
+    // Stable sortie-local slots. The campaign flies one route for the formation.
+    // 0 = flying, 1 = damaged, 2 = lost. No fleet serial number is implied.
+    std::vector<unsigned char> members;
+    std::map<std::string, std::vector<Vec3>> slot_table;
+    // Piecewise linear tracks in east/north metres and height above ground.
+    // Apply each phase's right/back/height offset in the incoming leg frame.
+    Vec3 MemberPoint(std::size_t i, int slot) const {
+        const auto& point = route[i];
+        Vec3 dir = route.size() < 2 ? Vec3{} : i ? point.pos - route[i-1].pos : route[1].pos - point.pos;
+        dir.z = 0.0;
+        dir = dir.LengthSquared() > 1.0 ? dir.Normalized() : Vec3{0,1,0};
+        const auto offset = FormationSlot(slot_table, PhaseOfTag(point.tag), slot - 1);
+        return {point.pos.x + dir.y * offset.x - dir.x * offset.y,
+                point.pos.y - dir.x * offset.x - dir.y * offset.y, std::max(0.0, point.agl_m + offset.z)};
+    }
+    Vec3 MemberAt(double h, int slot) const {
+        if (route.empty()) return {};
+        for (std::size_t i = 1; i < route.size(); ++i) {
+            if (h > route[i].t_h) continue;
+            const double dt = route[i].t_h - route[i-1].t_h;
+            const double u = dt > 0.0 ? std::clamp((h - route[i-1].t_h) / dt, 0.0, 1.0) : 0.0;
+            const auto a = MemberPoint(i-1, slot);
+            return a + (MemberPoint(i, slot) - a) * u;
+        }
+        return MemberPoint(route.size()-1, slot);
+    }
+    int RecordAircraft(bool destroyed, bool damaged_first = false) {
+        if (count <= 0) return 0;
+        if (members.empty()) {
+            members.resize(static_cast<std::size_t>(count));
+            for (int i = 0; i < count; ++i)
+                members[static_cast<std::size_t>(i)] = i < lost ? 2 : i < lost + damaged ? 1 : 0;
+        }
+        for (int pass = 0; pass < (destroyed ? 2 : 1); ++pass) {
+            const int wanted = damaged_first ? 1 - pass : pass;
+            for (std::size_t i = 0; i < members.size(); ++i) if (members[i] == wanted) {
+                if (wanted == 1) --damaged;
+                members[i] = destroyed ? 2 : 1;
+                if (!destroyed) ++damaged;
+                return static_cast<int>(i) + 1;
+            }
+        }
+        return 0;
+    }
     bool aborted = false;
     bool released = false;
     double tanker_kg = 0.0;  // reserved offload per aircraft, spent once by the route fuel model
@@ -227,6 +272,8 @@ struct LossRecord {
     bool officer = false;  // a staff officer was in it
     bool captured = false; // the crew came down alive in the player's country
     bool fighter = false;  // shot down by our fighters (roadmap B8, air_fight.hpp): `by` is the regiment
+    int slot = 0;
+    double when_h = -1.0;
     bool own_fire = false; // shot down by its own side's ground air defence coming home (S1): `by` is its belt
 };
 
@@ -262,14 +309,33 @@ struct PackageOutcome {
     int package_id = 0;
     std::vector<LossRecord> losses;
     int damaged = 0;
-    // A played session's damaged aircraft that got away (roadmap S4): its flight and whether heavily damaged (else
-    // moderately). The campaign repairs each by its level (damage.mode 1); the rest of `damaged` (the abstract resolver's)
-    // go to a flight drawn as before.
+    // Only surviving damage belongs in the repair queue. A positive slot denotes
+    // a campaign aircraft. Played missions retain the damage level from the world.
     struct DamagedRecord {
         int flight = -1;
         bool heavy = false;
+        int slot = 0;
     };
     std::vector<DamagedRecord> damaged_list;
+    int DamageAircraft(Flight& flight, int fi) {
+        const int slot = flight.RecordAircraft(false);
+        if (slot) {
+            ++damaged;
+            damaged_list.push_back({fi, false, slot});
+        }
+        return slot;
+    }
+    int LoseAircraft(Flight& flight, int fi, bool damaged_first = false) {
+        const int slot = flight.RecordAircraft(true, damaged_first);
+        for (auto it = damaged_list.begin(); slot && it != damaged_list.end(); ++it) {
+            if (it->flight == fi && it->slot == slot) {
+                damaged_list.erase(it);
+                --damaged;
+                break;
+            }
+        }
+        return slot;
+    }
     std::vector<std::pair<std::string, double>> damage;   // truth object id -> working share removed
     std::vector<std::string> destroyed;                   // truth object ids wrecked by it
     std::vector<std::string> decoys_hit;

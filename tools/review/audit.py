@@ -22,7 +22,10 @@ def write_sensors(rows, path, names, intervals, end):
                        (last[20] / 1000) % 360 if len(last) == 21 else None, last[16]])
 
 
-def audit(path, rows=None, sensors=None):
+def audit(path, rows=None, sensors=None, aircraft=None, damage=None):
+    members, terminal = {}, {}
+    positions = {}
+    layers = {}
     definitions = set()
     active = {}
     intelligence = collections.Counter()
@@ -53,9 +56,22 @@ def audit(path, rows=None, sensors=None):
                     raise ValueError(f'line {n} repeats a definition')
                 definitions.add(value[1])
                 names[value[1]] = value[4]
+                layers[value[1]] = value[2]
+                if value[2] == 'air' and value[5] == 'member':
+                    members[value[1]] = value[6]
             elif key == 's':
                 if value[2] not in definitions or len(value) != 11:
                     raise ValueError(f'line {n} has an invalid track')
+                if value[2] in members:
+                    key = value[2]
+                    # A waypoint and adjudication can share one millisecond.
+                    # Match the viewer's last state at that time, including terminal losses.
+                    positions[key, value[1]] = value
+                    if value[6] == 'Lost':
+                        if key in terminal:
+                            raise ValueError(f'{key} was lost twice')
+                        terminal[key] = value[1]
+
                 if value[2].startswith('tail/'):
                     final[value[2]] = value[6]
             elif key == 'e':
@@ -72,9 +88,23 @@ def audit(path, rows=None, sensors=None):
                     src, dst, listener, duration = value[11]
                     if any(len(ep) != 4 for ep in [src, dst, listener]) or duration < 0:
                         raise ValueError(f'line {n} has invalid endpoints')
-                counts[value[2]] += 1
-                if value[2] == 'damage' and value[4].startswith('Hit · '):
-                    hits[value[3]] = value
+                category = value[2]
+                if category == 'damage':
+                    if value[4].startswith('Hit · '):
+                        hits[value[3]] = value
+                        if value[5].endswith(' → 0%'):
+                            category = 'impacts'
+                    elif value[4].startswith('Damage · '):
+                        category = 'condition'
+                    elif value[4].startswith('Strike · '):
+                        category = 'reports'
+                counts[category] += 1
+                if damage and category == 'damage':
+                    subject = value[3]
+                    if value[5].startswith('Flight member '):
+                        subject += '/member/' + value[5].splitlines()[0].split()[-1]
+                    damage.writerow([path.name, value[1], subject, names.get(subject, ''), layers.get(subject, ''),
+                                     value[6], value[4], value[5]])
                 if value[2] != 'kills':
                     continue
                 if rows:
@@ -83,7 +113,10 @@ def audit(path, rows=None, sensors=None):
                     if (value[10] == 'asset' and hit and hit[6] and hit[6] == value[6] and hit[1] < when
                             and hit[5].endswith(' → 0%') and hit[5] in value[5]):
                         when = hit[1]
-                    rows.writerow([path.name, when / 1000, value[3], value[4], value[10], value[6], value[5]])
+                    unit = value[3]
+                    if value[5].startswith('Flight member '):
+                        unit += '/member/' + value[5].splitlines()[0].split()[-1]
+                    rows.writerow([path.name, when / 1000, unit, value[4], value[10], value[6], value[5]])
                 if value[3].startswith('tail/'):
                     if value[3] in killed:
                         raise ValueError(f'line {n} counts an aircraft twice')
@@ -138,6 +171,11 @@ def audit(path, rows=None, sensors=None):
                     intelligence['observations'] += 1
             elif key not in ('f', 'r', 't'):
                 raise ValueError(f'line {n} has unknown type {key}')
+    for (unit, t), sample in sorted(positions.items(), key=lambda item: (item[0][1], item[0][0])):
+        if unit in terminal and (t > terminal[unit] or (t == terminal[unit] and sample[6] != 'Lost')):
+            raise ValueError(f'{unit} has position after loss')
+        if aircraft:
+            aircraft.writerow([path.name, t, members[unit], unit, names[unit], *sample[3:7], sample[8]])
     if end is None:
         raise ValueError('Unfinished recording. The viewer can recover it to the last complete step.')
     if sensors:
@@ -149,6 +187,7 @@ def audit(path, rows=None, sensors=None):
     if not killed <= lost or (header[6] == 0 and killed != lost):
         raise ValueError('Loss ledger and final fleet disagree')
     return dict(recording=path.name, elapsed_h=(end - header[6]) / 3600000, events=counts,
+                tracked_aircraft=len(members), member_positions=len(positions), member_losses=len(terminal),
                 aircraft_lost=len(killed), causes=causes, parked_by_field=fields,
                 awareness=intelligence, reporting_observers=len(observers))
 
@@ -158,9 +197,11 @@ def main():
     parser.add_argument('logs', nargs='+', type=Path)
     parser.add_argument('--csv', type=Path, help='Optional output for every loss, including infrastructure')
     parser.add_argument('--sensors', type=Path, help='Optional objective CSV of local sensor contact intervals')
+    parser.add_argument('--aircraft', type=Path, help='Individual campaign flight tracks and positions (objective)')
+    parser.add_argument('--damage', type=Path, help='Non-terminal damage events, separate from losses')
     args = parser.parse_args()
     reserved = {p.resolve() for p in args.logs}
-    for output in (args.csv, args.sensors):
+    for output in (args.csv, args.sensors, args.aircraft, args.damage):
         if not output:
             continue
         if output.suffix.lower() != '.csv' or output.resolve() in reserved:
@@ -177,8 +218,11 @@ def main():
 
         losses = writer(args.csv, ['recording', 'elapsed_s', 'unit', 'description', 'cause', 'related', 'evidence'])
         contacts = writer(args.sensors, SENSOR_COLUMNS)
+        damage = writer(args.damage, ['recording', 'elapsed_ms', 'subject', 'name', 'layer', 'source', 'event', 'evidence'])
+        aircraft = writer(args.aircraft, ['recording', 'elapsed_ms', 'flight_id', 'aircraft_id', 'name',
+                                          'east_m', 'north_m', 'agl_m', 'state', 'detail'])
         for path in args.logs:
-            print(json.dumps(audit(path, losses, contacts), ensure_ascii=False))
+            print(json.dumps(audit(path, losses, contacts, aircraft, damage), ensure_ascii=False))
 
 
 if __name__ == '__main__':

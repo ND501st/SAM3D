@@ -50,6 +50,7 @@ struct ReviewObserver {
                      std::size_t events, std::size_t damage, std::size_t losses, std::size_t missiles, bool released) = 0;
     virtual void Weapons(const Package& p, std::size_t flight, const ObjectState& site, double h, int rounds, bool incoming,
                          const Vec3& aircraft, const std::string& weapon) = 0;
+    virtual void Wounded(const Package&, std::size_t, int, double, const Vec3&, const std::string&) {}
     virtual void AirGround(const Package&, std::size_t, double, int, const Vec3&, const Vec3&) {}
     virtual void Intercept(const Package& p, const RearServices& rear, const ScrambleOffer& offer, const AbstractFightResult& fight, const Vec3& at, double h) = 0;
     virtual void Strike(const Package&, std::size_t, const ObjectState&, double, const std::string&, double) = 0;
@@ -422,7 +423,9 @@ public:
         run.fight_home.assign(p.flights.size(), false);
         run.fight_jettisoned.assign(p.flights.size(), false);
         for (std::size_t fi = 0; fi < p.flights.size(); ++fi) {
-            const Flight& fl = p.flights[fi];
+            Flight& fl = p.flights[fi];
+            if (const auto* type = d.faction.Aircraft(fl.aircraft))
+                fl.slot_table = d.faction.FormationsFor(FormationClassOf(type->helicopter, fl.role));
             run.arms_left[fi] = fl.arms;
             if (d.faction.Aircraft(fl.aircraft) == nullptr || fl.count <= 0) run.next_leg[fi] = fl.route.empty() ? 0 : fl.route.size() - 1;
         }
@@ -466,6 +469,9 @@ public:
                     if (st.function <= 0.0 || Dist2d(st.pos, hit.aim) > 1.0) continue;
                     const double before = st.function;
                     FireArms(fl, *a, c.data->theatre.objects[j], st, hit.count, run.out, run.suppressed[j]);
+                    if (st.function <= 0.0) st.wrecked_h = hit.time;
+                    st.equipment.SyncSections(st.function);
+                    if (c.rear) c.rear->Damage(*c.data, *c.truth, hit.radar, hit.time);
                     if (c.review && st.function < before)
                         c.review->Strike(p, hit.flight, st, hit.time, a->ArmEm(c.data->theatre.year), before);
                 }
@@ -542,6 +548,9 @@ private:
             lr.by = a.belt;
             lr.where = fl.route.back().pos;
             lr.own_fire = true;
+            lr.slot = run.out.LoseAircraft(fl, lr.flight, true);
+            lr.when_h = fl.route.back().t_h;
+            lr.where = fl.MemberAt(lr.when_h, lr.slot);
             run.out.losses.push_back(lr);
             ++fl.lost;
             Event(AirEvent::Kind::Loss, fl.route.back().t_h, fi, a.belt, lr.where, fl.count - fl.lost);
@@ -619,6 +628,9 @@ private:
             lr.where = PackageRun::PlaceOf(fl, t_h);
             lr.officer = fl.officer >= 0 && fl.lost == 0;
             lr.captured = more.Chance(0.5);
+            lr.slot = out.LoseAircraft(fl, lr.flight);
+            lr.when_h = t_h;
+            lr.where = fl.MemberAt(t_h, lr.slot);
             out.losses.push_back(lr);
             ++fl.lost;
             Event(AirEvent::Kind::Loss, t_h, static_cast<std::size_t>(l.flight), l.by, lr.where, fl.count - fl.lost);
@@ -816,12 +828,15 @@ private:
                         lr.where = p0 + (p1 - p0) * along;
                         lr.officer = fl.officer >= 0 && fl.lost == 0;
                         lr.captured = R().Chance(0.5);
+                        lr.slot = out.LoseAircraft(fl, lr.flight);
+                        lr.when_h = when_h;
+                        lr.where = fl.MemberAt(when_h, lr.slot);
                         out.losses.push_back(lr);
                         ++fl.lost;
                         Event(AirEvent::Kind::Loss, when_h, oi, def.id, lr.where, fl.count - fl.lost);
                     } else if (R().Chance(0.5 * k)) {
-                        ++fl.damaged;
-                        ++out.damaged;
+                        const int slot = out.DamageAircraft(fl, static_cast<int>(oi));
+                        if (slot && c.review) c.review->Wounded(p, oi, slot, when_h, fl.MemberAt(when_h, slot), def.id);
                     }
                 }
                 alive = fl.count - fl.lost;
@@ -956,6 +971,9 @@ private:
                 }
                 st.function = std::max(0.0, st.function - tune.Get("opportunity.a0_column_hit") * alive);
                 if (st.function <= 0.05) st.function = 0.0;
+                st.equipment.SyncSections(st.function);
+                if (st.function <= 0.0) st.wrecked_h = rec.t_h;
+                if (c.rear) c.rear->Damage(d, *c.truth, static_cast<int>(i), rec.t_h);
                 out.AddDamage(o.id, before - st.function);
                 if (c.review && st.function < before)
                     c.review->Strike(p, oi, st, rec.t_h, dec.act == OppAct::GunRun ? "gun run" : fl.weapon, before);
@@ -970,6 +988,9 @@ private:
                     lr.where = st.pos;
                     lr.officer = fl.officer >= 0 && fl.lost == 0;
                     lr.captured = OppDraw(c.opportunity_seed, pkey, i + 1u, 52, static_cast<std::uint64_t>(n)) < 0.5;
+                    lr.slot = out.LoseAircraft(fl, lr.flight);
+                    lr.when_h = rec.t_h;
+                    lr.where = fl.MemberAt(rec.t_h, lr.slot);
                     out.losses.push_back(lr);
                     ++fl.lost;
                 }
@@ -1062,7 +1083,7 @@ private:
                 const double before = st.function;
                 st.equipment.RadarHit();
                 st.function = std::max(0.0, st.function - 1.0 / std::max(1, def.defence.radars));
-                if (st.function <= 0.05) st.function = 0.0;
+                if (st.function <= 0.05 || !st.equipment.Operational()) st.function = 0.0;
                 out.AddDamage(def.id, before - st.function);
                 out.radars_killed.push_back(def.id);
                 if (st.function <= 0.0) {
@@ -1112,7 +1133,7 @@ private:
         if ((guided || falling) && !impact && !legacy_) {
             if (hit_obj >= 0) {
                 const auto j = static_cast<std::size_t>(hit_obj);
-                AttackRun(p, fl, flight_index, a, alive, airmanship, out, d.theatre.objects[j], (*c_->truth)[j]);
+                AttackRun(p, fl, flight_index, a, alive, airmanship, out, t_h, d.theatre.objects[j], (*c_->truth)[j]);
             }
             if (alive <= 0) return;
             out.delivered = true;
@@ -1159,7 +1180,7 @@ private:
         }
         const TheatreObject& o = d.theatre.objects[static_cast<std::size_t>(hit_obj)];
         ObjectState& st = (*c_->truth)[static_cast<std::size_t>(hit_obj)];
-        if (!impact) AttackRun(p, fl, flight_index, a, alive, airmanship, out, o, st);
+        if (!impact) AttackRun(p, fl, flight_index, a, alive, airmanship, out, t_h, o, st);
         if (alive <= 0) return;
         if (o.decoy) {
             if (st.function > 0.0) {
@@ -1183,21 +1204,21 @@ private:
             if (o.defence.present && st.function > 0.3 && !p.Has(FlightRole::Sead)) cep *= tune.Get("delivery.under_fire_factor");
             const double kill = WeaponKill(*wd, fl.delivery, tp.target_class, cep, tune);
             const int aim = std::max(1, tp.aim_points);
-            const bool company = st.equipment.RadarCompany();
-            int working = company ? st.equipment.Working() : static_cast<int>(std::ceil(st.function * aim - 1e-9));
+            const bool roster = !st.equipment.parts.empty() && !st.equipment.Segmented();
+            int working = roster ? st.equipment.Working() : static_cast<int>(std::ceil(st.function * aim - 1e-9));
             double remaining = st.function;
             const int per_aircraft = std::max(0, static_cast<int>(std::lround(fl.weapons * p.load_factor)));
             int killed = 0;
             for (int n = 0; n < alive && working > 0; ++n) {
                 for (int k = 0; k < per_aircraft && working > 0; ++k) {
                     if (!R().Chance(kill*st.LossShare())) continue;
-                    if (company) remaining = std::min(remaining, st.equipment.Disable(R().Index(working)));
+                    if (roster) remaining = std::min(remaining, st.equipment.Disable(R().Index(working)));
                     --working;
                     ++killed;
-                    if (company && remaining <= 0.0) working = 0;
+                    if (roster && remaining <= 0.0) working = 0;
                 }
             }
-            removed = company ? st.function - remaining : static_cast<double>(killed) / aim;
+            removed = roster ? st.function - remaining : static_cast<double>(killed) / aim;
         } else {
             for (int n = 0; n < alive; ++n) {
                 if (R().Chance(acc*st.LossShare())) removed += a.strike_power * (1.0 - 0.7 * o.hardness);
@@ -1210,6 +1231,8 @@ private:
         const double before = st.function;
         st.function = std::max(0.0, st.function - removed);
         if (st.function <= 0.05) st.function = 0.0;
+        st.equipment.SyncSections(st.function);
+        if (st.function <= 0.0) st.wrecked_h = t_h;
         out.AddDamage(o.id, before - st.function);
         if (c_->review && st.function < before) c_->review->Strike(p, flight_index, st, t_h, fl.weapon, before);
         if (st.function <= 0.05 && before > 0.05) {
@@ -1221,6 +1244,7 @@ private:
         }
         if (c_->rear && wd && wd->kind == "runway")
             c_->rear->RunwayHit(d, static_cast<std::size_t>(hit_obj), before - st.function);
+        if (c_->rear) c_->rear->Damage(d, *c_->truth, hit_obj, t_h);
         if (IsAirDefence(o.kind) && st.missiles > 0 && st.function < 0.3) {
             st.missiles = 0;
             st.equipment.Reconcile(0);
@@ -1228,7 +1252,7 @@ private:
     }
 
     void AttackRun(const Package& p, Flight& fl, std::size_t flight_index, const AircraftType& a, int& alive,
-                   double airmanship, PackageOutcome& out, const TheatreObject& o, const ObjectState& st) {
+                   double airmanship, PackageOutcome& out, double t_h, const TheatreObject& o, const ObjectState& st) {
         const auto& tune = c_->data->tuning;
         // The guns around the target, on the attack run (not at a missile).
         if (!o.decoy && !o.defence.present && st.function > 0.05 && !a.missile) {
@@ -1246,6 +1270,9 @@ private:
                 lr.where = st.pos;
                 lr.officer = fl.officer >= 0 && fl.lost == 0;
                 lr.captured = R().Chance(0.5);
+                lr.slot = out.LoseAircraft(fl, lr.flight);
+                lr.when_h = t_h;
+                lr.where = fl.MemberAt(t_h, lr.slot);
                 out.losses.push_back(lr);
                 ++fl.lost;
                 --alive;

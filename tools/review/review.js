@@ -24,14 +24,14 @@ const H=3600000, D=24*H, mint='#68decf', red='#ff857a', gold='#f6c274', blue='#8
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const pad=n=>String(Math.floor(n)).padStart(2,'0');
 const faction={nato:'NATO',warsaw_pact:'Warsaw Pact',rebels:'Rebels',neutral:'Neutral',scenario:'Local action',world:'World'};
-const runNames={'arm':'Local · ARM drill','unreal-arm':'Unreal · ARM drill','agm':'Local · Air-to-ground','optics':'Local · Osa TV sight','guns':'Local · Gun crews','pu12m battery':'Local · PU-12M and launchers','osa battery fight':'Local · Osa radar','linked':'Linked · PU-12M and Osa 21','unreal':'Unreal · Air battle','unreal-tv':'Unreal · Osa TV sight','import':'Imported save · 14 hours','radio':'Local · Intercepts','scene':'Local · Air battle','ew':'Local · Radar jamming','played':'Headless · Battery 21',
+const runNames={'tracked-nato-6':'NATO · 14 days · Individual tracks','tracked-warsaw pact-6':'Warsaw Pact · 14 days · Individual tracks','arm':'Local · ARM drill','unreal-arm':'Unreal · ARM drill','agm':'Local · Air-to-ground','optics':'Local · Osa TV sight','guns':'Local · Gun crews','pu12m battery':'Local · PU-12M and launchers','osa battery fight':'Local · Osa radar','linked':'Linked · PU-12M and Osa 21','unreal':'Unreal · Air battle','unreal-tv':'Unreal · Osa TV sight','import':'Imported save · 14 hours','radio':'Local · Intercepts','scene':'Local · Air battle','ew':'Local · Radar jamming','played':'Headless · Battery 21',
   'bor':'Warsaw Pact · Bor impact review',
   'new-nato-6':'NATO · Revised','new-warsaw pact-6':'Warsaw Pact · Revised',
   'new-neutral-6':'Neutral · Revised','new-rebels-6':'Rebels · Revised',
   'baseline-nato':'NATO · Original','baseline-pact':'Warsaw Pact · Original'};
 const labels={
   weaponPaths:'Show paths','path/ARM':'Anti-radiation','path/SAM':'Surface-to-air','path/AGM':'Air-to-ground','path/AAM':'Air-to-air','path/Missile':'Other missiles',
-  equipment:'Battery equipment',searchRing:'Search range',fireRing:'Engagement range',autoRings:'Aircraft in range',allRings:'All visible sites',
+  equipment:'Equipment & sections',searchRing:'Search range',fireRing:'Engagement range',autoRings:'Aircraft in range',allRings:'All visible sites',
   countermeasures:'Chaff & flares',sightings:'Ground sightings',alerts:'Aircrew reports',airNotes:'Aircraft activity',
   sensors:'Show lines',unselected:'Unselected units',contacts:'Contact changes',outlines:'Contact outlines',jamming:'Jamming',intercepts:'Intercepts',elint:'Emissions',signals:'Signal paths',notices:'Notifications',
   own:'Pannonia',enemy:'Opponent',scene:'Local / unknown',terrain:'Geography',roads:'Roads',rail:'Railways',
@@ -132,6 +132,14 @@ function reconcileImpacts(raw){
     o.states.splice(index,0,['s',hit[1],id,...hit.slice(7,10),'Destroyed',0,'Impact · recorded strike','',0]);
   }
   if(raw.originalEvents)raw.events.sort(byTime);
+  // Older logs included a strike receipt for every terminal hit and a damage
+  // entry for each change in aggregate function, even supply attrition.
+  for(const e of raw.events)if(e[2]==='damage'){
+    if(e[4].startsWith('Hit · ')&&e[5].endsWith(' → 0%'))e[2]='impacts';
+    else if(e[4].startsWith('Damage · ')){
+      e[2]='condition';e[4]=e[4].replace('Damage · ','Function reduced · ');
+    }else if(e[4].startsWith('Strike · '))e[2]='reports';
+  }
 }
 const isDead=s=>['Lost','Destroyed','Overrun','Assessed destroyed'].includes(s[6]);
 const inactive=s=>['Exited','Aborted','Dormant','Contact lost'].includes(s[6]);
@@ -153,7 +161,8 @@ const topic=k=>!views.size||views.has(k);
 function visible(o){
   if(!o)return true;
   if(o.path&&!isOn('path/'+o.path.family))return false;
-  if(!isOn(o.side)||!isOn(o.layer)||o.layer==='equipment'&&!isOn('defence'))return false;
+  if(!isOn(o.side)||!isOn(o.layer))return false;
+  if(o.layer==='equipment'&&o.parent&&o.parent!==o.id)return visible(log.objects.get(o.parent));
   if(!views.size||[...views].some(k=>mapLayers[k].includes(o.layer)))return true;
   if(views.has('air')&&o.layer==='vehicles'&&(o.ranges||o.id.includes('/launcher/')||o.id.endsWith('/post')||
      recording.observers.get(o.id)?.sensor))return true;
@@ -247,6 +256,10 @@ function freightPosition(a,b,t){
 function sample(o,t=now){
   if(!o)return;
   const n=upper(o.states,t), s=o.states[n-1], b=o.states[n];
+  if(s&&o.role==='section'&&log.objects.get(o.parent)?.layer==='freight'){
+    const at=sample(log.objects.get(o.parent),t);
+    if(at)return [...s.slice(0,3),...at.slice(3,6),...s.slice(6)];
+  }
   if(s && !o.plot&&!o.self&&o.layer==='freight' && t!==s[1])return freightPosition(s,b,t);
   if(!s || !s[10] || !b?.[10] || b[1]>log.end || b[1]===s[1] || isDead(s) || inactive(s))return s;
   const p=s.slice(), f=(t-s[1])/(b[1]-s[1]);
@@ -262,7 +275,7 @@ function color(o){
   return o?.side==='enemy'?red:o?.layer==='freight'?gold:o?.side==='scene'?'#c5b2ff':
     o?.layer==='civil'?'#a1b5c3':o?.layer==='depots'?'#bba4f6':mint;
 }
-const eventColor=k=>k==='contacts'?'#91afbd':k==='jamming'?gold:signals.has(k)?'#c6a4ff':['kills','damage'].includes(k)?red:['freight','weapons','missiles'].includes(k)?gold:
+const eventColor=k=>k==='contacts'?'#91afbd':k==='jamming'?gold:signals.has(k)?'#c6a4ff':k==='kills'?red:['damage','freight','weapons','missiles'].includes(k)?gold:
   ['plans','orders','operations'].includes(k)?'#c3acff':blue;
 function filterPanel(){
   const box=$('filters');
@@ -319,6 +332,7 @@ async function loadRecording(i){
     $('povName').textContent='Objective truth';
     $('mode').hidden=$('tip').hidden=true;
     document.querySelector('[data-tab="losses"]').hidden=false;
+    document.querySelector('[data-tab="damage"]').hidden=false;
     $('intro').hidden=true;
     $('meta').textContent=log.m[5]+'  /  '+(faction[log.m[2]]||log.m[2])+(log.scene?'':'  /  Seed '+log.m[3])+(log.partial?'  /  Partial':'');
     const duration=log.end-log.m[6], history=log.end-log.start;
@@ -394,6 +408,16 @@ $('panel').onclick=()=>{$('sidebar').hidden=!$('sidebar').hidden};
 
 // Event and entity indexes are independent. A report can concern a site and a raid.
 const categories=[['all','All losses'],['fleet','Our aircraft'],['enemy','Enemy aircraft'],['missiles','Missiles'],['sites','Ground assets'],['scene','Local kills']];
+function damageGroup(e){
+  const layer=log.objects.get(e[3])?.layer;
+  if(['air','localAir','fleet'].includes(layer)||e[10]==='aircraft')return 'aircraft';
+  if(['defence','army','command','vehicles','formations','regiments'].includes(layer))return 'units';
+  if(layer==='freight')return 'transport';
+  return 'infrastructure';
+}
+const damageScopes=[['all','All damage'],['aircraft','Aircraft'],['units','Ground units'],
+  ['infrastructure','Infrastructure'],['transport','Transport']];
+const eventCause=e=>e[2]==='damage'?damageGroup(e):e[10];
 function lossGroup(e){
   return e[10]==='scene'?'scene':e[10]==='missile'||log.objects.get(e[3])?.layer==='missiles'?'missiles':e[3].startsWith('tail/')?'fleet':e[3].startsWith('raid/')?'enemy':'sites';
 }
@@ -404,6 +428,7 @@ function setTab(k,scope){
   document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===tab)));
   const types=[...new Set([...log.objects.values()].map(o=>o.layer))].sort();
   if(tab==='losses')options('scope',categories,scope||(log.events.some(e=>e[2]==='kills'&&lossGroup(e)==='fleet')?'fleet':'all'));
+  else if(tab==='damage')options('scope',damageScopes,scope||'all');
   else if(tab==='inspect')options('scope',[['all','All units'],...types.map(k=>[k,caption(k)])],scope||'all');
   else options('scope',[['all','All events'],...matrix.map(k=>[k,caption(k)])],scope||'all');
   $('search').placeholder=tab==='inspect'?'Find unit or site…':'Search log…';
@@ -413,7 +438,9 @@ document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>setTab(b.datase
 $('scope').onchange=$('search').oninput=()=>{cause='';if(tab==='inspect')clearSelection();refresh()};
 function clearSelection(){selected='';focusEvent=null;follow=false}
 function related(e,id){
-  if(id&&e.path?.o?.id===id)return true;
+  if(id&&(e.member===id||e.path?.o?.id===id))return true;
+  const member=log.objects.get(id);
+  if(member?.slot&&e[3]===member.parent&&!e.member&&['sorties','weapons','alerts','jamming'].includes(e[2]))return true;
   if(e[2]==='missiles'&&e[5].split('\n').includes('Fired by '+id))return true;
   const eye=recording.observers.get(id)?.sensor;
   return id && (e[3]===id||e[6]===id||eye&&e[6]===eye||log.objects.get(e[3])?.parent===id||
@@ -430,13 +457,14 @@ function refresh(){
     if(knownView()&&e[1]>now)return false;
     if(knownView()&&!log.obs&&tab==='events'&&k==='all'&&e.quiet&&!q)return false;
     if(!relevant(e)||!isOn('log/'+e[2])||!isOn(log.objects.get(e[3])?.side))return false;
+    if(tab==='damage'&&(e[2]!=='damage'||k!=='all'&&k!==damageGroup(e)))return false;
     if(tab==='losses'&&(e[2]!=='kills'||k!=='all'&&k!==lossGroup(e)))return false;
     if(tab==='events'&&k!=='all'&&k!==e[2])return false;
     if(tab==='inspect')return !selected||related(e,selected)||e===focusEvent;
-    return !q||[e[3],e[4],e[5],e[6],e[10],name(e[3]),name(e[6])].join(' ').toLowerCase().includes(q);
+    return !q||[e[3],e[4],e[5],e[6],e[10],name(e[3]),name(e[6]),e.member&&name(e.member)].join(' ').toLowerCase().includes(q);
   });
-  if(tab==='losses')drawBreakdown(filter);
-  matches=cause?filter.filter(e=>e[10]===cause):filter;
+  if(tab==='losses'||tab==='damage')drawBreakdown(filter);
+  matches=cause?filter.filter(e=>eventCause(e)===cause):filter;
   if(tab==='inspect'&&!selected&&!focusEvent){
     items=[...log.objects.values()].filter(o=>visible(o)&&(!knownView()||sample(o)&&!inactive(sample(o)))&&(k==='all'||o.layer===k)&&
       (!q||[o.name,o.kind,o.id,o.parent].join(' ').toLowerCase().includes(q))).sort((a,b)=>a.name.localeCompare(b.name));
@@ -447,11 +475,12 @@ function refresh(){
 }
 function drawBreakdown(list){
   const box=$('summary');box.replaceChildren();
-  const title=el('h2',box,list.length+(list.length===1?' loss ':' losses '));
+  const damage=tab==='damage';
+  const title=el('h2',box,list.length+(damage?(list.length===1?' damage event ':' damage events '):(list.length===1?' loss ':' losses ')));
   el('span',title,'full recording');
   const counts=new Map();
-  for(const e of list)counts.set(e[10],1+(counts.get(e[10])||0));
-  const palette=[red,gold,blue,mint,'#c5afff','#da939f'];
+  for(const e of list)counts.set(eventCause(e),1+(counts.get(eventCause(e))||0));
+  const palette=damage?[gold,blue,mint,'#c5afff']:[red,gold,blue,mint,'#c5afff','#da939f'];
   const bar=el('div',box,null,'counts');
   [...counts].sort((a,b)=>b[1]-a[1]).forEach(([kind,n],i)=>{
     const col=palette[i%palette.length], segment=el('div',bar);
@@ -496,7 +525,7 @@ function inspect(id,event=null,centre=true){
 }
 function showEvent(e){
   const emitter=e[2]==='jamming'&&airAsset(log.objects.get(e[6]));
-  const id=e.path?.o?.id??(emitter?e[6]:log.objects.has(e[3])?e[3]:log.objects.has(e[6])?e[6]:e[3]);
+  const id=e.member??e.path?.o?.id??(emitter?e[6]:log.objects.has(e[3])?e[3]:log.objects.has(e[6])?e[6]:e[3]);
   inspect(id,e);
 }
 // The inspector changes while the clock runs. Hold the displayed row between press and click.
@@ -504,7 +533,7 @@ $('summary').addEventListener('pointerdown',e=>{
   if(e.target.closest('button,summary'))pause();
 });
 function details(){
-  if(tab==='losses')return;
+  if(tab==='losses'||tab==='damage')return;
   const box=$('summary');
   const o=log.objects.get(selected), s=sample(o);
   if(tab==='events'||!selected&&!focusEvent){
@@ -513,7 +542,7 @@ function details(){
     return;
   }
   const losses=!knownView()&&s&&isDead(s)&&recording.casualties.get(selected);
-  const e=focusEvent||(losses?losses[upper(losses,now)-1]:null);
+  const e=focusEvent||(o?.loss&&o.loss[1]<=now?o.loss:null)||(losses?losses[upper(losses,now)-1]:null);
   const sensorOwner=recording.observers.get(selected)?.sensor||selected;
   if(current && !pinned && !o?.parts && !o?.path && !o?.plot && !airAsset(o) && !recording.sensorOwners.has(sensorOwner) && current[3]===upper(recording.bySubject.get(selected)||[],now) &&
      current[4]===Math.floor(now/60000) && current[0]===s?.[1] && current[1]===e && current[2]===follow && !s?.[10])return;
@@ -534,8 +563,16 @@ function details(){
   if(s){
     const finished=!knownView()&&o.path?.finish&&o.path.stop<=now;
     const state=finished?'Flight ended · '+o.path.outcome.replaceAll('_',' '):s[6];
-    el('div',box,state+(o.plot||o.layer==='missiles'?'':'   ·   '+Math.round(s[7]/10)+'%')+(s[5]?'  ·  '+Math.round(s[5])+' m':'')+'\n'+equipmentReadout(o,s),'detail');
-    if(s[3]!=null)el('small',box,coord(s[3],s[4])+'  ·  '+(s[10]&&s[1]<now&&o.states[upper(o.states,now)]?.[10]?'between samples, last ':'')+clock(s[1]));
+    const info=equipmentReadout(o,s);
+    const body=o.members?info.split('\n').filter(line=>!line.includes(' remaining · ')&&!line.startsWith('Damage reports in flight')).join('\n'):info;
+    const health=o.plot||o.layer==='missiles'||o.layer==='localAir'||o.members||o.slot||o.layer==='equipment'?'':'   ·   '+Math.round(s[7]/10)+'%';
+    el('div',box,state+health+(s[5]?'  ·  '+Math.round(s[5])+' m':'')+'\n'+body,'detail');
+    if(o.slot&&!o.shared)el('small',box,positionText(s),'position');
+    if(o.memberDamage&&!knownView()){
+      const last=o.memberDamage[upper(o.memberDamage,now)-1];
+      if(last&&last!==e)button(box,'Damage · '+clock(last[1]),()=>showEvent(last));
+    }
+    if(s[3]!=null&&(!o.slot||o.shared))el('small',box,coord(s[3],s[4])+'  ·  '+(s[10]&&s[1]<now&&o.states[upper(o.states,now)]?.[10]?'between samples, last ':'')+clock(s[1]));
   }else if(o?.states.length)el('div',box,'No position at this time.','detail');
   if(e){
     el('h4',box,caption(e[2])+'    '+clock(e[1]));
@@ -565,7 +602,7 @@ function details(){
   for(const id of links)if(id&&id!==selected&&log.objects.has(id))button(box,'↗ '+name(id),()=>inspect(id));
   if(o?.layer==='fields'||o?.layer==='plans'||o?.layer==='formations'){
     const children=[...log.objects.values()].filter(a=>{
-      if(!visible(a))return false;
+      if(a.layer==='equipment'||!visible(a))return false;
       const p=sample(a);
       return p&&!inactive(p)&&(a.parent===selected||p[9]===selected);
     });
@@ -585,7 +622,9 @@ function makeRow(i,before=false){
   if(event){
     const time=el('div',row,clock(item[1]),'stamp');
     el('span',time,caption(item[2])).style.color=eventColor(item[2]);
-    el('b',row,item[4].replace(/(flight [^·]+) · \1$/, '$1'));
+    if(item[2]==='damage')el('b',row,name(item.member||item[3])+' · damaged');
+    else if(item.member&&item[2]==='kills')el('b',row,name(item.member)+' · lost');
+    else el('b',row,item[4].replace(/(flight [^·]+) · \1$/, '$1'));
     const detail=item[5].split('\n');
     let summary=detail.join(' · ');
     if(item[2]==='kills'){
@@ -732,6 +771,9 @@ function icon(c,o,s,x,y,angle,chosen){
     c.strokeStyle='#fff';c.lineWidth=1.5;
     c.beginPath();c.arc(0,0,14,0,Math.PI*2);c.stroke();
   }
+  if(!dead&&(s[6]==='Damaged'||s[6]==='Disabled'||o.members?.some(id=>sample(log.objects.get(id))?.[6]==='Damaged'))){
+    c.strokeStyle=gold;c.lineWidth=1.6;c.beginPath();c.arc(0,0,10,-2.8,-.3);c.stroke();
+  }
   c.fillStyle='#202123';c.strokeStyle=col;c.lineWidth=1.5;c.lineJoin='round';
   c.beginPath();
   if(dead){
@@ -796,13 +838,21 @@ function drawMap(){
   }
   for(const o of log.objects.values()){
     if(!visible(o)||o.id==='stores')continue;
+    const formation=log.objects.get(selected);
+    const expandedFlight=o.slot&&(o.parent===selected||formation?.parent===o.parent&&formation.slot);
+    const last=o.slot&&o.states.at(-1);
+    if(o.slot&&!expandedFlight&&o.id!==pinned&&(!last||!isDead(last)||last[1]>now))continue;
     const s=sample(o);
     if(s?.[3]==null||inactive(s)||isDead(s)&&!isOn('lost'))continue;
     if(s[6]==='Raid report'&&now-s[1]>H&&o.id!==selected)continue;
     const chosen=o.id===selected;
+    if(o.slot&&o.shared&&!chosen&&!isDead(s))continue;
+    if(o.members&&isDead(s)&&!chosen)continue;
+    if(o.members&&!o.members.some(id=>log.objects.get(id)?.shared)&&
+       (chosen||formation?.slot&&formation.parent===o.id))continue;
     const part=o.layer==='equipment';
     const expanded=part&&(selected===o.parent||log.objects.get(selected)?.parent===o.parent||perspective===o.parent);
-    if(part&&!chosen&&!expanded&&!dense&&o.id!==pinned)continue;
+    if(part&&!chosen&&!expanded&&(!dense||o.role==='section')&&o.id!==pinned)continue;
     let x=X(s[3]),y=Y(s[4]);
     if(x< -110||y< -110||x>w+110||y>h+110)continue;
     const k=o.layer;
@@ -819,12 +869,12 @@ function drawMap(){
     if(part){
       const pos=arrangeEquipment(o,s,x,y,c);
       if(pos)[x,y]=pos;
-    }else if(!chosen&&(dense&&(n||atBase)||o.plot&&n)){
+    }else if(!chosen&&!o.slot&&(dense&&(n||atBase)||o.plot&&n)){
       const a=n*2.4,r=Math.sqrt(n+1)*13;
       x+=r*Math.cos(a);y+=r*Math.sin(a);
       c.strokeStyle='#91abba47';c.lineWidth=1;c.beginPath();c.moveTo(X(s[3]),Y(s[4]));c.lineTo(x,y);c.stroke();
     }
-    const priority=chosen?20:o.id===perspective||o.id===pinned?18:expanded?15:['air','missiles','localAir'].includes(k)?9:k==='fields'?8:k==='formations'?7:k==='fleet'?6:k==='civil'?0:3;
+    const priority=chosen?20:expandedFlight?17:o.id===perspective||o.id===pinned?18:expanded?15:['air','missiles','localAir'].includes(k)?9:k==='fields'?8:k==='formations'?7:k==='fleet'?6:k==='civil'?0:3;
     units.push({o,s,x,y,priority,chosen,cluster:k==='freight'&&!chosen?freightGroups.get(cell):null});
   }
   units.sort((a,b)=>a.priority-b.priority);
@@ -857,10 +907,11 @@ function drawMap(){
     c.globalAlpha=1;
     hits.push({x,y,o,s,cluster});
     if(cluster?.count>1)tag(x+7,y-4,'×'+cluster.count,gold,11);
-    if(isOn('names')&&(chosen||o.id===perspective||o.id===pinned||k==='equipment'||dense||k==='fields'||k==='localAir'||k==='air'&&zoom>1.3||k==='formations'||log.scene)){
-      let label=o.name;
-      if(k==='equipment'&&!chosen)label=({launcher:'L',telar:'TELAR ',gun:'Gun ',reload:'T',guidance:'Track',search:o.name.split(' ')[0],power:'Power',command:'CP'}[o.role]||'')+
-        (['launcher','telar','gun','reload'].includes(o.role)?o.number:'');
+    if(isOn('names')&&(chosen||o.slot&&!isDead(s)||o.id===perspective||o.id===pinned||k==='equipment'||dense||k==='fields'||k==='localAir'||k==='air'&&zoom>1.3||k==='formations'||log.scene)){
+      let label=o.slot&&!chosen&&!isDead(s)?'#'+o.slot:o.name;
+      if(o.members)label+=' · '+o.members.filter(id=>{const a=sample(log.objects.get(id));return a&&!isDead(a)}).length;
+      if(k==='equipment'&&!chosen)label=({section:'§',support:'Truck ',height:'Height',launcher:'L',telar:'TELAR ',gun:'Gun ',reload:'T',guidance:'Track',search:o.name.split(' ')[0],power:'Power',command:'CP'}[o.role]||'')+
+        (['section','power','support','launcher','telar','gun','reload'].includes(o.role)?o.number:'');
       if(k==='fields')label=label.replace(/The capital.s/i,'Capital').replace(/ (air base|airfield|heliport|airstrip|strip|airport|grass|helicopter|reserve|dispersal).*/i,'')+(parked.has(o.id)?'  '+parked.get(o.id):'');
       if(!dense&&!chosen&&k==='formations')label=label.replace('Armored Division','AD').replace('Regiment','Rgt');
       tag(x+12,y-1,label,chosen?'#fff':color(o),priority+1);
@@ -941,12 +992,13 @@ map.onpointercancel=()=>drag=null;
 function drawTime(){
   if(!log)return;
   const [c,w,h]=canvas('time'), end=left+span, bins=Math.max(1,Math.floor(w/4));
-  const density=new Uint32Array(bins),loss=new Uint32Array(bins);
+  const density=new Uint32Array(bins),loss=new Uint32Array(bins),damage=new Uint32Array(bins);
   let count=0,max=1;
   for(let i=upper(matches,left-1);i<matches.length&&matches[i][1]<=end;i++){
     const e=matches[i],j=clamp(Math.floor((e[1]-left)*bins/span),0,bins-1);
     max=Math.max(max,++density[j]);count++;
     if(e[2]==='kills')loss[j]++;
+    if(e[2]==='damage')damage[j]++;
   }
   const cursor=(now-left)*w/span;
   c.fillStyle='#25272a';c.fillRect(0,7,w,h-28);
@@ -954,6 +1006,7 @@ function drawTime(){
   for(let i=0;i<bins;i++)if(density[i]){
     const tall=Math.max(2,Math.sqrt(density[i]/max)*(h-33));
     c.fillStyle='#85a3a6';c.fillRect(i*w/bins,h-21,3,-tall);
+    if(damage[i]){c.fillStyle=gold;c.fillRect(i*w/bins,h-21,3,-Math.max(3,tall*(damage[i]+loss[i])/density[i]))}
     if(loss[i]){c.fillStyle=red;c.fillRect(i*w/bins,h-21,3,-Math.max(3,tall*loss[i]/density[i]))}
   }
   c.font='11px Consolas, monospace';c.textBaseline='bottom';

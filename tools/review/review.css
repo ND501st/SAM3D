@@ -40,7 +40,7 @@ input[type=checkbox]{accent-color:var(--mint)}
 #intro{top:45%;width:100%;text-align:center;color:var(--sub);pointer-events:none}
 aside{width:clamp(320px,26vw,420px);border-left:1px solid var(--line);display:flex;flex-direction:column}
 nav{gap:0;border-bottom:1px solid var(--line)}
-nav button{padding:14px;flex:1;color:var(--sub);font-weight:600;background:none;border:0;border-radius:0;border-bottom:2px solid transparent}
+nav button{padding:14px 5px;flex:1;color:var(--sub);font-weight:600;background:none;border:0;border-radius:0;border-bottom:2px solid transparent}
 nav button[aria-selected=true]{color:var(--mint);border-color:var(--mint)}
 #query{padding:13px 15px;gap:6px}
 #query input{background:transparent;width:100%;cursor:text;font-size:13px;padding:7px;flex:1}
@@ -172,3 +172,8 @@ dialog h2{margin-top:0}
 .pathKey.Engagement:before{border-top:1px dashed #ffc47d}
 .pathKey.Reconstructed:before{border-top-style:dotted}
 .weapon small{display:block}
+
+#summary .flightRoster button:has(span){display:flex;width:100%;justify-content:space-between;gap:6px;padding:5px 7px;margin:3px 0}
+.flightRoster .casualty{color:#ffa194}
+.flightRoster .wounded{color:#f7cd85}
+#summary .position{font-variant-numeric:tabular-nums;color:#cbdadf}

@@ -20,7 +20,96 @@ const airborne=(o,s)=>airAsset(o)&&s?.[3]!=null&&!inactive(s)&&!isDead(s)&&!['Re
 const km=v=>+(v/1000).toFixed(2)+' km';
 const getRef=(table,k)=>Object.hasOwn(table,k)?table[k]:null;
 let pinned='', rangeRings=[], rangeHeight='auto';
+// Keep the flight as the event owner, so each casualty appears once in the ledger.
+// New recordings carry individual 3D tracks. Old ones only support shared positions.
+function indexFlights(raw){
+  const launches=new Map(), events=new Map();
+  for(const e of raw.events){
+    if(!e[3]?.startsWith('raid/'))continue;
+    const n=e[2]==='sorties'&&e[4].match(/ × (\d+)$/);
+    if(n)launches.set(e[3],Number(n[1]));
+    if(e[2]==='kills'&&e[4].startsWith('Aircraft lost')||e[2]==='damage'&&e[10]==='aircraft')addTo(events,e[3],e);
+  }
+  for(const o of raw.objects.values()){
+    if(o.layer!=='air'||o.kind!=='member')continue;
+    const flight=raw.objects.get(o.parent);
+    if(!flight)continue;
+    o.slot=Number(o.id.split('/').at(-1));
+    (flight.members??=[]).push(o.id);
+    // An early loss to another element's fighter encounter can precede its next route update.
+    const i=o.states.findIndex(isDead);
+    if(i>=0)o.states.length=i+1;
+    const last=o.states.at(-1), group=flight.states.at(-1);
+    if(last?.[6]==='Exited'&&group?.[6]==='Aborted'&&last[1]===group[1])last[6]='Aborted';
+  }
+  for(const [key,n] of launches){
+    const o=raw.objects.get(key);
+    if(!o?.states.length||o.layer!=='air'||!Number.isInteger(n)||n<1||n>256)continue;
+    const losses=events.get(key)||[];
+    if(!o.members){
+      o.members=[];
+      for(let slot=1;slot<=n;slot++){
+        const id=key+'/shared/'+slot, loss=losses[slot-1];
+        const states=o.states.filter(s=>!loss||s[1]<loss[1]).map(s=>
+          ['s',s[1],id,...s.slice(3,7),1000,'Shared flight track',key,s[10]]);
+        if(loss){
+          const at=sample(o,loss[1]);
+          states.push(['s',loss[1],id,loss[7]??at?.[3],loss[8]??at?.[4],at?.[5]??0,'Lost',0,loss[5],key,1]);
+        }
+        const member={id,slot,parent:key,name:o.name+' · '+slot,layer:o.layer,side:o.side,kind:'member',states,shared:true};
+        raw.objects.set(id,member);o.members.push(id);
+      }
+    }
+    o.members.sort((a,b)=>raw.objects.get(a).slot-raw.objects.get(b).slot);
+    for(const [i,e] of losses.entries()){
+      const slot=Number(e[5].match(/^Flight member (\d+)/)?.[1]||i+1);
+      const member=raw.objects.get(o.members[slot-1]);
+      if(!member)continue;
+      e.member=member.id;
+      if(e[2]==='kills')member.loss=e;
+      else (member.memberDamage??=[]).push(e);
+    }
+  }
+}
+function flightStatus(o){
+  const slots=o.members.map(id=>sample(log.objects.get(id))).filter(Boolean);
+  const lost=slots.filter(isDead).length;
+  const damaged=slots.filter(s=>!isDead(s)&&(s[6]==='Damaged'||s[8]==='Damaged')).length;
+  return (slots.length-lost)+' of '+o.members.length+' remaining'+(lost?' · '+lost+' lost':'')+(damaged?' · '+damaged+' damaged':'');
+}
+function flightPanel(box,o){
+  const parent=o?.slot?log.objects.get(o.parent):o;
+  if(!parent?.members)return;
+  const panel=el('div',box,null,'parts flightRoster');
+  const list=parent.members.map(id=>log.objects.get(id)).filter(Boolean);
+  const shared=list[0]?.shared;
+  el('small',panel,'Flight · '+flightStatus(parent));
+  if(shared)el('small',panel,'Legacy recording · reconstructed roster, shared flight positions');
+  else if(o.slot)el('small',panel,'Formation track · '+(isDead(sample(o))||inactive(sample(o))?'last position':sample(o)[1]===now?'recorded point':'between recorded points'));
+  for(const member of list){
+    const s=sample(member);
+    if(!s)continue;
+    const lost=isDead(s), damaged=s[6]==='Damaged'||s[8]==='Damaged';
+    const label=lost?'Lost'+(s[8].includes('Crew captured')?' · crew captured':''):s[6]==='Exited'&&damaged?'Exited damaged':s[6];
+    const b=button(panel,'',()=>inspect(member.id,null,true),member.id===selected?'active':'');
+    el('span',b,shared?'Aircraft '+member.slot:member.name.split(' · ')[0]);
+    el('span',b,label,lost?'casualty':damaged?'wounded':'');
+    if(!shared)b.title=positionText(s);
+  }
+  if(!shared&&list.length>1)button(panel,'Fit formation',()=>{
+    const points=list.map(x=>sample(x)).filter(s=>s&&!inactive(s)&&!isDead(s));
+    if(!points.length)return;
+    const xs=points.map(s=>s[3]),ys=points.map(s=>s[4]);
+    const w=Math.max(...xs)-Math.min(...xs),h=Math.max(...ys)-Math.min(...ys);
+    follow=followEye=false;cx=Math.min(...xs)+w/2;cy=Math.min(...ys)+h/2;
+    z=Math.min(4,.65*map.clientWidth/Math.max(w,100),.65*map.clientHeight/Math.max(h,100));
+    seek(now);
+  });
+  if(o.slot)button(panel,'Back to flight',()=>inspect(parent.id,null,false));
+}
+const positionText=s=>s.slice(3,6).map((v,i)=>Number(v).toFixed(1)+[' m E',' m N',' m AGL'][i]).join(' · ');
 function indexAircraft(raw){
+  indexFlights(raw);
   const scenes=new Map(), aircraft=new Map(), equipment=new Set();
   raw.activity=new Map();
   for(const e of raw.events){
@@ -62,7 +151,16 @@ function indexAircraft(raw){
   }
   for(const o of raw.objects.values())if(o.layer==='equipment'){
     const site=raw.objects.get(o.parent), model=getRef(models,o.kind);
-    if(!site||!model)continue;
+    if(!site)continue;
+    if(o.id.includes('/section/')){
+      o.role='section';o.number=Number(o.id.split('/').at(-1));
+      const type={bridge:'Span',airfield:'Runway / taxiway section',rail_junction:'Rail section',depot:'Storage section',
+        materials_depot:'Storage section',train:'Train section',troops:'Position',convoy:'Truck group',column:'Vehicle group'}[o.kind];
+      o.name=(type||'Section')+' '+o.number;
+      (site.parts??=[]).push(o.id);
+      continue;
+    }
+    if(!model)continue;
     o.role=model[1];
     o.number=Number(o.id.split('/').pop());
     o.name=model[0]+(['launcher','telar','reload','gun','support','power'].includes(o.role)?' '+o.number:'');
@@ -330,6 +428,7 @@ function incomingEvidence(plane){
   return result;
 }
 function aircraftDetails(box,o,s,e){
+  if(s)flightPanel(box,o);
   if(o&&s&&s[3]!=null&&!inactive(s)){
     button(box,pinned===o.id?'Unpin':'Pin',()=>{pinAsset(pinned===o.id?'':o.id);seek(now)},'pinAsset').title='Keep this unit for a two-asset comparison';
   }
@@ -356,12 +455,12 @@ function aircraftDetails(box,o,s,e){
   }
   if(o?.parts&&isOn('equipment')){
     const panel=el('div',box,null,'parts');
-    el('small',panel,'Equipment · '+o.parts.length+' · schematic');
+    el('small',panel,(log.objects.get(o.parts[0])?.role==='section'?'Target sections':'Equipment')+' · '+o.parts.length+' · schematic');
     for(const id of o.parts){
       const part=log.objects.get(id), state=sample(part);
       if(!state||!visible(part))continue;
       const load=state[8].match(/Ready (\d+\/\d+)/)?.[1];
-      const note=state[6]==='Disabled'?' · disabled':load?' · '+load:'';
+      const note=state[6]==='Disabled'?' · disabled':state[6]==='Site inactive'?' · inactive':load?' · '+load:'';
       button(panel,part.name+note,()=>inspect(id,null,false)).title=state[8];
     }
     if(log.objects.get(o.parts[0])?.roster)el('small',panel,'Roster only · individual states unavailable');
