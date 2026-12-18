@@ -263,6 +263,19 @@ void USimClutterRing::TickComponent(float DeltaTime, ELevelTick TickType, FActor
 		}
 		return;
 	}
+	// Clearing turf invalidates the ring even when the crew stays at the cut.
+	if (auto* WorldSim = GetWorld()->GetSubsystem<USimWorldSubsystem>())
+	{
+		const auto* Runner = WorldSim->GetScenarioRunner();
+		const auto* Site = Runner ? &Runner->Party().site : nullptr;
+		const FVector Cut = Site && Site->marked && Site->dig_s >= 120. ?
+			USimWorldSubsystem::EnuToUnreal(Site->Point(1)) : FVector::ZeroVector;
+		if (Cut != LastCut)
+		{
+			LastCut = Cut;
+			bBuilt = false;
+		}
+	}
 	// One build at a time; the ring drawn stays until the next lands.
 	if (Pending.IsValid())
 	{
@@ -425,6 +438,28 @@ void USimClutterRing::Apply(const FSimClutterBuild& Build)
 		if (Ism->GetInstanceCount() != 0) Ism->ClearInstances();
 		if (Xf[K].Num() == 0)
 		{
+			continue;
+		}
+		const auto* WorldSim = GetWorld()->GetSubsystem<USimWorldSubsystem>();
+		const auto* Runner = WorldSim ? WorldSim->GetScenarioRunner() : nullptr;
+		const auto* Site = Runner ? &Runner->Party().site : nullptr;
+		if (Site && Site->marked && Site->dig_s >= 120.)
+		{
+			TArray<FTransform> Outside;
+			TArray<float> Colour;
+			const bool bCustom = bTinted && K < Data.Num() && Data[K].Num() == Xf[K].Num()*3;
+			for (int32 I=0; I<Xf[K].Num(); ++I)
+			{
+				const auto Local = Site->frame.ToBody(USimWorldSubsystem::UnrealToEnu(Xf[K][I].GetLocation()));
+				if (FMath::Abs(Local.x)<2.1 && Local.y>3.9 && Local.y<11.4) continue;
+				Outside.Add(Xf[K][I]);
+				if (bCustom) Colour.Append(Data[K].GetData()+I*3,3);
+			}
+			if (!Outside.IsEmpty())
+			{
+				Ism->AddInstances(Outside,false,true,false);
+				if (bCustom) Ism->SetCustomData(0,Outside.Num()-1,TConstArrayView<float>(Colour),true);
+			}
 			continue;
 		}
 		Ism->PreAllocateInstancesMemory(Xf[K].Num());

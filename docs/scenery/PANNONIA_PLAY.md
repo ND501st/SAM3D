@@ -31,8 +31,8 @@ The staging tool checks each rig against its meshes and each stage file against 
 
 ### Field detail
 
-Open [Field detail at Kesmark](../crew/FIELD_DETAIL.md) under Drills. Press the semicolon key in a held seat
-to choose the work. The catalogue now includes 60 entries. Keep the new scenario in the staged data.
+Open [Shared halt at Kesmark](../crew/FIELD_DETAIL.md) under Drills for two crews or Field detail for shovel work. Press the semicolon key in a held seat
+to choose the work. The catalogue now includes 61 entries. Keep field_relief, field_osa, field_post and field_detail in the staged data.
 
 ### Live observer map
 
@@ -125,7 +125,7 @@ Only the unattended test moves the scenery centre. It shifts 3.3 km east at four
 
 ## Checks
 
-The 18 December field detail adds one mapped drill to the original checks below. The current menu has 51 mapped entries among 60 in total. The mission loader test covers all 60 and the Unreal menu test checks the deputy commander start. [The field drill](../crew/FIELD_DETAIL.md) explains the independent offscreen check. Include the installed map and underlying assets with a test overlay.
+The 18 December field activities add two mapped drills to the original checks below. The current menu has 52 mapped entries among 61 in total. The mission loader test covers all 61 and the Unreal menu test checks the deputy commander start. [The field drill](../crew/FIELD_DETAIL.md) explains the independent offscreen check. Include the installed map and underlying assets with a test overlay.
 
 ### Earlier integration checks
 

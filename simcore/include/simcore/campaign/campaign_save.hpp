@@ -498,6 +498,9 @@ inline std::string CampaignSaveJson(const CampaignSave& s) {
         Put(x, "load", Num(f.unload_s));
         Put(x, "roof", Num(f.roof_s));
         Put(x, "respite", Num(f.respite_s));
+        Put(x, "joint", Bool(f.joint));
+        Put(x, "issued", Bool(f.issued));
+        Put(x, "plant", Num(f.plant_s));
         Put(bj, key, x);
     };
     field("post_field", b.post_field);
@@ -628,6 +631,9 @@ inline bool LoadCampaignSaveJson(const std::string& text, CampaignSave& out, std
         f.unload_s = std::clamp(Num(*x, "load"), 0., f.unload_time);
         f.roof_s = std::clamp(Num(*x, "roof"), 0., f.roof_time);
         f.respite_s = std::clamp(Num(*x, "respite"), 0., 3600.);
+        f.joint = Flag(*x, "joint");
+        f.issued = Flag(*x, "issued");
+        f.plant_s = std::clamp(Num(*x, "plant"), 0., FieldSite::setup_s + FieldSite::powered_s);
     };
     field("post_field", b.post_field);
     field("osa_field", b.osa_field);

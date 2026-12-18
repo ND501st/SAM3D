@@ -101,6 +101,7 @@ private:
 	TArray<FTransform> Fixes;  // each part's asset fix (identity for the procedural meshes)
 	bool bTinted = false;      // the clutter material takes each instance's brightness in its custom data
 	bool bBuilt = false;
+	FVector LastCut = FVector::ZeroVector;
 	double LastEast = 0.0, LastNorth = 0.0;
 	int32 LastCount = 0;
 	TFuture<TSharedPtr<FSimClutterBuild>> Pending;  // the build under way, if any

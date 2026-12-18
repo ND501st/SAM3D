@@ -1792,6 +1792,55 @@ public:
     // ---- The crew out of their seats (docs/crew/13_OUT_OF_THE_VEHICLE.md, crew_mobility.hpp): each crewman's body over the
     // vehicle and the ground, out and in by the vehicle's hatches. Nothing of it without a vehicle file
     // (data/vehicles/<system>.json): the crew then stays in its seats as before.
+    // Two lifetime-bound runners of a BatteryLink or MissionSession. No extra
+    // tick for the other vehicle. Its assigned member walks by its own mover.
+    void PairFieldCrews(ScenarioRunner& other) {
+        works_peer_ = &other;
+        other.works_peer_ = this;
+    }
+    const CrewMover* LiaisonBody() const {
+        return works_peer_ && !party_.liaison.empty() ? works_peer_->Mover(party_.liaison) : nullptr;
+    }
+    void ReleaseLiaison() {
+        if (!works_peer_ || party_.liaison.empty()) return;
+        CrewMember* c = works_peer_->MemberAt(party_.liaison);
+        if (c && c->StaysAt() == "field_visit") c->StayAt("");
+        works_peer_->loaned_.clear();
+        party_.liaison.clear();
+        party_.loan_here = false;
+    }
+    std::string InviteRelief() {
+        ScenarioRunner* p = works_peer_;
+        if (!p || !p->AtHalt() || p->party_.Active() || !p->loaned_.empty() || !p->CrewKnowsHostile().empty())
+            return "Other crew unavailable";
+        if ((p->Pose().origin - party_.Meeting()).HorizontalLength() > 100.) return "Bring the other vehicle within 100 m";
+        if (p->party_.site.marked && (p->party_.site.frame.origin - party_.site.frame.origin).HorizontalLength() > .1)
+            return "Other crew has another site - strike it first";
+        for (auto& c : p->crew_) {
+            const std::string& role = c.Role();
+            const auto* m = p->Mover(role);
+            if (!m || role == p->Cmdr() || !p->SeatHolder(role).empty() || p->PlayerBodyTracked(role) ||
+                c.IsBusy() || !c.StaysAt().empty() || m->Moving() || m->Place() != BodyPlace::Seated) continue;
+            if (!p->NpcDoes(role, SeatDuty::Drill(role, "field_visit", "carry the work sheet to the other crew"))) continue;
+            CrewMover test = *m;
+            if (!test.GoTo(MoveGoal::OnGround(party_.Meeting()), &p->console_, p->Pose())) continue;
+            p->visit_at_ = party_.Meeting();
+            p->loaned_ = role;
+            party_.liaison = role;
+            c.StayAt("field_visit");
+            p->Event(role, "takes the stores sheet over to the other crew");
+            return {};
+        }
+        return "Other crew has no free member for the handover";
+    }
+    void ShareWork() {
+        if (!works_peer_ || !party_.site.joint) return;
+        auto& other = works_peer_->party_;
+        if (other.Active()) return;
+        other.site = party_.site;
+        other.site.holder = works_peer_->Cmdr();
+        other.note = "Shared halt - collect the next shift";
+    }
     const FieldParty& Party() const { return party_; }
     void RestoreField(const FieldSite& site) { party_.site = site; }
     double TakeRecovery() { const double reward = party_.recovery; party_.recovery = 0.; return reward; }
@@ -1813,6 +1862,10 @@ public:
         CrewMember* c = MemberAt(party_.partner);
         if (c && c->StaysAt() == party_.Destination()) c->StayAt("");
         Event(party_.leader, why);
+        ShareWork();
+        ReleaseLiaison();
+        // A recall releases borrowed transport. Earned labour is retained.
+        party_.machine = party_.truck = false;
         party_.leader.clear();
         party_.partner.clear();
         party_.met = false;
@@ -1846,7 +1899,9 @@ public:
         const auto choices = f.Choices();
         if (std::none_of(choices.begin(), choices.end(), [act](const FieldChoice& c) { return c.act == act; }))
             return "Check the work sheet again";
-        if (act == A::Pause) { f.Begin(act); return {}; }
+        if (act == A::Pause) { ReleaseLiaison(); f.Begin(act); return {}; }
+        if (!loaned_.empty() || (works_peer_ && works_peer_->party_.Active() && (works_peer_->party_.site.joint || f.site.joint)))
+            return "Other crew has the shift - wait for stand down";
         if (!AtHalt()) return "Wait for a full halt";
         std::string why;
         if (act == A::Return) {
@@ -1859,7 +1914,11 @@ public:
             if (act == A::Abandon || act == A::Confirm) {
                 if (f.truck) return "Release the delivery first";
                 if (act == A::Abandon) { f.confirm = true; f.note = "Leave this camp behind?"; }
-                else { f = FieldParty{}; Event(role, "leaves the old field site"); }
+                else {
+                    if (f.site.joint && works_peer_) works_peer_->party_ = FieldParty{};
+                    f = FieldParty{};
+                    Event(role, "leaves the old field site");
+                }
                 return {};
             }
             if (!CrewKnowsHostile().empty()) return "Watch has signalled recall";
@@ -1900,6 +1959,14 @@ public:
                 f.site.holder = role;
                 f.confirm = false;
                 f.lane = ClearField(site.frame, true);
+                f.linked = works_peer_ != nullptr;
+                f.machinery = f.linked && def_.year >= 1980 && ClearPlant(site.frame);
+                f.source.clear();
+                if (def_.briefings.present) {
+                    const auto* card = OwnCard();
+                    if (card && (role == Cmdr() || (heard_field_order_.count(role) && heard_field_order_.at(role) >= card->given_s)))
+                        f.source = card->point_name;
+                }
                 f.partner = seat;
                 f.together = false;
                 f.game.seed ^= static_cast<std::uint32_t>(time_ * 10.);
@@ -1912,16 +1979,32 @@ public:
         if (!f.together || me->Moving() || me->Place() != BodyPlace::Ground ||
             (me->View(Pose()).feet_enu - f.At(false)).HorizontalLength() > 2. || !InEarshot(role, f.partner)) return "Wait for both of you in earshot";
         if (act == A::Call && !ClearField(f.site.frame, true)) return "Lorry approach obstructed - shovel work only";
+        if (act == A::Request && !ClearPlant(f.site.frame)) return "Machine access lost - use shovels";
+        if (act == A::Relief) {
+            const auto why_not = InviteRelief();
+            if (!why_not.empty()) return why_not;
+        }
         FieldParty next = f;
         next.Begin(act);
         if (next.place != f.place) {
-            if (!PlayerGoTo(role, MoveGoal::OnGround(next.At(false)), &why)) return why;
+            if (!PlayerGoTo(role, MoveGoal::OnGround(next.At(false)), &why)) { ReleaseLiaison(); return why; }
             MemberAt(f.partner)->StayAt(next.Destination());
         }
         f = next;
         return {};
     }
 
+    bool ClearPlant(const VehiclePose& frame) const {
+        for (int x = 3; x <= 30; ++x) for (int y = 5; y <= 11; ++y) {
+            const auto q = frame.ToEnu(Vec3{double(x),double(y),0.});
+            const auto& ground = world_.GetTerrain();
+            if (ground.WaterAt(q.x,q.y) || ground.ObstacleHeightAt(q.x,q.y) > .6 ||
+                std::abs(ground.HeightAt(q.x,q.y)-frame.origin.z) > 2. ||
+                (q-Pose().origin).HorizontalLength() < 6. ||
+                (works_peer_ && (q-works_peer_->Pose().origin).HorizontalLength() < 6.)) return false;
+        }
+        return true;
+    }
     void StepField(double dt) {
         FieldParty& f = party_;
         if (!f.Active()) {
@@ -1945,9 +2028,55 @@ public:
         const bool ready = f.met && !a->Moving() && !b->Moving() && a->Place() == BodyPlace::Ground &&
             b->Place() == BodyPlace::Ground && (a->View(Pose()).feet_enu - f.At(false)).HorizontalLength() <= 2. &&
             (b->View(Pose()).feet_enu - f.At(true)).HorizontalLength() <= 1. && InEarshot(f.leader, f.partner);
+        using A = FieldAct;
+        if (f.task == A::Relief) {
+            const CrewMover* visitor = LiaisonBody();
+            auto* worker = works_peer_ ? works_peer_->MemberAt(f.liaison) : nullptr;
+            if (!visitor || !worker || worker->StaysAt() != "field_visit" || worker->IsBusy() ||
+                visitor->Stuck() || !works_peer_->AtHalt() || !works_peer_->SeatHolder(f.liaison).empty() ||
+                !works_peer_->CrewKnowsHostile().empty()) {
+                ReleaseLiaison();
+                f.Pause("Other crew recalled - request relief again");
+                return;
+            }
+            f.loan_here = !visitor->Moving() && visitor->Place() == BodyPlace::Ground &&
+                (visitor->View(works_peer_->Pose()).feet_enu - f.Meeting()).HorizontalLength() < 1.;
+        }
+        if (f.machine && f.travel_s < f.trip_s && f.travel_s + dt >= f.trip_s - 20. &&
+            f.site.dig_s < 1500. && f.travel_s < f.trip_s - 20. && !ClearPlant(f.site.frame)) {
+            f.machine = false;
+            f.Pause("Approach blocked - operator turned back");
+        }
         const FieldAct prior = f.task;
+        const double old_elapsed = f.elapsed_s;
         f.Tick(dt, std::clamp(std::min(SeatSpeed(f.leader), SeatSpeed(f.partner)) / NeedsFactor(), .35, 1.5), ready);
-        if (prior != f.task) Event(f.leader, f.note);
+        // O3 scenes follow actual shared working time. No future lines survive a pause.
+        if ((prior == A::PostFirst || prior == A::PitFirst) && ready) {
+            const bool post = prior == A::PostFirst;
+            const std::string origin = f.source.empty() ? "Local halt" : "Crew briefing, " + f.source;
+            auto line = [&](const std::string& who, const std::string& item, const std::string& words) {
+                AddSceneLine({"field_briefing", time_, SpeakerName(who), item, words});
+                f.note = words;
+            };
+            if (old_elapsed == 0.) line(f.leader,"watch",origin + ". Watch stays aboard.");
+            if (old_elapsed < 10. && old_elapsed + dt >= 10.) line(f.leader,"work",post ? "Raise canvas before digging." : "Dig before raising canvas.");
+            if (old_elapsed < 20. && old_elapsed + dt >= 20.) line(f.partner,"readback","Understood. Stop on recall.");
+            if (prior != f.task) {
+                const std::string body = origin + ". " + (post ? "Post shelter first." : "Dugout first.") + " Stop on recall.";
+                GivePaper({"field_work:" + std::to_string(time_), f.leader, time_, "Work sheet", body, SpeakerName(f.partner)});
+            }
+        }
+        if (prior != f.task) {
+            if (prior == A::Relief && f.site.joint) {
+                const std::string record = "One timber load and one machine shift. Relieve at the case.";
+                GivePaper({"stores:" + std::to_string(time_), f.leader, time_, "Joint issue", record, works_peer_->SpeakerName(f.liaison)});
+                works_peer_->GivePaper({"stores:" + std::to_string(time_),f.liaison,works_peer_->Time(),"Joint issue",record,SpeakerName(f.leader)});
+                AddSceneLine({"field_briefing",time_,works_peer_->SpeakerName(f.liaison),"stores",record});
+                ReleaseLiaison();
+            }
+            ShareWork();
+            Event(f.leader, f.note);
+        }
     }
 
     bool HasVehicle() const { return def_.has_vehicle; }
@@ -2003,6 +2132,7 @@ public:
     // the cable paid out), "" his seat. What the engine asks for to walk the player out to a job.
     MoveGoal PlaceGoal(const std::string& place) const {
         if (place.empty()) return MoveGoal::Seat();
+        if (place == "field_visit" && !loaned_.empty()) return MoveGoal::OnGroundAt(visit_at_, place);
         if (party_.Active() && place == party_.Destination()) return MoveGoal::OnGroundAt(party_.At(true), place);
         if (place == "lineup") return MoveGoal::InLineup();
         if (const int n = LinePlace(place)) {
@@ -8159,6 +8289,10 @@ private:
             if (!p.intercom) continue;
             const std::vector<std::string> heard = HeardBy("intercom");
             Radio("intercom", Cmdr(), p.line.text, false, heard);
+            if (p.line.scene == "crew_briefing" && (p.line.item == "position" || p.line.item == "position_march")) {
+                for (const ConsoleStation& st : console_.stations)
+                    if (!voice_ || std::find(heard.begin(), heard.end(), st.id) != heard.end()) heard_field_order_[st.id] = p.line.at_s;
+            }
             if (!voice_) {
                 for (const ConsoleStation& st : console_.stations) crew_briefed_[st.id].insert(p.line.item);
             } else {
@@ -13610,6 +13744,10 @@ private:
     double own_fire_seen_s_ = -1.0;            // the fire lamps lit since (< 0: none burning)
     // ---- The crew's bodies out of their seats (crew_mobility.hpp).
     FieldParty party_;
+    ScenarioRunner* works_peer_ = nullptr;  // lifetime paired by BatteryLink or MissionSession
+    std::string loaned_;
+    Vec3 visit_at_;
+    std::map<std::string, double> heard_field_order_;
     std::map<std::string, CrewMover> movers_;
     std::map<std::string, bool> hatches_;           // exit id -> standing open
     mutable std::map<std::string, double> way_s_;    // the drill master's ways: "station|from|to" -> seconds

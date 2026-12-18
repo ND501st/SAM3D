@@ -691,7 +691,10 @@ G7, on hold.
 [Field detail at Kesmark](crew/FIELD_DETAIL.md) connects 8.14, G4 and parts of 20.1 and 20.5.
 At a halt a pair can brief, raise a post shelter, dig, receive a timber load, finish the roof, rest,
 play dominoes or matches, and return. The campaign carries the site across checkpoints.
-The full schedule, a pooled transport fleet and shared projects between human crews remain open.
+In Shared halt the O3 crew briefing feeds a local work sheet. A member of the other vehicle's
+crew visits to sign for timber and machine time. Either crew can continue the work after relief.
+The mapped dugout has a ramp and a furnished interior. The full schedule, pooled transport,
+route planning and simultaneous building by networked crews remain open.
 
 The battery's day: watch, sleep, meals, maintenance, repairs, reloads, digging, wire, briefings, training, guard and
 recreation, each holding people and equipment away from readiness; scheduled by the battery commander, broken into by

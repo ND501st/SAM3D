@@ -3182,8 +3182,9 @@ void ASimOsaVehicle::FollowGuide(USimWorldSubsystem* Sim, float DeltaSeconds)
 		if (Body == EBodyMode::Ground && R->Party().Active() && R->Party().leader == ToStdS(StationId))
 		{
 			BodyYawDeg = FMath::RadiansToDegrees(R->Pose().ToBodyYaw(R->Party().site.frame.heading_rad))
-				+ (R->Party().place == 1 && R->Party().site.Roof() ? 42. : 90.);
-			BodyPitchDeg = R->Party().place == 2 ? -4. : -28.;
+				+ (R->Party().place == 4 ? 127. : R->Party().place == 3 ? 72. :
+					R->Party().place == 1 && R->Party().site.Roof() ? 42. : 90.);
+			BodyPitchDeg = R->Party().place >= 2 ? -6. : -20.;
 		}
 		FeedbackText = Body == EBodyMode::Hull ? TEXT("On the roof: W A S D, F at a hatch or by a wheel") : TEXT("On the ground: W A S D, Shift runs, F by a wheel climbs up");
 		FeedbackSecondsLeft = 3.0f;
@@ -3407,7 +3408,7 @@ void ASimOsaVehicle::HandleOutside(float DeltaSeconds, APlayerController* Pc, US
 		else
 		{
 			// Over the ground at the drill's pace, slowed up a slope (Tobler) and in a wood, never into the hull.
-			const double Ahead = (GroundZ(OutFeet + Move * 100.0) - GroundZ(OutFeet)) / 100.0;
+			const double Ahead = (GroundZ(OutFeet + Move * 25.0) - GroundZ(OutFeet)) / 25.0;
 			const simcore::Vec3 Enu = R->Pose().ToEnu(ToBodyM(OutFeet));
 			double Mps = simcore::GroundSpeed(Gait, nullptr, R->MapGround(), Enu.x, Enu.y, 0.0, 1.0, Pc->IsInputKeyDown(RunKey));
 			Mps = std::fabs(Ahead) > Gait.steepest ? 0.0 : Mps * simcore::ToblerFactor(Ahead);
@@ -3415,7 +3416,8 @@ void ASimOsaVehicle::HandleOutside(float DeltaSeconds, APlayerController* Pc, US
 			const simcore::Vec3 B = ToBodyM(To);
 			const simcore::PlanRect& F = V->footprint;
 			const bool bUnder = B.x > F.x0 - 0.3 && B.x < F.x1 + 0.3 && B.y > F.y0 - 0.3 && B.y < F.y1 + 0.3;
-			if (!bUnder)
+			const auto& Site = R->Party().site;
+			if (!bUnder && (!Site.marked || Site.Walkable(Site.frame.ToBody(Enu),Site.frame.ToBody(R->Pose().ToEnu(B)))))
 			{
 				OutFeet = To;
 			}

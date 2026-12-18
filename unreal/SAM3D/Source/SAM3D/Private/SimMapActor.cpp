@@ -1,4 +1,5 @@
 #include "SimMapActor.h"
+#include "SimFieldGround.h"
 
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -1472,6 +1473,21 @@ void ASimMapActor::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	RunShots(DeltaSeconds);
 	UpdateMassTiles();
+	if (auto* WorldSim = GetWorld()->GetSubsystem<USimWorldSubsystem>())
+	{
+		const auto* Active = WorldSim->GetScenarioRunner();
+		const auto* Work = Active ? &Active->Party().site : nullptr;
+		if (Work && Work->marked && Work->Depth() > 0. && !GroundTiles.IsEmpty())
+		{
+			if (!FieldGround) FieldGround = MakeShared<FSimFieldGround>();
+			FieldGround->Sync(*Work,GroundTiles);
+		}
+		else if (FieldGround)
+		{
+			FieldGround->Sync({},GroundTiles);
+			FieldGround.Reset();
+		}
+	}
 	CheckTimer -= DeltaSeconds;
 	if (CheckTimer > 0.0f)
 	{
@@ -1796,6 +1812,7 @@ void ASimMapActor::Clear()
 			T->DestroyComponent();
 		}
 	}
+	FieldGround.Reset();
 	GroundTiles.Reset();
 	GroundMaterials.Reset();
 	if (RainField) RainField->Clear();
@@ -2021,6 +2038,7 @@ bool ASimMapActor::GroundAt(const FVector& UnrealPos, FVector& OutGround, FVecto
 	}
 	const double H = Map->GroundHeight(Mp.east_m, Mp.north_m);
 	OutGround = ToUnreal(simcore::GroundPointInFrame(GroundLink->Frame(), P.x, P.y, H));
+	if (FieldGround) OutGround.Z += FieldGround->Offset(UnrealPos);
 	if (OutNormal != nullptr)
 	{
 		// The face of the triangle the point is on: {A, B, C} or {B, D, C} of its cell (MapGrid::SampleTri).
@@ -2037,6 +2055,13 @@ bool ASimMapActor::GroundAt(const FVector& UnrealPos, FVector& OutGround, FVecto
 		if (Nrm.Z < 0.0)
 		{
 			Nrm = -Nrm;
+		}
+		if (FieldGround && FieldGround->Offset(UnrealPos) < 0.)
+		{
+			const double DzX = FieldGround->Offset(UnrealPos+FVector(1.,0.,0.))-FieldGround->Offset(UnrealPos);
+			const double DzY = FieldGround->Offset(UnrealPos+FVector(0.,1.,0.))-FieldGround->Offset(UnrealPos);
+			if (FMath::Abs(DzX)+FMath::Abs(DzY)<1.5)
+				Nrm = (Nrm-FVector(DzX,DzY,0.)*Nrm.Z).GetSafeNormal();
 		}
 		*OutNormal = Nrm.IsNearlyZero() ? FVector::UpVector : Nrm;
 	}

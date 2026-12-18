@@ -3,6 +3,9 @@
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "SimBasicModels.h"
+#include "SimFieldPlant.h"
+#include "SimMapActor.h"
+#include "Components/PointLightComponent.h"
 #include "SimFieldPose.h"
 #include "SAM3D.h"
 #include "UnrealClient.h"
@@ -42,7 +45,7 @@ void ASimOsaVehicle::HandleField(APlayerController* Pc, USimWorldSubsystem* Sim)
 	// hand-off. No accelerated project values or invented crew positions.
 	static FString Capture;
 	static const bool bCheck = FParse::Value(FCommandLine::Get(), TEXT("SimFieldCheck="), Capture);
-	if (bCheck && R->Def().id == "field_detail" && bHoldingSeat)
+	if (bCheck && (R->Def().id == "field_detail" || R->Def().id == "field_osa") && bHoldingSeat)
 	{
 		using A = simcore::FieldAct;
 		static int32 Phase = 0;
@@ -75,61 +78,102 @@ void ASimOsaVehicle::HandleField(APlayerController* Pc, USimWorldSubsystem* Sim)
 			++Phase;
 		};
 		if (R->Finished()) { Fail(TEXT("Clock expired")); return; }
-		if (Phase > 0 && Phase < 18 && !Detail.Active()) { Fail(UTF8_TO_TCHAR(Detail.note.c_str())); return; }
-		if (Phase > 0 && Phase < 18 && (!Detail.together || Body != EBodyMode::Ground)) return;
-		if (Phase == 10 && Detail.task == A::Dig && !bPhoto) Photo(TEXT("07-shovels.png"));
-		if (Phase == 10 && Detail.task == A::Pause) bPhoto = false;
-		if (Phase > 0 && Phase < 18 && Detail.task != A::Pause && !Detail.Playing()) return;
+		if (Phase>0 && Phase<22 && !Detail.Active()) { Fail(UTF8_TO_TCHAR(Detail.note.c_str())); return; }
+		if (Phase>0 && Phase<22 && (!Detail.together || Body!=EBodyMode::Ground)) return;
+		if (Phase==3 && Detail.loan_here && Detail.elapsed_s>20. && !bPhoto) Photo(TEXT("03-handover.png"));
+		if (Phase==12 && (Detail.task==A::Dig || Detail.task==A::Machine) && !bPhoto &&
+			(!Detail.linked || Detail.site.plant_s>170.)) Photo(TEXT("06-excavation.png"));
+		if (Phase>0 && Phase<22 && Detail.task!=A::Pause && !Detail.Playing()) return;
 		switch (Phase)
 		{
 		case 0:
-			bFieldOpen = true;
+			bFieldOpen=true;
 			Sim->SetTimeScale(32.f);
 			if (Photo(TEXT("01-detail.png"))) return;
 			Order(A::Right);
 			break;
 		case 1:
-			if (!Detail.lane || !FieldRoot.IsValid()) { Fail(TEXT("No lorry access or scenery")); return; }
-			BodyYawDeg = 90.;
-			BodyPitchDeg = -24.;
+			if (!Detail.lane || !FieldRoot.IsValid()) { Fail(TEXT("No lorry lane or scenery")); return; }
+			BodyYawDeg=90.; BodyPitchDeg=-18.;
 			Order(A::PostFirst);
 			break;
-		case 2: if (Photo(TEXT("02-brief.png"))) return; Order(A::Post); break;
-		case 3: Order(A::Post); break;
-		case 4: BodyPitchDeg = -14.; Order(A::Post); Hold = 40; break;
-		case 5: if (Photo(TEXT("03-post.png"))) return; Order(A::Call); break;
-		case 6:
+		case 2:
+			if (Photo(TEXT("02-brief.png"))) return;
+			BodyYawDeg=-152.; BodyPitchDeg=-15.;
+			if (Detail.linked) Order(A::Relief); else ++Phase;
+			break;
+		case 3:
+			bPhoto=false;
+			if (Detail.linked && !Detail.site.joint) { Fail(TEXT("No signed work sheet")); return; }
+			BodyYawDeg=90.; Order(A::Post); break;
+		case 4: Order(A::Post); break;
+		case 5: Order(A::Post); Hold=40; break;
+		case 6: if (Photo(TEXT("04-canvas.png"))) return; Order(A::Call); break;
+		case 7:
 			if (!Detail.Parked() || !WorksTruck.IsValid()) return;
-			BodyYawDeg = 139.;
-			BodyPitchDeg = -5.;
-			Hold = 8;
-			++Phase;
+			BodyYawDeg=139.; BodyPitchDeg=-5.; Hold=8; ++Phase; break;
+		case 8: if (Photo(TEXT("05-timber.png"))) return; Order(A::Unload); break;
+		case 9: Order(A::Dig); break;
+		case 10:
+			if (Detail.linked) { BodyYawDeg=31.; BodyPitchDeg=-2.; Order(A::Request); }
+			else ++Phase;
 			break;
-		case 7: if (Photo(TEXT("04-driver.png"))) return; Order(A::Unload); break;
-		case 8: Order(A::Dig); break;
-		case 9: BodyPitchDeg = -18.; Order(A::Dig); Hold = 55; break;
-		case 10: Order(A::Dig); break;
-		case 11: BodyYawDeg = 42.; BodyPitchDeg = -14.; Order(A::Roof); Hold = 212; break;
+		case 11:
+			if (Detail.linked && !Detail.OnSite()) return;
+			if (Detail.linked && !bPhoto && BodyYawDeg!=32.) { BodyYawDeg=32.; BodyPitchDeg=-1.; Hold=8; return; }
+			if (Detail.linked && Photo(TEXT("05a-arrival.png"))) return;
+			Order(Detail.linked ? A::Machine : A::Dig);
+			Hold=30; break;
 		case 12:
+			bPhoto=false;
+			if (Detail.machine) return;
+			Order(A::Dig); break;
+		case 13: Order(A::Roof); Hold=210; break;
+		case 14:
 			if (!Detail.site.Roof()) { Fail(TEXT("Roof incomplete")); return; }
-			if (Photo(TEXT("05-dugout.png"))) return;
-			Order(A::Dominoes);
-			break;
-		case 13:
-			BodyYawDeg = 90.;
-			BodyPitchDeg = -35.;
-			Hold = 8;
-			++Phase;
-			break;
-		case 14: if (Photo(TEXT("06-dominoes.png"))) return; Order(A::Pause); break;
-		case 15: Order(A::Sticks); Hold = 6; break;
-		case 16: if (Photo(TEXT("08-matches.png"))) return; Order(A::Pause); break;
-		case 17: Order(A::Return); break;
-		case 18:
-			if (Body != EBodyMode::Seat) return;
+			Order(A::Enter); Hold=7; break;
+		case 15:
+		{
+			auto* Map = Sim->GetGroundMap();
+			if (!Map) { Fail(TEXT("No ground map")); return; }
+			// Query the actual triangle buffers, separately from the walker's
+			// height function. Check the approach, the ramp and the floor.
+			for (double Y : {3.5,5.75,8.2,9.5,10.7})
+			{
+				const auto Q = Detail.site.frame.ToEnu({-.67,Y,0.});
+				const FVector At=USimWorldSubsystem::EnuToUnreal(Q);
+				FVector Drawn,Walk;
+				if (!Map->DrawnGroundAt(At,Drawn) || !Map->GroundAt(At,Walk) || FMath::Abs(Drawn.Z-Walk.Z)>4.)
+				{
+					Fail(FString::Printf(TEXT("Ground mismatch at %.2f"),Y)); return;
+				}
+				UE_LOG(LogSAM3D,Log,TEXT("Cut check %.2f    surface %.2f    drawn %.2f"),Y,Walk.Z,Drawn.Z);
+			}
+			const FVector Feet=GetActorTransform().TransformPosition(OutFeet);
+			const auto P=Detail.site.frame.ToBody(USimWorldSubsystem::UnrealToEnu(Feet));
+			if (P.y<9. || P.y>10. || Detail.site.Floor(P.x,P.y)>-1.8) { Fail(TEXT("Not inside")); return; }
+			BodyYawDeg=31.; BodyPitchDeg=-10.; Hold=9;
+			++Phase; break;
+		}
+		case 16:
+			if (Photo(TEXT("07-interior.png"))) return;
+			BodyYawDeg=151.; BodyPitchDeg=-7.;
+			Order(A::Rest); Hold=22; break;
+		case 17:
+			if (Photo(TEXT("08-doorway.png"))) return;
+			Order(A::Leave); Hold=10; break;
+		case 18: BodyYawDeg=90.; BodyPitchDeg=-35.; Order(A::Dominoes); Hold=7; break;
+		case 19: if (Photo(TEXT("09-dominoes.png"))) return; Order(A::Pause); break;
+		case 20: Order(A::Sticks); Hold=6; break;
+		case 21:
+			if (Photo(TEXT("10-matches.png"))) return;
+			if (Detail.Playing()) { Order(A::Pause); --Phase; bPhoto=true; break; }
+			Order(A::Return); break;
+		case 22:
+			if (Body!=EBodyMode::Seat) return;
 			for (const auto& H : R->Hatches()) if (H.second) return;
-			UE_LOG(LogSAM3D, Log, TEXT("Field check passed   %.1f s   crew aboard, hatches shut"), R->Time());
-			Phase = -1;
+			UE_LOG(LogSAM3D,Log,TEXT("Field check passed   %.1f s   crew aboard, hatches shut"), R->Time());
+			Phase=-1;
 			FGenericPlatformMisc::RequestExit(false);
 			break;
 		}
@@ -192,8 +236,8 @@ void ASimOsaVehicle::ClearFieldArt()
 	FieldStage = INDEX_NONE;
 }
 
-// All art hangs from the surveyed map position. Earth relief follows the
-// convention in SimPositionWork. It never changes the simulation terrain.
+// The map actor cuts the terrain. The removable frame holds the timber
+// lining, shelters, tools and the approaching vehicles at the surveyed site.
 void ASimOsaVehicle::UpdateFieldArt(USimWorldSubsystem* Sim)
 {
 	const auto* R = Sim->GetScenarioRunner();
@@ -227,7 +271,8 @@ void ASimOsaVehicle::UpdateFieldArt(USimWorldSubsystem* Sim)
 	const bool bMatches = F.task == simcore::FieldAct::Sticks;
 	const int32 Table = bTiles ? 32 + int32(F.game.hands[0].size()) * 8 + int32(F.game.hands[1].size())
 		: bMatches ? F.game.left + 1 : 0;
-	const int32 Stage = (Table << 10) + (bDigging ? 512 : 0) + Bank + (S.post_s >= 60. ? 8 : 0) + (S.post_s >= 210. ? 16 : 0) +
+	const bool bPlant = F.machine && F.travel_s >= F.trip_s - 20.;
+	const int32 Stage = (bPlant ? 1 << 20 : 0) + (Table << 10) + (bDigging ? 512 : 0) + Bank + (S.post_s >= 60. ? 8 : 0) + (S.post_s >= 210. ? 16 : 0) +
 		(S.Post() ? 32 : 0) + (S.Timber() ? 64 : 0) + (S.Roof() ? 128 : 0) + (F.truck && F.dispatch_s >= 78. ? 256 : 0);
 	if (FieldStage != Stage || !FieldRoot.IsValid())
 	{
@@ -345,34 +390,119 @@ void ASimOsaVehicle::UpdateFieldArt(USimWorldSubsystem* Sim)
 			Shaft->ComponentTags.Add(TEXT("WorkShaft"));
 			Blade->ComponentTags.Add(TEXT("WorkBlade"));
 		}
-		const double Cut = Level(8.,0.);
+		// Excavation itself lives in the map tile. These components follow the
+		// rim, leaving the entire sloping entrance open to the player.
+		const double Grade = .5*(Level(9.,-1.85)+Level(9.,1.85));
+		const double Floor = Grade-1.85;
 		if (Bank)
 		{
-			Part({8.96,0,Cut+.019}, {3.92,2.42,.035}, Soil);
 			for (double Side : {-1.,1.})
 			{
-				for (int32 I=-3; I<=3; ++I)
-					Part({9.15+I*.45,Side*1.58,Cut+.03}, {1.1,1.13,.2+Bank*.31+.06*(I%2)}, Soil, FRotator::ZeroRotator, Shape::Sphere);
-				if (S.Roof()) Part({9.98,Side*1.13,Cut+.41}, {2.08,.12,.82}, Wood);
+				for (int32 I=0; I<9; ++I)
+				{
+					if (bPlant && Side>0.) continue;
+					const double X = 6.85+I*.51;
+					Part({X,Side*(2.22+.06*(I%3)),Level(X,Side*2.2)},
+						{1.07,1.03,.13+Bank*.185+.07*(I%3)}, I%3 ? Soil : TEXT("#58432D"), FRotator::ZeroRotator, Shape::Sphere);
+				}
 			}
 		}
-		if (S.Timber())
+		if (S.Timber() && !S.Roof())
 		{
-			for (int32 I=-4; I<=4; ++I)
-			{
-				const FVector At = S.Roof() ? FVector(9.98+I*.244,0,Cut+.92) : FVector(-4.+(I+5)%4*.25,1.8,Level(-4.,1.8)+.12+(I+5)/4*.24);
-				Part(At, {.24,.24,3.5}, I%2 ? Wood : TEXT("#674B33"), FRotator(0.,0.,90.), Shape::Cylinder);
-			}
-			if (S.Roof())
-			{
-				Part({10.,0,Cut+1.075}, {1.98,3.19,.095}, Soil);
-				for (int32 I=-3; I<=3; ++I)
-					Part({10.+.04*(I%2),I*.42,Cut+1.11}, {2.02,.78,.17+.03*(I%3)},
-						I%2 ? TEXT("#53512C") : TEXT("#615635"),FRotator::ZeroRotator,Shape::Sphere);
-				for (double Side : {-1.,1.})
-					Part({9.,Side*1.04,Cut+.41},{.15,.14,.82},Wood,FRotator::ZeroRotator,Shape::Cylinder);
-			}
+			for(int32 I=0; I<15; ++I)
+				Part({-4.+I%5*.22,1.8,Level(-4.,1.8)+.11+I/5*.22},{.21,.21,3.94},I%2 ? Wood : TEXT("#69513C"),FRotator(0.,0.,90.),Shape::Cylinder);
 		}
+		if (S.Roof())
+		{
+			const TCHAR* Pine = TEXT("#A58257");
+			const TCHAR* Dark = TEXT("#58412B");
+			const TCHAR* Sack = TEXT("#716A47");
+			// Keep each short board on the actual sloping approach even on a
+			// tilted map tile. Do not span the mouth with a horizontal sill.
+			for (int32 I=0; I<17; ++I)
+			{
+				const double X=4.14+.197*I;
+				const double Z=Level(X,0.);
+				const double Pitch=FMath::RadiansToDegrees(FMath::Atan2(Level(X+.09,0.)-Level(X-.09,0.),.18));
+				const double Roll=FMath::RadiansToDegrees(FMath::Atan2(Level(X,-1.)-Level(X,1.),2.));
+				Part({X,0,Z+.006},{.204,1.59,.026},I%3 ? Wood : Dark,FRotator(Pitch,0.,Roll));
+				for (double Side : {-1.,1.})
+				{
+					const double Bottom=Level(X,1.50*Side)-.13;
+					const double Top=Level(X,1.78*Side)+.08+.018*(I%3);
+					Part({X,1.614*Side,(Bottom+Top)*.5},{.195,.11,Top-Bottom},I%4 ? Dark : Wood);
+					if (I%4==0) Part({X,1.518*Side,(Bottom+Top)*.5},{.113,.101,Top-Bottom+.15},Wood);
+				}
+			}
+			// Floorboards, lining, joists, end grain and sod. Leave light
+			// through the open end. The sleeping shelves run down the sides.
+			for (int32 I=0; I<18; ++I)
+				Part({7.59+.194*I,0,Floor+.017},{.19,3.26,.044},I%3 ? Wood : Dark);
+			for (int32 I=0; I<12; ++I)
+			{
+				const double Z=Floor+.085+I*.176;
+				Part({10.96,0,Z},{.11,3.28,.173},I%2 ? Wood : Pine);
+				for (double Side : {-1.,1.})
+					Part({9.20,Side*1.60,Z},{3.48,.1,.173},I%3 ? Wood : Dark);
+			}
+			for (double Side : {-1.,1.})
+			{
+				for (int32 I=0; I<3; ++I)
+				{
+					const double X=7.59+I*1.58;
+					Part({X,Side*1.48,Floor+1.04},{.12,.14,2.08},Dark);
+					Part({X,Side*1.48,Floor+1.74},{.126,.145,.053},Iron);
+				}
+				Part({9.56,Side*1.33,Floor+.385},{2.15,.43,.075},Pine);
+				Part({9.54,Side*1.33,Floor+.47},{2.04,.42,.11},Sack);
+				Part({10.36,Side*1.33,Floor+.61},{.205,.205,.39},Olive,FRotator(0,0,90.),Shape::Cylinder);
+				for (double X : {8.62,10.34})
+					Part({X,Side*1.22,Floor+.20},{.085,.085,.40},Dark);
+			}
+			for (int32 I=0; I<17; ++I)
+			{
+				const double X=7.50+I*.214;
+				Part({X,0,Grade+.35},{.22,.22,4.12},I%2 ? Wood : Dark,FRotator(0.,0.,90.),Shape::Cylinder);
+			}
+			for (double X : {7.58,9.17,10.75})
+				Part({X,0,Grade+.17},{.12,3.1,.15},Pine);
+			Part({9.19,0,Grade+.49},{3.61,4.15,.115},Soil);
+			for (int32 I=-4; I<=4; ++I)
+				Part({9.18+.035*(I%2),I*.463,Grade+.56},{3.72,.91,.24+.036*(I%3)},I%2 ? TEXT("#545331") : TEXT("#615635"),
+					FRotator::ZeroRotator,Shape::Sphere);
+			// Small shelf with a bottle, enamel mugs, a folded letter and a shaded lamp.
+			Part({10.73,0,Floor+1.02},{.35,1.82,.07},Dark);
+			Part({10.71,-.48,Floor+1.19},{.15,.15,.28},Olive,FRotator::ZeroRotator,Shape::Cylinder);
+			Part({10.71,-.48,Floor+1.36},{.063,.063,.08},Iron,FRotator::ZeroRotator,Shape::Cylinder);
+			Part({10.68,.04,Floor+1.06},{.20,.27,.009},Paper,FRotator(0.,11.,0.));
+			for (double Y : {.38,.62})
+			{
+				Part({10.68,Y,Floor+1.11},{.11,.11,.11},Paper,FRotator::ZeroRotator,Shape::Cylinder);
+				Part({10.68,Y,Floor+1.165},{.115,.115,.009},Iron,FRotator::ZeroRotator,Shape::Cylinder);
+				Part({10.68,Y-.065,Floor+1.11},{.026,.041,.053},Paper);
+			}
+			Part({10.67,-.80,Floor+1.23},{.145,.145,.36},Iron,FRotator::ZeroRotator,Shape::Cylinder);
+			Part({10.67,-.80,Floor+1.24},{.152,.152,.185},TEXT("#FFE2A4"),FRotator::ZeroRotator,Shape::Cylinder);
+			auto* Light = NewObject<UPointLightComponent>(this);
+			Light->SetupAttachment(Base);
+			Light->SetRelativeLocation({1044.,-79.,100.*(Floor+1.26)});
+			Light->SetMobility(EComponentMobility::Movable);
+			Light->SetLightColor(FLinearColor(1.f,.66f,.33f));
+			Light->SetIntensity(715.f);
+			Light->SetAttenuationRadius(370.f);
+			Light->SetCastShadows(false);
+			Light->RegisterComponent();
+		}
+		if (bPlant)
+		{
+			auto* Plant = NewObject<USceneComponent>(this);
+			Plant->SetupAttachment(Base);
+			Plant->ComponentTags.Add(TEXT("PlayerExterior"));
+			Plant->RegisterComponent();
+			WorksTruck=Plant;
+			FSimFieldPlant::Build(Plant);
+		}
+
 		if ((Stage & 256) != 0)
 		{
 			auto* Truck = NewObject<USceneComponent>(this);
@@ -401,7 +531,17 @@ void ASimOsaVehicle::UpdateFieldArt(USimWorldSubsystem* Sim)
 			}
 		}
 	}
-	if (WorksTruck.IsValid())
+	if (WorksTruck.IsValid() && bPlant)
+	{
+		auto At=S.frame.ToBody(F.PlantAt());
+		// The dispatch point is the ground marker. Keep the rear feet
+		// of the machine on level ground, clear of the cut.
+		At.x+=.85;
+		const double Base=Level(At.y,At.x);
+		WorksTruck->SetRelativeLocationAndRotation(FVector(At.y,At.x,Base)*100.,FRotator(0.,90.,0.));
+		FSimFieldPlant::Pose(WorksTruck.Get(),S,Level(8.,2.)-Base,F.OnSite());
+	}
+	else if (WorksTruck.IsValid())
 	{
 		const auto At = S.frame.ToBody(F.TruckAt());
 		WorksTruck->SetRelativeLocationAndRotation(FVector(At.y, At.x, Level(At.y,At.x)) * 100., FRotator(0.,90.,0.));

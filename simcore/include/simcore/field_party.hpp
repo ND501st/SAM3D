@@ -11,7 +11,7 @@
 namespace simcore {
 enum class FieldAct {
     Left, Right, Ahead, Rejoin, Abandon, Confirm, PostFirst, PitFirst, Post, Dig, Call, Unload, Roof,
-    Rest, Dominoes, Pass, Sticks, One, Two, Three, Pause, Return, Tile, LastTile = Tile + 13
+    Relief, Request, Machine, Enter, Leave, Rest, Dominoes, Pass, Sticks, One, Two, Three, Pause, Return, Tile, LastTile = Tile + 13
 };
 struct FieldChoice { FieldAct act; std::string label; };
 
@@ -20,6 +20,10 @@ struct FieldSite {
     std::string holder;  // whose map case carries the pencil mark
     VehiclePose frame;  // map table, fixed in the scenario frame even when the vehicle leaves
     double post_s = 0., dig_s = 0., unload_s = 0., roof_s = 0.;
+    // One jointly signed issue per halt. Progress and expenditure survive a change of crew.
+    bool joint = false, issued = false;
+    double plant_s = 0.;  // fuel already spent on the single machine shift, including setting up
+    static constexpr double setup_s = 90., powered_s = 480.;
     int priority = 0;  // read back at the map case: 1 canvas first, 2 shovel work first
     double respite_s = 0.;  // cooldown on campaign recovery
     static constexpr double post_time = 300., dig_time = 1800., unload_time = 120., roof_time = 600.;
@@ -27,7 +31,27 @@ struct FieldSite {
     bool Pit() const { return dig_s >= dig_time; }
     bool Timber() const { return unload_s >= unload_time; }
     bool Roof() const { return roof_s >= roof_time; }
+    // The visible cut and the first-person floor use this same profile. Local x is
+    // across the entrance, y along the walk from the map case. Game geometry in metres.
+    double Depth() const { return 1.85 * std::clamp((dig_s - 120.) / 1380., 0., 1.); }
+    double Floor(double x, double y) const {
+        const double ramp = std::clamp((y - 4.) / 3.5, 0., 1.);
+        return std::abs(x) <= 1.65 && y < 11. ? -Depth() * ramp : 0.;
+    }
+    bool Walkable(const Vec3& a, const Vec3& b) const {
+        if (Depth() < .01) return true;
+        const int n = 1 + static_cast<int>((b-a).HorizontalLength() / .15);
+        Vec3 last = a;
+        for (int i = 1; i <= n; ++i) {
+            const Vec3 next = a + (b - a) * (double(i) / n);
+            if (std::abs(Floor(last.x,last.y) - Floor(next.x,next.y)) > .14) return false;
+            last = next;
+        }
+        return true;
+    }
     Vec3 Point(int place) const {
+        if (place == 3) return frame.ToEnu(Vec3{-3., 6., 0.});
+        if (place == 4) return frame.ToEnu(Vec3{0., 9.5, 0.});
         return frame.ToEnu(Vec3{0., place == 1 ? 8. : place == 2 ? -6. : 0., 0.});
     }
 };
@@ -118,11 +142,21 @@ struct FieldParty {
     TableGame game;
     double elapsed_s = 0., dispatch_s = 0., recovery = 0.;
     bool truck = false, together = false, met = false, lane = false;
+    bool linked = false, machinery = false, loan_here = false;
+    bool machine = false;
+    double travel_s = 0.;
+    static constexpr double trip_s = 240.;
+    bool OnSite() const { return machine && travel_s >= trip_s && site.dig_s < 1500.; }
+    std::string liaison, source;
     int place = 0;
     bool confirm = false;
     bool Active() const { return !leader.empty(); }
     bool Playing() const { return task == FieldAct::Sticks || task == FieldAct::Dominoes; }
     bool Parked() const { return truck && dispatch_s >= 90. && !site.Timber(); }
+    Vec3 PlantAt() const {
+        return site.frame.ToEnu(Vec3{5. + std::clamp(trip_s - travel_s, 0., 20.) * 1.1, 8., 0.});
+    }
+    Vec3 Meeting() const { return site.frame.ToEnu(Vec3{-1.4, -.8, 0.}); }
     Vec3 TruckAt() const {
         // Last leg from a local holding point. Reverse away again once unloaded.
         const double gap = std::clamp(90. - dispatch_s, 0., 12.);
@@ -180,12 +214,20 @@ struct FieldParty {
             } else {
                 if (!site.Post() && (site.priority == 1 || site.Pit()))
                     v.push_back({A::Post, site.post_s < 60. ? "Peg out command post shelter" : site.post_s < 210. ? "Raise poles and canvas" : "Fit map board and log"});
-                if (!site.Pit() && (site.priority == 2 || site.Post()))
+                if (linked && !site.joint && !machine && !truck)
+                    v.push_back({A::Relief, "Ask other crew to sign the work sheet"});
+                if (machinery && site.joint && !machine && !truck && site.dig_s >= 120. && site.dig_s < 1500.)
+                    v.push_back({A::Request, "Book EOV-4421 and operator"});
+                if (OnSite()) v.push_back({A::Machine, "Guide the operator from the marker"});
+                if (!machine && !site.Pit() && (site.priority == 2 || site.Post()))
                     v.push_back({A::Dig, site.dig_s < 120. ? "Mark cut and lift turf" : site.dig_s < 1500. ? "Dig in pairs with shovels" : "Dress the banks"});
-                if (lane && site.Post() && !truck && !site.Timber()) v.push_back({A::Call, "Arrange timber delivery"});
+                if (lane && site.Post() && (!linked || site.joint) && !machine && !truck && !site.Timber()) v.push_back({A::Call, "Arrange timber delivery"});
                 if (Parked()) v.push_back({A::Unload, "Meet driver and unload timber"});
                 if (site.Pit() && site.Timber() && !site.Roof()) v.push_back({A::Roof, "Line dugout and lay roof"});
-                if (site.Pit()) v.push_back({A::Rest, site.Roof() ? "Rest under cover" : "Rest by earth bank"});
+                if (site.Roof() && place != 4) v.push_back({A::Enter, "Walk down into the dugout"});
+                if (place == 4) v.push_back({A::Leave, "Walk up to the map case"});
+                if (site.Pit() && (!site.Roof() || place == 4))
+                    v.push_back({A::Rest, site.Roof() ? "Rest in the dugout" : "Rest by earth bank"});
             }
             v.push_back({A::Dominoes, "Block dominoes - empty your rack"});
             v.push_back({A::Sticks, "Matches - last one loses"});
@@ -201,7 +243,8 @@ struct FieldParty {
             FinishGame(game.Turn(false, a == A::One ? 1 : a == A::Two ? 2 : a == A::Three ? 3 : int(a) - int(A::Tile)));
             return;
         }
-        place = a == A::Dig || a == A::Roof || a == A::Rest ? 1 : a == A::Unload ? 2 : 0;
+        place = a == A::Enter || (a == A::Rest && site.Roof()) ? 4 :
+                a == A::Machine ? 3 : a == A::Dig || a == A::Roof || a == A::Rest ? 1 : a == A::Unload ? 2 : 0;
         task = a;
         elapsed_s = 0.;
         together = false;
@@ -222,6 +265,10 @@ struct FieldParty {
             dispatch_s = std::min(90., dispatch_s);
             if (dispatch_s <= 78. && site.Timber()) truck = false;
         }
+        if (machine) {
+            travel_s = std::min(trip_s, travel_s + (site.dig_s >= 1500. ? -dt : dt));
+            if (travel_s <= trip_s - 20. && site.dig_s >= 1500.) machine = false;
+        }
         together = ready;
         if (!ready || task == A::Pause) return;
         if (Playing()) {
@@ -234,6 +281,25 @@ struct FieldParty {
             if (value >= end) Pause(done);
         };
         switch (task) {
+        case A::Relief:
+            if (!loan_here) elapsed_s = 0.;
+            if (elapsed_s >= 45.) { site.joint = true; Pause("Both crews signed - stores released"); }
+            break;
+        case A::Request:
+            if (elapsed_s >= 60.) { machine = true; travel_s = 0.; site.issued = true; Pause("Engineer crew on the way"); }
+            break;
+        case A::Machine: {
+            if (!OnSite()) { Pause("Wait for the driver"); break; }
+            const double before = site.plant_s;
+            site.plant_s = std::min(FieldSite::setup_s + FieldSite::powered_s, before + dt);
+            const double used = std::max(0., site.plant_s - std::max(FieldSite::setup_s, before));
+            site.dig_s = std::min(1500., site.dig_s + used * 1380. / FieldSite::powered_s);
+            if (site.plant_s >= FieldSite::setup_s + FieldSite::powered_s) site.dig_s = 1500.;
+            if (site.dig_s >= 1500.) Pause("Machine clear shortly - finish with shovels");
+            break;
+        }
+        case A::Enter: Pause("Under cover - both inside"); break;
+        case A::Leave: Pause("Back at the map case"); break;
         case A::PostFirst: case A::PitFirst:
             if (elapsed_s >= 30.) {
                 site.priority = task == A::PostFirst ? 1 : 2;
@@ -264,7 +330,7 @@ struct FieldParty {
     std::string Status() const {
         using A = FieldAct;
         if (!Active()) return note.empty() ? "Form a pair from your seat at a halt" : note;
-        if (!together) return "Meet at " + std::string(place == 1 ? "the cut" : place == 2 ? "the lorry" : "the map case") + " in earshot";
+        if (!together) return "Meet at " + std::string(place == 4 ? "the dugout" : place == 3 ? "the marker" : place == 1 ? "the cut" : place == 2 ? "the lorry" : "the map case") + " in earshot";
         if (Playing()) {
             const std::string turn = game.reply_s > 0. ? "Mate" : "You";
             return task == A::Sticks ? turn + "  /  " + std::to_string(game.left) + " left   /   last loses" :
@@ -277,6 +343,10 @@ struct FieldParty {
             if (elapsed_s < 10.) return "Map case open - watch stays aboard";
             if (elapsed_s < 20.) return task == A::PostFirst ? "First raise canvas, then dig" : "First dig, then raise canvas";
             return "Read back - halt work on recall";
+        case A::Relief: return loan_here ? "Signing together   " + Clock(45.-elapsed_s) : "Waiting for the other crew at the case";
+        case A::Request: return "Releasing machine and fuel   " + Clock(60.-elapsed_s);
+        case A::Machine: return site.plant_s < FieldSite::setup_s ? "Operator setting up   " + Clock(FieldSite::setup_s-site.plant_s)
+            : "Operator and guides   " + Clock((1500.-site.dig_s) * FieldSite::powered_s / 1380.);
         case A::Post: return "Canvas and fittings   " + Clock(site.post_time - site.post_s);
         case A::Dig: return "Cut and banks   " + Clock(site.dig_time - site.dig_s);
         case A::Roof: return "Timber lining   " + Clock(site.roof_time - site.roof_s);

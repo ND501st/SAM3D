@@ -1,16 +1,17 @@
 # SAM3D — Handoff for the next AI model
 
-[Field detail at Kesmark](crew/FIELD_DETAIL.md) covers the new drill, campaign checkpoints, estimated
-timings, controls and the fixed-step Unreal check. Use the existing saved-game seams. Preserve the distinction
-between the canvas workspace and the PU-12M. The next integration is shared transport and crew allocation
-across runners, followed by actual ground relief and an occupied shelter.
+[Shared halt at Kesmark](crew/FIELD_DETAIL.md) connects the O3 crew briefing to a work sheet,
+a visiting crew member, a shared load and machine time. Try the linked drill from the Osa deputy seat.
+The single-crew field detail retains the shovel route. The map cut follows the currently drawn site.
+Keep the original mesh for restoration and test the drawn ramp against the walking surface.
 
-The 18 December field detail passed the header check and 33 mobility and catalogue tests. The three focused
-helper scenarios returned 18 runs with zero gaps. The earlier 59-mission catalogue returned 27 gaps in
-360 runs. The only additional row against the stored report, Kesmark senior operator, also missed capture
-in a separate run compiled from the unchanged parent revision. The helper is for seat duties and does
-not select field work. Use the scripted drill for that path. Physical keyboard and longer campaign play
-still need human evaluation.
+The 18 December shared halt passed 49 native checks covering mobility, missions and orders.
+All 30 focused helper runs completed without gaps. The wider check
+returned the same 27 gaps as the previous player across 378 runs. The helper exercises seat duties.
+The linked Unreal run took 56 simulated minutes. The rendered and walking heights agreed at five
+samples from the approach to the rear floor. The 61-entry menu check passed. Use the scripted drill to exercise construction.
+Next checks include physical keyboard play, long campaign handovers, guided paths near the cut
+and pooling transport between distant sites.
 
 [Continue the campaign](scenery/PANNONIA_PLAY.md#checking-continue-the-campaign) has a guarded menu-to-cabin test with screenshots. Include this path in renderer memory checks.
 

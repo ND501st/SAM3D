@@ -1,0 +1,11 @@
+{
+  "link_id": "field_relief",
+  "name": "Shared halt at Kesmark",
+  "description": "Osa and PU-12M at a two-hour halt. Start as Osa deputy. Press semicolon, period, slash for the right side. Brief the pair and ask the other crew to countersign. Lift turf before booking machinery. Return for timber and a rest under cover.",
+  "osa": "scenarios/field_osa.json",
+  "post": "scenarios/field_post.json",
+  "callsign": "21",
+  "source": "sam3d",
+  "confidence": "estimate",
+  "notes": "Fictional camp activity with an attached works crew."
+}

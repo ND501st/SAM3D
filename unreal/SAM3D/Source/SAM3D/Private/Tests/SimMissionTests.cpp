@@ -46,7 +46,7 @@ bool FSimMissionsMenuTest::RunTest(const FString& Parameters)
 	TArray<FSimMission> Missions;
 	FString Error;
 	TestTrue(FString::Printf(TEXT("the catalogue loads %s"), *Error), Sim->GetMissions(Missions, Error));
-	TestEqual(TEXT("the complete play catalogue including field detail"), Missions.Num(), 60);
+	TestEqual(TEXT("the complete play catalogue including field detail"), Missions.Num(), 61);
 	const FSimMission* FieldMission = Missions.FindByPredicate([](const FSimMission& M) { return M.Id == TEXT("field_detail"); });
 	TestTrue(TEXT("the field drill starts in the deputy seat without a tutorial"),
 		FieldMission && FieldMission->Start == TEXT("deputy_commander") && FieldMission->Tutorial.IsEmpty());

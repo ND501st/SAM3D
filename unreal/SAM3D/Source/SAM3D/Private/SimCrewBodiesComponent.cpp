@@ -172,10 +172,16 @@ bool USimCrewBodiesComponent::Build(USimWorldSubsystem* Sim)
 		}
 	}
 	bool bAnyFallback = false;
-	for (const simcore::SeatActivity& A : Runner->CrewActivity())
+	auto Roster = Runner->CrewActivity();
+	// Allocate a visitor using the same imported meshes as this crew. Its
+	// seat is just a mesh template. Movement remains the other runner's.
+	const bool bVisitor = !Roster.empty() && (Sim->IsBatteryLink() || Sim->GetCampaignSession());
+	if (bVisitor) Roster.push_back(Roster.front());
+	int32 Member = 0;
+	for (const simcore::SeatActivity& A : Roster)
 	{
 		FBody Body;
-		Body.Station = ToF(A.station);
+		Body.Station = (bVisitor && ++Member == int32(Roster.size())) ? TEXT("field_visitor") : ToF(A.station);
 		Body.Animator = MakeUnique<simcore::BodyAnimator>(Layout, BodyData, A.station);
 		if (!Body.Animator->Valid())
 		{
@@ -423,6 +429,20 @@ void USimCrewBodiesComponent::TickComponent(float DeltaTime, ELevelTick TickType
 	const bool bCabinHidden = CabinParent != nullptr && CabinParent->IsCabinHidden();
 	for (FBody& Body : Bodies)
 	{
+		if (Body.Station == TEXT("field_visitor"))
+		{
+			const auto* Guest = Runner->LiaisonBody();
+			const bool bShowVisitor = Guest && Guest->Place() == simcore::BodyPlace::Ground;
+			for (FPart& Part : Body.Parts) if (Part.Mesh) Part.Mesh->SetVisibility(bShowVisitor);
+			if (bShowVisitor)
+			{
+				auto Visiting = Guest->View(Runner->Pose());
+				Visiting.station = "field_visitor";
+				if (!Visiting.moving) Visiting.yaw_m = Runner->Pose().ToBodyYaw(Runner->Party().site.frame.heading_rad);
+				PoseAway(Body, Visiting, Sim->GetBodyData()->dims);
+			}
+			continue;
+		}
 		simcore::SeatActivity A;
 		A.station = ToStd(Body.Station);
 		for (const simcore::SeatActivity& X : Activity)

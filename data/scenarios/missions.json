@@ -55,6 +55,8 @@
       "id": "drills", "label": "Drills",
       "notes": "Scripted shoots: the scenario gives the crew its orders as the target comes. Watch the crew work, or take a seat and keep up with the drill.",
       "missions": [
+        {"file": "scenarios/field_relief.json", "title": "Shared halt at Kesmark", "level": "/Game/Maps/KesmarkRange",
+          "vehicles": [ { "id": "osa", "label": "the Osa 21" }, { "id": "post", "label": "the PU-12M" } ] },
         {"file": "scenarios/field_detail.json", "title": "Field detail at Kesmark", "level": "/Game/Maps/KesmarkRange", "start": "deputy_commander"},
         { "file": "scenarios/osa_practice.json", "title": "Osa: one drone" },
         { "file": "scenarios/osa_practice_em.json", "title": "Osa: one drone, the radars in full" },

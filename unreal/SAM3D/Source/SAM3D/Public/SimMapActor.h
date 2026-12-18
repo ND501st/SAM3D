@@ -241,6 +241,7 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UProceduralMeshComponent>> GroundTiles;
+	TSharedPtr<struct FSimFieldGround> FieldGround;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UProceduralMeshComponent> Strips;

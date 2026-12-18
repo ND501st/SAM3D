@@ -350,7 +350,8 @@ void ASimCabinHUD::DrawHUD()
 			Who = TEXT("Partner   /   ") + Who + (F.together ? TEXT("    -    ready") : TEXT("    -    assembling"));
 		}
 		Write(46,Who,Pen);
-		Write(69,Words(F.Status()),Red);
+		const bool bBriefing = F.task == simcore::FieldAct::PostFirst || F.task == simcore::FieldAct::PitFirst;
+		Write(69,Words(bBriefing && F.together && !F.note.empty() ? F.note : F.Status()),Red);
 		if (F.Playing())
 		{
 			Write(95,Words(F.game.last),Pen);
@@ -377,6 +378,18 @@ void ASimCabinHUD::DrawHUD()
 			FString Supply = Site.Timber() ? TEXT("Timber on site") : !F.lane ? TEXT("Foot access only") : TEXT("Lorry approach clear");
 			if (F.Parked()) Supply = TEXT("Driver waiting   /   timber on board");
 			else if (F.truck) Supply = Site.Timber() ? TEXT("Lorry departing") : TEXT("Lorry due   ") + Words(F.Clock(90.-F.dispatch_s));
+			if (F.linked && !F.truck && !Site.Timber())
+				Supply = Site.joint ? TEXT("Both signed   /   timber on issue") : TEXT("Stores need both crews at the case");
+			if (F.task == simcore::FieldAct::Relief)
+				Supply = F.loan_here ? TEXT("Both crews at the case") : TEXT("Visitor walking from the other vehicle");
+			else if (F.machine)
+			{
+				Supply = F.OnSite() ? FString::Printf(TEXT("EOV-4421    /    fuel allowance   %d%%"),
+					FMath::RoundToInt(100.*(1.-Site.plant_s/(Site.setup_s+Site.powered_s))))
+					: Site.dig_s >= 1500. ? TEXT("Operator leaving the cut") : TEXT("EOV-4421 due   ") + Words(F.Clock(F.trip_s-F.travel_s));
+			}
+			else if (F.linked && Site.joint && !F.machinery && !Site.Pit() && !F.truck) Supply = TEXT("No machine access   /   use shovels");
+			else if (F.place == 4 && F.together) Supply = TEXT("Inside   /   walk out via the ramp");
 			if (!F.together && F.Active())
 			{
 				const auto* BodyView = R->Mover(F.leader);
@@ -405,7 +418,8 @@ void ASimCabinHUD::DrawHUD()
 			if (I == Pick) Stripe(Y,24,Pen);
 			Write(Y+3,FString::Printf(TEXT("%02d    %s"),I+1,*Words(Options[I].label)),I==Pick ? Light : Pen);
 		}
-		Write(282,Vehicle->FieldMessage().IsEmpty() ? FString::Printf(TEXT("Line %d of %d    /    Shift+F to board"),Pick+1,Count) : Vehicle->FieldMessage(),Red);
+		Write(282,Vehicle->FieldMessage().IsEmpty() ? FString::Printf(TEXT("Line %d of %d    /    %s"),Pick+1,Count,
+			Vehicle->IsOutside() ? TEXT("Shift+F to board") : Sim->IsBatteryLink() ? TEXT("V   change crew") : TEXT("Shift+F to dismount")) : Vehicle->FieldMessage(),Red);
 		Stripe(309,35,Pen);
 		Write(318,TEXT("[ , ]  [ . ]    Select           [ / ]    Confirm"),Light);
 	}

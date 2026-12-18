@@ -193,6 +193,7 @@ public:
         if (osa_) {
             runner_->SetExternalLauncher(osa_callsign_);
             osa_->ServeFrom(runner_->MutableBattery(), osa_callsign_);  // its TZM and fuel truck are the post's battery's
+            osa_->PairFieldCrews(*runner_);
             osa_->LinkOrdersTo(runner_.get(), osa_callsign_);           // the battery's orders reach its crew
         }
         faction_ = d.faction;

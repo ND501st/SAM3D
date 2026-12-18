@@ -60,6 +60,7 @@ public:
         osa_ = std::make_unique<ScenarioRunner>(std::move(osa_def), std::move(osa_console));
         post_ = std::make_unique<ScenarioRunner>(std::move(post_def), std::move(post_console));
         post_->SetExternalLauncher(callsign_);
+        osa_->PairFieldCrews(*post_);
         osa_->LinkOrdersTo(post_.get(), callsign_);  // the battery's orders on the post's net reach its crew
     }
     BatteryLink(const BatteryLink&) = delete;
