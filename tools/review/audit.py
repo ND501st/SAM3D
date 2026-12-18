@@ -33,6 +33,7 @@ def audit(path, rows=None, sensors=None):
             intervals.append((*open_sensors.pop(key), t, reason))
     observers = set()
     killed = set()
+    hits = {}
     final = {}
     causes, fields, counts = (collections.Counter() for _ in range(3))
     with path.open('rb') as stream:
@@ -63,7 +64,8 @@ def audit(path, rows=None, sensors=None):
                 if len(value) == 13:
                     path_data = value[12]
                     if (value[11] is not None or value[2] != 'missiles' or
-                            len(path_data) != {'pass': 8, 'launch': 14, 'end': 14}.get(path_data[0]) or
+                            not path_data or len(path_data) not in {'pass': (8,), 'launch': (9, 14), 'end': (14,)}.get(path_data[0], ()) or
+                            (len(path_data) == 9 and (not isinstance(path_data[8], int) or path_data[8] < value[1])) or
                             not all(isinstance(v, (float, int)) for v in path_data[1:7])):
                         raise ValueError(f'line {n} has an invalid weapon path')
                 if len(value) == 12:
@@ -71,10 +73,17 @@ def audit(path, rows=None, sensors=None):
                     if any(len(ep) != 4 for ep in [src, dst, listener]) or duration < 0:
                         raise ValueError(f'line {n} has invalid endpoints')
                 counts[value[2]] += 1
+                if value[2] == 'damage' and value[4].startswith('Hit · '):
+                    hits[value[3]] = value
                 if value[2] != 'kills':
                     continue
                 if rows:
-                    rows.writerow([path.name, value[1] / 1000, value[3], value[4], value[10], value[6], value[5]])
+                    hit = hits.pop(value[3], None)
+                    when = value[1]
+                    if (value[10] == 'asset' and hit and hit[6] and hit[6] == value[6] and hit[1] < when
+                            and hit[5].endswith(' → 0%') and hit[5] in value[5]):
+                        when = hit[1]
+                    rows.writerow([path.name, when / 1000, value[3], value[4], value[10], value[6], value[5]])
                 if value[3].startswith('tail/'):
                     if value[3] in killed:
                         raise ValueError(f'line {n} counts an aircraft twice')

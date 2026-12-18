@@ -2,6 +2,7 @@
 // a contact nor proof that a particular crew could fire.
 const catalog=geo.ranges;
 const models={
+  p14:['P-14 search radar','search'],prv11:['PRV-11 height finder','height'],ural_truck:['Ural truck','support'],
   p18:['P-18 search radar','search'],p15:['P-15 search radar','search'],
   s75_radar:['S-75 guidance radar','guidance'],s125_radar:['S-125 guidance radar','guidance'],
   kub_radar:['Kub acquisition & guidance radar','guidance'],
@@ -64,7 +65,7 @@ function indexAircraft(raw){
     if(!site||!model)continue;
     o.role=model[1];
     o.number=Number(o.id.split('/').pop());
-    o.name=model[0]+(['launcher','telar','reload','gun'].includes(o.role)?' '+o.number:'');
+    o.name=model[0]+(['launcher','telar','reload','gun','support','power'].includes(o.role)?' '+o.number:'');
     (site.parts??=[]).push(o.id);
   }
   for(const e of raw.events){

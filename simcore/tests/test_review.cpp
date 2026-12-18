@@ -17,6 +17,33 @@ const std::string data = SIMCORE_DATA_DIR;
 const std::string theatre = "air_war/theatre_pannonia_supply.json";
 const std::string kReviewFaction = "air_war/faction_nato.json";
 
+SC_TEST("review: radar companies lose individual vehicles and restore redundant channels") {
+    command::OobUnit unit;
+    unit.equipment = {{"p14",1},{"p18",1},{"prv11",1},{"diesel_generator",2},{"ural_truck",3}};
+    FireUnit company;
+    company.Muster(unit, "bor", "", -1);
+    SC_EXPECT(company.Working() == 8);
+    SC_EXPECT_NEAR(company.Disable(0), 0.875, 1e-9);
+    SC_EXPECT(company.Disable(0) == 0.0 && company.Working() == 6);
+    company.Restore(0.2);
+    SC_EXPECT(company.Working() == 7);
+    company.Restore(1.0);
+    SC_EXPECT(company.Disable(3) > 0.0);
+    SC_EXPECT(company.Disable(3) == 0.0 && company.Working() == 6);
+}
+
+SC_TEST("review: pending weapons survive flight exit and stop at the impact boundary") {
+    PackageRun run;
+    Package p;
+    const double duration = FlightHours({}, {3500,0,0}, StoreSpeed("shturm"));
+    SC_EXPECT_NEAR(duration * 3600.0, 10.0, 1e-9);
+    run.impacts.push_back({duration,0,1,{}});
+    SC_EXPECT(!run.Done(p) && run.Next(p) == duration);
+    ResolveContext c;
+    Resolver().StepTo(p, c, run, duration - 1e-6);
+    SC_EXPECT(!run.Done(p));
+}
+
 SC_TEST("review: campaign launchers share one stock and depend on their fire control") {
     command::OobUnit unit;
     unit.equipment = {{"s75_launcher", 6}, {"s75_radar", 1}, {"p18", 1}, {"diesel_generator", 1}, {"s75_transloader", 2}};

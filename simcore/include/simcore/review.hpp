@@ -44,6 +44,7 @@ class Recorder final : public Awareness {
     std::vector<Site> sites_;
     std::vector<AircraftRecord> wings_;
     std::vector<std::string> names_;
+    std::map<std::string, std::string> site_labels_;
     std::vector<Vec3> places_;
     std::map<std::string, std::string> manoeuvres_;
     std::size_t journal_ = 0, plans_ = 0;
@@ -179,6 +180,7 @@ class Recorder final : public Awareness {
             const auto& st = game.Truth()[i];
             const auto& id = ob.id;
             names_[i] = id;
+            site_labels_[id] = ob.name;
             systems_[id] = ob.defence.system;
             places_[i] = st.pos;
             auto& old = sites_[i];
@@ -456,6 +458,18 @@ public:
             (weapon.empty() ? (f.role == airwar::FlightRole::Missile ? "missile" : "munition unspecified") : weapon) +
             " · " + Pct(before) + " → " + Pct(target.function);
         Event(h, "damage", target.id, "Hit · " + p.name, detail, id, &target.pos);
+        // Commit the objective transition here. The next snapshot compares against this
+        // condition, including when repairs begin before the next campaign tick.
+        const auto it = std::find(names_.begin(), names_.end(), target.id);
+        if (it != names_.end() && target.function < before) {
+            auto& prior = sites_[static_cast<std::size_t>(it - names_.begin())];
+            prior.condition = target.function;
+            const bool dead = target.function <= 0.0;
+            State(h, target.id, target.pos, dead ? "Destroyed" : "Damaged", target.function,
+                  "Impact · " + Pct(target.function) + " operational");
+            if (dead) Event(h, "kills", target.id, "Destroyed · " + site_labels_[target.id],
+                            "Strike evidence\n" + detail, id, &target.pos, "asset");
+        }
         for (const auto& part : target.equipment.parts) Equipment(target, part, h);
         cause_[target.id] += "\n" + detail;
         attacker_[target.id] = id;
@@ -510,17 +524,23 @@ public:
             detail += "\nFired by " + part.id;
             Equipment(site, part, h);
         }
-        Event(h, "missiles", incoming ? flight_id : site.id, std::to_string(rounds) + (incoming ? " anti-radar missiles" : " SAM rounds"),
+        // SAM encounters are resolved at interception. Recover the launch from the
+        // modelled transit time; ARMs are explicitly queued at release.
+        const double travel = airwar::FlightHours(aircraft, site.pos, incoming ? 600.0 : 700.0);
+        const double start = incoming ? h : std::max(0.0, h - travel);
+        if (!incoming) detail += "\nEstimated launch from campaign intercept";
+        Event(start, "missiles", incoming ? flight_id : site.id, std::to_string(rounds) + (incoming ? " anti-radar missiles" : " SAM rounds"),
               detail, incoming ? site.id : flight_id, &site.pos, incoming ? "ARM" : "SAM",
-              Quote("pass") + "," + XYZ(incoming ? aircraft : site.pos) + "," + XYZ(incoming ? site.pos : aircraft) +
-              "," + Quote(weapon));
+              Quote("launch") + "," + XYZ(incoming ? aircraft : site.pos) + "," + XYZ(incoming ? site.pos : aircraft) +
+              "," + Quote(weapon) + "," + Ms(incoming ? h + travel : h));
     }
     void AirGround(const Package& p, std::size_t fi, double h, int count, const Vec3& release, const Vec3& aim) override {
         if (closed_) return;
         const auto& f = p.flights[fi];
         Event(h, "missiles", Element(p.id, fi), std::to_string(count) + " air-to-ground missiles",
               f.callsign + " · " + f.weapon + "\nRelease to assigned aim point", p.target_object, &release, "AGM",
-              Quote("pass") + "," + XYZ(release) + "," + XYZ(aim) + "," + Quote(f.weapon));
+              Quote("launch") + "," + XYZ(release) + "," + XYZ(aim) + "," + Quote(f.weapon) + "," +
+              Ms(h + airwar::FlightHours(release, aim, airwar::StoreSpeed(f.weapon))));
     }
 
     void Leg(const Package& p, const airwar::PackageRun& run, std::size_t fi, std::size_t point,

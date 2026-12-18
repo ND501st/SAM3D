@@ -16,6 +16,11 @@ function contactState(a,track,prior){
   const lost=a[0]==='l';
   const r=lost?prior[11]:a, state=lost?'Contact lost':r[10];
   const s=['s',a[1],track.id,...r.slice(11,14),state,r[15],r[16],'',0,r];
+  // A faction's contacts use its own reports, never objective damage callbacks.
+  if(!lost&&r[17]==='staff'&&r[10]==='Reported'){
+    if(/estimated function 0%(?:\n|$)/.test(r[16]))s[6]='Assessed destroyed';
+    else if(r[16].includes('Destruction claimed'))s[6]='Destruction claimed';
+  }
   // Decay and recovery change the estimate without creating a new observation.
   s[12]=prior&&!lost&&!away(prior)&&prior[11][9]===r[9]&&prior[11][8]===r[8]?prior[12]:s[1];
   if(lost&&a.length>3)for(let j=3;j<=5;++j)s[j]=a[j];
@@ -24,6 +29,7 @@ function contactState(a,track,prior){
 function contactChange(s,before){
   const a=s[11];
   if(away(s))return 'Contact lost';
+  if(['Assessed destroyed','Destruction claimed'].includes(s[6])&&before?.[6]!==s[6])return s[6];
   if(a[10]==='Own return')return 'Unit return';
   if(a[10]==='Raid report')return 'Raid reported';
   if(!before)return a[10]==='Prior'?'Prior assessment':a[10]==='Reported'?'Report received':a[10];
@@ -235,6 +241,22 @@ function projection(id){
     // Troop objects tied to formations have precise simulator points. Only the sector reports belong here.
     if(self||context||o.layer==='equipment'&&o.parent===id||obs?.type==='formation'&&o.parent===id&&o.layer==='regiments'){
       const clone=personalObject(o);
+      if(context&&!self){
+        const parent=o.layer==='equipment'&&r.objects.get(o.parent);
+        clone.states=clone.states.filter((s,i)=>{
+          if(o.states[i][8].startsWith('Impact · '))return false;
+          if(!parent)return true;
+          let j=upper(parent.states,s[1])-1;
+          const state=parent.states[j];
+          if(!state||state[1]!==s[1]||!state[8].startsWith('Impact · '))return true;
+          while(parent.states[j]?.[8].startsWith('Impact · '))++j;
+          if(!parent.states[j])return false;
+          s[1]=parent.states[j][1];
+          return true;
+        });
+      }
+      if(!clone.states.length)continue;
+      if(context&&o.layer==='equipment')clone.states.sort(byTime);
       if(context&&o.layer==='fleet')for(const s of clone.states)s[9]=o.states[upper(o.states,s[1])-1][9];
       if(!self&&o.parent===id)clone.parent=id;
       objects.set(o.id,clone);

@@ -97,8 +97,12 @@ async function restoreCode(input){
   selected=v.asset||'';pinAsset(v.pin||'');
   if(v.event){
     const [a,b]=v.event;
-    const e=a>=0?log.events[a]:log.changes[b];
-    if(!e||e[1]!==ms||selected&&!log.objects.has(selected)&&e[3]!==selected&&e[6]!==selected)
+    let e=a>=0?log.events[a]:log.changes[b];
+    if(a>=0&&log.originalEvents&&e?.[1]!==ms){
+      const original=log.originalEvents[a];
+      if(original?.snapshotTime===ms||original?.[1]===ms)e=original;
+    }
+    if(!e||e[1]!==ms&&e.snapshotTime!==ms||selected&&!log.objects.has(selected)&&e[3]!==selected&&e[6]!==selected)
       throw Error('This event is missing from the recording.');
     focusEvent=e;
   }

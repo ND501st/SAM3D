@@ -211,15 +211,19 @@ async function run(){
           // A different combat resolver changes when the first strike is ordered.
           // Retain the previous recording as a supported fixture.
           const strike=recording.events.find(e=>e[2]==='kills'&&e[3]==='dombas_heliport');
-          const booked=strike?.[1];
+          const booked=strike?.snapshotTime??strike?.[1];
+          const impact=strike?.[1];
+          if(booked===13*H&&impact!==46134297)errors.push('Dombas impact time');
           if(booked!==13*H&&booked!==44*H)errors.push('unexpected Dombas assessment fixture');
-          changeView('');seek(booked);inspect('dombas_heliport');
+          changeView('');seek(impact);inspect('dombas_heliport');
           const compare=[...$('summary').querySelectorAll('button')].find(b=>b.textContent==='See plot');
           if(!compare)errors.push('missing assessment link');
           else{
             compare.click();
-            if(perspective!=='enemy'||now!==booked||!$('summary').innerText.includes('estimated function 100%'))
+            if(perspective!=='enemy'||now!==impact||!$('summary').innerText.includes('estimated function 100%'))
               errors.push('Dombas at damage step');
+            seek(booked+H-1);
+            if($('summary').innerText.includes('Destruction claimed'))errors.push('pilot report arrived early');
             seek(booked+H);
             if(!$('summary').innerText.includes('estimated function 46%')||!$('summary').innerText.includes('Destruction claimed'))
               errors.push('pilot report missing');

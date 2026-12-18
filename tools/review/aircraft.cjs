@@ -42,6 +42,24 @@ async function main(){
         buffer:Buffer.from(data.map(r=>JSON.stringify(r)).join('\n')+'\n')});
       await ready();
     };
+    if(labels.includes('Warsaw Pact · Bor impact review')){
+      await open('Warsaw Pact · Bor impact review');
+      const timing=await p.evaluate(()=>{
+        const id='rc_north', site=log.objects.get(id);
+        const shot=log.paths.find(x=>x.family==='AGM'&&x.target===id);
+        const lost=log.events.filter(e=>e[2]==='kills'&&e[3]===id&&e[1]<10800001);
+        const staff=projection('own').objects.get(id);
+        const enemy=projection('enemy').tracks.find(o=>o.states[0][11][4]===id&&o.scope==='staff');
+        const at=(o,t)=>o.states[upper(o.states,t)-1][6];
+        seek(shot.stop);inspect(id);
+        const disabled=site.parts.filter(k=>sample(log.objects.get(k))[6]==='Disabled');
+        seek(shot.stop-1);
+        return [shot.start,shot.stop,lost.map(e=>e[1]),sample(site)[6],at(site,shot.stop),site.parts.length,
+          disabled.length,at(staff,shot.stop),at(staff,10800000),at(enemy,shot.stop),at(enemy,10800000),at(enemy,18000000)];
+      });
+      assert.deepEqual(timing,[7436719,7450433,[7450433],'Operating','Destroyed',8,5,
+        'Operating','Destroyed','Reported','Destruction claimed','Assessed destroyed']);
+    }
     if(labels.includes('NATO · Revised')){
       await open('NATO · Revised');
       const details=await p.evaluate(()=>{

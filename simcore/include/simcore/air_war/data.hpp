@@ -3409,7 +3409,8 @@ inline bool LoadAirWarData(const std::string& data_dir, const std::string& theat
             if (unit.service == "air_force" && !unit.equipment.empty() && !d.theatre.stores.empty()) d.aviation.push_back(unit);
             for (const auto& id : unit.objects) {
                 const int index = d.theatre.IndexOf(id);
-                if (index >= 0 && d.theatre.objects[static_cast<std::size_t>(index)].defence.present)
+                if (index >= 0 && (d.theatre.objects[static_cast<std::size_t>(index)].defence.present ||
+                    d.theatre.objects[static_cast<std::size_t>(index)].kind == ObjectKind::EwRadar))
                     d.fire_units.emplace(id, unit);
             }
         }

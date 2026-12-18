@@ -1974,10 +1974,18 @@ private:
     // Every package in the air to `ts`: its legs, its flights' reports to their posts, the posts' messages and decisions;
     // a package home is applied.
     void StepAir(double ts) {
-        for (Airborne& a : airborne_) {
+        // Advance all packages in event order, including stores still airborne after egress.
+        for (;;) {
+            Airborne* first = nullptr;
+            double when = ts;
+            for (auto& a : airborne_) {
+                const double due = a.run.Next(packages_[static_cast<std::size_t>(a.package)]);
+                if (due < when || (!first && due == when)) { first = &a; when = due; }
+            }
+            if (!first) break;
             ResolveContext rc = Context();
-            rc.weather = a.weather;
-            Resolver().StepTo(packages_[static_cast<std::size_t>(a.package)], rc, a.run, ts);
+            rc.weather = first->weather;
+            Resolver().StepTo(packages_[static_cast<std::size_t>(first->package)], rc, first->run, when);
         }
         C2Context cx = C2Ctx();
         for (Airborne& a : airborne_) c2_.OnEvents(packages_[static_cast<std::size_t>(a.package)], a.run, ts, cx);
@@ -2281,8 +2289,8 @@ private:
             const IntelEntry* e = intel_.Find(p.target_key);
             const double before = e != nullptr ? e->function : 1.0;
             IntelReport r;
-            r.arrive_h = pirep_h;
-            r.observed_h = t;
+            r.observed_h = std::max(t, o.last_target_impact_h);
+            r.arrive_h = std::max(pirep_h, r.observed_h);
             r.source = IntelSource::PilotReport;
             r.object_id = p.target_object;
             r.ghost = p.target_object.empty();

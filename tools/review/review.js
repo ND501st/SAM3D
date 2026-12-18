@@ -25,6 +25,7 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const pad=n=>String(Math.floor(n)).padStart(2,'0');
 const faction={nato:'NATO',warsaw_pact:'Warsaw Pact',rebels:'Rebels',neutral:'Neutral',scenario:'Local action',world:'World'};
 const runNames={'arm':'Local · ARM drill','unreal-arm':'Unreal · ARM drill','agm':'Local · Air-to-ground','optics':'Local · Osa TV sight','guns':'Local · Gun crews','pu12m battery':'Local · PU-12M and launchers','osa battery fight':'Local · Osa radar','linked':'Linked · PU-12M and Osa 21','unreal':'Unreal · Air battle','unreal-tv':'Unreal · Osa TV sight','import':'Imported save · 14 hours','radio':'Local · Intercepts','scene':'Local · Air battle','ew':'Local · Radar jamming','played':'Headless · Battery 21',
+  'bor':'Warsaw Pact · Bor impact review',
   'new-nato-6':'NATO · Revised','new-warsaw pact-6':'Warsaw Pact · Revised',
   'new-neutral-6':'Neutral · Revised','new-rebels-6':'Rebels · Revised',
   'baseline-nato':'NATO · Original','baseline-pact':'Warsaw Pact · Original'};
@@ -109,7 +110,30 @@ let disabled=new Set(), matrix=[], version=0, index=-1, scrollTopIndex=0, rowCou
 let cx=0,cy=0,z=1,fitZoom=1,follow=false, hits=[];
 const isOn=k=>!disabled.has(k);
 const name=id=>log.objects.get(id)?.name||id;
-const isDead=s=>['Lost','Destroyed','Overrun'].includes(s[6]);
+// Older campaigns stamped the kill at the next snapshot. Move only a matching
+// terminal hit with the same attacker and no intervening state change.
+function reconcileImpacts(raw){
+  const hits=new Map();
+  for(const e of raw.events){
+    const id=e[3];
+    if(e[2]==='damage'&&e[4].startsWith('Hit · ')){
+      hits.set(id,e);
+      continue;
+    }
+    if(e[2]!=='kills'||e[10]!=='asset')continue;
+    const hit=hits.get(id), o=raw.objects.get(id);
+    hits.delete(id);
+    if(!hit||!o||hit[1]>=e[1]||!hit[6]||hit[6]!==e[6]||!hit[5].endsWith(' → 0%')||!e[5].includes(hit[5]))continue;
+    const index=upper(o.states,hit[1]), end=o.states[index], prior=o.states[index-1];
+    if(!prior||isDead(prior)||end?.[1]!==e[1]||end[6]!=='Destroyed')continue;
+    // Keep the original snapshot for staff views and for old PCR1 event references.
+    raw.originalEvents??=raw.events.slice();
+    e.snapshotTime=e[1];e[1]=hit[1];
+    o.states.splice(index,0,['s',hit[1],id,...hit.slice(7,10),'Destroyed',0,'Impact · recorded strike','',0]);
+  }
+  if(raw.originalEvents)raw.events.sort(byTime);
+}
+const isDead=s=>['Lost','Destroyed','Overrun','Assessed destroyed'].includes(s[6]);
 const inactive=s=>['Exited','Aborted','Dormant','Contact lost'].includes(s[6]);
 const views=new Set();
 const signals=new Set(['intercepts','jamming','elint','radio']);
@@ -287,7 +311,7 @@ async function loadRecording(i){
     next.index=i;fingerprints[i]=next.fingerprint;
     log=recording=next;perspective='';pictureLimit=-1;pinAsset('');rangeHeight='auto';
     span=Math.max(1,log.end-log.m[6]);
-    indexAircraft(log);indexWeapons(log);
+    reconcileImpacts(log);indexAircraft(log);indexWeapons(log);
     indexAwareness(log,log.knowledge);delete log.knowledge;
     followEye=false;
     $('perspective').hidden=!log.aware;

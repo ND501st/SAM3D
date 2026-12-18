@@ -132,8 +132,26 @@ objective paths are hidden in observer views.
 | Line | Evidence |
 | --- | --- |
 | Solid | Recorded positions, with the cursor interpolated between samples. |
-| Short dashes | Reconstructed movement between timed endpoints from the game's effects feed. A planned endpoint can be the only one available on an incomplete shot. |
+| Short dashes | Reconstructed movement between timed endpoints from the campaign or the game’s effects feed. A planned endpoint can be the only one available on an incomplete shot. |
 | Long dashes | Campaign engagement resolved at a single time. The arrow connects the two resolved positions or the release and aim point. No flight time or guidance history is implied. Older logs may use estimated positions of an explicitly linked pair. |
+
+**Warsaw Pact · Bor impact review** covers day one of seed 6. Select Bor and scrub
+from 06:03:56 to 06:04:11. The objective marker and loss ledger follow the damaging
+impact. The owning staff view uses its next status return. Enemy contacts use their own
+reports. A pilot claim and an assessment of zero function are separate states.
+Older recordings can move a late ledger entry to an explicit matching fatal hit.
+The viewer leaves ambiguous cases at their recorded timestamps.
+
+The campaign schedules guided salvo arrivals using slant range and estimated mean speed
+(350 m/s for Shturm, 300 m/s for other air-to-ground missiles, 600 m/s for ARMs).
+Bomb fall time uses altitude and gravity. SAM paths estimate launch backward from the
+campaign intercept at 700 m/s. Local guidance simulations keep their sampled tracks.
+The campaign resolves a salvo together. Individual missile steering is outside this model.
+
+A Bor-type company has eight co-located equipment entries from the order of battle.
+Hits disable working items individually. Losing both search sets or both generators
+takes the site offline. Surviving items show **Site inactive**. The campaign repair
+schedule restores critical equipment before supporting vehicles.
 
 For a timed air-to-ground example, choose **Local · Gun crews**, then search
 **Events** for `tow`. Hammer24-1 releases at 00:08:50.550. The impact is recorded at

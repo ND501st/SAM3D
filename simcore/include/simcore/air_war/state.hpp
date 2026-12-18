@@ -393,6 +393,7 @@ struct PackageOutcome {
         }
         emissions.push_back({id, s});
     }
+    double last_target_impact_h = -1.0;  // keep pilot claims at or after the strike
     void AddDamage(const std::string& id, double d) {
         for (auto& e : damage) {
             if (e.first == id) {

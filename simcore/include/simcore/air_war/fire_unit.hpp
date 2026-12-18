@@ -42,7 +42,13 @@ struct FireUnit {
                 parts.push_back(std::move(part));
             }
         };
-        if (system == "s75m2" || system == "s75" || system == "s125m1" || system == "s125") {
+        if (unit.EquipmentCount("p14") > 0) {
+            add("p14", "search");
+            add("p18", "search");
+            add("prv11", "height");
+            add("diesel_generator", "power");
+            add("ural_truck", "support");
+        } else if (system == "s75m2" || system == "s75" || system == "s125m1" || system == "s125") {
             const bool high = system == "s75m2" || system == "s75";
             const std::string family = high ? "s75" : "s125";
             add(high ? "p18" : "p15", "search");
@@ -64,6 +70,26 @@ struct FireUnit {
             add(system == "s60" ? "son9_radar" : "son30_radar", "guidance");
             add(system + "_gun", "gun");
         }
+    }
+    bool RadarCompany() const { return !parts.empty() && parts.front().model == "p14"; }
+    int Working() const {
+        int n = 0;
+        for (const auto& part : parts) if (!part.disabled) ++n;
+        return n;
+    }
+    // A hit disables one surviving item. Power and search each have redundant sets.
+    double Disable(int index) {
+        for (auto& part : parts) if (!part.disabled && index-- == 0) {
+            part.disabled = true;
+            break;
+        }
+        int power = 0, search = 0;
+        for (const auto& part : parts) if (!part.disabled) {
+            if (part.role == "power") ++power;
+            if (part.role == "search") ++search;
+        }
+        if (!power || !search) return 0.0;
+        return static_cast<double>(Working()) / static_cast<double>(parts.size());
     }
     int Loaded() const {
         int n = 0;
@@ -94,6 +120,16 @@ struct FireUnit {
         }
     }
     void Restore(double function) {
+        if (RadarCompany()) {
+            // Bring back a working power/search pair first, then the remaining vehicles.
+            const int wanted = static_cast<int>(function * static_cast<double>(parts.size()) + 1e-8);
+            for (const auto* role : {"power", "search"}) {
+                if (std::none_of(parts.begin(), parts.end(), [&](const auto& p) { return p.role == role && !p.disabled; }))
+                    for (auto& p : parts) if (p.role == role) { p.disabled = false; break; }
+            }
+            for (auto& p : parts) if (p.disabled && Working() < wanted) p.disabled = false;
+            return;
+        }
         // A repaired fire channel comes back with the site's existing repair progression.
         int channels = 0, down = 0;
         for (const auto& p : parts) {
