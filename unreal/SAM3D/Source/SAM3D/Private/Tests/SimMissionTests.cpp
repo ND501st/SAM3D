@@ -3,6 +3,7 @@
 #include "Misc/AutomationTest.h"
 #include "SimCabinComponent.h"
 #include "SimMissionMenuHUD.h"
+#include "SimFieldBook.h"
 #include "SimOsaVehicle.h"
 #include "SimViewComponent.h"
 #include "SimWorldSubsystem.h"
@@ -16,6 +17,35 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSimMissionsMenuTest, "SAM3D.Missions.Menu",
 
 bool FSimMissionsMenuTest::RunTest(const FString& Parameters)
 {
+	// Follow the same row construction used by the keyboard and the painted sheet.
+	{
+		using Act=simcore::FieldAct;
+		simcore::FieldParty Detail;
+		const FSimFieldBook Start(Detail,0);
+		TestTrue(TEXT("Survey right remains the second entry"), Start.Rows.Num()==3 && Start.Rows[1].Act==Act::Right);
+		Detail.leader="driver";
+		Detail.partner="operator";
+		Detail.linked=Detail.together=Detail.lane=Detail.machinery=Detail.site.marked=true;
+		Detail.site.priority=1;
+		const FSimFieldBook Home(Detail,0);
+		TestTrue(TEXT("Joint signature gets priority"),Home.Rows.Num()<=5 && Home.Rows.Num()>0 && Home.Rows[0].Act==Act::Relief);
+		Detail.site.joint=true;
+		Detail.site.post_s=Detail.site.post_time;
+		Detail.site.dig_s=120.;
+		auto Has=[&](int32 Page,Act Action)
+		{
+			const FSimFieldBook Book(Detail,Page);
+			for (const auto& Entry:Book.Rows) if (Entry.Target<0 && Entry.Act==Action) return true;
+			return false;
+		};
+		TestTrue(TEXT("Shovel work remains available"),Has(1,Act::Dig));
+		TestTrue(TEXT("Delivery and machine are under transport"),Has(2,Act::Call) && Has(2,Act::Request));
+		TestTrue(TEXT("Games stay off the front page"),!Has(0,Act::Sticks) && Has(3,Act::Sticks) && Has(3,Act::Dominoes));
+		Detail.truck=true;
+		Detail.journey.state=simcore::FieldJourney::State::Waiting;
+		const FSimFieldBook Due(Detail,0);
+		TestTrue(TEXT("Waiting load gets priority"),Due.Rows.Num()>0 && Due.Rows[0].Act==Act::Unload && !Has(2,Act::Request));
+	}
 	const FString Options = ASimMissionMenuHUD::OptionsFor(TEXT("battery_link_practice"), TEXT("post"), TEXT("battery_commander"));
 	TestEqual(TEXT("the options"), Options, FString(TEXT("SimMission=battery_link_practice?SimVehicle=post?SimSeat=battery_commander")));
 	TestEqual(TEXT("outside, no vehicle to choose"), ASimMissionMenuHUD::OptionsFor(TEXT("osa_practice"), FString(), FString()),

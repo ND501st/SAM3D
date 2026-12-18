@@ -1,4 +1,5 @@
 #include "SimScenarioDirector.h"
+#include "SimPlayerMouse.h"
 #include "SimFxSubsystem.h"
 #include "SimFleetVisuals.h"
 
@@ -271,6 +272,12 @@ void ASimScenarioDirector::SpawnPlayerVehicle(USimWorldSubsystem* Sim)
 		// The game mode's stand-in (a floating sphere) is left behind when the player takes the vehicle: remove it.
 		APawn* StandIn = Pc->GetPawn();
 		Pc->Possess(Vehicle);
+		if (Pc->IsLocalController())
+		{
+			Pc->ResetIgnoreLookInput();
+			Pc->ResetIgnoreMoveInput();
+			SimPlayerMouse::Resume(Pc);
+		}
 		if (StandIn != nullptr && StandIn != Vehicle && StandIn->IsA<ADefaultPawn>())
 		{
 			StandIn->Destroy();

@@ -179,7 +179,7 @@ As in DCS: each F key is a kind of view, and pressing it again moves to the next
 | F11 | Free camera: W A S D, Q down, E up, Shift faster, wheel the speed | |
 | F12 | Every asset in turn, ours and the enemy's: your vehicle, the aircraft, their bombs and missiles, our missiles, the battery's vehicles, then the air defence sites, radars and the map's objects; the label says whose | the next (Shift+F12: the one before) |
 
-Right-drag turns the camera in F2, F7, F8 and F12 and looks around in F11. Use the wheel for camera distance and the F5 lens. F3 and F4 follow the subject of the last camera. For example, F8 then F4 chases the aircraft.
+Move the mouse to look around in the cabin, on foot and in F11, or to turn the camera in F2, F7, F8 and F12. No button is needed. On the F10 map, right-drag to pan. Use the wheel for camera distance and the F5 lens. F3 and F4 follow the subject of the last camera. For example, F8 then F4 chases the aircraft.
 
 **F10** opens the [live observer map](scenery/PANNONIA_PLAY.md#live-observer-map). It starts with both sides and in-flight missiles. Use the wheel to zoom and right-drag to pan. Click a symbol to select it, click again to cycle through a stack, or press **F** to follow. **Home** finds your vehicle and **End** fits the map to all visible units. **R** starts a two-point ruler. **F10** or **Esc** returns to the preceding view.
 
@@ -196,7 +196,7 @@ is not 1. The simulation keeps its fixed step; only how many steps a frame runs 
 |---|---|
 | F1-F8, F10-F12 | Camera views (above) |
 | F9 | The trainer's instructor panel (roadmap 10.3; where the simulation runs: single player or the server) |
-| Right mouse, wheel | Turn the camera, closer / further |
+| Mouse movement, wheel | Turn the camera, closer / further |
 | Ctrl+Z, Alt+Z, Shift+Z | Time faster, slower, normal |
 | W / S, A / D, Space | Drive, steer, brake (a halt for the crew): from the driver's seat only in a mission (from the others the commander orders it) |
 | C | In and out of the cabin |

@@ -1,4 +1,5 @@
 // The held map (track O, O2; docs/campaign/12_ORDERS_MAPS_AND_THE_CAMPAIGN.md sections 3 and 5): M in the cabin shows the
+#include "SimPlayerMouse.h"
 // map the player's character holds, full screen, drawn as a Soviet-pattern sheet: the numbered 1 km grid, the sheet's
 // number and margin with the classification stamped in it, brown contours from the map's heights, green woods, blue
 // water, roads by class and dark settlement blocks, and the marks in red (ours) and blue (the enemy) pencil with their
@@ -170,7 +171,7 @@ void ASimCabinHUD::SetHeldMapOpen(APlayerController* Pc, ASimOsaVehicle* Vehicle
 	}
 	else
 	{
-		Pc->SetInputMode(FInputModeGameOnly());
+		SimPlayerMouse::Resume(Pc);
 	}
 }
 

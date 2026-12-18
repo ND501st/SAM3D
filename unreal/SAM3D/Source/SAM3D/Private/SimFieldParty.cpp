@@ -1,4 +1,6 @@
 #include "SimOsaVehicle.h"
+#include "SimFieldBook.h"
+#include "SimPlayerMouse.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -53,7 +55,27 @@ void ASimOsaVehicle::HandleField(APlayerController* Pc, USimWorldSubsystem* Sim)
 		static int32 Hold = 0;
 		static bool bPhoto = false;
 		if (Hold > 0) { --Hold; return; }
-		if (++Frames < 15 || Phase < 0) return;
+		++Frames;
+		static int32 FootProbe=0;
+		static double TestYaw=0.;
+		if (FParse::Param(FCommandLine::Get(),TEXT("SimLookCheck")))
+		{
+			if (Frames==4) { TestYaw=LookYawDeg; SimPlayerMouse::Nudge(Pc); }
+			if (Body==EBodyMode::Ground && Phase==1 && R->Party().together && FootProbe<5)
+			{
+				if (++FootProbe==1) { TestYaw=BodyYawDeg; SimPlayerMouse::Nudge(Pc); }
+				if (FootProbe<5) return;
+			}
+			if (Frames==10 || (Phase==1 && FootProbe==5))
+			{
+				const double Moved=(Frames==10 ? LookYawDeg : BodyYawDeg)-TestYaw;
+				if (FMath::Abs(Moved)<.001 || !SimPlayerMouse::Captured(Pc))
+					{ UE_LOG(LogSAM3D,Error,TEXT("Mouse check failed in body mode %d  movement %.2f"),int32(Body),Moved); }
+				else
+					{ UE_LOG(LogSAM3D,Log,TEXT("Mouse check passed %s  movement %.2f"),Frames==10 ? TEXT("cabin") : TEXT("walking"),Moved); }
+			}
+		}
+		if (Frames < 15 || Phase < 0) return;
 		const std::string FieldSeat = TCHAR_TO_UTF8(*StationId);
 		const auto& Detail = R->Party();
 		auto Fail = [](const FString& Reason)
@@ -80,6 +102,10 @@ void ASimOsaVehicle::HandleField(APlayerController* Pc, USimWorldSubsystem* Sim)
 		if (R->Finished()) { Fail(TEXT("Clock expired")); return; }
 		if (Phase>0 && Phase<22 && !Detail.Active()) { Fail(UTF8_TO_TCHAR(Detail.note.c_str())); return; }
 		if (Phase>0 && Phase<22 && (!Detail.together || Body!=EBodyMode::Ground)) return;
+		if (Phase==9 && Detail.task==A::Unload && Detail.site.unload_s>30. && !bPhoto)
+			Photo(TEXT("05b-unload.png"));
+		if (Phase==17 && Detail.task==A::Rest && Detail.elapsed_s>120. && !bPhoto)
+			Photo(TEXT("07a-rest.png"));
 		if (Phase==3 && Detail.loan_here && Detail.elapsed_s>20. && !bPhoto) Photo(TEXT("03-handover.png"));
 		if (Phase==12 && (Detail.task==A::Dig || Detail.task==A::Machine) && !bPhoto &&
 			(!Detail.linked || Detail.site.plant_s>170.)) Photo(TEXT("06-excavation.png"));
@@ -110,18 +136,32 @@ void ASimOsaVehicle::HandleField(APlayerController* Pc, USimWorldSubsystem* Sim)
 		case 5: Order(A::Post); Hold=40; break;
 		case 6: if (Photo(TEXT("04-canvas.png"))) return; Order(A::Call); break;
 		case 7:
+			if (Detail.journey.Draw() && !Detail.Parked() && !bPhoto)
+			{
+				FieldPage=2;
+				Photo(TEXT("04b-stores.png"));
+				UE_LOG(LogSAM3D,Log,TEXT("Lorry travelling   %.1f m   %s"),Detail.journey.along_m,
+					Detail.journey.from_road ? TEXT("road") : TEXT("holding point"));
+			}
 			if (!Detail.Parked() || !WorksTruck.IsValid()) return;
+			FieldPage=0;
+			bPhoto=false;
 			BodyYawDeg=139.; BodyPitchDeg=-5.; Hold=8; ++Phase; break;
-		case 8: if (Photo(TEXT("05-timber.png"))) return; Order(A::Unload); break;
-		case 9: Order(A::Dig); break;
+		case 8: if (Photo(TEXT("05-timber.png"))) return; BodyPitchDeg=-27.; Order(A::Unload); break;
+		case 9: bPhoto=false; Order(A::Dig); break;
 		case 10:
 			if (Detail.linked) { BodyYawDeg=31.; BodyPitchDeg=-2.; Order(A::Request); }
 			else ++Phase;
 			break;
 		case 11:
 			if (Detail.linked && !Detail.OnSite()) return;
-			if (Detail.linked && !bPhoto && BodyYawDeg!=32.) { BodyYawDeg=32.; BodyPitchDeg=-1.; Hold=8; return; }
+			if (Detail.linked && !bPhoto && !FMath::IsNearlyEqual(BodyYawDeg,32.,.01)) { BodyYawDeg=32.; BodyPitchDeg=-1.; Hold=8; return; }
 			if (Detail.linked && Photo(TEXT("05a-arrival.png"))) return;
+			if (Detail.linked)
+			{
+				UE_LOG(LogSAM3D,Log,TEXT("Excavator route   %.1f m   %s"),Detail.journey.arc.back(),
+					Detail.journey.from_road ? TEXT("road") : TEXT("holding point"));
+			}
 			Order(Detail.linked ? A::Machine : A::Dig);
 			Hold=30; break;
 		case 12:
@@ -157,11 +197,15 @@ void ASimOsaVehicle::HandleField(APlayerController* Pc, USimWorldSubsystem* Sim)
 		}
 		case 16:
 			if (Photo(TEXT("07-interior.png"))) return;
-			BodyYawDeg=151.; BodyPitchDeg=-7.;
+			BodyYawDeg=90.; BodyPitchDeg=-11.;
 			Order(A::Rest); Hold=22; break;
 		case 17:
+		{
+			static bool bFaceRamp=false;
+			if (!bFaceRamp) { bFaceRamp=true; bPhoto=false; BodyYawDeg=151.; BodyPitchDeg=-7.; Hold=7; return; }
 			if (Photo(TEXT("08-doorway.png"))) return;
 			Order(A::Leave); Hold=10; break;
+		}
 		case 18: BodyYawDeg=90.; BodyPitchDeg=-35.; Order(A::Dominoes); Hold=7; break;
 		case 19: if (Photo(TEXT("09-dominoes.png"))) return; Order(A::Pause); break;
 		case 20: Order(A::Sticks); Hold=6; break;
@@ -181,16 +225,31 @@ void ASimOsaVehicle::HandleField(APlayerController* Pc, USimWorldSubsystem* Sim)
 	}
 #endif
 
+	if (Pc->WasInputKeyJustPressed(EKeys::O) || Pc->WasInputKeyJustPressed(EKeys::G) ||
+		Pc->WasInputKeyJustPressed(EKeys::M) || Pc->WasInputKeyJustPressed(EKeys::V))
+	{
+		bFieldOpen=false;
+		return;
+	}
 	if (Pc->WasInputKeyJustPressed(EKeys::Semicolon))
 	{
 		bFieldOpen = !bFieldOpen;
+		FieldPage=0;
+		FieldLastTask=INDEX_NONE;
 		FieldNotice.Reset();
 		FieldPick = 0;
 	}
 	if (!bFieldOpen) return;
 	const auto& F = R->Party();
-	const auto Options = F.Choices();
-	const int32 N = static_cast<int32>(Options.size());
+	if (F.Active() && F.leader!=TCHAR_TO_UTF8(*StationId)) { bFieldOpen=false; return; }
+	if (FieldLastTask!=int32(F.task) || Pc->WasInputKeyJustPressed(EKeys::BackSpace))
+	{
+		FieldPage=FieldPick=0;
+		FieldNotice.Reset();
+		FieldLastTask=int32(F.task);
+	}
+	const FSimFieldBook Book(F,FieldPage);
+	const int32 N=Book.Rows.Num();
 	if (!N) return;
 	FieldPick = FMath::Clamp(FieldPick, 0, N - 1);
 	const int32 Delta = int32(Pc->WasInputKeyJustPressed(EKeys::Period)) - int32(Pc->WasInputKeyJustPressed(EKeys::Comma));
@@ -200,6 +259,14 @@ void ASimOsaVehicle::HandleField(APlayerController* Pc, USimWorldSubsystem* Sim)
 		FieldNotice.Reset();
 	}
 	if (!Pc->WasInputKeyJustPressed(EKeys::Slash)) return;
+	const auto& Row=Book.Rows[FieldPick];
+	if (Row.Target>=0)
+	{
+		FieldPage=Row.Target;
+		FieldPick=0;
+		FieldNotice.Reset();
+		return;
+	}
 	if (!bHoldingSeat || !R->HasVehicle() || Sim->IsMirrorOnly() || Sim->IsTutorialStrict() || Sim->IsSimPaused())
 	{
 		FieldNotice = TEXT("Take a seat in a running local mission outside a guided lesson");
@@ -212,11 +279,11 @@ void ASimOsaVehicle::HandleField(APlayerController* Pc, USimWorldSubsystem* Sim)
 	}
 	ReportBody(Sim);
 	const std::string FieldSeat = TCHAR_TO_UTF8(*StationId);
-	const auto Action = Options[FieldPick].act;
+	const auto Action = Row.Act;
 	const std::string Error = R->FieldOrder(FieldSeat, Action);
 	FieldNotice = UTF8_TO_TCHAR(Error.c_str());
 	if (!Error.empty()) return;
-	FieldPick = 0;
+	FieldPage=FieldPick=0;
 	const auto* M = R->Mover(FieldSeat);
 	if (M && M->Moving()) StartGuide();
 	if (Action == simcore::FieldAct::Return) bFieldOpen = false;
@@ -271,9 +338,10 @@ void ASimOsaVehicle::UpdateFieldArt(USimWorldSubsystem* Sim)
 	const bool bMatches = F.task == simcore::FieldAct::Sticks;
 	const int32 Table = bTiles ? 32 + int32(F.game.hands[0].size()) * 8 + int32(F.game.hands[1].size())
 		: bMatches ? F.game.left + 1 : 0;
-	const bool bPlant = F.machine && F.travel_s >= F.trip_s - 20.;
-	const int32 Stage = (bPlant ? 1 << 20 : 0) + (Table << 10) + (bDigging ? 512 : 0) + Bank + (S.post_s >= 60. ? 8 : 0) + (S.post_s >= 210. ? 16 : 0) +
-		(S.Post() ? 32 : 0) + (S.Timber() ? 64 : 0) + (S.Roof() ? 128 : 0) + (F.truck && F.dispatch_s >= 78. ? 256 : 0);
+	const bool bHandling = F.together && F.task==simcore::FieldAct::Unload;
+	const bool bPlant = F.journey.Draw() && F.journey.plant;
+	const int32 Stage = (bHandling ? 1 << 21 : 0) + (bPlant ? 1 << 20 : 0) + (Table << 10) + (bDigging ? 512 : 0) + Bank + (S.post_s >= 60. ? 8 : 0) + (S.post_s >= 210. ? 16 : 0) +
+		(S.Post() ? 32 : 0) + (S.Timber() ? 64 : 0) + (S.Roof() ? 128 : 0) + (F.journey.Draw() && !F.journey.plant ? 256 : 0);
 	if (FieldStage != Stage || !FieldRoot.IsValid())
 	{
 		ClearFieldArt();
@@ -382,6 +450,11 @@ void ASimOsaVehicle::UpdateFieldArt(USimWorldSubsystem* Sim)
 				Part({0,Side*1.61,1.73}, {3.7,.04,.48}, Olive);
 				Part({1.79,Side*.94,1.01}, {.04,1.4,2.02}, Olive);
 			}
+		}
+		if (bHandling)
+		{
+			auto* Beam=Part({-6.,.50,1.},{.13,.13,1.52},Wood,FRotator(90.,0.,0.),Shape::Cylinder);
+			Beam->ComponentTags.Add(TEXT("WorkTimber"));
 		}
 		if (bDigging)
 		{
@@ -531,19 +604,26 @@ void ASimOsaVehicle::UpdateFieldArt(USimWorldSubsystem* Sim)
 			}
 		}
 	}
-	if (WorksTruck.IsValid() && bPlant)
+	if (bHandling)
 	{
-		auto At=S.frame.ToBody(F.PlantAt());
-		// The dispatch point is the ground marker. Keep the rear feet
-		// of the machine on level ground, clear of the cut.
-		At.x+=.85;
-		const double Base=Level(At.y,At.x);
-		WorksTruck->SetRelativeLocationAndRotation(FVector(At.y,At.x,Base)*100.,FRotator(0.,90.,0.));
-		FSimFieldPlant::Pose(WorksTruck.Get(),S,Level(8.,2.)-Base,F.OnSite());
+		const double Height=FSimFieldPose::LoadHeight(S.unload_s)+Level(-6.,.9);
+		for (USceneComponent* Piece:FieldRoot->GetAttachChildren())
+			if (Piece->ComponentHasTag(TEXT("WorkTimber"))) Piece->SetRelativeLocation({-600.,49.5,Height*100.});
 	}
-	else if (WorksTruck.IsValid())
+	if (WorksTruck.IsValid() && F.journey.Draw())
 	{
-		const auto At = S.frame.ToBody(F.TruckAt());
-		WorksTruck->SetRelativeLocationAndRotation(FVector(At.y, At.x, Level(At.y,At.x)) * 100., FRotator(0.,90.,0.));
+		auto At=S.frame.ToBody(F.journey.At());
+		const double Heading=S.frame.ToBodyYaw(F.journey.heading_rad);
+		// The surveyed lorry point follows its rear bogie. The Ural art origin
+		// is further forward. Leave the receiving pair clear of the tailboard.
+		if (!bPlant)
+		{
+			At.x+=2.10*std::sin(Heading);
+			At.y+=2.10*std::cos(Heading);
+		}
+		const double Base=Level(At.y,At.x);
+		const double Yaw=FMath::RadiansToDegrees(Heading);
+		WorksTruck->SetRelativeLocationAndRotation(FVector(At.y,At.x,Base)*100.,FRotator(0.,Yaw,0.));
+		if (bPlant) FSimFieldPlant::Pose(WorksTruck.Get(),S,Level(8.,2.)-Base,F.OnSite());
 	}
 }

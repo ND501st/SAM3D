@@ -923,6 +923,7 @@ public:
     // the straight line, each of its points a ground leg. It gives the way's points from the start to the end (ENU,
     // both ends included); none: straight.
     using FootRoute = std::function<std::vector<Vec3>(const Vec3& from_enu, const Vec3& to_enu)>;
+    void SetLocalDetour(FootRoute route) { local_detour_=std::move(route); }
     void SetFootRoute(FootRoute route, double min_m = 150.0) {
         foot_route_ = std::move(route);
         foot_min_m_ = min_m;
@@ -1255,8 +1256,20 @@ private:
 
     void AddGroundWalk(std::vector<MoveLeg>& legs, const Vec3& from_m, const Vec3& to, bool to_map, const VehiclePose& pose) const {
         const Vec3 to_m = to_map ? pose.ToBody(to) : to;
-        Vec3 off_m = from_m;  // where he leaves the vehicle's side
-        for (const Vec3& c : AroundHull(from_m, to_m)) {
+        Vec3 off_m = from_m;
+        if (local_detour_) {
+            for (const auto& via:local_detour_(pose.ToEnu(from_m),pose.ToEnu(to_m))) {
+                MoveLeg l;
+                l.kind=LegKind::GroundWalk;
+                l.to=via;
+                l.to_map=true;
+                l.after=BodyPlace::Ground;
+                legs.push_back(l);
+                off_m=pose.ToBody(via);
+            }
+        }
+        // Walk round the hull from the last intermediate point.
+        for (const Vec3& c : AroundHull(off_m, to_m)) {
             MoveLeg l;
             l.kind = LegKind::GroundWalk;
             l.to = Vec3{c.x, c.y, 0.0};
@@ -1531,7 +1544,7 @@ private:
     double pace_ = 1.0;
     double stand_up_s_ = 1.5;
     double sit_down_s_ = 1.5;
-    FootRoute foot_route_;
+    FootRoute foot_route_, local_detour_;
     double foot_min_m_ = 150.0;
     int keep_off_side_ = 0;
 };

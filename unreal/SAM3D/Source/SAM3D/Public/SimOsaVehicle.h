@@ -229,6 +229,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "SAM3D|Cabin")
 	FString GetBodyText() const;
 	bool FieldOpen() const { return bFieldOpen && bInCabin && !bMenuOpen && !bInstructorOpen; }
+	int32 FieldPageIndex() const { return FieldPage; }
 	int32 FieldIndex() const { return FieldPick; }
 	const FString& FieldMessage() const { return FieldNotice; }
 
@@ -565,6 +566,8 @@ private:
 	float BodyReportClock = 0.0f;
 	bool bFieldOpen = false;
 	int32 FieldPick = 0;
+	int32 FieldPage = 0;
+	int32 FieldLastTask = INDEX_NONE;
 	FString FieldNotice;
 	TWeakObjectPtr<USceneComponent> FieldRoot;
 	TWeakObjectPtr<USceneComponent> WorksTruck;

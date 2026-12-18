@@ -159,6 +159,8 @@ private:
 	void DrawCard(const FItem& Item, float X, float Y, float W, float H);
 	FString SavedSeatLabel() const;
 	TArray<FBox2D> ItemBoxes;
+	FBox2D DetailBox = FBox2D(ForceInit);
+	FString DetailItem;
 	FBox2D BackBox = FBox2D(ForceInit);
 	FVector2D LastMouse = FVector2D(-1.0f, -1.0f);
 	int32 Scroll = 0;

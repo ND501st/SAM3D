@@ -185,7 +185,7 @@ In play:
 | Keys | Action |
 |---|---|
 | W / S, A / D, Space | Drive, steer, brake. Stopping tells the sim the vehicle is at a halt. |
-| F1-F8, F10, F11 | Camera views (`docs/PLAYING.md`); right mouse + drag turns the camera, the wheel zooms |
+| F1-F8, F10, F11 | Camera views (`docs/PLAYING.md`); move the mouse to turn, scroll to zoom and right-drag on F10 to pan |
 | Ctrl+Z, Alt+Z, Shift+Z | Time faster, slower, normal |
 | G | Every key |
 | 1 | Power up: driver starts the GTA (`power_up`), operator switches on the equipment (`equipment_on`) |

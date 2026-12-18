@@ -320,12 +320,32 @@ void USimCrewBodiesComponent::PoseAway(FBody& Body, const simcore::MoverView& Vi
 		View.place == simcore::BodyPlace::Ground && !View.moving && View.at == Team->Destination();
 	if (bOnDetail)
 	{
-		Working.yaw_m = Runner->Pose().ToBodyYaw(Team->site.frame.heading_rad) - simcore::DegToRad(90.);
+		const bool bGuiding=Team->together && Team->task==simcore::FieldAct::Machine;
+		Working.yaw_m = Runner->Pose().ToBodyYaw(Team->site.frame.heading_rad) +
+			simcore::DegToRad(bGuiding ? 63. : -90.);
 	}
 	simcore::BodyPose Pose = simcore::WalkingPose(Working, Dims, Body.StridePhase);
-	if (bOnDetail && Team->together && Team->task == simcore::FieldAct::Dig)
+	const bool bSigning = Team && View.station=="field_visitor" && Team->loan_here && !View.moving;
+	if (bOnDetail || bSigning) Pose=FSimFieldPose::Task(Working,Dims,*Team,Runner->Time(),bSigning);
+	// Plant each ankle on its own sample of the slope, preserving swing clearance.
+	if (Sim && View.place==simcore::BodyPlace::Ground)
 	{
-		FSimFieldPose(Team->site.dig_s).Grip(Pose, Working, Dims);
+		const FTransform Xf=GetOwner()->GetActorTransform();
+		const simcore::Vec3 Up{0.,0.,1.};
+		for (int32 I=0; I<2; ++I)
+		{
+			auto Goal=Pose.ankle[I];
+			FVector Point=BodyPoint(Goal);
+			Point.Z=0.;
+			FVector Ground;
+			if (!Sim->GroundAt(Xf.TransformPosition(Point),Ground,nullptr,GetOwner())) continue;
+			const double Delta=.01*Xf.InverseTransformPosition(Ground).Z-Working.feet_m.z;
+			Goal.z+=FMath::Clamp(Delta,-.17,.17);
+			const auto Leg=simcore::TwoBoneIk(Pose.hip_joint[I],Goal,Dims.Thigh(),Dims.Shank(),
+				(Pose.pelvis_forward+Up*.3).Normalized());
+			Pose.knee[I]=Leg.mid;
+			Pose.ankle[I]=Leg.end;
+		}
 	}
 	const std::vector<simcore::BodyPart> Parts = simcore::PartsOf(Pose, Dims);
 	for (int32 I = 0; I < Body.Parts.Num() && I < static_cast<int32>(Parts.size()); ++I)
@@ -438,7 +458,7 @@ void USimCrewBodiesComponent::TickComponent(float DeltaTime, ELevelTick TickType
 			{
 				auto Visiting = Guest->View(Runner->Pose());
 				Visiting.station = "field_visitor";
-				if (!Visiting.moving) Visiting.yaw_m = Runner->Pose().ToBodyYaw(Runner->Party().site.frame.heading_rad);
+				if (!Visiting.moving) Visiting.yaw_m = Runner->Pose().ToBodyYaw(Runner->Party().site.frame.heading_rad)+simcore::DegToRad(60.);
 				PoseAway(Body, Visiting, Sim->GetBodyData()->dims);
 			}
 			continue;

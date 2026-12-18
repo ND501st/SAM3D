@@ -119,7 +119,7 @@ struct FSimFieldPlant
 	static void Pose(USceneComponent* Root,const simcore::FieldSite& S,double Grade,bool bParked)
 	{
 		const double T=FMath::Max(0.,S.plant_s-S.setup_s)*2.*UE_PI/16.;
-		const double Reach=FMath::Clamp(S.plant_s/S.setup_s,0.,1.)*
+		const double Reach=(bParked ? FMath::Clamp(S.plant_s/S.setup_s,0.,1.) : 0.)*
 			FMath::Clamp((1500.-S.dig_s)/55.,0.,1.);
 		const FVector A(-2.65,-.32,2.17);
 		const FVector C(-4.35-Reach*(1.36-.36*FMath::Cos(T)),A.Y,

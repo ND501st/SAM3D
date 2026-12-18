@@ -1,4 +1,5 @@
 #include "SimViewComponent.h"
+#include "SimPlayerMouse.h"
 #include "SimLiveMap.h"
 
 #include "Camera/CameraComponent.h"
@@ -457,6 +458,38 @@ void USimViewComponent::UpdateViews(APlayerController* Pc, float DeltaSeconds)
 		}
 	}
 #endif
+#if WITH_DEV_AUTOMATION_TESTS
+	// Exercise raw axes through the controller without injecting any mouse button.
+	static int32 MouseStep = 0;
+	static double BeforeYaw = 0.;
+	if (FApp::IsUnattended() && FParse::Param(FCommandLine::Get(),TEXT("SimLookCheck")) &&
+		(MouseStep || V->IsHoldingSeat()) && MouseStep<15)
+	{
+		++MouseStep;
+		if (MouseStep==1) Press(ESimView::Vehicle);
+		if (MouseStep==3 || MouseStep==8)
+		{
+			BeforeYaw = MouseStep==3 ? OrbitYawDeg : FreeRotation.Yaw;
+			SimPlayerMouse::Nudge(Pc);
+		}
+		if (MouseStep==6 || MouseStep==11)
+		{
+			const double Moved = (MouseStep==6 ? OrbitYawDeg : FreeRotation.Yaw)-BeforeYaw;
+			if (FMath::Abs(Moved)<.001 || !SimPlayerMouse::Captured(Pc))
+				{ UE_LOG(LogSAM3D, Error, TEXT("Mouse check failed step %d  movement %.2f"),MouseStep,Moved); }
+			else
+				{ UE_LOG(LogSAM3D, Log, TEXT("Mouse check passed %s  movement %.2f"),MouseStep==6 ? TEXT("orbit") : TEXT("free"),Moved); }
+			if (MouseStep==6) Press(ESimView::Free);
+			else Press(ESimView::Map);
+		}
+		if (MouseStep==13)
+		{
+			if (!InMap() || !Pc->bShowMouseCursor) UE_LOG(LogSAM3D,Error,TEXT("No map pointer"));
+			Press(ESimView::Map);
+		}
+		if (MouseStep==15) Press(ESimView::Cabin);
+	}
+#endif
 	if (InMap() != bMapCursor)
 	{
 		bMapCursor = InMap();
@@ -471,7 +504,7 @@ void USimViewComponent::UpdateViews(APlayerController* Pc, float DeltaSeconds)
 		else
 		{
 			Pc->SetShowMouseCursor(bPreviousCursor);
-			if (!bPreviousCursor) Pc->SetInputMode(FInputModeGameOnly());
+			if (!bPreviousCursor) SimPlayerMouse::Resume(Pc);
 		}
 	}
 	if (InMap() && LiveMap && Sim())
@@ -668,7 +701,8 @@ void USimViewComponent::PlaceCamera(APlayerController* Pc, float DeltaSeconds)
 	float Dx = 0.0f;
 	float Dy = 0.0f;
 	Pc->GetInputMouseDelta(Dx, Dy);
-	const bool bLook = Pc->IsInputKeyDown(EKeys::RightMouseButton);
+	// No mouse button gates the orbit or free view. The map takes its own pointer.
+	const bool bLook = !Pc->bShowMouseCursor && !InMap();
 	const int32 Wheel = (Pc->WasInputKeyJustPressed(EKeys::MouseScrollUp) ? 1 : 0) - (Pc->WasInputKeyJustPressed(EKeys::MouseScrollDown) ? 1 : 0);
 	USimWorldSubsystem* W = Sim();
 	if (W != nullptr && bLook && (Dx != 0.0f || Dy != 0.0f))

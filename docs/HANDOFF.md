@@ -5,13 +5,15 @@ a visiting crew member, a shared load and machine time. Try the linked drill fro
 The single-crew field detail retains the shovel route. The map cut follows the currently drawn site.
 Keep the original mesh for restoration and test the drawn ramp against the walking surface.
 
-The 18 December shared halt passed 49 native checks covering mobility, missions and orders.
-All 30 focused helper runs completed without gaps. The wider check
-returned the same 27 gaps as the previous player across 378 runs. The helper exercises seat duties.
-The linked Unreal run took 56 simulated minutes. The rendered and walking heights agreed at five
-samples from the approach to the rear floor. The 61-entry menu check passed. Use the scripted drill to exercise construction.
-Next checks include physical keyboard play, long campaign handovers, guided paths near the cut
-and pooling transport between distant sites.
+Move the mouse to look around. F10 keeps right-drag for panning. Exercise orbit, free view,
+map return, seat and walking with the look check in the field drill. Verify physical mouse
+capture after switching windows. The mission menu keeps the notes behind Tab. The field
+sheet gives a suggestion, then separate pages for work, transport and time off.
+
+The latest native run passed 52 checks covering crew movement, orders, missions, local
+transport and occupied shelter. Check field contacts and impact effects in the native tests.
+The quiet drill has no attack. The next checks include longer campaign handovers, guided
+paths near the cut and transport between distant sites.
 
 [Continue the campaign](scenery/PANNONIA_PLAY.md#checking-continue-the-campaign) has a guarded menu-to-cabin test with screenshots. Include this path in renderer memory checks.
 

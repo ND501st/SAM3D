@@ -439,6 +439,7 @@ struct GroundObject {
     std::string owner;
     Vec3 pos;
     bool briefed = false;          // the briefing put it here: searched with the unknown-location factor off, no scale
+    double exposure = 1.;          // zero suppresses new observations, never old memory
 };
 
 // An aircraft another may see.
@@ -1070,9 +1071,10 @@ private:
     }
 
     void LookAtGround(Obs& o, const View& v, const GroundObject& g, std::vector<Sighting>* fresh) {
-        const GroundClassDef* c = d_.Class(g.cls);
+        if (g.exposure<=0.) return;
+        const GroundClassDef* c = d_.Class(g.cls=="crew_on_foot" ? "vehicles_parked" : g.cls);
         if (c == nullptr) return;
-        LookAtGroundThing(o, v, kGroundBit | g.id, SightKind::GroundObject, g.cls, g.pos, c->pattern, c->contrast, c->area_m2, g.briefed,
+        LookAtGroundThing(o, v, kGroundBit | g.id, SightKind::GroundObject, g.cls, g.pos, c->pattern, c->contrast, c->area_m2*g.exposure, g.briefed,
                           false, 0.0, 0, fresh, -1e18, 1e18);
     }
 

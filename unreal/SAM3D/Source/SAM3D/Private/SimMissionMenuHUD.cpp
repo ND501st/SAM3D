@@ -601,17 +601,16 @@ void ASimMissionMenuHUD::AddMainItems(TArray<FItem>& Out)
 		FItem& I = Out.AddDefaulted_GetRef();
 		I.Label = TEXT("Campaign");
 		I.Heading = TEXT("Campaign");
-		I.Body.Add(TEXT("Battery 21's war against one enemy, for two weeks. Its raids come when they come, and you know only what reaches you: "
-			"the regiment's orders, the warning net, the crews' reports."));
-		I.Body.Add(TEXT("Choose the enemy, then the PU-12M command post or the Osa beside it, then who you play."));
+		I.Body.Add(TEXT("Spend two weeks with Battery 21. Follow the orders and reports that reach your crew."));
+		I.Body.Add(TEXT("Choose an opponent, a vehicle and your seat."));
 		I.Choose = [this]() { Push(EPage::Enemy); };
 	}
 	{
 		FItem& I = Out.AddDefaulted_GetRef();
 		I.Label = TEXT("Missions");
 		I.Heading = TEXT("Missions");
-		I.Body.Add(TEXT("Single missions: the battery's work, ranges and history, raids planned by the enemy's air command, and the test map."));
-		I.Body.Add(TEXT("NPC commanders run the crew and the battery by the drill; take any seat and do your part."));
+		I.Body.Add(TEXT("Choose a single assignment, a range exercise or a historical scenario."));
+		I.Body.Add(TEXT("Your commander runs the drill. Take a seat and work with the crew."));
 		I.Choose = [this]()
 		{
 			bTrainingSection = false;
@@ -622,7 +621,7 @@ void ASimMissionMenuHUD::AddMainItems(TArray<FItem>& Out)
 		FItem& I = Out.AddDefaulted_GetRef();
 		I.Label = TEXT("Training");
 		I.Heading = TEXT("Training");
-		I.Body.Add(TEXT("The lessons, one seat at a time in the Osa and in the PU-12M, then scripted drills: each step lights up the control to work."));
+		I.Body.Add(TEXT("Learn a seat in the Osa or PU-12M, then try a crew drill. For field work choose Drills and Shared halt at Kesmark."));
 		I.Choose = [this]()
 		{
 			bTrainingSection = true;
@@ -633,7 +632,7 @@ void ASimMissionMenuHUD::AddMainItems(TArray<FItem>& Out)
 		FItem& I = Out.AddDefaulted_GetRef();
 		I.Label = TEXT("Options");
 		I.Heading = TEXT("Options");
-		I.Body.Add(TEXT("The helper and the faults, kept for every mission and the campaign."));
+		I.Body.Add(TEXT("Set the amount of guidance and choose how often equipment fails."));
 		I.Value = FString::Printf(TEXT("Helper: %s"), *USimWorldSubsystem::HelperLevelLabel(USimWorldSubsystem::GetHelperPreference()));
 		I.Choose = [this]() { Push(EPage::Options); };
 	}
@@ -1062,6 +1061,12 @@ void ASimMissionMenuHUD::HandleInput()
 		Items[At].Turn(Turn);
 		return;
 	}
+	auto ToggleDetails=[this,&Items,&At]()
+	{
+		if (Items[At].Bullets.Num())
+			DetailItem=DetailItem==Items[At].Heading ? FString() : Items[At].Heading;
+	};
+	if (Pc->WasInputKeyJustPressed(EKeys::Tab)) { ToggleDetails(); return; }
 	auto ChooseAt = [this, &Items](int32 Index)
 	{
 		const FItem& I = Items[Index];
@@ -1163,6 +1168,7 @@ void ASimMissionMenuHUD::HandleInput()
 	}
 	if (bClick)
 	{
+		if (DetailBox.bIsValid && DetailBox.IsInside(Mouse)) { ToggleDetails(); return; }
 		if (BackBox.bIsValid && BackBox.IsInside(Mouse))
 		{
 			Back();
@@ -1222,54 +1228,101 @@ float ASimMissionMenuHUD::DrawWrapped(const FString& Text, float X, float Y, flo
 
 void ASimMissionMenuHUD::DrawCard(const FItem& Item, float X, float Y, float W, float H)
 {
-	UFont* Medium = GEngine->GetMediumFont();
-	UFont* Small = GEngine->GetSmallFont();
-	DrawRect(FLinearColor(0.05f, 0.06f, 0.05f, 0.92f), X, Y, W, H);
-	DrawLine(X, Y, X + W, Y, Amber, 2.0f);
-	const float In = X + 24.0f;
-	const float TextW = W - 48.0f;
-	float Cy = Y + 20.0f;
-	// The heading larger when it fits on a line (a mission's long name wraps at the normal size).
-	float Hw = 0.0f;
-	float Hh = 0.0f;
-	GetTextSize(Item.Heading, Hw, Hh, Medium, 1.4f);
-	if (Hw <= TextW)
+	if (W<145.f || H<82.f) return;
+	auto* Medium=GEngine->GetMediumFont();
+	auto* Small=GEngine->GetSmallFont();
+	const FLinearColor Ink(.025f,.054f,.044f), Rust(.35f,.067f,.027f), Graphite(.081f,.119f,.104f);
+	const FLinearColor Leaf(.825f,.771f,.598f), Rule(.527f,.494f,.369f);
+	const float In=X+30.f;
+	const float TextW=W-54.f;
+	const float End=Y+H;
+	DrawRect(FLinearColor(.003f,.006f,.003f,.45f),X+6,Y+7,W,H);
+	DrawRect(Rule,X+3,Y+3,W,H);
+	DrawRect(Leaf,X,Y,W,H);
+	DrawRect(Ink,X,Y,9,H);
+	DrawLine(X+19,Y,X+19,End,FLinearColor(.55f,.17f,.076f,.41f),1.f);
+	const float Step=22.f;
+	for (float Ry=Y+55;Ry<End-4;Ry+=Step)
+		DrawLine(X+10,Ry,X+W,Ry,FLinearColor(.73f,.71f,.568f));
+	const FString Mark=CurrentPage()==EPage::Crew ? TEXT("CREW REGISTER") :
+		CurrentPage()==EPage::Brief ? TEXT("MISSION BRIEF") : TEXT("BATTERY 21   /   PANNONIA");
+	DrawText(Mark,Rust,In,Y+13,Small);
+	if (W>350.f)
 	{
-		DrawText(Item.Heading, Paper, In, Cy, Medium, 1.4f);
-		Cy += Hh + 14.0f;
+		const float Tx=X+W-94.f;
+		DrawRect(Rust,Tx,Y,77,34);
+		DrawText(FString::Printf(TEXT("N   %02d"),Highlight()+1),Leaf,Tx+13,Y+8,Small);
 	}
-	else
+	DrawLine(In,Y+37,X+W-18,Y+37,Rule);
+	float Cy=Y+51.f;
+	float Hw=0,Hh=0;
+	GetTextSize(Item.Heading,Hw,Hh,Medium,1.45f);
+	if (Hw<TextW)
 	{
-		Cy = DrawWrapped(Item.Heading, In, Cy, TextW, Medium, Paper, 4.0f) + 10.0f;
+		DrawText(Item.Heading,Ink,In,Cy,Medium,1.45f);
+		Cy+=Hh+14;
 	}
-	for (const FString& Para : Item.Body)
+	else Cy=DrawWrapped(Item.Heading,In,Cy,TextW,Medium,Ink,3.f)+10.f;
+	for (const auto& Para:Item.Body)
 	{
-		if (!Para.IsEmpty())
+		if (!Para.IsEmpty() && Cy<End-46.f)
+			Cy=DrawWrapped(Para,In,Cy,TextW,H>285 ? Medium : Small,Graphite,3.f)+8.f;
+	}
+	if (Item.Bullets.Num() && Cy<End-35.f)
+	{
+		const bool Expanded=DetailItem==Item.Heading;
+		DetailBox=FBox2D(FVector2D(In,Cy),FVector2D(In+TextW,Cy+27.f));
+		DrawRect(Ink,In,Cy,TextW,27);
+		DrawText(Expanded ? TEXT("  -     Fold notes") : TEXT("  +    Read notes"),Leaf,In,Cy+5,Small);
+		if (TextW>185) DrawText(TEXT("Tab"),Leaf,In+TextW-43,Cy+5,Small);
+		Cy+=36;
+		if (Expanded)
 		{
-			Cy = DrawWrapped(Para, In, Cy, TextW, Small, Paper, 3.0f) + 10.0f;
-		}
-	}
-	if (Item.Bullets.Num() > 0)
-	{
-		Cy += 4.0f;
-		for (const FString& B : Item.Bullets)
-		{
-			if (Cy > Y + H - 60.0f)
+			for (const auto& B:Item.Bullets)
 			{
-				DrawText(TEXT("..."), Dim, In, Cy, Small);
-				Cy += 18.0f;
-				break;
+				if (Cy>End-32.f) break;
+				DrawText(TEXT("-"),Rust,In,Cy,Small);
+				Cy=DrawWrapped(B,In+16,Cy,TextW-16,Small,Ink,2.f)+4.f;
 			}
-			DrawText(TEXT("-"), Amber, In, Cy, Small);
-			Cy = DrawWrapped(B, In + 16.0f, Cy, TextW - 16.0f, Small, Paper, 2.0f) + 3.0f;
 		}
-		Cy += 8.0f;
 	}
-	if (!Item.Note.IsEmpty())
+	if (CurrentPage()==EPage::Main && End-Cy>125 && TextW>210)
 	{
-		DrawWrapped(Item.Note, In, FMath::Max(Cy, Y + H - 56.0f), TextW, Small, Dim, 2.0f);
+		// A small hand-drawn profile of the six-wheeled carrier on the file cover.
+		const float SpaceBelow=Item.Note.IsEmpty() ? 23.f : 64.f;
+		const float Unit=FMath::Min(TextW/330.f,(End-Cy-SpaceBelow)/106.f);
+		const float Ox=In+TextW-322.f*Unit, Oy=End-SpaceBelow;
+		auto Stroke=[&](float A,float B,float C,float D,float Pen=1.f) {
+			DrawLine(Ox+A*Unit,Oy-B*Unit,Ox+C*Unit,Oy-D*Unit,Graphite,Pen*Unit);
+		};
+		Stroke(0,0,322,0);
+		for (float Axle : {65.f,154.f,234.f})
+		{
+			for (float R : {19.f,16.f,10.f,4.f})
+				for (int32 I=0;I<32;++I)
+				{
+					const float A=I*UE_PI/16.f;
+					const float B=(I+1)*UE_PI/16.f;
+					Stroke(Axle+R*FMath::Cos(A),20+R*FMath::Sin(A),Axle+R*FMath::Cos(B),20+R*FMath::Sin(B),R==19 ? 2 : 1);
+				}
+		}
+		Stroke(14,41,38,53,2); Stroke(38,53,50,65); Stroke(50,65,93,65);
+		Stroke(93,65,99,57); Stroke(99,57,276,57); Stroke(276,57,281,33,2);
+		Stroke(281,33,268,22); Stroke(268,22,256,22); Stroke(213,22,175,22);
+		Stroke(133,22,86,22); Stroke(44,22,32,22); Stroke(32,22,14,41);
+		Stroke(14,41,279,41,2); Stroke(28,35,48,35); Stroke(86,35,136,35); Stroke(173,35,216,35);
+		Stroke(53,62,42,52); Stroke(42,52,83,52); Stroke(83,52,83,62);
+		Stroke(83,62,53,62); Stroke(61,52,65,62); Stroke(90,44,90,62);
+		for (int32 I=0;I<9;++I) Stroke(231+4*I,45,231+4*I,53);
+		Stroke(106,58,124,72); Stroke(124,72,195,72); Stroke(195,72,213,57);
+		Stroke(116,64,204,64); Stroke(162,72,162,86); Stroke(170,72,170,86);
+		Stroke(134,92,193,81,2); Stroke(135,92,142,80); Stroke(142,80,178,75); Stroke(178,75,193,81);
+		Stroke(27,5,27,15); Stroke(268,5,268,15);
 	}
+	if (!Item.Note.IsEmpty() && Cy<End-27.f)
+		DrawWrapped(Item.Note,In,FMath::Max(Cy,End-49.f),TextW,Small,Rust,2.f);
 }
+
 
 void ASimMissionMenuHUD::DrawHUD()
 {
@@ -1287,15 +1340,40 @@ void ASimMissionMenuHUD::DrawHUD()
 	UFont* Small = GEngine->GetSmallFont();
 	const float W = Canvas->ClipX;
 	const float H = Canvas->ClipY;
-	const float Margin = FMath::Max(24.0f, W * 0.05f);
-	DrawRect(FLinearColor(0.012f, 0.016f, 0.012f, 0.985f), 0.0f, 0.0f, W, H);
-
-	// The title and where you are.
-	float Y = Margin * 0.6f;
-	DrawText(TEXT("SAM3D"), Amber, Margin, Y, Large, 3.0f);
-	Y += 70.0f;
-	DrawText(TEXT("9K33M2 Osa-AK battery, 1985"), Dim, Margin, Y, Medium, 1.1f);
-	Y += 34.0f;
+	const float Margin = FMath::Max(18.0f, FMath::Min(W*.052f,H*.07f));
+	DetailBox=FBox2D(ForceInit);
+	const FLinearColor Backdrop(.016f,.036f,.032f), Sand(.975f,.765f,.383f);
+	DrawRect(Backdrop,0,0,W,H);
+	// Decorative contour engraving, never a report of the current situation.
+	const float Grid=FMath::Max(36.f,W/25.f);
+	for (float A=0; A<W; A+=Grid) DrawLine(A,0,A,H,FLinearColor(.024f,.047f,.04f));
+	for (float B=0; B<H; B+=Grid) DrawLine(0,B,W,B,FLinearColor(.024f,.047f,.04f));
+	for (int32 K=0; K<23; ++K)
+	{
+		float Ox=0,Oy=0;
+		for (int32 J=0; J<=65; ++J)
+		{
+			const float T=J*UE_PI*2.f/65.f;
+			const float R=(.035f+.023f*K)*(1.f+.13f*FMath::Sin(3*T+K*.08f)+.032f*FMath::Cos(7*T));
+			const float Nx=W*(.89f+R*FMath::Cos(T)), Ny=H*(.17f+1.52f*R*FMath::Sin(T));
+			if (J) DrawLine(Ox,Oy,Nx,Ny,K%5 ? FLinearColor(.047f,.073f,.052f) : FLinearColor(.082f,.109f,.066f),K%5 ? 1.f : 1.5f);
+			Ox=Nx; Oy=Ny;
+		}
+	}
+	float Y=Margin*.73f;
+	DrawRect(Sand,Margin,Y+5,5,57);
+	DrawText(TEXT("SAM3D"),Paper,Margin+17,Y,Large,2.55f);
+	DrawText(TEXT("P A N N O N I A     /     1 9 8 5"),Sand,Margin+19,Y+53,Small);
+	if (W>740)
+	{
+		const float Mark=W-Margin-213;
+		DrawRect(Backdrop,Mark-4,Y+10,217,43);
+		DrawRect(Sand,Mark,Y+11,46,41);
+		DrawText(TEXT("21"),Backdrop,Mark+8,Y+14,Medium,1.45f);
+		DrawText(TEXT("OSA-AK    /    PU-12M"),Paper,Mark+58,Y+12,Small);
+		DrawText(TEXT("BATTERY RECORDS"),Dim,Mark+58,Y+32,Small);
+	}
+	Y+=H<670 ? 78.f : 91.f;
 	TArray<FString> Crumbs;
 	for (int32 I = 1; I < Stack.Num(); ++I)
 	{
@@ -1307,11 +1385,11 @@ void ASimMissionMenuHUD::DrawHUD()
 	}
 	if (Crumbs.Num() > 0)
 	{
-		DrawText(FString::Join(Crumbs, TEXT("   /   ")).ToUpper(), Amber, Margin, Y, Small);
+		DrawText(FString::Join(Crumbs, TEXT("   /   ")).ToUpper(), Dim, Margin, Y, Small);
+		Y+=21.f;
 	}
-	Y += 22.0f;
-	DrawLine(Margin, Y, W - Margin, Y, FLinearColor(1.0f, 0.78f, 0.35f, 0.35f), 1.0f);
-	Y += 22.0f;
+	DrawLine(Margin,Y,W-Margin,Y,FLinearColor(.81f,.70f,.54f,.38f),1.0f);
+	Y+=H<670 ? 8.f : 18.f;
 
 	if (Missions.Num() == 0 && !LoadError.IsEmpty())
 	{
@@ -1321,12 +1399,12 @@ void ASimMissionMenuHUD::DrawHUD()
 	// The page: its question, then its entries.
 	const TArray<FItem> Items = BuildItems();
 	const bool bMain = CurrentPage() == EPage::Main;
-	const float ListW = FMath::Clamp(W * 0.36f, 360.0f, 600.0f);
+	const float ListW = FMath::Clamp(W*.379f,FMath::Min(344.f,W*.42f),660.f);
 	DrawText(PageQuestion(CurrentPage()), Amber, Margin, Y, Medium, 1.4f);
-	Y += 46.0f;
+	Y += H<670 ? 37.f : 47.f;
 	const float Top = Y;
-	const float RowH = bMain ? 52.0f : 40.0f;
-	const float Bottom = H - Margin - 70.0f;
+	const float RowH = bMain ? FMath::Clamp((H-Y-Margin-65.f)/6.f,40.f,65.f) : 45.f;
+	const float Bottom = H - Margin - 63.0f;
 	const int32 Visible = FMath::Max(1, FMath::FloorToInt((Bottom - Top) / RowH));
 	const int32 At = Stack.Num() > 0 ? FMath::Clamp(Stack.Last().Highlight, 0, FMath::Max(0, Items.Num() - 1)) : 0;
 	Scroll = FMath::Clamp(Scroll, FMath::Max(0, At - Visible + 1), At);
@@ -1337,28 +1415,33 @@ void ASimMissionMenuHUD::DrawHUD()
 		const FItem& It = Items[I];
 		const bool bOn = I == At;
 		ItemBoxes[I] = FBox2D(FVector2D(Margin, Y), FVector2D(Margin + ListW, Y + RowH - 6.0f));
-		if (bOn)
-		{
-			DrawRect(FLinearColor(1.0f, 0.78f, 0.35f, 0.16f), Margin, Y, ListW, RowH - 6.0f);
-			DrawRect(Amber, Margin, Y, 4.0f, RowH - 6.0f);
-		}
-		const FLinearColor Colour = !It.bEnabled ? Faint : bOn ? Paper : Dim;
-		const float TextY = Y + (RowH - 6.0f) * 0.5f - (bMain ? 13.0f : 10.0f);
-		DrawText(It.Label, Colour, Margin + 18.0f, TextY, Medium, bMain ? 1.3f : 1.0f);
-		if (!It.Value.IsEmpty())
+		const FLinearColor Night(.019f,.053f,.048f);
+		DrawRect(bOn ? Sand : FLinearColor(.03f,.069f,.062f,.85f),Margin,Y,ListW,RowH-6.f);
+		if (!bOn) DrawRect(FLinearColor(.14f,.20f,.155f),Margin,Y,3.f,RowH-6.f);
+		const FLinearColor Colour=bOn ? Night : !It.bEnabled ? Faint : Paper;
+		const float Mid=Y+(RowH-6.f)*.5f;
+		DrawText(FString::Printf(TEXT("%02d"),I+1),bOn ? Night : Dim,Margin+13,Mid-8,Small);
+		const bool ShowValue=!It.Value.IsEmpty() && !bMain;
+		float LabelW=0,LabelH=0;
+		GetTextSize(It.Label,LabelW,LabelH,Medium);
+		const float Reserve=ShowValue ? ListW*.38f : 34.f;
+		const float FontScale=FMath::Min(bMain ? 1.21f : 1.f,(ListW-48.f-Reserve)/FMath::Max(LabelW,1.f));
+		DrawText(It.Label,Colour,Margin+44,Mid-.5f*LabelH*FontScale,Medium,FontScale);
+		if (bOn && !ShowValue) DrawText(TEXT(">"),Night,Margin+ListW-24,Mid-10,Medium);
+		if (ShowValue)
 		{
 			const FString Value = It.bSetting ? FString::Printf(TEXT("<  %s  >"), *It.Value) : It.Value;
 			float Vw = 0.0f;
 			float Vh = 0.0f;
 			GetTextSize(Value, Vw, Vh, Small);
-			const float MaxW = ListW * 0.55f;
+			const float MaxW = ListW * 0.35f;
 			FString Shown = Value;
 			while (Vw > MaxW && Shown.Len() > 4)
 			{
 				Shown = Shown.LeftChop(5) + TEXT("...");
 				GetTextSize(Shown, Vw, Vh, Small);
 			}
-			DrawText(Shown, It.bSetting && bOn ? Amber : Colour, Margin + ListW - Vw - 14.0f, Y + (RowH - 6.0f) * 0.5f - Vh * 0.5f, Small);
+			DrawText(Shown, bOn ? Night : Dim, Margin + ListW - Vw - 14.0f, Y + (RowH - 6.0f) * 0.5f - Vh * 0.5f, Small);
 		}
 		Y += RowH;
 	}
@@ -1410,7 +1493,7 @@ void ASimMissionMenuHUD::DrawHUD()
 		Keys += TEXT("    Left / Right change");
 	}
 	Keys += Stack.Num() > 1 ? TEXT("    Esc back") : TEXT("    Q quit");
-	Keys += TEXT("    H helper    F faults");
+	if (bAnySetting) Keys += TEXT("    H helper    F faults");
 	DrawText(Keys, Dim, Margin + (Stack.Num() > 1 ? 140.0f : 0.0f), Fy + 9.0f, Small);
 	if (bMain && FParse::Param(FCommandLine::Get(), TEXT("SimDevHints")))
 	{

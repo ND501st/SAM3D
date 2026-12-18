@@ -1,4 +1,5 @@
 #include "SimCabinHUD.h"
+#include "SimFieldBook.h"
 
 #include "SimTravelCard.h"
 #include "Engine/Canvas.h"
@@ -103,6 +104,7 @@ void ASimCabinHUD::DrawHUD()
 		bShowMapCase = !bShowMapCase;
 		MapCaseBack = 0;  // opened at the newest
 	}
+	if (OwnerPc && OwnerPc->WasInputKeyJustPressed(EKeys::Semicolon)) { bShowMapCase=false; bShowKeys=false; }
 	// G: every key; N: the guide's next step.
 	if (OwnerPc != nullptr && Vehicle != nullptr && OwnerPc->WasInputKeyJustPressed(EKeys::G))
 	{
@@ -221,7 +223,7 @@ void ASimCabinHUD::DrawHUD()
 	if (Vehicle != nullptr && !Vehicle->IsInCabin() && Canvas != nullptr && Sim != nullptr && Sim->IsScenarioRunning())
 	{
 		const bool bFree = Vehicle->GetViews() != nullptr && Vehicle->GetViews()->IsFreeCamera();
-		DrawText(FString::Printf(TEXT("%s   F1 the cabin   F2-F12 views   right mouse turns, wheel zooms   Ctrl+Z time   G keys   Esc menu%s"),
+		DrawText(FString::Printf(TEXT("%s   F1 the cabin   F2-F12 views   Mouse looks   Wheel zooms   G keys%s"),
 					 bFree ? TEXT("W A S D Q E fly") : TEXT("W A S D drive"), *SwitchHint),
 			FLinearColor(1.0f, 1.0f, 1.0f, 0.8f), 20.0f, Canvas->ClipY - 40.0f, GEngine != nullptr ? GEngine->GetMediumFont() : nullptr);
 	}
@@ -280,29 +282,23 @@ void ASimCabinHUD::DrawHUD()
 		DrawText(TEXT("wheel: number   click: write"), FLinearColor(1.0f, 1.0f, 1.0f, 0.35f), Cx + 14.0f, Cy + 12.0f, Small);
 	}
 	const FString Feedback = Vehicle->GetCabinFeedbackText();
-	if (!Feedback.IsEmpty())
+	if (!Feedback.IsEmpty() && !Vehicle->FieldOpen())
 	{
 		DrawText(Feedback, FLinearColor(1.0f, 0.4f, 0.3f), Cx + 16.0f, Vehicle->FieldOpen() ? Canvas->ClipY - 56.f : Cy + 32.0f, Font);
 	}
-	const FString CommanderStation = Sim != nullptr ? Sim->GetCommanderStation() : FString(TEXT("commander"));
-	if (Vehicle->IsOutside())
+	if (!Vehicle->FieldOpen() && !Vehicle->IsCrewMenuOpen() && !bShowMapCase)
 	{
-		DrawText(Vehicle->GetBodyText() + TEXT("    |    F climb    Shift+F board    [ ; ] field detail    L torch    G keys"),
-			Ink, 20.0f, Canvas->ClipY - 40.0f, Font);
-	}
-	else if (Vehicle->IsWalking())
-	{
-		DrawText(FString::Printf(TEXT("On your feet (from the %s's seat)   |   W A S D walk   mouse looks   X sit down at a seat   Tab back to a seat   Caps Lock %s   G keys%s"),
-					 *Vehicle->GetCabinStationLabel(), Vehicle->GetStationId() == CommanderStation ? TEXT("orders") : TEXT("reports"), *SwitchHint),
-			Ink, 20.0f, Canvas->ClipY - 40.0f, Font);
-	}
-	else
-	{
-		DrawText(FString::Printf(TEXT("%s%s   |   Tab seat   X stand   F hatch   Shift+F dismount   [ ; ] field detail   T %s   Caps Lock %s   H help   B board   G keys%s"),
-					 *Vehicle->GetCabinStationLabel(), Vehicle->IsHoldingSeat() ? TEXT(" (your seat)") : TEXT(""),
-					 Vehicle->IsHoldingSeat() ? TEXT("give the seat back") : TEXT("take this seat"),
-					 Vehicle->GetStationId() == CommanderStation ? TEXT("orders") : TEXT("reports"), *SwitchHint),
-			Ink, 20.0f, Canvas->ClipY - 40.0f, Font);
+		const FString Where=Vehicle->IsOutside() ? Vehicle->GetBodyText() :
+			Vehicle->IsWalking() ? TEXT("On your feet") : Vehicle->GetCabinStationLabel();
+		const FString Action=Vehicle->IsOutside() ? TEXT("Shift+F   Board") :
+			Vehicle->IsWalking() ? TEXT("X   Sit down") :
+			Vehicle->IsHoldingSeat() ? TEXT("Tab   Seat") : TEXT("T   Take seat");
+		const FString Prompt=Where+TEXT("     /     ")+Action+TEXT("       ;   Work sheet       G   Keys");
+		float Tw=0,Th=0;
+		GetTextSize(Prompt,Tw,Th,Font);
+		const float Fit=FMath::Min(.9f,(Canvas->ClipX-60.f)/FMath::Max(Tw,1.f));
+		DrawRect(FLinearColor(.008f,.017f,.012f,.72f),16.f,Canvas->ClipY-46.f,Tw*Fit+25.f,Th*Fit+13.f);
+		DrawText(Prompt,Ink,28.f,Canvas->ClipY-40.f,Font,Fit);
 	}
 	DrawCrew(Vehicle, Font);
 	if (Sim != nullptr && Vehicle->IsCommandPost())
@@ -314,114 +310,136 @@ void ASimCabinHUD::DrawHUD()
 		DrawJournal(Sim, Vehicle);
 	}
 	// Local field notebook. Only the acting seat gets the work choices and game hand.
-	if (Vehicle->FieldOpen() && Sim && !Vehicle->IsAtJournal() && !Vehicle->IsMissionMenuOpen())
+	if (Vehicle->FieldOpen() && !bShowMapCase && Sim && !Vehicle->IsAtJournal() && !Vehicle->IsMissionMenuOpen())
 	{
 		const auto* R = Sim->GetScenarioRunner();
 		if (!R) return;
 		const auto& F = R->Party();
 		const auto& Site = F.site;
 		if (F.Active() && F.leader != TCHAR_TO_UTF8(*Vehicle->GetStationId())) return;
-		const float Scale = FMath::Clamp(FMath::Min(Canvas->ClipX / 1260.f, Canvas->ClipY / 745.f), .65f, 1.3f);
-		const float Left = 22.f * Scale;
-		const float Top = Canvas->ClipY * .20f;
-		const float Width = 382.f * Scale;
-		const FLinearColor Paper(.79f,.745f,.56f,.98f), Pen(.048f,.066f,.041f), Red(.32f,.066f,.034f);
-		const FLinearColor Faint(.38f,.38f,.25f), Light(.93f,.89f,.74f);
-		auto Stripe = [&](float Y, float H, FLinearColor C)
+		const FSimFieldBook Book(F,Vehicle->FieldPageIndex());
+		const int32 Count=Book.Rows.Num();
+		if (!Count) return;
+		const int32 Pick=FMath::Clamp(Vehicle->FieldIndex(),0,Count-1);
+		const float S=FMath::Min(1.55f,FMath::Min(Canvas->ClipX/1250.f,Canvas->ClipY/726.f));
+		const float Left=28.f*S;
+		const int32 Lines=FMath::Min(5,Count);
+		const float ListY=143.f;
+		const float End=ListY+Lines*33.f+9.f;
+		const float Height=End+66.f;
+		const float Top=(Canvas->ClipY-Height*S)*.42f;
+		const FLinearColor Leaf(.84f,.789f,.632f), Light(.995f,.956f,.8f), Rule(.62f,.59f,.466f);
+		const FLinearColor Pen(.027f,.044f,.03f), Soft(.108f,.15f,.121f), Lacquer(.051f,.092f,.074f);
+		const FLinearColor Rust(.36f,.066f,.019f), Gold(.99f,.61f,.184f);
+		auto Bar=[&](float X,float Y,float W,float H,FLinearColor Tint)
 		{
-			DrawRect(C, Left, Top + Y*Scale, Width, H*Scale);
+			DrawRect(Tint,Left+X*S,Top+Y*S,W*S,H*S);
 		};
-		auto Write = [&](float Y, const FString& T, FLinearColor C, float X = 15.f)
+		auto Put=[&](float X,float Y,float W,const FString& Label,FLinearColor Tint,float Size=1.f)
 		{
-			float W = 0, H = 0;
-			GetTextSize(T, W, H, Font);
-			const float Fit = FMath::Min(1.f, (365.f-X) / FMath::Max(W,1.f));
-			DrawText(T, C, Left+X*Scale, Top+Y*Scale, Font, Scale*Fit);
+			float Tw=0,Th=0;
+			GetTextSize(Label,Tw,Th,Font);
+			const float Fit=FMath::Min(Size,W/FMath::Max(1.f,Tw));
+			DrawText(Label,Tint,Left+X*S,Top+(Y+.5f*Th*(Size-Fit))*S,Font,Fit*S);
 		};
-		Stripe(0,344,Paper);
-		Stripe(0,36,Pen);
-		Write(9,TEXT("FIELD DETAIL     /     WORK SHEET"),Light);
-		Write(9,TEXT("[ ; ]   Fold"),Light,294);
-		auto Words = [](const std::string& S) { return FString(UTF8_TO_TCHAR(S.c_str())); };
-		FString Who = TEXT("Two crew required     /     at a halt");
+		auto Text=[](const std::string& T) { return FSimFieldBook::Words(T); };
+		// Canvas cover, stacked paper edge, locator tabs and a ruled writing surface.
+		Bar(-3,4,392,Height+11,FLinearColor(0,0,0,.31f));
+		Bar(-6,-6,392,Height+12,Pen);
+		Bar(3,3,378,Height,Rule);
+		Bar(0,0,378,Height,Leaf);
+		Bar(0,0,378,66,Lacquer);
+		Bar(0,0,5,66,Gold);
+		Bar(17,67,1,End-42,FLinearColor(.545f,.205f,.131f,.45f));
+		Put(24,8,210,TEXT("BATTERY    /    FIELD DETAIL"),Gold,.84f);
+		Put(287,8,81,TEXT("[ ; ]   Fold"),Light,.86f);
+		Put(23,29,288,Book.Title,Light,1.52f);
+		Put(320,33,50,FString::Printf(TEXT("%02d"),Book.Page+1),Gold,1.14f);
+		FString Now=Text(F.Status());
+		FString With=TEXT("Bring a free partner and two shovels");
 		if (F.Active())
 		{
-			Who = Words(F.partner).Replace(TEXT("_"),TEXT(" "));
-			Who = TEXT("Partner   /   ") + Who + (F.together ? TEXT("    -    ready") : TEXT("    -    assembling"));
+			const auto Partner=Text(F.partner).Replace(TEXT("_"),TEXT(" "));
+			With=TEXT("With ")+Partner+(F.together ? TEXT("     /     Ready") : TEXT("     /     On the way"));
+			if (!F.together)
+			{
+				if (const auto* Walker=R->Mover(F.leader))
+				{
+					const auto Offset=F.At(false)-Walker->View(R->Pose()).feet_enu;
+					With=FString::Printf(TEXT("Meeting point     %.0f m     /     M   Map"),Offset.HorizontalLength());
+				}
+			}
+			if ((F.task==simcore::FieldAct::PostFirst || F.task==simcore::FieldAct::PitFirst) && F.together && !F.note.empty())
+				Now=Text(F.note);
 		}
-		Write(46,Who,Pen);
-		const bool bBriefing = F.task == simcore::FieldAct::PostFirst || F.task == simcore::FieldAct::PitFirst;
-		Write(69,Words(bBriefing && F.together && !F.note.empty() ? F.note : F.Status()),Red);
+		const auto& J=F.journey;
+		FString Transport=TEXT("No delivery requested");
+		if (!F.lane) Transport=TEXT("Foot access only");
+		if (Site.Timber()) Transport=TEXT("Timber received");
+		if (F.linked && !Site.joint) Transport=TEXT("Both crews must sign for stores");
+		if (J.Busy())
+		{
+			const FString Driver=J.plant ? TEXT("EOV-4421") : TEXT("Lorry");
+			const FString Due=Text(F.Clock(J.Remaining()));
+			if (J.held_s>0.) Transport=Driver+TEXT("   /   Waiting for access");
+			else if (J.Waiting() && F.task==simcore::FieldAct::Unload && F.together) Transport=TEXT("Unloading together");
+			else if (J.Waiting()) Transport=J.plant ? TEXT("Operator at the marker") : TEXT("Driver waiting to unload");
+			else if (!J.Draw()) Transport=Driver+TEXT("   /   Preparing     ~")+Due;
+			else if (J.state==simcore::FieldJourney::State::Returning) Transport=Driver+TEXT("   /   Returning");
+			else Transport=Driver+TEXT("   /   On the way     ~")+Due;
+		}
+		if (Book.Page==2)
+		{
+			Now=Transport;
+			With=F.machinery ? FString::Printf(TEXT("Machine time left    %s"),*Text(F.Clock(Site.setup_s+Site.powered_s-Site.plant_s))) :
+				TEXT("Earthwork by hand");
+		}
+		else if (F.together && J.Busy() && F.task!=simcore::FieldAct::Machine) With=Transport;
 		if (F.Playing())
 		{
-			Write(95,Words(F.game.last),Pen);
-			if (F.task == simcore::FieldAct::Dominoes)
-			{
-				FString Hand;
-				for (int Tile : F.game.hands[0]) Hand += Words(F.game.Tile(Tile)) + TEXT("   ");
-				Write(119,Hand,Pen);
-			}
-			else
-			{
-				for (int32 I = 0; I < F.game.left; ++I)
-				{
-					const float X = Left + (20.f + I*20.f)*Scale;
-					DrawRect(Pen,X,Top+116*Scale,3*Scale,19*Scale);
-					DrawRect(Red,X-Scale,Top+114*Scale,5*Scale,5*Scale);
-				}
-			}
+			With=F.task==simcore::FieldAct::Dominoes ? TEXT("Your tiles    ") : TEXT("Leave the last match for your partner");
+			if (F.task==simcore::FieldAct::Dominoes)
+				for (int Tile:F.game.hands[0]) With+=Text(F.game.Tile(Tile))+TEXT("  ");
+			if (!F.game.last.empty()) With=Text(F.game.last)+TEXT("    ")+With;
 		}
-		else if (Site.marked)
+		else if (F.Active() && Book.Page==0 && R->ShelterFor(F.leader)==simcore::FieldSite::Cover::Inside)
+			With=TEXT("Under cover    /    Roof intact");
+		else if (!F.Active() && Site.marked) With=TEXT("Marked halt    /    M   Map");
+		Put(28,76,338,Now,Pen,1.11f);
+		Put(28,102,338,With,Soft,.94f);
+		Bar(26,129,336,2,Rule);
+		if (Site.marked && !F.Playing() && Book.Page==1)
 		{
-			Write(95,FString::Printf(TEXT("Canvas  %d%%       Cut  %d%%       Roof  %d%%"),
-				int32(100.*Site.post_s/Site.post_time), int32(100.*Site.dig_s/Site.dig_time), int32(100.*Site.roof_s/Site.roof_time)),Pen);
-			FString Supply = Site.Timber() ? TEXT("Timber on site") : !F.lane ? TEXT("Foot access only") : TEXT("Lorry approach clear");
-			if (F.Parked()) Supply = TEXT("Driver waiting   /   timber on board");
-			else if (F.truck) Supply = Site.Timber() ? TEXT("Lorry departing") : TEXT("Lorry due   ") + Words(F.Clock(90.-F.dispatch_s));
-			if (F.linked && !F.truck && !Site.Timber())
-				Supply = Site.joint ? TEXT("Both signed   /   timber on issue") : TEXT("Stores need both crews at the case");
-			if (F.task == simcore::FieldAct::Relief)
-				Supply = F.loan_here ? TEXT("Both crews at the case") : TEXT("Visitor walking from the other vehicle");
-			else if (F.machine)
+			const double Done[]={Site.post_s/Site.post_time,Site.dig_s/Site.dig_time,Site.roof_s/Site.roof_time};
+			for (int32 I=0;I<3;++I)
 			{
-				Supply = F.OnSite() ? FString::Printf(TEXT("EOV-4421    /    fuel allowance   %d%%"),
-					FMath::RoundToInt(100.*(1.-Site.plant_s/(Site.setup_s+Site.powered_s))))
-					: Site.dig_s >= 1500. ? TEXT("Operator leaving the cut") : TEXT("EOV-4421 due   ") + Words(F.Clock(F.trip_s-F.travel_s));
+				Bar(26+I*114,127,108,5,Rule);
+				Bar(26+I*114,127,108*float(Done[I]),5,Lacquer);
 			}
-			else if (F.linked && Site.joint && !F.machinery && !Site.Pit() && !F.truck) Supply = TEXT("No machine access   /   use shovels");
-			else if (F.place == 4 && F.together) Supply = TEXT("Inside   /   walk out via the ramp");
-			if (!F.together && F.Active())
-			{
-				const auto* BodyView = R->Mover(F.leader);
-				if (BodyView)
-				{
-					const auto D = F.At(false) - BodyView->View(R->Pose()).feet_enu;
-					Supply = FString::Printf(TEXT("Rendezvous   %.0f m    /    %03d deg     M map"), D.HorizontalLength(),
-						(FMath::RoundToInt(FMath::RadiansToDegrees(FMath::Atan2(D.x,D.y))) + 360) % 360);
-				}
-			}
-			Write(119,Supply,Pen);
 		}
-		else
+		const int32 First=FMath::Clamp(Pick-2,0,Count-Lines);
+		for (int32 I=First;I<First+Lines;++I)
 		{
-			Write(95,TEXT("Check open ground for a dry site."),Pen);
-			Write(119,TEXT("Take the map case and two shovels."),Pen);
+			const float Y=ListY+(I-First)*33.f;
+			const auto& Row=Book.Rows[I];
+			const bool On=I==Pick;
+			if (On) { Bar(18,Y,360,32,Lacquer); Bar(18,Y,4,32,Gold); }
+			else Bar(28,Y+32,333,1,Rule);
+			Put(30,Y+6,27,FString::Printf(TEXT("%02d"),I+1),On ? Gold : Soft,.92f);
+			Put(62,Y+5,275,Row.Label,On ? Light : Pen,1.08f);
+			if (Row.Target>=0) Put(346,Y+5,22,Row.Target ? TEXT(">") : TEXT("<"),On ? Gold : Soft,1.12f);
 		}
-		Stripe(144,1,Faint);
-		const auto Options = F.Choices();
-		const int32 Count = int32(Options.size());
-		const int32 Pick = FMath::Clamp(Vehicle->FieldIndex(),0,Count-1);
-		const int32 First = FMath::Clamp(Pick-2,0,FMath::Max(0,Count-5));
-		for (int32 I=First; I<Count && I<First+5; ++I)
-		{
-			const float Y = 151.f + (I-First)*25.f;
-			if (I == Pick) Stripe(Y,24,Pen);
-			Write(Y+3,FString::Printf(TEXT("%02d    %s"),I+1,*Words(Options[I].label)),I==Pick ? Light : Pen);
-		}
-		Write(282,Vehicle->FieldMessage().IsEmpty() ? FString::Printf(TEXT("Line %d of %d    /    %s"),Pick+1,Count,
-			Vehicle->IsOutside() ? TEXT("Shift+F to board") : Sim->IsBatteryLink() ? TEXT("V   change crew") : TEXT("Shift+F to dismount")) : Vehicle->FieldMessage(),Red);
-		Stripe(309,35,Pen);
-		Write(318,TEXT("[ , ]  [ . ]    Select           [ / ]    Confirm"),Light);
+		FString Foot=F.Active() ? TEXT("O   Papers       M   Map") :
+			Sim->IsBatteryLink() ? TEXT("V   Change crew") : TEXT("Shift+F   Dismount");
+		if (Book.Page) Foot=TEXT("Backspace   Return to work sheet");
+		if (Count>Lines) Foot=FString::Printf(TEXT("%d of %d     /     Comma or period for more"),Pick+1,Count);
+		if (Book.Page==1) Foot=FString::Printf(TEXT("Post  %d%%       Cut  %d%%       Roof  %d%%"),
+			int32(100.*Site.post_s/Site.post_time),int32(100.*Site.dig_s/Site.dig_time),int32(100.*Site.roof_s/Site.roof_time));
+		if (!Vehicle->FieldMessage().IsEmpty()) Foot=Vehicle->FieldMessage();
+		Put(28,End+2,339,Foot,Rust,.94f);
+		Bar(0,End+30,378,36,Pen);
+		Put(22,End+38,189,TEXT("[ , ]  [ . ]     Select"),Light,.95f);
+		Put(240,End+38,129,Book.Rows[Pick].Target<0 ? TEXT("[ / ]    Confirm") : TEXT("[ / ]    Open"),Gold,.95f);
 	}
 }
 
@@ -1054,7 +1072,7 @@ void ASimCabinHUD::DrawKeys(const ASimOsaVehicle* Vehicle)
 				TEXT("F7    the battery's vehicles; again: the next"), TEXT("F8    the aircraft; again: the next"),
 				TEXT("F10   live map   /   scroll to zoom, drag to pan, click a unit"), TEXT("F11   free camera (W A S D Q E, Shift faster)"),
 				TEXT("F12   every asset, ours and the enemy's (again: next, Shift: back)"),
-				TEXT("Right mouse + drag   turn the camera"), TEXT("Wheel   closer / further, the lens on F5")}},
+				TEXT("Move mouse   turn the camera"), TEXT("Wheel   closer / further, the lens on F5")}},
 		{TEXT("Time"), {TEXT("Ctrl+Z   faster (x2 .. x32)"), TEXT("Alt+Z    slower"), TEXT("Shift+Z  normal time")}},
 		{TEXT("The game"), {TEXT("Esc   pause, resume, restart, main menu, quit or debrief"), TEXT("G     this card"),
 			TEXT("F9    the trainer's instructor panel (where the simulation runs)"),
@@ -1598,7 +1616,7 @@ float ASimCabinHUD::DrawComms(USimWorldSubsystem* Sim, const ASimOsaVehicle* Veh
 	}
 	else if (!C.bHeadset)
 	{
-		Lines.Add({TEXT("Headset off: you hear only the cabin   (J: put it on)"), Warn});
+		if (!Vehicle || !Vehicle->FieldOpen()) Lines.Add({TEXT("Headset off: you hear only the cabin   (J: put it on)"), Warn});
 	}
 	else
 	{
@@ -1808,7 +1826,8 @@ void ASimCabinHUD::DrawMapCase(USimWorldSubsystem* Sim, UFont* Font, const FStri
 	}
 	if (!bShowMapCase)
 	{
-		if (Papers.Num() > PapersRead)
+		const auto* Desk = Pc ? Cast<ASimOsaVehicle>(Pc->GetPawn()) : nullptr;
+		if (Papers.Num() > PapersRead && (!Desk || !Desk->FieldOpen()))
 		{
 			const FString Note = TEXT("A paper has been handed in: your map case (O)");
 			float W = 0.0f;

@@ -1,4 +1,5 @@
 #include "SimOsaVehicle.h"
+#include "SimFieldPose.h"
 
 #include "SimCrewAudioComponent.h"
 
@@ -2854,7 +2855,17 @@ namespace
 	double StandingEyeCm(const USimWorldSubsystem* Sim)
 	{
 		const simcore::BodyData* B = Sim != nullptr ? Sim->GetBodyData() : nullptr;
-		return B != nullptr ? 100.0 * B->dims.eye_frac * B->dims.stature_m : 161.0;
+		const double Normal=B ? 100.0*B->dims.eye_frac*B->dims.stature_m : 161.0;
+		if (B && Sim->GetScenarioRunner())
+		{
+			const auto& F=Sim->GetScenarioRunner()->Party();
+			if (F.together && F.task==simcore::FieldAct::Rest && F.place==4)
+			{
+				const double Seated=100.*(.52+B->dims.SittingEye());
+				return FMath::Lerp(Normal,Seated,FSimFieldPose::Settle(F.elapsed_s,300.));
+			}
+		}
+		return Normal;
 	}
 }
 

@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
-#include "simcore/crew_mobility.hpp"
+#include "simcore/field_journey.hpp"
 
 namespace simcore {
 enum class FieldAct {
@@ -48,6 +48,35 @@ struct FieldSite {
             last = next;
         }
         return true;
+    }
+    // Game exposure states. Only the interior is under the roof. A player on
+    // the ramp, or a partner still outside, has a separate result.
+    enum class Cover { Open, Below, Inside };
+    Cover Shelter(const Vec3& enu) const {
+        const Vec3 q=frame.ToBody(enu);
+        if (!marked || !Pit() || std::abs(q.x)>1.65 || q.y<7.5 || q.y>=11.) return Cover::Open;
+        return Roof() ? Cover::Inside : Cover::Below;
+    }
+    // Route guided walkers through the entrance, including a recall to the vehicle.
+    std::vector<Vec3> AroundCut(const Vec3& a, const Vec3& b) const {
+        std::vector<Vec3> path;
+        if (!marked || Depth()<.01) return path;
+        const auto from=frame.ToBody(a), to=frame.ToBody(b);
+        if ((from-to).HorizontalLength()<.01 || (std::min(from.y,to.y)>11.) || std::max(from.y,to.y)<4.) return path;
+        auto portal=[&](const Vec3& q) {
+            if (q.y<4.) return;
+            const double side=q.x<0. ? -1. : 1.;
+            if (q.y>=11. && std::abs(q.x)<2.7) path.push_back(frame.ToEnu({side*2.8,q.y+.15,0.}));
+            const bool in=std::abs(q.x)<=1.65 && q.y<11.;
+            path.push_back(frame.ToEnu({in ? std::clamp(q.x,-.9,.9) : side*2.8,3.55,0.}));
+        };
+        if (!Walkable(from,to)) {
+            portal(from);
+            const auto last=path.size();
+            portal(to);
+            std::reverse(path.begin()+last,path.end());
+        }
+        return path;
     }
     Vec3 Point(int place) const {
         if (place == 3) return frame.ToEnu(Vec3{-3., 6., 0.});
@@ -140,28 +169,20 @@ struct FieldParty {
     std::string leader, partner, note;
     FieldAct task = FieldAct::Pause;
     TableGame game;
-    double elapsed_s = 0., dispatch_s = 0., recovery = 0.;
+    double elapsed_s = 0., recovery = 0.;
+    FieldJourney journey;
+    double shaken_s = 0.;
     bool truck = false, together = false, met = false, lane = false;
     bool linked = false, machinery = false, loan_here = false;
     bool machine = false;
-    double travel_s = 0.;
-    static constexpr double trip_s = 240.;
-    bool OnSite() const { return machine && travel_s >= trip_s && site.dig_s < 1500.; }
+    bool OnSite() const { return machine && journey.Waiting() && site.dig_s < 1500.; }
     std::string liaison, source;
     int place = 0;
     bool confirm = false;
     bool Active() const { return !leader.empty(); }
     bool Playing() const { return task == FieldAct::Sticks || task == FieldAct::Dominoes; }
-    bool Parked() const { return truck && dispatch_s >= 90. && !site.Timber(); }
-    Vec3 PlantAt() const {
-        return site.frame.ToEnu(Vec3{5. + std::clamp(trip_s - travel_s, 0., 20.) * 1.1, 8., 0.});
-    }
+    bool Parked() const { return truck && journey.Waiting() && !site.Timber(); }
     Vec3 Meeting() const { return site.frame.ToEnu(Vec3{-1.4, -.8, 0.}); }
-    Vec3 TruckAt() const {
-        // Last leg from a local holding point. Reverse away again once unloaded.
-        const double gap = std::clamp(90. - dispatch_s, 0., 12.);
-        return site.frame.ToEnu(Vec3{4. + gap * 1.5, -6., 0.});
-    }
     Vec3 At(bool mate) const {
         return site.Point(place) + (site.frame.ToEnu(Vec3{mate ? 0.9 : -0.9, 0., 0.}) - site.frame.origin);
     }
@@ -193,6 +214,11 @@ struct FieldParty {
             return {{A::Left, "Survey left of vehicle"}, {A::Right, "Survey right of vehicle"}, {A::Ahead, "Survey ahead"}};
         }
         std::vector<FieldChoice> v;
+        if (shaken_s > 0.) {
+            if (site.Roof() && place!=4) v.push_back({A::Enter, "Take shelter together"});
+            v.push_back({A::Return, "Stand down and board"});
+            return v;
+        }
         if (task == A::Dominoes && game.reply_s <= 0.) {
             for (int move : game.Options(0)) {
                 const auto tile = static_cast<A>(static_cast<int>(A::Tile) + move);
@@ -216,12 +242,12 @@ struct FieldParty {
                     v.push_back({A::Post, site.post_s < 60. ? "Peg out command post shelter" : site.post_s < 210. ? "Raise poles and canvas" : "Fit map board and log"});
                 if (linked && !site.joint && !machine && !truck)
                     v.push_back({A::Relief, "Ask other crew to sign the work sheet"});
-                if (machinery && site.joint && !machine && !truck && site.dig_s >= 120. && site.dig_s < 1500.)
+                if (machinery && site.joint && !machine && !truck && !journey.Busy() && site.dig_s >= 120. && site.dig_s < 1500.)
                     v.push_back({A::Request, "Book EOV-4421 and operator"});
                 if (OnSite()) v.push_back({A::Machine, "Guide the operator from the marker"});
                 if (!machine && !site.Pit() && (site.priority == 2 || site.Post()))
                     v.push_back({A::Dig, site.dig_s < 120. ? "Mark cut and lift turf" : site.dig_s < 1500. ? "Dig in pairs with shovels" : "Dress the banks"});
-                if (lane && site.Post() && (!linked || site.joint) && !machine && !truck && !site.Timber()) v.push_back({A::Call, "Arrange timber delivery"});
+                if (lane && site.Post() && (!linked || site.joint) && !machine && !truck && !journey.Busy() && !site.Timber()) v.push_back({A::Call, "Arrange timber delivery"});
                 if (Parked()) v.push_back({A::Unload, "Meet driver and unload timber"});
                 if (site.Pit() && site.Timber() && !site.Roof()) v.push_back({A::Roof, "Line dugout and lay roof"});
                 if (site.Roof() && place != 4) v.push_back({A::Enter, "Walk down into the dugout"});
@@ -260,14 +286,10 @@ struct FieldParty {
     void Tick(double dt, double effort, bool ready) {
         using A = FieldAct;
         site.respite_s = std::max(0., site.respite_s - dt);
-        if (truck) {
-            dispatch_s += site.Timber() ? -dt : dt;
-            dispatch_s = std::min(90., dispatch_s);
-            if (dispatch_s <= 78. && site.Timber()) truck = false;
-        }
-        if (machine) {
-            travel_s = std::min(trip_s, travel_s + (site.dig_s >= 1500. ? -dt : dt));
-            if (travel_s <= trip_s - 20. && site.dig_s >= 1500.) machine = false;
+        shaken_s=std::max(0.,shaken_s-dt);
+        if ((truck && site.Timber()) || (machine && site.dig_s>=1500.)) {
+            journey.Recall();
+            truck=machine=false;
         }
         together = ready;
         if (!ready || task == A::Pause) return;
@@ -286,7 +308,7 @@ struct FieldParty {
             if (elapsed_s >= 45.) { site.joint = true; Pause("Both crews signed - stores released"); }
             break;
         case A::Request:
-            if (elapsed_s >= 60.) { machine = true; travel_s = 0.; site.issued = true; Pause("Engineer crew on the way"); }
+            if (elapsed_s >= 60.) { machine = true; site.issued = true; Pause("Engineer crew on the way"); }
             break;
         case A::Machine: {
             if (!OnSite()) { Pause("Wait for the driver"); break; }
@@ -317,7 +339,7 @@ struct FieldParty {
             else work(site.dig_s, site.dig_time, "Earth banks ready for a break");
             break;
         case A::Call:
-            if (elapsed_s >= 30.) { truck = true; dispatch_s = 0.; Pause("Load booked with the works crew"); }
+            if (elapsed_s >= 30.) { truck = true; Pause("Load booked with the works crew"); }
             break;
         case A::Unload: work(site.unload_s, site.unload_time, "Timber received - driver released"); break;
         case A::Roof: work(site.roof_s, site.roof_time, "Dugout covered - rest under cover"); break;
@@ -331,6 +353,7 @@ struct FieldParty {
         using A = FieldAct;
         if (!Active()) return note.empty() ? "Form a pair from your seat at a halt" : note;
         if (!together) return "Meet at " + std::string(place == 4 ? "the dugout" : place == 3 ? "the marker" : place == 1 ? "the cut" : place == 2 ? "the lorry" : "the map case") + " in earshot";
+        if (shaken_s>0.) return "Recovering from shock   " + Clock(shaken_s);
         if (Playing()) {
             const std::string turn = game.reply_s > 0. ? "Mate" : "You";
             return task == A::Sticks ? turn + "  /  " + std::to_string(game.left) + " left   /   last loses" :

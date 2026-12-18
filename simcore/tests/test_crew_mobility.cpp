@@ -865,7 +865,9 @@ SC_TEST("field detail: shovel work alone buys rest but never a timber roof") {
     SC_EXPECT(offered(A::Call));
     f.Begin(A::Call);
     f.Tick(31., 1., true);
-    f.Tick(90., 1., false);
+    auto clear=[](const Vec3&) {return true;};
+    SC_EXPECT(f.journey.Plan({4.,-6.,0.},{22.,-6.,0.},{100.,0.,0.},false,true,clear));
+    for (int i=0;i<1000;++i) f.journey.Advance(.1,clear);
     SC_EXPECT(f.Parked() && offered(A::Unload));
     f.Begin(A::Unload);
     f.Tick(100., 1., true);
@@ -1104,4 +1106,84 @@ SC_TEST("shared halt: relieve a pair partway through a powered shift without los
     SC_EXPECT(!relief.machine && relief.site.dig_s == 1500.);
     SC_EXPECT(relief.site.plant_s <= FieldSite::setup_s + FieldSite::powered_s);
     SC_EXPECT(outgoing.site.dig_s == relief.site.dig_s && outgoing.site.plant_s == relief.site.plant_s);
+}
+
+SC_TEST("field journey: detour on wet ground, wait on an obstruction, return along the route") {
+    FieldJourney j;
+    using S=FieldJourney::State;
+    auto stream=[](const Vec3& p) {return p.x<42. || p.x>55. || p.y>13.;};
+    SC_EXPECT(j.Plan({5.,0.,0.},{23.,0.,0.},{97.,0.,0.},false,true,stream));
+    SC_EXPECT(j.route.size()>3 && j.from_road && j.state==S::Loading);
+    if (!j.Busy()) return;
+    const auto base=j.At();
+    for (int i=0;i<1000 && j.state==S::Loading;++i) j.Advance(.1,stream);
+    const auto start=j.along_m;
+    for (int i=0;i<12;++i) j.Advance(.1,[](const Vec3&){return false;});
+    SC_EXPECT(j.held_s>1. && j.along_m==start);
+    bool turned=false;
+    for (int i=0;i<1300 && !j.Waiting();++i) {
+        const auto last=j.At();
+        j.Advance(.1,stream);
+        SC_EXPECT((last-j.At()).HorizontalLength()<.5);
+        if (j.At().y>13.) turned=true;
+    }
+    SC_EXPECT(turned && j.Waiting() && j.At().x==5.);
+    j.Recall();
+    for (int i=0;i<900 && j.Busy();++i) j.Advance(.1,stream);
+    SC_EXPECT(!j.Busy() && (base-j.At()).HorizontalLength()<.01);
+    SC_EXPECT(!j.Plan({5.,0.,0.},{23.,0.,0.},{97.,0.,0.},true,false,[](const Vec3& p){return p.x<15.;}));
+    SC_EXPECT(!j.Busy());
+}
+
+SC_TEST("field journey: recall halfway through a delivery never jumps to a gate") {
+    FieldJourney j;
+    auto freeRoad=[](const Vec3&){return true;};
+    SC_EXPECT(j.Plan({5.,0.,0.},{20.,0.,0.},{150.,20.,0.},true,false,freeRoad));
+    for (int i=0;i<2100;++i) j.Advance(.1,freeRoad);
+    SC_EXPECT(j.state==FieldJourney::State::Inbound);
+    auto before=j.At();
+    j.Recall();
+    j.Advance(.1,freeRoad);
+    SC_EXPECT(j.state==FieldJourney::State::Returning && (before-j.At()).HorizontalLength()<.1);
+}
+
+SC_TEST("field shelter: individual occupants, ramp exposure, near misses and roof damage") {
+    auto r=RunnerFor("field_detail.json");
+    SC_EXPECT(r!=nullptr);
+    if (!r) return;
+    FieldSite site;
+    site.marked=true;
+    site.frame=r->Pose();
+    site.frame.origin=site.frame.ToEnu({26.,0.,0.});
+    site.dig_s=site.dig_time;
+    site.roof_s=site.roof_time;
+    r->RestoreField(site);
+    const std::string who="deputy_commander";
+    SC_EXPECT(r->TakeSeat(who,"Player"));
+    r->Step(.1);
+    auto stand=[&](double x,double y) {
+        r->SetPlayerBody(who,BodyPlace::Ground,r->Pose().ToBody(site.frame.ToEnu({x,y,0.})),0.);
+    };
+    const auto outside=site.frame.ToEnu({4.,9.,0.});
+    stand(0.,9.);
+    SC_EXPECT(r->ExposureOf(who)==0. && r->ShelterFor(who)==FieldSite::Cover::Inside);
+    r->FieldImpact(outside,8.);
+    SC_EXPECT(r->TakeFieldLoss()==0. && r->Party().site.Roof());
+    r->FieldImpact(site.Point(4),8.);
+    SC_EXPECT(!r->Party().site.Roof() && r->ExposureOf(who)==.25);
+    SC_EXPECT(r->TakeFieldLoss()>0.);
+    stand(0.,6.);
+    SC_EXPECT(r->ExposureOf(who)==1.);
+    for(int i=0;i<320;++i) r->Step(.1);
+    r->FieldImpact(outside,8.);
+    SC_EXPECT(r->TakeFieldLoss()==.02);
+    const auto start=site.frame.ToEnu({-3.9,6.,0.});
+    auto path=site.AroundCut(start,site.Point(4));
+    SC_EXPECT(!path.empty());
+    path.push_back(site.Point(4));
+    auto last=start;
+    for (auto p:path) {
+        SC_EXPECT(site.Walkable(site.frame.ToBody(last),site.frame.ToBody(p)));
+        last=p;
+    }
 }

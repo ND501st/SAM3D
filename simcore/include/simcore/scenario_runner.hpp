@@ -1841,6 +1841,73 @@ public:
         other.site.holder = works_peer_->Cmdr();
         other.note = "Shared halt - collect the next shift";
     }
+    FieldSite::Cover ShelterFor(const std::string& seat) const {
+        const auto* body=Mover(seat);
+        if (!body || body->Place()!=BodyPlace::Ground) return FieldSite::Cover::Open;
+        return party_.site.Shelter(body->View(Pose()).feet_enu);
+    }
+    double TakeFieldLoss() { const double lost=field_loss_; field_loss_=0.; return lost; }
+    double ExposureOf(const std::string& seat) const {
+        const auto* body=Mover(seat);
+        if (!party_.site.marked || !body || body->Place()!=BodyPlace::Ground) return 0.;
+        const auto shelter=ShelterFor(seat);
+        return shelter==FieldSite::Cover::Inside ? 0. : shelter==FieldSite::Cover::Below ? .25 : 1.;
+    }
+    void RefreshFieldContacts(airwar::PerceptionFeed& feed,const ScenarioRunner& unit,const std::string& prefix) {
+        // The low-contrast preset supplies the background. Only a small fraction
+        // of its silhouette is visible for a person. These are game weights.
+        for (const auto& m:unit.movers_) {
+            const auto key=prefix+m.first;
+            const double exposure=unit.ExposureOf(m.first);
+            auto it=field_objects_.find(key);
+            if (exposure==0. && it==field_objects_.end()) continue;
+            const auto feet=m.second.View(unit.Pose()).feet_enu;
+            const auto point=GroundEnu(feet.x,feet.y);
+            if (it==field_objects_.end()) {
+                const auto id=feed.hub.AddGround("crew_on_foot",point,"detail:"+key);
+                it=field_objects_.emplace(key,id).first;
+            }
+            if (auto* item=feed.hub.FindGround(it->second)) {
+                item->pos=point;
+                item->exposure=.04*exposure;
+            }
+        }
+    }
+    // Existing game impact footprint, no extra ballistic model. People are resolved
+    // independently before changing either copy of the site. No vehicle protection.
+    void FieldImpact(const Vec3& where, double reach) {
+        if (reach<=0.) return;
+        auto affect=[&](ScenarioRunner& unit) {
+            auto& f=unit.party_;
+            if (!f.site.marked) return;
+            const bool direct=f.site.Shelter(where)==FieldSite::Cover::Inside;
+            double worst=0.;
+            for (const auto& m:unit.movers_) {
+                if (m.second.Place()!=BodyPlace::Ground ||
+                    (where-m.second.View(unit.Pose()).feet_enu).HorizontalLength()>reach) continue;
+                const auto cover=unit.ShelterFor(m.first);
+                if (!direct && cover==FieldSite::Cover::Inside) continue;
+                const double shock=cover==FieldSite::Cover::Open ? 90. : 30.;
+                auto& until=unit.field_shock_until_[m.first];
+                if (until<=unit.time_) unit.field_loss_+=shock>=90. ? .02 : .005;
+                until=std::max(until,unit.time_+shock);
+                if (m.first==f.leader || m.first==f.partner) worst=std::max(worst,shock);
+            }
+            if (direct) {
+                f.site.roof_s=FieldSite::roof_time*.5;
+                unit.Event("field","roof damaged - repairs needed");
+            }
+            if (worst>0. && f.Active()) {
+                unit.ReleaseLiaison();
+                f.shaken_s=std::max(worst,f.shaken_s);
+                f.Pause(direct ? "Roof damaged - refit timber" : "Work interrupted by a nearby impact");
+                unit.Event(f.leader,f.note);
+            }
+        };
+        affect(*this);
+        if (works_peer_) affect(*works_peer_);
+    }
+
     const FieldParty& Party() const { return party_; }
     void RestoreField(const FieldSite& site) { party_.site = site; }
     double TakeRecovery() { const double reward = party_.recovery; party_.recovery = 0.; return reward; }
@@ -1865,6 +1932,7 @@ public:
         ShareWork();
         ReleaseLiaison();
         // A recall releases borrowed transport. Earned labour is retained.
+        party_.journey.Recall();
         party_.machine = party_.truck = false;
         party_.leader.clear();
         party_.partner.clear();
@@ -1912,7 +1980,7 @@ public:
         if (!f.Active()) {
             if (me->Place() != BodyPlace::Seated || me->Moving()) return "Board to collect kit and agree the detail";
             if (act == A::Abandon || act == A::Confirm) {
-                if (f.truck) return "Release the delivery first";
+                if (f.journey.Busy() || (works_peer_ && works_peer_->party_.journey.Busy())) return "Wait for the driver to return";
                 if (act == A::Abandon) { f.confirm = true; f.note = "Leave this camp behind?"; }
                 else {
                     if (f.site.joint && works_peer_) works_peer_->party_ = FieldParty{};
@@ -1976,10 +2044,13 @@ public:
             }
             return why.empty() ? "No free partner aboard - finish current drills first" : why;
         }
+        if (!CrewKnowsHostile().empty() && act!=A::Leave && act!=A::Enter) return "Recall - stay under cover or return";
         if (!f.together || me->Moving() || me->Place() != BodyPlace::Ground ||
             (me->View(Pose()).feet_enu - f.At(false)).HorizontalLength() > 2. || !InEarshot(role, f.partner)) return "Wait for both of you in earshot";
         if (act == A::Call && !ClearField(f.site.frame, true)) return "Lorry approach obstructed - shovel work only";
         if (act == A::Request && !ClearPlant(f.site.frame)) return "Machine access lost - use shovels";
+        if ((act==A::Call || act==A::Request) && works_peer_ && works_peer_->party_.journey.Busy())
+            return "Other crew still has the transport";
         if (act == A::Relief) {
             const auto why_not = InviteRelief();
             if (!why_not.empty()) return why_not;
@@ -1992,6 +2063,40 @@ public:
         }
         f = next;
         return {};
+    }
+
+    bool TransportClear(const Vec3& p) const {
+        const auto& t=world_.GetTerrain();
+        if ((p-Pose().origin).HorizontalLength()<6. ||
+            (works_peer_ && (p-works_peer_->Pose().origin).HorizontalLength()<6.)) return false;
+        const Vec3 q=party_.site.frame.ToBody(p);
+        if (q.x<5. && q.x>-5. && q.y>-3.5 && q.y<14.) return false;
+        const double h=t.HeightAt(p.x,p.y);
+        for (double dx:{-1.5,0.,1.5}) for (double dy:{-1.5,0.,1.5}) {
+            if (t.WaterAt(p.x+dx,p.y+dy) || t.ObstacleHeightAt(p.x+dx,p.y+dy)>.6 ||
+                std::abs(t.HeightAt(p.x+dx,p.y+dy)-h)>.65) return false;
+        }
+        return true;
+    }
+    bool DispatchTransport(bool plant) {
+        const auto& frame=party_.site.frame;
+        const Vec3 dock=frame.ToEnu({plant ? 5.85 : 4.,plant ? 8. : -6.,0.});
+        const Vec3 gate=frame.ToEnu({plant ? 27. : 22.,plant ? 8. : -6.,0.});
+        auto clear=[this](const Vec3& v){return TransportClear(v);};
+        auto& j=party_.journey;
+        // Find an actual access road, even for scenarios with no strategic road service.
+        // Detached works crews off the road muster on a surveyed patch in this district.
+        if (map_ground_) {
+            const auto look=frame.ToEnu({108.,0.,0.});
+            Vec3 road;
+            double width=0.;
+            if (map_ground_->NearestRoad(look.x,look.y,135.,road,width) &&
+                (road-gate).HorizontalLength()<152. && (road-gate).HorizontalLength()>=40. &&
+                j.Plan(dock,gate,road,plant,true,clear)) return true;
+        }
+        for (const Vec3& offset:{Vec3{128.,40.,0.},Vec3{106.,-64.,0.},Vec3{76.,0.,0.}})
+            if (j.Plan(dock,gate,frame.ToEnu(offset),plant,false,clear)) return true;
+        return false;
     }
 
     bool ClearPlant(const VehiclePose& frame) const {
@@ -2007,6 +2112,14 @@ public:
     }
     void StepField(double dt) {
         FieldParty& f = party_;
+        if (f.journey.Busy()) {
+            f.journey.Advance(dt,[&](const Vec3& v) { return TransportClear(v); });
+            if (f.journey.held_s>=30. && f.journey.state==FieldJourney::State::Inbound) {
+                f.journey.Recall();
+                f.machine=f.truck=false;
+                f.note="Access blocked - transport returning";
+            }
+        }
         if (!f.Active()) {
             if (f.site.marked) f.Tick(dt, 0., false);
             return;
@@ -2015,7 +2128,7 @@ public:
         const CrewMover* a = Mover(f.leader);
         const CrewMover* b = Mover(f.partner);
         if (!a || !b || !mate || !AtHalt() || SeatHolder(f.leader).empty() || !SeatHolder(f.partner).empty() ||
-            !CrewKnowsHostile().empty() || a->Stuck() || b->Stuck() || mate->IsBusy() || (f.met && mate->StaysAt() != f.Destination()) ||
+            (!CrewKnowsHostile().empty() && !(f.site.Roof() && f.place==4)) || a->Stuck() || b->Stuck() || mate->IsBusy() || (f.met && mate->StaysAt() != f.Destination()) ||
             (f.site.frame.origin - Pose().origin).HorizontalLength() > 100. ||
             (!a->Moving() && a->Place() == BodyPlace::Seated)) {
             StandDown("Recalled - work saved, Shift+F to board");
@@ -2025,6 +2138,7 @@ public:
             f.met = true;
             mate->StayAt(f.Destination());
         }
+        if (f.place==4 && f.task==FieldAct::Rest && !CrewKnowsHostile().empty()) f.Pause("Recall - stay under cover or return");
         const bool ready = f.met && !a->Moving() && !b->Moving() && a->Place() == BodyPlace::Ground &&
             b->Place() == BodyPlace::Ground && (a->View(Pose()).feet_enu - f.At(false)).HorizontalLength() <= 2. &&
             (b->View(Pose()).feet_enu - f.At(true)).HorizontalLength() <= 1. && InEarshot(f.leader, f.partner);
@@ -2042,14 +2156,16 @@ public:
             f.loan_here = !visitor->Moving() && visitor->Place() == BodyPlace::Ground &&
                 (visitor->View(works_peer_->Pose()).feet_enu - f.Meeting()).HorizontalLength() < 1.;
         }
-        if (f.machine && f.travel_s < f.trip_s && f.travel_s + dt >= f.trip_s - 20. &&
-            f.site.dig_s < 1500. && f.travel_s < f.trip_s - 20. && !ClearPlant(f.site.frame)) {
-            f.machine = false;
-            f.Pause("Approach blocked - operator turned back");
-        }
         const FieldAct prior = f.task;
         const double old_elapsed = f.elapsed_s;
         f.Tick(dt, std::clamp(std::min(SeatSpeed(f.leader), SeatSpeed(f.partner)) / NeedsFactor(), .35, 1.5), ready);
+        if ((prior==A::Call && f.truck) || (prior==A::Request && f.machine)) {
+            if (!DispatchTransport(f.machine)) {
+                f.machine=f.truck=false;
+                f.site.issued=f.site.plant_s>0.;
+                f.Pause("Route blocked - driver declined");
+            }
+        }
         // O3 scenes follow actual shared working time. No future lines survive a pause.
         if ((prior == A::PostFirst || prior == A::PitFirst) && ready) {
             const bool post = prior == A::PostFirst;
@@ -4925,6 +5041,11 @@ private:
     // (a dummy looks like a silent battery) and the movers on the session's roads, a column or convoy on the move as one,
     // the rest as parked vehicles. A mover put out of action stays where it is, seen as parked vehicles.
     void PerceiveGroundMovers(airwar::PerceptionFeed& pf) {
+        // Existing sightings age normally. Only fresh visual contact changes.
+        if (!field_objects_.empty() || party_.site.marked || (works_peer_ && works_peer_->party_.site.marked)) {
+            RefreshFieldContacts(pf,*this,"home:");
+            if (works_peer_) RefreshFieldContacts(pf,*works_peer_,"other:");
+        }
         if (percep_dummies_.empty()) {
             for (std::size_t k = 0; k < def_.prepared.dummies.size(); ++k) {
                 const Vec3& at = def_.prepared.dummies[k].position;
@@ -12753,6 +12874,8 @@ private:
     // against the reference tier's: 1 for a trained one).
     double PlotterSpeed() const { return SeatSpeed(console_.post_plotter); }
     double SeatSpeed(const std::string& station) const {
+        const auto hurt=field_shock_until_.find(station);
+        if (hurt!=field_shock_until_.end() && hurt->second>time_) return .35;
         for (std::size_t i = 0; i < crew_.size(); ++i) {
             if (crew_[i].Role() != station) continue;
             if (const SkillTier* t = SkillOf(def_.crew[i])) return t->wheel_rate_factor;
@@ -13744,6 +13867,9 @@ private:
     double own_fire_seen_s_ = -1.0;            // the fire lamps lit since (< 0: none burning)
     // ---- The crew's bodies out of their seats (crew_mobility.hpp).
     FieldParty party_;
+    double field_loss_ = 0.;
+    std::map<std::string,double> field_shock_until_;
+    std::map<std::string,std::uint64_t> field_objects_;
     ScenarioRunner* works_peer_ = nullptr;  // lifetime paired by BatteryLink or MissionSession
     std::string loaned_;
     Vec3 visit_at_;
@@ -13767,6 +13893,7 @@ private:
             if (def_.vehicle.Seat(c.Role()) == nullptr) continue;
             CrewMover m(&def_.vehicle, c.Role());
             m.SetSeatTimes(stand_s, sit_s);
+            m.SetLocalDetour([this](const Vec3& a,const Vec3& b) { return party_.site.AroundCut(a,b); });
             if (def_.nav) {  // his long walks by the district's foot ways (roadmap G2.4)
                 std::shared_ptr<const nav::SessionNav> roads = def_.nav;
                 m.SetFootRoute([roads](const Vec3& a, const Vec3& b) {

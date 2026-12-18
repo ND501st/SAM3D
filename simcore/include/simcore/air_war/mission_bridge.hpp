@@ -1075,6 +1075,7 @@ private:
         const double lethal = tune.Get("scenario.bomb_lethal_m") * (a.helicopter ? 0.6 : 1.0);
         const double pk = (a.helicopter ? tune.Get("scenario.rocket_pk_vehicle") : tune.Get("scenario.bomb_pk_vehicle")) *
                           std::min(1.5, std::max(0.2, a.strike_power * 2.0));
+        r.FieldImpact(imp.where,lethal);
         if (imp.opp <= 0 || imp.fire.contact < 0) delivered_ = true;
         bool hit = false;
         bool burnt = false;
@@ -1190,6 +1191,7 @@ private:
         const PassEffect eff = GunPassEffect(f.pass, cls, moving, f.under_fire, night_eye, tune);
         const double u = OppDraw(opp_seed_, f.aircraft, static_cast<std::uint64_t>(n), 40, 0);
         const bool hit = kind >= 0 && u < eff.kill;
+        if (hit) r.FieldImpact(f.aim,tune.Get("scenario.bomb_lethal_m")*.5);
         const bool burnt = hit && OppDraw(opp_seed_, f.aircraft, static_cast<std::uint64_t>(n), 41, 0) < eff.catastrophic;
         const std::string how = IsRocketPass(f) ? "rocket pass" : "gun run";
         int kills = 0;

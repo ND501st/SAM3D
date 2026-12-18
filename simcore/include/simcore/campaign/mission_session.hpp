@@ -361,9 +361,10 @@ public:
         if (campaign_) FollowReturns(false);
         if (campaign_) FollowAim(false);
         if (needs_on_) {
-            const double lift = runner_->TakeRecovery() + (osa_ ? osa_->TakeRecovery() : 0.);
-            if (lift > 0.) {
-                crew_needs_.morale = std::min(1., crew_needs_.morale + lift);
+            const double lift = runner_->TakeRecovery() + (osa_ ? osa_->TakeRecovery() : 0.)
+                              - runner_->TakeFieldLoss() - (osa_ ? osa_->TakeFieldLoss() : 0.);
+            if (lift != 0.) {
+                crew_needs_.morale = std::clamp(crew_needs_.morale + lift,0.,1.);
                 ApplyNeeds();
             }
             StepNeeds();

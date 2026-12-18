@@ -18,8 +18,8 @@
     },
     {
       "id": "orbit", "title": "Turn the camera", "done_when": ["ui:orbit"],
-      "lines": ["Hold the right mouse button and move the mouse: the camera turns round the vehicle."],
-      "hint": "Right mouse button + move the mouse."
+      "lines": ["Move the mouse to look around the vehicle. Keep both buttons up."],
+      "hint": "Move the mouse."
     },
     {
       "id": "zoom", "title": "Closer and further", "done_when": ["ui:zoom"],
@@ -57,8 +57,8 @@
     },
     {
       "id": "free", "title": "F11: a free camera", "done_when": ["view:F11"],
-      "lines": ["Press F11 and fly: W A S D, Q down, E up, Shift faster, right mouse to look. (W A S D drive the vehicle in every other view.)"],
-      "hint": "F11, then W A S D Q E, right mouse."
+      "lines": ["Press F11 and fly: W A S D, Q down, E up, Shift faster, move the mouse to look. (W A S D drive the vehicle in every other view.)"],
+      "hint": "F11, then W A S D Q E. Move the mouse to look."
     },
     {
       "id": "back", "title": "F2: back to your vehicle", "done_when": ["view:F2"],

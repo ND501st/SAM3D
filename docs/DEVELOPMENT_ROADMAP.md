@@ -693,8 +693,10 @@ At a halt a pair can brief, raise a post shelter, dig, receive a timber load, fi
 play dominoes or matches, and return. The campaign carries the site across checkpoints.
 In Shared halt the O3 crew briefing feeds a local work sheet. A member of the other vehicle's
 crew visits to sign for timber and machine time. Either crew can continue the work after relief.
-The mapped dugout has a ramp and a furnished interior. The full schedule, pooled transport,
-route planning and simultaneous building by networked crews remain open.
+The mapped dugout has a ramp, a furnished interior and occupancy effects for observation and
+impacts. Local deliveries follow surveyed routes. The pair move through each job with procedural
+gestures. The full schedule, shared depot supply, longer journeys and simultaneous building by
+networked crews remain open.
 
 The battery's day: watch, sleep, meals, maintenance, repairs, reloads, digging, wire, briefings, training, guard and
 recreation, each holding people and equipment away from readiness; scheduled by the battery commander, broken into by
