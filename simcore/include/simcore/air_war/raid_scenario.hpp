@@ -293,7 +293,7 @@ struct RaidManifest {
     std::vector<RaidNeighbour> neighbours;
     // The package against the neighbours' radars and optics (resolve.hpp's rule).
     double sead_supp = 0.0;    // PackageSuppression
-    double jam = 0.0;          // attrition.jamming with a jammer, else 0
+    double jam = 0.0;          // upper bound for a neighbour, legacy saves keep the flat modifier
     double airmanship = 0.5;   // PackageAirmanship
     bool night = false;
     bool poor_weather = false;
@@ -1040,7 +1040,7 @@ public:
             }
         }
         m.sead_supp = PackageSuppression(p, c.Staff(), tune);
-        m.jam = p.Has(FlightRole::Jammer) ? tune.Get("attrition.jamming") : 0.0;
+        m.jam = (!d.legacy_package_jamming || p.Has(FlightRole::Jammer)) ? tune.Get("attrition.jamming") : 0.0;
         m.airmanship = PackageAirmanship(p, c.Staff());
         m.night = p.part == DayPart::Night;
         m.poor_weather = c.WeatherNow() == Weather::Poor;

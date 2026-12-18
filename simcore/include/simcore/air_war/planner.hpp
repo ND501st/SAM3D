@@ -1435,14 +1435,15 @@ private:
     double ExpectedLosses(const Package& p, const IntelEntry& target, double* main_loss) const {
         const TuningTable& tune = Tune();
         const int sead = p.Count(FlightRole::Sead);
-        const bool jam = p.Has(FlightRole::Jammer);
+        const bool has_support = p.Has(FlightRole::Jammer);
         const Weather w = c_->WeatherAt(p.tot_h);
         const Officer* so = SeadOfficer();
         const double sead_skill = so != nullptr ? so->Effective(so->def.skills.sead) : 0.4;
         double total = 0.0, main = 0.0;
         const bool routed = Mode() >= 1;
-        for (const Flight& fl : p.flights) {
-            if (fl.role == FlightRole::Jammer && !fl.route.empty() && fl.route.front().tag == "entry" &&
+        for (std::size_t fi = 0; fi < p.flights.size(); ++fi) {
+            const Flight& fl = p.flights[fi];
+            if (fl.role == FlightRole::Jammer && fl.route.size() > 1 && fl.route.front().tag == "entry" &&
                 fl.route[1].tag == "orbit") {
                 continue;  // stand-off: out of reach
             }
@@ -1475,9 +1476,14 @@ private:
                 if (optical && w == Weather::Poor) env *= tune.Get("attrition.poor_weather");
                 const double supp = sead > 0 ? tune.Get("attrition.sead_suppression") * std::min(1.0, sead / 2.0) * (0.6 + 0.4 * sead_skill) : 0.0;
                 const double engaged = fl.count > 0 ? EngagedAircraft(th->threat_channels, th->function, fl.count) / static_cast<double>(fl.count) : 1.0;
+                double jam = 0.0;
+                if (!optical && chord > 0.0 && (has_support || !a->self_jammer_em.empty())) {
+                    jam = tune.Get("attrition.jamming") *
+                          PassInterference(*c_->data, p, fi, *a, th->pos, PlannedPassTime(fl, th->pos)).loss;
+                }
                 per += th->Live() * spread * engaged *
                        PassKillChance(th->threat_lethality, chord, ring, fl.profile, a->helicopter, th->threat_low, th->threat_medium,
-                                      th->threat_radar, supp, jam ? tune.Get("attrition.jamming") : 0.0, env, a->evasion, tune, masked);
+                                      th->threat_radar, supp, jam, env, a->evasion, tune, masked);
             }
             const bool attacks = fl.role == FlightRole::Strike || fl.role == FlightRole::Dead || fl.role == FlightRole::Helicopter;
             if (attacks && !target.IsThreat() && !target.ghost) {

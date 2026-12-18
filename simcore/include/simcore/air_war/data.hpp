@@ -29,6 +29,7 @@
 #include "simcore/command/own_air.hpp"
 #include "simcore/console_data.hpp"
 #include "simcore/country_map.hpp"
+#include "simcore/em/data.hpp"
 #include "simcore/geo.hpp"
 #include "simcore/json.hpp"
 #include "simcore/light.hpp"
@@ -3236,6 +3237,9 @@ inline bool LoadTheatreJson(const std::string& text, TheatreDef& out, std::strin
 struct AirWarData {
     TheatreDef theatre;
     FactionDef faction;
+    em::EmLibrary air_ew;  // the same jammer definitions used when a raid is played
+    std::size_t legacy_jamming_actions = 0;  // prefix recorded before per-receiver interference
+    bool legacy_package_jamming = false;     // active only while replaying that prefix
     std::vector<QuirkDef> quirks;
     TuningTable tuning;
     WeaponsDef weapons;  // empty: every type strikes by its strike_power (the model before the weapons)
@@ -3287,6 +3291,21 @@ inline bool LoadAirWarData(const std::string& data_dir, const std::string& theat
     d.data_dir = data_dir;
     if (!LoadTheatreFile(data_dir + "/" + theatre_file, d.theatre, error)) return false;
     if (!LoadFactionFile(data_dir + "/" + faction_file, d.faction, error)) return false;
+    for (const std::string& file : d.faction.em_libraries) {
+        const em::EmLoadResult result = em::LoadEmLibraryFile(data_dir + "/" + file, d.air_ew);
+        if (!result.ok) {
+            if (error != nullptr) *error = result.error;
+            return false;
+        }
+    }
+    for (const AircraftType& type : d.faction.aircraft) {
+        for (const std::string* fit : {&type.standoff_jammer_em, &type.self_jammer_em}) {
+            if (!fit->empty() && d.air_ew.Jammer(*fit) < 0) {
+                if (error != nullptr) *error = type.id + ": unknown aircraft jammer " + *fit;
+                return false;
+            }
+        }
+    }
     if (!LoadQuirksFile(data_dir + "/air_war/traits.json", d.quirks, error)) return false;
     if (!LoadTuningFile(data_dir + "/gameplay/air_war.json", d.tuning, error)) return false;
     if (std::ifstream(data_dir + "/gameplay/light.json").good() && !LoadLightValues(data_dir, "gameplay/light.json", d.light_file, error)) {

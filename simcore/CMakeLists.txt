@@ -106,6 +106,7 @@ add_executable(simcore_tests
   tests/test_ranges_history.cpp
   tests/test_instructor.cpp
   tests/test_air_war.cpp
+  tests/test_aircraft_jamming.cpp
   tests/test_packages_live.cpp
   tests/test_c2.cpp
   tests/test_c2_live.cpp

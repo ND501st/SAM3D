@@ -875,6 +875,33 @@ private:
         }
     }
 
+    // Only transmitters actually present and switched on can reach a neighbouring site.
+    double NeighbourInterference(ScenarioRunner& r, std::size_t i, const RaidNeighbour& nb) const {
+        if (d_->legacy_package_jamming || m_.jam <= 0.0) return m_.jam;
+        const auto* type = d_->faction.Aircraft(m_.aircraft[i].aircraft);
+        if (!type) return 0.0;
+        const auto relative = [&](std::size_t k) {
+            const Vec3 pos = state_[k].last_pos;
+            const double agl = r.GetWorld().Frame().AltitudeOf(pos) - r.GroundHeightAt(pos.x, pos.y);
+            return AboveSite(pos, agl, nb.enu);
+        };
+        const Vec3 target = relative(i);
+        CampaignLook search(*d_, target, false), track(*d_, target, true);
+        for (std::size_t k = 0; k < m_.aircraft.size(); ++k) {
+            const auto& source = m_.aircraft[k];
+            if (k != i && source.role != FlightRole::Jammer) continue;
+            if (!state_[k].seen || !r.TargetAlive(source.target_id)) continue;
+            if (r.Em() && !r.Em()->TargetJamming(source.target_id)) continue;
+            if (source.role == FlightRole::Jammer) {
+                const auto* carrier = d_->faction.Aircraft(source.aircraft);
+                if (carrier) search.Add(carrier->standoff_jammer_em, relative(k), 1, source.flight);
+            } else {
+                track.Add(type->self_jammer_em, target, 1, source.flight);
+            }
+        }
+        return m_.jam * std::max(search.Result(type->rcs_m2).loss, track.Result(type->rcs_m2).loss);
+    }
+
     void Engage(ScenarioRunner& r, std::size_t i, std::size_t j, const Vec3& step, double step_m) {
         const TuningTable& tune = d_->tuning;
         const RaidAircraft& a = m_.aircraft[i];
@@ -934,7 +961,7 @@ private:
         if (!radar && m_.night) env *= tune.Get("attrition.night");
         if (!radar && m_.poor_weather) env *= tune.Get("attrition.poor_weather");
         const double k = PassKillChance(nb.defence.lethality, chord, radius, a.profile, a.helicopter, nb.defence.low_cover,
-                                        nb.defence.medium_cover, radar, radar ? m_.sead_supp : 0.0, radar ? m_.jam : 0.0, env,
+                                        nb.defence.medium_cover, radar, radar ? m_.sead_supp : 0.0, radar ? NeighbourInterference(r, i, nb) : 0.0, env,
                                         Clamp01(a.evasion + 0.3 * (m_.airmanship - 0.5)), tune);
         if (k <= 0.0) return;
         Spend(ns, 1);

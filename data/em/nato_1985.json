@@ -75,6 +75,8 @@
   "jammers": [
     {
       "id": "nato_alq99_band8", "name": "AN/ALQ-99 class stand-off noise jammer, band 8 (4-7.8 GHz: the Osa's search radar band)", "technique": "barrage",
+      "max_effect_range_m": { "value": 160000, "source": "csis_gulf_1994_ew", "confidence": "low",
+                              "notes": "EF-111A game envelope. Table 5.3 reports up to 100 miles in the later Gulf War. Rounded and tapered for play. No universal equipment limit is implied." },
       "emitter": {
         "freq_hz": { "value": 5.9e9, "source": "nato_ew_refs (band 8: 4-7.8 GHz, centre)", "confidence": "medium" },
         "bandwidth_hz": { "value": 3.8e9, "source": "nato_ew_refs (band 8 width)", "confidence": "medium",

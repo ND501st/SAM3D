@@ -183,7 +183,6 @@ struct PackageRun {
     double airmanship = 0.5;
     double nerve = 0.5;
     int package_size = 1;
-    bool jam = false;
     bool begun = false;
     // The air battle (roadmap B8, air_fight.hpp): fought once, when the first strike flight reaches its fighter leg; the
     // strike flights it sent home and those that threw their stores off.
@@ -201,15 +200,7 @@ struct PackageRun {
     }
     // Where a flight is at `t_h` on its route (its last point past the end).
     static Vec3 PlaceOf(const Flight& fl, double t_h) {
-        if (fl.route.empty()) return Vec3{};
-        for (std::size_t i = 0; i + 1 < fl.route.size(); ++i) {
-            const RoutePoint& a = fl.route[i];
-            const RoutePoint& b = fl.route[i + 1];
-            if (t_h > b.t_h) continue;
-            if (t_h <= a.t_h || b.t_h <= a.t_h) return a.pos;
-            return a.pos + (b.pos - a.pos) * ((t_h - a.t_h) / (b.t_h - a.t_h));
-        }
-        return fl.route.back().pos;
+        return FlightPositionAt(fl, t_h);
     }
 };
 
@@ -319,7 +310,6 @@ public:
         run.rng = rng;
         run.out.package_id = p.id;
         run.out.truth_applied = true;
-        run.jam = p.Has(FlightRole::Jammer);
         run.supp_base = PackageSuppression(p, *c.staff, d.tuning);
         run.airmanship = PackageAirmanship(p, *c.staff);
         // The share of the package he will lose before turning back (phase two under hot_phase.mode 2, roadmap S5).
@@ -490,7 +480,8 @@ private:
         PackageOutcome& out = run.out;
         const AirWarData& d = *c.data;
         const AbstractAirFight fight(d);
-        const AbstractFightSetup setup = AbstractAirFight::SetupFor(d, p, c.awacs, c.weather, c.fighters, where);
+        AbstractFightSetup setup = AbstractAirFight::SetupFor(d, p, c.awacs, c.weather, c.fighters, where);
+        setup.fight_h = t_h;
         std::vector<int> alive(p.flights.size(), 0);
         for (std::size_t fi = 0; fi < p.flights.size(); ++fi) alive[fi] = std::max(0, p.flights[fi].count - p.flights[fi].lost);
         Rng fork = R().Fork(0xB8F16B47ull ^ static_cast<std::uint64_t>(p.id));
@@ -640,9 +631,11 @@ private:
                 if (radar && !emcon && run.routed) supp = std::max(supp, run.corridor_supp[oj]);
                 if (st.function < 1.0) env *= st.function;
                 if (!p.own_corridor.empty() && p.own_corridor_found) env *= OwnCorridorHold(p, st.pos, when_h);
+                const auto interference = radar && (!emcon || d.legacy_package_jamming)
+                    ? PassInterference(d, p, oi, *a, st.pos, when_h) : RadarInterference{};
                 const double k = PassKillChance(def.defence.lethality, chord, def.defence.radius_m, fl.profile, a->helicopter,
                                                 def.defence.low_cover, def.defence.medium_cover, radar, supp,
-                                                run.jam && radar ? tune.Get("attrition.jamming") : 0.0, env,
+                                                interference.loss * tune.Get("attrition.jamming"), env,
                                                 Clamp01(a->evasion + 0.3 * (run.airmanship - 0.5)), tune, masked);
                 if (k <= 0.0) continue;
                 run.engaged[oj] = true;

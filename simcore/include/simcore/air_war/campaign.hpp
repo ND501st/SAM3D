@@ -224,6 +224,7 @@ class AirCampaign {
 public:
     bool Init(const AirWarData& data, unsigned seed, std::string* error = nullptr) {
         data_ = data;
+        data_.legacy_package_jamming = data_.legacy_jamming_actions > 0;
         ground_.reset();
         rebuild_.Reset();
 
@@ -661,6 +662,8 @@ public:
             inbox_.push_back(r);
         }
         for (std::size_t i = 0; i < actions.size(); ++i) {
+            // Preserve the draws that led to an old checkpoint. New play uses the current model.
+            data_.legacy_package_jamming = i < data_.legacy_jamming_actions;
             const CampaignAction& a = actions[i];
             posture_ = a.posture;
             switch (a.kind) {
@@ -713,6 +716,7 @@ public:
                     break;
             }
         }
+        data_.legacy_package_jamming = false;
         return true;
     }
 

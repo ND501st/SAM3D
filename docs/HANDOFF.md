@@ -1,5 +1,10 @@
 # SAM3D — Handoff for the next AI model
 
+[Aircraft jamming](research/AIRCRAFT_JAMMING.md) now uses the assigned emitter and
+the receiver at each encounter. A campaign replay retains its original decisions up to
+the old checkpoint. Keep `legacy_jamming_actions` on the next save. Use the new
+aircraft jamming tests and both faction recordings when changing receiver estimates.
+
 [Campaign positions and watch](crew/CAMPAIGN_WORKS.md) links O3, O5, O7 and the field detail.
 The first Rebels halt includes a surveyed farm northwest of 21. Try the commander for the
 office, cache and barn release or the driver for a signed lane. Keep the temporary post under

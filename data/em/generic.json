@@ -93,6 +93,8 @@
 
   "jammers": [
     { "id": "generic_soj_barrage_c", "name": "Generic stand-off barrage jammer (C band)", "technique": "barrage",
+      "max_effect_range_m": 100000,
+      "notes": "SAM3D estimate for the generic support jammer used by the Yak-28PP. See docs/research/AIRCRAFT_JAMMING.md. No verified hardware maximum.",
       "emitter": { "freq_hz": 6.0e9, "bandwidth_hz": 500.0e6, "peak_power_w": 1500, "tx_loss_db": 1.0,
                    "antenna": { "gain_db": 15.0, "beamwidth_az_deg": 30, "beamwidth_el_deg": 30, "sidelobe_db": -20 } },
       "source": "PLACEHOLDER", "confidence": "estimate" },

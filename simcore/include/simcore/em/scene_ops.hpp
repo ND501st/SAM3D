@@ -183,6 +183,8 @@ inline double OneNoiseJammerToNoise(const EmScene& s, const JammerState& j, cons
     const Platform* jp = s.FindPlatform(j.platform_id);
     const EmitterState* je = s.FindEmitter(j.emitter_id);
     if (jp == nullptr || je == nullptr || !jp->alive || jp->id == rx.id) return 0.0;
+    const double weight = jd.NoiseWeight((jp->position - rx.position).Length());
+    if (weight <= 0.0) return 0.0;
     const double centre = je->freq_hz > 0.0 ? je->freq_hz : jd.emitter.waveform.freq_hz;  // a spot jammer may re-tune
     const double overlap = JammerBandOverlap(centre, jd.emitter.waveform.bandwidth_hz, freq_hz, bw_hz);
     if (overlap <= 0.0) return 0.0;
@@ -196,7 +198,7 @@ inline double OneNoiseJammerToNoise(const EmScene& s, const JammerState& j, cons
     const double eirp = EirpW(jd.emitter, WrapPi(az_back - je->pointing_az_rad), el_back - je->pointing_el_rad);
     const LinkLossResult loss = LinkLossCached(s, cache != nullptr ? *cache : s.paths, *jp, rx, freq_hz);
     const double pj = OneWayReceivedPowerW(eirp, g_rx, freq_hz, loss.range_m, loss.TotalOneWayDb()) * overlap;
-    return JammingToNoise(pj, noise_figure_db + extra_noise_db, bw_hz);
+    return JammingToNoise(pj * weight, noise_figure_db + extra_noise_db, bw_hz);
 }
 
 inline double NoiseJammingToNoise(const EmScene& s, const Platform& rx, const AntennaDef& rx_ant, double look_az,
