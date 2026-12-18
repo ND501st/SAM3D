@@ -268,8 +268,16 @@ void USimClutterRing::TickComponent(float DeltaTime, ELevelTick TickType, FActor
 	{
 		const auto* Runner = WorldSim->GetScenarioRunner();
 		const auto* Site = Runner ? &Runner->Party().site : nullptr;
-		const FVector Cut = Site && Site->marked && Site->dig_s >= 120. ?
+		FVector Cut = Site && Site->marked && Site->dig_s >= 120. ?
 			USimWorldSubsystem::EnuToUnreal(Site->Point(1)) : FVector::ZeroVector;
+		// LastCut is only a change key. Each newly opened vehicle lane
+		// invalidates the vegetation once, including under a stationary camera.
+		if (Runner)
+		{
+			const auto& Sites=Runner->LocalPositions();
+			if (Sites.farm.active) Cut.Z+=.25;
+			for (const auto& Stand:Sites.stands) if (Stand.Depth()>0.) Cut.Z+=1.;
+		}
 		if (Cut != LastCut)
 		{
 			LastCut = Cut;
@@ -428,6 +436,25 @@ void USimClutterRing::Apply(const FSimClutterBuild& Build)
 	const double T0 = FPlatformTime::Seconds();
 	const TArray<TArray<FTransform>>& Xf = Build.Xf;
 	const TArray<TArray<float>>& Data = Build.Data;
+	const auto* WorldSim = GetWorld()->GetSubsystem<USimWorldSubsystem>();
+	const auto* Runner = WorldSim ? WorldSim->GetScenarioRunner() : nullptr;
+	const auto* Site = Runner ? &Runner->Party().site : nullptr;
+	const bool bPersonnel=Site && Site->marked && Site->dig_s>=120.;
+	struct FOpening { simcore::VehiclePose Centre; double HalfWidth,HalfLength; };
+	TArray<FOpening> Openings;
+	if (Runner)
+	{
+		const auto& Sites=Runner->LocalPositions();
+		const auto Centre=Link->GroundPoint(Build.East,Build.North,0.);
+		if (Sites.farm.Near(Centre,Rules->ring_m+50.))
+		{
+			Openings.Add(FOpening{simcore::Farmstead::Barn(),5.7,12.});
+			Openings.Add(FOpening{simcore::Farmstead::House(),4.1,5.});
+		}
+		for (const auto& Stand:Sites.stands)
+			if (Stand.Depth()>0. && (Stand.point-Centre).HorizontalLength()<Rules->ring_m+30.)
+				Openings.Add(FOpening{Stand.Frame(),7.7,16.4});
+	}
 	for (int32 K = 0; K < Parts.Num() && K < Xf.Num(); ++K)
 	{
 		UInstancedStaticMeshComponent* Ism = Parts[K];
@@ -440,18 +467,27 @@ void USimClutterRing::Apply(const FSimClutterBuild& Build)
 		{
 			continue;
 		}
-		const auto* WorldSim = GetWorld()->GetSubsystem<USimWorldSubsystem>();
-		const auto* Runner = WorldSim ? WorldSim->GetScenarioRunner() : nullptr;
-		const auto* Site = Runner ? &Runner->Party().site : nullptr;
-		if (Site && Site->marked && Site->dig_s >= 120.)
+		if (bPersonnel || !Openings.IsEmpty())
 		{
 			TArray<FTransform> Outside;
 			TArray<float> Colour;
 			const bool bCustom = bTinted && K < Data.Num() && Data[K].Num() == Xf[K].Num()*3;
 			for (int32 I=0; I<Xf[K].Num(); ++I)
 			{
-				const auto Local = Site->frame.ToBody(USimWorldSubsystem::UnrealToEnu(Xf[K][I].GetLocation()));
-				if (FMath::Abs(Local.x)<2.1 && Local.y>3.9 && Local.y<11.4) continue;
+				const auto Point=USimWorldSubsystem::UnrealToEnu(Xf[K][I].GetLocation());
+				if (bPersonnel)
+				{
+					const auto Local=Site->frame.ToBody(Point);
+					if (FMath::Abs(Local.x)<2.1 && Local.y>3.9 && Local.y<11.4) continue;
+				}
+				bool bInside=false;
+				for (const auto& Area:Openings)
+				{
+					if (FMath::Abs(Point.x-Area.Centre.origin.x)>19. || FMath::Abs(Point.y-Area.Centre.origin.y)>19.) continue;
+					const auto Q=Area.Centre.ToBody(Point);
+					if (FMath::Abs(Q.x)<Area.HalfWidth && FMath::Abs(Q.y)<Area.HalfLength) { bInside=true; break; }
+				}
+				if (bInside) continue;
 				Outside.Add(Xf[K][I]);
 				if (bCustom) Colour.Append(Data[K].GetData()+I*3,3);
 			}
