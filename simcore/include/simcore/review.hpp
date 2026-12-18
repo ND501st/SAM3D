@@ -434,16 +434,20 @@ public:
                "Enemy collection service · fix uncertainty " + N(sigma) + " m\nNo individual receiver or transcript modelled",
                {target.id, &target.pos}, {}, {radar ? "Enemy ELINT" : "Enemy COMINT", nullptr});
     }
-    void Jam(const Package& p, const airwar::ObjectState& site, double h) override {
-        for (std::size_t j = 0; j < p.flights.size(); ++j) {
-            const auto& f = p.flights[j];
-            if (f.role != airwar::FlightRole::Jammer) continue;
-            const auto at = f.route.empty() ? Vec3{} : airwar::PackageRun::PlaceOf(f, h);
-            Signal(h, "jamming", Element(p.id, j), site.id, f.callsign + " → " + site.id,
-                   p.name + " · " + f.aircraft + "\nPackage jamming modifier applied to radar engagement",
-                   {f.callsign, f.route.empty() ? nullptr : &at}, {site.id, &site.pos});
-            break;
-        }
+    void Jam(const Package& p, const airwar::ObjectState& site, double h, const airwar::RadarInterference& effect) override {
+        // Display precision is one percentage point. Never invent an origin for a legacy package bonus.
+        if (effect.flight < 0 || effect.loss < 0.005) return;
+        const auto j = static_cast<std::size_t>(effect.flight);
+        if (j >= p.flights.size()) return;
+        const auto& f = p.flights[j];
+        const auto at = airwar::PackageRun::PlaceOf(f, h);
+        const auto kind = f.role == airwar::FlightRole::Jammer ? "Support" : "Self-protection";
+        Signal(h, "jamming", Element(p.id, j), site.id, f.callsign + " → " + site.id,
+               p.name + " · " + f.aircraft + "\n" + kind + " · " + N(effect.range_m) + " m slant range" +
+               "\nEstimated detection loss " + N(effect.loss * 100.0) + " percentage points · " +
+               N(10.0 * std::log10(effect.jn)) + " dB J/N" +
+               (effect.jn > effect.strongest_jn ? " · strongest source shown" : ""),
+               {f.callsign, &at}, {site.id, &site.pos});
     }
     void Intercept(const Package& p, const airwar::RearServices& rear, const airwar::ScrambleOffer& offer,
                    const airwar::AbstractFightResult& fight, const Vec3& at, double h) override {
@@ -628,7 +632,23 @@ public:
                 if (radar.on_jam) source = radar.jam_jammer_id;
                 else {
                     int count = 0;
-                    for (const auto& j : scene.jammers) if (j.on && j.silent_until_s <= scene.time_s) { source = j.id; ++count; }
+                    const auto& rd = scene.lib.radars[static_cast<std::size_t>(radar.def_index)];
+                    const auto* receiver = scene.FindEmitter(radar.emitter_id);
+                    const double freq = receiver && receiver->freq_hz > 0.0 ? receiver->freq_hz : rd.emitter.waveform.freq_hz;
+                    for (const auto& j : scene.jammers) {
+                        if (!j.on || j.silent_until_s > scene.time_s || j.platform_id == p->id) continue;
+                        const auto* carrier = scene.FindPlatform(j.platform_id);
+                        const auto* tx = scene.FindEmitter(j.emitter_id);
+                        if (!carrier || !carrier->alive || !tx) continue;
+                        const auto& jd = scene.lib.jammers[static_cast<std::size_t>(j.def_index)];
+                        if (jd.technique != em::JamTechnique::Spot && jd.technique != em::JamTechnique::Barrage) continue;
+                        if (jd.NoiseWeight((carrier->position - p->position).Length()) <= 0.0) continue;
+                        const auto& wave = jd.emitter.waveform;
+                        const double centre = tx->freq_hz > 0.0 ? tx->freq_hz : wave.freq_hz;
+                        if (em::JammerBandOverlap(centre, wave.bandwidth_hz, freq, rd.RxBandwidthHz()) <= 0.0) continue;
+                        source = j.id;
+                        ++count;
+                    }
                     if (count != 1) source = -1;
                 }
             }
@@ -640,7 +660,7 @@ public:
             const auto src = tx ? project(tx->position) : Vec3{};
             Signal(h, "jamming", station, {}, name + (source ? " · interference" : " · no measured interference"),
                    !source ? "No current look above the display threshold" :
-                   N(noise) + " dB J/N" + (radar.on_jam ? " · tracking jammer" : tx ? " · sole active source" : " · aggregate"),
+                   N(noise) + " dB J/N" + (radar.on_jam ? " · tracking jammer" : tx ? " · sole in-band source" : " · aggregate"),
                    {tx ? tx->name : source ? "Unresolved" : "", tx ? &src : nullptr}, {name, &dst});
         }
         for (const auto& esm : scene.esm) {

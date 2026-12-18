@@ -535,6 +535,7 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
     Put(root, "damage_mode", Num(c.Data().tuning.Get("damage.mode")));
     Put(root, "light_mode", Num(c.Data().tuning.Get("light.mode")));
     Put(root, "radio_mode", Num(c.Data().tuning.Get("radio.mode")));
+    Put(root, "legacy_jamming_actions", Num(static_cast<double>(c.Data().legacy_jamming_actions)));
     Put(root, "air_fight_mode", Num(c.Data().tuning.Get("air_fight.mode")));
     Put(root, "learning_mode", Num(c.Data().tuning.Get("learning.mode")));
     Put(root, "weather_mode", Num(c.Data().tuning.Get("weather.mode")));
@@ -823,6 +824,13 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
     data.tuning.values["damage.mode"] = damage_mode;
     data.tuning.values["light.mode"] = light_mode;
     ApplyLightMode(data);
+    // Replaying a legacy seed must reproduce the package selections and RNG draws that made its actions.
+    const double old_actions = r.Number(root, "legacy_jamming_actions", static_cast<double>(actions.size()));
+    if (old_actions < 0.0 || old_actions > static_cast<double>(actions.size()) || old_actions != std::floor(old_actions)) {
+        if (error != nullptr) *error = "invalid legacy_jamming_actions";
+        return false;
+    }
+    data.legacy_jamming_actions = static_cast<std::size_t>(old_actions);
     data.tuning.values["air_fight.mode"] = air_fight_mode;
     data.tuning.values["learning.mode"] = learning_mode;
     data.tuning.values["weather.mode"] = weather_mode;

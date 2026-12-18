@@ -404,7 +404,7 @@ private:
     }
 
     bool LoadJammer(const json::Value& v, const std::string& path, EmLibrary& lib) {
-        if (!Keys(v, path, {"id", "name", "technique", "emitter", "rgpo_walk_mps", "rgpo_max_m", "rgpo_off_s",
+        if (!Keys(v, path, {"id", "name", "technique", "emitter", "max_effect_range_m", "rgpo_walk_mps", "rgpo_max_m", "rgpo_off_s",
                             "rgpo_js_needed_db", "retune_s", "false_targets", "false_spacing_m", "false_jn_needed_db",
                             "synchronous", "source", "confidence", "notes"})) {
             return false;
@@ -425,6 +425,8 @@ private:
         d.emitter.kind = EmitterKind::Jammer;
         d.emitter.scan = ScanKind::Fixed;
         if (!LoadEmitter(*em, Join(path, "emitter"), d.emitter)) return false;
+        if (!Val(v, path, "max_effect_range_m", d.max_effect_range_m, false)) return false;
+        if (d.max_effect_range_m < 0.0) return Fail(Join(path, "max_effect_range_m"), "must be nonnegative");
         if (!Val(v, path, "rgpo_walk_mps", d.rgpo_walk_mps, false) || !Val(v, path, "rgpo_max_m", d.rgpo_max_m, false) ||
             !Val(v, path, "rgpo_off_s", d.rgpo_off_s, false) || !Val(v, path, "rgpo_js_needed_db", d.rgpo_js_needed_db, false))
             return false;

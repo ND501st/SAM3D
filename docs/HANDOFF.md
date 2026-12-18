@@ -1,5 +1,10 @@
 # SAM3D — Handoff for the next AI model
 
+[Aircraft jamming](research/AIRCRAFT_JAMMING.md) now uses the assigned emitter and
+the receiver at each encounter. A campaign replay retains its original decisions up to
+the old checkpoint. Keep `legacy_jamming_actions` on the next save. Use the new
+aircraft jamming tests and both faction recordings when changing receiver estimates.
+
 [Campaign review](campaign/14_REVIEW.md) covers the external viewer, capture switches and
 checks. Launch the new Unreal build with `-SimReview` for a local file. Preserve the
 `parking_mode` replay switch when merging. The recording contains objective truth and must stay

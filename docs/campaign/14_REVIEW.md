@@ -1,5 +1,12 @@
 # Pannonia campaign review
 
+The [aircraft jamming model](../research/AIRCRAFT_JAMMING.md) records the contributor
+at the time of the pass. Select the signal to see slant range, total interference relative to
+receiver noise and the estimated loss of detection probability in percentage points.
+If several sources overlap, the line points to the strongest. Self-protection marks the
+carrier. The map omits changes below half a percentage point and old package bonuses
+with no measured source. Older exported logs still show what their original build recorded.
+
 Campaign review is an offline after-action map. It reads the record of both sides. It does not
 publish hidden state to players, the game HUD, command posts or the AI. Treat recordings as
 spoilers. They can contain the players' orders, calls, locations and the opposition's plans.

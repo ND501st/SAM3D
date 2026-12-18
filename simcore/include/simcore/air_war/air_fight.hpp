@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "simcore/air_war/air_combat.hpp"
+#include "simcore/air_war/aircraft_jamming.hpp"
 #include "simcore/air_war/data.hpp"
 #include "simcore/air_war/front_line.hpp"
 #include "simcore/air_war/state.hpp"
@@ -88,6 +89,8 @@ inline std::vector<double> SpreadFighterCover(double front, const std::vector<do
 
 // What the fight knows of the package's day.
 struct AbstractFightSetup {
+    Vec3 sector;  // representative receiver for ground control in this abstract fight
+    double fight_h = 0.0;
     int available = -1;
     std::string regiment;
     std::string fit;
@@ -139,6 +142,8 @@ public:
                                        const Vec3& at) {
         AbstractFightSetup s;
         const FrontDef* front = d.theatre.FrontFor(d.faction.front);
+        s.sector = at;
+        s.fight_h = p.tot_h;
         s.friendly_fighters = cover.At(at, front != nullptr ? front->friendly_fighters : 0.0);
         s.awacs = AwacsControlsFighters(d) ? std::clamp(awacs_share, 0.0, 1.0) : 0.0;
         s.night = p.part == DayPart::Night;
@@ -221,7 +226,22 @@ public:
         }
         // Our GCI jammed: a green pilot who loses his controller does as his doctrine says (goes home), and the surprise
         // is gone.
-        const bool jammed = p.Has(FlightRole::Jammer) && r.Chance(f_->a0_gci_jammed);
+        // There is no individual GCI site in this fight. Estimate loss of the search picture
+        // at the encounter, using a reference contact along the bearing to the package objective.
+        double disruption = p.Has(FlightRole::Jammer) ? 1.0 : 0.0;
+        if (!d_->legacy_package_jamming && disruption > 0.0) {
+            disruption = 0.0;
+            const int index = d_->air_ew.Radar("generic_search_c");
+            if (index >= 0) {
+                const auto& ref = d_->air_ew.radars[static_cast<std::size_t>(index)].calibration;
+                const double az = AzimuthOf(p.target_pos - s.sector);
+                const Vec3 contact{ref.range_m * std::sin(az), ref.range_m * std::cos(az), ref.target_altitude_m};
+                CampaignLook look(*d_, contact, false);
+                AddStandOff(look, *d_, p, s.sector, s.fight_h, &alive);
+                disruption = look.Result(ref.rcs_m2).loss;
+            }
+        }
+        const bool jammed = disruption > 0.0 && r.Chance(f_->a0_gci_jammed * disruption);
         if (jammed) {
             for (Fighter& x : ours) {
                 if (ours_->OnControlLost(ours_->skill) == "abort" && r.Chance(f_->a0_green_home)) x.alive = false;

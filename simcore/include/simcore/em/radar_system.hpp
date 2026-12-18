@@ -482,8 +482,9 @@ inline void RunSearchRadar(const EmScene& s, RadarWork& w, RadarState& r, const 
         const double az_j = AzimuthFromTo(p.position, jp->position);
         if (!InSweep(e.sweep_start_az_rad, e.swept_rad, az_j, half_bw)) continue;
         const AntennaDef ant = BeamAntenna(d.emitter, beam);
-        const double jn = NoiseJammingToNoise(s, p, ant, az_j, beam.centre_rad, e.freq_hz, d.RxBandwidthHz(),
-                                              d.noise_figure_db, 0.0, &r.paths);
+        // A different in-band transmitter must not put a strobe on this jammer's bearing.
+        const double jn = OneNoiseJammerToNoise(s, j, p, ant, az_j, beam.centre_rad, e.freq_hz, d.RxBandwidthHz(),
+                                                 d.noise_figure_db, 0.0, &r.paths);
         if (jn <= 0.0 || LinearToDb(jn) < d.strobe_jn_threshold_db) continue;
         JamStrobe st;
         st.time_s = s.time_s;

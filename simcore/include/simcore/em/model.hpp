@@ -12,6 +12,7 @@
 // trackers, fusion, doctrine or UI logic.
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -232,6 +233,14 @@ struct JammerDef {
     std::string name;
     JamTechnique technique = JamTechnique::Barrage;
     EmitterDef emitter;  // waveform.freq_hz/bandwidth_hz = the jammed band; power and antenna
+    // Optional gameplay envelope for effective interference. Passive reception of an emission is separate.
+    double max_effect_range_m = 0.0;
+    double NoiseWeight(double range_m) const {
+        if (max_effect_range_m <= 0.0) return 1.0;
+        // Keep the link budget inside the envelope, taper power smoothly over its last fifth.
+        const double x = std::clamp(5.0 * (1.0 - range_m / max_effect_range_m), 0.0, 1.0);
+        return x * x * (3.0 - 2.0 * x);
+    }
     double rgpo_walk_mps = 150.0;    // > 0: walks the gate out (delayed); < 0: walks it in (leading)
     double rgpo_max_m = 2500.0;
     double rgpo_off_s = 3.0;         // jammer silent after a walk-off, dragging the gate onto nothing
