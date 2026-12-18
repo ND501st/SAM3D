@@ -360,6 +360,13 @@ void ASimEntityActor::Tick(float DeltaSeconds)
 #endif
 		FVector At = Sim->GetRenderLocation(*State);
 		FRotator Facing = State->Rotation;
+		// The flight line samples bare terrain. MapData raises the taxiway
+		// and stands by 25 cm, and the runway by 30 cm. Fade the small
+		// visual offset with the gear as the aircraft leaves the pavement.
+		if (State->bFlightLine && State->GearExtension > 0.)
+		{
+			At.Z += 25. * State->GearExtension;
+		}
 		if (State->bIsGround)
 		{
 			RoadPose.Sample(At, Facing.Yaw, State->SimTimeSeconds, Sim->GetRenderTimeSeconds(), Sim->IsSimPaused() || Sim->IsMirrorOnly());
