@@ -481,6 +481,8 @@ struct BatteryPosture {
     bool field_program = false;
     int field_order = 0;  // 0 on the road, 1 inspect only, 2..5 the authorised design
     bool field_labour = false;
+    bool field_supply = false;
+    int field_used = 0;
     double relocate_every_h = 0.0;   // 0: stays where it is
     bool fight_silent = false;       // the battery's radars stay silent; fights by the TV on the PU-12's designations
 };

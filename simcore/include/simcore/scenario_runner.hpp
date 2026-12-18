@@ -342,7 +342,7 @@ public:
         UpdateTransmit();
         console_.panel.ReleaseMomentaries();
         for (CrewMember& c : crew_) {
-            if (!SeatHolder(c.Role()).empty()) continue;  // a player sits there
+            if (!SeatHolder(c.Role()).empty() || Sleeping(c.Role())) continue;
             c.Update(dt, console_.panel, &console_.equipment);
         }
         player_.Update(dt);
@@ -848,11 +848,25 @@ public:
             if (stand.cover<.06 || (stand.point-def_.unit_position).HorizontalLength()>4500.) continue;
             em::ViewWork k;
             k.position=stand.point;
-            k.ground=GroundEnu(k.position.x,k.position.y);
+            k.ground=GroundPointInFrame(world_.Frame(),k.position.x,k.position.y,
+                                        world_.GetTerrain().HeightAt(k.position.x,k.position.y));
             k.heading_deg=stand.heading;
             k.emplacement=true;
             k.nets=stand.screen>.25;
             out.push_back(k);
+        }
+        const auto& farm=LocalPositions().farm;
+        if (farm.Near(def_.unit_position,1800.)) {
+            for (const auto& frame:{Farmstead::Barn(),Farmstead::House()}) {
+                em::ViewWork k;
+                k.position=frame.origin;
+                k.ground=GroundPointInFrame(world_.Frame(),k.position.x,k.position.y,
+                                            world_.GetTerrain().HeightAt(k.position.x,k.position.y));
+                k.heading_deg=Farmstead::heading;
+                k.emplacement=true;
+                k.nets=false;
+                out.push_back(k);
+            }
         }
         if (!def_.prepared.present) return out;
         for (const WorkPlace& w : work_places_) {
@@ -1850,6 +1864,109 @@ public:
         party_.loan_here = false;
     }
     // The held order may change only at the command post. Launchers act from their own card.
+    const WatchRest& RestBook() const { return sleepers_; }
+    bool Sleeping(const std::string& seat) const {
+        const auto* p=sleepers_.Get(seat);
+        return p && p->Sleeping();
+    }
+    void RestoreSleep(const WatchRest& saved,double awake,double debt) {
+        sleepers_={};
+        for (const auto& c:crew_) {
+            WatchRest::Person p;
+            p.seat=c.Role();
+            p.awake_h=awake;
+            p.debt_h=debt;
+            p.since_s=awake*3600.;
+            if (const auto* old=saved.Get(p.seat)) p=*old;
+            p.Wake();  // seats and sentries are mustered on resumption
+            sleepers_.people.push_back(p);
+        }
+    }
+    bool NapAvailable(const std::string& seat) const {
+        const auto* who=sleepers_.Get(seat);
+        if (!party_.off_watch || !who || party_.Active() || !loaned_.empty() ||
+            who->cooldown_s>0. || commander_fallen_ || (seat==Cmdr() && !SeatHolder("deputy_commander").empty())) return false;
+        int awake=0;
+        bool chief=false;
+        for (const auto& c:crew_) {
+            const auto* m=Mover(c.Role());
+            const bool here=m && !m->Moving() && m->Place()==BodyPlace::Seated;
+            if (c.Role()==seat) {
+                if (!here || c.IsBusy() || !c.StaysAt().empty()) return false;
+            } else if (here && !Sleeping(c.Role())) {
+                ++awake;
+                if (c.Role()==(seat==Cmdr() ? "deputy_commander" : Cmdr()) &&
+                    c.StaysAt().empty()) chief=true;
+            }
+        }
+        return chief && awake>=2;
+    }
+    void WakeSeat(const std::string& role) {
+        if (auto* p=sleepers_.Get(role)) p->Wake();
+    }
+    void ScheduleSleep(bool routine,bool rear) {
+        if (sleepers_.people.empty()) return;
+        WatchRest::Person* pick=nullptr;
+        int active=0;
+        for (auto& p:sleepers_.people) {
+            if (p.place!=WatchRest::Place::Chair) continue;
+            if (!NapAvailable(p.seat) || p.shift_s>=1500.) p.Wake();
+            else ++active;
+        }
+        if (active || !party_.off_watch || party_.Active() || !bunk_.empty()) return;
+        for (auto& p:sleepers_.people) {
+            if (!SeatHolder(p.seat).empty() || !NapAvailable(p.seat) || (p.seat==Cmdr() && !rear && !routine) ||
+                (!routine && !rear && p.awake_h<16. && p.debt_h<6.)) continue;
+            if (!pick || p.since_s>pick->since_s) pick=&p;
+        }
+        if (!pick || !NpcDoes(pick->seat,SeatDuty::Drill(pick->seat,"chair_rest","relieved for sleep"))) return;
+        const auto& site=party_.site;
+        if (site.marked && site.Roof() && (site.Point(4)-Pose().origin).HorizontalLength()<80. &&
+            (!works_peer_ || !works_peer_->party_.Active())) {
+            bunk_=pick->seat;
+            bed_by_=time_+300.;
+            MemberAt(bunk_)->StayAt("rest_bay");
+        } else pick->place=WatchRest::Place::Chair;
+    }
+    void SleepTick(double dt,double daily,double quality) {
+        if (sleepers_.people.empty()) return;
+        const auto& f=party_;
+        const bool sheltered=f.off_watch && f.task==FieldAct::Rest && f.together && f.place==4 &&
+            f.site.Roof() && !f.shaken_s;
+        if (!bunk_.empty()) {
+            auto* sleeper=sleepers_.Get(bunk_);
+            auto* member=MemberAt(bunk_);
+            const auto* m=Mover(bunk_);
+            const bool there=m && !m->Moving() && ShelterFor(bunk_)==FieldSite::Cover::Inside;
+            if (!sleeper || !member || !m || !f.off_watch || !AtHalt() || !f.site.Roof() ||
+                f.Active() || (works_peer_ && works_peer_->party_.Active()) || !CrewKnowsHostile().empty() ||
+                !SeatHolder(bunk_).empty() || member->StaysAt()!="rest_bay" || member->IsBusy() ||
+                sleeper->shift_s>=2700. || (!there && time_>=bed_by_)) {
+                if (member && member->StaysAt()=="rest_bay") member->StayAt("");
+                if (sleeper) sleeper->Wake();
+                bunk_.clear();
+            } else if (there) sleeper->place=WatchRest::Place::Shelter;
+        }
+        for (auto& p:sleepers_.people) {
+            if (p.seat==bunk_ && !bunk_.empty()) {
+                p.Advance(dt,daily,quality);
+                continue;
+            }
+            if (sheltered && (p.seat==f.leader || p.seat==f.partner))
+                p.place=WatchRest::Place::Shelter;
+            else if (p.place==WatchRest::Place::Shelter ||
+                     (p.Sleeping() && (!f.off_watch || !AtHalt() || !CrewKnowsHostile().empty() ||
+                      f.Active() || p.shift_s>=1500.))) p.Wake();
+            p.Advance(dt,daily,quality);
+        }
+    }
+    template<class Rate>
+    void PersonalPace(Rate rate) {
+        for (auto& c:crew_) if (auto* p=sleepers_.Get(c.Role())) {
+            p->pace=rate(*p);
+            c.SetWorkFactor(p->pace);
+        }
+    }
     void StartFieldProgramme() { party_.campaign=true; }
     int WorksLimit() const {
         using K=campaign::TaskKind;
@@ -1873,45 +1990,197 @@ public:
         return "Inspect earlier works on arrival. "+WorkWords(OrderedWorks())+". Report condition and relief to the post.";
     }
     bool FieldLink() const { return HearsBatteryNet() && CmdrHearsBatteryNet(); }
+    bool ParkingAlarm() { return !CrewKnowsHostile().empty() || PostCommandLost(); }
     bool FieldQuiet() { return !commander_fallen_ && AtHalt() && CrewKnowsHostile().empty(); }
     bool HasFieldCard(double issued) const {
         for (const auto& card:sector_cards_) if (card.vehicle==OwnCallsign() && card.given_s==issued) return true;
         return false;
     }
     FieldRecord& Positions() { return field_record_; }
+    FieldRecord& StoresRecord() {
+        return works_peer_ && works_peer_->def_.has_post ? works_peer_->field_record_ : field_record_;
+    }
     const FieldRecord& LocalPositions() const {
         return works_peer_ && works_peer_->def_.has_post ? works_peer_->field_record_ : field_record_;
     }
     double VehicleLossShare(const Vec3& at) const {
         for (const auto& slot:LocalPositions().stands)
-            if ((slot.point-at).HorizontalLength()<6.) return 1.-slot.cover;
+            if (slot.Fits(at)) return 1.-slot.cover;
         for (const auto& slot:work_places_)
             if (def_.prepared.emplacement && !slot.vehicle.empty() && (slot.position-at).HorizontalLength()<6.) return .70;
         return 1.;
     }
     double VehicleSeenShare(const Vec3& at) const {
+        if (LocalPositions().farm.Inside(at)) return .48;
         for (const auto& slot:LocalPositions().stands)
-            if ((slot.point-at).HorizontalLength()<6.) return 1.-slot.screen;
+            if (slot.Fits(at)) return 1.-slot.screen;
         return 1.;
     }
+    // Survey clear ground beside the ordered halt, leaving the vehicle on undisturbed
+    // ground until the crew reports completion. A failed survey creates no local cover.
+    bool LaneClear(const VehiclePose& frame,const std::string& id) const {
+        if (LocalPositions().farm.Near(frame.origin,34.)) return false;
+        const auto& terrain=world_.GetTerrain();
+        const double h=terrain.HeightAt(frame.origin.x,frame.origin.y);
+        for (int x=-5;x<=5;x+=2) for (int y=-16;y<=16;y+=2) {
+            const Vec3 p=frame.ToEnu({double(x),double(y),0.});
+            if (terrain.WaterAt(p.x,p.y) || terrain.ObstacleHeightAt(p.x,p.y)>.6 ||
+                std::abs(terrain.HeightAt(p.x,p.y)-h)>1.6) return false;
+            if (map_ground_) {
+                Vec3 q;
+                double width=0.;
+                if (map_ground_->NearestRoad(p.x,p.y,10.,q,width) &&
+                    (p-q).HorizontalLength()<=width*.5+.25) return false;
+            }
+        }
+        for (const auto& k:field_record_.stands)
+            if ((k.point-frame.origin).HorizontalLength()<36.) return false;
+        for (const auto& v:battery_->Vehicles())
+            if (v.def.id!=id && (v.position-frame.origin).HorizontalLength()<25.) return false;
+        const auto conflicts=[&](const FieldSite& site) {
+            return site.marked && (site.Point(1)-frame.origin).HorizontalLength()<29.;
+        };
+        for (const auto& site:field_record_.vacant) if (conflicts(site)) return false;
+        return !conflicts(party_.site) && (!works_peer_ || !conflicts(works_peer_->party_.site));
+    }
+    const Battery::Vehicle* LaneVehicle() const {
+        if (!party_.campaign || !served_from_) return nullptr;
+        const auto* v=served_from_->Find(served_id_);
+        return v && v->bay.assigned && served_from_->CurrentMode()==Battery::Mode::Formation ? v : nullptr;
+    }
+    std::string LaneSlip() const {
+        const auto* v=LaneVehicle();
+        if (!v) return {};
+        const double m=Dot(v->bay.centre-v->position,v->bay.axis);
+        return std::abs(m)<.8 ? "Bay centre / brake" :
+            std::string(m>0. ? "W   Forward " : "S   Reverse ")+std::to_string(int(std::ceil(std::abs(m)-.001)))+" m to centre";
+    }
+    void LaneInput(double throttle) { lane_input_=std::clamp(throttle,-1.,1.); }
+    void GuideLane() {
+        if (!LaneVehicle()) { lane_input_=0.; return; }
+        const bool manual=!SeatHolder("driver").empty();
+        const auto* body=Mover("driver");
+        const bool enabled=field_limit_>0 && !party_.Active() && !commander_fallen_ &&
+            !Sleeping("driver") && body && body->Place()==BodyPlace::Seated && !body->Moving() &&
+            CrewKnowsHostile().empty();
+        served_from_->LanePedal(served_id_,enabled ? lane_input_ : 0.,manual || !enabled);
+    }
+    // The commander must actually remain by the table or rack. A recall
+    // interrupts the job before any goods or authority change hands.
+    std::string farm_worker_;
+    Farmstead::Station farm_job_=Farmstead::Station::Outside;
+    double farm_left_=0.;
+    std::string FarmPrompt(const Vec3& at,const std::string& role) const {
+        using S=Farmstead::Station;
+        const auto& f=LocalPositions().farm;
+        const auto here=f.At(at);
+        if (here==S::Outside) return {};
+        if (here==S::Room) return "Farm office    Map table ahead    Stores rack on right";
+        if (!farm_worker_.empty()) return "Stay here    "+std::to_string(int(std::ceil(farm_left_)))+" s";
+        if (here==S::Desk && f.office) return "F    Read the duty book";
+        if (role!=Cmdr() || field_limit_==0 || commander_fallen_) return "Await the commander's release";
+        if (here==S::Desk) return "F    Open a temporary duty post    2 min";
+        if (here==S::Store) return !f.office ? "Open the duty post at the table first" :
+            f.cached ? "F    Sign out one load    1 min" : "F    Put one load in store    1 min";
+        if (!served_from_) return "Machine barn    Launcher crew inspection required";
+        if (f.park) return "Barn released    Return to the vehicle";
+        return "F    Inspect the bay and doors    1 min";
+    }
+    std::string UseFarm(const std::string& role) {
+        using S=Farmstead::Station;
+        const auto* m=Mover(role);
+        if (!m || SeatHolder(role).empty() || m->Place()!=BodyPlace::Ground || !PlayerBodyTracked(role))
+            return "Visit on foot";
+        auto& ledger=StoresRecord();
+        auto& f=ledger.farm;
+        const auto here=f.At(m->View(Pose()).feet_enu);
+        if (here==S::Desk && f.office) {
+            std::string entry=party_.roster+". "+sleepers_.Slip(role);
+            entry+=f.cached ? " One load in store." : " Rack empty.";
+            if (role==Cmdr() || CrewKnows(role,"field_detail")) entry+=" "+party_.directive+".";
+
+            GivePaper({"farm:"+std::to_string(time_),role,time_,"Farm duty book",entry,"Duty post"});
+            return "Copy in papers    O";
+        }
+        if (role!=Cmdr() || !field_limit_ || !FieldQuiet() || party_.Active() || !farm_worker_.empty())
+            return "Command release and a quiet halt required";
+        if (here==S::Store && (!f.office || (!f.cached && !ledger.available))) return "Check post and balance";
+        if (here==S::Barn && (!served_from_ || LaneVehicle() || f.park)) return "Check the parking order";
+        if (here!=S::Desk && here!=S::Store && here!=S::Barn) return {};
+        farm_job_=here;
+        farm_left_=here==S::Desk ? 120. : 60.;
+        farm_worker_=role;
+        return "Stay here to finish";
+    }
+    void StepFarm(double dt) {
+        if (farm_worker_.empty()) return;
+        using S=Farmstead::Station;
+        auto& ledger=StoresRecord();
+        auto& f=ledger.farm;
+        const auto* m=Mover(farm_worker_);
+        if (m && m->Place()==BodyPlace::Ground && field_limit_>0 && FieldQuiet() &&
+            !party_.Active() && !SeatHolder(farm_worker_).empty() && f.At(m->View(Pose()).feet_enu)==farm_job_) {
+            farm_left_-=dt;
+            if (farm_left_>0.) return;
+            if (farm_job_==S::Desk) { f.office=true; Event(farm_worker_,"opened farm duty post"); }
+            if (farm_job_==S::Store && f.Transfer(ledger.available,ledger.used))
+                Event(farm_worker_,f.cached ? "stored one works load" : "collected one works load");
+            if (farm_job_==S::Barn && served_from_ && !LaneVehicle()) {
+                f.park=true;
+                Event(farm_worker_,"inspected barn for parking");
+            }
+        }
+        farm_worker_.clear();
+    }
+    void ParkFarm() {
+        if (!battery_ || !field_record_.farm.park || !works_peer_) return;
+        auto& unit=*works_peer_;
+        const auto& id=unit.served_id_;
+        const auto* driver=unit.Mover("driver");
+        const auto* chief=unit.Mover(unit.Cmdr());
+        if (!driver || !chief || !chief->Inside() || driver->Place()!=BodyPlace::Seated ||
+            unit.Sleeping("driver") || unit.party_.Active() || unit.field_limit_==0 || !unit.FieldQuiet()) return;
+        for (const auto& other:battery_->Vehicles()) {
+            const auto q=Farmstead::Barn().ToBody(other.position);
+            if (other.def.id!=id && std::abs(q.x)<5.5 && std::abs(q.y)<39.) return;
+        }
+        battery_->AssignLane(id,Farmstead::Barn().origin,Farmstead::heading,33.,time_,!unit.SeatHolder("driver").empty());
+    }
     void PositionTeam(const works::Plot& plot) {
-        // Keep each stand on the ground where work started. A vehicle arriving late cannot
-        // carry an already finished emplacement to a fresh place.
         if (!battery_) return;
+        using Stand=FieldRecord::Stand;
         for (const auto& v:battery_->Vehicles()) {
-            if (v.absent || v.away || v.detached || v.broken || v.afloat || std::abs(v.speed_mps)>.1) continue;
+            if (v.absent || v.away || v.detached || v.broken || v.afloat || std::abs(v.speed_mps)>.1 || !v.deployed) continue;
+            if (field_record_.farm.park && works_peer_ && works_peer_->served_id_==v.def.id) continue;
             auto& ends=field_record_.stands;
-            auto it=std::find_if(ends.begin(),ends.end(),[&](const FieldRecord::Stand& k) {
-                return (k.point-v.position).HorizontalLength()<6.;
+            auto it=std::find_if(ends.begin(),ends.end(),[&](const Stand& k) {
+                const auto at=k.Frame().ToBody(v.position);
+                return std::abs(at.x)<.75 && std::abs(at.y)<=Stand::stop+.1;
             });
             if (it==ends.end()) {
-                if (plot.Progress()>.15 || !v.deployed) continue;
-                ends.push_back({v.position,v.heading_deg,0.,0.,static_cast<int>(plot.design)});
-                it=ends.end()-1;
+                if (plot.Progress()>.15) continue;
+                for (double turn:{0.,180.,30.,-30.,90.,-90.,150.,-150.}) {
+                    const double heading=std::fmod(v.heading_deg+turn+360.,360.);
+                    VehiclePose test{v.position,DegToRad(heading)};
+                    test.origin=test.ToEnu({0.,Stand::stop,0.});
+                    if (!LaneClear(test,v.def.id)) continue;
+                    ends.push_back({test.origin,heading,0.,0.,static_cast<int>(plot.design)});
+                    it=ends.end()-1;
+                    break;
+                }
+                if (it==ends.end()) continue;
             }
-            if (it->design!=static_cast<int>(plot.design)) continue;
-            it->cover=plot.Shield();
-            it->screen=plot.Concealment();
+            if (it->design==static_cast<int>(plot.design)) {
+                it->cover=plot.Shield();
+                it->screen=plot.Concealment();
+                it->dug=std::max(it->dug,std::min(1.,plot.hours/works::Spec(plot.design).labour_h));
+            }
+            if (it->dug<.999 || !plot.Ready() || party_.Active() || (works_peer_ && works_peer_->party_.Active())) continue;
+            const bool linked=works_peer_ && works_peer_->served_id_==v.def.id;
+            const bool manual=linked && !works_peer_->SeatHolder("driver").empty();
+            if (linked && (works_peer_->field_limit_==0 || works_peer_->Sleeping("driver") ||
+                           !works_peer_->bunk_.empty())) continue;
+            battery_->AssignLane(v.def.id,it->point,it->heading,Stand::stop,time_,manual);
         }
     }
     void SetFieldWatch(int authority,bool relief,const std::string& reason,bool can_issue) {
@@ -1921,6 +2190,7 @@ public:
         f.directive=WorkWords(f.issue ? OrderedWorks() : authority);
         f.roster=reason;
         f.off_watch=relief;
+        if (!relief) for (auto& p:sleepers_.people) p.Wake();
         field_limit_=authority;
         if ((f.Playing() || f.task==FieldAct::Rest) && !relief) f.Pause("Watch recalled - game put away");
         if (!f.Active() && !f.haul.Busy() && !f.journey.Busy()) {
@@ -2099,6 +2369,9 @@ public:
         party_.Pause(why);
     }
     bool ClearField(const VehiclePose& frame, bool lane) const {
+        if (LocalPositions().farm.Near(frame.ToEnu({0.,7.,0.}),lane ? 43. : 26.)) return false;
+        for (const auto& stand:LocalPositions().stands)
+            if ((stand.point-frame.ToEnu({0.,7.,0.})).HorizontalLength()<22.) return false;
         const Terrain& ground = world_.GetTerrain();
         for (int i = lane ? 1 : -3; i <= (lane ? 26 : 3); ++i) {
             for (int j = lane ? -8 : -3; j <= (lane ? -4 : 11); ++j) {
@@ -2123,12 +2396,24 @@ public:
         FieldParty& f = party_;
         const CrewMover* me = Mover(role);
         if (!me || SeatHolder(role).empty() || (f.Active() && role != f.leader)) return "Take your own seat first";
+        if (act==A::Nap) {
+            if (Sleeping(role)) { WakeSeat(role); return {}; }
+            if (!NapAvailable(role) || !FieldQuiet() ||
+                (role!=Cmdr() && !SeatHolder(Cmdr()).empty())) return "No relief or no watch aboard";
+            sleepers_.Get(role)->place=WatchRest::Place::Chair;
+            return {};
+        }
+        if (Sleeping(role) && act!=A::Pause) return "Wake first";
         const auto choices = f.Choices();
         if (std::none_of(choices.begin(), choices.end(), [act](const FieldChoice& c) { return c.act == act; }))
             return "Check the work sheet again";
         if (act==A::Watch) {
-            std::string text=f.roster+".";
+            std::string text=f.roster+"."+sleepers_.Slip(role);
             if (role==Cmdr() || CrewKnows(role,"field_detail")) text+=" Works: "+f.directive+".";
+            if (role==Cmdr() || CrewKnows(role,"field_detail"))
+                text+=" Works balance "+std::to_string(LocalPositions().available)+" loads. Timber or plant takes one.";
+            if (LocalPositions().farm.Near(UnitPosition(),90.))
+                text+=" Vacant farm nearby. Commander may inspect the barn and open a duty post at the table.";
             GivePaper({"watch:"+std::to_string(time_),role,time_,"Watch and detail",text,SpeakerName(Cmdr())});
             f.note="Duty slip in map case - O";
             return {};
@@ -2148,6 +2433,7 @@ public:
         if (!loaned_.empty() || (works_peer_ && works_peer_->party_.Active() && (works_peer_->party_.site.joint || f.site.joint)))
             return "Other crew has the shift - wait for stand down";
         if (!AtHalt()) return "Wait for a full halt";
+        if (!bunk_.empty()) return "Dugout occupied - wait for relief";
         std::string why;
         if (act == A::Return) {
             if (!PlayerGoTo(role, MoveGoal::Seat(), &why)) return why;
@@ -2156,6 +2442,7 @@ public:
         }
         if (!f.Active()) {
             if (me->Place() != BodyPlace::Seated || me->Moving()) return "Board to collect kit and agree the detail";
+            if (Sleeping(Cmdr()) && role!=Cmdr()) return "Commander resting - await handover";
             if (f.campaign && role!=Cmdr() && role!="deputy_commander" && act!=A::Rejoin)
                 return "Only a commander may site or release works";
             if (f.campaign && act==A::Rejoin && field_limit_==0) return "Await a halt order";
@@ -2257,6 +2544,8 @@ public:
         }
         if (act==A::Assist) { f.rhythm={}; return {}; }
         if (act==A::Beat) { f.rhythm.Press(); return {}; }
+        if (f.campaign && (act==A::Call || act==A::Request) && LocalPositions().available<1)
+            return "Works allotment spent - await delivery";
         if (act==A::Call && works_peer_ && works_peer_->party_.haul.Busy()) return "Lorry still away";
         if (act == A::Call && !ClearField(f.site.frame, true)) return "Lorry approach obstructed - shovel work only";
         if (act == A::Request && !ClearPlant(f.site.frame)) return "Machine access lost - use shovels";
@@ -2403,6 +2692,7 @@ public:
     }
     void StepField(double dt) {
         FieldParty& f = party_;
+        StepFarm(dt);
         StepFreight(dt);
         if (f.journey.Busy() && !f.haul.Coming()) {
             f.journey.Advance(dt,[&](const Vec3& v) { return TransportClear(v); });
@@ -2452,10 +2742,19 @@ public:
         const double old_elapsed = f.elapsed_s;
         f.Tick(dt, std::clamp(std::min(SeatSpeed(f.leader), SeatSpeed(f.partner)) / NeedsFactor(), .35, 1.5), ready);
         if ((prior==A::Call && f.truck) || (prior==A::Request && f.machine)) {
-            if (!(f.machine ? DispatchTransport(true) : IssueTimber())) {
+            auto& stock=StoresRecord();
+            const bool short_load=f.campaign && stock.available<1;
+            if (short_load || !(f.machine ? DispatchTransport(true) : IssueTimber())) {
                 f.machine=f.truck=false;
                 f.site.issued=f.site.plant_s>0.;
-                f.Pause("Route blocked - driver declined");
+                f.Pause(short_load ? "No issue left - wait for stores" : "Route blocked - driver declined");
+            } else if (f.campaign) {
+                // The depot releases the load to the crew or the plant operator at dispatch.
+                // A recall does not grant a second issue. No free trip on a checkpoint.
+                --stock.available;
+                if (stock.farm.carried) stock.farm.carried=false;
+                else ++stock.used;
+                Event(f.leader,f.machine ? "issued excavator shift" : "issued roof timber");
             }
         }
         // O3 scenes follow actual shared working time. No future lines survive a pause.
@@ -2496,7 +2795,7 @@ public:
     VehiclePose Pose() const {
         VehiclePose p;
         p.origin = Vec3{def_.unit_position.x, def_.unit_position.y,
-                        world_.GetTerrain().HeightAt(def_.unit_position.x, def_.unit_position.y)};
+                        GroundHeightAt(def_.unit_position.x,def_.unit_position.y)};
         p.heading_rad = DegToRad(def_.unit_heading_deg);
         return p;
     }
@@ -2542,6 +2841,7 @@ public:
     // the cable paid out), "" his seat. What the engine asks for to walk the player out to a job.
     MoveGoal PlaceGoal(const std::string& place) const {
         if (place.empty()) return MoveGoal::Seat();
+        if (place=="rest_bay" && !bunk_.empty()) return MoveGoal::OnGroundAt(party_.site.Point(4),place);
         if (place == "field_visit" && !loaned_.empty()) return MoveGoal::OnGroundAt(visit_at_, place);
         if (party_.Active() && place == party_.Destination()) return MoveGoal::OnGroundAt(party_.At(true), place);
         if (place == "lineup") return MoveGoal::InLineup();
@@ -3330,6 +3630,7 @@ public:
             if (c->IsBusy()) st.tracker = c->Tracker();  // carry on where the NPC was
             c->CancelOrder();
         }
+        WakeSeat(role);
         st.taken_s = time_;
         seats_.push_back(st);
         UpdateAimCrew();
@@ -13186,11 +13487,13 @@ private:
     // against the reference tier's: 1 for a trained one).
     double PlotterSpeed() const { return SeatSpeed(console_.post_plotter); }
     double SeatSpeed(const std::string& station) const {
+        const auto* person=sleepers_.Get(station);
+        const double relative=person ? needs_factor_/person->pace : 1.;
         const auto hurt=field_shock_until_.find(station);
         if (hurt!=field_shock_until_.end() && hurt->second>time_) return .35;
         for (std::size_t i = 0; i < crew_.size(); ++i) {
             if (crew_[i].Role() != station) continue;
-            if (const SkillTier* t = SkillOf(def_.crew[i])) return t->wheel_rate_factor;
+            if (const SkillTier* t = SkillOf(def_.crew[i])) return t->wheel_rate_factor*relative;
         }
         return 1.0;
     }
@@ -14178,6 +14481,10 @@ private:
     double own_fire_act_s_ = -1.0e9;           // the driver's last press of the fire button
     double own_fire_seen_s_ = -1.0;            // the fire lamps lit since (< 0: none burning)
     // ---- The crew's bodies out of their seats (crew_mobility.hpp).
+    std::string bunk_;
+    double bed_by_=0.;
+    double lane_input_=0.;
+    WatchRest sleepers_;
     FieldParty party_;
     FieldRecord field_record_;
     int field_choice_=0,field_limit_=0;
@@ -14485,6 +14792,7 @@ private:
     // the commander thinks in the player's place, it is false and the act is the player's duty instead (the helper shows
     // it). New NPC behaviour goes through here, not through NpcAt, so the helper knows of it without more code.
     bool NpcDoes(const std::string& seat, SeatDuty d) {
+        if (Sleeping(seat)) return false;
         if (!shadow_ && NpcAt(seat)) return true;
         if (SeatHolder(seat).empty()) return false;
         d.seat = seat;
@@ -15744,7 +16052,7 @@ private:
     }
     // A seat speaks for itself only when an NPC holds it (a player speaks with his own voice).
     bool NpcAt(const std::string& station) {
-        return MemberAt(station) != nullptr && SeatHolder(station).empty() && !(commander_fallen_ && station == Cmdr());  // 21.6: fallen
+        return !Sleeping(station) && MemberAt(station) != nullptr && SeatHolder(station).empty() && !(commander_fallen_ && station == Cmdr());  // 21.6: fallen
     }
     // How long the crewmate at a seat takes to notice and speak (skill), stressed or not.
     double SpeakDelayS(const std::string& station) {
@@ -19910,7 +20218,9 @@ public:
     // boards. Empty (post false) when the vehicle is no post.
     // Our other air defences near the scenario (drawn where they stand), and the ground's height (ENU up) anywhere on it.
     const std::vector<ScenarioNeighbour>& Neighbours() const { return def_.neighbours; }
-    double GroundHeightAt(double east_m, double north_m) const { return world_.GetTerrain().HeightAt(east_m, north_m); }
+    double GroundHeightAt(double east_m, double north_m) const {
+        return world_.GetTerrain().HeightAt(east_m,north_m)+LocalPositions().Floor(east_m,north_m);
+    }
     // The point on the ground under (east, north), in ENU: the terrain's height is an altitude, and ENU up is not altitude
     // far from the origin (the Earth curves away: 70 m at 30 km). Its x and y are (east, north) exactly; its z is the
     // frame's up to the ground there (roadmap R5: the vertical the game's ground is drawn on, geo.hpp GroundPointInFrame).

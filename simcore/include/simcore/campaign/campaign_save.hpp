@@ -508,6 +508,21 @@ inline std::string CampaignSaveJson(const CampaignSave& s) {
     };
     field("post_field", b.post_field,bj);
     field("osa_field", b.osa_field,bj);
+    auto sleep_log=[&](const char* key,const WatchRest& rest) {
+        auto list=Arr();
+        for (const auto& p:rest.people) {
+            auto x=Obj();
+            Put(x,"seat",Str(p.seat));
+            Put(x,"awake",Num(p.awake_h)); Put(x,"debt",Num(p.debt_h));
+            Put(x,"chair",Num(p.chair_s)); Put(x,"shelter",Num(p.shelter_s));
+            Put(x,"credit",Num(p.credited_s)); Put(x,"since",Num(p.since_s));
+            Put(x,"hold",Num(p.Sleeping() ? 900. : p.cooldown_s));
+            Push(list,x);
+        }
+        Put(bj,key,list);
+    };
+    sleep_log("post_sleep",b.post_sleep);
+    sleep_log("osa_sleep",b.osa_sleep);
     json::Value retired=Arr(), bays=Arr();
     for (const auto& site:b.field_record.vacant) {
         json::Value row=Obj();
@@ -518,13 +533,15 @@ inline std::string CampaignSaveJson(const CampaignSave& s) {
         json::Value row=Obj();
         Put(row,"e",Num(k.point.x)); Put(row,"n",Num(k.point.y)); Put(row,"z",Num(k.point.z));
         Put(row,"heading",Num(k.heading)); Put(row,"cover",Num(k.cover)); Put(row,"screen",Num(k.screen));
-        Put(row,"design",Num(k.design));
+        Put(row,"design",Num(k.design)); Put(row,"dug",Num(k.dug));
         Push(bays,row);
     }
     Put(bj,"vacated",retired); Put(bj,"stands",bays);
     Put(bj,"works_return",Str(b.field_record.received));
     Put(bj,"works_area",Str(b.field_record.received_place));
     Put(bj,"works_h",Num(b.field_record.received_h));
+    Put(bj,"works_used",Num(b.field_record.used));
+    Put(bj,"farm_cache",Num(b.field_record.farm.cached ? 1 : b.field_record.farm.carried ? 2 : 0));
     if (!b.regiment_cp.empty()) Put(bj, "regiment_cp", Str(b.regiment_cp));
     if (b.regiment.present) Put(bj, "regiment", save_json::RegimentMemoryJson(b.regiment));
     if (!b.relay_place.empty()) {  // O7: the rest place's post that relays
@@ -660,6 +677,20 @@ inline bool LoadCampaignSaveJson(const std::string& text, CampaignSave& out, std
     };
     field("post_field", b.post_field,*bj);
     field("osa_field", b.osa_field,*bj);
+    auto sleep_log=[&](const char* key,WatchRest& rest) {
+        if (const auto* rows=bj->Find(key)) for (const auto& x:rows->items) {
+            WatchRest::Person p;
+            p.seat=Str(x,"seat");
+            if (p.seat.empty() || rest.Get(p.seat)) continue;
+            p.awake_h=std::max(0.,Num(x,"awake")); p.debt_h=std::clamp(Num(x,"debt"),0.,48.);
+            p.chair_s=std::max(0.,Num(x,"chair")); p.shelter_s=std::max(0.,Num(x,"shelter"));
+            p.credited_s=std::max(0.,Num(x,"credit")); p.since_s=std::max(0.,Num(x,"since"));
+            p.cooldown_s=std::clamp(Num(x,"hold"),0.,900.);
+            rest.people.push_back(p);
+        }
+    };
+    sleep_log("post_sleep",b.post_sleep);
+    sleep_log("osa_sleep",b.osa_sleep);
     if (const auto* rows=bj->Find("vacated")) for (const auto& row:rows->items) {
         FieldSite old;
         field("site",old,row);
@@ -672,8 +703,15 @@ inline bool LoadCampaignSaveJson(const std::string& text, CampaignSave& out, std
         k.cover=std::clamp(Num(row,"cover"),0.,.57);
         k.screen=std::clamp(Num(row,"screen"),0.,.48);
         k.design=static_cast<int>(std::clamp(Num(row,"design"),0.,4.));
-        if (k.design>0) b.field_record.stands.push_back(k);
+        if (k.design>0) {
+            const double potential=1.-works::Spec(static_cast<works::Design>(k.design)).exposed;
+            k.dug=std::clamp(Num(row,"dug",k.cover/potential),0.,1.);
+            b.field_record.stands.push_back(k);
+        }
     }
+    b.field_record.used=static_cast<int>(std::clamp(Num(*bj,"works_used"),0.,1000000.));
+    b.field_record.farm.cached=Num(*bj,"farm_cache")==1.;
+    b.field_record.farm.carried=Num(*bj,"farm_cache")==2.;
     if (bj->Find("works_h")) {
         b.field_record.received_h=Num(*bj,"works_h");
         b.field_record.received=Str(*bj,"works_return");

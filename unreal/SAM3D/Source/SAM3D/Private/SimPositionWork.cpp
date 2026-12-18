@@ -63,12 +63,99 @@ void ASimPositionWork::Build(bool bEmplacement, bool bNets, double LengthM, doub
 		Surface = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/SAM3D/Cabin/Materials/M_CabinSurface.M_CabinSurface"), nullptr,
 			LOAD_NoWarn | LOAD_Quiet);
 	}
+	// The yard is an authored exception to the closed settlement meshes.
+	// +X is along the drive, +Y is right, matching Farmstead::Walk.
+	const bool bBarn=ActorHasTag(FName(TEXT("FarmBarn")));
+	const bool bFull=ActorHasTag(FName(TEXT("FarmFull")));
+	const bool bDesk=ActorHasTag(FName(TEXT("FarmDesk")));
+	if (bBarn || bFull || bDesk || ActorHasTag(FName(TEXT("FarmHouse"))))
+	{
+		const FLinearColor Plaster(.53f,.44f,.31f), Beam(.14f,.081f,.037f), Tile(.26f,.073f,.038f);
+		const FLinearColor Slate(.09f,.115f,.095f), Straw(.4f,.263f,.088f), StationeryTint(.63f,.57f,.41f);
+		auto Part=[&](double X,double Y,double Z,double L,double W,double H,const FLinearColor& Tone,double Tilt=0.)
+		{
+			AddBox(FVector(L,W,H),FVector(X,Y,Z),FRotator(0.,0.,Tilt),Tone,.91f,Earth);
+		};
+		const double L=bBarn ? 10. : 4.;
+		const double W=bBarn ? 5. : 3.5;
+		const double H=bBarn ? 6.4 : 2.85;
+		const double Gap=bBarn ? 3.5 : 1.15;
+		for (double Sign:{-1.,1.})
+		{
+			// Split walls around the office windows. The broad barn has two open ends.
+			if (bBarn) Part(0.,Sign*W,(H-.6)*.5,2.*L,.20,H+.6,Beam);
+			else
+			{
+				Part(0.,Sign*W,.36,2.*L,.2,1.62,Plaster);
+				Part(0.,Sign*W,2.55,2.*L,.2,.6,Plaster);
+				Part(0.,Sign*W,1.71,3.4,.2,1.1,Plaster);
+				for (double End:{-1.,1.})
+				{
+					Part(3.62*End,Sign*W,1.71,.76,.2,1.1,Plaster);
+					Part(2.48*End,Sign*W,1.71,.06,.21,1.1,Beam);
+					Part(2.48*End,Sign*W,1.16,1.7,.35,.08,Beam);
+				}
+			}
+			for (int32 N=-2;N<=2;++N)
+				Part(N*L*.49,Sign*(W-.13),H*.5,.19,.24,H+.15,Beam);
+			for (double End:{-1.,1.})
+			{
+				if (!bBarn && End>0.) continue;
+				Part(End*L,Sign*(W+Gap)*.5,(H-.45)*.5,.24,W-Gap,H+.45,bBarn ? Beam : Plaster);
+				Part(End*L,Sign*Gap,H*.5,.3,.18,H,Beam);
+			}
+			Part(0.,Sign*W*.52,H+W*.235,2.*L+.9,1.19*W,.18,bBarn ? Slate : Tile,Sign*25.);
+		}
+		if (!bBarn) Part(L,0.,(H-.45)*.5,.21,2.*W,H+.45,Plaster);
+		for (double End:{-1.,1.})
+		{
+			Part(End*L,0.,H-.28,.28,2.*W,.56,Beam);
+			for (int32 Course=0;Course<10;++Course)
+				Part(End*L,0.,H+W*.046*(Course+.5),.2,W*(1.9-.2*Course),W*.048,Beam);
+		}
+		Part(0.,0.,H+W*.464,2.*L+1.,.25,.23,bBarn ? Slate : Tile);
+		if (bBarn)
+		{
+			for (int32 I=-2;I<=2;++I)
+			{
+				Part(4.6*I,0.,H-.25,.24,10.,.36,Beam);
+				for (double Side:{-1.,1.})
+				{
+					const double X=2.25*I,Y=Side*4.25;
+					Part(X,Y,.43,2.1,1.02,1.1,Straw);
+					for (double Cord:{-.65,.65}) Part(X+Cord,Y,.43,.05,1.06,1.16,Beam);
+				}
+			}
+		}
+		else
+		{
+			Part(3.,0.,.82,1.,2.45,.1,Beam);
+			for (double X:{2.6,3.4}) for (double Y:{-1.,1.}) Part(X,Y,.33,.085,.085,1.,Beam);
+			for (double X:{-1.2,1.2}) Part(X,3.,.9,.11,.65,2.3,Beam);
+			for (int32 I=0;I<4;++I) Part(0.,3.,.33+.5*I,2.55,.7,.07,Beam);
+			Part(0.,-2.97,.45,2.72,.76,.12,Beam);
+			for (double X:{-1.1,1.1}) Part(X,-2.97,.11,.14,.66,.72,Beam);
+			if (bDesk || bFull)
+			{
+				Part(3.,0.,.88,.71,1.22,.02,StationeryTint);
+				Part(3.,.13,.896,.72,.025,.016,Slate);
+				Part(3.,-.9,1.01,.42,.37,.28,NetColor);
+				Part(3.,-.9,1.18,.11,.43,.08,Slate);
+			}
+			if (bFull) for (int32 I=0;I<3;++I) for (double X:{-.59,.59})
+			{
+				Part(X,3.,.56+.5*I,1.,.58,.37,NetColor);
+				Part(X,2.7,.56+.5*I,.24,.02,.13,StationeryTint);
+			}
+		}
+		return;
+	}
 	const double HalfL = 0.5 * LengthM + ClearanceM;
-	const double HalfW = 0.5 * WidthM + ClearanceM;
+	double HalfW = 0.5 * WidthM + ClearanceM;
 	if (bEmplacement)
 	{
 		// The parapet: a bank of earth along each side and across the front (+X, the vehicle's front), sloped on both
-		// faces (two boxes leaning together), the back open. Below ground the pit is implied: the terrain is the sim's.
+		// faces. Field stands leave both ramp mouths clear. Static scenery has a front bank.
 		int32 Design=0,Stage=3;
 		for (const FName& Tag:Tags)
 		{
@@ -77,6 +164,7 @@ void ASimPositionWork::Build(bool bEmplacement, bool bNets, double LengthM, doub
 			Design=FCString::Atoi(*Key.Mid(6,1));
 			Stage=FCString::Atoi(*Key.Right(1));
 		}
+		if (Design) HalfW=4.5;
 		const double HeightM=(Design==1 ? .49 : Design==2 ? .78 : ParapetHeightM)*(.4+.2*Stage);
 		const double BaseM=Design==1 ? 1.65 : Design==2 ? 2.1 : ParapetBaseM;
 		const double Slope = FMath::RadiansToDegrees(FMath::Atan2(HeightM, 0.5 * BaseM));
@@ -93,7 +181,7 @@ void ASimPositionWork::Build(bool bEmplacement, bool bNets, double LengthM, doub
 		};
 		Bank(FVector(0.0, HalfW + 0.5 * BaseM, 0.0), 0.0, 2.0 * HalfL + BaseM);
 		Bank(FVector(0.0, -HalfW - 0.5 * BaseM, 0.0), 0.0, 2.0 * HalfL + BaseM);
-		if (Design!=1) Bank(FVector(HalfL + 0.5 * BaseM, 0.0, 0.0), 90.0, 2.0 * HalfW);
+		if (!Design) Bank(FVector(HalfL + 0.5 * BaseM, 0.0, 0.0), 90.0, 2.0 * HalfW);
 		if (Design==4 && Stage>=2)
 		{
 			// The inner facing and retaining posts distinguish the last two courses.

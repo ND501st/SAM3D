@@ -892,6 +892,12 @@ void ASimScenarioDirector::UpdatePositionWorks()
 			const int32 Stage=MaxCover>0. ? FMath::Clamp(FMath::FloorToInt(Place.cover*4./MaxCover),0,3) : 0;
 			Patterns.Add(FName(*FString::Printf(TEXT("Field_%d_%d"),Place.design,Stage)));
 		}
+		const auto& Yard=Local->LocalPositions().farm;
+		if (Yard.Near(Local->UnitPosition(),1800.))
+		{
+			Patterns.Add(FName(TEXT("FarmBarn")));
+			Patterns.Add(FName(Yard.cached ? TEXT("FarmFull") : Yard.office ? TEXT("FarmDesk") : TEXT("FarmHouse")));
+		}
 	}
 	for (int32 I = 0; I < Works.Num(); ++I)
 	{

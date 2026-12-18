@@ -43,6 +43,7 @@
 #include "simcore/air_war/hot_phase.hpp"
 #include "simcore/air_war/intel.hpp"
 #include "simcore/air_war/logistics.hpp"
+#include "simcore/air_war/works_traffic.hpp"
 #include "simcore/air_war/officers.hpp"
 #include "simcore/air_war/planner.hpp"
 #include "simcore/air_war/rebuild.hpp"
@@ -241,6 +242,7 @@ public:
         front_line_.Build(*front, data_.tuning.Get("air_front.station_m"));
         truth_.clear();
         works_={};
+        traffic_.Init(data_);
         works_.teams.resize(data_.theatre.objects.size());
         works_h_=0.;
         for (const TheatreObject& o : data_.theatre.objects) {
@@ -739,6 +741,12 @@ public:
     double LocalHour() const { return std::fmod(data_.theatre.start_hour + now_h_, 24.0); }
     const AirWarData& Data() const { return data_; }
     const AirStaff& Staff() const { return staff_; }
+    const WorksTraffic& Engineering() const { return traffic_; }
+    int FieldStores(int signed_out) const {
+        if (player_<0) return 0;
+        const int left=works_.teams[static_cast<std::size_t>(player_)].stock;
+        return std::max(0,left-std::max(0,signed_out-traffic_.used));
+    }
     const works::Register& Positions() const { return works_; }
     const works::Plot* HeldPosition() const {
         if (player_<0 || !posture_.field_program || posture_.field_order==0 || marching_) return nullptr;
@@ -1113,6 +1121,7 @@ private:
     double next_plan_h_ = 0.0;
     std::vector<ObjectState> truth_;
     works::Register works_;
+    WorksTraffic traffic_;
     double works_h_=0.;
     int player_ = -1;
     BatteryCost battery_cost_;  // the plans without the battery, compared (roadmap 13.6)
@@ -4125,7 +4134,16 @@ private:
             st.cover=st.screen=0.;
         }
         for (std::size_t i=0;i<truth_.size();++i) {
-            const auto& team=works_.teams[i];
+            auto& team=works_.teams[i];
+            if (posture_.field_supply) {
+                if (data_.theatre.objects[i].player) {
+                    const int debit=std::min(team.stock,std::max(0,posture_.field_used-traffic_.used));
+                    team.stock-=debit;
+                    traffic_.used+=debit;
+                }
+                if (team.stationed || traffic_.trips[i].Busy())
+                    traffic_.Serve(i,now,elapsed,team,data_,truth_,supply_.Cut());
+            }
             if (!team.stationed) continue;
             auto& st=truth_[i];
             const auto& def=data_.theatre.objects[i];
@@ -4135,7 +4153,7 @@ private:
             if (def.player) {
                 const int authorised=std::clamp(posture_.field_order-1,0,4);
                 request=static_cast<works::Design>(authorised);
-                if (works::Spec(request).stores>team.stock)
+                if (!posture_.field_supply && works::Spec(request).stores>team.stock)
                     request=works::Choose(6.,team.stock,false,false);
             }
             const bool labour=st.supply>=.25 && st.function>=.4 && (!def.player || posture_.field_labour);

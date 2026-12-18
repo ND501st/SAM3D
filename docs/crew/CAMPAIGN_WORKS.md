@@ -49,12 +49,49 @@ The small cut for a pair of people and a vehicle position are different jobs.
 | Vehicle revetment | 3 h | 2 | Better protection than a screened recess |
 | Reinforced bay | 5 h | 3 | Combines both at a long halt |
 
-These are game costs. The section starts with four abstract stores units. It needs supply and
-working strength to build. The local lorry, EOV and two-person shelter still have their own logistics.
-A detached section is represented at formation scale. The different bank profiles, screens and
-timber facing are presentation. Vehicle stands do not excavate a second driveable terrain mesh.
-Armour and equipment use their parent formation's position in the strategic simulation. There is no
-individual tank parking or vehicle geometry fit simulation.
+### Survey, dispatch and receipt
+
+These are game estimates. A section carries four construction loads. A stationary section
+with fewer than three requests enough to reach four. Construction yards have finite stock
+and lorries. A load leaves the balance once. The lorry must load, follow a route, unload and
+return before it is available again. A cut crossing holds it up. Cargo refused after a move
+comes back to the yard. A section needs supply and working strength to dig.
+
+In the local campaign a successful timber dispatch or excavator booking uses one available
+load. A recall cannot refund the same booking. Check the duty slip for the available balance.
+Training halts have their own allowances. The detailed delivery and the longer formation
+journey run at different scales. Campaign replay rebuilds the latter. A checkpoint keeps
+signed issues and stored cargo, but a local lorry in transit does not resume at the same bend.
+The play branch uses an engineering allocation until the separate depot network lands.
+At integration, debit routed timber at the depot issue callback only. Keep issued goods
+returned to a works yard in that yard's reserve.
+
+The terrain survey rejects obstructed lanes. Each accepted stand cuts the local terrain
+in eight stages, with sloping sides and two continuous ramps. Both the visible mesh and
+ground queries follow the excavation. A damaged position can still have a deep floor.
+The driver needs a serviceable position, a parking order and a clear watch to enter.
+The guide controls alignment along a single straight lane. A new movement order takes
+the vehicle back out. Armour elsewhere remains represented at formation scale.
+
+## Sleep, parking and the farm
+
+**Rest.** In a campaign, wait for relief. While seated, open the sheet with semicolon and choose **Nap in seat**. Slash confirms and wakes you early. A chair nap lasts at most 25 minutes. The first two minutes earn nothing and the rest earns 40 percent credit. It cannot clear the last two hours of sleep debt. A sound covered dugout gives better rest. Press O after requesting a duty slip to check your own totals.
+
+**Vehicle positions.** Wait for the signed order and completion of the ramps. At the driver's seat close the sheet, then use W and S to crawl along the assigned line. Release to slow down or brake with Space. Stop at the centre mark. An NPC driver can complete the same move. The watch and alarm still take priority.
+
+**First Rebels halt.** Begin as Osa 21 deputy commander and let the NPC commander handle the march. Wait until the vehicle has deployed and the duty slip mentions the farm. With the sheet closed, press T to release your seat, Tab to cycle to commander and T to take that seat. Look northwest for the open machine barn about 32 m away. The small plaster office is to its right as you approach. Dismount with Shift+F. In darkness, L operates the torch and Shift+L changes its filter. Walk through the door facing the halt. At the table press F and stay two minutes to open a temporary duty post. F there again copies the duty book to your papers. Visit the rack to put away or collect one construction load. Each transfer takes a minute. Leaving the station interrupts work.
+
+**Barn.** Before the earth bay is assigned, walk into the barn as commander. Press F and remain there for a minute to inspect the doors. Walk back out and board. The crew guides the vehicle in when cleared. The roof offers visual concealment, with no armoured protection. The farm is a fictional, vacated property. Other settlement buildings are still scenery.
+
+The farm is fixed in the fictional country, with a wide open central passage, a side office
+and a single stores rack. A commander can sign out the rack's contents for a later works
+order. The load survives departure and checkpoint restore. The detail must open the desk
+again. It provides a local copy of the watch and permitted orders. The PU-12M retains
+command. An isolated vehicle's visit does not update the distant commander's report by
+itself. The barn is an alternative parking assignment for a launcher aligned with the
+surveyed approach. Its visibility effect depends on the vehicle actually being inside.
+The office does not generate supplies or act as a radio relay. There is no generic
+civilian requisition, interior pathfinding for towns or blast model for these buildings.
 
 ## Who has the watch
 
@@ -67,10 +104,19 @@ place. A break is an opportunity. The pair still has to stand down or be called 
 
 The abstract launchers renew their readiness on the battery net every twenty minutes where possible.
 Reports expire for this purpose after thirty minutes and must belong to the current order. A crew can
-play during release. An interrupted game gives no completion reward. The shared fatigue clock charges
-duty when nobody has relief or a pair is working. The normal sleep window, driving and alarms still
-matter. This is a battery-level fatigue model with a roster for the playable crews. It does not move
-each individual to a bunk or model separate relief crews inside each vehicle.
+play during release. An interrupted game gives no completion reward. The staffed Osa and PU-12M track time awake,
+recent rest, accumulated debt, chair time and shelter time by seat. Each person's fatigue
+affects their work pace. Food and morale remain shared. The battery return averages the
+staffed crews. Older checkpoints initialise personal records from the existing fatigue
+return. On resumption the crew musters awake. Abstract launchers still report readiness
+as units.
+
+A seated relief leaves at least two others awake aboard, including the commander or an
+acting deputy. The scheduler favours the longest wait since rest. Outside routine hours
+it checks accumulated fatigue. An available NPC can walk to a sound shelter, with credit
+starting only on arrival. A failed walk, damaged roof, recall or new task ends the break.
+There is a fifteen-minute cooldown between naps. A pair on a work detail can rest together
+in a covered cut during release.
 
 ## What was believed
 
@@ -100,6 +146,14 @@ in articles 322–323. They concern different duties. The three groups of camp o
 a three-shift Osa watch. A [period intelligence assessment, p. 43](https://www.cia.gov/readingroom/docs/CIA-RDP05T00644R000601570001-5.pdf#page=50)
 describes rotating readiness in air defence formations at a larger scale. Neither source supplies
 a wartime launcher timetable.
+
+A [small 2022 study of sleeping posture](https://pubmed.ncbi.nlm.nih.gov/36231565/)
+found poorer sleep in a near-upright seat. It informs the direction of the effect only.
+The game rates, time limits and chair debt floor are estimates. The [Hungarian Open Air Museum](https://skanzen.hu/en/programs/green-skanzen/green-exhibitions)
+illustrates a group of farm buildings from Nagykunság, a regional reference only.
+The farm buildings,
+interiors, site permissions and timings are fictional. No period source here establishes
+a standard Osa farm layout or entitlement to civilian premises.
 
 See the project's [battery routine](../campaign/07_BETWEEN_FIGHTS.md), [campaign orders and review](../campaign/12_ORDERS_MAPS_AND_THE_CAMPAIGN.md),
 [battery area research](../research/BATTERY_LIFE_RESEARCH_2026-10.md) and [field detail](FIELD_DETAIL.md).

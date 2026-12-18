@@ -28,6 +28,21 @@ void ASimCabinHUD::DrawHUD()
 	UFont* SmallFont = GEngine != nullptr ? GEngine->GetSmallFont() : nullptr;
 	// M: the holder's map full screen (track O, O2); while it is open it has the keys and the mouse, and nothing else is drawn.
 	ASimOsaVehicle* MapVehicle = OwnerPc != nullptr ? Cast<ASimOsaVehicle>(OwnerPc->GetPawn()) : nullptr;
+	if (Canvas && Sim && MapVehicle && Sim->IsCampaign() && !MapVehicle->IsMissionMenuOpen())
+	{
+		const auto* Unit=Sim->GetScenarioRunner();
+		const auto* Person=Unit ? Unit->RestBook().Get(TCHAR_TO_UTF8(*MapVehicle->GetStationId())) : nullptr;
+		if (Person && Person->Sleeping())
+		{
+			DrawRect(FLinearColor(.004f,.006f,.005f,.99f),0,0,Canvas->SizeX,Canvas->SizeY);
+			const bool bChair=Person->place==simcore::WatchRest::Place::Chair;
+			const FString Label=bChair ? TEXT("Dozing in your seat    /    Poor sleep") : TEXT("Asleep under cover");
+			DrawText(Label,FLinearColor(.86f,.79f,.6f),54,Canvas->SizeY-114,SmallFont,1.3f);
+			DrawText(FString::Printf(TEXT("%d min    /    Slash to wake    /    Ctrl + Z to speed time"),int32(Person->shift_s/60.)),
+				FLinearColor(.6f,.66f,.57f),54,Canvas->SizeY-74,SmallFont);
+			return;
+		}
+	}
 	if (Canvas && MapVehicle && !bShowHeldMap && !MapVehicle->IsMissionMenuOpen() && MapVehicle->GetViews() &&
 		MapVehicle->GetViews()->DrawObserverMap(*this, *Canvas)) return;
 	// Travel leaves the outgoing card on screen while the level is built. Continue
@@ -308,6 +323,18 @@ void ASimCabinHUD::DrawHUD()
 	if (Sim != nullptr && Vehicle->IsAtJournal())
 	{
 		DrawJournal(Sim, Vehicle);
+	}
+	if (Sim && Sim->IsCampaign() && !Vehicle->FieldOpen() && !Vehicle->IsAtJournal() &&
+		!Vehicle->IsMissionMenuOpen() && !bShowMapCase && Vehicle->GetStationId()==TEXT("driver"))
+	{
+		const auto* Unit=Sim->GetScenarioRunner();
+		const auto Lane=Unit ? Unit->LaneSlip() : std::string{};
+		if (!Lane.empty())
+		{
+			DrawRect(FLinearColor(.016f,.04f,.032f,.92f),28,126,340,58);
+			DrawText(TEXT("GUIDED RAMP      W / S       Space to brake"),FLinearColor(.84f,.65f,.3f),42,134,SmallFont);
+			DrawText(UTF8_TO_TCHAR(Lane.c_str()),FLinearColor(.91f,.88f,.72f),42,156,SmallFont,1.13f);
+		}
 	}
 	// Local field notebook. Only the acting seat gets the work choices and game hand.
 	if (Vehicle->FieldOpen() && !bShowMapCase && Sim && !Vehicle->IsAtJournal() && !Vehicle->IsMissionMenuOpen())

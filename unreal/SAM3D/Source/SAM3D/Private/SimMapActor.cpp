@@ -1477,14 +1477,17 @@ void ASimMapActor::Tick(float DeltaSeconds)
 	{
 		const auto* Active = WorldSim->GetScenarioRunner();
 		const auto* Work = Active ? &Active->Party().site : nullptr;
-		if (Work && Work->marked && Work->Depth() > 0. && !GroundTiles.IsEmpty())
+		TArray<FSimFieldGround::FStand> Bays;
+		if (Active) for (const auto& Bay:Active->LocalPositions().stands)
+			if (Bay.Depth()>0. && (Bay.point-Active->UnitPosition()).HorizontalLength()<=4500.) Bays.Add(Bay);
+		if (Work && ((Work->marked && Work->Depth()>0.) || !Bays.IsEmpty()) && !GroundTiles.IsEmpty())
 		{
 			if (!FieldGround) FieldGround = MakeShared<FSimFieldGround>();
-			FieldGround->Sync(*Work,GroundTiles);
+			FieldGround->Sync(*Work,GroundTiles,Bays);
 		}
 		else if (FieldGround)
 		{
-			FieldGround->Sync({},GroundTiles);
+			FieldGround->Sync({},GroundTiles,Bays);
 			FieldGround.Reset();
 		}
 	}

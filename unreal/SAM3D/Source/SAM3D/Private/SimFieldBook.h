@@ -58,6 +58,8 @@ struct FSimFieldBook
 				F.Playing() ? (F.task==A::Dominoes ? TEXT("Block dominoes") : TEXT("Matches")) :
 				F.shaken_s>0. ? TEXT("Regroup") : !F.site.priority ? TEXT("At the map case") : TEXT("On duty");
 			if (F.campaign && !F.Active()) Title=TEXT("Orders and duty");
+			if (F.campaign && !F.Active() && Unit && Unit->NapAvailable(Seat))
+				Rows.Add(FRow{TEXT("Nap in seat / 25 min at most"),A::Nap});
 			for (const auto& Opt:Options)
 			{
 				if (F.campaign && !F.Active())

@@ -14,6 +14,11 @@
 #include "SAM3D.h"
 #include "UnrealClient.h"
 #include "SimViewComponent.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "EngineUtils.h"
+#include "SimPositionWork.h"
+#include "Camera/CameraActor.h"
+#endif
 
 // While a foot is on the ground the walker stays in the map frame. Actor-relative
 // feet alone used to carry a dismounted player along with a departing vehicle.
@@ -68,15 +73,93 @@ void ASimOsaVehicle::HandleField(APlayerController* Pc, USimWorldSubsystem* Sim)
 			UE_LOG(LogSAM3D,Log,TEXT("Relief reached crew   %s"),UTF8_TO_TCHAR(Sheet.roster.c_str()));
 			Pass=2;
 		}
+		static bool bNapped=false;
+		static bool bChecked=false;
+		static bool bEntered=false;
+		if (Pass==2 && Sheet.off_watch && !bNapped && R->Time()>7320.)
+		{
+			const auto Reason=R->FieldOrder(TCHAR_TO_UTF8(*StationId),simcore::FieldAct::Nap);
+			if (Reason.empty()) bNapped=true;
+		}
 		if (Pass==2 && !Sheet.off_watch && ++Finish>6)
 		{
+			const auto* Person=R->RestBook().Get(TCHAR_TO_UTF8(*StationId));
+			if (!bNapped || !Person || Person->chair_s<121. || Person->Sleeping() ||
+				Person->credited_s<=0. || Person->credited_s>.401*Person->chair_s)
+			{
+				UE_LOG(LogSAM3D,Error,TEXT("Chair nap was not credited correctly"));
+			}
+			else
+				UE_LOG(LogSAM3D,Log,TEXT("Chair nap passed   %.1f s slept   %.1f s credited"),Person->chair_s,Person->credited_s);
 			UE_LOG(LogSAM3D,Log,TEXT("Campaign roster passed   %.1f s"),R->Time());
 			Pass=3;
-			FGenericPlatformMisc::RequestExit(false);
 		}
-		if (R->Time()>18400. && Pass!=3)
+		if (Pass==3 && Sim->GetGroundMap())
 		{
-			UE_LOG(LogSAM3D,Error,TEXT("No confirmed shift change in the campaign check"));
+			auto* Map=Sim->GetGroundMap();
+			for (const auto& Bay:R->LocalPositions().stands)
+			{
+				if (Bay.dug<.999 || (Bay.point-R->UnitPosition()).HorizontalLength()>28.) continue;
+				if (!bChecked)
+				{
+					int32 Good=0;
+					for (double Y:{-17.,-11.,-5.,0.,5.,11.,17.})
+					{
+						const auto Q=Bay.Frame().ToEnu({.35,Y,0.});
+						const FVector At=USimWorldSubsystem::EnuToUnreal(Q);
+						FVector Drawn,Roll;
+						if (Map->DrawnGroundAt(At,Drawn) && Map->GroundAt(At,Roll) && FMath::Abs(Drawn.Z-Roll.Z)<4.)
+							++Good;
+					}
+					if (Good==7)
+					{
+						UE_LOG(LogSAM3D,Log,TEXT("Drive surface passed   seven samples   depth %.2f m"),Bay.Depth());
+						bChecked=true;
+					}
+				}
+				if (R->LaneVehicle() && Bay.Fits(R->UnitPosition()) && bChecked && !bEntered)
+				{
+					UE_LOG(LogSAM3D,Log,TEXT("Guided drive passed   %.1f s   %s"),R->Time(),UTF8_TO_TCHAR(R->LaneSlip().c_str()));
+					bEntered=true;
+					Finish=0;
+				}
+			}
+			if (bEntered)
+			{
+				static TWeakObjectPtr<ACameraActor> SurveyCam;
+				if (!SurveyCam.IsValid()) SurveyCam=GetWorld()->SpawnActor<ACameraActor>();
+				++Finish;
+				bFieldOpen=false;
+				const int32 Take=(Finish-1)/24;
+				const FName Mark(Take==0 ? TEXT("FarmBarn") : TEXT("FarmHouse"));
+				for (TActorIterator<ASimPositionWork> It(GetWorld()); It && Take<3; ++It)
+				{
+					if (Take==2 ? ((It->GetActorLocation()-GetActorLocation()).Size2D()>500. || It->ActorHasTag(FName(TEXT("FarmBarn")))) :
+						!It->ActorHasTag(Mark)) continue;
+					const FVector Eye=Take==0 ? FVector(-1870.,-350.,250.) :
+						Take==1 ? FVector(-300.,-50.,155.) : FVector(-2020.,900.,930.);
+					const FVector TargetPoint=Take==2 ? FVector(0.,0.,85.) : FVector(190.,0.,127.);
+					const FTransform Frame=It->GetActorTransform();
+					if (SurveyCam.IsValid())
+					{
+						SurveyCam->SetActorLocationAndRotation(Frame.TransformPosition(Eye),
+							Frame.TransformVector(TargetPoint-Eye).Rotation());
+						Pc->SetViewTarget(SurveyCam.Get());
+					}
+					if (Finish%24==22)
+					{
+						const FString Shot=Take==0 ? TEXT("barn.png") : Take==1 ? TEXT("office.png") : TEXT("bay.png");
+						FScreenshotRequest::RequestScreenshot(FPaths::Combine(Folder,Shot),false,false);
+						UE_LOG(LogSAM3D,Log,TEXT("Surveyed interior or bay   %s"),*Shot);
+					}
+					break;
+				}
+				if (Finish>73) FGenericPlatformMisc::RequestExit(false);
+			}
+		}
+		if (R->Time()>31500. && !bEntered)
+		{
+			UE_LOG(LogSAM3D,Error,TEXT("No completed drive in the campaign check"));
 			FGenericPlatformMisc::RequestExit(false);
 		}
 		return;

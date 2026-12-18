@@ -200,6 +200,20 @@ SC_TEST("campaign save (O1): the rebels' campaign saved in the evening comes bac
     const auto& before=a.Campaign()->Positions();
     const auto& after=b.Campaign()->Positions();
     SC_EXPECT(before.plots.size()==after.plots.size());
+    const auto& routes=a.Campaign()->Engineering();
+    const auto& resumed=b.Campaign()->Engineering();
+    SC_EXPECT(!routes.yards.empty() && resumed.yards.size()==routes.yards.size());
+    int shipped=0;
+    for (std::size_t i=0;i<std::min(routes.yards.size(),resumed.yards.size());++i) {
+        SC_EXPECT(routes.yards[i].stores==resumed.yards[i].stores);
+        SC_EXPECT(routes.yards[i].vehicles==resumed.yards[i].vehicles);
+        shipped+=routes.yards[i].issued;
+    }
+    SC_EXPECT(shipped>0);
+    for (std::size_t i=0;i<std::min(routes.trips.size(),resumed.trips.size());++i) {
+        SC_EXPECT(routes.trips[i].aboard==resumed.trips[i].aboard);
+        SC_EXPECT_NEAR(routes.trips[i].along,resumed.trips[i].along,1.e-5);
+    }
     SC_EXPECT(a.Runner().Positions().received==b.Runner().Positions().received);
     SC_EXPECT(a.Runner().Positions().stands.size()==b.Runner().Positions().stands.size());
     for (std::size_t i=0;i<std::min(before.plots.size(),after.plots.size());++i) {
@@ -510,12 +524,24 @@ SC_TEST("earthworks: the ground and the regiment return round trip independently
     book.File(cut);
     book.stands.push_back({{12.,15.,0.},30.,.4,.2,3});
     book.received_h=1.;
+    book.used=3;
+    book.farm.cached=true;
+    book.stands.front().dug=.5;
+    WatchRest::Person nap;
+    nap.seat="driver"; nap.debt_h=8.; nap.place=WatchRest::Place::Chair;
+    nap.Advance(900.,7.,.85);
+    s.battery.osa_sleep.people.push_back(nap);
     book.received="Last reported intact";
     campaign::CampaignSave back;
     std::string err;
     SC_EXPECT(campaign::LoadCampaignSaveJson(campaign::CampaignSaveJson(s),back,&err));
     auto& saved=back.battery.field_record;
     SC_EXPECT(saved.vacant.size()==1 && saved.stands.size()==1);
+    SC_EXPECT(saved.farm.cached && !saved.farm.carried && !saved.farm.office);
+    SC_EXPECT(saved.used==3 && !saved.stands.empty() && saved.stands.front().dug==.5);
+    const auto* driver=back.battery.osa_sleep.Get("driver");
+    SC_EXPECT(driver && driver->chair_s==900. && !driver->Sleeping() && driver->cooldown_s>0.);
+    if (driver) SC_EXPECT_NEAR(driver->credited_s,312.,1.e-5);
     SC_EXPECT(saved.Summary(6.).find("stale")!=std::string::npos);
     SC_EXPECT(saved.Summary(6.).find("intact")!=std::string::npos);
     FieldSite other;
@@ -551,4 +577,113 @@ SC_TEST("watch: relief requires a recent ready report from somebody else on this
     row.out_of_action=false;
     row.state=LauncherStatus::State::March;
     SC_EXPECT(!Session::ConfirmedShift({row},"21",100.,80.,by));
+}
+
+SC_TEST("watch: uninterrupted shelter sleep, chair dozing and duty are different per seat") {
+    WatchRest::Person a;
+    a.debt_h=10.;
+    a.awake_h=20.;
+    auto b=a,c=a;
+    a.place=WatchRest::Place::Chair;
+    b.place=WatchRest::Place::Shelter;
+    for (int i=0;i<25;++i) {
+        a.Advance(60.,7.,.85); b.Advance(60.,7.,.85); c.Advance(60.,7.,.85);
+    }
+    SC_EXPECT_NEAR(a.credited_s,552.,1.e-6);
+    SC_EXPECT_NEAR(b.credited_s,1173.,1.e-6);
+    SC_EXPECT(b.debt_h<a.debt_h && a.debt_h<c.debt_h);
+    SC_EXPECT(c.credited_s==0. && c.awake_h>20.);
+    a.Wake(); a.Advance(5.,7.,.85); a.Wake();
+    SC_EXPECT(!a.Sleeping() && a.cooldown_s==895. && a.chair_s==1500.);
+    a.place=WatchRest::Place::Chair;
+    a.Advance(110.,7.,.85);
+    SC_EXPECT_NEAR(a.credited_s,552.,1.e-6);
+}
+
+SC_TEST("works lorry: one debit, interrupted route, one receipt and return of rejected load") {
+    using Book=airwar::WorksTraffic;
+    Book::Yard y{0,5,1};
+    Book::Trip leg;
+    leg.route.pts={{0.,0.,0.},{24000.,0.,0.}};
+    leg.route.Measure();
+    leg.aboard=y.Issue(3);
+    SC_EXPECT(y.stores==2 && y.Issue(3)==0);
+    int held=1;
+    leg.Step(.75,true,true,held,y);
+    SC_EXPECT(leg.along==12000. && held==1);
+    leg.Step(3.,false,true,held,y);
+    SC_EXPECT(leg.held && leg.along==12000. && held==1);
+    leg.Step(.5,true,true,held,y);
+    leg.Step(.21,true,true,held,y);
+    SC_EXPECT(leg.home && held==4 && y.vehicles==0);
+    leg.Step(2.,true,true,held,y); leg.Step(2.,true,true,held,y);
+    SC_EXPECT(!leg.Busy() && held==4 && y.vehicles==1);
+    leg.route.pts={{0.,0.,0.},{24000.,0.,0.}};
+    leg.route.Measure();
+    leg.aboard=y.Issue(4);
+    SC_EXPECT(leg.aboard==2);
+    leg.Step(.75,true,true,held,y);
+    leg.Step(.51,true,false,held,y);
+    SC_EXPECT(y.stores==2 && y.vehicles==1 && held==4 && !leg.Busy());
+}
+
+SC_TEST("vehicle cut: two continuous ramps, partial progress, side slope and actual reverse drive") {
+    FieldRecord::Stand k;
+    k.point={0.,23.,0.}; k.design=4; k.dug=.5;
+    SC_EXPECT_NEAR(k.Floor(0.,0.),-.725,1.e-6);
+    k.dug=1.;
+    SC_EXPECT_NEAR(k.Floor(0.,-11.),-.725,1.e-6);
+    SC_EXPECT_NEAR(k.Floor(0.,11.),-.725,1.e-6);
+    SC_EXPECT_NEAR(k.Floor(3.6,0.),-.725,1.e-6);
+    SC_EXPECT(k.Floor(0.,16.)==0. && k.Floor(5.,0.)==0.);
+    BatteryVehicleDef v; v.id="21"; v.callsign=v.id;
+    Battery b(BatteryTactics{}, {v});
+    BatteryOrder formation;
+    formation.kind=BatteryOrder::Kind::CombatFormation;
+    b.Order(formation,0.);
+    SC_EXPECT(b.Mirror("21",{},0.,0.,true));
+    SC_EXPECT(b.AssignLane("21",k.point,0.,23.,0.,true));
+    const auto* car=b.Find("21");
+    if (!car) return;
+    double t=0.;
+    const auto travel=[&](double pedal,int steps) {
+        b.LanePedal("21",pedal,true);
+        for(int i=0;i<steps;++i) {
+            t+=.1;
+            b.Step(t,.1);
+        }
+    };
+    travel(1.,120);
+    SC_EXPECT(car->position.y==0.);
+    travel(1.,195);
+    travel(0.,25);
+    SC_EXPECT(k.Fits(car->position));
+    travel(-1.,230);
+    SC_EXPECT_NEAR(car->position.y,0.,1.e-5);
+    SC_EXPECT_NEAR(car->heading_deg,0.,1.e-5);
+    b.LanePedal("21",0.,false);
+    for(int i=0;i<260;++i) { t+=.1; b.Step(t,.1); }
+    SC_EXPECT_NEAR(car->position.y,23.,1.e-5);
+    SC_EXPECT(k.Fits(car->position) && car->speed_mps<.01);
+}
+
+SC_TEST("farm: open portals, solid walls, rack, ledger and return without a duplicate issue") {
+    Farmstead f;
+    f.active=true;
+    const auto hall=Farmstead::Barn(), cottage=Farmstead::House();
+    const auto q=[&](double x,double y){return cottage.ToEnu({x,y,0.});};
+    SC_EXPECT(f.Walk(hall.ToEnu({0.,-12.,0.}),hall.ToEnu({0.,12.,0.})));
+    SC_EXPECT(!f.Walk(hall.ToEnu({-7.,0.,0.}),hall.origin));
+    SC_EXPECT(f.Inside(hall.origin) && !f.Inside(cottage.origin));
+    SC_EXPECT(f.Walk(q(0.,-6.),q(0.,2.)));
+    SC_EXPECT(!f.Walk(q(2.,-6.),q(2.,0.)));
+    SC_EXPECT(!f.Walk(q(0.,1.),q(0.,5.)));
+    SC_EXPECT(f.At(q(0.,2.))==Farmstead::Station::Desk && f.At(q(2.,0.))==Farmstead::Station::Store);
+    int ready=1,used=0;
+    SC_EXPECT(!f.Transfer(ready,used));
+    f.office=true;
+    for (int i=0;i<3;++i) {
+        SC_EXPECT(f.Transfer(ready,used) && ready==0 && used==1 && f.cached);
+        SC_EXPECT(f.Transfer(ready,used) && ready==1 && used==1 && f.carried);
+    }
 }

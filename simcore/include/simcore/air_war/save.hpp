@@ -113,6 +113,10 @@ inline json::Value PostureJson(const BatteryPosture& p) {
         Put(o,"field_program",Bool(true));
         Put(o,"field_order",Num(p.field_order));
         Put(o,"field_labour",Bool(p.field_labour));
+        if (p.field_supply) {
+            Put(o,"field_supply",Bool(true));
+            Put(o,"field_used",Num(p.field_used));
+        }
     }
     Put(o, "relocate_every_h", Num(p.relocate_every_h));
     Put(o, "fight_silent", Bool(p.fight_silent));
@@ -356,6 +360,8 @@ public:
         b.field_program=Boolean(p,"field_program",false);
         b.field_order=std::clamp(Int(p,"field_order",0),0,5);
         b.field_labour=Boolean(p,"field_labour",false);
+        b.field_supply=Boolean(p,"field_supply",false);
+        b.field_used=std::max(0,Int(p,"field_used",0));
         b.relocate_every_h = Number(p, "relocate_every_h", b.relocate_every_h);
         b.fight_silent = Boolean(p, "fight_silent", b.fight_silent);
         return b;

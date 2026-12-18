@@ -1,6 +1,9 @@
 # SAM3D — Handoff for the next AI model
 
 [Campaign positions and watch](crew/CAMPAIGN_WORKS.md) links O3, O5, O7 and the field detail.
+The first Rebels halt includes a surveyed farm northwest of 21. Try the commander for the
+office, cache and barn release or the driver for a signed lane. Keep the temporary post under
+battery command. At the logistics merge, avoid billing a direct timber load at both ends.
 Try a new Rebels campaign as Osa 21 deputy. Compare the duty slip with the crew briefing
 and the post's last return. Do not fill missing reports from the map. Use the formation record
 for who can relieve whom. The position on a sector card can be far from a deployed launcher.

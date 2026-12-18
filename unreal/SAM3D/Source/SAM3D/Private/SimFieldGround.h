@@ -15,6 +15,8 @@ struct FSimFieldGround
 	TArray<FTile> Tiles;
 	simcore::FieldSite Site;
 	int32 Level = 0;
-	void Sync(const simcore::FieldSite& Next, const TArray<TObjectPtr<UProceduralMeshComponent>>& Ground);
+	using FStand=simcore::FieldRecord::Stand;
+	TArray<FStand> Stands;
+	void Sync(const simcore::FieldSite& Next, const TArray<TObjectPtr<UProceduralMeshComponent>>& Ground, const TArray<FStand>& Bays);
 	double Offset(const FVector& Where) const;
 };

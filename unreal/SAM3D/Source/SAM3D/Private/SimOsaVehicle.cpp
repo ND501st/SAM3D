@@ -261,6 +261,20 @@ void ASimOsaVehicle::Tick(float DeltaSeconds)
 		Views->UpdateViews(bHeldMapOpen || bWasAtJournal || bMenuOpen || bInstructorOpen ? nullptr : Pc, DeltaSeconds);
 		if (Views->InMap()) KeysPc = nullptr;
 	}
+	if (Sim && Pc && bHoldingSeat && Sim->IsCampaign())
+	{
+		auto* Unit=Sim->GetScenarioRunner();
+		const std::string NapStation=TCHAR_TO_UTF8(*StationId);
+		if (Unit && Unit->Sleeping(NapStation))
+		{
+			if (Pc->WasInputKeyJustPressed(EKeys::Slash))
+			{
+				if (Unit->Party().Active()) Unit->FieldOrder(NapStation,simcore::FieldAct::Pause);
+				Unit->WakeSeat(NapStation);
+			}
+			KeysPc=nullptr;
+		}
+	}
 	// W A S D are the walker's feet while he is up in the cabin or out of the vehicle, not the driver's. In a mission only
 	// the driver's seat drives the hull (the commander orders it); with no scenario running the hull is the player's.
 	const bool bDriverSeat = bInCabin && Body == EBodyMode::Seat && StationId == TEXT("driver");
@@ -1488,7 +1502,16 @@ void ASimOsaVehicle::Drive(float DeltaSeconds, APlayerController* Pc)
 	if (Sim && Sim->IsScenarioRunning())
 	{
 		auto* Runner = Sim->GetScenarioRunner();
-		if (!Runner || Sim->IsCampaign() || Sim->IsBatteryLink() || Sim->IsMirrorOnly() || Runner->Def().battery_drive_own) return;
+		if (!Runner || Sim->IsMirrorOnly()) return;
+		if (Sim->IsCampaign())
+		{
+			// The signed lane stays under battery control. A driver can creep along
+			// it but cannot take over the formation's cross-country movement.
+			const bool bFree=Pc && !bFieldOpen && !bMenuOpen && !bAtJournal && !bHeldMapOpen && !Sim->IsSimPaused();
+			Runner->LaneInput(bFree && !bBrake ? Throttle : 0.);
+			return;
+		}
+		if (Sim->IsBatteryLink() || Runner->Def().battery_drive_own) return;
 		if (Sim->IsSimPaused()) { Runner->Drive({}, Limits); return; }
 #if WITH_DEV_AUTOMATION_TESTS
 		if (FApp::IsUnattended() && FParse::Param(FCommandLine::Get(), TEXT("SimDriveCheck")))
@@ -1530,7 +1553,25 @@ void ASimOsaVehicle::FollowGround()
 	FVector Ground, Normal;
 	if (Sim != nullptr && Sim->GroundAt(GetActorLocation(), Ground, &Normal, this))
 	{
-		const FRotator Pitch = FRotationMatrix::MakeFromXZ(FRotator(0.0, HeadingDeg, 0.0).Vector(), Normal).Rotator();
+		const FVector Forward=FRotator(0.,HeadingDeg,0.).Vector();
+		const auto* Unit=Sim->GetScenarioRunner();
+		if (Unit && Unit->LaneVehicle())
+		{
+			// Support the chassis across the break in slope with three axle
+			// samples. Avoid pivoting the whole hull on the centre wheel.
+			FVector Front,Rear;
+			const FVector Reach=Forward*205.;
+			if (Sim->GroundAt(GetActorLocation()+Reach,Front,nullptr,this) &&
+				Sim->GroundAt(GetActorLocation()-Reach,Rear,nullptr,this))
+			{
+				const double Grade=(Front.Z-Rear.Z)/410.;
+				const FVector Side=FVector::CrossProduct(FVector::UpVector,Forward);
+				const double Cross=-FVector::DotProduct(Side,Normal)/FMath::Max(.1,Normal.Z);
+				Normal=(FVector::UpVector-Forward*Grade-Side*Cross).GetSafeNormal();
+				Ground.Z=FMath::Max(Ground.Z,(Front.Z+Rear.Z)*.5);
+			}
+		}
+		const FRotator Pitch = FRotationMatrix::MakeFromXZ(Forward,Normal).Rotator();
 		SetActorLocationAndRotation(Ground, Pitch);
 	}
 	else
@@ -3428,7 +3469,7 @@ void ASimOsaVehicle::HandleOutside(float DeltaSeconds, APlayerController* Pc, US
 			const simcore::PlanRect& F = V->footprint;
 			const bool bUnder = B.x > F.x0 - 0.3 && B.x < F.x1 + 0.3 && B.y > F.y0 - 0.3 && B.y < F.y1 + 0.3;
 			const auto& Site = R->Party().site;
-			if (!bUnder && (!Site.marked || Site.Walkable(Site.frame.ToBody(Enu),Site.frame.ToBody(R->Pose().ToEnu(B)))))
+			if (!bUnder && R->LocalPositions().farm.Walk(Enu,R->Pose().ToEnu(B)) && (!Site.marked || Site.Walkable(Site.frame.ToBody(Enu),Site.frame.ToBody(R->Pose().ToEnu(B)))))
 			{
 				OutFeet = To;
 			}
@@ -3436,6 +3477,23 @@ void ASimOsaVehicle::HandleOutside(float DeltaSeconds, APlayerController* Pc, US
 		}
 	}
 	CabinCamera->SetRelativeLocationAndRotation(OutFeet + FVector(0.0, 0.0, StandingEyeCm(Sim)), FRotator(BodyPitchDeg, BodyYawDeg, 0.0));
+	if (Body==EBodyMode::Ground && !bMenuOpen && bHoldingSeat && !bFieldOpen)
+	{
+		const auto AtFarm=R->Pose().ToEnu(ToBodyM(OutFeet));
+		const auto Prompt=R->FarmPrompt(AtFarm,ToStdS(StationId));
+		if (!Prompt.empty())
+		{
+			HoveredJob.Reset();
+			HoverText=ToFS(Prompt);
+			if (Pc->WasInputKeyJustPressed(ClimbKey))
+			{
+				ReportBody(Sim);
+				FeedbackText=ToFS(Sim->GetScenarioRunner()->UseFarm(ToStdS(StationId)));
+				FeedbackSecondsLeft=3.f;
+			}
+			return;
+		}
+	}
 	if (!bMenuOpen && Pc->WasInputKeyJustPressed(ClimbKey))
 	{
 		Climb(Sim);

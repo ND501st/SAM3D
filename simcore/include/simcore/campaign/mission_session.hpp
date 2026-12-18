@@ -340,12 +340,20 @@ public:
 
     // One step of the session, of the war beside it and of the regiment's tasking.
     void Step(double dt) {
+        if (seams_ && osa_) osa_->GuideLane();
         runner_->Step(dt);
         if (osa_) {
             osa_->Step(dt);
             osa_->HearPostRadarOf(*runner_);
         }
-        if (seams_) StepRoster();
+        if (seams_) {
+            StepRoster();
+            if (needs_on_) {
+                const double quality=crew_needs_.rest_by_day ? needs_rules_.day_sleep_quality : needs_rules_.sleep_quality;
+                runner_->SleepTick(dt,needs_rules_.sleep_need_h,quality);
+                if (osa_) osa_->SleepTick(dt,needs_rules_.sleep_need_h,quality);
+            }
+        }
         if (live_) live_->Step(*runner_);
         if (osa_) SyncOsa();
         StepBriefings();
@@ -776,6 +784,8 @@ public:
         s.has_needs = needs_on_;
         s.needs = crew_needs_;
         s.field_record=runner_->Positions();
+        s.post_sleep=runner_->RestBook();
+        if (osa_) s.osa_sleep=osa_->RestBook();
         s.post_field = runner_->Party().site;
         if (osa_) s.osa_field = osa_->Party().site;
         s.regiment_cp = posts_on_ ? std::string() : CpPlace();  // O6: a move it is on is made again from there
@@ -2216,7 +2226,7 @@ private:
         if (const Battery* b = post.GetBattery()) {
             if (const Battery::Vehicle* v = b->Find(osa_callsign_)) {
                 const Vec3 d = v->position - osa.UnitPosition();
-                if (d.HorizontalLength() > 1.0) osa.SetUnitPosition(v->position);
+                if (d.HorizontalLength() > (v->bay.assigned ? .001 : 1.0)) osa.SetUnitPosition(v->position);
                 // Its hull faces the way it drives, and moving it is not halted: the halt's Qc and orientation go with the
                 // move, and the crew chief surveys again at the next halt. Before, the march carried it with
                 // vehicle_stopped still set, the first halt's Qc 00-00 kept for ever, and the gyro set to it never agreed
@@ -2869,6 +2879,10 @@ private:
         LiveThrough(crew_needs_, needs_rules_, from, now, false, Alarms(from, now));
         needs_at_h_ = now;
         needs_on_ = true;
+        if (seams_) {
+            runner_->RestoreSleep(d.battery ? d.battery->post_sleep : WatchRest{},crew_needs_.awake_h,crew_needs_.debt_h);
+            if (osa_) osa_->RestoreSleep(d.battery ? d.battery->osa_sleep : WatchRest{},crew_needs_.awake_h,crew_needs_.debt_h);
+        }
         morale_raids_ = campaign_->ObservedRaids().size();  // what came before the session is in the morale it starts with
         morale_lost_ = VehiclesLost();
         morale_kills_ = campaign_->KillsByPlayer();
@@ -2918,6 +2932,10 @@ private:
         auto& stance=campaign_->Posture();
         stance.field_program=true;
         auto& ledger=post.Positions();
+        stance.field_supply=true;
+        stance.field_used=ledger.used;
+        ledger.farm.active=true;
+        ledger.available=campaign_->FieldStores(ledger.used)+int(ledger.farm.carried);
         if (post.WorksReportedAt()>last_return_s_) {
             last_return_s_=post.WorksReportedAt();
             ledger.received=post.ReceivedWorks();
@@ -2937,6 +2955,8 @@ private:
         const bool issued=instruction>0;
         const bool arrived=post.HasTask() && post.TaskReceivedS()>=0. && at_==post.Task().main && !at_.empty();
         const bool quiet=post.FieldQuiet();
+        if (auto* battery=post.MutableBattery())
+            battery->HoldParking(post.ParkingAlarm());
         const bool rear=rest_until_s_>now && OursAtRest();
         const bool granted=arrived && issued && post.WorksLimit()>0 && !post.PostCommandLost();
         const int order=granted ? instruction : 0;
@@ -2963,12 +2983,24 @@ private:
             const int local=delivered && arrived && order>0 ? card->work_limit : 0;
             osa_->SetFieldWatch(local,osa_rest,words(osa_rest),false);
         }
+        const double local_hour=std::fmod(LocalOfCampaign(hour),24.);
+        const bool routine=crew_needs_.rest_by_day ?
+            InWindow(local_hour,needs_rules_.day_sleep_from_h,needs_rules_.day_sleep_to_h) :
+            InWindow(local_hour,needs_rules_.sleep_from_h,needs_rules_.sleep_to_h);
+        post.ScheduleSleep(routine,rear);
+        if (osa_) osa_->ScheduleSleep(routine,rear);
         const bool working=post.Party().Active() || (osa_ && osa_->Party().Active());
         duty_busy_=duty_busy_ || working || (!post_rest && !osa_rest);
         stance.field_order=order;
         stance.field_labour=order>1 && quiet && !working && !rear;
         std::string condition;
+        if (order==0 || (!ledger.farm.Near(post.UnitPosition(),180.) &&
+                         (!osa_ || !ledger.farm.Near(osa_->UnitPosition(),180.)))) {
+            ledger.farm.office=false;
+            ledger.farm.park=false;
+        }
         if (order>0) {
+            post.ParkFarm();
             condition=post.PlaceNameOf(at_)+". ";
             if (const auto* site=campaign_->HeldPosition()) {
                 post.PositionTeam(*site);
@@ -2981,6 +3013,8 @@ private:
                 if (cut.broken) condition+=". Roof damaged";
                 else if (cut.Pit()) condition+=cut.Roof() ? ". Crew shelter covered" : ". Open cut";
             }
+            if (ledger.farm.office && ledger.farm.Near(post.UnitPosition(),180.))
+                condition+=ledger.farm.cached ? ". Farm post, one load stored" : ". Farm post";
             condition+=relief ? ". Relief reported by "+by : ". Relief unconfirmed";
             reported_area_=at_;
         }
@@ -3014,6 +3048,23 @@ private:
         for (; morale_raids_ < seen.size(); ++morale_raids_) raids += seen[morale_raids_].near_battery ? 1 : 0;
         const int lost = VehiclesLost();
         const int kills = campaign_->KillsByPlayer();
+        // Keep the common ledger for the kitchen, morale and abstract launchers.
+        // The battery's fatigue return summarises actual sleep by the two staffed crews.
+        double hours=0.,debt=0.;
+        int count=0;
+        const auto collect=[&](const ScenarioRunner& unit) {
+            for (const auto& p:unit.RestBook().people) {
+                hours+=p.awake_h;
+                debt+=p.debt_h;
+                ++count;
+            }
+        };
+        collect(*runner_);
+        if (osa_) collect(*osa_);
+        if (count>0) {
+            crew_needs_.debt_h=debt/count;
+            crew_needs_.awake_h=hours/count;
+        }
         MoraleEvents(crew_needs_, needs_rules_, raids, std::max(0, lost - morale_lost_), std::max(0, kills - morale_kills_));
         morale_lost_ = lost;
         morale_kills_ = kills;
@@ -3023,6 +3074,14 @@ private:
         const double f = NeedsFactor(crew_needs_, needs_rules_, needs_at_h_);
         runner_->SetNeedsFactor(f);
         if (osa_) osa_->SetNeedsFactor(f);
+        const auto rate=[&](const WatchRest::Person& p) {
+            auto personal=crew_needs_;
+            personal.awake_h=p.awake_h;
+            personal.debt_h=p.debt_h;
+            return NeedsFactor(personal,needs_rules_,needs_at_h_);
+        };
+        runner_->PersonalPace(rate);
+        if (osa_) osa_->PersonalPace(rate);
         const std::string words = NeedsWords(crew_needs_, needs_rules_);
         if (!needs_said_ && !words.empty() && f >= needs_rules_.report_at) {
             SayTired(words);

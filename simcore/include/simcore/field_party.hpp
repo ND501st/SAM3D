@@ -8,11 +8,12 @@
 #include <vector>
 #include "simcore/field_journey.hpp"
 #include "simcore/field_work.hpp"
+#include "simcore/watch_rest.hpp"
 
 namespace simcore {
 enum class FieldAct {
     Left, Right, Ahead, Rejoin, Abandon, Confirm, PostFirst, PitFirst, Post, Dig, Call, Unload, Roof,
-    Relief, Request, Machine, Enter, Leave, Rest, Dominoes, Pass, Sticks, One, Two, Three, Pause, Return, Clear, Rhythm, Beat, Assist, Watch, Directive, Tile, LastTile = Tile + 13
+    Relief, Request, Machine, Enter, Leave, Rest, Dominoes, Pass, Sticks, One, Two, Three, Pause, Return, Clear, Rhythm, Beat, Assist, Watch, Directive, Nap, Tile, LastTile = Tile + 13
 };
 struct FieldChoice { FieldAct act; std::string label; };
 
@@ -183,9 +184,94 @@ struct TableGame {
 };
 
 // Archives belong to the campaign, irrespective of the current vehicle.
+// One authored, vacated farm in fictional Pannonia. Other town meshes
+// have no surveyed doors, ownership or room plan and remain scenery.
+struct Farmstead {
+    bool active=false, office=false, cached=false, carried=false, park=false;
+    static constexpr double heading=300.0;
+    static VehiclePose Barn() { return {{9986.3976592429,-8529.4813220625,0.},DegToRad(heading)}; }
+    static VehiclePose House() { auto f=Barn(); f.origin=f.ToEnu({12.0,0.,0.}); return f; }
+    bool Near(const Vec3& p,double d) const { return active && (Barn().origin-p).HorizontalLength()<d; }
+    bool Inside(const Vec3& p) const {
+        const auto q=Barn().ToBody(p);
+        return active && std::abs(q.x)<1.1 && std::abs(q.y)<3.;
+    }
+    enum class Station { Outside, Barn, Desk, Store, Room };
+    Station At(const Vec3& p) const {
+        if (!Near(p,21.)) return Station::Outside;
+        auto q=Barn().ToBody(p);
+        if (std::abs(q.x)<5. && std::abs(q.y)<10.) return Station::Barn;
+        q=House().ToBody(p);
+        if (std::abs(q.x)>=3.5 || std::abs(q.y)>=4.) return Station::Outside;
+        if (q.y>1.25 && std::abs(q.x)<1.8) return Station::Desk;
+        if (q.x>1.45 && std::abs(q.y)<1.2) return Station::Store;
+        return Station::Room;
+    }
+    bool Walk(const Vec3& a,const Vec3& b) const {
+        if (!active || !Near(a,25.+(b-a).HorizontalLength())) return true;
+        const int steps=1+static_cast<int>((b-a).HorizontalLength()*6.);
+        for (int i=1;i<=steps;++i) {
+            const auto p=a+(b-a)*(double(i)/steps);
+            auto q=Barn().ToBody(p);
+            const double x=std::abs(q.x), y=std::abs(q.y);
+            if ((std::abs(x-5.)<.4 && y<10.3) || (x>3.15 && x<5.3 && std::abs(y-10.)<.42) ||
+                (x>3.55 && x<5. && y<6.)) return false;
+            q=House().ToBody(p);
+            const double side=std::abs(q.x);
+            if ((std::abs(side-3.5)<.4 && std::abs(q.y)<4.35) ||
+                (side<3.85 && (std::abs(q.y-4.)<.4 || (side>.82 && std::abs(q.y+4.)<.4))) ||
+                (side<1.45 && q.y>2.35 && q.y<3.8) ||
+                (std::abs(q.x-2.95)<.7 && std::abs(q.y)<1.5) ||
+                (std::abs(q.x+2.95)<.7 && std::abs(q.y)<1.6)) return false;
+        }
+        return true;
+    }
+    bool Transfer(int& ready,int& issued) {
+        if (!office) return false;
+        if (cached) { cached=false; carried=true; ++ready; return true; }
+        if (ready<1) return false;
+        --ready;
+        if (!carried) ++issued;
+        carried=false;
+        cached=true;
+        return true;
+    }
+};
 struct FieldRecord {
+    Farmstead farm;
     std::vector<FieldSite> vacant;
-    struct Stand { Vec3 point; double heading=0., cover=0., screen=0.; int design=0; };
+    int used=0, available=0;  // cumulative signed issues and the last spendable balance
+    // A straight drive-through cut. In body space x is lateral, y is along the ramps.
+    // Five planar faces meet without a vertical step at the lip. Dimensions are game clearances.
+    struct Stand {
+        Vec3 point;
+        double heading=0., cover=0., screen=0.;
+        int design=0;
+        double dug=0.;
+        static constexpr double half_width=4.5, half_length=16., side=1.8, ramp=10., stop=23.;
+        VehiclePose Frame() const { return {point,DegToRad(heading)}; }
+        double Depth() const {
+            const double depth=design==4 ? 1.45 : design==3 ? 1.2 : design==2 ? .72 : .40;
+            return depth*std::floor(std::clamp(dug,0.,1.)*8.+1e-6)/8.;
+        }
+        double Floor(double x,double y) const {
+            return -Depth()*std::clamp(std::min((half_width-std::abs(x))/side,
+                                                (half_length-std::abs(y))/ramp),0.,1.);
+        }
+        bool Fits(const Vec3& at) const {
+            const auto p=Frame().ToBody(at);
+            return std::abs(p.x)<=1. && std::abs(p.y)<=2.5;
+        }
+    };
+    double Floor(double x,double y) const {
+        for (const auto& k:stands) {
+            if (std::abs(k.point.x-x)>18. || std::abs(k.point.y-y)>18.) continue;
+            const auto p=k.Frame().ToBody({x,y,0.});
+            const double z=k.Floor(p.x,p.y);
+            if (z<0.) return z;
+        }
+        return 0.;
+    }
     std::vector<Stand> stands;
     std::string received, received_place;
     double received_h=-1.;
@@ -327,7 +413,7 @@ struct FieldParty {
                 if (site.Roof() && place != 4) v.push_back({A::Enter, "Walk down into the dugout"});
                 if (place == 4) v.push_back({A::Leave, "Walk up to the map case"});
                 if (site.Pit() && !site.broken && (!site.Roof() || place == 4))
-                    v.push_back({A::Rest, site.Roof() ? "Rest in the dugout" : "Rest by earth bank"});
+                    v.push_back({A::Rest, site.Roof() ? (campaign ? "Sleep in shelter / up to 45 min" : "Rest in the dugout") : "Rest by earth bank"});
             }
             if (!campaign || off_watch) {
                 v.push_back({A::Dominoes, "Block dominoes - empty your rack"});
@@ -427,7 +513,7 @@ struct FieldParty {
             if (site.roof_s>=site.roof_time) { site.broken=0; site.cleared_s=0.; }
             break;
         case A::Rest:
-            if (elapsed_s >= 300.) { Recover(site.Roof() ? .04 : .015); Pause("Break over"); }
+            if (elapsed_s >= (campaign && site.Roof() ? 2700. : 300.)) { Recover(site.Roof() ? .04 : .015); Pause("Break over"); }
             break;
         default: break;
         }
@@ -461,7 +547,7 @@ struct FieldParty {
             return "Timber lining   " + Clock(site.roof_time - site.roof_s);
         case A::Call: return "Arranging delivery   " + Clock(30. - elapsed_s);
         case A::Unload: return "Receiving timber   " + Clock(site.unload_time - site.unload_s);
-        case A::Rest: return "Resting   " + Clock(300. - elapsed_s);
+        case A::Rest: return "Resting   " + Clock((campaign && site.Roof() ? 2700. : 300.) - elapsed_s);
         default: return note;
         }
     }

@@ -89,11 +89,69 @@ namespace
 			Emit(S,Reverse);
 		}
 	}
-	bool Excavate(const FProcMeshSection& Base, FProcMeshSection& Out, const FTransform& Xf, const simcore::FieldSite& Site)
+	using FStand=simcore::FieldRecord::Stand;
+	// Clip the input triangle to the region on which a particular affine face
+	// is the lowest of the five depth limits. This keeps the diagonal seams exact
+	// even where the whole excavation lies inside a single coarse triangle.
+	double LimitAt(int32 Face,const FVector2D& P)
+	{
+		switch (Face)
+		{
+		case 0: return (FStand::half_width+P.X)/FStand::side;
+		case 1: return (FStand::half_width-P.X)/FStand::side;
+		case 2: return (FStand::half_length+P.Y)/FStand::ramp;
+		case 3: return (FStand::half_length-P.Y)/FStand::ramp;
+		default: return 1.;
+		}
+	}
+	void DriveFaces(FProcMeshSection& S,const FPolygon& In,const FVector& Down)
+	{
+		for (int32 Face=0;Face<5;++Face)
+		{
+			FPolygon Patch=In;
+			for (int32 Other=0;Other<5 && Patch.Num()>=3;++Other)
+			{
+				if (Face==Other) continue;
+				FPolygon Next;
+				const FCorner* Last=&Patch.Last();
+				double D=LimitAt(Face,Last->P)-LimitAt(Other,Last->P);
+				for (const auto& C:Patch)
+				{
+					const double E=LimitAt(Face,C.P)-LimitAt(Other,C.P);
+					if ((D<0. && E>0.) || (D>0. && E<0.)) Next.Add(Intersect(*Last,C,D/(D-E)));
+					if (E<=0.) Next.Add(C);
+					Last=&C;
+					D=E;
+				}
+				Patch=MoveTemp(Next);
+			}
+			if (Patch.Num()<3) continue;
+			for (auto& V:Patch)
+			{
+				V.V.Position+=Down*FMath::Clamp(LimitAt(Face,V.P),0.,1.);
+				V.V.Color=Face==4 ? FColor(89,71,50) : FColor(110,91,62);
+			}
+			for (int32 J=2;J<Patch.Num();++J)
+			{
+				FVector Normal=FVector::CrossProduct(Patch[J-1].V.Position-Patch[0].V.Position,
+					Patch[J].V.Position-Patch[0].V.Position).GetSafeNormal();
+				if (Normal.IsNearlyZero()) continue;
+				if (FVector::DotProduct(Normal,Down)>0.) Normal=-Normal;
+				for (auto& V:Patch) V.V.Normal=Normal;
+				break;
+			}
+			Emit(S,Patch);
+		}
+	}
+	bool Excavate(const FProcMeshSection& Base, FProcMeshSection& Out, const FTransform& Xf, const simcore::FieldSite& Site,const FStand* Bay)
 	{
 		Out = Base;
 		Out.ProcIndexBuffer.Reset();
-		const FVector Down = Xf.InverseTransformVector(FVector(0.,0.,-100.*Site.Depth()));
+		const auto Frame=Bay ? Bay->Frame() : Site.frame;
+		const double Width=Bay ? FStand::half_width : 1.65;
+		const double Start=Bay ? -FStand::half_length : 4.;
+		const double End=Bay ? FStand::half_length : 11.;
+		const FVector Down = Xf.InverseTransformVector(FVector(0.,0.,-100.*(Bay ? Bay->Depth() : Site.Depth())));
 		const auto& Idx = Base.ProcIndexBuffer;
 		const auto& Vert = Base.ProcVertexBuffer;
 		bool bChanged=false;
@@ -104,16 +162,16 @@ namespace
 			for (int32 K=0; K<3; ++K)
 			{
 				const auto& V=Vert[Idx[I+K]];
-				const auto P=Site.frame.ToBody(USimWorldSubsystem::UnrealToEnu(Xf.TransformPosition(V.Position)));
+				const auto P=Frame.ToBody(USimWorldSubsystem::UnrealToEnu(Xf.TransformPosition(V.Position)));
 				Bounds+=FVector2D(P.x,P.y);
 				In.Add(FCorner{V,FVector2D(P.x,P.y)});
 			}
-			if (Bounds.Max.X<=-1.65 || Bounds.Min.X>=1.65 || Bounds.Max.Y<=4. || Bounds.Min.Y>=11.)
+			if (Bounds.Max.X<=-Width || Bounds.Min.X>=Width || Bounds.Max.Y<=Start || Bounds.Min.Y>=End)
 			{
 				Out.ProcIndexBuffer.Append(Idx.GetData()+I,3);
 				continue;
 			}
-			const double Edge[]={1.65,1.65,-4.,11.};
+			const double Edge[]={Width,Width,-Start,End};
 			for (int32 Side=0; Side<4; ++Side)
 			{
 				FPolygon Kept,Outside;
@@ -123,6 +181,7 @@ namespace
 			}
 			if (In.Num()<3) continue;
 			bChanged=true;
+			if (Bay) { DriveFaces(Out,In,Down); continue; }
 			FPolygon Ramp,Floor;
 			Split(In,1,1.,7.5,Ramp,Floor);
 			Lower(Out,Ramp,Down);
@@ -135,44 +194,62 @@ namespace
 double FSimFieldGround::Offset(const FVector& Where) const
 {
 	if (Tiles.IsEmpty()) return 0.;
-	const auto P=Site.frame.ToBody(USimWorldSubsystem::UnrealToEnu(Where));
+	const auto At=USimWorldSubsystem::UnrealToEnu(Where);
+	for (const auto& Bay:Stands)
+	{
+		if ((Bay.point-At).HorizontalLength()>18.) continue;
+		const auto B=Bay.Frame().ToBody(At);
+		const double Z=Bay.Floor(B.x,B.y);
+		if (Z<0.) return 100.*Z;
+	}
+	if (!Level) return 0.;
+	const auto P=Site.frame.ToBody(At);
 	return 100.*Site.Floor(P.x,P.y);
 }
 
-void FSimFieldGround::Sync(const simcore::FieldSite& Next, const TArray<TObjectPtr<UProceduralMeshComponent>>& Ground)
+void FSimFieldGround::Sync(const simcore::FieldSite& Next,const TArray<TObjectPtr<UProceduralMeshComponent>>& Ground,
+	const TArray<FStand>& Bays)
 {
-	const int32 Stage = Next.marked ? FMath::FloorToInt32(Next.Depth()*12./1.85+1.e-6) : 0;
-	const bool bNew = (Site.frame.origin-Next.frame.origin).HorizontalLength()>.01 ||
-		Site.frame.heading_rad!=Next.frame.heading_rad;
-	if (!bNew && Level==Stage) return;
-	if (bNew || !Stage)
+	const int32 Stage=Next.marked ? FMath::FloorToInt32(Next.Depth()*12./1.85+1.e-6) : 0;
+	bool bNew=Level!=Stage || Stands.Num()!=Bays.Num() ||
+		(Stage && ((Site.frame.origin-Next.frame.origin).HorizontalLength()>.01 || Site.frame.heading_rad!=Next.frame.heading_rad));
+	for (int32 I=0;!bNew && I<Bays.Num();++I)
 	{
-		for (const auto& T : Tiles) if (T.Mesh.IsValid()) T.Mesh->SetProcMeshSection(0,T.Original);
-		Tiles.Reset();
+		const auto& A=Stands[I];
+		const auto& B=Bays[I];
+		bNew=A.heading!=B.heading || A.Depth()!=B.Depth() || (A.point-B.point).HorizontalLength()>.01;
 	}
-	Site=Next;
+	if (!bNew) return;
+	// Always compose against pristine mesh sections. Multiple cuts may share a tile.
+	for (const auto& T:Tiles) if (T.Mesh.IsValid()) T.Mesh->SetProcMeshSection(0,T.Original);
+	Tiles.Reset();
 	Level=Stage;
-	if (!Stage) return;
-	Site.dig_s=120.+1380.*Stage/12.;
-	if (Tiles.IsEmpty())
+	Site=Next;
+	Stands=Bays;
+	if (Stage) Site.dig_s=120.+1380.*Stage/12.;
+	for (UProceduralMeshComponent* Mesh:Ground)
 	{
-		const FVector At = USimWorldSubsystem::EnuToUnreal(Site.Point(1));
-		for (UProceduralMeshComponent* Mesh : Ground)
+		if (!Mesh) continue;
+		const FBox Box=Mesh->Bounds.GetBox();
+		const auto* Original=Mesh->GetProcMeshSection(0);
+		if (!Original) continue;
+		FProcMeshSection Current;
+		bool bTouched=false;
+		auto Apply=[&](const FStand* Bay)
 		{
-			if (!Mesh) continue;
-			const FBox Box=Mesh->Bounds.GetBox().ExpandBy(560.);
-			if (At.X<Box.Min.X || At.X>Box.Max.X || At.Y<Box.Min.Y || At.Y>Box.Max.Y) continue;
-			const auto* Original=Mesh->GetProcMeshSection(0);
+			const FVector At=USimWorldSubsystem::EnuToUnreal(Bay ? Bay->point : Site.Point(1));
+			const double Radius=Bay ? 1800. : 900.;
+			if (At.X<Box.Min.X-Radius || At.X>Box.Max.X+Radius || At.Y<Box.Min.Y-Radius || At.Y>Box.Max.Y+Radius) return;
 			FProcMeshSection Cut;
-			if (!Original || !Excavate(*Original,Cut,Mesh->GetComponentTransform(),Site)) continue;
-			Tiles.Add(FTile{Mesh,*Original});
-			Mesh->SetProcMeshSection(0,Cut);
-		}
+			if (!Excavate(bTouched ? Current : *Original,Cut,Mesh->GetComponentTransform(),Site,Bay)) return;
+			Current=MoveTemp(Cut);
+			bTouched=true;
+		};
+		if (Stage) Apply(nullptr);
+		for (const auto& Bay:Stands) Apply(&Bay);
+		if (!bTouched) continue;
+		Tiles.Add(FTile{Mesh,*Original});
+		Mesh->SetProcMeshSection(0,Current);
 	}
-	else for (const auto& T : Tiles) if (auto* Mesh=T.Mesh.Get())
-	{
-		FProcMeshSection Cut;
-		if (Excavate(T.Original,Cut,Mesh->GetComponentTransform(),Site)) Mesh->SetProcMeshSection(0,Cut);
-	}
-	UE_LOG(LogSAM3D,Log,TEXT("Field ground   %d tiles   step %d/12"),Tiles.Num(),Stage);
+	UE_LOG(LogSAM3D,Log,TEXT("Field ground   %d tiles   step %d/12   %d ramps"),Tiles.Num(),Stage,Stands.Num());
 }

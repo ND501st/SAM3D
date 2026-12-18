@@ -278,6 +278,11 @@ public:
 
     struct Vehicle {
         BatteryVehicleDef def;
+        struct Parking {
+            bool assigned=false,manual=false;
+            Vec3 centre,axis,order;
+            double stop=0., pedal=0., cleared_s=0., speed=0.;
+        } bay;
         Vec3 position;
         Vec3 goal;
         double heading_deg = 0.0;
@@ -419,6 +424,32 @@ public:
         for (const Vehicle& v : vehicles_)
             if (v.def.id == id) return &v;
         return nullptr;
+    }
+    // The commander has accepted a lane. A driver can only manoeuvre inside this
+    // signed strip. March and service orders supersede it and use a ramp first.
+    bool AssignLane(const std::string& id,Vec3 centre,double heading,double stop,double now,bool manual) {
+        if (mode_!=Mode::Formation || stop<=0.) return false;
+        for (auto& v:vehicles_) {
+            if (v.def.id!=id || v.absent || v.away || v.broken || v.detached || v.waiting ||
+                !v.serving.empty() || !v.deployed || v.speed_mps>.1) continue;
+            const double yaw=DegToRad(heading);
+            const Vec3 axis{std::sin(yaw),std::cos(yaw),0.};
+            const Vec3 delta=v.position-centre;
+            if (std::abs(delta.x*axis.y-delta.y*axis.x)>.75 || std::abs(Dot(delta,axis))>stop+.1) return false;
+            auto& bay=v.bay;
+            if (bay.assigned) return Dist(bay.centre,centre)<.1;
+            bay={true,manual,centre,axis,v.goal,stop,0.,now+15.,0.};
+            events_.push_back({now,v.def.callsign,"works inspected, guide the driver along the ramp"});
+            return true;
+        }
+        return false;
+    }
+    void HoldParking(bool held) { parking_held_=held; }
+    void LanePedal(const std::string& id,double pedal,bool manual) {
+        for (auto& v:vehicles_) if (v.def.id==id && v.bay.assigned) {
+            v.bay.manual=manual;
+            v.bay.pedal=manual ? std::clamp(pedal,-1.,1.) : 0.;
+        }
     }
     const Vehicle* Own() const {
         for (const Vehicle& v : vehicles_)
@@ -911,6 +942,7 @@ public:
                 v.speed_mps = 0.0;
                 continue;
             }
+            if (v.bay.assigned && StepLane(v,t,dt)) continue;
             if (!v.serving.empty()) {  // a service run goes on whatever the battery does
                 StepService(v, t, dt);
                 continue;
@@ -942,7 +974,8 @@ public:
             for (Vehicle& v : vehicles_) {
                 if (v.deployed || !v.serving.empty() || v.waiting || v.absent || v.away || v.broken || v.detached) continue;
                 if (mode_ == Mode::RiverCrossing && v.crossing_stage != 0 && v.crossing_stage != 4) continue;
-                if (Dist(v.position, v.goal) > tactics_.slot_tolerance_m) continue;
+                if (v.bay.assigned && v.speed_mps>.01) continue;
+                if (!v.bay.assigned && Dist(v.position, v.goal) > tactics_.slot_tolerance_m) continue;
                 if (v.deploy_done_s < 0.0) v.deploy_done_s = t + tactics_.deploy_s;
                 if (t >= v.deploy_done_s) {
                     v.deployed = true;
@@ -1390,6 +1423,38 @@ private:
     }
 
     // Toward the goal at `speed`; on the road a vehicle doesn't back up to open a gap: it waits.
+    bool StepLane(Vehicle& v,double t,double dt) {
+        auto& lane=v.bay;
+        const bool leaving=mode_!=Mode::Formation || !v.serving.empty() || v.catching || Dist(v.goal,lane.order)>.1;
+        const double along=Dot(v.position-lane.centre,lane.axis);
+        if (leaving && std::abs(along)>=lane.stop-.02) { lane={}; return false; }
+        if (!leaving && t<lane.cleared_s) return true;
+        const double end=leaving ? (Dot(v.goal-lane.centre,lane.axis)>=0. ? lane.stop : -lane.stop) :
+            !lane.manual ? 0. : lane.pedal>0. ? lane.stop : lane.pedal<0. ? -lane.stop : along;
+        const double left=end-along;
+        double limit=std::abs(left)<1.e-5 ? 0. : std::min(1.4,std::sqrt(1.3*std::abs(left)));
+        if (v.speed_cap_mps>=0.) limit=std::min(limit,v.speed_cap_mps);
+        // AirThreat is a persistent order for column spacing. Stop this
+        // manoeuvre on a current alarm from the crew or post instead.
+        if (parking_held_ && !leaving) limit=0.;
+        const double want=left<0. ? -limit : limit;
+        v.wanted_mps=std::abs(want);
+        lane.speed+=std::clamp(want-lane.speed,-.8*dt,.8*dt);
+        double step=lane.speed*dt;
+        if (step*left>0. && std::abs(step)>=std::abs(left)) { step=left; lane.speed=0.; }
+        if (std::abs(along+step)>lane.stop) {
+            step=std::clamp(along+step,-lane.stop,lane.stop)-along;
+            lane.speed=0.;
+        }
+        if (std::abs(step)>1.e-8) {
+            v.heading_deg=std::fmod(RadToDeg(std::atan2(lane.axis.x,lane.axis.y))+360.,360.);
+            v.position=v.position+lane.axis*step;
+            v.deployed=false;
+            v.deploy_done_s=-1.;
+        }
+        v.speed_mps=std::abs(lane.speed);
+        return true;
+    }
     void Move(Vehicle& v, double speed, double dt, bool on_road) {
         Vec3 d = v.goal - v.position;
         d.z = 0.0;
@@ -1422,6 +1487,7 @@ private:
         }
     }
 
+    bool parking_held_=false;
     BatteryTactics tactics_;
     std::vector<Vehicle> vehicles_;
     Mode mode_ = Mode::Waiting;

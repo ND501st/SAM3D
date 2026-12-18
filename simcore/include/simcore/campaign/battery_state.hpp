@@ -81,6 +81,7 @@ struct BatteryState {
     CrewNeeds needs;
     FieldSite post_field, osa_field;
     FieldRecord field_record;
+    WatchRest post_sleep, osa_sleep;
     // O6: the place the regiment's command post stood at (its briefings there; "": the briefings' own place). A move it
     // was on is made again from there (the task held names where it goes).
     std::string regiment_cp;
