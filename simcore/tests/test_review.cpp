@@ -17,6 +17,35 @@ const std::string data = SIMCORE_DATA_DIR;
 const std::string theatre = "air_war/theatre_pannonia_supply.json";
 const std::string kReviewFaction = "air_war/faction_nato.json";
 
+SC_TEST("review: campaign launchers share one stock and depend on their fire control") {
+    command::OobUnit unit;
+    unit.equipment = {{"s75_launcher", 6}, {"s75_radar", 1}, {"p18", 1}, {"diesel_generator", 1}, {"s75_transloader", 2}};
+    FireUnit fire;
+    int count = 6;
+    fire.Muster(unit, "site", "s75m2", count);
+    SC_EXPECT(fire.parts.size() == 11 && fire.Loaded() == 6);
+    SC_EXPECT(fire.Fire(2, count) == 2 && fire.Loaded() == 4 && count == 4);
+    SC_EXPECT(fire.salvo.size() == 2 && fire.salvo[0] != fire.salvo[1]);
+    fire.RadarHit();
+    SC_EXPECT(!fire.Ready(count) && fire.Fire(1, count) == 0 && count == 4);
+    fire.Restore(0.4);
+    SC_EXPECT(fire.Ready(count) && fire.Fire(8, count) == 4 && !fire.Ready(count));
+    count = 3;
+    fire.Reconcile(count);
+    SC_EXPECT(fire.Loaded() == count && fire.Ready(count));
+    unit.equipment = {{"osa_9a33", 4}};
+    count = 24;
+    fire.Muster(unit, "battery", "osa", count);
+    fire.RadarHit();
+    SC_EXPECT(fire.Fire(2, count) == 2 && fire.Loaded() == 22 && fire.parts[0].loaded == 6);
+    SC_EXPECT(fire.Available(count) == 16);
+    SC_EXPECT(fire.Fire(20, count) == 16 && count == 6 && !fire.Ready(count));
+    fire.Reconcile(++count);
+    SC_EXPECT(fire.Available(count) == 1 && fire.Fire(2, count) == 1 && count == 6);
+    fire.Restore(1.0);
+    SC_EXPECT(fire.Available(count) == 6);
+}
+
 SC_TEST("review: runway denial, mixed hits, capture and legacy parking losses") {
     AirWarData d;
     std::string error;
@@ -71,10 +100,12 @@ SC_TEST("review: observation preserves campaign replay and every emitted row par
     std::ifstream in(file);
     std::string line;
     bool header = false, end = false, signal = false, field = false;
-    bool staff = false, collection = false, defence = false, warning = false;
+    int equipment = 0;
+    bool staff = false, collection = false, defence = false, warning = false, radius = false;
     while (std::getline(in, line)) {
         json::Value row;
         SC_EXPECT(json::Parse(line, row));
+        if (line.find("[\"n\",\"s75_capital_nw/") == 0) ++equipment;
         header |= line.find("[\"m\",1,") == 0;
         end |= line.find("[\"end\",50400000]") == 0;
         signal |= line.find("\"elint\"") != std::string::npos;
@@ -83,9 +114,10 @@ SC_TEST("review: observation preserves campaign replay and every emitted row par
         warning |= line.find("\"Warning net\"") != std::string::npos && line.find("\"Raid report\"") != std::string::npos;
         collection |= line.find("[\"q\",") == 0;
         defence |= line.find("[\"i\",") == 0;
+        radius |= line.find("[\"n\",\"osa_21\",") == 0 && line.find(",\"osa\",10000]") != std::string::npos;
     }
-    SC_EXPECT(header && end && signal && field);
-    SC_EXPECT(staff && warning && collection && defence);
+    SC_EXPECT(header && end && signal && field && equipment == 11);
+    SC_EXPECT(staff && warning && collection && defence && radius);
     in.close();
     std::filesystem::remove(file);
 }
@@ -127,8 +159,10 @@ SC_TEST("review: a TV-only Osa track uses the command board with both radars sil
     SC_EXPECT(samples > 0);
     std::ifstream in(file);
     std::string line;
-    bool acquired = false, ended = false, destroyed = false, credited = false;
+    bool acquired = false, ended = false, destroyed = false, credited = false, ranges = false;
     while (std::getline(in, line)) {
+        ranges |= line.find("[\"n\",\"Station/post\",") == 0 &&
+                  line.find(",\"osa_ak\",10300,[[50,27000],[5000,40000]]") != std::string::npos;
         if (line.find("[\"l\",") == 0 && acquired) ended = true;
         if (line.find("[\"s\",") == 0 && line.find("\"Station/a/1\"") != std::string::npos &&
             line.find("\"Destroyed\"") != std::string::npos) destroyed = true;
@@ -141,7 +175,7 @@ SC_TEST("review: a TV-only Osa track uses the command board with both radars sil
         SC_EXPECT(line.find("\"echo\"") == std::string::npos);
         SC_EXPECT(line.find("\"track\"") == std::string::npos);
     }
-    SC_EXPECT(acquired && ended && destroyed && credited);
+    SC_EXPECT(acquired && ended && destroyed && credited && ranges);
     in.close();
     std::filesystem::remove(file);
 }

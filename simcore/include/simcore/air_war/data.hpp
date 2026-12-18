@@ -3320,6 +3320,7 @@ inline bool LoadTheatreJson(const std::string& text, TheatreDef& out, std::strin
 // quirk the authored officers name exists).
 struct AirWarData {
     std::vector<command::OobUnit> aviation;
+    std::map<std::string, command::OobUnit> fire_units;
     TheatreDef theatre;
     FactionDef faction;
     std::vector<QuirkDef> quirks;
@@ -3381,12 +3382,20 @@ inline bool LoadAirWarData(const std::string& data_dir, const std::string& theat
     ApplyLightMode(d);
     if (!LoadWeaponsFile(data_dir + "/air_war/weapons.json", d.weapons, error)) return false;
     if (!LoadAirCombatFile(data_dir + "/air_war/air_combat.json", d.air_combat, error)) return false;
-    if (!d.theatre.stores.empty()) {
+    d.fire_units.clear();
+    if (!d.theatre.stores.empty() || theatre_file == "air_war/theatre_pannonia_nation.json") {
         command::OrderOfBattle forces;
         if (!command::LoadOrderOfBattle(data_dir, "command/oob_pannonia.json", forces, error)) return false;
         for (const auto& unit : forces.units) {
-            if (unit.service == "air_force" && !unit.equipment.empty()) d.aviation.push_back(unit);
+            if (unit.service == "air_force" && !unit.equipment.empty() && !d.theatre.stores.empty()) d.aviation.push_back(unit);
+            for (const auto& id : unit.objects) {
+                const int index = d.theatre.IndexOf(id);
+                if (index >= 0 && d.theatre.objects[static_cast<std::size_t>(index)].defence.present)
+                    d.fire_units.emplace(id, unit);
+            }
         }
+    }
+    if (!d.theatre.stores.empty()) {
         for (const auto& regiment : d.air_combat.ours.regiments) {
             int homes = 0;
             for (const auto& s : d.theatre.stores) if (s.regiment == regiment.id) ++homes;

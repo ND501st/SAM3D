@@ -1,7 +1,12 @@
 # SAM3D — Handoff for the next AI model
 
 [Campaign review](campaign/14_REVIEW.md) covers the external viewer, capture switches and
-checks. Launch the new Unreal build with `-SimReview` for a local file. Preserve the
+checks. The offline viewer supports reverse playback, copied view codes, equipment,
+aircraft activity and missile trajectories. Rebuild the HTML after editing viewer sources.
+New logs are needed for individual launcher histories and the added weapon events.
+Run both parking variants again after resolver changes. Keep measured tracks, reconstructed
+timed paths and instantaneous campaign engagements distinct.
+Launch the new Unreal build with `-SimReview` for a local file. Preserve the
 `parking_mode` replay switch when merging. The recording contains objective truth and must stay
 out of the player's and NPCs' information paths. The viewer also projects staff, army, post,
 regiment and individual observer perspectives from recorded beliefs. Preserve the difference

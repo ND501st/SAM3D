@@ -10,12 +10,15 @@
 #if PLATFORM_WINDOWS
 // Keep the Windows graphics macro out of Cesium's AlphaMode enum in unity builds.
 #pragma push_macro("OPAQUE")
+// The campaign recorder includes Regiment::FillMemory in the same translation unit.
+#pragma push_macro("FillMemory")
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include "Windows/PreWindowsApi.h"
 #include <objbase.h>
 #include <sapi.h>
 #include "Windows/PostWindowsApi.h"
 #include "Windows/HideWindowsPlatformTypes.h"
+#pragma pop_macro("FillMemory")
 #pragma pop_macro("OPAQUE")
 #endif
 

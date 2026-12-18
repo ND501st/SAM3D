@@ -25,7 +25,10 @@ Each recording has its own campaign seed and time origin.
 * Click the clock or press **G** to go to an exact time. Use **D03 01:00** in a campaign
   or **00:06:33.350** in a local replay. Omit the day to stay on the current day.
 * Click or drag the timeline. Scroll on the timeline to change the time window around the pointer.
-  Space plays and pauses, the arrow keys jump between matching times, and **[** and **]** move
+  Use **Reverse** (double left triangle or **R**) and **Play forward** to switch direction at
+  the selected speed. **Space** pauses or resumes in the same direction. Playback stops at
+  either end. Starting again toward that end plays from the opposite end of the recording.
+  The arrow keys jump between matching times, and **[** and **]** move
   one thousandth of a window. Choose the one-second window to step in milliseconds. This does
   not increase the sampling rate. The time bar includes recorded events later than the cursor.
   **Full history** includes earlier staff orders when available. T− times precede the start of
@@ -45,6 +48,97 @@ Each recording has its own campaign seed and time origin.
   message. An endpoint with no recorded position appears in text. Paths mark observations at
   their recorded locations. They are briefly retained on screen for legibility. A highlighted
   event isolates its own links. A transmission alone does not establish delivery or comprehension.
+
+## Share a moment
+
+Select an asset on the map or in **Inspect**. For a question about two assets, press
+**Pin** on the first, then select the second. Click the gold comparison button to fit both
+positions. **Copy view** or **C** pauses the replay and copies a code. Paste it into a
+question, for example “Why wasn't this S-75 tracking the pinned F-15?” Paste the code
+back into the viewer with **Ctrl+V** outside a text box, or use **↶** by the copy button.
+A clipboard restriction opens a text field with the code selected.
+
+The code identifies the uncompressed recording by CRC32 and the cursor in milliseconds.
+It includes asset names and IDs, the observer, camera, selected event, timeline window,
+filters including search text, speed and direction. Restoring always starts paused. The
+code contains no recording. Keep the same file available or attach it separately for a
+new game. Replaying the same seed with another build can produce a different recording.
+The CRC distinguishes files for lookup and provides no authentication or privacy.
+
+To examine a code locally, run the following with the original HTML, a log, a gzip log
+or a directory of logs. Omit `--source` to print just the view. The decoder also accepts
+the code on standard input.
+
+```text
+python tools/review/viewcode.py "PCR1.…" --source "build/review/Pannonia Review.html"
+```
+
+In objective mode the decoder can report the last recorded state, related events and
+explicitly linked plots. The viewer interpolates moving objects between states. For an
+observer's picture restore the code in the viewer so the correct visibility rules apply.
+
+## Follow an aircraft or inspect a battery
+
+* Choose **Air & air defence** and select an aircraft. Blue dashed circles appear on
+  entry to nominal search coverage and amber circles on entry to nominal engagement
+  range. They clear independently on exit. Select a site or a credited ground
+  shootdown to see its ranges directly. **Fit ranges** fits the largest enabled
+  radius. The Osa search reference uses the aircraft's altitude, or the high
+  reference without an airborne selection. Cycle the altitude button to compare
+  low and high reference values. **Layers → Air defence ranges** can turn these
+  off or show every visible site.
+* The values come from the game data. Some systems have only an engagement radius.
+  A staff estimate stays at its reported location. A circle alone gives no evidence
+  of a detection, radar lock, clear line of sight, authority to fire or usable stock.
+  The comparison shows horizontal distance and the available sensor evidence.
+  Campaign pass coverage is an estimate. Local sensor lines distinguish search, echo,
+  lock, optical tracking and sighting by eye.
+* In the revised NATO recording, search **Inspect** for `S-75M2`. A complete fire unit
+  includes the P-18, guidance radar, six separate launchers, two transloaders and
+  generator. The Osa batteries have individual TELARs. Click a symbol or an equipment
+  button for its state. The small fan around a campaign site is schematic. All members
+  use the site's map coordinate. Local exercises use the individual vehicle positions
+  provided by the exercise. Old files with a matching order of battle can show a roster
+  without individual ammunition or damage history.
+* The campaign gives each mount a stable ID. Its rounds come from the same stock as the
+  parent unit. Salvos cycle through working mounts. A disabled radar can block firing and
+  a damaged TELAR holds its load until repaired. The resolver checks ammunition and
+  remaining channels again after anti-radar damage on the same pass. Salvos have at most
+  two campaign missile rounds. The log attributes each round to its launching mount where
+  the game resolves one. Other damage can still be assessed at site level.
+* Aircraft inspection shows incoming observations, the crew's ground picture, photo
+  returns, calls, jamming and countermeasures when recorded. A sent report and receipt
+  are distinct. An unlinked sighting gives no evidence that anyone else heard about it.
+  A local release can carry a cartridge count. A campaign interception records a flight's
+  chaff or flare response without a cartridge count. **Layers** controls these separately.
+
+## Read a missile path
+
+Choose **Local · ARM drill**. The first HARM is sampled from 00:01:40.000 to its burst
+at 00:02:12.400. The second starts at 00:01:43.800 and hits at 00:02:15.700. Click the
+trail or missile. **Whole path** moves to the end. **Replay at 1×** starts at the
+first recorded point. Reversing removes the travelled portion in order. At theatre scale
+choose a missile event or **Fit path** to zoom in. Use **Layers → Missile paths** to
+isolate anti-radiation, surface-to-air, air-to-ground or air-to-air missiles. These
+objective paths are hidden in observer views.
+
+| Line | Evidence |
+| --- | --- |
+| Solid | Recorded positions, with the cursor interpolated between samples. |
+| Short dashes | Reconstructed movement between timed endpoints from the game's effects feed. A planned endpoint can be the only one available on an incomplete shot. |
+| Long dashes | Campaign engagement resolved at a single time. The arrow connects the two resolved positions or the release and aim point. No flight time or guidance history is implied. Older logs may use estimated positions of an explicitly linked pair. |
+
+For a timed air-to-ground example, choose **Local · Gun crews**, then search
+**Events** for `tow`. Hammer24-1 releases at 00:08:50.550. The impact is recorded at
+00:09:09.294. The path between those two events is reconstructed.
+
+A launch does not imply a hit. Check the recorded end, damage and kill events separately.
+Attribution to a system alone cannot identify the exact missile variant. The Unreal 3D
+scene already shows missiles, motor effects and smoke. In development builds use
+`-SimReviewPaths` or the console variable `sam.ReviewPaths 1` to draw the last 12 seconds
+of missile motion, including coast. Use `sam.ReviewPaths 0` to stop adding segments.
+This optional visual aid is independent of `-SimReview` recording. Neither changes the AI's
+picture.
 
 ## Compare what each side knew
 
@@ -77,12 +171,12 @@ munition evidence stay in objective view. A claim of destruction can be wrong.
   radar returns. Launcher 22 holds track 6202 and launcher 24 holds 6203. Rewind before
   00:02:54 and launcher 22 has yet to acquire its first lock.
 * Open **NATO · Revised** with seed 6. In **Losses** choose **Ground assets** and search
-  for Dombas. Select the helicopter base loss at **D03 00:00**. Use **See plot** for NATO.
-  The F-111F strike at D02 23:31:48 used a GBU-10. The campaign booked 38 open and one
-  sheltered aircraft loss at midnight. The satellite assessment on the enemy map still says
-  100% operational. At **D03 01:00** the staff receives the pilot account, records the
-  destruction claim and estimates 46% operational. A claim and the staff's working estimate
-  are separate fields. The parking ledger attributes these losses to the damage step.
+  for Dombas. Select the helicopter base loss at **D01 17:00**. Use **See plot** for NATO.
+  The Tornado IDS strike at D01 16:48:54 used a JP233. The base is recorded as destroyed.
+  The pre-war assessment on the enemy map still says 100% operational. At **D01 18:00**
+  the staff receives the pilot account, records the destruction claim and estimates 46%
+  operational. A claim and the staff's working estimate are separate fields. The revised
+  parking model records no aircraft losses at Dombas for this damage step.
 
 ### Reading sensor lines
 
@@ -224,9 +318,10 @@ not a full map snapshot at every tick.
 | Record | Remaining fields |
 | --- | --- |
 | m | version, opponent, seed, clock offset, recorder mode, first game time |
-| n | object id, layer, side, display name, type, parent |
+| n | object id, layer, side, display name, type, parent, optional system ID, engagement radius (m), optional altitude and search radius pairs (m) |
 | s | time, id, x, y, z, status, function or strength in thousandths, detail, host, interpolation flag |
-| e | time, layer, id, title, detail, related id, x, y, z, cause, optional signal payload |
+| e | time, layer, id, title, detail, related id, x, y, z, cause, optional signal payload, optional weapon path (null signal) |
+| weapon path | pass, launch or end, two ENU triples, weapon ID. Local rows append end time, station, source, shot number or store count, outcome and delivery |
 | signal payload | source, destination, listener, duration in ms. Each endpoint holds a label and three nullable coordinates |
 | f | time, front polyline as alternating east and north |
 | r | time, line id, route polyline |
@@ -257,7 +352,7 @@ a local grid. Keep the viewer with its matching campaign version when archiving 
 
 ## Checks
 
-The three tests in `test_review.cpp` cover a runway-only strike, mixed strikes, capture,
+The six tests in `test_review.cpp` cover shared launcher stock, radar loss, rearming, a runway-only strike, mixed strikes, capture,
 legacy parking, recording neutrality, coverage intervals, awareness rows and a replayed save. Run the six
 `test_sustainment.cpp` cases alongside them for stock conservation, handover, repairs,
 diversions, force availability, fuel and continued games.
@@ -265,17 +360,42 @@ diversions, force availability, fuel and continued games.
 The optional browser regression uses Node, Playwright and a local Chrome installation.
 Run `node tools/review/smoke.cjs "build/review/Pannonia Review.html" build/nato.samlog`
 against a populated viewer. The last argument is optional. It checks an additional file drop.
-The suite opens each embedded recording, verifies filtering, camera and timeline stability,
+The suite opens each embedded recording, verifies reverse playback, filtering, camera and timeline stability,
 checks signal paths and opens the loss inspector. Browser automation is only needed for
 development checks. Run
 `node tools/review/awareness.cjs "build/review/Pannonia Review.html"` to exercise delayed
-and inaccurate reports, late identification, a dropped and reacquired track, rapid switches,
+and inaccurate reports, reverse playback across identification, a dropped and reacquired track, rapid switches,
 a missing feed, time reversal, old files and the embedded examples. It also checks that
 a bearing without a range never becomes a point, the five direct sensor modes can be
 filtered, two linked stations produce one casualty per aircraft, and the gun crew's
-plot never gains the identity shown to the reviewer. Six complete 14-day
-seed 6 balance outputs matched the earlier runs byte for byte across all four opponents
-and the two historical parking comparisons.
+plot never gains the identity shown to the reviewer. Run the additional
+`node tools/review/aircraft.cjs "build/review/Pannonia Review.html"` check for the roster,
+range crossings, reporting, reverse trajectories, pair comparison, restricted views,
+wrong recording rejection, code restoration and narrow screens.
+
+Rebuild both parking variants with the same resolver before comparing losses. The change
+to individual firing readiness can change a campaign's subsequent random sequence.
+Previous captures remain useful as historical runs.
+
+The 19 December development build passed 188 focused SimCore checks including
+campaign saves, equipment, supply, damage, perception and engagement. The strict header
+check also passed. The offscreen Unreal launch check used
+`-SimReviewPaths -SimFxShotsOnly=sam_launch_neighbour` with the project's
+`-SimFxShots` harness. Its six images show a thin trace alongside the smoke. The
+trace can be faint at distance. This exercise covers a neighbouring SAM launch.
+The editor build used the existing UE 5.8 Development target with
+`-ForceUnity -DisableAdaptiveUnity -BytesPerUnityCPP=300900` to separate source files
+with conflicting private helper names. The speech translation unit restores the Windows
+`FillMemory` macro after its platform headers so the campaign can be compiled in the
+same translation unit.
+
+The 19 December Unreal versus SimCore comparison covered the air battle (380 s),
+silent Osa (424.7 s) and ARM drill (365 s). The three Unreal games used the normal
+game loop with rendering disabled. Over matching intervals all 7,479 contact updates,
+137 drops, 42 weapon path events, 324 ARM state records, two countermeasure releases,
+30 other weapon events and five kill records matched SimCore exactly. The ARM drill
+has 322 in-flight positions and two exit records. Its two burst records distinguish
+the first ground impact from the second missile's hit.
 
 The 18 December check ran the air battle and the silent Osa in unattended Unreal 5.8 games on
 the practice map with rendering disabled. The 380-second air battle recorded 5,207 sensor
@@ -285,7 +405,7 @@ one drop. All 5,354 sensor samples, 5,725 total contact updates, 79 drops, 28 we
 and three kills matched the standalone runs exactly over the same intervals. Both games exited
 successfully after rebuilding with the recorder header private to the recording subsystems.
 The logs still report Cesium metadata and remote tile errors and editor Python toolset errors.
-The checks cover the recorder and clock. Rendered scenery remains untested.
+Those earlier checks covered the recorder and clock with rendering disabled.
 
 The focused release run passed 127 tests covering engagement, damage, fighter behaviour, ground
 reports, perception, situation maps and review. All five recorder tests passed again after the

@@ -67,8 +67,15 @@ async function run() {
         assert(await page.evaluate(() => selected.startsWith("tail/") && focusEvent[1]===now));
         await page.getByText("‹ Back to losses",{exact:true}).click();
       }
-      await page.click("#play");
-      await page.click("#play");
+      if (meta.end > meta.start) {
+        await page.evaluate(()=>seek(log.end));
+        await page.click("#reverse");
+        await page.waitForFunction(()=>now<log.end);
+        await page.keyboard.press("Space");
+        assert.equal(await page.evaluate(()=>playbackFrame), null);
+        await page.click("#play");
+        await page.click("#play");
+      }
     }
     if (extra) {
       await page.setInputFiles("#file", extra);

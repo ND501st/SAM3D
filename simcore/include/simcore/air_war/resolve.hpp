@@ -42,12 +42,15 @@ struct ReviewObserver {
     virtual void Frame(const AirCampaign& game, bool force) = 0;
     virtual void Staff(const AirCampaign&, double, const std::vector<IntelReport>&) {}
     virtual void Message(const C2Message&, bool) {}
+    virtual void Photo(const Package&, std::size_t, const ObjectState&, double, bool) {}
     virtual void Warning(const ObservedRaid&, double) {}
     virtual void GroundReport(const AirCampaign&, double, bool, std::size_t) {}
     virtual void Coverage(const Package&, std::size_t, const TheatreObject&, const RoutePoint&, const RoutePoint&, double, double) {}
     virtual void Leg(const Package& p, const PackageRun& run, std::size_t flight, std::size_t point,
                      std::size_t events, std::size_t damage, std::size_t losses, std::size_t missiles, bool released) = 0;
-    virtual void Weapons(const Package& p, std::size_t flight, const ObjectState& site, double h, int rounds, bool incoming) = 0;
+    virtual void Weapons(const Package& p, std::size_t flight, const ObjectState& site, double h, int rounds, bool incoming,
+                         const Vec3& aircraft, const std::string& weapon) = 0;
+    virtual void AirGround(const Package&, std::size_t, double, int, const Vec3&, const Vec3&) {}
     virtual void Intercept(const Package& p, const RearServices& rear, const ScrambleOffer& offer, const AbstractFightResult& fight, const Vec3& at, double h) = 0;
     virtual void Strike(const Package&, std::size_t, const ObjectState&, double, const std::string&, double) = 0;
     virtual void Jam(const Package&, const ObjectState&, double) = 0;
@@ -509,11 +512,16 @@ private:
         Flight& fl = p.flights[fi];
         run_->next_leg[fi] = fl.route.empty() ? 0 : fl.route.size() - 1;
         const AircraftType* a = c_->data->faction.Aircraft(fl.aircraft);
-        if (a != nullptr && fl.role == FlightRole::Recce && !fl.released && fl.release_index < 0 && fl.lost < fl.count) Photograph(fl, *a, p.part, run_->out.recce_seen);
+        if (a != nullptr && fl.role == FlightRole::Recce && !fl.released && fl.release_index < 0 && fl.lost < fl.count) Photograph(p, fi, *a, run_->out.recce_seen, fl.route.empty() ? p.tot_h : fl.route.back().t_h);
         // What it photographed at its release point reaches its staff only if it is home (roadmap 16.1).
         if (fi < run_->photos.size() && !run_->photos[fi].empty()) {
             std::vector<std::string>& photos = run_->photos[fi];
             if (fl.lost < fl.count) {
+                if (c_->review) for (const auto& id : photos) {
+                    const int k = c_->data->theatre.IndexOf(id);
+                    if (k >= 0 && !fl.route.empty())
+                        c_->review->Photo(p, fi, (*c_->truth)[static_cast<std::size_t>(k)], fl.route.back().t_h, true);
+                }
                 run_->out.recce_seen.insert(run_->out.recce_seen.end(), photos.begin(), photos.end());
             } else {
                 run_->out.notes.push_back(fl.callsign + " lost with its photographs");
@@ -642,7 +650,7 @@ private:
                 ObjectState& st = (*c.truth)[oj];
                 if (!def.defence.present || st.function <= 0.05 || def.decoy || st.march != 0) continue;  // a unit on a move fires nothing (F4.2)
                 if (!c.skip_defence.empty() && def.id == c.skip_defence) continue;
-                if (st.missiles == 0 || (c.rear && def.defence.missiles > 0 && st.supply <= 0.0)) continue;
+                if (!st.equipment.Ready(st.missiles) || (c.rear && def.defence.missiles > 0 && st.supply <= 0.0)) continue;
                 if (def.defence.max_target_mps > 0.0 && a->cruise_mps > def.defence.max_target_mps) continue;  // too fast for it
                 double enter = 0.0, leave = 0.0;
                 double chord = ChordInCircle2d(p0, p1, st.pos, def.defence.radius_m, &enter, &leave);
@@ -702,10 +710,14 @@ private:
                             if (c.review && st.function < before_fn)
                                 c.review->Strike(p, oi, st, when_h, a->ArmEm(c.data->theatre.year), before_fn);
                             if (c.review && out.arms_fired > before_arms)
-                                c.review->Weapons(p, oi, st, when_h, out.arms_fired - before_arms, true);
+                                c.review->Weapons(p, oi, st, when_h, out.arms_fired - before_arms, true,
+                                                  p0 + (p1 - p0) * along, a->ArmEm(c.data->theatre.year));
                         }
                     }
                 }
+                // The preceding ARM may have taken out the last loaded fire channel on this very pass.
+                const int available = st.equipment.Available(st.missiles);
+                if (!available || st.function <= 0.05) continue;
                 if (a->drone && fl.role == FlightRole::Decoy) {
                     // A decoy draws fire: the defence wastes rounds and shows itself, and the SEAD behind the
                     // decoys knows where to aim (the Bekaa, 1982).
@@ -713,7 +725,7 @@ private:
                         run.engaged[oj] = true;
                         const int before_shots = st.missiles;
                         Spend(st, 1 + R().Index(2), out);
-                        if (c.review && st.missiles < before_shots) c.review->Weapons(p, oi, st, when_h, before_shots - st.missiles, false);
+                        if (c.review && st.missiles < before_shots) c.review->Weapons(p, oi, st, when_h, before_shots - st.missiles, false, p0 + (p1 - p0) * along, def.defence.system);
                         if (radar && run.supp_base > 0.0) run.suppressed[oj] = std::max(run.suppressed[oj], tune.Get("attrition.decoy_exposure"));
                         out.fired.push_back(def.id);
                         if (R().Chance(0.6)) ++fl.lost;  // drones are meant to be lost; not counted as losses
@@ -737,7 +749,9 @@ private:
                 if (k <= 0.0) continue;
                 run.engaged[oj] = true;
                 int shots = 0;
-                for (int n = 0; n < EngagedAircraft(def.defence.channels, st.function, alive); ++n) {
+                int targets = EngagedAircraft(def.defence.channels, st.function, alive);
+                if (available > 0) targets = std::min({targets, available, 2});  // the campaign's two-round salvo
+                for (int n = 0; n < targets; ++n) {
                     ++shots;
                     if (a->missile) {
                         // A cruise missile shot down: the defence's, never a crew lost.
@@ -766,7 +780,7 @@ private:
                 if (shots > 0) {
                     const int before_shots = st.missiles;
                     Spend(st, std::min(shots, 2), out);
-                    if (c.review && st.missiles < before_shots) c.review->Weapons(p, oi, st, when_h, before_shots - st.missiles, false);
+                    if (c.review && st.missiles < before_shots) c.review->Weapons(p, oi, st, when_h, before_shots - st.missiles, false, p0 + (p1 - p0) * along, def.defence.system);
                     out.fired.push_back(def.id);
                     if (!a->missile) Event(AirEvent::Kind::LaunchSeen, when_h, oi, def.id, st.pos, alive);
                 }
@@ -790,12 +804,12 @@ private:
         const bool jettisoned = oi < run.fight_jettisoned.size() && run.fight_jettisoned[oi];
         if (static_cast<int>(si + 1) == fl.release_index && alive > 0 && !fl.aborted && !fl.released && !jettisoned) {
             if (main || fl.role == FlightRole::Missile) {
-                Deliver(p, fl, oi, *a, alive, run.airmanship, out, r1.t_h);
+                Deliver(p, fl, oi, *a, alive, run.airmanship, out, r1.t_h, r1.pos);
                 alive = fl.count - fl.lost;
             }
             if (fl.role == FlightRole::Recce) {
                 const bool hold = tune.Get("intel.recce_home") >= 1.0 && oi < run.photos.size();
-                Photograph(fl, *a, p.part, hold ? run.photos[oi] : out.recce_seen);
+                Photograph(p, oi, *a, hold ? run.photos[oi] : out.recce_seen, r1.t_h);
             }
             fl.released = true;
         }
@@ -981,9 +995,7 @@ private:
 
     void Spend(ObjectState& st, int n, PackageOutcome& out) {
         if (st.missiles < 0) return;
-        const int used = std::min(st.missiles, n);
-        st.missiles -= used;
-        out.missiles_spent += used;
+        out.missiles_spent += st.equipment.Fire(n, st.missiles);
     }
 
     void FireArms(Flight& fl, const AircraftType& a, const TheatreObject& def, ObjectState& st, int& arms_left,
@@ -1001,6 +1013,7 @@ private:
             if (R().Chance(pk)) {
                 // One of its fire-control radars is gone; with the last, the battery is out of the fight.
                 const double before = st.function;
+                st.equipment.RadarHit();
                 st.function = std::max(0.0, st.function - 1.0 / std::max(1, def.defence.radars));
                 if (st.function <= 0.05) st.function = 0.0;
                 out.AddDamage(def.id, before - st.function);
@@ -1023,7 +1036,7 @@ private:
     }
 
     void Deliver(Package& p, Flight& fl, std::size_t flight_index, const AircraftType& a, int alive, double airmanship, PackageOutcome& out,
-                 double t_h) {
+                 double t_h, const Vec3& release) {
         const AirWarData& d = *c_->data;
         const TuningTable& tune = d.tuning;
         if (p.kind == MissionKind::ArmedRecce && !a.missile && !FindColumn(p, fl, flight_index, a, out, t_h)) return;
@@ -1046,6 +1059,8 @@ private:
         // Its weapons (docs/air_war/10_WEAPONS.md): how accurately they fall, as delivered now. A guided weapon that
         // can't be guided after all (cloud over the laser spot, darkness for a TV seeker) falls like a bomb from height.
         const WeaponDef* wd = a.missile ? nullptr : d.Weapon(fl.weapon);
+        if (c_->review && wd && (wd->kind == "missile" || wd->kind == "atgm") && fl.weapons > 0)
+            c_->review->AirGround(p, flight_index, t_h, alive * fl.weapons, release, fl.aim_pos);
         double cep = 0.0;
         if (wd != nullptr) {
             cep = DeliveryCep(*wd, fl.delivery, a, p.part, c_->weather, airmanship, tune);
@@ -1163,10 +1178,15 @@ private:
         }
         if (c_->rear && wd && wd->kind == "runway")
             c_->rear->RunwayHit(d, static_cast<std::size_t>(hit_obj), before - st.function);
-        if (IsAirDefence(o.kind) && st.missiles > 0 && st.function < 0.3) st.missiles = 0;
+        if (IsAirDefence(o.kind) && st.missiles > 0 && st.function < 0.3) {
+            st.missiles = 0;
+            st.equipment.Reconcile(0);
+        }
     }
 
-    void Photograph(const Flight& fl, const AircraftType& a, DayPart part, std::vector<std::string>& seen) {
+    void Photograph(const Package& p, std::size_t fi, const AircraftType& a, std::vector<std::string>& seen, double h) {
+        const auto& fl = p.flights[fi];
+        const auto part = p.part;
         const AirWarData& d = *c_->data;
         const double corridor = d.tuning.Get("intel.recce_corridor_m");
         const double dark = RecceNightFactor(part == DayPart::Night, a, d.tuning);
@@ -1180,7 +1200,10 @@ private:
             if (o.player && c_->posture->nets) pd *= 0.6;
             if (c_->weather == Weather::Poor) pd *= 0.4;
             pd *= dark*st.SeenShare();
-            if (R().Chance(pd)) seen.push_back(o.id);
+            if (R().Chance(pd)) {
+                seen.push_back(o.id);
+                if (c_->review) c_->review->Photo(p, fi, st, h, false);
+            }
         }
     }
 };

@@ -55,7 +55,7 @@ function announcement(s,title,id,objective){
 function indexAwareness(raw,rows){
   const tracks=raw.plots=new Map(), spans=new Map(), observations=[], losses=new Map();
   raw.borders=new Map();raw.briefs=[];raw.observers=new Map();raw.changes=[];raw.bySubject=new Map();
-  raw.assessments=new Map();raw.sensors=[];raw.sensorOwners=new Map();
+  raw.assessments=new Map();raw.byObserver=new Map();raw.sensors=[];raw.sensorOwners=new Map();
   raw.casualties=new Map();
   // Both halves of a linked exercise use the same scenario target ID even when their world
   // indices differ. One casualty may be inspected from either renderer, with one ledger row.
@@ -100,7 +100,7 @@ function indexAwareness(raw,rows){
   }
   for(const series of raw.borders.values())series.sort(byTime);
   for(const o of raw.objects.values()){
-    if(o.side==='scene'||!o.states.length||o.id==='stores')continue;
+    if(o.side==='scene'||!o.states.length||o.id==='stores'||o.layer==='equipment')continue;
     let type={formations:'formation',regiments:'regiment',vehicles:'vehicle',fleet:'pilot',localAir:'pilot',
               air:'pilot',defence:'defence',command:'station'}[o.layer]||'unit';
     if(o.layer==='missiles'&&!o.id.startsWith('raid/'))continue;
@@ -174,6 +174,7 @@ function indexAwareness(raw,rows){
     }
     if(track.states.length){
       tracks.set(serial,track);
+      if(track.observer)addTo(raw.byObserver,track.observer,track);
       if(track.states.some(s=>sensorName(s[11][19]))){
         raw.sensors.push(track);addTo(raw.sensorOwners,track.observer,track);
       }
@@ -202,7 +203,7 @@ function personalObject(o){
     copy[9]='';copy[10]=0;
     return copy;
   });
-  return {...o,parent:'',states,self:true};
+  return {...o,parent:o.layer==='equipment'?o.parent:'',states,self:true};
 }
 function projection(id){
   const r=recording, obs=r.observers.get(id), side=obs?.side||id;
@@ -232,7 +233,7 @@ function projection(id){
     const context=!obs&&o.layer!=='formations'&&o.layer!=='regiments'&&o.layer!=='army'&&
       (local||!o.id.includes('/a/')&&o.layer!=='vehicles');
     // Troop objects tied to formations have precise simulator points. Only the sector reports belong here.
-    if(self||context||obs?.type==='formation'&&o.parent===id&&o.layer==='regiments'){
+    if(self||context||o.layer==='equipment'&&o.parent===id||obs?.type==='formation'&&o.parent===id&&o.layer==='regiments'){
       const clone=personalObject(o);
       if(context&&o.layer==='fleet')for(const s of clone.states)s[9]=o.states[upper(o.states,s[1])-1][9];
       if(!self&&o.parent===id)clone.parent=id;
@@ -311,7 +312,7 @@ function modeCaption(){
 }
 function changeView(id,field=false){
   if(!recording)return;
-  $('chooseView').close();pause();clearSelection();previousView=null;
+  $('chooseView').close();pause();clearSelection();pinAsset('');previousView=null;
   $('tip').hidden=$('filters').hidden=true;
   perspective=id;pictureLimit=-1;followEye=false;
   const obs=recording.observers.get(id), share=['formation','regiment'].includes(obs?.type);
@@ -400,7 +401,7 @@ function assetAwareness(box,o,s){
     return;
   }
   const obs=recording.observers.get(o.id);
-  if(obs&&o.id!==perspective){
+  if(obs&&o.id!==perspective&&o.layer!=='equipment'){
     const b=button(box,'◉  View from here',()=>changeView(o.id),'look');
     b.title=obs.name;
   }
