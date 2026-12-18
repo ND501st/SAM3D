@@ -88,6 +88,9 @@ inline std::vector<double> SpreadFighterCover(double front, const std::vector<do
 
 // What the fight knows of the package's day.
 struct AbstractFightSetup {
+    int available = -1;
+    std::string regiment;
+    std::string fit;
     double friendly_fighters = 0.0;  // the front's fighter threat, 0..1
     double awacs = 0.0;              // the share of the day the enemy's AWACS is up, 0 where it controls no fighters
     bool night = false;
@@ -95,6 +98,7 @@ struct AbstractFightSetup {
 };
 
 struct AbstractFightResult {
+    int dispatched = 0;
     bool attempted = false;  // our fighters were sent
     bool found = false;      // ... and found the package
     bool met_cover = false;  // its fighters met ours first
@@ -182,14 +186,16 @@ public:
         if (s.poor_weather) det *= f_->a0_detect_poor;
         if (p.profile == Profile::Low) det *= f_->a0_detect_low;
         out.attempted = r.Chance(std::clamp(s.friendly_fighters * f_->a0_intercept, 0.0, 1.0));
-        if (!out.attempted) return out;
+        if (!out.attempted || (s.available >= 0 && s.available < 2)) return out;
+        if (s.available > 0) out.dispatched = 2;
         out.found = r.Chance(std::clamp(det, 0.0, 1.0));
         if (!out.found) {
             out.notes.push_back("our fighters were sent and did not find it");
             return out;
         }
         // Our group: one regiment's pair or four.
-        const int n = r.Chance(0.5) ? 4 : 2;
+        const int n = r.Chance(0.5) && (s.available < 0 || s.available >= 4) ? 4 : 2;
+        out.dispatched = n;
         std::vector<double> rw;
         for (const OurRegimentDef& rg : ac_->ours.regiments) {
             double t = 0.0;
@@ -204,6 +210,10 @@ public:
             Fighter x;
             x.type = rg.types[static_cast<std::size_t>(r.Weighted(tw))].first;
             x.regiment = rg.id;
+            if (s.available > 0) {
+                x.type = s.fit;
+                x.regiment = s.regiment;
+            }
             Arm(x, true);
             ours.push_back(x);
         }

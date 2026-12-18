@@ -1038,13 +1038,46 @@ SC_TEST("mission session (13.4): the battery's fuel depots that are the war's ob
     SC_EXPECT(std::fabs(r.SidingWorking() - campaign::ObjectFunction(*s.Campaign(), "sam15_tech")) < 1e-9);
 }
 
-SC_TEST("mission session (18.4): the technical battery low, the regiment orders the rear's train on the railways; in, the regiment tells the battery") {
+SC_TEST("mission session: Horka issues a physical load once and waits when the theatre store is empty") {
     campaign::CampaignsData cd;
     std::string e;
     SC_EXPECT(campaign::LoadCampaignsData(kData, "campaign/campaigns.json", cd, &e));
     campaign::MissionSessionDef md;
     campaign::CampaignSave header;
     SC_EXPECT(campaign::NewCampaign(cd, "nato", kData, "osa:commander", md, header, &e));
+    campaign::MissionSession s;
+    SC_EXPECT(s.Start(md, kData, &e));
+    if (!s.Campaign()) return;
+    auto& r = s.Runner();
+    auto& war = *s.MutableCampaign();
+    const auto& rear = war.Supply().Rear();
+    const int idx = war.Data().theatre.IndexOf(s.SidingObject());
+    SC_EXPECT(rear.On() && idx >= 0);
+    if (!rear.On() || idx < 0) return;
+    const auto& stock = rear.Node(static_cast<std::size_t>(idx)).stock[airwar::Osa];
+    const auto before = stock;
+    SC_EXPECT(before >= 48);
+    SC_EXPECT(r.SidingDestroyed(0.75) == 36);
+    while (r.Time() < 120.0 && !r.Finished()) s.Step(0.5);
+    SC_EXPECT(stock == before - 48);
+    SC_EXPECT(r.SidingTrainsIn() == 1 && r.SidingStock() == 60);
+    SC_EXPECT(s.RearTrains().empty() && rear.Balanced());
+    if (stock > 0) SC_EXPECT(war.IssueStores(s.SidingObject(), "osa", stock));
+    r.SidingDestroyed(1.0);
+    while (r.Time() < 240.0 && !r.Finished()) s.Step(0.5);
+    SC_EXPECT(r.SidingStock() == 0 && r.SidingTrainsIn() == 1 && r.SidingTrainsDue() == 0);
+    SC_EXPECT(rear.Balanced());
+}
+
+SC_TEST("mission session (18.4): legacy theatre orders a rear train by rail and informs the battery") {
+    campaign::CampaignsData cd;
+    std::string e;
+    SC_EXPECT(campaign::LoadCampaignsData(kData, "campaign/campaigns.json", cd, &e));
+    campaign::MissionSessionDef md;
+    campaign::CampaignSave header;
+    SC_EXPECT(campaign::NewCampaign(cd, "nato", kData, "osa:commander", md, header, &e));
+    // Saves started under these rules have a scheduled train and no campaign manifests.
+    md.theatre = "air_war/theatre_pannonia_nation.json";
     campaign::MissionSession s;
     SC_EXPECT(s.Start(md, kData, &e));
     if (s.Campaign() == nullptr) return;

@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -548,6 +549,7 @@ public:
     // The fuel depot he fills at destroyed, in the truth (roadmap 13.4: the war's damage, set by the session each step):
     // there, nothing to fill, he comes back with what he has. Whether he found it so.
     void SetDepotDown(bool down) { depot_down_ = down; }
+    std::function<bool(int)> issue_litres;  // the campaign depot at the pump, empty for standalone drills
     bool DepotWasDown() const { return depot_was_down_; }
     bool SidingEmpty() const { return siding_empty_; }         // the technical battery had too few for him
     bool SidingDown() const { return siding_down_; }           // ... it was out of action, struck (13.4)
@@ -743,7 +745,12 @@ private:
         }
         const double full_s = at_siding_s_ + (capacity_l_ - litres_) / fill_lpm_ * 60.0;
         if (t + 1e-9 < full_s) return;
-        litres_ = capacity_l_;
+        const int need = static_cast<int>(std::ceil(capacity_l_ - litres_));
+        if (issue_litres && need > 0 && !issue_litres(need)) {
+            cannot_ = "no fuel issue available";
+        } else {
+            litres_ = capacity_l_;
+        }
         crane_free_s_ = full_s;
         const nav::Route r = Plan(g, siding_at_, home_, t);
         if (!r.found) {
@@ -752,7 +759,7 @@ private:
         }
         leg_ = going_ = Leg::Back;
         Follow(m, r, std::min(t, crane_free_s_), t);
-        events_.push_back({t, id_, "filled, " + Litres(litres_) + ", back to the battery"});
+        events_.push_back({t, id_, (cannot_.empty() ? "filled, " : "no issue, ") + Litres(litres_) + ", back to the battery"});
     }
     // One crane: a tested missile onto the hook, onto the TZM after the loading time; waits for the station when none is
     // tested. Full, he plans the way back.

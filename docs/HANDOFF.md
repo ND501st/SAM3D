@@ -1,5 +1,14 @@
 # SAM3D — Handoff for the next AI model
 
+[Campaign supply and airfields](campaign/13_LOGISTICS.md) covers the new-game theatre and the
+tests for its rear services. Continue uses the theatre stored in each save. Keep physical withdrawals
+on the replay log. The game catalogue, country map, air war and battery session must move together.
+When combining construction or crew changes, preserve the stock checks on loading at a depot,
+the siding handover and the session's depot callback. The new places require a separate scenery pass.
+The strict header check, focused release tests and four headless fourteen-day runs have been exercised.
+Use `supply_balance` to compare with the [seed 6 returns](campaign/13_LOGISTICS.md#first-full-length-runs).
+High losses in the two larger wars warrant a balance review before changing the opening holdings.
+
 [Campaign positions and watch](crew/CAMPAIGN_WORKS.md) links O3, O5, O7 and the field detail.
 Try a new Rebels campaign as Osa 21 deputy. Compare the duty slip with the crew briefing
 and the post's last return. Do not fill missing reports from the map. Use the formation record

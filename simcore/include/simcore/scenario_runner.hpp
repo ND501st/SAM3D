@@ -38,6 +38,7 @@
 #include <set>
 #include <unordered_map>
 #include <string>
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -2328,7 +2329,8 @@ public:
         if (!h.Busy()) return;
         const auto* post=FieldRoads();
         if (!post) return;
-        if (h.leg==FieldHaul::Leg::Issue && post->DepotDown(h.depot)) {
+        if (h.leg==FieldHaul::Leg::Issue && (post->DepotDown(h.depot) ||
+            (h.issue_s <= dt && post->depot_issue && !post->depot_issue(h.depot, "stores", 1)))) {
             if (h.issue_s>dt) { h.issue_s-=dt; return; }
             h.Return();
             f.journey={};
@@ -12311,6 +12313,8 @@ public:
     // The war's damage to the battery's fuel depots (roadmap 13.4, the session's supply.fuel_depots): destroyed in the
     // truth from now (an ATZ there finds nothing to fill), or issuing again. False for a place not one of them, or no
     // change.
+    // Called at physical issue, never during the commander's preview.
+    std::function<bool(const std::string&, const std::string&, int)> depot_issue;
     bool SetDepotDown(const std::string& depot, bool down) {
         if (std::find(def_.fuel_depots.begin(), def_.fuel_depots.end(), depot) == def_.fuel_depots.end()) return false;
         if (down == (depots_down_.count(depot) > 0)) return false;
@@ -14915,6 +14919,9 @@ private:
             *had = m;
         } else {
             nav_->AddMover(m, kAtzMobility);
+        }
+        if (depot_issue) {
+            run->issue_litres = [issue = depot_issue, depot = atz_depot_](int litres) { return issue(depot, "diesel_l", litres); };
         }
         atz_run_ = std::move(run);
         atz_home_ = home;

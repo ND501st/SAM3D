@@ -3063,6 +3063,11 @@ private:
     // fill), and the regiment tells the battery a while after (the depot's people report to the rear, the rear to the
     // regiment: sam3d, as a bridge's word).
     void JoinOurDepots() {
+        if (campaign_->Supply().Rear().On()) {
+            runner_->depot_issue = [war = campaign_.get()](const std::string& depot, const std::string& goods, int count) {
+                return war->IssueStores(depot, goods, count);
+            };
+        }
         const airwar::TheatreDef& th = campaign_->Data().theatre;
         for (const std::string& id : runner_->Def().fuel_depots) {
             const int i = th.IndexOf(id);
@@ -3228,7 +3233,19 @@ private:
         // Each share of its working lost destroys that share of what it holds (sam3d): what the trains must replace.
         if (share < siding_function_ - 1e-9) runner_->SidingDestroyed(siding_function_ - share);
         siding_function_ = share;
-        FollowRearTrains(start);
+        if (campaign_->Supply().Rear().On()) {
+            // The train is already a real, targetable column. Its cargo reached the siding before this handoff.
+            const auto& rule = runner_->Def().logistics;
+            const int load = static_cast<int>(rule.train_missiles);
+            if (runner_->Def().has_supply && runner_->SidingTrainsDue() == 0 &&
+                runner_->SidingStock() <= static_cast<int>(rule.train_when_below) &&
+                campaign_->IssueStores(siding_object_, "osa", load)) {
+                runner_->SidingTrainDue(runner_->Time(), 0.0);
+                runner_->RegimentTellsTrain(load, start ? kToldAtStartS : kRegimentTellsS);
+            }
+        } else {
+            FollowRearTrains(start);
+        }
         if (!runner_->SetSidingWorking(share)) return;
         const bool open = share > campaign::TechnicalBattery::kOutOfAction;
         if (open == siding_open_) return;

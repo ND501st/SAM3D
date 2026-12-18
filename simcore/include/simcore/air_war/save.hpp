@@ -613,6 +613,12 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
                 Put(x, "targets", Num(a.outcome.reported_targets));
                 Put(x, "arms", Num(a.outcome.reported_arms));
                 break;
+            case CampaignAction::Kind::Issue:
+                Put(x, "kind", Str("issue"));
+                Put(x, "depot", Str(a.what));
+                Put(x, "goods", Str(a.by));
+                Put(x, "quantity", Num(a.quantity));
+                break;
             case CampaignAction::Kind::OwnPost:
                 Put(x, "kind", Str("own_post"));
                 Put(x, "post", Str(a.what));
@@ -753,6 +759,11 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
                 a.outcome.reported_missiles = r.Int(x, "missiles", 0);
                 a.outcome.reported_targets = r.Int(x, "targets", 0);
                 a.outcome.reported_arms = r.Int(x, "arms", 0);
+            } else if (kind == "issue") {
+                a.kind = CampaignAction::Kind::Issue;
+                a.what = r.String(x, "depot");
+                a.by = r.String(x, "goods");
+                a.quantity = r.Int(x, "quantity", 0);
             } else if (kind == "own_post") {
                 a.kind = CampaignAction::Kind::OwnPost;
                 a.what = r.String(x, "post");

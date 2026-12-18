@@ -113,7 +113,7 @@ struct CampaignAction {
     // defence control point): `what` the object, `by` "road" (closed and on the road: at no place) or "there" (open at `to`).
     // BatteryReport: the battery's combat report of a played package, reached the regiment after the package came back
     // (roadmap 18.1): `package_id`, the report's numbers in `outcome`'s reported_*.
-    enum class Kind { Advance, Relocate, Skip, Complete, Transmit, Take, Report, PostAttack, UnitMove, FighterCover, OwnPost, BatteryReport };
+    enum class Kind { Advance, Relocate, Skip, Complete, Transmit, Take, Report, PostAttack, UnitMove, FighterCover, OwnPost, BatteryReport, Issue };
     Kind kind = Kind::Advance;
     BatteryPosture posture;  // the battery's posture when it was done
     double until_h = 0.0;    // Advance
@@ -122,6 +122,7 @@ struct CampaignAction {
     PackageOutcome outcome;  // Complete
     double end_h = 0.0;      // Complete
     std::vector<Transmission> calls;  // Transmit
+    int quantity = 0;        // Issue: external handoff to local simulation
     int package_id = -1;     // Take, Report; Complete of a taken raid (else -1: the raid waiting)
     int flight = -1;         // Report: the flight whose pilot saw it
     std::string what;        // Report: "launch"
@@ -686,6 +687,12 @@ public:
                     NoteBatteryReport(a.package_id, a.outcome.reported_destroyed, a.outcome.reported_targets, a.outcome.reported_missiles,
                                       a.outcome.reported_arms);
                     break;
+                case CampaignAction::Kind::Issue:
+                    if (!IssueStores(a.what, a.by, a.quantity)) {
+                        if (error) *error = "campaign issue exceeds available stores";
+                        return false;
+                    }
+                    break;
                 case CampaignAction::Kind::OwnPost: MoveOwnPost(a.what, a.by, a.to); break;
                 case CampaignAction::Kind::Complete:
                     if (a.package_id >= 0) {
@@ -913,6 +920,15 @@ public:
     const SupportLevel& Support() const { return support_; }
     // Our supply lines: their ways, and what they delivered and lost (docs/air_war/14_LOGISTICS.md).
     const SupplyNetwork& Supply() const { return supply_; }
+    bool IssueStores(const std::string& id, const std::string& goods, int amount) {
+        const int i = data_.theatre.IndexOf(id);
+        if (i < 0 || !supply_.Rear().Issue(static_cast<std::size_t>(i), GoodsIndex(goods), amount, truth_)) return false;
+        auto& action = Record(CampaignAction::Kind::Issue);
+        action.what = id;
+        action.by = goods;
+        action.quantity = amount;
+        return true;
+    }
     int SupportSorties() const { return support_sorties_; }
     int Reinforcements() const { return reinforcements_; }
     // Aircraft in theatre now, manned (not cruise missiles or drones), whole or damaged.
@@ -1223,6 +1239,7 @@ private:
         ResolveContext rc;
         rc.data = &data_;
         rc.truth = &truth_;
+        if (supply_.Rear().On()) rc.rear = &supply_.Rear();
         rc.posture = &posture_;
         rc.staff = &staff_;
         rc.weather = WeatherAt(now_h_);
@@ -1361,13 +1378,14 @@ private:
         const double dt = t1 - t0;
         if (ground_on_) TroopsStruck();  // the hour's strikes on our tied troops off their units (F3.7)
         intel_.Decay(dt, data_.tuning);
+        supply_.Rear().Damage(data_, truth_);
         Repair(dt);
         Relocate();
         {
             // Our supply lines (logistics.hpp): what our side's people on them would report goes in the journal.
             std::vector<std::string> events;
             if (ground_on_) TroopsBefore();
-            supply_.Step(data_, truth_, dt, TheatrePartAt(data_.theatre, data_.theatre.start_hour + t0) != DayPart::Day, &events);
+            supply_.Step(data_, truth_, dt, TheatrePartAt(data_.theatre, data_.theatre.start_hour + t0) != DayPart::Day, &events, &front_line_);
             if (ground_on_) TroopsBrought();
             for (const std::string& ev : events) Log("logistics", "our side", ev, false);
         }
@@ -4083,7 +4101,7 @@ private:
         const bool engineers = data_.tuning.Get("rebuild.mode") >= 1.0;
         if (engineers) {  // 13.5: the wrecked structures wait for a team (rebuild.hpp)
             std::vector<RebuildNews> news;
-            rebuild_.Step(now_h_, dt, data_.theatre.objects, truth_, data_.tuning, news);
+            rebuild_.Step(now_h_, dt, data_.theatre.objects, truth_, data_.tuning, news, supply_.Rear().On() ? &supply_.Rear() : nullptr);
             TellRebuild(news);
         }
         const double restored = data_.tuning.Get("repair.restored_function");
@@ -4091,18 +4109,23 @@ private:
         for (std::size_t i = 0; i < truth_.size(); ++i) {
             const TheatreObject& o = data_.theatre.objects[i];
             ObjectState& st = truth_[i];
+            if (supply_.Rear().On() && o.kind == ObjectKind::Troops && supply_.Rear().Node(i).def >= 0) continue;
             if (o.kind == ObjectKind::Troops && st.supply < needs_supply) continue;  // out of stocks, nothing is mended
             if (st.overrun || (ground_on_ && ground_war_.TieOf(i) >= 0)) continue;  // the enemy's; or its unit's strength (F3.7)
             if (st.function < 1.0 && o.repair_h > 0.0) {
                 if (st.function <= 0.0 && st.wrecked_h >= 0.0) {
                     if (engineers && NeedsEngineers(o.kind)) continue;
-                    if (now_h_ + dt >= st.wrecked_h + o.repair_h) st.function = restored;
+                    if (now_h_ + dt >= st.wrecked_h + o.repair_h) {
+                        if (supply_.Rear().On() && o.supply_line >= 0 &&
+                            !supply_.Rear().ReplaceColumn(data_, truth_, static_cast<std::size_t>(o.supply_line))) continue;
+                        st.function = restored;
+                    }
                 } else {
                     st.function = std::min(1.0, st.function + dt / o.repair_h);
                 }
                 if (st.function >= 1.0) st.wrecked_h = -1.0;
             }
-            if (o.defence.present && o.defence.missiles > 0 && st.missiles < o.defence.missiles && st.function > 0.3) {
+            if (!supply_.Rear().On() && o.defence.present && o.defence.missiles > 0 && st.missiles < o.defence.missiles && st.function > 0.3) {
                 st.missiles = std::min(o.defence.missiles, st.missiles + static_cast<int>(std::ceil(dt)));
             }
         }
@@ -4138,6 +4161,8 @@ private:
                 if (works::Spec(request).stores>team.stock)
                     request=works::Choose(6.,team.stock,false,false);
             }
+            if (supply_.Rear().On() && team.stock < works::Spec(request).stores && supply_.Rear().Issue(i, Stores, 1, truth_))
+                ++works_.teams[i].stock;
             const bool labour=st.supply>=.25 && st.function>=.4 && (!def.player || posture_.field_labour);
             const auto* plot=works_.Work(i,st.id,now,elapsed,request,labour);
             if (!plot) continue;

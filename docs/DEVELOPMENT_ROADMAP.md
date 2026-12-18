@@ -1,5 +1,10 @@
 # Development roadmap
 
+[Integrated campaign logistics](campaign/13_LOGISTICS.md) links the national force roster, depots,
+transport, industrial output, repair, flying fields and reported movements. The first five stages
+have a campaign implementation. Shared local equipment, staff reports, scenery and full-length
+balance checks remain open. Preserve the original theatre for campaigns already in progress.
+
 How the project gets built, in order. Complements `PROJECT_PLAN.md` (goals and milestones) with the concrete sequence,
 what blocks what, and how each task is finished. Written 30 Sep 2026; **re-sequenced 2 Oct 2026** after the research
 review (`docs/BRIEFING_2026-10.md`).

@@ -24,6 +24,8 @@
 #include "simcore/air_war/c2_def.hpp"
 #include "simcore/air_war/counter_c2.hpp"
 #include "simcore/air_war/hot_phase_def.hpp"
+#include "simcore/air_war/freight_def.hpp"
+#include "simcore/command/oob.hpp"
 #include "simcore/air_war/opportunity_def.hpp"
 #include "simcore/air_war/types.hpp"
 #include "simcore/command/own_air.hpp"
@@ -131,6 +133,7 @@ struct TheatreObject {
 // rail to the troops, unload and come back, over and over. What they bring keeps the troops supplied (a march column
 // brings strength: tanks and men moving up). Each column is a theatre object the enemy can find on the move and strike.
 struct SupplyLineDef {
+    Freight freight{};
     std::string id;
     std::string name;
     std::string from;               // where the columns load: a depot, rail junction, port or materials depot
@@ -215,6 +218,7 @@ double SupplyCut(const std::vector<DependantDef>& deps, const std::string& objec
 }
 
 struct TheatreDef {
+    std::vector<StoreDef> stores;
     std::string id;
     std::string name;
     std::string description;
@@ -1384,7 +1388,7 @@ public:
     bool LoadTheatre(const json::Value& root, TheatreDef& out, const TheatreDef* base = nullptr) {
         if (!Keys(root, "", {"theatre_id", "name", "description", "source", "confidence", "notes", "extends", "remove", "country",
                              "origin", "ground_height_m", "start_hour", "year", "date", "dated_from_light_mode", "utc_offset_h", "fronts",
-                             "objects", "supply_lines", "country_map", "place_map", "dependants"})) {
+                             "objects", "supply_lines", "country_map", "place_map", "dependants", "sustainment"})) {
             return false;
         }
         if (root.Find("extends") != nullptr && base == nullptr) {
@@ -1404,6 +1408,7 @@ public:
             return Fail("place_map", "its places are read from the map: load the theatre with LoadTheatreFile, or give LoadTheatreJson the map's places");
         }
         if (base != nullptr) return ExtendTheatre(root, out);
+        if (root.Find("sustainment")) return Fail("sustainment", "requires a base theatre");
         if (const json::Value* c = root.Find("country")) {
             if (!Keys(*c, "country", {"name", "short", "notes"}) || !RequireString(*c, "country", "name", out.country_name) ||
                 !OptionalString(*c, "country", "short", out.country_short)) {
@@ -1509,8 +1514,87 @@ public:
         int players = 0;
         for (const TheatreObject& o : out.objects) players += o.player ? 1 : 0;
         if (players != 1) return Fail("objects", "exactly one object must be the player's battery (\"player\": true)");
-        return OptionalString(root, "", "country_map", out.country_map) && LoadSupplyLines(root, out) && MakeColumns(out) &&
-               LoadDependants(root, out);
+        return OptionalString(root, "", "country_map", out.country_map) && LoadSupplyLines(root, out) &&
+               LoadSustainment(root, out) && MakeColumns(out) && LoadDependants(root, out);
+    }
+
+    bool ReadFreight(const json::Value& v, const std::string& p, Freight& out) {
+        if (!v.Is(json::Type::Object) || v.keys.empty()) return Fail(p, "expected goods and counts");
+        for (const std::string& k : v.keys) {
+            const int g = GoodsIndex(k);
+            if (g < 0 || out[g] != 0) return Fail(Join(p, k), "unknown or repeated goods");
+            if (!Int(v, p, k.c_str(), out[g], 1, 10000000)) return false;
+        }
+        return true;
+    }
+
+    // A separate theatre extension keeps the old campaign and its column order intact on replay.
+    bool LoadSustainment(const json::Value& root, TheatreDef& out) {
+        const auto* block = root.Find("sustainment");
+        if (!block) return true;
+        if (!Keys(*block, "sustainment", {"stores", "routes", "source", "confidence", "notes"}) ||
+            !Provenance(*block, "sustainment")) return false;
+        const auto* stores = OptionalArray(*block, "sustainment", "stores");
+        const auto* routes = OptionalArray(*block, "sustainment", "routes");
+        if (!stores || !routes || stores->items.empty()) return Fail("sustainment", "requires stores and routes");
+        std::map<std::string, Freight> capacity;
+        for (std::size_t i = 0; i < stores->items.size(); ++i) {
+            const auto& v = stores->items[i];
+            const std::string p = Index("sustainment.stores", i);
+            StoreDef s;
+            if (!Keys(v, p, {"object", "capacity", "initial_pct", "daily", "stands", "shelters", "regiment", "command", "establish_h", "muster_h"}) ||
+                !RequireString(v, p, "object", s.object) || !OptionalString(v, p, "regiment", s.regiment) ||
+                !OptionalString(v, p, "command", s.command) || !Int(v, p, "initial_pct", s.initial_pct, 0, 100) ||
+                !Int(v, p, "stands", s.stands, 0, 200) || !Int(v, p, "shelters", s.shelters, 0, s.stands) ||
+                !Int(v, p, "establish_h", s.establish_h, 0, 120) || !Int(v, p, "muster_h", s.muster_h, 0, 120)) return false;
+            const auto* ob = out.Find(s.object);
+            if (!ob || ob->supply_line >= 0 || capacity.count(s.object) || (!s.command.empty() && !out.Find(s.command)) ||
+                (s.stands && ob->kind != ObjectKind::Airfield) || (!s.regiment.empty() && !s.stands) ||
+                (s.establish_h && s.initial_pct)) return Fail(p, "invalid store, command, airfield or initial dump");
+            if (!v.Find("capacity")) return Fail(p, "missing capacity");
+            if (!ReadFreight(*v.Find("capacity"), Join(p, "capacity"), s.capacity)) return false;
+            if (const auto* rate = v.Find("daily")) {
+                if (!ReadFreight(*rate, Join(p, "daily"), s.daily)) return false;
+                for (int g = 0; g < GoodsCount; ++g) if (s.daily[g] && !s.capacity[g]) return Fail(p, "no output storage");
+            }
+            if (ob->kind == ObjectKind::Troops && !s.muster_h &&
+                (!s.capacity[DieselL] || !s.capacity[Rounds] || !s.capacity[Rations])) return Fail(p, "missing daily essentials");
+            capacity.emplace(s.object, s.capacity);
+            out.stores.push_back(s);
+        }
+        for (std::size_t i = 0; i < routes->items.size(); ++i) {
+            const auto& v = routes->items[i];
+            const std::string p = Index("sustainment.routes", i);
+            SupplyLineDef l;
+            if (!Keys(v, p, {"id", "from", "to", "net", "load"}) || !RequireString(v, p, "id", l.id)) return false;
+            auto it = std::find_if(out.supply_lines.begin(), out.supply_lines.end(), [&](const SupplyLineDef& x) { return x.id == l.id; });
+            if (it != out.supply_lines.end()) {
+                if (it->freight != Freight{} || v.Find("from") || v.Find("to") || v.Find("net")) return Fail(p, "repeated route");
+                l = *it;
+            } else {
+                if (!RequireString(v, p, "from", l.from) || !RequireString(v, p, "to", l.to) || !OptionalString(v, p, "net", l.net)) return false;
+                if (l.net != "road" && l.net != "rail" && l.net != "river" && l.net != "march") return Fail(p, "unknown mode");
+                l.name = l.from + " to " + l.to;
+                l.column = l.net == "rail" ? ObjectKind::Train : l.net == "march" ? ObjectKind::Column : ObjectKind::Convoy;
+                l.carries = l.net == "river" ? "river freight" : "quartermaster stores";
+                l.speed_mps = (l.net == "river" ? 12.0 : l.net == "rail" ? 40.0 : 28.0) / 3.6;
+                l.load_h = l.net == "road" ? 1.0 : 2.0;
+                l.columns = 1;
+                l.vehicles = l.net == "river" ? 1 : l.net == "rail" ? 24 : 8;
+                l.prior_known = 0.15;
+                l.value = 0.42;
+                l.delivery = 0.04;
+            }
+            if (!capacity.count(l.from) || !capacity.count(l.to) || l.from == l.to || !v.Find("load")) return Fail(p, "invalid freight endpoints or load");
+            if (!ReadFreight(*v.Find("load"), Join(p, "load"), l.freight)) return false;
+            for (int g = 0; g < GoodsCount; ++g) {
+                if (l.freight[g] && (!capacity.at(l.from)[g] || !capacity.at(l.to)[g])) return Fail(p, GoodsNames[g]);
+            }
+            if (it == out.supply_lines.end()) out.supply_lines.push_back(l);
+            else *it = l;
+        }
+        for (const auto& l : out.supply_lines) if (l.freight == Freight{}) return Fail(l.id, "missing manifest");
+        return true;
     }
 
     // The supply lines (an extending theatre's replace the base's of the same id, or are added).
@@ -1621,7 +1705,7 @@ public:
             const TheatreObject* to = out.Find(l.to);
             if (from == nullptr) return Fail(Join(p, "from"), "no object '" + l.from + "'");
             if (to == nullptr) return Fail(Join(p, "to"), "no object '" + l.to + "'");
-            if (to->kind != ObjectKind::Troops) return Fail(Join(p, "to"), "'" + l.to + "' is not troops");
+            if (out.stores.empty() && to->kind != ObjectKind::Troops) return Fail(Join(p, "to"), "'" + l.to + "' is not troops");
             for (std::size_t vi = 0; vi < l.via.size(); ++vi) {
                 if (out.Find(l.via[vi]) == nullptr) return Fail(Index(Join(p, "via"), vi), "no object '" + l.via[vi] + "'");
             }
@@ -3234,6 +3318,7 @@ inline bool LoadTheatreJson(const std::string& text, TheatreDef& out, std::strin
 // Everything a campaign needs, loaded together and cross-checked (the faction's front exists in the theatre, every
 // quirk the authored officers name exists).
 struct AirWarData {
+    std::vector<command::OobUnit> aviation;
     TheatreDef theatre;
     FactionDef faction;
     std::vector<QuirkDef> quirks;
@@ -3295,6 +3380,22 @@ inline bool LoadAirWarData(const std::string& data_dir, const std::string& theat
     ApplyLightMode(d);
     if (!LoadWeaponsFile(data_dir + "/air_war/weapons.json", d.weapons, error)) return false;
     if (!LoadAirCombatFile(data_dir + "/air_war/air_combat.json", d.air_combat, error)) return false;
+    if (!d.theatre.stores.empty()) {
+        command::OrderOfBattle forces;
+        if (!command::LoadOrderOfBattle(data_dir, "command/oob_pannonia.json", forces, error)) return false;
+        for (const auto& unit : forces.units) {
+            if (unit.service == "air_force" && !unit.equipment.empty()) d.aviation.push_back(unit);
+        }
+        for (const auto& regiment : d.air_combat.ours.regiments) {
+            int homes = 0;
+            for (const auto& s : d.theatre.stores) if (s.regiment == regiment.id) ++homes;
+            if (homes != 1) {
+                if (error) *error = regiment.id + " needs exactly one home field";
+                return false;
+            }
+        }
+        d.tuning.values["rebuild.mode"] = 1.0;
+    }
     if (!LoadSensorsFile(data_dir + "/air_war/sensors.json", d.sensors, error)) return false;
     if (!FillLookDown(d.sensors, data_dir, error)) return false;
     // The strikers' flares and chaff in the abstract fight (roadmap S3): the reaction table, where the data has it.

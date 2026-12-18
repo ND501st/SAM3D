@@ -32,6 +32,7 @@ namespace simcore {
 namespace airwar {
 
 struct ResolveContext {
+    RearServices* rear = nullptr;
     const AirWarData* data = nullptr;
     std::vector<ObjectState>* truth = nullptr;  // parallel to data->theatre.objects
     const BatteryPosture* posture = nullptr;    // the player's battery
@@ -159,6 +160,7 @@ struct AirEvent {
 // A package in the air (roadmap B5, A0): walked leg by leg in the order of time, so it has a place at every hour and its
 // posts can act while it flies. Resolver::Begin sets it up, Resolver::StepTo walks every leg that ends by then.
 struct PackageRun {
+    std::vector<SortieFuel> fuel;
     std::vector<char> belt_done;  // per flight: its damaged aircraft have met their own belt (S1)
     PackageOutcome out;
     Rng rng{1};
@@ -316,6 +318,16 @@ public:
     void Begin(Package& p, ResolveContext& c, PackageRun& run, Rng rng) {
         const AirWarData& d = *c.data;
         run = PackageRun();
+        if (!d.theatre.stores.empty()) {
+            run.fuel.resize(p.flights.size());
+            for (std::size_t i = 0; i < p.flights.size(); ++i) {
+                const auto& fl = p.flights[i];
+                if (const auto* type = d.faction.Aircraft(fl.aircraft)) {
+                    run.fuel[i].Start(*type);
+                    run.fuel[i].offload_kg = fl.tanker_kg;
+                }
+            }
+        }
         run.rng = rng;
         run.out.package_id = p.id;
         run.out.truth_applied = true;
@@ -490,12 +502,21 @@ private:
         PackageOutcome& out = run.out;
         const AirWarData& d = *c.data;
         const AbstractAirFight fight(d);
-        const AbstractFightSetup setup = AbstractAirFight::SetupFor(d, p, c.awacs, c.weather, c.fighters, where);
+        AbstractFightSetup setup = AbstractAirFight::SetupFor(d, p, c.awacs, c.weather, c.fighters, where);
+        ScrambleOffer offer;
+        if (c.rear) {
+            offer = c.rear->Offer(d, *c.truth, where);
+            if (offer.aircraft.empty()) return;
+            setup.regiment = offer.regiment;
+            setup.fit = offer.type;
+            setup.available = static_cast<int>(offer.aircraft.size());
+        }
         std::vector<int> alive(p.flights.size(), 0);
         for (std::size_t fi = 0; fi < p.flights.size(); ++fi) alive[fi] = std::max(0, p.flights[fi].count - p.flights[fi].lost);
         Rng fork = R().Fork(0xB8F16B47ull ^ static_cast<std::uint64_t>(p.id));
         const std::uint64_t seed = fork.Next();
         const AbstractFightResult res = fight.Resolve(p, alive, setup, seed);
+        if (c.rear) c.rear->Fly(offer, res.dispatched, static_cast<int>(res.ours_lost.size()), res.found, t_h);
         if (!res.found) return;
         ++out.air_fights;
         Rng more(seed ^ 0x5EEDB8ull);
@@ -554,6 +575,17 @@ private:
         const RoutePoint& r0 = fl.route[si];
         const RoutePoint& r1 = fl.route[si + 1];
         const bool before_release = fl.release_index < 0 || static_cast<int>(si) < fl.release_index;
+        if (oi < run.fuel.size()) {
+            auto& fuel = run.fuel[oi];
+            fuel.Leg(fl, si);
+            if (before_release && fuel.Share() <= a->bingo_share && fuel.offload_kg <= 0.0) {
+                fl.aborted = true;
+                out.aborted_flights.push_back(static_cast<int>(oi));
+                out.notes.push_back(fl.callsign + " returned at fuel reserve");
+                Finish(p, oi);
+                return;
+            }
+        }
         const bool sent_home = oi < run.fight_home.size() && run.fight_home[oi];
         if (main && (run.abort_now || sent_home) && before_release) {
             fl.aborted = true;
@@ -572,7 +604,7 @@ private:
                 ObjectState& st = (*c.truth)[oj];
                 if (!def.defence.present || st.function <= 0.05 || def.decoy || st.march != 0) continue;  // a unit on a move fires nothing (F4.2)
                 if (!c.skip_defence.empty() && def.id == c.skip_defence) continue;
-                if (st.missiles == 0) continue;
+                if (st.missiles == 0 || (c.rear && def.defence.missiles > 0 && st.supply <= 0.0)) continue;
                 if (def.defence.max_target_mps > 0.0 && a->cruise_mps > def.defence.max_target_mps) continue;  // too fast for it
                 double chord = ChordInCircle2d(p0, p1, st.pos, def.defence.radius_m);
                 double arm_dist = -1.0;
@@ -775,7 +807,7 @@ private:
             s.primary_due = due;
             s.has_gun = gun != nullptr;
             s.has_rockets = rockets;
-            s.fuel_share = 0.7;
+            s.fuel_share = oi < run_->fuel.size() ? run_->fuel[oi].Share() : 0.7;
             s.slot_slack_s = due ? tune.Get("opportunity.slot_slack_s") : 1e9;
             s.speed_mps = a.cruise_mps;
             s.release_m = gun != nullptr ? gun->pass.open_fire_m : (rockets ? planned->pass.open_fire_m : 0.0);

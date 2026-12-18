@@ -834,6 +834,26 @@ private:
     double ValueOf(const IntelEntry& e, MissionKind mk, std::vector<std::string>* why) const {
         const PoliticsDef& pol = c_->data->faction.politics;
         double v = e.value * pol.target_weight[static_cast<int>(e.kind)];
+        if (!c_->data->theatre.stores.empty() && !e.ghost && v > 0.0) {
+            // Only reported traffic counts. No hidden loads, site activity or depot stocks in this picture.
+            double traffic = 0.0;
+            const bool column = IsColumn(e.kind);
+            if (column || e.kind == ObjectKind::Depot || e.kind == ObjectKind::Port || e.kind == ObjectKind::RailJunction ||
+                e.kind == ObjectKind::Factory || e.kind == ObjectKind::Airfield || e.kind == ObjectKind::Troops || e.kind == ObjectKind::Refinery) {
+                for (const auto& sighting : c_->intel->entries) {
+                    if (sighting.ghost || !IsColumn(sighting.kind) || sighting.source == IntelSource::Prior ||
+                        sighting.source == IntelSource::None || c_->now_h < sighting.observed_h) continue;
+                    const double age = c_->now_h - sighting.observed_h;
+                    if (age >= 24.0 || Dist2d(sighting.pos, e.pos) > 18000.0) continue;
+                    traffic += Clamp01(sighting.exists * sighting.function) * (1.0 - age / 24.0);
+                }
+            }
+            if (traffic > 0.0) {
+                const double weight = pol.target_weight[static_cast<int>(e.kind)];
+                v *= 1.0 + 0.28 * std::min(2.0, traffic) * weight;
+                if (why) why->push_back("recent traffic reported in this area, weighted by the staff's transport policy");
+            }
+        }
         // What its loss would cut (13.3), as his picture believes the alternatives: a bridge matters more when it is the
         // only way across.
         if (Tune().Get("roles.mode") >= 1.0 && !e.ghost && !e.object_id.empty()) {
@@ -1230,14 +1250,23 @@ private:
             // Jets fly from the bases behind the entry point, helicopters from forward sites at it.
             const double in = Dist2d(entry.pos, e.pos), depth = Dist2d(front_->bases, entry.pos);
             int receivers = 0;
-            for (const Flight& fl : p.flights) {
+            for (Flight& fl : p.flights) {
                 const AircraftType* a = f.Aircraft(fl.aircraft);
+                fl.tanker_kg = 0.0;
                 if (a == nullptr || a->radius_m <= 0.0 || a->missile || a->drone) continue;
                 // The route planner's routes: their own length (route.mode 1).
                 const double dist = routed ? RadiusNeeded(fl, *a) : in + (a->helicopter ? 0.0 : depth);
                 const double radius = a->radius_m * (fl.profile == Profile::Low ? d.tuning.Get("support.low_radius_share") : 1.0);
                 if (dist <= radius) continue;
                 if (dist > radius * d.tuning.Get("support.refuelled_radius")) return false;
+                if (!d.theatre.stores.empty()) {
+                    // In this roster the NATO tanker flight alone supports tactical jets.
+                    if (f.id != "nato" || a->helicopter) return false;
+                    SortieFuel tank;
+                    tank.Start(*a);
+                    // One receiver slot buys a finite, reserved offload. No fuel from unused slots.
+                    fl.tanker_kg = std::min(4000.0, tank.capacity_kg * std::min(0.45, dist / radius - 0.85));
+                }
                 receivers += fl.count;
             }
             if (receivers > 0) {

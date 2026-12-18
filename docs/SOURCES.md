@@ -1160,3 +1160,11 @@ The [pass 23 source register](scenery/GLAZING_SOURCES.md) covers the annotated c
 [PU-12M body and mast art, pass 26](scenery/STUDIO.md) uses the Opisy Broni PU-12 photo collection (https://opisybroni.pl/btr-60-pu12/), the Wikimedia PU-12 museum photograph (https://commons.wikimedia.org/wiki/File:BTR_60_-_PU-12.JPG) and the existing vehicle trace for the gallery and command post exterior. The side camera fits four photographed hub centres. Variants and stowage differ. The other revised art reuses the existing Crests and Forms museum views as visual references.
 
 [Field activities at Kesmark](crew/FIELD_DETAIL.md) records the [KrAZ photographic history](https://www.kolesa.ru/article/mostoukladchik-svaezabivatel-i-dazhe-gigantskiy-pylesos-voennye-professii-kraz-255) and [museum catalogue](https://abc.mtmuseum.ru/en/catalog/voiskovoi-gidravlicheskii-ekskavator-eov-4421-na-shassi-kraz) for EOV-4421 visual reference. Engineering support at this fictional halt and all job timings are estimates under `sam3d`.
+
+### Pannonia campaign logistics
+
+[Research and design register](campaign/13_LOGISTICS.md#historical-basis-and-choices) gives the source
+links and scope for the Warsaw Pact statute, Tucholski on the Polish railways, FRR-11 support,
+Željava and Säve, NASA Glenn
+and USAF tanker history. New sites, networks, storage, dispatch and fuel-model numbers are estimates
+under `sam3d`. The network inherits the theatre's earlier `fm100_2_3` transport estimates.

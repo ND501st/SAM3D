@@ -13,6 +13,7 @@
 
 #include "simcore/air_war/data.hpp"
 #include "simcore/air_war/state.hpp"
+#include "simcore/air_war/rear_services.hpp"
 
 namespace simcore {
 namespace airwar {
@@ -80,7 +81,7 @@ public:
     // The hour from `now_h`: work done opens its object (restored_function, a makeshift the field repair then
     // completes), and free teams are sent to the wrecked sites by priority, the longest wrecked first.
     void Step(double now_h, double dt, const std::vector<TheatreObject>& objects, std::vector<ObjectState>& truth,
-              const TuningTable& tune, std::vector<RebuildNews>& news) {
+              const TuningTable& tune, std::vector<RebuildNews>& news, RearServices* rear = nullptr) {
         const std::size_t n = static_cast<std::size_t>(std::max(0.0, tune.Get("rebuild.teams")));
         if (teams_.size() != n) teams_.resize(n);
         for (RebuildTeam& team : teams_) {
@@ -108,14 +109,22 @@ public:
             for (std::size_t i = 0; i < objects.size(); ++i) {
                 if (i == b || objects[i].kind != ObjectKind::MaterialsDepot || truth[i].overrun) continue;
                 if (truth[i].function < tune.Get("rebuild.materials_min")) continue;
+                if (rear && (rear->Node(i).stock[Stores] < 10 || rear->Node(i).stock[DieselL] < 250)) continue;
                 if (depot < 0 || Dist2d(truth[i].pos, from) < Dist2d(truth[static_cast<std::size_t>(depot)].pos, from))
                     depot = static_cast<int>(i);
             }
             double road_m = 0.0;
             double work_h = o.repair_h;
             if (depot >= 0) {
-                const Vec3 d = truth[static_cast<std::size_t>(depot)].pos;
+                const auto pickup = static_cast<std::size_t>(depot);
+                if (rear) {
+                    if (!rear->Issue(pickup, Stores, 10, truth)) continue;
+                    rear->Issue(pickup, DieselL, 250, truth);
+                }
+                const Vec3 d = truth[pickup].pos;
                 road_m = (team.placed ? Dist2d(from, d) : 0.0) + Dist2d(d, truth[b].pos);
+            } else if (rear) {
+                return;  // no unaccounted local materials in the inventory campaign
             } else {  // no materials left anywhere: what can be found on the spot
                 road_m = team.placed ? Dist2d(from, truth[b].pos) : 0.0;
                 work_h *= tune.Get("rebuild.no_materials_factor");

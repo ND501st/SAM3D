@@ -82,6 +82,7 @@ public:
         owed_beyond_ = d.tuning.Get("opportunity.mode") >= 3.0;
         flights_.assign(m.flight_ids.size(), FlightRun{});
         ac_.assign(m.aircraft.size(), AircraftRun{});
+        for (std::size_t i = 0; i < ac_.size(); ++i) ac_[i].fuel = m.aircraft[i].fuel;
         for (std::size_t i = 0; i < m.aircraft.size(); ++i) {
             const RaidAircraft& a = m.aircraft[i];
             AircraftRun& ar = ac_[i];
@@ -166,6 +167,21 @@ public:
         if (!on_) return fired;
         const double t = r.Time();
         const TuningTable& tune = d_->tuning;
+        for (std::size_t i = 0; i < ac_.size(); ++i) {
+            auto& track = ac_[i];
+            const auto& target = m_->aircraft[i];
+            if (!track.fuel.capacity_kg || t < target.appear_s || t - track.measured_s < 0.5 || !r.TargetAlive(target.target_id)) continue;
+            const Vec3 velocity = r.TargetVelocity(target.target_id);
+            if (track.measured_s >= 0.0) {
+                const double dt = t - track.measured_s;
+                const double g = std::hypot(1.0, (velocity - track.previous_velocity).HorizontalLength() / (9.81 * dt));
+                const double speed = velocity.Length();
+                track.fuel.Burn(dt, speed, g, track.fuel.fast_jet && speed > 1.35 * track.fuel.cruise_mps);
+                track.fuel.Rendezvous();
+            }
+            track.measured_s = t;
+            track.previous_velocity = velocity;
+        }
         for (std::size_t fi = 0; fi < flights_.size(); ++fi) {
             FlightRun& fr = flights_[fi];
             if (t < fr.next_s) continue;
@@ -233,6 +249,9 @@ private:
         int flying = 0;           // passes in the air at it
     };
     struct AircraftRun {
+        SortieFuel fuel;
+        Vec3 previous_velocity;
+        double measured_s = -1.0;
         bool planned_pass = false;
         bool planned_begun = false;
         bool gun = false;
@@ -403,7 +422,8 @@ private:
         s.has_rockets = rockets;
         s.has_bombs = bombs;  // roadmap S4: the chain weighs them against his target (AbleToAttack)
         const double span = std::max(600.0, m.end_s - la.appear_s);
-        s.fuel_share = 1.0 - 0.6 * Clamp01((r.Time() - la.appear_s) / span);
+        const auto& fuel = ac_[static_cast<std::size_t>(ref)].fuel;
+        s.fuel_share = fuel.capacity_kg ? fuel.Share() : 1.0 - 0.6 * Clamp01((r.Time() - la.appear_s) / span);
         s.slot_slack_s = (due || la.role == FlightRole::Escort) ? tune.Get("opportunity.slot_slack_s") : 1e9;
         s.speed_mps = std::max(50.0, lvel.HorizontalLength());
         s.release_m = release_m > 0.0 ? release_m : tune.Get("opportunity.min_release_m");

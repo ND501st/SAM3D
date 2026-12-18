@@ -63,6 +63,7 @@ struct Flight {
     int damaged = 0;
     bool aborted = false;
     bool released = false;
+    double tanker_kg = 0.0;  // reserved offload per aircraft, spent once by the route fuel model
 };
 
 struct Package {
