@@ -122,6 +122,8 @@ struct AbstractFightResult {
     int jettison_drawn = 0;              // of them, those that drew a jettison, aborted or not (the balance tool's count)
     int dragged = 0;                     // S3: radar rounds from beyond sight a fighter dragged
     int extended = 0;                    // S3: slashers who extended after their pass and did not come back
+    struct Dispense { int flight; bool flares; std::string against; };
+    std::vector<Dispense> responses;  // one per answered shot, no individual cartridge model at this scale
     int dispensed = 0;                   // S3: shots at strikers answered with flares or chaff
     std::vector<std::string> notes;
 };
@@ -520,9 +522,11 @@ private:
                     const Loadout lo = d_->reactions.LoadoutOf(t.type, d_->theatre.year);
                     if (IsInfrared(m.first->guidance) && lo.flares > 0) {
                         k.countermeasures = d_->reactions.flare_decoy;
+                        out.responses.push_back({t.flight, true, m.first->id});
                         ++out.dispensed;
                     } else if (IsSemiActive(m.first->guidance) && lo.chaff > 0) {
                         k.countermeasures = 1.0 - d_->reactions.chaff_factor;
+                        out.responses.push_back({t.flight, false, m.first->id});
                         ++out.dispensed;
                     }
                 }

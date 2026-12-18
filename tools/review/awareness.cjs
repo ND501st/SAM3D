@@ -64,6 +64,28 @@ async function run(){
     await page.click('#next');
     assert.equal(await page.evaluate(()=>now),2000);
     assert.deepEqual(await mapState(),[['Recognised type · #1',303,'Identified','A radar']]);
+    // Run backwards across the identification, then change direction without stopping.
+    await page.selectOption('#speed','0.5');
+    await page.click('#reverse');
+    await page.waitForFunction(()=>now<2000);
+    await page.keyboard.press('Space');
+    assert.deepEqual(await mapState(),[['Return · #1',301,'Detected','A radar']]);
+    await checkHidden();
+    const paused=await page.evaluate(()=>now);
+    await page.keyboard.press('Space');
+    await page.waitForFunction(t=>now<t,paused);
+    await page.click('#play');
+    await page.waitForFunction(()=>now>=2000);
+    await page.click('#play');
+    assert.equal((await mapState())[0][0],'Recognised type · #1');
+    // An explicit restart at a boundary wraps once. Reaching the boundary auto-pauses.
+    await page.selectOption('#speed','21600');
+    await at(0);
+    await page.keyboard.press('r');
+    await page.waitForFunction(()=>now===log.start&&!$('reverse').classList.contains('running'));
+    await page.click('#play');
+    await page.waitForFunction(()=>now===log.end&&!$('play').classList.contains('running'));
+    await page.selectOption('#speed','1');
     await at(3000);
     assert.deepEqual(await mapState(),[]);
     assert(await page.evaluate(()=>matches.at(-1)[4].includes('Contact lost')&&!matches.some(e=>e[2]==='kills')));
@@ -186,17 +208,22 @@ async function run(){
         test('own');test('enemy');
         const demo=library[+$('runs').value][0];
         if(demo==='new-nato-6'&&recording.m[3]===6&&log.end===336*H){
-          changeView('');seek(44*H);inspect('dombas_heliport');
+          // A different combat resolver changes when the first strike is ordered.
+          // Retain the previous recording as a supported fixture.
+          const strike=recording.events.find(e=>e[2]==='kills'&&e[3]==='dombas_heliport');
+          const booked=strike?.[1];
+          if(booked!==13*H&&booked!==44*H)errors.push('unexpected Dombas assessment fixture');
+          changeView('');seek(booked);inspect('dombas_heliport');
           const compare=[...$('summary').querySelectorAll('button')].find(b=>b.textContent==='See plot');
           if(!compare)errors.push('missing assessment link');
           else{
             compare.click();
-            if(perspective!=='enemy'||now!==44*H||!$('summary').innerText.includes('estimated function 100%'))
-              errors.push('Dombas at midnight');
-            seek(45*H);
+            if(perspective!=='enemy'||now!==booked||!$('summary').innerText.includes('estimated function 100%'))
+              errors.push('Dombas at damage step');
+            seek(booked+H);
             if(!$('summary').innerText.includes('estimated function 46%')||!$('summary').innerText.includes('Destruction claimed'))
               errors.push('pilot report missing');
-            seek(44*H);
+            seek(booked);
             if($('summary').innerText.includes('Destruction claimed'))errors.push('claim leaked into past');
           }
         }

@@ -14,13 +14,62 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 
 
+def range_catalog():
+    """Map references for v1 files made before the recorder carried unit ranges."""
+    def data(name):
+        return json.loads((ROOT / 'data' / name).read_text(encoding='utf-8-sig'))
+
+    osa = data('gameplay/osa_ak.json')
+    radars = {r['id']: r['max_range_m']['value'] for r in data('command/regiment_radars.json')['radars']}
+    sites, systems = {}, {}
+    for file in ['theatre_pannonia', 'theatre_pannonia_nation', 'theatre_pannonia_supply']:
+        for o in data('air_war/' + file + '.json')['objects']:
+            if o.get('decoy'):
+                continue
+            defence = o.get('defence', {})
+            system = defence.get('system') or o.get('regiment_radar')
+            if not system:
+                continue
+            radius = round(defence.get('radius_km', 0) * 1000)
+            sites[o['id']] = [o['name'], o['kind'], system, radius]
+            systems.setdefault(system, set()).add(radius)
+    # An assessed contact may use its reported type but never the actual object's radius.
+    nominal = {k: next(iter(values)) for k, values in systems.items() if len(values) == 1}
+    scenarios = {}
+    for path in sorted((ROOT / 'data/scenarios').glob('*.json')):
+        scene = data(path.relative_to(ROOT / 'data'))
+        if 'scenario_id' not in scene:
+            continue
+        battery = scene.get('battery', {})
+        own = scene.get('own_unit', {}).get('tuning') == 'gameplay/osa_ak.json'
+        ids = []
+        if own and 'own' in battery:
+            ids.append(battery['own']['id'])
+        if own or battery.get('launchers', {}).get('tuning') == 'gameplay/osa_ak.json':
+            ids.extend(v['id'] for v in battery.get('vehicles', []) if v.get('kind') == 'launcher')
+        guns = {n['id']: [n['system'], round(n['radius_km'] * 1000)]
+                for n in scene.get('neighbours', []) if n.get('radius_km') and n.get('system')}
+        speakers = {f"{v['flight']} {v['slot']}": v['id'] for v in scene.get('targets', [])
+                    if v.get('flight') and v.get('slot')}
+        if own or ids or guns or speakers:
+            scenarios[scene['scenario_id']] = dict(own=own, launchers=ids, guns=guns, speakers=speakers)
+    roster = {}
+    for unit in data('command/oob_pannonia.json')['units']:
+        for site in unit.get('objects', []):
+            if site in sites and unit.get('equipment'):
+                roster[site] = unit['equipment']
+    guided = [w['id'] for w in data('air_war/weapons.json')['weapons'] if w['kind'] in ('missile', 'atgm')]
+    return dict(sites=sites, scenarios=scenarios, nominal=nominal, radars=radars, roster=roster, guided=guided,
+                osa=[osa['system_id'], osa['zone']['max_range_m'], osa['search']['detection_m']])
+
+
 def geography():
     country = json.loads((ROOT / 'data/maps/pannonia.json').read_text(encoding='utf-8'))
 
     def points(shape):
         return [round(coord * 1000) for p in shape['points'] for coord in p]
 
-    return dict(land=points(country['outline']),
+    return dict(ranges=range_catalog(), land=points(country['outline']),
                 ridges=[[points(s), s['half_width_km'] * 1000] for s in country['terrain']['ridges']],
                 towns=[[s['east_km'] * 1000, s['north_km'] * 1000, s['name'], s.get('population', 0)]
                        for s in country['settlements']],
@@ -74,7 +123,7 @@ def main():
     page = (HERE / 'index.html').read_text(encoding='utf-8')
     page = page.replace('/*STYLE*/', (HERE / 'review.css').read_text(encoding='utf-8'))
     app = (HERE / 'review.js').read_text(encoding='utf-8')
-    for component in ('awareness', 'sensors'):
+    for component in ('awareness', 'sensors', 'aircraft', 'missiles', 'viewcode'):
         app = app.replace(f'/*{component.upper()}*/', (HERE / f'{component}.js').read_text(encoding='utf-8'))
     page = page.replace('/*APP*/', app)
     page = page.replace('/*MAP*/null', embed(geography())).replace('/*LOGS*/[]', embed(bundle))

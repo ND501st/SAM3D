@@ -241,10 +241,31 @@ unavailable sites, a severed route, darkness, a pending muster, missing personne
 missing cargo and insufficient round-trip fuel. These are campaign records. Delivery to the
 player still depends on the existing information pipeline.
 
+### Repeat with individual launcher readiness
+
+The runs above used the earlier site-level resolver. The 19 December comparison repeats
+both parking variants on the same revised resolver. It checks the ammunition on each
+working mount, rechecks readiness after radar damage on the same pass and limits the
+number of targets to the available salvo. Those changes can shift the later sequence of
+events, so compare within each row. The figures below are Pannonian aircraft lost over
+14 days, seed 6.
+
+| Opponent | Previous parking | Revised parking | Revised open | Revised sheltered | Air combat | No alternate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| NATO | 111 | 34 | 17 | 4 | 13 | 0 |
+| Warsaw Pact | 138 | 63 | 48 | 5 | 6 | 4 |
+
+The previous parking rule lost 98 aircraft on the ground against NATO and 128 against
+the Pact. Air combat and failed diversions were unchanged within both pairs. In the
+revised runs the two largest concentrations of parking losses were Bory (11) and Kecel
+(10) against NATO, and Lovas (18) and Capital Airport (14) against the Pact. The revised
+rebel and neutral runs lost zero and two aircraft respectively. This is one seed. It
+does not settle force balance.
+
 ### Remaining work
 
-1. Give local and abstract launchers and live intercepts a single handover of the same individual
-   equipment. Expand support flight orders and give tanker missions explicit aircraft and rendezvous.
+1. Carry campaign launcher identities and loads through the handover to individual local
+   launchers and live intercepts. Expand support flight orders and give tanker missions explicit aircraft and rendezvous.
 2. Relay recorded dispatch holds through the existing return and duty brief. Let the player learn about a delay without revealing the opponent's state.
 3. Build airfield aprons, hangars, mountain galleries, logistics yards and river traffic in the scenery
    layer. Check scale and terrain access from the crew positions. A map place alone supplies no mesh.

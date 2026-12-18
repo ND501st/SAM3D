@@ -25,11 +25,17 @@ function swatch(box,k,compact){
 function updateSensorKey(){
   const active=new Set(sensorLines.map(l=>l.k));
   const keys=Object.keys(sensorStyle).filter(k=>active.has(k));
-  if(keyState===keys.join())return;
-  keyState=keys.join();
+  const paths=[...new Set(weaponLines.map(({p})=>p.points?'Sampled':p.start===p.stop?'Engagement':'Reconstructed'))];
+  const signature=keys.join()+'|'+paths.join();
+  if(keyState===signature)return;
+  keyState=signature;
   const box=$('sensorKey');
-  box.replaceChildren();box.hidden=!keys.length;
+  box.replaceChildren();box.hidden=!keys.length&&!paths.length;
   for(const k of keys)swatch(box,k,true);
+  for(const k of paths){
+    const item=el('span',box,k,'pathKey '+k);
+    item.title=k==='Sampled'?'Recorded positions':k==='Engagement'?'No measured flight time':'Estimated between timed endpoints';
+  }
 }
 function sensorSource(plot){
   if(log.obs?.sensor===plot.observer)return log.obs.id;

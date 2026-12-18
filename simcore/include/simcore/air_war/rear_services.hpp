@@ -356,6 +356,7 @@ public:
                     const int family = GoodsIndex(ob.defence.system);
                     if (family >= Osa && st.function > 0.3 && !st.overrun && st.missiles >= 0) {
                         book_.used[family] += MoveGoods(n.stock[family], st.missiles, ob.defence.missiles - st.missiles);
+                        st.equipment.Reconcile(st.missiles);
                     }
                     const double movement = last_pos_.count(i) ? Dist2d(st.pos, last_pos_.at(i)) : 0.0;
                     last_pos_[i] = st.pos;

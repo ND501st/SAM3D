@@ -255,6 +255,9 @@ public:
             s.id = o.id;
             s.pos = o.pos;
             s.missiles = o.defence.present ? o.defence.missiles : -1;
+            const auto org = data_.fire_units.find(o.id);
+            if (org != data_.fire_units.end() && !o.decoy)
+                s.equipment.Muster(org->second, o.id, o.defence.system, s.missiles);
             truth_.push_back(s);
         }
         player_ = data_.theatre.IndexOf(data_.theatre.PlayerBattery()->id);
@@ -2127,13 +2130,13 @@ private:
             }
             if (o.missiles_spent > 0) {
                 ObjectState& b = truth_[static_cast<std::size_t>(player_)];
-                if (b.missiles > 0) b.missiles = std::max(0, b.missiles - o.missiles_spent);
+                if (b.missiles > 0) b.equipment.Fire(o.missiles_spent, b.missiles);
             }
             for (const auto& m : o.missiles_by) {
                 const int i = data_.theatre.IndexOf(m.first);
                 if (i < 0) continue;
                 ObjectState& st = truth_[static_cast<std::size_t>(i)];
-                if (st.missiles > 0) st.missiles = std::max(0, st.missiles - m.second);
+                if (st.missiles > 0) st.equipment.Fire(m.second, st.missiles);
             }
         }
         for (ObjectState& st : truth_) {
@@ -3136,7 +3139,7 @@ private:
             if (behind && moves_on_ && move_class_[i] >= 0) UnitOverrun(i);  // lost with the ground: no order, or too late (F4.2)
             if (behind) {
                 st.function = 0.0;
-                if (st.missiles > 0) st.missiles = 0;
+                if (st.missiles > 0) { st.missiles = 0; st.equipment.Reconcile(0); }
                 st.wrecked_h = now_h_;
                 intel_.Exclude(o.id);
                 ++ground_air_.overrun;
@@ -4147,9 +4150,11 @@ private:
                     st.function = std::min(1.0, st.function + dt / o.repair_h);
                 }
                 if (st.function >= 1.0) st.wrecked_h = -1.0;
+                if (st.function > 0.0) st.equipment.Restore(st.function);
             }
             if (!supply_.Rear().On() && o.defence.present && o.defence.missiles > 0 && st.missiles < o.defence.missiles && st.function > 0.3) {
                 st.missiles = std::min(o.defence.missiles, st.missiles + static_cast<int>(std::ceil(dt)));
+                st.equipment.Reconcile(st.missiles);
             }
         }
     }

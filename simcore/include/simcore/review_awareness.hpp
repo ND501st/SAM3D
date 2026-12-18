@@ -101,6 +101,7 @@ protected:
             live.insert(key);
             std::string detail = std::string(airwar::ObjectKindName(e.kind)) + " · estimated function " + Pct(e.function);
             if (!e.system.empty()) detail += "\nAssessed system " + e.system;
+            if (e.threat_radius_m > 0.0) detail += "\nAssessed radius " + N(e.threat_radius_m) + " m";
             if (e.suspected_decoy > 0.0) detail += "\nDecoy suspicion " + Pct(e.suspected_decoy);
             if (e.claimed_destroyed_h >= 0.0) detail += "\nDestruction claimed";
             ContactAt(h, key, "enemy", e.object_id, Layer(e.kind), "own", e.label,
@@ -376,6 +377,16 @@ protected:
                 std::string subject;
                 if (s.kind == K::Aircraft) for (const auto& other : targets)
                     if (airwar::ObjectKeyOf(other.id) == s.debug_truth_key) subject = aircraft(other.id);
+                if (const auto* ground = r.Perception()->ReviewGround(s)) {
+                    if (ground->owner == "unit") subject = station;
+                    for (const auto& nb : r.Neighbours()) {
+                        if (nb.id != ground->owner || nb.fights || !r.Def().waves) continue;
+                        const bool gun = r.Def().waves->has_damage && r.Def().waves->aaa.Gun(nb.system);
+                        subject = channel + (gun ? "/gun/" : "/ad/") + nb.id;
+                    }
+                    if (const auto* battery = r.GetBatteryFire()) for (const auto& shot : battery->Shooters())
+                        if (shot.callsign == ground->owner) subject = channel + "/launcher/" + shot.callsign;
+                }
                 const auto layer = s.kind == K::GroundObject ? "army" : s.kind == K::Emitter ? "elint" :
                                    s.kind == K::LaunchSign || s.kind == K::Trail ? "missiles" : "localAir";
                 plot(owner, pilot.friendly, subject, key, layer, s.what, pilot.id + " · " + methods[static_cast<int>(s.by)],

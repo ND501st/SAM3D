@@ -52,7 +52,17 @@
     "source": "gwaps_vol3, afmag_1984_nato",
     "notes": "The support aircraft (docs/air_war/11_SUPPORT.md). sorties_per_aircraft_day: what one support aircraft flies a day. An orbit kept round the clock takes awacs_sorties_per_orbit_day sorties of an AWACS (8-hour stations) and elint_sorties_per_orbit_day of an ELINT aircraft. receivers_per_tanker_sortie: Desert Storm's average was about 4.2 (215 KC-135 and 35 KC-10 sorties a day refuelled 1,061 aircraft, gwaps_vol3 Table 16). awacs_fighter_cut: the share of the defender's fighter chance an AWACS on station takes away (warning and vectoring for the escorts; game value). elint_reach_without and elint_sigma_without: the ELINT picture without an ELINT aircraft up, its reach and its error against one (game values). low_radius_share: the combat radius flown low against the type's published (lo-lo-lo against hi-lo-hi); refuelled_radius: with a tanker on the way (game values)."
   },
+  "analysts": {
+    "mode": 1.0,
+    "notes": "Include assessments of war aims and repeat strikes. Earlier saves can disable them."
+  },
+  "rebuild": {
+    "mode": 0.0, "teams": 2.0, "road_mps": 5.6, "detour": 1.3,
+    "materials_min": 0.3, "no_materials_factor": 3.0, "team_lost_h": 24.0,
+    "notes": "The supply theatre enables engineer teams. Below the materials threshold the job takes longer. A lost team is unavailable for team_lost_h."
+  },
   "logistics": {
+    "parking_mode": 1.0,
     "consumption_per_day": 0.33, "unsupplied_decay_per_day": 0.15, "unsupplied_floor": 0.25, "repair_needs_supply": 0.2,
     "bridge_open": 0.7, "snap_m": 30000, "search_m": 15000,
     "find_day": 0.7, "find_twilight": 0.5, "find_night": 0.15, "find_night_capable": 0.4, "find_poor_weather": 0.5,

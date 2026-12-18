@@ -219,6 +219,7 @@ struct FSimFxMissile
 	int32 Ribbon = -1;
 	FVector LastTrailPos = FVector::ZeroVector;
 	bool bHaveTrail = false;
+	TOptional<FVector> ReviewPoint;
 	bool bLowSmoke = false;    // HARM and its like: a faint trail
 	bool bAam = false;         // an air-to-air missile (AamLaunch): leaves at its shooter's speed, ends on its AamEnd
 	bool bShowMesh = false;    // flown here: its mesh from the munition pool
@@ -252,6 +253,7 @@ struct FSimFxBomb
 	int32 Ribbon = -1;
 	FVector LastTrailPos = FVector::ZeroVector;
 	bool bHaveTrail = false;
+	TOptional<FVector> ReviewPoint;
 	bool bFire = false;
 	bool bInert = false;       // jettisoned (delivery "jettison"): it lands without going off
 };

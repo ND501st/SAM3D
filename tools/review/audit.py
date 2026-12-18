@@ -58,8 +58,14 @@ def audit(path, rows=None, sensors=None):
                 if value[2].startswith('tail/'):
                     final[value[2]] = value[6]
             elif key == 'e':
-                if len(value) not in (11, 12):
+                if len(value) not in (11, 12, 13):
                     raise ValueError(f'line {n} has an invalid event')
+                if len(value) == 13:
+                    path_data = value[12]
+                    if (value[11] is not None or value[2] != 'missiles' or
+                            len(path_data) != {'pass': 8, 'launch': 14, 'end': 14}.get(path_data[0]) or
+                            not all(isinstance(v, (float, int)) for v in path_data[1:7])):
+                        raise ValueError(f'line {n} has an invalid weapon path')
                 if len(value) == 12:
                     src, dst, listener, duration = value[11]
                     if any(len(ep) != 4 for ep in [src, dst, listener]) or duration < 0:

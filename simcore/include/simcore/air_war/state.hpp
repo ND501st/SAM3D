@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "simcore/air_war/data.hpp"
+#include "simcore/air_war/fire_unit.hpp"
 #include "simcore/air_war/types.hpp"
 
 namespace simcore {
@@ -453,6 +454,7 @@ struct ObjectState {
     // Cached only for the occupied point. Moving cannot take the works along.
     Vec3 works_at;
     double cover = 0., screen = 0.;
+    FireUnit equipment;
     bool InWorks() const { return march==0 && (cover>0. || screen>0.) && (pos-works_at).HorizontalLength()<=15.; }
     double SeenShare() const { return InWorks() ? 1.-screen : 1.; }
     double LossShare() const { return InWorks() ? 1.-cover : 1.; }
