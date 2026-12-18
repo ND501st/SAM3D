@@ -14,6 +14,8 @@ DECLARE_STATS_GROUP(TEXT("SAM3DFx"), STATGROUP_SAM3DFx, STATCAT_Advanced);
 DECLARE_CYCLE_STAT(TEXT("Entity snapshot"), STAT_SimFxEntitySnapshot, STATGROUP_SAM3DFx);
 
 #include "Misc/FileHelper.h"
+#include "HAL/FileManager.h"
+#include "SimReview.h"
 
 #include <algorithm>
 
@@ -312,6 +314,7 @@ void USimWorldSubsystem::Tick(float DeltaTime)
 			{
 				const bool bWasWaiting = bCampaignWaiting;
 				Session->Step(ScenarioStepSeconds);  // the campaign: the runner with the enemy's air war on its clock
+				if (ReviewRecorder) SampleReview();
 				AfterCampaignStep();
 				if (bWasWaiting && !bCampaignWaiting)
 				{
@@ -323,6 +326,7 @@ void USimWorldSubsystem::Tick(float DeltaTime)
 			{
 				Runner->Step(ScenarioStepSeconds);
 			}
+			if (ReviewRecorder && !Session) SampleReview();
 			Accumulator -= ScenarioStepSeconds;
 			++Steps;
 		}
@@ -344,6 +348,7 @@ void USimWorldSubsystem::Tick(float DeltaTime)
 			RunDemoFireControl();
 		}
 		SimWorld->Step(FixedStepSeconds);
+		if (ReviewRecorder) SampleReview();
 		Accumulator -= FixedStepSeconds;
 		++Steps;
 	}
@@ -418,6 +423,7 @@ void USimWorldSubsystem::StartDemoScenario()
 
 	bDemoActive = true;
 	bDemoLaunched = false;
+	BeginReview();
 	UE_LOG(LogSAM3D, Log, TEXT("Demo scenario started: target id %d"), DemoTargetId);
 }
 
@@ -465,8 +471,41 @@ FString USimWorldSubsystem::ResolveDataDirectory() const
 	return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT(".."), TEXT(".."), TEXT("data")));
 }
 
+void USimWorldSubsystem::BeginReview()
+{
+	if (!FParse::Param(FCommandLine::Get(), TEXT("SimReview")) && GetLaunchOption(TEXT("SimReview")) != TEXT("1")) return;
+	ReviewRecorder = OpenSimReview("Unreal");
+	if (!ReviewRecorder) return;
+	if (Session && Session->MutableCampaign()) Session->MutableCampaign()->Observe(ReviewRecorder);
+	SampleReview();
+}
+
+void USimWorldSubsystem::SampleReview(bool bFinal)
+{
+	if (!ReviewRecorder) return;
+	if (Session)
+	{
+		ReviewRecorder->SessionStep(*Session, bFinal);
+		if (bFinal && Session->Campaign()) ReviewRecorder->Frame(*Session->Campaign(), true);
+	}
+	else if (Link)
+	{
+		ReviewRecorder->SceneStep(Link->Post(), "Post", 0.0, bFinal);
+		ReviewRecorder->SceneStep(Link->Osa(), "Osa", 0.0, bFinal);
+	}
+	else if (Runner) ReviewRecorder->SceneStep(*Runner, "Station", 0.0, bFinal);
+	else if (SimWorld) ReviewRecorder->WorldStep(*SimWorld);
+	if (bFinal || !ReviewRecorder->Good())
+	{
+		ReviewRecorder->Close();
+		if (!ReviewRecorder->Good()) UE_LOG(LogSAM3D, Warning, TEXT("Review recording stopped on a write error"));
+		ReviewRecorder.reset();
+	}
+}
+
 void USimWorldSubsystem::ClearScenario()
 {
+	SampleReview(true);
 	HelpMemoState = simcore::HelpMemo();
 	Tutorial.Reset();
 	TutorialUiState = simcore::TutorialUi();
@@ -581,6 +620,7 @@ bool USimWorldSubsystem::LoadScenario(const FString& ScenarioFile, FString& OutE
 	DebriefEntriesSent = 0;
 	bHasServerSky = false;  // a client takes the server's sky again with its next console (roadmap S8)
 	ResetEntityCache();
+	BeginReview();
 	UE_LOG(LogSAM3D, Log, TEXT("Scenario loaded: %s (%s)%s"), *ToF(Runner->Def().name), *Path,
 		Link ? *FString::Printf(TEXT(", a battery link: the player in %s"), Runner == &Link->Post() ? TEXT("the PU-12M") : TEXT("the Osa")) : TEXT(""));
 	{
@@ -710,6 +750,7 @@ bool USimWorldSubsystem::StartCampaign(const FString& How, const FString& Seat, 
 	const FString SavedSeat = ToF(Header.seat);
 	const bool bOsaSeat = SavedSeat.StartsWith(TEXT("osa:")) && Session->Osa() != nullptr;
 	Runner = bOsaSeat ? Session->Osa() : &Session->Runner();
+	BeginReview();
 	CampaignHeader = Header;
 	CampaignSeat = Header.seat.empty() ? ToF(Runner->Cmdr()) : SavedSeat;
 	CampaignSeat.RemoveFromStart(TEXT("osa:"));

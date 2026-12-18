@@ -2,8 +2,11 @@
 
 [Integrated campaign logistics](campaign/13_LOGISTICS.md) links the national force roster, depots,
 transport, industrial output, repair, flying fields and reported movements. The first five stages
-have a campaign implementation. Shared local equipment, staff reports, scenery and full-length
-balance checks remain open. Preserve the original theatre for campaigns already in progress.
+have a campaign implementation. [Offline campaign review](campaign/14_REVIEW.md) now covers the
+four 14-day balance runs, headless and local recording, replay from saves and Unreal capture.
+Runway denial and direct parking damage have separate accounting in new games. The dispatch
+hold record is in place. Shared local equipment, duty-brief delivery, detailed airfield scenery
+and full-length played campaigns remain open. Preserve the saved theatre and parking rule.
 
 How the project gets built, in order. Complements `PROJECT_PLAN.md` (goals and milestones) with the concrete sequence,
 what blocks what, and how each task is finished. Written 30 Sep 2026; **re-sequenced 2 Oct 2026** after the research

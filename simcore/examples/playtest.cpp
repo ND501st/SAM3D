@@ -18,7 +18,7 @@
 //       within its way out again and an hour and a half (the crane's loading, the fuel's); each way's time is listed
 //   W1  no wait runs through the Osa's power cut unwoken (the longest wait is reported)
 //
-//   playtest <data dir> new:<adversary>|<campaign.json> <seat> [hours=12] [--npc] [--resave] [--relief h] [--every s] [--log from_h to_h] [--quiet]
+//   playtest <data dir> new:<adversary>|<campaign.json> <seat> [hours=12] [--npc] [--resave] [--relief h] [--every s] [--log from_h to_h] [--quiet] [--review game.samlog]
 //
 // <seat>: the post's (battery_commander, squad_leader, operator, radio_operator, driver) or "osa:<station>" (commander,
 // deputy_commander, senior_operator, operator, driver). --npc: nobody takes the seat (the NPC crew's run, a baseline).
@@ -43,6 +43,7 @@
 #include "simcore/campaign/campaign_save.hpp"
 #include "simcore/campaign/director.hpp"
 #include "simcore/campaign/mission_session.hpp"
+#include "simcore/review.hpp"
 #include "simcore/helper.hpp"
 
 using namespace simcore;
@@ -154,6 +155,7 @@ struct Check {
 
 class Playtest {
 public:
+    std::shared_ptr<simcore::review::Recorder> review;
     bool Start(const std::string& data, const std::string& how, const std::string& seat, bool npc, std::string* error) {
         data_ = data;
         seat_spec_ = seat;
@@ -192,6 +194,10 @@ public:
     bool Begin(const campaign::MissionSessionDef& def, std::string* error) {
         session_ = std::make_unique<campaign::MissionSession>();
         if (!session_->Start(def, data_, error)) return false;
+        if (review) {
+            if (auto* war = session_->MutableCampaign()) war->Observe(review);
+            review->SessionStep(*session_, true);
+        }
         const bool osa_seat = seat_spec_.rfind("osa:", 0) == 0;
         if (osa_seat && session_->Osa() == nullptr) {
             if (error != nullptr) *error = "an Osa seat, but the campaign has no Osa beside the post";
@@ -247,6 +253,7 @@ public:
         bool resaved = false;
         while (Now() < until_s && !session_->Runner().Finished()) {
             session_->Step(kStepS);
+        if (review) review->SessionStep(*session_);
             const std::vector<campaign::Wake> wakes = director_->Step(*runner_);
             if (!wakes.empty() && player_.waiting) Woken(wakes.back().why + ": " + wakes.back().detail);
             campaign::MissionSession::Seam seam;
@@ -664,18 +671,20 @@ private:
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::fprintf(stderr, "usage: playtest <data dir> new:<adversary>|<campaign.json> <seat> [hours=12] [--npc] [--resave] [--relief h] [--every s] [--log from_h to_h] [--quiet]\n");
+        std::fprintf(stderr, "usage: playtest <data dir> new:<adversary>|<campaign.json> <seat> [hours=12] [--npc] [--resave] [--relief h] [--every s] [--log from_h to_h] [--quiet] [--review game.samlog]\n");
         return 2;
     }
     std::setvbuf(stdout, nullptr, _IONBF, 0);  // a long run written to a file is read while it runs
     const std::string data = argv[1], how = argv[2], seat = argv[3];
     double hours = 12.0, every_s = 600.0, relief_h = -1.0, log_from_h = -1.0, log_to_h = -1.0;
+    std::string recording;
     bool npc = false, resave = false, quiet = false;
     for (int i = 4; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--npc") npc = true;
         else if (a == "--resave") resave = true;
         else if (a == "--quiet") quiet = true;
+        else if (a == "--review" && i + 1 < argc) recording = argv[++i];
         else if (a == "--every" && i + 1 < argc) every_s = std::atof(argv[++i]);
         else if (a == "--relief" && i + 1 < argc) relief_h = std::atof(argv[++i]);
         else if (a == "--log" && i + 2 < argc) {
@@ -685,6 +694,11 @@ int main(int argc, char** argv) {
         else hours = std::atof(a.c_str());
     }
     Playtest p;
+    if (!recording.empty()) {
+        if (std::filesystem::path(recording).extension() != ".samlog") return 2;
+        p.review = std::make_shared<simcore::review::Recorder>(recording, "Headless session");
+        if (!p.review->Good()) return 2;
+    }
     std::string e;
     if (!p.Start(data, how, seat, npc, &e)) {
         std::fprintf(stderr, "the campaign did not start: %s\n", e.c_str());
@@ -694,5 +708,6 @@ int main(int argc, char** argv) {
     if (log_to_h > log_from_h) p.SetLogWindow(log_from_h, log_to_h);
     std::printf("playtest: %s as %s%s for %.1f h\n", how.c_str(), seat.c_str(), npc ? " (the NPC crew)" : "", hours);
     p.Run(hours, every_s, quiet, resave);
+    if (p.review) { p.review->Close(); if (!p.review->Good()) return 2; }
     return p.Report();
 }

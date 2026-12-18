@@ -197,12 +197,55 @@ figures to 74 and 108. At day fourteen losses went from 133 to 117 and from 160 
 runs can diverge after reassignment. These are single-seed observations. Test additional seeds before
 tuning airfield losses, the size of the opening missile reserve or the pace of the ground offensive.
 
+### Review and runway damage, 18 December 2026
+
+The [offline review map](14_REVIEW.md) adds a loss ledger, direct hit records, flight and field
+histories, dispatch holds and communications evidence. Use the same seed and theatre in each
+comparison. These are game observations, not estimates of historical casualties.
+
+The original damage step treated a reduction in airfield function as a proportional attack on
+parked aircraft and fuel stores. This made the runway weapon class an efficient way of destroying
+whole squadrons. Dombas began with 64 helicopters and only ten protected places. In seed 6 a
+single JP233 attack removed 75 percent of its function at hour 12.82. The next damage step
+lost 32 parked tails. Two Pact BetAB-500 attacks just before hour 26 cost 41 tails in that run.
+The distinct tail identifiers reconcile to the fleet. The large counts came from the damage rule.
+
+New campaigns remember the actual loss of function from runway-class weapons in each damage
+step. The field remains impaired, including the effect on launches, recovery and repairs.
+That part of the loss no longer doubles as a direct strike on the apron and its stock. Other hits
+in the same step still count. Capture still takes everything on site. This is a game abstraction
+until the simulation has separate aim points and damage states for the runway, fuel, shelters
+and open parking. A save without `parking_mode` retains the earlier calculation. Run
+`supply_balance` with `--legacy-parking` to reproduce it.
+
+| Opponent, seed 6, 336 hours | Previous loss total | Revised loss total | Open | Sheltered | Air combat | No alternate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| NATO | 117 | 67 | 47 | 3 | 17 | 0 |
+| Warsaw Pact | 150 | 85 | 65 | 7 | 10 | 3 |
+| Rebels | 0 | 0 | 0 | 0 | 0 | 0 |
+| Neutral | 1 | 1 | 0 | 0 | 1 | 0 |
+
+| First 72 hours | Seed 6 | Seed 7 | Seed 11 |
+| --- | ---: | ---: | ---: |
+| NATO, previous → revised | 74 → 53 | 68 → 30 | 71 → 0 |
+| Warsaw Pact, previous → revised | 108 → 30 | 89 → 54 | 115 → 71 |
+
+The revised seed 6 outcomes still include 39 and 41 losses at Dombas. Concentration at a
+single field deserves a separate review. Seed 11 also shows that the runway rule can produce
+three days without losses. These comparisons do not establish a final balance. Aircraft saved
+today change the patrols, transfers and diversions available tomorrow. No fighter lethality,
+enemy sortie tempo or general protection multiplier was changed.
+
+The logistics staff now records the reason for a hold when the reason changes. It distinguishes
+unavailable sites, a severed route, darkness, a pending muster, missing personnel or vehicles,
+missing cargo and insufficient round-trip fuel. These are campaign records. Delivery to the
+player still depends on the existing information pipeline.
+
 ### Remaining work
 
 1. Give local and abstract launchers and live intercepts a single handover of the same individual
    equipment. Expand support flight orders and give tanker missions explicit aircraft and rendezvous.
-2. Record the staff's reason for deferring a dispatch and relay it through the existing return and
-   duty brief. Let the player learn about a delay without revealing the opponent's state.
+2. Relay recorded dispatch holds through the existing return and duty brief. Let the player learn about a delay without revealing the opponent's state.
 3. Build airfield aprons, hangars, mountain galleries, logistics yards and river traffic in the scenery
    layer. Check scale and terrain access from the crew positions. A map place alone supplies no mesh.
 4. Play the complete campaign against each faction. Compare serviceable aircraft, unit readiness,

@@ -452,7 +452,8 @@ private:
         const std::string tag = "package " + std::to_string(p.id) + ": ";
         for (const VoiceJammer& v : jammers) notes_.push_back(tag + v.name + " on the battery net: " + v.why);
         for (const VoiceJammer& v : jammers) {
-            for (const JammingDef& j : VoiceJammingDefs(c_->Data(), p, {v}, h0_)) r.AddNetJamming(j, tag + v.name);
+            const auto source = MoveFrame(theatre, session, v.at);
+            for (const JammingDef& j : VoiceJammingDefs(c_->Data(), p, {v}, h0_)) r.AddNetJamming(j, tag + v.name, &source);
         }
     }
 

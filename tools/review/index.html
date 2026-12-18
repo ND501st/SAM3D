@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pannonia · Campaign review</title>
+<style>/*STYLE*/</style>
+<header>
+  <svg width="35" height="35" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+    <circle cx="18" cy="18" r="14"/><circle cx="18" cy="18" r="9" stroke-dasharray="32 9 7 9"/>
+    <path d="M18 0V7M18 29V36M0 18H7M29 18H36M18 18L30 7"/><circle cx="18" cy="18" r="2" fill="currentColor"/>
+  </svg>
+  <strong>PANNONIA</strong><span class="subtitle">Campaign review</span>
+  <select id="runs" aria-label="Recording"></select>
+  <span id="meta"></span>
+  <div class="stretch"></div>
+  <button id="open">＋ Open recording</button>
+  <input id="file" type="file" multiple hidden accept=".samlog,.jsonl,.gz">
+  <button id="help" aria-label="Help">?</button>
+</header>
+<main>
+  <section id="workspace">
+    <canvas id="map" tabindex="0" aria-label="Review map, drag to pan, scroll to zoom"></canvas>
+    <div id="views">
+      <button data-view="all">All</button><button data-view="air">Air &amp; air defence</button>
+      <button data-view="logistics">Logistics</button><button data-view="ground">Ground</button>
+      <button data-view="signals">ELINT / SIGINT</button><label><input type="checkbox" id="mix">Mix</label>
+    </div>
+    <div id="flash" hidden></div>
+    <div id="early" hidden>Earlier orders · Unit positions begin with the recording</div>
+    <div id="key"><span>● Pannonia</span><span>◆ Opponent</span><span>■ Freight</span><span>× Loss</span></div>
+    <div class="buttons" id="tools">
+      <button id="layers">☷　Layers</button><button id="panel" title="Toggle inspector">◨</button>
+    </div>
+    <div id="filters" hidden></div>
+    <div id="zoom" class="buttons">
+      <button id="plus" title="Zoom in">＋</button><button id="minus" title="Zoom out">−</button>
+      <button id="fit" title="Fit map (F)">⌖</button>
+    </div>
+    <div id="scale"></div><div id="pointer"></div>
+    <div id="tip" hidden></div>
+    <div id="intro"><h1>Open a recording</h1><p>Drop a .samlog here to explore the campaign.</p></div>
+  </section>
+  <aside id="sidebar">
+    <nav><button data-tab="events">Events</button><button data-tab="losses">Losses</button><button data-tab="inspect">Inspect</button></nav>
+    <div id="query"><input type="search" id="search" placeholder="Search events, orders, units…" aria-label="Search">
+    <select id="scope" aria-label="Filter results"></select></div>
+    <div id="summary"></div>
+    <div id="rows"></div>
+  </aside>
+</main>
+<footer>
+  <div class="transport">
+    <button id="prev" title="Previous matching event (←)">❮</button><button id="play" title="Play or pause (Space)">▶</button><button id="next" title="Next matching event (→)">❯</button>
+    <b id="clock">D01　04:00:00</b>
+    <select id="speed" aria-label="Playback speed"></select><div class="stretch"></div>
+    <span id="readout"></span><span class="subtitle">Window</span>
+    <select id="window" aria-label="Timeline window"></select>
+    <button id="back" title="Back half a window">‹</button><button id="ahead" title="Forward half a window">›</button>
+  </div>
+  <canvas id="time" aria-label="Timeline, drag to seek"></canvas>
+</footer>
+<dialog id="guide">
+  <button id="dismiss" style="float:right">Close</button><h2>Reading a replay</h2>
+  <p>Open or drop a .samlog recording. Everything stays on this computer. Switch recordings in the top bar.</p>
+  <p>Drag the map to pan. Scroll to zoom. Select a symbol for its state, history and links. At close range parked aircraft fan out schematically. Use Inspect to find a unit or a store by name.</p>
+  <p>Choose a view or enable Mix to combine topics. Shift-click also combines them. Layers controls individual symbols, sides and event types. Click a signals notification to read both the original traffic and the intercept report where available. Purple dashed paths end at listeners. Gold paths show jamming. These are event locations, not continuous coverage.</p>
+  <p>Click the timeline to seek or scroll over it to narrow the window. Use space to play, arrows for matching events, [ and ] to step, F to fit and Esc to clear a selection.</p>
+  <p>The event list includes the whole recording. Later entries are dimmed. Bars show matching events, with losses in red. The loss breakdown covers the entire filtered interval from start to finish. Map state and unit details follow the cursor.</p>
+  <p>Campaign ground and depot changes resolve in steps. Moving flights and cargo on unchanged routes interpolate between samples. Assigned legs indicate planned positions. The campaign represents formations and flights in groups. Local scenes include individual simulated vehicles and weapons. Local kills may describe the same combat as a campaign entry.</p>
+  <p>A strike and a parking loss within an hour do not establish who killed that aircraft. Missing coordinates mean the simulation supplied no location.</p>
+</dialog>
+<script>const geo=/*MAP*/null, library=/*LOGS*/[];</script>
+<script>/*APP*/</script>
+</html>

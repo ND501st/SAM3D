@@ -108,7 +108,9 @@ struct AbstractFightResult {
     struct Loss {
         int flight = -1;
         std::string by;  // our regiment
+        std::string cause;
     };
+    std::vector<std::string> our_loss_causes;  // debrief in ours_lost order
     std::vector<Loss> enemy_lost;        // one per aircraft
     std::vector<std::string> ours_lost;  // one per our fighter: its regiment
     std::vector<int> jettisoned;         // strike flights that threw their stores off
@@ -273,10 +275,10 @@ public:
                                            (theirs_->roe == "controller" && r.Chance(f_->a0_surprise_gci)));
                 Fight(ours, them, ours_cleared, them_cleared, surprise ? 1 : (them_first ? -1 : 0), false, seed, shooter_key, r, out);
                 for (const Fighter& x : them) {
-                    if (!x.alive && x.down) out.enemy_lost.push_back({x.flight, x.killed_by});
+                    if (!x.alive && x.down) out.enemy_lost.push_back({x.flight, x.killed_by, x.cause});
                 }
                 for (const Fighter& x : ours) {
-                    if (!x.alive && x.down && !x.counted) out.ours_lost.push_back(x.regiment);
+                    if (!x.alive && x.down && !x.counted) { out.ours_lost.push_back(x.regiment); out.our_loss_causes.push_back(x.cause); }
                 }
                 for (Fighter& x : ours) x.counted = x.counted || x.down;
                 out.notes.push_back(std::string("our fighters met its ") + FlightRoleName(role) + " " + fl.callsign);
@@ -308,10 +310,10 @@ public:
         const bool aware = r.Chance(seen);
         Fight(ours, strikers, ours_cleared, false, surprise || !aware ? 1 : 0, true, seed, shooter_key, r, out);
         for (const Fighter& x : strikers) {
-            if (!x.alive && x.down) out.enemy_lost.push_back({x.flight, x.killed_by});
+            if (!x.alive && x.down) out.enemy_lost.push_back({x.flight, x.killed_by, x.cause});
         }
         for (const Fighter& x : ours) {
-            if (!x.alive && x.down && !x.counted) out.ours_lost.push_back(x.regiment);
+            if (!x.alive && x.down && !x.counted) { out.ours_lost.push_back(x.regiment); out.our_loss_causes.push_back(x.cause); }
         }
         // The strikers' answer, flight by flight (04_REACTIONS.md section 8): those shot at or that saw the attack.
         if (theirs_ != nullptr) {
@@ -406,7 +408,7 @@ private:
         bool striker = false;
         bool low = false;
         bool shot_at = false;
-        std::string killed_by;
+        std::string killed_by, last_weapon, cause;
         std::vector<std::pair<const AamDef*, int>> aams;
         const AirGunDef* gun = nullptr;
     };
@@ -453,6 +455,7 @@ private:
                 gp.window_s = r.Uniform(1.0, 3.0) * (rear ? 1.5 : 1.0);
                 gp.target_g = t.striker && !rear ? 2.0 : f_->break_g;
                 if (gp.range_m > s.gun->effective_m) continue;  // he judges it too far and closes
+                s.last_weapon = s.gun->id;
                 kill = ResolveGunPass(*s.gun, c, gp, pl, seed, shooter, shot).kill;
                 return true;
             }
@@ -503,6 +506,7 @@ private:
                         ++out.dispensed;
                     }
                 }
+                s.last_weapon = m.first->id;
                 kill = ResolveShot(*m.first, c, g, k, pl, seed, shooter, shot).kill;
                 return true;
             }
@@ -553,6 +557,7 @@ private:
                     b[h.second].alive = false;
                     b[h.second].down = true;
                     b[h.second].killed_by = a[h.first].regiment;
+                    b[h.second].cause = a[h.first].type + " · " + a[h.first].last_weapon;
                 }
             };
             const bool them_fire = td != nullptr && (!vs_strikers || round > 1 || initiative <= 0);

@@ -222,7 +222,12 @@ struct GroundAirStats {
 
 class AirCampaign {
 public:
+    void Observe(std::shared_ptr<ReviewObserver> sink) {
+        review_ = std::move(sink);
+        if (review_) review_->Frame(*this, true);
+    }
     bool Init(const AirWarData& data, unsigned seed, std::string* error = nullptr) {
+        review_.reset();
         data_ = data;
         ground_.reset();
         rebuild_.Reset();
@@ -341,7 +346,9 @@ public:
         while (now_h_ < until_h - 1e-9) {
             double step_end = std::min(until_h, std::floor(now_h_ + 1.0 + 1e-9));
             if (marching_ && march_until_h_ > now_h_ + 1e-9) step_end = std::min(step_end, march_until_h_);  // it arrives then
-            if (StepTo(step_end)) return true;
+            const bool pause = StepTo(step_end);
+            if (review_) review_->Frame(*this, pause);
+            if (pause) return true;
         }
         return false;
     }
@@ -1177,6 +1184,7 @@ private:
     std::map<std::pair<int, std::string>, bool> session_heard_;  // (day, false corridor) -> heard in a played session (S6 follow-ups)
     int corridor_days_fed_ = 0;
     std::vector<Package> packages_;
+    std::shared_ptr<ReviewObserver> review_;
     std::vector<JournalEntry> journal_;
     std::vector<Weather> weather_;
     BatteryPosture posture_;
@@ -1239,6 +1247,7 @@ private:
         ResolveContext rc;
         rc.data = &data_;
         rc.truth = &truth_;
+        rc.review = review_.get();
         if (supply_.Rear().On()) rc.rear = &supply_.Rear();
         rc.posture = &posture_;
         rc.staff = &staff_;
@@ -2074,6 +2083,7 @@ private:
 
     // `observe`: our side's record of the raid (once per raid: not again for the rest of a played one).
     void ApplyOutcome(Package& p, const PackageOutcome& o, bool observe = true) {
+        if (review_) review_->Outcome(p, o, now_h_);
         if (observer_) observer_(p, o);
         if (air_front_on_) NoteSectorLosses(p, o, observe);
         const FactionDef& f = data_.faction;
@@ -3566,6 +3576,7 @@ private:
                 return;
             }
         }
+        if (review_) review_->Collection(truth_[static_cast<std::size_t>(i)], t, true, sigma);
         IntelReport r = ReportAbout(i, IntelSource::Elint, t, t + in.elint_delay_h, sigma);
         intel_.Queue(r);
     }
@@ -3700,6 +3711,7 @@ private:
                 r.exists = 0.6;
                 r.label = "SAM battery (radio intercept)";
                 intel_.Queue(r);
+                if (review_) review_->Collection(truth_[static_cast<std::size_t>(player_)], when, false, in.comint_sigma_m);
                 ++comint_heard_;
             };
             const auto due = [&](const Transmission& call) { return call.h < t0 + dt && (traffic_fed_ || call.extra); };

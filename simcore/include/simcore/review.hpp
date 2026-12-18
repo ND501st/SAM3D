@@ -1,0 +1,875 @@
+// Offline diagnostics only. Never consulted by an officer or the player's instruments.
+// Append-only UTF-8 records. All coordinates are theatre ENU metres, all times game milliseconds.
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+#include "simcore/air_war/campaign.hpp"
+#include "simcore/campaign/mission_session.hpp"
+
+namespace simcore {
+namespace review {
+
+inline std::string Quote(const std::string& s) {
+    std::string out = "\"";
+    for (const unsigned char ch : s) {
+        if (ch == '"' || ch == '\\') out += '\\';
+        if (ch == '\n') out += "\\n";
+        else if (ch == '\t') out += "\\t";
+        else if (ch >= 32) out += static_cast<char>(ch);
+    }
+    return out + '"';
+}
+inline std::string N(double v) { return std::to_string(std::llround(v)); }
+inline std::string Pct(double v) { return N(100.0 * v) + "%"; }
+inline std::string Ms(double h) { return N(3600000.0 * h); }
+inline std::string XYZ(const Vec3& p) { return N(p.x) + "," + N(p.y) + "," + N(p.z); }
+inline std::string Wing(std::size_t k) { return "tail/" + std::to_string(k + 1); }
+inline std::string Raid(int id) { return "raid/" + std::to_string(id); }
+inline std::string Element(int id, std::size_t i) { return Raid(id) + "/" + std::to_string(i + 1); }
+
+class Recorder final : public airwar::ReviewObserver {
+    using War = airwar::AirCampaign;
+    using Package = airwar::Package;
+    using Plane = airwar::Airframe;
+    using Duty = Plane::Duty;
+    using Loss = Plane::Loss;
+    struct Site {
+        double condition = -1.0;
+        int leg = -2, march = -1;
+        std::string reason;
+        bool held = false, active = false;
+        airwar::Freight stock{};
+    };
+    struct AircraftRecord {
+        int duty = -1;
+        std::size_t field = 0;
+        bool lost = false;
+    };
+    struct Scene {
+        std::size_t calls = 0, heard = 0, enemy = 0;
+        std::map<std::string, int> links;
+        std::map<std::pair<int, int>, double> pulses;
+        std::size_t logs = 0, events = 0, radio = 0, shots = 0, kills = 0;
+        std::map<std::string, int> launches;
+        std::map<int, std::string> targets;
+        double next = -1.0, event_t = -1.0;
+        std::set<std::string> active;
+    };
+    std::ofstream out_;
+    bool begun_ = false, closed_ = false;
+    std::string mode_;
+    std::map<std::string, std::string> last_, paths_;
+    std::map<std::string, Vec3> pos_;
+    std::map<std::string, Scene> scenes_;
+    std::set<std::string> defined_;
+    std::vector<Site> sites_;
+    std::vector<AircraftRecord> wings_;
+    std::vector<std::string> names_;
+    std::vector<Vec3> places_;
+    std::map<std::string, std::string> manoeuvres_;
+    std::size_t journal_ = 0, plans_ = 0;
+    double end_ = 0.0, next_h_ = -1.0, flushed_ = -1.0, start_h_ = 0.0;
+    GeoPoint origin_{};
+    std::string line_;
+    std::size_t calls_ = 0, desk_ = 0;
+    std::map<std::string, std::string> systems_, cause_, attacker_, shot_;
+    using Endpoint = std::pair<std::string, const Vec3*>;
+    static std::string End(const Endpoint& e) {
+        return "[" + Quote(e.first) + "," + (e.second ? XYZ(*e.second) : "null,null,null") + "]";
+    }
+    void Signal(double h, const std::string& layer, const std::string& id, const std::string& other,
+                const std::string& title, const std::string& detail, Endpoint source, Endpoint destination,
+                Endpoint listener = {}, double seconds = 4.0) {
+        const Vec3* at = source.second ? source.second : destination.second ? destination.second : listener.second;
+        Row("\"e\"," + Ms(h) + "," + Quote(layer) + "," + Quote(id) + "," + Quote(title) + "," + Quote(detail) + "," +
+            Quote(other) + "," + (at ? XYZ(*at) : "null,null,null") + ",\"\",[" + End(source) + "," + End(destination) +
+            "," + End(listener) + "," + N(seconds * 1000) + "]");
+    }
+    void Traffic(const War& game, double h) {
+        const auto& control = game.C2();
+        const auto& posts = control.Posts();
+        for (const auto& p : posts) {
+            const auto id = "post/" + p.id;
+            Name(id, "command", "enemy", p.id, p.kind);
+            if (!p.alive && last_.count(id) && !down_.count(id)) {
+                Event(h, "kills", id, "Command post lost · " + p.id, "Counter-command strike", {}, &p.at, "asset");
+                down_.insert(id);
+            }
+            State(h, id, p.at, p.alive ? "Operating" : "Destroyed", p.alive ? 1.0 : 0.0, p.kind);
+        }
+        for (; calls_ < control.Log().size(); ++calls_) {
+            const auto& m = control.Log()[calls_];
+            const auto post = [&](const std::string& key) -> const Vec3* {
+                for (const auto& p : posts) if (p.id == key) return &p.at;
+                return nullptr;
+            };
+            const Vec3* from = m.source_known ? &m.source_at : post(m.from);
+            const Vec3* to = post(m.to);
+            if (!to && m.post >= 0 && static_cast<std::size_t>(m.post) < posts.size()) to = &posts[static_cast<std::size_t>(m.post)].at;
+            const std::string group = m.package_id >= 0 ? Raid(m.package_id) : "";
+            const auto id = post(m.from) ? "post/" + m.from : group;
+            const auto dest = post(m.to) ? "post/" + m.to : group;
+            const std::string kind = airwar::C2KindName(m.kind);
+            const std::string route = m.from + " → " + m.to;
+            const std::string info = m.net + " · " + m.language + " · " + kind + " · call " + N(m.id) + "\n" +
+                (m.text.empty() ? m.what + " " + m.mission : m.text);
+            const Endpoint src{m.from, from}, dst{m.to, to};
+            Signal(m.sent_h, "radio", id, dest, route, info, src, dst, {}, m.length_s);
+            if (m.heard) Signal(m.sent_h, "intercepts", id, dest, "Intercept · " + route,
+                "Our listening service near the battery · " + std::string(airwar::C2CallKind(m.kind)) +
+                "\nOriginal traffic · " + info, src, dst, {"Battery area (approx.)", &m.listen_area}, m.length_s);
+            if (m.tries > 1 || m.lost) {
+                const std::string jammer = m.jammer.empty() ? "Unidentified source" : m.jammer;
+                Signal(m.arrive_h, "jamming", id, dest, jammer + " → " + m.to,
+                    (m.lost ? "Message lost" : "Retried") + std::string(" · ") + N(m.tries) + " attempts\n" + route + "\n" + info,
+                    {jammer, m.jammer.empty() ? nullptr : &m.jammer_at}, dst);
+            }
+        }
+    }
+    std::set<std::string> down_;
+    void Row(const std::string& v) { if (!closed_) out_ << '[' << v << "]\n"; }
+    void Header(const std::string& enemy, unsigned seed, double offset, const GeoPoint& origin, double h) {
+        if (begun_) return;
+        begun_ = true;
+        start_h_ = h;
+        origin_ = origin;
+        Row("\"m\",1," + Quote(enemy) + "," + std::to_string(seed) + "," + Ms(offset) + "," + Quote(mode_) + "," + Ms(h));
+    }
+    void Name(const std::string& id, const std::string& layer, const char* side, const std::string& label,
+              const std::string& type, const std::string& parent = {}) {
+        if (defined_.insert(id).second) Row("\"n\"," + Quote(id) + "," + Quote(layer) + "," + Quote(side) + "," +
+                                         Quote(label) + "," + Quote(type) + "," + Quote(parent));
+    }
+    void State(double h, const std::string& id, const Vec3& p, const std::string& status, double health,
+               const std::string& detail = {}, const std::string& host = {}, bool interpolate = false) {
+        const auto value = XYZ(p) + "," + Quote(status) + "," + N(health * 1000.0) + "," + Quote(detail) + "," +
+                           Quote(host) + (interpolate ? ",1" : ",0");
+        pos_[id] = p;
+        if (last_[id] == value) return;
+        last_[id] = value;
+        Row("\"s\"," + Ms(h) + "," + Quote(id) + "," + value);
+    }
+    void Event(double h, const std::string& layer, const std::string& id, const std::string& title,
+               const std::string& detail = {}, const std::string& other = {}, const Vec3* at = nullptr,
+               const std::string& cause = {}) {
+        const auto it = pos_.find(id);
+        if (!at && it != pos_.end()) at = &it->second;
+        Row("\"e\"," + Ms(h) + "," + Quote(layer) + "," + Quote(id) + "," + Quote(title) + "," + Quote(detail) + "," +
+            Quote(other) + "," + (at ? XYZ(*at) : "null,null,null") + "," + Quote(cause));
+    }
+    void Mark(double h) {
+        end_ = std::max(h, end_);
+        if (h >= flushed_ + 1.0 / 60.0) {
+            Row("\"t\"," + Ms(h));
+            out_.flush();
+            flushed_ = h;
+        }
+    }
+    static std::string Cargo(const airwar::Freight& load) {
+        std::string s;
+        for (int j = 0; j < airwar::GoodsCount; ++j) if (load[j]) {
+            if (!s.empty()) s += "  ·  ";
+            s += std::to_string(load[j]) + " " + airwar::GoodsNames[j];
+        }
+        return s;
+    }
+    static std::string Layer(airwar::ObjectKind k) {
+        using K = airwar::ObjectKind;
+        if (airwar::IsColumn(k)) return "freight";
+        if (k == K::Airfield) return "fields";
+        if (k == K::SamSite || k == K::Aaa || k == K::EwRadar) return "defence";
+        if (k == K::Troops) return "army";
+        if (k == K::Depot || k == K::MaterialsDepot || k == K::Port || k == K::RailJunction) return "depots";
+        if (k == K::Headquarters || k == K::CommandPost) return "command";
+        return "civil";
+    }
+    void Objects(const War& game, double h) {
+        const auto& th = game.Data().theatre;
+        const auto& supply = game.Supply();
+        const auto& rear = supply.Rear();
+        sites_.resize(th.objects.size());
+        names_.resize(sites_.size());
+        places_.resize(sites_.size());
+        for (std::size_t i = 0; i < sites_.size(); ++i) {
+            const auto& ob = th.objects[i];
+            const auto& st = game.Truth()[i];
+            const auto& id = ob.id;
+            names_[i] = id;
+            systems_[id] = ob.defence.system;
+            places_[i] = st.pos;
+            auto& old = sites_[i];
+            const bool known = old.condition >= 0.0;
+            const auto* node = rear.On() ? &rear.Node(i) : nullptr;
+            const bool active = !node || node->active;
+            const auto* store = node && node->def >= 0 ? &th.stores[static_cast<std::size_t>(node->def)] : nullptr;
+            const bool column = ob.supply_line >= 0;
+            const auto li = static_cast<std::size_t>(std::max(0, ob.supply_line));
+            const auto* line = column ? &th.supply_lines[li] : nullptr;
+            const std::string layer = Layer(ob.kind);
+            const std::string type = line && line->net == "river" ? "ship" : airwar::ObjectKindName(ob.kind);
+            Name(id, layer, "own", ob.name, type, line ? line->from : "");
+            std::string info = "Protection " + Pct(ob.hardness);
+            std::string status = "Operating";
+            if (line) {
+                info = line->from + " → " + line->to + "\n" + line->net + " · " + std::to_string(line->vehicles) + " vehicles / wagons";
+                status = st.leg == 1 ? "Outbound" : st.leg == 2 ? "Unloading" : st.leg == 3 ? "Returning" : "Loading";
+                const auto& path = supply.Path(li);
+                if (path.cut) status = "Route cut";
+                if (known && st.leg != old.leg && st.leg >= 0)
+                    Event(h, "freight", id, status, info + "\n" + (node ? Cargo(st.leg == 2 ? old.stock : node->stock) : line->carries),
+                          st.leg == 2 ? line->to : line->from, &st.pos);
+                if (!known || old.held != path.cut)
+                    if (known || path.cut) Event(h, "freight", id, path.cut ? "Route interrupted" : "Route reopened", info, line->to, &st.pos);
+                old.held = path.cut;
+                if (!known || old.leg != st.leg || path.cut) {
+                    std::string route;
+                    for (const auto& p : path.pts) {
+                        if (!route.empty()) route += ',';
+                        route += N(p.x) + "," + N(p.y);
+                    }
+                    if (paths_[line->id] != route) {
+                        paths_[line->id] = route;
+                        Row("\"r\"," + Ms(h) + "," + Quote(line->id) + ",[" + route + "]");
+                    }
+                }
+                if (node && old.reason != node->hold) {
+                    if (known) Event(h, "freight", id, node->hold.empty() ? "Hold lifted" : "Transport held",
+                                     ob.name + "\n" + node->hold, line->from, &st.pos);
+                    old.reason = node->hold;
+                }
+                if (node && !node->hold.empty()) info += "\nHeld · " + node->hold;
+                info += "\nRoute " + line->id;
+            }
+            if (store && store->stands) info += "\n" + std::to_string(store->stands) + " stands · " + std::to_string(store->shelters) + " protected";
+            if (node && (store || line)) {
+                const auto cargo = Cargo(node->stock);
+                if (!cargo.empty()) info += "\n" + cargo;
+                const auto incoming = Cargo(node->incoming);
+                if (!incoming.empty()) info += "\nInbound · " + incoming;
+                if (known && !line && old.active != active) Event(h, "depots", id, active ? "Site established" : "Site closed", info);
+                old.stock = node->stock;
+            }
+            if (st.missiles >= 0) info += "\nLauncher stock " + std::to_string(st.missiles);
+            if (layer == "army" || layer == "defence") info += "\nSupply " + Pct(st.supply);
+            if (st.march) status = st.march == 2 ? "On the road" : "Changing position";
+            if (!active) status = node && node->requested ? "Under construction" : "Dormant";
+            if (st.function < 0.999 && !column && active) status = "Damaged";
+            if (st.function <= 0.0) status = "Destroyed";
+            if (st.overrun) status = "Overrun";
+            if (known && old.condition > 0.0 && st.function <= 0.0)
+                Event(h, "kills", id, status + " · " + ob.name,
+                      (st.overrun ? "Captured by advancing forces" : cause_.count(id) ? "Strike evidence" + cause_[id] : "Source unresolved") + "\n" + info,
+                      st.overrun ? "" : attacker_[id], &st.pos, st.overrun ? "overrun" : "asset");
+            else if (known && old.condition <= 0.0 && st.function > 0.0)
+                Event(h, "repairs", id, "Restored · " + ob.name, Pct(st.function) + " operational", {}, &st.pos);
+            else if (known && st.function + 0.0001 < old.condition)
+                Event(h, "damage", id, "Damage · " + ob.name, Pct(old.condition) + " → " + Pct(st.function), {}, &st.pos);
+            else if (known && old.condition < 0.999 && st.function >= 0.999)
+                Event(h, "repairs", id, "Repairs complete", ob.name, {}, &st.pos);
+            if (known && st.march != old.march) Event(h, layer, id, status, ob.name, {}, &st.pos);
+            State(h, id, st.pos, status, st.function, info, {}, false);
+            old.condition = st.function;
+            old.active = active;
+            old.leg = st.leg;
+            old.march = st.march;
+        }
+    }
+
+    void Ground(const War& game, double h) {
+        const auto& front = game.FrontLine();
+        std::string line;
+        for (std::size_t i = 0; i < front.StationCount(); ++i) {
+            const auto p = front.ContactPoint(i);
+            if (!line.empty()) line += ',';
+            line += N(p.x) + "," + N(p.y);
+        }
+        if (line_ != line) {
+            line_ = line;
+            Row("\"f\"," + Ms(h) + ",[" + line + "]");
+        }
+        const auto* g = game.Ground();
+        if (!g) return;
+        const auto& forms = g->Formations();
+        const auto record = [&](const std::string& id, const std::string& label, const std::string& type,
+                                const std::string& parent, const Vec3& p, const groundwar::Formation& f,
+                                groundwar::UnitState state, groundwar::Posture posture, double strength,
+                                const std::string& more) {
+            const bool friendly = f.unit.side == groundwar::Side::Ours;
+            Name(id, parent.empty() ? "formations" : "regiments", friendly ? "own" : "enemy", label, type, parent);
+            const char* states[] = {"In line", "Reserve", "March", "Dispersed", "Reforming"};
+            const std::string status = states[static_cast<int>(state)] + std::string(" · ") + groundwar::PostureName(posture);
+            const std::string info = "Supply " + Pct(f.unit.supply) + " · cohesion " + Pct(f.unit.cohesion) + more;
+            auto& was = manoeuvres_[id];
+            if (!was.empty() && was != status) Event(h, "operations", id, status, was + " → " + status + "\n" + info, parent, &p);
+            was = status;
+            State(h, id, p, status, strength, info, parent);
+        };
+        for (std::size_t j = 0; j < forms.size(); ++j) {
+            const auto& f = forms[j];
+            const double est = std::max(0.001, f.unit.establishment);
+            record("force/" + f.unit.id, f.name, f.kind, {}, f.pos, f, f.unit.state, f.unit.posture,
+                   g->StrengthAt(j, h) / est, "\nTanks lost " + N(f.tanks_lost) + " · returned " + N(f.tanks_returned) +
+                   "\nWithdrawals " + std::to_string(f.withdrawals) + " · " + groundwar::UnitLevelName(f.level));
+        }
+        for (const auto& r : g->Regiments()) {
+            if (r.formation < 0 || static_cast<std::size_t>(r.formation) >= forms.size()) continue;
+            const auto& f = forms[static_cast<std::size_t>(r.formation)];
+            record("reg/" + f.unit.id + "/" + r.id, r.name, r.kind, "force/" + f.unit.id, r.pos, f, r.state, r.posture,
+                   f.unit.Fraction() * r.part / std::max(0.0001, r.est_part),
+                   "\n" + f.name + (f.level == groundwar::UnitLevel::U0 ? " · aggregate strength" : " · active regiment"));
+        }
+    }
+    void Aircraft(std::size_t i, const Plane& f, double h, const Vec3* at = nullptr, const std::string& raid = {}) {
+        auto& old = wings_[i];
+        if (old.lost || f.field >= names_.size()) return;
+        const bool known = old.duty >= 0;
+        const int d = static_cast<int>(f.duty);
+        const auto& base = names_[f.field];
+        const auto id = Wing(i);
+        const auto label = f.type + " · " + std::to_string(i + 1);
+        const char* states[] = {"Ready", "Ferry", "Intercept", "Support", "Servicing", "Lost"};
+        const char* causes[] = {"unclassified", "air combat", "open parking", "sheltered parking", "overrun", "no alternate", "diversion fuel"};
+        const std::string cause = causes[static_cast<int>(f.loss)];
+        Name(id, "fleet", "own", label, f.type, f.regiment);
+        std::string info = f.regiment + "\n" + base + "\n" + std::to_string(f.fuel_kg) + " kg fuel" + (f.armed ? " · armed" : "");
+        Vec3 position = at ? *at : places_[f.field];
+        if (f.duty == Duty::Lost) {
+            if (f.loss == Loss::Combat && !at && pos_.count(id)) position = pos_.at(id);
+            info = f.regiment + "\n" + base + " · " + cause;
+            if (f.loss_fraction > 0) info += "\nField lost " + Pct(f.loss_fraction) + " of remaining function";
+            if (f.loss == Loss::Combat && shot_.count(id)) info += "\nShot down by " + shot_[id];
+            if ((f.loss == Loss::Exposed || f.loss == Loss::Covered) && cause_.count(base))
+                info += "\nContributing strikes on field" + cause_[base];
+            if (known) Event(h, "kills", id, label + " lost · " + cause, info, raid.empty() ? base : raid, &position, cause);
+            old.lost = true;
+        } else if (f.Flying()) {
+            if (f.duty == Duty::Intercept && !at && old.duty == d) return;
+            if (f.duty == Duty::Support && f.receiver < places_.size()) {
+                info += "\nSupporting " + names_[f.receiver] + " · " + std::to_string(f.cargo) + " rations";
+                position = places_[f.receiver];
+            }
+            if (f.duty == Duty::Ferry && known) info += "\nFrom " + names_[old.field];
+            if (old.duty != d || old.field != f.field) {
+                Event(h, "sorties", id, std::string(states[d]) + " · " + label, info, raid.empty() ? base : raid, &position);
+                if (!at && known) {
+                    const auto& from = places_[old.field];
+                    State(h, id, from, states[d], 1.0, info + "\nAssigned leg", base, true);
+                    const double arrival = std::max(h, f.until_h);
+                    State(f.duty == Duty::Support ? (h + arrival) * 0.5 : arrival, id, position, states[d], 1.0,
+                          info + "\nAssigned leg", base, true);
+                    if (f.duty == Duty::Support) State(arrival, id, from, "Recovery", 1.0, info, base, true);
+                    old.duty = d;
+                    old.field = f.field;
+                    return;
+                }
+            } else return;
+        } else if (known && old.duty != d) {
+            Event(h, "service", id, label + " · " + states[d], info, base, &position);
+        }
+        State(h, id, position, states[d], old.lost ? 0.0 : 1.0, info, base);
+        old.duty = d;
+        old.field = f.field;
+    }
+    void Plans(const War& game, double h) {
+        const auto& packages = game.Packages();
+        while (plans_ < packages.size()) {
+            const auto& p = packages[plans_++];
+            const auto id = Raid(p.id);
+            Name(id, "plans", "enemy", p.name, airwar::MissionKindName(p.kind), p.target_object);
+            std::string info = std::string(airwar::MissionKindName(p.kind)) + " · " + p.target_label + "\n" + p.tactic +
+                               "\nExpected losses " + N(p.expected_losses * 100) + " per 100 equivalent packages";
+            for (const auto& why : p.rationale) info += "\n" + why;
+            Event(h, "plans", id, p.name, info, p.target_object, &p.target_pos);
+            for (std::size_t i = 0; i < p.flights.size(); ++i) {
+                const auto& f = p.flights[i];
+                const auto fid = Element(p.id, i);
+                Name(fid, f.role == airwar::FlightRole::Missile ? "missiles" : "air", "enemy",
+                     f.callsign + " · " + f.aircraft, airwar::FlightRoleName(f.role), id);
+            }
+        }
+        const auto& log = game.Journal();
+        while (journal_ < log.size()) {
+            const auto& entry = log[journal_++];
+            const std::string layer = entry.kind == "ground" ? "operations" : entry.kind == "logistics" ? "freight" :
+                                      entry.kind == "intel" || entry.kind == "own_intel" ? "reports" : "orders";
+            Event(entry.h, layer, {}, entry.who + " · " + entry.kind, entry.text + (entry.visible ? "\nReported to our side" : ""));
+        }
+    }
+    void Hit(const Package& p, const std::pair<std::string, double>& hit, double h, const std::string& attacker) {
+        if (hit.second > 0.0) {
+            cause_[hit.first] += "\n" + p.name + " · package report, weapon unresolved";
+            attacker_[hit.first] = attacker;
+        }
+        Event(h, "damage", hit.first, "Strike · " + p.name, "Reported function loss " + Pct(hit.second), attacker);
+    }
+    void Down(const Package& p, const airwar::LossRecord& loss, double h) {
+        const auto j = static_cast<std::size_t>(std::max(0, loss.flight));
+        const auto id = Element(p.id, j);
+        Event(h, "kills", id, "Aircraft lost · " + (j < p.flights.size() ? p.flights[j].aircraft : p.name),
+              (loss.by.empty() ? "Unknown cause" : "Credited to " + loss.by) +
+              (loss.fighter && shot_.count(id) ? " · " + shot_[id] : systems_[loss.by].empty() ? "" : " · " + systems_[loss.by]) + std::string(loss.captured ? "\nCrew captured" : ""),
+              loss.by, &loss.where, loss.own_fire ? "friendly fire" : loss.fighter ? "fighter" : "air defence");
+    }
+
+public:
+    explicit Recorder(const std::filesystem::path& file, std::string mode = "Campaign") :
+        out_(file, std::ios::binary | std::ios::trunc), mode_(std::move(mode)) {}
+    Recorder(const Recorder&) = delete;
+    Recorder& operator=(const Recorder&) = delete;
+    ~Recorder() override { Close(); }
+    bool Good() const { return out_.good(); }
+    void Close() {
+        if (closed_) return;
+        if (begun_) Row("\"end\"," + Ms(end_));
+        out_.flush();
+        closed_ = true;
+        out_.close();
+    }
+    void Frame(const War& game, bool force) override {
+        if (closed_) return;
+        const double h = game.Now();
+        Header(game.Data().faction.id, game.Seed(), game.Data().theatre.start_hour, game.Data().theatre.origin, h);
+        if (!force && h + 1e-9 < next_h_) return;
+        next_h_ = h + 1.0 / 60.0;
+        Objects(game, h);
+        Traffic(game, h);
+        Ground(game, h);
+        Plans(game, h);
+        const auto& rear = game.Supply().Rear();
+        if (rear.On()) {
+            const auto& fleet = rear.Fleet();
+            wings_.resize(fleet.size());
+            for (std::size_t i = 0; i < fleet.size(); ++i) Aircraft(i, fleet[i], h);
+            const auto& book = rear.Account();
+            const auto inventory = Cargo(book.used) + "\nProduced · " + Cargo(book.produced) + "\nLost · " + Cargo(book.lost);
+            Name("stores", "depots", "own", "National accounts", "audit");
+            State(h, "stores", {}, "Issued", 1.0, inventory);
+        }
+        cause_.clear();
+        attacker_.clear();
+        Mark(h);
+    }
+    void Strike(const Package& p, std::size_t fi, const airwar::ObjectState& target, double h,
+                const std::string& weapon, double before) override {
+        const auto& f = p.flights[fi];
+        const auto id = Element(p.id, fi);
+        const std::string detail = f.callsign + " · " + f.aircraft + " · " +
+            (weapon.empty() ? (f.role == airwar::FlightRole::Missile ? "missile" : "munition unspecified") : weapon) +
+            " · " + Pct(before) + " → " + Pct(target.function);
+        Event(h, "damage", target.id, "Hit · " + p.name, detail, id, &target.pos);
+        cause_[target.id] += "\n" + detail;
+        attacker_[target.id] = id;
+    }
+    void Collection(const airwar::ObjectState& target, double h, bool radar, double sigma) override {
+        Signal(h, radar ? "elint" : "intercepts", target.id, {}, radar ? "Radar emission located" : "Battery traffic intercepted",
+               "Enemy collection service · fix uncertainty " + N(sigma) + " m\nNo individual receiver or transcript modelled",
+               {target.id, &target.pos}, {}, {radar ? "Enemy ELINT" : "Enemy COMINT", nullptr});
+    }
+    void Jam(const Package& p, const airwar::ObjectState& site, double h) override {
+        for (std::size_t j = 0; j < p.flights.size(); ++j) {
+            const auto& f = p.flights[j];
+            if (f.role != airwar::FlightRole::Jammer) continue;
+            const auto at = f.route.empty() ? Vec3{} : airwar::PackageRun::PlaceOf(f, h);
+            Signal(h, "jamming", Element(p.id, j), site.id, f.callsign + " → " + site.id,
+                   p.name + " · " + f.aircraft + "\nPackage jamming modifier applied to radar engagement",
+                   {f.callsign, f.route.empty() ? nullptr : &at}, {site.id, &site.pos});
+            break;
+        }
+    }
+    void Intercept(const Package& p, const airwar::RearServices& rear, const airwar::ScrambleOffer& offer,
+                   const airwar::AbstractFightResult& fight, const Vec3& at, double h) override {
+        const int count = fight.dispatched;
+        std::size_t lost = 0;
+        for (const auto& l : fight.enemy_lost) shot_[Element(p.id, static_cast<std::size_t>(l.flight))] = l.cause;
+        if (closed_) return;
+        wings_.resize(rear.Fleet().size());
+        for (int j = 0; j < count && static_cast<std::size_t>(j) < offer.aircraft.size(); ++j) {
+            const auto i = offer.aircraft[static_cast<std::size_t>(j)];
+            if (rear.Fleet()[i].duty == Plane::Duty::Lost && lost < fight.our_loss_causes.size())
+                shot_[Wing(i)] = fight.our_loss_causes[lost++];
+            Aircraft(i, rear.Fleet()[i], h, &at, Raid(p.id));
+        }
+    }
+    void Weapons(const Package& p, std::size_t flight, const airwar::ObjectState& site, double h, int rounds, bool incoming) override {
+        if (closed_) return;
+        const auto flight_id = Element(p.id, flight);
+        Event(h, "missiles", incoming ? flight_id : site.id, std::to_string(rounds) + (incoming ? " anti-radar missiles" : " SAM rounds"),
+              p.name + " · " + site.id, incoming ? site.id : flight_id, &site.pos, incoming ? "ARM" : "SAM");
+    }
+
+    void Leg(const Package& p, const airwar::PackageRun& run, std::size_t fi, std::size_t point,
+             std::size_t events, std::size_t damage, std::size_t losses, std::size_t missiles, bool released) override {
+        if (closed_) return;
+        const auto& f = p.flights[fi];
+        if (point + 1 >= f.route.size()) return;
+        const auto id = Element(p.id, fi);
+        const auto& a = f.route[point];
+        const auto& b = f.route[point + 1];
+        const auto pt = [](const airwar::RoutePoint& v) { return Vec3{v.pos.x, v.pos.y, v.agl_m}; };
+        const std::string load = (f.weapon.empty() ? std::string(airwar::FlightRoleName(f.role)) :
+                                  f.weapon + " × " + std::to_string(f.weapons) + " each") +
+                                  (f.arms ? "\nAnti-radar missiles " + std::to_string(f.arms) : "");
+        const auto group = Raid(p.id);
+        if (!last_.count(id)) {
+            Name(id, f.role == airwar::FlightRole::Missile ? "missiles" : "air", "enemy", f.callsign + " · " + f.aircraft, airwar::FlightRoleName(f.role), group);
+            State(a.t_h, id, pt(a), "Airborne", 1.0, load, group, true);
+            Event(a.t_h, "sorties", id, f.callsign + " · " + f.aircraft + " × " + std::to_string(f.count), p.name + "\n" + load, group);
+        }
+        const double h = b.t_h;
+        const auto where = pt(b);
+        const auto& result = run.out;
+        std::size_t loss = losses;
+        for (std::size_t j = events; j < run.events.size(); ++j) {
+            const auto& ev = run.events[j];
+            if (ev.kind == airwar::AirEvent::Kind::Loss && loss < result.losses.size())
+                Down(p, result.losses[loss++], ev.t_h);
+            if (ev.kind == airwar::AirEvent::Kind::ColumnFound)
+                Event(ev.t_h, "reports", id, "Column sighted", p.name, ev.object_id, &ev.where);
+        }
+        while (loss < result.losses.size()) Down(p, result.losses[loss++], h);
+        (void)damage;  // individual damage callbacks include repeat hits on the same target.
+        for (std::size_t j = missiles; j < result.missiles_downed.size(); ++j)
+            Event(h, "kills", id, "Missile intercepted", p.name, result.missiles_downed[j], &where, "missile");
+        if (!released && f.released)
+            Event(h, "weapons", id, f.weapon.empty() ? "Release point · " + f.callsign : "Release · " + f.weapon,
+                  load + "\n" + p.target_label, p.target_object, &where);
+        const auto alive = std::max(0, f.count - f.lost);
+        const auto status = alive == 0 ? "Lost" : f.aborted ? "Aborted" : run.FlightDone(p, fi) ? "Exited" : "Airborne";
+        std::string info = p.name + "\n" + std::to_string(alive) + " remaining · " + b.tag + "\n" + load;
+        if (fi < run.fuel.size() && run.fuel[fi].capacity_kg > 0.0) info += "\n" + N(run.fuel[fi].left_kg) + " kg fuel";
+        State(h, id, where, status, double(alive) / std::max(1, f.count), info, group, true);
+        if (run.FlightDone(p, fi)) Event(h, "sorties", id, std::string(status) + " · " + f.callsign, info, group, &where);
+    }
+    void Outcome(const Package& p, const airwar::PackageOutcome& result, double h) override {
+        if (closed_) return;
+        const auto id = Raid(p.id);
+        if (!result.truth_applied) {
+            for (const auto& x : result.damage) Hit(p, x, h, id);
+            for (const auto& loss : result.losses) Down(p, loss, h);
+            for (const auto& x : result.missiles_by)
+                Event(h, "missiles", x.first, std::to_string(x.second) + " rounds expended", p.name, id);
+        }
+        for (const auto& note : result.notes) Event(h, "orders", id, p.name, note, p.target_object, &p.target_pos);
+        Event(h, "sorties", id, "Package result · " + p.name,
+              "Lost " + std::to_string(result.losses.size()) + " · damaged " + std::to_string(result.damaged) +
+              (result.delivered ? " · delivered" : " · no delivery"), p.target_object, &p.target_pos);
+    }
+
+    template<class Project>
+    void LocalRadio(Scene& sc, const airwar::AirRadio& air, const std::string& channel, const Project& project,
+                    double offset, const command::Logged* report = nullptr) {
+        const auto& scene = air.World().Scene();
+        const auto emit = [&](int call, const std::string& listener, double t, const std::string& evidence, const std::string& dummy) {
+            const auto* c = call >= 0 && static_cast<std::size_t>(call) < air.Calls().size() ?
+                &air.Calls()[static_cast<std::size_t>(call)] : nullptr;
+            const auto* node = c ? scene.FindNode(c->speaker_node) : nullptr;
+            const auto* speaker = node ? scene.FindPlatform(node->platform_id) : nullptr;
+            const auto* dummy_pos = c ? nullptr : air.ReviewPost(dummy);
+            const auto* receiver = air.ReviewPost(listener);
+            const auto* net = c ? scene.FindNet(c->net) : nullptr;
+            const auto src = speaker ? project(speaker->position) : dummy_pos ? project(*dummy_pos) : Vec3{};
+            const auto rx = receiver ? project(*receiver) : Vec3{};
+            const auto who = c ? c->speaker : dummy;
+            std::string dst = net ? net->name : "Broadcast";
+            if (c && !c->flight.empty()) dst += " · flight " + c->flight;
+            std::string words = c ? c->words : "Dummy traffic";
+            if (c && c->dropped) words = "Dropped before transmission · " + words;
+            const auto title = listener.empty() ? who + " → " + dst :
+                (report ? "Written intercept · " : "Intercept · ") + listener + " ← " + who;
+            const auto detail = evidence + (c ? "\nCall " + N(c->id) + " · " + c->language +
+                (c->secure ? " · secure" : "") : "") + "\nOriginal · " + words;
+            Signal(offset + t / 3600.0, listener.empty() ? "radio" : "intercepts", channel, {}, title, detail,
+                   {who, speaker || dummy_pos ? &src : nullptr}, {dst, nullptr}, {listener, receiver ? &rx : nullptr},
+                   c ? c->end_s - c->start_s : 1.0);
+        };
+        if (report) {
+            emit(report->call, report->post, report->written_s, (report->understood ? "Written · " : "Traffic only · ") +
+                 report->text + (report->wrong ? "\nDiffers from transmission" : "") + "\nBearing " + N(report->bearing_deg) + "°", {});
+            return;
+        }
+        for (; sc.calls < air.Calls().size(); ++sc.calls) {
+            const auto& c = air.Calls()[sc.calls];
+            if (!c.by_signal) emit(c.id, {}, c.dropped ? c.said_s : c.start_s, airwar::CallKindId(c.kind), {});
+        }
+        for (; sc.heard < air.HeardLog().size(); ++sc.heard) {
+            const auto& r = air.HeardLog()[sc.heard];
+            emit(r.call, r.post, r.end_s, "Our receiver · " + N(r.margin_db) + " dB margin · reception only", {});
+        }
+        for (; sc.enemy < air.EnemyHeardLog().size(); ++sc.enemy) {
+            const auto& r = air.EnemyHeardLog()[sc.enemy];
+            emit(r.call, r.post, r.end_s, "Opponent receiver · " + N(r.margin_db) + " dB margin · reception only", r.dummy);
+        }
+    }
+    template<class Project>
+    void Spectrum(Scene& sc, ScenarioRunner& r, const std::string& channel, const Project& project, double h) {
+        const auto post = project(r.UnitPosition());
+        const auto station = channel + "/post";
+        if (const auto* nets = r.Nets()) {
+            for (const auto& net : r.Def().radio_data.nets) {
+                const int level = nets->Jam(net.id, r.Time());
+                auto& old = sc.links["net/" + net.id];
+                if (old == level) continue;
+                old = level;
+                std::string by;
+                Vec3 source;
+                for (const auto& j : r.NetJammers()) {
+                    const auto& d = j.schedule;
+                    if (r.Time() < d.from_s || r.Time() >= d.to_s || d.nets.empty() || d.nets.front() != net.id ||
+                        (d.strong ? 2 : 1) != level) continue;
+                    by = j.source;
+                    source = project(j.position);
+                    break;
+                }
+                Signal(h, "jamming", station, {}, net.id + (level ? " net jammed" : " net clear"),
+                       std::string(level == 2 ? "Strong" : level == 1 ? "Weak" : "Clear") +
+                       " · net-wide result, not an individual receiver measurement",
+                       {by.empty() ? (level ? "Unknown source" : "") : by, by.empty() ? nullptr : &source}, {channel + " · " + net.id, &post});
+            }
+        }
+        if (!r.Em()) return;
+        const auto& scene = r.Em()->World().Scene();
+        for (const auto& j : scene.jammers) {
+            const auto* p = scene.FindPlatform(j.platform_id);
+            if (!p) continue;
+            const bool on = j.on && p->alive && j.silent_until_s <= scene.time_s;
+            const auto key = "jam/" + N(j.id);
+            auto& was = sc.links[key];
+            if (was == static_cast<int>(on)) continue;
+            was = on;
+            const auto src = project(p->position);
+            const auto& def = scene.lib.jammers[static_cast<std::size_t>(j.def_index)];
+            Signal(h, "jamming", station, {}, def.id + (on ? " transmitting" : " silent"),
+                   p->name + " · " + def.name + "\nEmitter state only", {p->name, &src}, {});
+        }
+        for (const auto& radar : scene.radars) {
+            const auto* p = scene.FindPlatform(radar.platform_id);
+            if (!p) continue;
+            const auto dst = project(p->position);
+            const std::string name = p->name + " · " + scene.lib.radars[static_cast<std::size_t>(radar.def_index)].id;
+            auto& power = sc.links["radar/" + N(radar.id)];
+            if (power != static_cast<int>(radar.on)) {
+                power = radar.on;
+                Signal(h, "elint", station, {}, name + (power ? " on" : " off"), "Radar state", {name, &dst}, {});
+            }
+            double noise = radar.on_jam ? radar.jam_jn_db : -300.0;
+            for (const auto& l : radar.last_looks) noise = std::max(noise, l.jn_db);
+            int source = 0;
+            if (radar.on && noise >= 0.0) {
+                source = -1;
+                if (radar.on_jam) source = radar.jam_jammer_id;
+                else {
+                    int count = 0;
+                    for (const auto& j : scene.jammers) if (j.on && j.silent_until_s <= scene.time_s) { source = j.id; ++count; }
+                    if (count != 1) source = -1;
+                }
+            }
+            auto& last = sc.links["receiver/" + N(radar.id)];
+            if (last == source) continue;
+            last = source;
+            const em::Platform* tx = nullptr;
+            for (const auto& j : scene.jammers) if (j.id == source) tx = scene.FindPlatform(j.platform_id);
+            const auto src = tx ? project(tx->position) : Vec3{};
+            Signal(h, "jamming", station, {}, name + (source ? " · interference" : " · no measured interference"),
+                   !source ? "No current look above the display threshold" :
+                   N(noise) + " dB J/N" + (radar.on_jam ? " · tracking jammer" : tx ? " · sole active source" : " · aggregate"),
+                   {tx ? tx->name : source ? "Unresolved" : "", tx ? &src : nullptr}, {name, &dst});
+        }
+        for (const auto& esm : scene.esm) {
+            const auto* p = scene.FindPlatform(esm.platform_id);
+            if (!p) continue;
+            for (const auto& intercept : esm.intercepts) {
+                const auto* e = scene.FindEmitter(intercept.debug_truth_emitter);
+                const auto* tx = e ? scene.FindPlatform(e->platform_id) : nullptr;
+                const auto key = std::make_pair(esm.id, intercept.debug_truth_emitter);
+                // A contact can generate thousands of pulses. Keep the first observation per second and emitter.
+                if (sc.pulses.count(key) && intercept.time_s < sc.pulses[key] + 1.0) continue;
+                sc.pulses[key] = intercept.time_s;
+                const auto src = tx ? project(tx->position) : Vec3{};
+                const auto dst = project(p->position);
+                Signal(h, "elint", station, {}, p->name + " received emitter",
+                       N(intercept.freq_hz / 1e6) + " MHz · " + N(intercept.power_dbw) + " dBW · bearing " +
+                       N(intercept.bearing_rad * 57.2957795) + "°", {tx ? tx->name : "Unresolved", tx ? &src : nullptr},
+                       {}, {p->name, &dst});
+            }
+        }
+    }
+    // The campaign and both local runners use the same clock. Never call Step from an observer.
+    void SceneStep(ScenarioRunner& runner, const std::string& channel, double offset_h = 0.0, bool force = false) {
+        if (closed_) return;
+        const double t = runner.Time();
+        const double h = offset_h + t / 3600.0;
+        auto& scene = scenes_[channel];
+        if (t < scene.event_t) {
+            scene = Scene{};
+            if (channel == "Post") desk_ = 0;
+        }
+        Header("scenario", 0, 0.0, runner.Def().origin, offset_h);
+        const LocalFrame src(runner.Def().origin), dst(origin_);
+        const auto project = [&](const Vec3& p) { return dst.GeodeticToEnu(src.EnuToGeodetic(p)); };
+        if (const auto* air = runner.AirRadio()) LocalRadio(scene, *air, channel, project, offset_h);
+        const auto& log = runner.Log().Entries();
+        for (; scene.logs < log.size(); ++scene.logs) {
+            const auto& row = log[scene.logs];
+            using Kind = DebriefEntry::Kind;
+            const bool weapon = row.kind == Kind::Launch || row.kind == Kind::Hit || row.kind == Kind::Miss;
+            Event(offset_h + row.time_s / 3600.0, weapon ? "weapons" : "crew", channel,
+                  row.what + " · " + ToString(row.kind), row.who + "\n" + row.detail);
+        }
+        const auto& radio = runner.RadioLog();
+        const auto total = static_cast<std::size_t>(runner.RadioTotal());
+        for (std::size_t k = std::max(scene.radio, total - radio.size()); k < total; ++k) {
+            const auto& msg = radio[k + radio.size() - total];
+            std::string audience;
+            for (const auto& seat : msg.heard_by) audience += (audience.empty() ? "" : ", ") + seat;
+            const auto post = project(runner.UnitPosition());
+            Signal(offset_h + msg.time_s / 3600.0, "radio", channel + "/post", {}, msg.from + " · " + msg.net,
+                   msg.text + "\nHeard at " + (msg.routed ? audience.empty() ? "no seat" : audience : "unspecified seats"),
+                   {msg.from, nullptr}, {channel + " · " + msg.net, &post});
+        }
+        scene.radio = total;
+        if (const auto* fight = runner.AirFight()) {
+            for (; scene.shots < fight->Shots().size(); ++scene.shots) {
+                const auto& shot = fight->Shots()[scene.shots];
+                Event(offset_h + shot.t_s / 3600.0, "weapons", channel + "/a/" + std::to_string(runner.TargetWorldId(shot.shooter)),
+                      shot.shooter + " · " + shot.weapon, "Against " + shot.target,
+                      channel + "/a/" + std::to_string(runner.TargetWorldId(shot.target)));
+            }
+            for (; scene.kills < fight->Kills().size(); ++scene.kills) {
+                const auto& kill = fight->Kills()[scene.kills];
+                Event(offset_h + kill.t_s / 3600.0, "kills", channel + "/a/" + std::to_string(runner.TargetWorldId(kill.target)),
+                      kill.target + " down · " + kill.weapon, kill.by + " · " + kill.shooter,
+                      channel + "/a/" + std::to_string(runner.TargetWorldId(kill.shooter)), nullptr, "scene");
+            }
+        }
+        const auto& world = runner.GetWorld();
+        const auto& events = runner.StepEvents();
+        if (scene.event_t != t) { scene.events = 0; scene.event_t = t; }
+        for (; scene.events < events.size(); ++scene.events) {
+            const auto& ev = events[scene.events];
+            const char* verbs[] = {"Launch", "Detonation", "Miss", "Self-destruct", "Ground impact", "Aircraft destroyed"};
+            const auto tid = channel + "/a/" + std::to_string(ev.aircraft_id);
+            const auto mid = channel + "/m/" + std::to_string(ev.missile_id);
+            const bool hit = ev.type == EventType::AircraftDestroyed;
+            const auto* plane = world.FindAircraft(ev.aircraft_id);
+            Vec3 at = plane ? project(plane->position) : Vec3{};
+            Event(offset_h + ev.time_s / 3600.0, hit ? "kills" : "missiles", hit ? tid : mid, verbs[static_cast<int>(ev.type)],
+                  "World event · " + channel + " · missile " + std::to_string(ev.missile_id), hit ? mid : tid, hit && plane ? &at : nullptr, hit ? "scene" : "");
+            force = true;
+        }
+        if (!force && t + 1e-8 < scene.next) return;
+        Spectrum(scene, runner, channel, project, h);
+        scene.next = t + 0.20;
+        std::set<std::string> active;
+        const auto unit = [&](const std::string& key, const std::string& layer, const char* side, const std::string& label,
+                              const Vec3& p, const std::string& status, const std::string& info) {
+            const auto id = channel + "/" + key;
+            Name(id, layer, side, label, layer, channel);
+            active.insert(id);
+            State(h, id, project(p), status, status == "Destroyed" ? 0.0 : 1.0, info, channel, true);
+        };
+        for (const auto& target : runner.Def().targets) {
+            const int id = runner.TargetWorldId(target.id);
+            if (id < 0 || scene.targets.count(id)) continue;
+            scene.targets[id] = target.id;
+        }
+        for (const auto& a : world.AircraftList()) {
+            if (!a.alive) continue;
+            const auto found = scene.targets.find(a.id);
+            const std::string key = found == scene.targets.end() ? a.name : found->second;
+            const auto& defs = runner.Def().targets;
+            const auto it = std::find_if(defs.begin(), defs.end(), [&](const auto& target) { return target.id == key; });
+            const bool weapon = it != defs.end() && it->weapon;
+            const char* side = it == defs.end() ? "scene" : it->friendly ? "own" : "enemy";
+            unit("a/" + std::to_string(a.id), weapon ? "missiles" : "localAir", side, key, a.position,
+                 "Flying", N(a.velocity.Length()) + " m/s · " + a.type + " · " + a.name);
+        }
+        for (const auto* battery : {runner.GetBatteryFire(), runner.NeighbourFire()}) {
+            if (!battery) continue;
+            for (const auto& shot : battery->Shooters()) {
+                const std::string key = "launcher/" + shot.callsign;
+                unit(key, "vehicles", "own", shot.callsign, shot.position, shot.deployed ? "Deployed" : "Mobile",
+                     std::to_string(shot.missiles) + " rounds · " + std::to_string(shot.launches) + " fired · " + shot.target);
+                auto& seen = scene.launches[key];
+                if (shot.launches > seen) Event(h, "missiles", channel + "/" + key,
+                    std::to_string(shot.launches - seen) + " rounds launched", shot.target,
+                    channel + "/a/" + std::to_string(runner.TargetWorldId(shot.target)), nullptr, "SAM");
+                seen = shot.launches;
+            }
+        }
+        for (const auto& m : world.MissileList()) if (m.Active()) {
+            unit("m/" + std::to_string(m.id), "missiles", "scene", "Missile " + std::to_string(m.id), m.position,
+                 "In flight", "Target " + std::to_string(m.target_id) + " · " + N(m.velocity.Length()) + " m/s");
+        }
+        for (const auto& m : runner.ArmsInFlight()) {
+            unit("arm/" + std::to_string(m.id), "missiles", "enemy", m.name, m.position, "In flight", m.carrier);
+        }
+        for (const auto& m : runner.MissilesInFlight()) {
+            unit("sam/" + std::to_string(m.number) + "/" + N(m.launch_t_s * 1000.0), "missiles", "own", "SAM " + std::to_string(m.number),
+                 m.position, "In flight", N(m.velocity.Length()) + " m/s");
+        }
+        if (const auto* battery = runner.GetBattery()) {
+            for (const auto& v : battery->Vehicles())
+                unit("v/" + v.def.id, "vehicles", "own", v.def.callsign.empty() ? v.def.id : v.def.callsign,
+                     v.position, v.deployed ? "Deployed" : v.speed_mps > 0.1 ? "Moving" : "Halted",
+                     v.def.id + " · " + N(v.speed_mps * 3.6) + " km/h\nStock " + N(v.stock) + " · fuel " + N(v.fuel_l) + " L");
+        }
+        for (const auto& m : runner.MoversInView())
+            unit("road/" + std::to_string(m.id), "vehicles", m.enemy ? "enemy" : "own", m.model, m.position,
+                 m.moving ? "Moving" : "Halted", m.mover + " · " + m.kind);
+        unit("post", "vehicles", "own", channel, runner.Def().unit_position, "Station", "Session reference");
+        for (const auto& id : scene.active) if (!active.count(id)) State(h, id, pos_[id], "Exited", 0.0);
+        scene.active = std::move(active);
+        Mark(h);
+    }
+    void WorldStep(const World& world) {
+        if (closed_) return;
+        const double h = world.Time() / 3600.0;
+        Header("scenario", 0, 0.0, world.Frame().Origin(), h);
+        auto& scene = scenes_["World"];
+        if (world.Time() < scene.next && world.Events().empty()) return;
+        scene.next = world.Time() + 0.2;
+        for (const auto& a : world.AircraftList()) {
+            const auto key = "World/a/" + std::to_string(a.id);
+            Name(key, "localAir", "scene", a.name, a.type);
+            State(h, key, a.position, a.alive ? "Flying" : "Destroyed", a.alive ? 1.0 : 0.0, N(a.velocity.Length()) + " m/s", {}, true);
+        }
+        for (const auto& m : world.MissileList()) {
+            const auto key = "World/m/" + std::to_string(m.id);
+            Name(key, "missiles", "scene", "Missile " + std::to_string(m.id), "missile");
+            State(h, key, m.position, m.Active() ? "In flight" : "Exited", m.Active() ? 1.0 : 0.0, N(m.velocity.Length()) + " m/s", {}, true);
+        }
+        for (const auto& e : world.Events()) {
+            if (e.time_s <= scene.event_t) continue;
+            const bool kill = e.type == EventType::AircraftDestroyed;
+            const auto tid = "World/a/" + std::to_string(e.aircraft_id);
+            const auto mid = "World/m/" + std::to_string(e.missile_id);
+            const char* verbs[] = {"Launch", "Detonation", "Miss", "Self-destruct", "Ground impact", "Aircraft destroyed"};
+            Event(e.time_s / 3600.0, kill ? "kills" : "missiles", kill ? tid : mid,
+                  verbs[static_cast<int>(e.type)], "World", kill ? mid : tid, nullptr, kill ? "scene" : "");
+        }
+        scene.event_t = world.Time();
+        Mark(h);
+    }
+    void SessionStep(campaign::MissionSession& session, bool force = false) {
+        const double offset = session.Packages() ? session.Packages()->HourOf(0.0) : 0.0;
+        SceneStep(session.Runner(), "Post", offset, force);
+        if (const auto* air = session.Runner().AirRadio()) {
+            const LocalFrame src(session.Runner().Def().origin), dst(origin_);
+            const auto project = [&](const Vec3& p) { return dst.GeodeticToEnu(src.EnuToGeodetic(p)); };
+            const auto& reports = session.Desk().Log();
+            while (desk_ < reports.size()) LocalRadio(scenes_["Post"], *air, "Post", project, offset, &reports[desk_++]);
+        }
+        if (session.Osa()) SceneStep(*session.Osa(), "Osa", offset, force);
+    }
+};
+}  // namespace review
+}  // namespace simcore

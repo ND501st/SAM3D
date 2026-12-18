@@ -22,6 +22,8 @@ struct Depot {
     int def = -1;
     int command = -1;
     double condition = 1.0;
+    double runway_drop = 0.0;
+    std::string hold;  // current dispatch reason, for own staff and debrief
     double work_h = 0.0;
     double repair_h = 0.0;
     bool active = true;
@@ -30,6 +32,10 @@ struct Depot {
 
 struct Airframe {
     enum class Duty { Ready, Ferry, Intercept, Support, Service, Lost };
+    // Recorded at the actual transition. Debriefing must not infer a cause from a nearby raid.
+    enum class Loss { None, Combat, Exposed, Covered, Captured, NoField, NoFuel };
+    Loss loss = Loss::None;
+    double loss_fraction = 0.0;
     std::string regiment;
     std::string type;
     std::size_t field = 0;   // destination during a ferry, recovery field during an intercept
@@ -195,6 +201,13 @@ public:
         return true;
     }
 
+    // Runway denial affects access and repair time. It is not a direct hit on parked aircraft
+    // or the stores at that airfield. Accumulate only the actual drop, including mixed raids.
+    void RunwayHit(const AirWarData& d, std::size_t i, double drop) {
+        if (i < nodes_.size() && nodes_[i].def >= 0 && Definition(d, i).stands &&
+            d.tuning.Get("logistics.parking_mode") >= 1.0) nodes_[i].runway_drop += std::max(0.0, drop);
+    }
+
     // Capture and combat losses before this step's repairs. Stock in transit belongs only to the column.
     void Damage(const AirWarData& d, const std::vector<ObjectState>& truth) {
         if (!On()) return;
@@ -202,7 +215,8 @@ public:
             auto& n = nodes_[i];
             const auto& ob = d.theatre.objects[i];
             const double fn = truth[i].overrun ? 0.0 : truth[i].function;
-            const double drop = n.condition - fn;
+            const double drop = n.condition - fn - (truth[i].overrun ? 0.0 : n.runway_drop);
+            n.runway_drop = 0.0;
             const double fraction = drop > 0.0 ? drop / n.condition : 0.0;
             n.condition = fn;
             if (drop <= 0.0) continue;
@@ -226,23 +240,31 @@ public:
                 const bool sheltered = ++parked <= s.shelters;
                 damage += truth[i].overrun ? 1.0 : fraction * (sheltered ? 0.25 * (1.0 - ob.hardness) : 0.8);
                 if (damage >= 1.0) {
-                    Lose(f);
+                    f.loss_fraction = fraction;
+                    Lose(f, truth[i].overrun ? Airframe::Loss::Captured :
+                            sheltered ? Airframe::Loss::Covered : Airframe::Loss::Exposed);
                     damage -= 1.0;
                 }
             }
         }
     }
 
+    void Hold(std::size_t i, const std::string& reason) { nodes_[i].hold = reason; }
+
     bool Load(const AirWarData& d, const std::vector<ObjectState>& truth, std::size_t i, std::size_t li, double length_m) {
         const auto src = from_[li], dst = to_[li];
-        if (!Open(src, truth) || truth[dst].overrun || truth[dst].function <= 0.0) return false;
+        auto& reason = nodes_[i].hold;
+        reason.clear();
+        const auto wait = [&](const char* why) { reason = why; return false; };
+        if (!Open(src, truth)) return wait("Dispatch point closed");
+        if (truth[dst].overrun || truth[dst].function <= 0.0) return wait("Receiving point unavailable");
         const auto& l = d.theatre.supply_lines[li];
         const auto& s = Definition(d, dst);
         auto& dest = nodes_[dst];
         auto& origin = nodes_[src];
         const auto& source = Definition(d, src);
-        if (source.muster_h && origin.work_h < source.muster_h && l.freight[People]) return false;
-        if (l.freight[People] && l.freight[Vehicles] && (origin.stock[People] < 5 || !origin.stock[Vehicles])) return false;
+        if (source.muster_h && origin.work_h < source.muster_h && l.freight[People]) return wait("Muster incomplete");
+        if (l.freight[People] && l.freight[Vehicles] && (origin.stock[People] < 5 || !origin.stock[Vehicles])) return wait("Waiting for troops and vehicles");
         if (s.establish_h && !dest.requested) return false;
         if (s.establish_h && !dest.active && dest.stock[Stores] + dest.incoming[Stores] >= 8) return false;
         const auto& ob = d.theatre.objects[dst];
@@ -250,12 +272,14 @@ public:
         // Pay for a round trip before releasing any cargo. A stranded column has already drawn its allocation.
         const double litres_km = l.net == "rail" ? 3.0 : l.net == "river" ? 2.0 : 0.32 * l.vehicles * truth[i].function;
         const int journey_l = static_cast<int>(std::ceil(2.0 * length_m * litres_km / 1000.0));
-        if (origin.stock[DieselL] < journey_l) return false;
+        if (origin.stock[DieselL] < journey_l) return wait("Insufficient fuel for return journey");
+        bool needed = false;
         for (int g = 0; g < GoodsCount; ++g) {
             if (!l.freight[g] || (!dest.active && g != Stores)) continue;
             int want = s.capacity[g] - dest.stock[g] - dest.incoming[g];
             if (ob.defence.missiles > 0 && g >= Osa) want -= std::max(0, truth[dst].missiles);
             if (want <= 0 || (want < s.capacity[g] / 4 && g < Osa && !s.establish_h)) continue;
+            needed = true;
             const int load = static_cast<int>(std::ceil(l.freight[g] * truth[i].function * truth[src].function));
             const int available = origin.stock[g] - (g == DieselL ? journey_l : 0);
             const int amount = MoveGoods(origin.stock[g], nodes_[i].stock[g], std::min({want, load, available}));
@@ -263,7 +287,9 @@ public:
         }
         if (nodes_[i].stock != Freight{}) MoveGoods(origin.stock[DieselL], book_.used[DieselL], journey_l);
         if (source.muster_h && nodes_[i].stock[People]) origin.work_h = 0.0;
-        return nodes_[i].stock != Freight{};
+        if (nodes_[i].stock != Freight{}) return true;
+        if (needed) return wait("Requested cargo unavailable at origin");
+        return false;
     }
 
     bool Unload(const std::vector<ObjectState>& truth, std::size_t i, std::size_t li) {
@@ -404,7 +430,7 @@ public:
             if (f.duty != Airframe::Duty::Ready) continue;
             ++sorties_;
             if (j < losses) {
-                Lose(f);
+                Lose(f, Airframe::Loss::Combat);
                 continue;
             }
             const double cruise_s = 2.0 * offer.distance_m / 240.0;
@@ -433,7 +459,8 @@ private:
         const int alt = d.theatre.IndexOf("javor_cp");
         return Open(i, truth) && (Command(i, truth) || (alt >= 0 && Open(static_cast<std::size_t>(alt), truth)));
     }
-    void Lose(Airframe& f) {
+    void Lose(Airframe& f, Airframe::Loss cause) {
+        f.loss = cause;
         f.duty = Airframe::Duty::Lost;
         MoveGoods(f.fuel_kg, book_.lost[JetKg], f.fuel_kg);
         if (f.armed) ++book_.lost[AirLoads];
@@ -474,7 +501,7 @@ private:
                     }
                     if (alternate == f.field || !Ferry(f, alternate, distance, parked)) {
                         --parked[f.field];
-                        Lose(f);
+                        Lose(f, alternate == f.field ? Airframe::Loss::NoField : Airframe::Loss::NoFuel);
                     }
                     continue;
                 }
@@ -551,6 +578,7 @@ private:
                 nodes_[supported].incoming[Rations] += f.cargo;
                 f.receiver = supported;
             }
+            f.receiver = supported;
             const double distance = Dist2d(truth[f.field].pos, truth[supported].pos);
             const double speed = f.type == "su22m3" ? 225.0 : f.type == "mi8" || f.type == "mi24d" || f.type == "mi2" ? 65.0 : 130.0;
             const double flight_s = 2.0 * distance / speed + 600.0;

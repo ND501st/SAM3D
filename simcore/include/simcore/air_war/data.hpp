@@ -1118,6 +1118,7 @@ struct TuningTable {
             {"logistics.unsupplied_decay_per_day", 0.15},  // of its strength a day once the stocks are out
             {"logistics.unsupplied_floor", 0.25},          // what an unsupplied formation still fights with
             {"logistics.repair_needs_supply", 0.2},        // below this stock it mends nothing
+            {"logistics.parking_mode", 1.0},             // separate runway losses from apron damage
             {"logistics.bridge_open", 0.7},                // a bridge carries traffic again from this function
             {"logistics.snap_m", 30000.0},                 // how far a depot or the troops may lie off the network
             {"logistics.search_m", 15000.0},               // an armed reconnaissance's stretch of road, each way of its point

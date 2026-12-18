@@ -31,7 +31,25 @@
 namespace simcore {
 namespace airwar {
 
+class AirCampaign;
+struct PackageRun;
+
+// Optional synchronous observations of committed steps. No game state or random draws flow back.
+struct ReviewObserver {
+    virtual ~ReviewObserver() = default;
+    virtual void Frame(const AirCampaign& game, bool force) = 0;
+    virtual void Leg(const Package& p, const PackageRun& run, std::size_t flight, std::size_t point,
+                     std::size_t events, std::size_t damage, std::size_t losses, std::size_t missiles, bool released) = 0;
+    virtual void Weapons(const Package& p, std::size_t flight, const ObjectState& site, double h, int rounds, bool incoming) = 0;
+    virtual void Intercept(const Package& p, const RearServices& rear, const ScrambleOffer& offer, const AbstractFightResult& fight, const Vec3& at, double h) = 0;
+    virtual void Strike(const Package&, std::size_t, const ObjectState&, double, const std::string&, double) = 0;
+    virtual void Jam(const Package&, const ObjectState&, double) = 0;
+    virtual void Collection(const ObjectState&, double, bool, double) = 0;
+    virtual void Outcome(const Package& p, const PackageOutcome& result, double h) = 0;
+};
+
 struct ResolveContext {
+    ReviewObserver* review = nullptr;
     RearServices* rear = nullptr;
     const AirWarData* data = nullptr;
     std::vector<ObjectState>* truth = nullptr;  // parallel to data->theatre.objects
@@ -403,7 +421,16 @@ public:
                 }
             }
             if (best < 0) break;
-            Leg(p, static_cast<std::size_t>(best));
+            const auto fi = static_cast<std::size_t>(best);
+            if (!c.review) {
+                Leg(p, fi);
+                continue;
+            }
+            const auto point = run.next_leg[fi], ev = run.events.size(), dmg = run.out.damage.size();
+            const auto lost = run.out.losses.size(), missiles = run.out.missiles_downed.size();
+            const bool released = p.flights[fi].released;
+            Leg(p, fi);
+            c.review->Leg(p, run, fi, point, ev, dmg, lost, missiles, released);
         }
     }
 
@@ -516,7 +543,10 @@ private:
         Rng fork = R().Fork(0xB8F16B47ull ^ static_cast<std::uint64_t>(p.id));
         const std::uint64_t seed = fork.Next();
         const AbstractFightResult res = fight.Resolve(p, alive, setup, seed);
-        if (c.rear) c.rear->Fly(offer, res.dispatched, static_cast<int>(res.ours_lost.size()), res.found, t_h);
+        if (c.rear) {
+            c.rear->Fly(offer, res.dispatched, static_cast<int>(res.ours_lost.size()), res.found, t_h);
+            if (c.review) c.review->Intercept(p, *c.rear, offer, res, where, t_h);
+        }
         if (!res.found) return;
         ++out.air_fights;
         Rng more(seed ^ 0x5EEDB8ull);
@@ -648,7 +678,13 @@ private:
                     if (arms_left > 0 && (fl.role == FlightRole::Sead || fl.role == FlightRole::Hunter)) {
                         const double dist = arm_dist >= 0.0 ? arm_dist : SegmentDistance2d(st.pos, p0, p1);
                         if (dist <= a->arm_range_m) {
+                            const int before_arms = out.arms_fired;
+                            const double before_fn = st.function;
                             FireArms(fl, *a, def, st, arms_left, out, run.suppressed[oj]);
+                            if (c.review && st.function < before_fn)
+                                c.review->Strike(p, oi, st, when_h, a->ArmEm(c.data->theatre.year), before_fn);
+                            if (c.review && out.arms_fired > before_arms)
+                                c.review->Weapons(p, oi, st, when_h, out.arms_fired - before_arms, true);
                         }
                     }
                 }
@@ -657,7 +693,9 @@ private:
                     // decoys knows where to aim (the Bekaa, 1982).
                     if (!run.engaged[oj]) {
                         run.engaged[oj] = true;
+                        const int before_shots = st.missiles;
                         Spend(st, 1 + R().Index(2), out);
+                        if (c.review && st.missiles < before_shots) c.review->Weapons(p, oi, st, when_h, before_shots - st.missiles, false);
                         if (radar && run.supp_base > 0.0) run.suppressed[oj] = std::max(run.suppressed[oj], tune.Get("attrition.decoy_exposure"));
                         out.fired.push_back(def.id);
                         if (R().Chance(0.6)) ++fl.lost;  // drones are meant to be lost; not counted as losses
@@ -672,6 +710,8 @@ private:
                 if (radar && !emcon && run.routed) supp = std::max(supp, run.corridor_supp[oj]);
                 if (st.function < 1.0) env *= st.function;
                 if (!p.own_corridor.empty() && p.own_corridor_found) env *= OwnCorridorHold(p, st.pos, when_h);
+                if (c.review && run.jam && radar && tune.Get("attrition.jamming") > 0.0)
+                    c.review->Jam(p, st, when_h);
                 const double k = PassKillChance(def.defence.lethality, chord, def.defence.radius_m, fl.profile, a->helicopter,
                                                 def.defence.low_cover, def.defence.medium_cover, radar, supp,
                                                 run.jam && radar ? tune.Get("attrition.jamming") : 0.0, env,
@@ -706,7 +746,9 @@ private:
                 }
                 alive = fl.count - fl.lost;
                 if (shots > 0) {
+                    const int before_shots = st.missiles;
                     Spend(st, std::min(shots, 2), out);
+                    if (c.review && st.missiles < before_shots) c.review->Weapons(p, oi, st, when_h, before_shots - st.missiles, false);
                     out.fired.push_back(def.id);
                     if (!a->missile) Event(AirEvent::Kind::LaunchSeen, when_h, oi, def.id, st.pos, alive);
                 }
@@ -834,6 +876,8 @@ private:
                 }
                 st.function = std::max(0.0, st.function - tune.Get("opportunity.a0_column_hit") * alive);
                 out.AddDamage(o.id, before - st.function);
+                if (c.review && st.function < before)
+                    c.review->Strike(p, oi, st, rec.t_h, dec.act == OppAct::GunRun ? "gun run" : fl.weapon, before);
                 if (st.function <= 0.05 && before > 0.05) {
                     st.function = 0.0;
                     out.destroyed.push_back(o.id);
@@ -1048,6 +1092,7 @@ private:
         if (o.decoy) {
             if (st.function > 0.0) {
                 st.function = 0.0;
+                if (c_->review) c_->review->Strike(p, flight_index, st, t_h, fl.weapon, 1.0);
                 out.decoys_hit.push_back(o.id);
                 out.notes.push_back(fl.callsign + " destroyed a dummy: " + o.name);
             }
@@ -1089,6 +1134,7 @@ private:
         const double before = st.function;
         st.function = std::max(0.0, st.function - removed);
         out.AddDamage(o.id, before - st.function);
+        if (c_->review && st.function < before) c_->review->Strike(p, flight_index, st, t_h, fl.weapon, before);
         if (st.function <= 0.05 && before > 0.05) {
             st.function = 0.0;
             out.destroyed.push_back(o.id);
@@ -1097,6 +1143,8 @@ private:
             out.notes.push_back(fl.callsign + " damaged " + o.name + " (" + std::to_string(static_cast<int>((before - st.function) * 100.0 + 0.5)) +
                                 "%)");
         }
+        if (c_->rear && wd && wd->kind == "runway")
+            c_->rear->RunwayHit(d, static_cast<std::size_t>(hit_obj), before - st.function);
         if (IsAirDefence(o.kind) && st.missiles > 0 && st.function < 0.3) st.missiles = 0;
     }
 

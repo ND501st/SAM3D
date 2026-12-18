@@ -186,6 +186,11 @@ public:
             last_function_[i] = st.function;
             const bool may_move = !path.cut && !DepotLost(static_cast<std::size_t>(o.supply_line), truth) && (!l.night_only || dark);
             const double step_m = may_move ? l.speed_mps * 3600.0 * dt : 0.0;
+            const std::string prior = rear_.On() ? rear_.Node(i).hold : "";
+            if (rear_.On()) {
+                rear_.Hold(i, may_move ? "" : path.cut ? "Route cut" : DepotLost(static_cast<std::size_t>(o.supply_line), truth)
+                           ? "Depot unavailable" : "Waiting for darkness");
+            }
             switch (st.leg) {
                 case 0:
                     st.wait_h += dt;
@@ -226,6 +231,8 @@ public:
                     break;
                 default: break;
             }
+            if (events && rear_.On() && !rear_.Node(i).hold.empty() && rear_.Node(i).hold != prior)
+                events->push_back(o.name + " held · " + rear_.Node(i).hold);
             st.pos = path.At(st.along_m);
         }
         if (rear_.On()) {

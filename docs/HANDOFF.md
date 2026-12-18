@@ -1,5 +1,11 @@
 # SAM3D — Handoff for the next AI model
 
+[Campaign review](campaign/14_REVIEW.md) covers the external viewer, capture switches and
+checks. Launch the new Unreal build with `-SimReview` for a local file. Preserve the
+`parking_mode` replay switch when merging. The campaign review is omniscient and must stay
+out of the player's and NPCs' information paths. The seed comparison and remaining logistics
+work are in [campaign logistics](campaign/13_LOGISTICS.md#review-and-runway-damage-18-december-2026).
+
 [Campaign supply and airfields](campaign/13_LOGISTICS.md) covers the new-game theatre and the
 tests for its rear services. Continue uses the theatre stored in each save. Keep physical withdrawals
 on the replay log. The game catalogue, country map, air war and battery session must move together.
@@ -314,7 +320,7 @@ Gotchas seen so far:
   error 127). Fix: finish the update in the launcher with the editor closed, then rebuild.
 - `unreal/SAM3D/Config/DefaultEngine.ini` has uncommitted editor additions (an Android File Server block and
   shader formats). Commit only your own lines (stage a constructed blob), never that block.
-- Git Bash heredocs mangle `\n` and `\\` inside Python strings; write scripts to files instead.
+- Git Bash heredocs mangle `\n` and `\` inside Python strings; write scripts to files instead.
 
 ## 4. Repo map
 

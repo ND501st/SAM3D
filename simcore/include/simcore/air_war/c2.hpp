@@ -171,6 +171,10 @@ struct C2Message {
     bool lost = false;
     bool heard = false;     // our listeners heard it (a fact for our side's journal)
     std::string text;
+    // Diagnostic provenance from the resolved hop. Never used by a decision.
+    std::string jammer;
+    Vec3 jammer_at, source_at, listen_area;
+    bool source_known = false;
 };
 
 struct C2PostState {
@@ -735,7 +739,7 @@ public:
     // band covers, judged at its receiver by FM 34-40-7's rule (comms_jamming.hpp: J/S from the powers and the distances,
     // captured from comms_jam.capture_k, words lost from comms_jam.weak_js). A flight is taken to be near the place the
     // message names (a post knows where it sent it, not where it is).
-    double OurJamShare(const C2Message& m, const Vec3& battery) const {
+    double OurJamShare(const C2Message& m, const Vec3& battery, C2Message* evidence = nullptr) const {
         if (!LiveOn() || !d_->counter_c2.present) return 0.0;
         const int sender = PostIndex(m.from);
         const int receiver = m.post >= 0 ? m.post : PostIndex(m.to);
@@ -750,8 +754,13 @@ public:
         double js = 0.0;
         for (const auto& j : OurJammers(battery)) {
             if (freq > 0.0 && !j.first->Covers(freq)) continue;
-            js = std::max(js, JammingToSignal(j.first->power_w, d_->counter_c2.enemy_set_w, std::max(1000.0, Dist2d(j.second, rx)), own_m,
-                                              t.Get("comms_jam.terrain_n")));
+            const double contribution = JammingToSignal(j.first->power_w, d_->counter_c2.enemy_set_w,
+                                                      std::max(1000.0, Dist2d(j.second, rx)), own_m, t.Get("comms_jam.terrain_n"));
+            if (evidence && contribution > js) {
+                evidence->jammer = j.first->name;
+                evidence->jammer_at = j.second;
+            }
+            js = std::max(js, contribution);
         }
         if (js >= t.Get("comms_jam.capture_k")) return t.Get("c2.jam_strong_share");
         if (js >= t.Get("comms_jam.weak_js")) return t.Get("c2.jam_weak_share");
@@ -1081,7 +1090,7 @@ private:
         const std::string call = C2CallKind(m.kind);
         if (!call.empty() && (jam_ || LiveOn())) {
             // The tests' hook, else our own jamming of the posts marked for it (roadmap S2).
-            const double share = Clamp01(jam_ ? jam_(m) : OurJamShare(m, c.battery));
+            const double share = Clamp01(jam_ ? jam_(m) : OurJamShare(m, c.battery, &m));
             if (share > 0.0 && !jam_) ++stats_.jammed_by_us;
             const int max_tries = std::max(1, static_cast<int>(tune.Get("c2.max_retries") + 0.5));
             int tries = 1;
@@ -1118,6 +1127,9 @@ private:
                 }
             }
         }
+        m.source_known = from_at != nullptr || sender >= 0;
+        if (m.source_known) m.source_at = from_at ? *from_at : posts_[static_cast<std::size_t>(sender)].at;
+        m.listen_area = c.battery;
         log_.push_back(m);
         if (m.package_id >= 0) calls_[m.package_id].push_back(m);
         if (m.lost) {

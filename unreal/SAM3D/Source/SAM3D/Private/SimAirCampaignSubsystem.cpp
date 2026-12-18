@@ -11,6 +11,7 @@
 #include "SAM3D.h"
 #include "SimMunitionModels.h"
 #include "SimWorldSubsystem.h"
+#include "SimReview.h"
 
 namespace
 {
@@ -82,6 +83,7 @@ bool USimAirCampaignSubsystem::NewCampaign(const FString& InFactionId, int32 See
 		return false;
 	}
 	Campaign = MoveTemp(New);
+	if (FParse::Param(FCommandLine::Get(), TEXT("SimReview"))) Campaign->Observe(OpenSimReview("Unreal air campaign"));
 	FactionId = InFactionId;
 	TheatreFile = NewTheatre;
 	CampaignSeed = FMath::Max(1, Seed);
@@ -342,6 +344,7 @@ bool USimAirCampaignSubsystem::LoadSavedCampaign(FString& OutError)
 		return false;
 	}
 	Campaign = MoveTemp(New);
+	if (FParse::Param(FCommandLine::Get(), TEXT("SimReview"))) Campaign->Observe(OpenSimReview("Unreal air campaign"));
 	FactionId = AirWarToF(FactionFile).Replace(TEXT("air_war/faction_"), TEXT("")).Replace(TEXT(".json"), TEXT(""));
 	TheatreFile = AirWarToF(SavedTheatre);  // a campaign saved on the tuned theatre goes on there
 	CampaignSeed = static_cast<int32>(Campaign->Seed());

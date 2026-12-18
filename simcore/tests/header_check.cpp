@@ -28,6 +28,7 @@
 #include "simcore/campaign/crew_needs.hpp"
 #include "simcore/campaign/campaign_save.hpp"
 #include "simcore/campaign/director.hpp"
+#include "simcore/review.hpp"
 #include "simcore/command/air_war_feed.hpp"
 #include "simcore/command/ground_feed.hpp"
 #include "simcore/command/intercept.hpp"

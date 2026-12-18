@@ -1,11 +1,12 @@
 // Offline balance runs. The opponent and the crew never receive this view of the war.
-// supply_balance [data directory] [rebels|neutral|warsaw_pact|nato] [days 1..14] [seed]
+// supply_balance [data directory] [rebels|neutral|warsaw_pact|nato] [days 1..14] [seed] [recording.samlog] [--legacy-parking]
 #include <charconv>
 #include <cstdio>
 #include <cstring>
 #include <memory>
 #include <string>
 #include "simcore/air_war.hpp"
+#include "simcore/review.hpp"
 
 namespace {
 using namespace simcore::airwar;
@@ -50,13 +51,15 @@ bool Report(const AirCampaign& war) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    const bool legacy = argc > 1 && !std::strcmp(argv[argc - 1], "--legacy-parking");
+    if (legacy) --argc;
     using namespace simcore::airwar;
     const std::string data = argc > 1 ? argv[1] : "data";
     const std::string enemy = argc > 2 ? argv[2] : "rebels";
     unsigned days = 1, seed = 6;
-    if (argc > 5 || (enemy != "rebels" && enemy != "neutral" && enemy != "warsaw_pact" && enemy != "nato") ||
+    if (argc > 6 || (enemy != "rebels" && enemy != "neutral" && enemy != "warsaw_pact" && enemy != "nato") ||
         (argc > 3 && !Number(argv[3], days)) || !days || days > 14 || (argc > 4 && !Number(argv[4], seed))) {
-        std::fprintf(stderr, "supply_balance [data directory] [rebels|neutral|warsaw_pact|nato] [days 1..14] [seed]\n");
+        std::fprintf(stderr, "supply_balance [data directory] [rebels|neutral|warsaw_pact|nato] [days 1..14] [seed] [recording.samlog] [--legacy-parking]\n");
         return 2;
     }
     AirWarData d;
@@ -65,6 +68,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return 1;
     }
+    if (legacy) d.tuning.values["logistics.parking_mode"] = 0.0;
     d.tuning.values["ground.mode"] = 1.0;
     d.tuning.values["ad_strategy.mode"] = 1.0;
     d.tuning.values["air_front.mode"] = 2.0;
@@ -73,6 +77,13 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return 1;
     }
+    std::shared_ptr<simcore::review::Recorder> review;
+    if (argc > 5) {
+        if (std::filesystem::path(argv[5]).extension() != ".samlog") return 2;
+        review = std::make_shared<simcore::review::Recorder>(argv[5], legacy ? "Legacy parking" : "Campaign");
+        if (!review->Good()) { std::fprintf(stderr, "Cannot open recording\n"); return 1; }
+        war->Observe(review);
+    }
     std::puts("hour,good,opening,produced,on_hand,freight,aircraft_stores,issued,lost,delivered,field_sites,cut_routes,"
               "ready_fighters,aircraft_lost,fighter_sorties,support_sorties,transfers,replacements,repairs,packages");
     if (!Report(*war)) return 1;
@@ -80,6 +91,11 @@ int main(int argc, char** argv) {
         while (war->Advance(h)) war->SkipPlayerMission();
         if (!Report(*war)) return 1;
         if (war->Now() + 1e-6 < h) break;
+    }
+    if (review) {
+        review->Frame(*war, true);
+        review->Close();
+        if (!review->Good()) return 1;
     }
     return 0;
 }
