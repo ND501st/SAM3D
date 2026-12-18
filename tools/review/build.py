@@ -73,7 +73,10 @@ def main():
         bundle.append([label, base64.b64encode(data).decode('ascii')])
     page = (HERE / 'index.html').read_text(encoding='utf-8')
     page = page.replace('/*STYLE*/', (HERE / 'review.css').read_text(encoding='utf-8'))
-    page = page.replace('/*APP*/', (HERE / 'review.js').read_text(encoding='utf-8'))
+    app = (HERE / 'review.js').read_text(encoding='utf-8')
+    for component in ('awareness', 'sensors'):
+        app = app.replace(f'/*{component.upper()}*/', (HERE / f'{component}.js').read_text(encoding='utf-8'))
+    page = page.replace('/*APP*/', app)
     page = page.replace('/*MAP*/null', embed(geography())).replace('/*LOGS*/[]', embed(bundle))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(page, encoding='utf-8')

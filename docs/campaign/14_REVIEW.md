@@ -22,6 +22,8 @@ Each recording has its own campaign seed and time origin.
   survivors. Zoom closer for individual tails, or open a base to list its linked aircraft.
   Co-located symbols spread out for selection. The inspector always gives the recorded coordinates.
   Remove **Group symbols** for the detailed display at any scale.
+* Click the clock or press **G** to go to an exact time. Use **D03 01:00** in a campaign
+  or **00:06:33.350** in a local replay. Omit the day to stay on the current day.
 * Click or drag the timeline. Scroll on the timeline to change the time window around the pointer.
   Space plays and pauses, the arrow keys jump between matching times, and **[** and **]** move
   one thousandth of a window. Choose the one-second window to step in milliseconds. This does
@@ -44,6 +46,119 @@ Each recording has its own campaign seed and time origin.
   their recorded locations. They are briefly retained on screen for legibility. A highlighted
   event isolates its own links. A transmission alone does not establish delivery or comprehension.
 
+## Compare what each side knew
+
+**Objective truth** is the default. Open it in the header to choose Pannonia, the opponent
+or an observer by role, name, callsign or ID. You can also select a unit and use **View from here**.
+The time stays fixed. Use **Follow** in the small map caption to keep a moving observer centred.
+The × in that caption returns to objective truth. To switch from one side's roster to the
+other, first return to objective truth. A recording made before awareness capture still opens
+in objective view. A save replayed through the updated exporter can reconstruct campaign reports.
+
+In objective view the asset description lists recorded observers and the latest changes.
+Use **See plot** to inspect a reported position at the same time. A report can place the unit
+somewhere else or identify it incorrectly. The reported label, source, observation time,
+receipt time, age, estimated condition, confidence and error radius appear when recorded.
+An error circle on a selected plot shows one standard deviation. A pilot's range error is
+drawn as a circle for scale. It does not describe bearing accuracy.
+
+**Events → Contact changes** isolates sightings, identifications, losses of contact, reacquisitions
+and new reports. Routine updates are quiet in the default event list. In an observer view the
+timeline, events, search, links and inventory follow the cursor. The right arrow advances to the
+next matching event. A short outline marks a change. Older estimates dim. A hollow fading ring
+marks a lost contact at its last reported location. It is distinct from the casualty cross.
+Switch these marks off with **Layers → Contact outlines**. The full kill ledger and the exact
+munition evidence stay in objective view. A claim of destruction can be wrong.
+
+### Two examples in the supplied recordings
+
+* Open **Linked · PU-12M and Osa 21**. At **00:03:30** choose **Post**, **Osa 21**,
+  launcher **22**, then launcher **24**. The post has five board marks. Osa 21 has four
+  radar returns. Launcher 22 holds track 6202 and launcher 24 holds 6203. Rewind before
+  00:02:54 and launcher 22 has yet to acquire its first lock.
+* Open **NATO · Revised** with seed 6. In **Losses** choose **Ground assets** and search
+  for Dombas. Select the helicopter base loss at **D03 00:00**. Use **See plot** for NATO.
+  The F-111F strike at D02 23:31:48 used a GBU-10. The campaign booked 38 open and one
+  sheltered aircraft loss at midnight. The satellite assessment on the enemy map still says
+  100% operational. At **D03 01:00** the staff receives the pilot account, records the
+  destruction claim and estimates 46% operational. A claim and the staff's working estimate
+  are separate fields. The parking ledger attributes these losses to the damage step.
+
+### Reading sensor lines
+
+Open **Layers → Sensor lines** to hide all paths, isolate a method or switch off
+**Unselected units**. Hover over a line to read the source, time and measurement. Select a
+symbol to emphasise its connections. The small key above the scale shows the patterns in use.
+Select **Events → Contact changes** for individual detections, changes of method and drops.
+A sensor losing contact can leave another sensor's track in place.
+
+| Line | Meaning |
+| --- | --- |
+| Widely spaced dashes | Search radar plot or fighter radar fix |
+| Dash and dot | Echo on the tracking radar display without a confirmed radar lock |
+| Short dashes | Radar track, including a lock on a jammer, an abstract launcher lock or a radar-directed gun pass |
+| Close dots | Optical or TV track |
+| Widely spaced dots | Visual observation or a manually aimed gun pass |
+| Grey estimate | A selected campaign defence's modelled exposure interval. No sensor lock is inferred |
+
+From **Losses → Local kills**, open a loss to see the recorded shooter and weapon.
+When an observer and victim match a recorded sensor plot, **Last plot** jumps to that
+observer's final fix through the event time. This shortcut can open a much older observation.
+A link does not prove that this particular sensor supplied missile guidance.
+
+The end ring is the measured point. Even in objective view it can miss the symbol of the
+aircraft. A short line without an end ring gives direction only. Angular tracking and range
+are recorded separately. The TV sight can use a command board range, an estimate by size,
+a search radar reading or radar ranging. The source appears in the plot description.
+The patterns distinguish methods. Spacing has no time or distance scale.
+
+A pilot's held picture can retain a fix after the last sighting. Older lines fade and the
+inspector gives the observation time. The pilot model groups aided visual recognition with
+the eye observation when that is how the model reports it. A gun crew's measured position
+includes the pass's own angle and range errors before lead. The detailed gun simulation
+provides the firing pass only. It provides no time for an earlier first sighting.
+Older files without sensor metadata retain their original descriptions.
+
+* **Local · Osa TV sight** opens at **00:06:33.350**. The crew tracks visually with a board
+  range. Both radars are silent. The simulator confirms a hit by missile 1 at
+  **00:07:02.700**. The crew drops the track at **00:07:02.750**.
+* **Local · Gun crews** opens at **00:10:28.450**. Select **View from here** on the ZU-23 at
+  the radio plant. The crew sees an unclassified gun sight plot. The objective recording
+  identifies Jackal 21-1. The first pass ends at **00:10:31.500**. Rewind or advance slowly
+  to see the gap before the next pass. The second pass starts at **00:10:34.050**. The
+  simulator records a loss at **00:10:37.000** and attributes it to this gun crew. Both
+  passes are visible separately in the sensor CSV.
+
+### How to interpret the view
+
+* The two faction views combine their own side's recorded operations with the information held
+  about the opposition. Friendly operational positions are context. They do not prove that each
+  headquarters had a real-time feed from every vehicle. The opponent's target assessments use
+  the planner's merged intelligence picture, including uncertainty, ageing, suspected decoys,
+  false fixes and mistaken damage claims. The planner can retain low-confidence estimates
+  indefinitely. The viewer only drops records that the corresponding model actually removes.
+* Pannonia's warning net records a raid as a historical report when the campaign processes its
+  outcome. Its symbol marks the reported objective for one hour, then remains in history.
+  The warning net supplies no continuous track. **Local contacts** adds field observations
+  to either staff picture. In a standalone scenario these are the only pictures available.
+* Each side's army has its own reported front and strength estimates. A sector report is
+  placed at the centre of the reported sector on the believed line. An unlocated report is
+  text only. Higher commanders use the side's shared ground picture. A formation can see
+  its own state, subordinate regiments and its recorded axis reports. A regiment can see
+  its own state and its formation's reports. **Army reports** explicitly adds the shared
+  picture. In played sessions, **Command network** opens individual posts' situation maps
+  from the information network, including their plans, orders and reports held. The map is
+  sampled once a simulated second and retains report timestamps.
+* In abstract campaigns, air-defence contact windows are **estimates** from the resolver's
+  eligible engagement geometry, including terrain masking where modelled. They are not
+  simulated radar echoes. Each site has its own intervals. Real local scenario tracks use
+  commander board readings, radar returns, launcher locks, fighters' held contacts and pilot
+  sightings. A designation alone does not count as a lock. Local transitions are checked at
+  each recorded step, with movement updates around 5 Hz. Separate observers or sensors can
+  disagree. A vehicle with no modelled observations shows its own state only.
+* The offline file contains all sides. Perspective filtering is a review aid. Do not distribute
+  the file as a fog-of-war-safe player feed or use it as NPC input.
+
 ## Record another game
 
 Build the CMake targets `supply_balance`, `playtest` and `review_export`. These examples run
@@ -55,11 +170,16 @@ supply_balance data nato 14 6 build/nato.samlog
 supply_balance data nato 14 6 build/old.samlog --legacy-parking
 playtest data new:nato osa:commander 0.5 --npc --review build/session.samlog
 review_export data scenario data/scenarios/osa_jamming_em.json build/ew.samlog 600
+review_export data scenario data/scenarios/osa_emcon_tv.json build/optics.samlog 600
+review_export data scenario data/scenarios/dynamic_campaign_test.json build/guns.samlog 900
+review_export data scenario data/scenarios/pu12m_battery.json build/pu12m_battery.samlog 900
+review_export data scenario data/scenarios/osa_battery_fight.json build/osa_battery_fight.samlog 900
+review_export data link data/scenarios/battery_link_practice.json build/linked.samlog 720
 review_export data save campaign.json build/import.samlog
 python tools/review/demo_radio.py
 review_export data scenario build/air-radio-demo.json build/radio.samlog 600
-python tools/review/build.py build/nato.samlog build/old.samlog build/ew.samlog build/radio.samlog
-python tools/review/audit.py build/nato.samlog build/old.samlog --csv build/losses.csv
+python tools/review/build.py build/nato.samlog build/old.samlog build/ew.samlog build/radio.samlog build/optics.samlog build/guns.samlog
+python tools/review/audit.py build/nato.samlog build/old.samlog build/guns.samlog build/optics.samlog --csv build/losses.csv --sensors build/sensors.csv
 ```
 
 The builder uses only the Python standard library. Without arguments it produces an empty viewer
@@ -110,15 +230,35 @@ not a full map snapshot at every tick.
 | signal payload | source, destination, listener, duration in ms. Each endpoint holds a label and three nullable coordinates |
 | f | time, front polyline as alternating east and north |
 | r | time, line id, route polyline |
+| v | observer ID, side, title, observer type, superior ID |
+| k | receipt or update time, viewer side, track serial, objective subject ID, layer, assessed side, label, source, observed time, status, nullable x/y/z, sigma in metres, confidence in thousandths, detail, scope, observer ID, optional sensor method and optional bearing in millidegrees when range is unknown |
+| l | contact lost time, track serial |
+| b | received time, side or post ID, believed front polyline, report or sampling time |
+| i | start and end times, flight ID, observing site ID, entry and exit coordinates in x/y/z order |
+| q | observation time, objective subject ID, source and observed x/y/z. This row alone never informs staff |
+| d | time, recipient side, layer, author, journal text visible to the side |
 | t / end | latest completed time or final time |
+
+The seven awareness rows extend v1. Older viewers require an update for these files. A negative
+confidence or sigma means unavailable. The objective joins support after-action comparison only.
+The same serial can disappear and return. A change to confidence during decay is not a sighting.
+A session attached partway through a campaign records the picture it finds at that time.
+The original receipt time of an already held estimate may be unavailable.
+
+Sensor tags are `search`, `echo`, `track`, `optic` and `eye`. The optional sensor CSV is an objective
+export with one row per continuous method and subject on a local plot. It includes the observer,
+subject, first identification during the interval, last observation, last reported fix or bearing,
+end time and reason. The start and end use game milliseconds. A row still open at the end is
+marked accordingly. Recording an observed end is different from confirming a casualty.
+Staff reports and estimated coverage do not enter the sensor CSV.
 
 Map geometry comes from `data/maps/pannonia.json` at viewer build time. A standalone scenario uses
 a local grid. Keep the viewer with its matching campaign version when archiving old recordings.
 
 ## Checks
 
-The two tests in `test_review.cpp` cover a runway-only strike, mixed strikes, capture,
-legacy parking, recording neutrality, JSON rows and a replayed save. Run the six
+The three tests in `test_review.cpp` cover a runway-only strike, mixed strikes, capture,
+legacy parking, recording neutrality, coverage intervals, awareness rows and a replayed save. Run the six
 `test_sustainment.cpp` cases alongside them for stock conservation, handover, repairs,
 diversions, force availability, fuel and continued games.
 
@@ -127,14 +267,30 @@ Run `node tools/review/smoke.cjs "build/review/Pannonia Review.html" build/nato.
 against a populated viewer. The last argument is optional. It checks an additional file drop.
 The suite opens each embedded recording, verifies filtering, camera and timeline stability,
 checks signal paths and opens the loss inspector. Browser automation is only needed for
-this development test.
+development checks. Run
+`node tools/review/awareness.cjs "build/review/Pannonia Review.html"` to exercise delayed
+and inaccurate reports, late identification, a dropped and reacquired track, rapid switches,
+a missing feed, time reversal, old files and the embedded examples. It also checks that
+a bearing without a range never becomes a point, the five direct sensor modes can be
+filtered, two linked stations produce one casualty per aircraft, and the gun crew's
+plot never gains the identity shown to the reviewer. Six complete 14-day
+seed 6 balance outputs matched the earlier runs byte for byte across all four opponents
+and the two historical parking comparisons.
 
-The 18 December check used an unattended Unreal 5.8 game with the null renderer on the practice
-map. Its first 380 seconds of the B13 example recorded 177 crew events, 45 radio entries, 26
-weapon events and one kill. All 26 weapon rows and the kill matched the standalone scenario
-to the millisecond. The local recording credits an F-4E and AIM-7F at 286.250 seconds.
-The check covers the game recorder and clock. It does not validate rendered scenery. The launch
-also reported Cesium metadata and remote tile errors.
+The 18 December check ran the air battle and the silent Osa in unattended Unreal 5.8 games on
+the practice map with rendering disabled. The 380-second air battle recorded 5,207 sensor
+samples and 78 contact drops. The simulator credits an F-4E and AIM-7F at 286.250 seconds and
+the Osa's first missile at 340.850 seconds. The TV exercise recorded 147 optical samples and
+one drop. All 5,354 sensor samples, 5,725 total contact updates, 79 drops, 28 weapon events
+and three kills matched the standalone runs exactly over the same intervals. Both games exited
+successfully after rebuilding with the recorder header private to the recording subsystems.
+The logs still report Cesium metadata and remote tile errors and editor Python toolset errors.
+The checks cover the recorder and clock. Rendered scenery remains untested.
+
+The focused release run passed 127 tests covering engagement, damage, fighter behaviour, ground
+reports, perception, situation maps and review. All five recorder tests passed again after the
+local loss attribution change. The supplied ZU-23 example records both firing passes and links
+the loss to the recorded gun crew and its configured round.
 
 The 14-hour NATO seed 6 save replay recorded one combat loss with the new version field.
 Removing that field from a copy reproduced 32 additional parked losses at Dombas. Six-hour

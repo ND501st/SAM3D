@@ -7,6 +7,11 @@
 #include "SAM3D.h"
 #include "SimCoreIncludes.h"
 
+// Only the two recording subsystems need the concrete offline writer.
+THIRD_PARTY_INCLUDES_START
+#include "simcore/review.hpp"
+THIRD_PARTY_INCLUDES_END
+
 inline std::shared_ptr<simcore::review::Recorder> OpenSimReview(const char* Mode)
 {
 	const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Reviews")));

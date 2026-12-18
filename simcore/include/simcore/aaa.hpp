@@ -137,13 +137,17 @@ struct GunAim {
 };
 
 // The fire control's solution against an aircraft at `position` flying `velocity`, with the pass's errors.
-inline GunAim AimGun(const GunDef& g, const Vec3& muzzle, const Vec3& position, const Vec3& velocity, const PassErrors& e) {
+inline Vec3 GunMeasurement(const Vec3& muzzle, const Vec3& position, const PassErrors& e) {
     const Vec3 los = position - muzzle;
     const double range = los.Length();
     Vec3 right, up;
     const Vec3 u = range > 1e-9 ? los / range : Vec3{0.0, 0.0, 1.0};
     AcrossBasis(u, right, up);
-    const Vec3 measured = position + right * (e.across_rad * range) + up * (e.up_rad * range) + u * (e.range_share * range);
+    return position + right * (e.across_rad * range) + up * (e.up_rad * range) + u * (e.range_share * range);
+}
+
+inline GunAim AimGun(const GunDef& g, const Vec3& muzzle, const Vec3& position, const Vec3& velocity, const PassErrors& e) {
+    const Vec3 measured = GunMeasurement(muzzle, position, e);
     GunAim a;
     a.dir = fx::LeadAim(muzzle, measured, velocity + e.velocity_mps, g.muzzle_mps, g.drag_k, &a.tof_s);
     a.point = fx::RoundAt(muzzle, a.dir, g.Round(), a.tof_s).position;

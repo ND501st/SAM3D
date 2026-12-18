@@ -9,12 +9,13 @@
 #include <memory>
 #include <string>
 #include "simcore/review.hpp"
+#include "simcore/battery_link.hpp"
 #include "simcore/campaign/campaign_save.hpp"
 
 int main(int argc, char** argv) {
     using namespace simcore;
     if (argc < 5 || argc > 6 || std::filesystem::path(argv[4]).extension() != ".samlog") {
-        std::fprintf(stderr, "review_export DATA save|scenario INPUT OUTPUT.samlog [seconds]\n");
+        std::fprintf(stderr, "review_export DATA save|scenario|link INPUT OUTPUT.samlog [seconds]\n");
         return 2;
     }
     const std::string data = argv[1], mode = argv[2];
@@ -40,6 +41,22 @@ int main(int argc, char** argv) {
             return 1;
         }
         recorder->Frame(*war, true);
+    } else if (mode == "link") {
+        auto link = LoadBatteryLinkFile(argv[3], data, &error);
+        if (!link) {
+            std::fprintf(stderr, "%s\n", error.c_str());
+            return 1;
+        }
+        const auto sample = [&](bool force) {
+            recorder->SceneStep(link->Post(), "Post", 0.0, force);
+            recorder->SceneStep(link->Osa(), "Osa " + link->Callsign(), 0.0, force);
+        };
+        sample(true);
+        while (link->Time() < seconds && !link->Finished()) {
+            link->Step(0.05);
+            sample(false);
+        }
+        sample(true);
     } else if (mode == "scenario") {
         ScenarioDef def;
         ConsoleData console;

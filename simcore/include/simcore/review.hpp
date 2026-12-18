@@ -1,44 +1,11 @@
 // Offline diagnostics only. Never consulted by an officer or the player's instruments.
-// Append-only UTF-8 records. All coordinates are theatre ENU metres, all times game milliseconds.
 #pragma once
-#include <algorithm>
-#include <cmath>
-#include <cstdint>
-#include <filesystem>
-#include <fstream>
-#include <map>
-#include <memory>
-#include <set>
-#include <string>
-#include <utility>
-#include <vector>
-#include "simcore/air_war/campaign.hpp"
-#include "simcore/campaign/mission_session.hpp"
+#include "simcore/review_awareness.hpp"
 
 namespace simcore {
 namespace review {
 
-inline std::string Quote(const std::string& s) {
-    std::string out = "\"";
-    for (const unsigned char ch : s) {
-        if (ch == '"' || ch == '\\') out += '\\';
-        if (ch == '\n') out += "\\n";
-        else if (ch == '\t') out += "\\t";
-        else if (ch >= 32) out += static_cast<char>(ch);
-    }
-    return out + '"';
-}
-inline std::string N(double v) { return std::to_string(std::llround(v)); }
-inline std::string Pct(double v) { return N(100.0 * v) + "%"; }
-inline std::string Ms(double h) { return N(3600000.0 * h); }
-inline std::string XYZ(const Vec3& p) { return N(p.x) + "," + N(p.y) + "," + N(p.z); }
-inline std::string Wing(std::size_t k) { return "tail/" + std::to_string(k + 1); }
-inline std::string Raid(int id) { return "raid/" + std::to_string(id); }
-inline std::string Element(int id, std::size_t i) { return Raid(id) + "/" + std::to_string(i + 1); }
-
-class Recorder final : public airwar::ReviewObserver {
-    using War = airwar::AirCampaign;
-    using Package = airwar::Package;
+class Recorder final : public Awareness {
     using Plane = airwar::Airframe;
     using Duty = Plane::Duty;
     using Loss = Plane::Loss;
@@ -62,12 +29,13 @@ class Recorder final : public airwar::ReviewObserver {
         std::map<std::string, int> launches;
         std::map<int, std::string> targets;
         double next = -1.0, event_t = -1.0;
-        std::set<std::string> active;
+        std::set<std::string> active, down;
+        std::map<std::string, std::pair<int, std::string>> inflight;
     };
     std::ofstream out_;
-    bool begun_ = false, closed_ = false;
+    bool begun_ = false;
     std::string mode_;
-    std::map<std::string, std::string> last_, paths_;
+    std::map<std::string, std::string> last_;
     std::map<std::string, Vec3> pos_;
     std::map<std::string, Scene> scenes_;
     std::set<std::string> defined_;
@@ -77,7 +45,7 @@ class Recorder final : public airwar::ReviewObserver {
     std::vector<Vec3> places_;
     std::map<std::string, std::string> manoeuvres_;
     std::size_t journal_ = 0, plans_ = 0;
-    double end_ = 0.0, next_h_ = -1.0, flushed_ = -1.0, start_h_ = 0.0;
+    double end_ = 0.0, next_h_ = -1.0, flushed_ = -1.0;
     GeoPoint origin_{};
     std::string line_;
     std::size_t calls_ = 0, desk_ = 0;
@@ -136,7 +104,7 @@ class Recorder final : public airwar::ReviewObserver {
         }
     }
     std::set<std::string> down_;
-    void Row(const std::string& v) { if (!closed_) out_ << '[' << v << "]\n"; }
+    void Row(const std::string& v) override { if (!closed_) out_ << '[' << v << "]\n"; }
     void Header(const std::string& enemy, unsigned seed, double offset, const GeoPoint& origin, double h) {
         if (begun_) return;
         begun_ = true;
@@ -181,16 +149,6 @@ class Recorder final : public airwar::ReviewObserver {
             s += std::to_string(load[j]) + " " + airwar::GoodsNames[j];
         }
         return s;
-    }
-    static std::string Layer(airwar::ObjectKind k) {
-        using K = airwar::ObjectKind;
-        if (airwar::IsColumn(k)) return "freight";
-        if (k == K::Airfield) return "fields";
-        if (k == K::SamSite || k == K::Aaa || k == K::EwRadar) return "defence";
-        if (k == K::Troops) return "army";
-        if (k == K::Depot || k == K::MaterialsDepot || k == K::Port || k == K::RailJunction) return "depots";
-        if (k == K::Headquarters || k == K::CommandPost) return "command";
-        return "civil";
     }
     void Objects(const War& game, double h) {
         const auto& th = game.Data().theatre;
@@ -401,6 +359,7 @@ class Recorder final : public airwar::ReviewObserver {
             const auto& entry = log[journal_++];
             const std::string layer = entry.kind == "ground" ? "operations" : entry.kind == "logistics" ? "freight" :
                                       entry.kind == "intel" || entry.kind == "own_intel" ? "reports" : "orders";
+            if (entry.visible) Row("\"d\"," + Ms(entry.h) + ",\"own\"," + Quote(layer) + "," + Quote(entry.who) + "," + Quote(entry.text));
             Event(entry.h, layer, {}, entry.who + " · " + entry.kind, entry.text + (entry.visible ? "\nReported to our side" : ""));
         }
     }
@@ -440,6 +399,7 @@ public:
         Header(game.Data().faction.id, game.Seed(), game.Data().theatre.start_hour, game.Data().theatre.origin, h);
         if (!force && h + 1e-9 < next_h_) return;
         next_h_ = h + 1.0 / 60.0;
+        if (!staff_started_) Staff(game, h, {});
         Objects(game, h);
         Traffic(game, h);
         Ground(game, h);
@@ -713,10 +673,13 @@ public:
             if (channel == "Post") desk_ = 0;
         }
         Header("scenario", 0, 0.0, runner.Def().origin, offset_h);
+        Observer(channel + "/post", "own", channel, "station");
         const LocalFrame src(runner.Def().origin), dst(origin_);
         const auto project = [&](const Vec3& p) { return dst.GeodeticToEnu(src.EnuToGeodetic(p)); };
+        LocalContacts(runner, channel, project, offset_h);
         if (const auto* air = runner.AirRadio()) LocalRadio(scene, *air, channel, project, offset_h);
         const auto& log = runner.Log().Entries();
+        const auto first_log = scene.logs;
         for (; scene.logs < log.size(); ++scene.logs) {
             const auto& row = log[scene.logs];
             using Kind = DebriefEntry::Kind;
@@ -745,10 +708,76 @@ public:
             }
             for (; scene.kills < fight->Kills().size(); ++scene.kills) {
                 const auto& kill = fight->Kills()[scene.kills];
+                scene.down.insert(kill.target);
                 Event(offset_h + kill.t_s / 3600.0, "kills", channel + "/a/" + std::to_string(runner.TargetWorldId(kill.target)),
                       kill.target + " down · " + kill.weapon, kill.by + " · " + kill.shooter,
                       channel + "/a/" + std::to_string(runner.TargetWorldId(kill.shooter)), nullptr, "scene");
             }
+        }
+        // Only simulator adjudications can close a track as destroyed. Crew claims, silence on a net,
+        // a lost lock and an aircraft leaving the world are all insufficient. The air fight above owns
+        // its own kill credit, including its more precise weapon name.
+        const auto loss = [&](double when, const std::string& target, const std::string& by,
+                              const std::string& weapon, const std::string& shooter) {
+            const int n = runner.TargetWorldId(target);
+            if (n < 0 || runner.TargetAlive(target) || !scene.down.insert(target).second) return;
+            const auto id = channel + "/a/" + std::to_string(n);
+            // A network hit is mirrored into the other runner. Keep one loss in the ledger.
+            if (channel.rfind("Osa ", 0) == 0 && scenes_.count("Post") && scenes_.at("Post").down.count(target)) return;
+            const auto at = project(runner.TargetPosition(target));
+            Event(when, "kills", id, target + " down" + (weapon.empty() ? "" : " · " + weapon),
+                  by, shooter, &at, "scene");
+            force = true;
+        };
+        if (const auto* battery = runner.GetBatteryFire()) {
+            for (const auto& sh : battery->Shooters()) {
+                if (sh.external) continue;
+                auto& prev = scene.inflight[sh.callsign];
+                if (sh.hits == prev.first + 1 && !prev.second.empty()) {
+                    const auto& def = runner.Def();
+                    const auto& system = def.has_launcher_tuning ? def.launcher_tuning.system_id : def.tuning.system_id;
+                    loss(h, prev.second, "Launcher " + sh.callsign, system, channel + "/launcher/" + sh.callsign);
+                }
+                prev.first = sh.hits;
+                prev.second = sh.phase == BatteryFire::Phase::InFlight ? sh.target : "";
+            }
+        }
+        for (auto i = first_log; i < log.size(); ++i) {
+            const auto& row = log[i];
+            const double when = offset_h + row.time_s / 3600.0;
+            if (row.kind == DebriefEntry::Kind::Hit && row.detail.find("flies on") == std::string::npos) {
+                loss(when, row.what, channel + " · " + row.who, runner.Console().system_id, channel + "/post");
+            }
+            if (row.kind != DebriefEntry::Kind::Scenario || !row.who.empty()) continue;
+            if (row.detail == "flew into the ground") loss(when, row.what, "Terrain impact", {}, {});
+            // ScenarioRunner::DestroyTarget records this adjudication separately from spoken reports.
+            const std::string prefix = "destroyed by ";
+            if (row.detail.rfind(prefix, 0) != 0 || scene.down.count(row.what)) continue;
+            const auto by = row.detail.substr(prefix.size());
+            if (by == "its own warhead") continue;
+            if (channel == "Post" && runner.GetBatteryFire()) {
+                bool external = false;
+                for (const auto& peer : runner.GetBatteryFire()->Shooters())
+                    if (peer.callsign == by && peer.external) external = true;
+                if (external) continue;  // its own runner has the individual missile adjudication
+            }
+            const ScenarioNeighbour* site = nullptr;
+            for (const auto& nb : runner.Neighbours()) if (nb.name == by) {
+                if (site) { site = nullptr; break; }  // ambiguous attribution
+                site = &nb;
+            }
+            std::string source, weapon;
+            if (site) {
+                weapon = site->system;
+                const auto* waves = runner.Def().waves.get();
+                if (waves && waves->has_damage && !site->fights) {
+                    if (const auto* gun = waves->aaa.Gun(site->system)) {
+                        weapon = gun->munition;
+                        source = channel + "/gun/" + site->id;
+                    } else if (const auto* m = waves->aaa.munitions.Resolve(site->system)) weapon = m->id;
+                }
+            }
+            loss(when, row.what, by, weapon, source);
         }
         const auto& world = runner.GetWorld();
         const auto& events = runner.StepEvents();
@@ -759,6 +788,7 @@ public:
             const auto tid = channel + "/a/" + std::to_string(ev.aircraft_id);
             const auto mid = channel + "/m/" + std::to_string(ev.missile_id);
             const bool hit = ev.type == EventType::AircraftDestroyed;
+            if (hit && scene.targets.count(ev.aircraft_id)) scene.down.insert(scene.targets.at(ev.aircraft_id));
             const auto* plane = world.FindAircraft(ev.aircraft_id);
             Vec3 at = plane ? project(plane->position) : Vec3{};
             Event(offset_h + ev.time_s / 3600.0, hit ? "kills" : "missiles", hit ? tid : mid, verbs[static_cast<int>(ev.type)],
@@ -778,8 +808,13 @@ public:
         };
         for (const auto& target : runner.Def().targets) {
             const int id = runner.TargetWorldId(target.id);
-            if (id < 0 || scene.targets.count(id)) continue;
-            scene.targets[id] = target.id;
+            if (id < 0) continue;
+            scene.targets.emplace(id, target.id);
+            if (scene.down.count(target.id) && scene.active.count(channel + "/a/" + std::to_string(id))) {
+                const auto key = channel + "/a/" + std::to_string(id);
+                State(h, key, project(runner.TargetPosition(target.id)), "Destroyed", 0.0);
+                scene.active.erase(key);
+            }
         }
         for (const auto& a : world.AircraftList()) {
             if (!a.alive) continue;
@@ -825,7 +860,15 @@ public:
         for (const auto& m : runner.MoversInView())
             unit("road/" + std::to_string(m.id), "vehicles", m.enemy ? "enemy" : "own", m.model, m.position,
                  m.moving ? "Moving" : "Halted", m.mover + " · " + m.kind);
-        unit("post", "vehicles", "own", channel, runner.Def().unit_position, "Station", "Session reference");
+        if (runner.Def().waves && runner.Def().waves->has_damage) {
+            for (const auto& nb : runner.Neighbours()) {
+                const auto* gun = runner.Def().waves->aaa.Gun(nb.system);
+                if (!gun || nb.fights) continue;
+                unit("gun/" + nb.id, "defence", "own", nb.name.empty() ? nb.id : nb.name,
+                     runner.GroundEnu(nb.position.x, nb.position.y), "Deployed", nb.id + " · " + nb.system + " · " + gun->fire_control);
+            }
+        }
+        unit("post", "vehicles", "own", channel, runner.UnitPosition(), "Station", "Session reference");
         for (const auto& id : scene.active) if (!active.count(id)) State(h, id, pos_[id], "Exited", 0.0);
         scene.active = std::move(active);
         Mark(h);
@@ -862,13 +905,14 @@ public:
     void SessionStep(campaign::MissionSession& session, bool force = false) {
         const double offset = session.Packages() ? session.Packages()->HourOf(0.0) : 0.0;
         SceneStep(session.Runner(), "Post", offset, force);
+        PostMaps(session, force);
         if (const auto* air = session.Runner().AirRadio()) {
             const LocalFrame src(session.Runner().Def().origin), dst(origin_);
             const auto project = [&](const Vec3& p) { return dst.GeodeticToEnu(src.EnuToGeodetic(p)); };
             const auto& reports = session.Desk().Log();
             while (desk_ < reports.size()) LocalRadio(scenes_["Post"], *air, "Post", project, offset, &reports[desk_++]);
         }
-        if (session.Osa()) SceneStep(*session.Osa(), "Osa", offset, force);
+        if (session.Osa()) SceneStep(*session.Osa(), "Osa " + session.OsaCallsign(), offset, force);
     }
 };
 }  // namespace review

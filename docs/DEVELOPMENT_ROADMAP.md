@@ -4,6 +4,7 @@
 transport, industrial output, repair, flying fields and reported movements. The first five stages
 have a campaign implementation. [Offline campaign review](campaign/14_REVIEW.md) now covers the
 four 14-day balance runs, headless and local recording, replay from saves and Unreal capture.
+It includes the two staff pictures, individual observers, contact histories, sensor paths and linked battery playback.
 Runway denial and direct parking damage have separate accounting in new games. The dispatch
 hold record is in place. Shared local equipment, duty-brief delivery, detailed airfield scenery
 and full-length played campaigns remain open. Preserve the saved theatre and parking rule.

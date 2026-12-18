@@ -19097,6 +19097,22 @@ public:
     // The guns' rounds and shells fired, the rounds that struck, the shells burst (aaa.hpp), and how often an aircraft's
     // damage rose to each level short of destroyed ("light", "moderate", "heavy": damage.hpp), so many times.
     int DefenceRoundsFired() const { return nb_rounds_fired_; }
+    // Replay only. Return the layer's present estimate during a simulated gun pass, with the same
+    // errors used by AimGun. The coarse kill-chance model has no such sight picture.
+    bool ReviewGunPass(std::size_t j, std::string& target, Vec3& measured) const {
+        if (j >= nb_defence_.size() || j >= def_.neighbours.size() || !def_.waves || !def_.waves->has_damage) return false;
+        const auto& pass = nb_defence_[j];
+        if (!pass.passing || time_ >= pass.pass_end_s || pass.pass_target >= def_.targets.size()) return false;
+        const auto& nb = def_.neighbours[j];
+        const auto* gun = def_.waves->aaa.Gun(nb.system);
+        const auto* fc = gun ? def_.waves->aaa.Control(gun->fire_control) : nullptr;
+        const auto& id = def_.targets[pass.pass_target].id;
+        if (!fc || !TargetAlive(id)) return false;
+        const auto muzzle = GroundEnu(nb.position.x, nb.position.y) + Vec3{0.0, 0.0, kGunMuzzleUpM};
+        measured = GunMeasurement(muzzle, TargetPosition(id), Corrected(pass.errors, *fc, time_ - pass.pass_start_s));
+        target = id;
+        return true;
+    }
     int DefenceRoundHits() const { return nb_round_hits_; }
     int DefenceShellBursts() const { return nb_shell_bursts_; }
     int DefenceDamaged(const std::string& level) const {

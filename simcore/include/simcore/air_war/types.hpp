@@ -491,7 +491,8 @@ inline double DistanceToLine(const std::vector<Vec3>& line, const Vec3& p) {
 }
 
 // Length of the part of segment a-b inside a circle (centre c, radius r), horizontal.
-inline double ChordInCircle2d(const Vec3& a, const Vec3& b, const Vec3& c, double r) {
+inline double ChordInCircle2d(const Vec3& a, const Vec3& b, const Vec3& c, double r,
+                              double* enter = nullptr, double* leave = nullptr) {
     const double dx = b.x - a.x, dy = b.y - a.y;
     const double fx = a.x - c.x, fy = a.y - c.y;
     const double qa = dx * dx + dy * dy;
@@ -505,6 +506,8 @@ inline double ChordInCircle2d(const Vec3& a, const Vec3& b, const Vec3& c, doubl
     double t1 = (-qb + s) / (2.0 * qa);
     t0 = Clamp01(t0);
     t1 = Clamp01(t1);
+    if (enter) *enter = t0;
+    if (leave) *leave = t1;
     return t1 > t0 ? (t1 - t0) * std::sqrt(qa) : 0.0;
 }
 

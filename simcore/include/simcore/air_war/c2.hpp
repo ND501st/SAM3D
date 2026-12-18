@@ -287,6 +287,7 @@ struct C2Context {
     // The planner's on-call builder (Planner::OnCall): a package from the pool, its first aircraft up at takeoff_h.
     std::function<bool(MissionKind, const IntelEntry&, const AlertPool&, double, Package&)> on_call;
     std::function<void(Package&)> launch;                       // a new package into the campaign
+    std::function<void(const C2Message&, bool)> review{};  // report at observation and accepted delivery
     std::function<void(const IntelReport&)> intel;              // into the enemy's picture
     std::function<const IntelEntry*(const std::string&)> believed;  // the enemy's picture of an object
     std::function<void(const std::string&, const std::string&, const std::string&, bool)> log;  // kind, who, text, visible
@@ -677,6 +678,7 @@ public:
                 ++stats_.to_alternate;
                 continue;
             }
+            if (c.review) c.review(m, true);
             Handle(m, c);
         }
     }
@@ -1130,6 +1132,7 @@ private:
         m.source_known = from_at != nullptr || sender >= 0;
         if (m.source_known) m.source_at = from_at ? *from_at : posts_[static_cast<std::size_t>(sender)].at;
         m.listen_area = c.battery;
+        if (c.review) c.review(m, false);
         log_.push_back(m);
         if (m.package_id >= 0) calls_[m.package_id].push_back(m);
         if (m.lost) {

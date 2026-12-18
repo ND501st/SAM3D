@@ -32,12 +32,19 @@ namespace simcore {
 namespace airwar {
 
 class AirCampaign;
+struct ObservedRaid;
+struct C2Message;
 struct PackageRun;
 
 // Optional synchronous observations of committed steps. No game state or random draws flow back.
 struct ReviewObserver {
     virtual ~ReviewObserver() = default;
     virtual void Frame(const AirCampaign& game, bool force) = 0;
+    virtual void Staff(const AirCampaign&, double, const std::vector<IntelReport>&) {}
+    virtual void Message(const C2Message&, bool) {}
+    virtual void Warning(const ObservedRaid&, double) {}
+    virtual void GroundReport(const AirCampaign&, double, bool, std::size_t) {}
+    virtual void Coverage(const Package&, std::size_t, const TheatreObject&, const RoutePoint&, const RoutePoint&, double, double) {}
     virtual void Leg(const Package& p, const PackageRun& run, std::size_t flight, std::size_t point,
                      std::size_t events, std::size_t damage, std::size_t losses, std::size_t missiles, bool released) = 0;
     virtual void Weapons(const Package& p, std::size_t flight, const ObjectState& site, double h, int rounds, bool incoming) = 0;
@@ -625,6 +632,7 @@ private:
         const int fighter_leg = FighterLeg(fl.route);
         const bool masked = run.on_ground && c.ground != nullptr && (fl.profile == Profile::Low || a->helicopter);
         const std::vector<LegPiece> pieces = ResolvedPieces(r0, r1, c);
+        std::vector<std::pair<double, double>> spans;
         for (std::size_t pi = 0; pi < pieces.size(); ++pi) {
             const LegPiece& piece = pieces[pi];
             const Vec3 p0 = piece.a <= 0.0 ? r0.pos : r0.pos + (r1.pos - r0.pos) * piece.a;
@@ -636,15 +644,25 @@ private:
                 if (!c.skip_defence.empty() && def.id == c.skip_defence) continue;
                 if (st.missiles == 0 || (c.rear && def.defence.missiles > 0 && st.supply <= 0.0)) continue;
                 if (def.defence.max_target_mps > 0.0 && a->cruise_mps > def.defence.max_target_mps) continue;  // too fast for it
-                double chord = ChordInCircle2d(p0, p1, st.pos, def.defence.radius_m);
+                double enter = 0.0, leave = 0.0;
+                double chord = ChordInCircle2d(p0, p1, st.pos, def.defence.radius_m, &enter, &leave);
+                // Preserve the actual visible parts before adjacent legs are combined into a single engagement.
+                const bool watch = c.review && chord > 0.0 && alive > 0 && !(def.defence.radar && def.player && c.posture->fight_silent);
+                if (watch) {
+                    spans.clear();
+                    if (!run.routed || !masked) spans.emplace_back(enter, leave);
+                }
                 double arm_dist = -1.0;
+                if (run.routed && chord > 0.0 && masked) {
+                    chord = c.ground->Seen(def.id, st.pos, def.defence.radius_m, p0, p1, r0.agl_m + (r1.agl_m - r0.agl_m) * piece.a,
+                                               r0.agl_m + (r1.agl_m - r0.agl_m) * piece.b, true, nullptr, watch ? &spans : nullptr);
+                }
+                if (watch) for (const auto& span : spans)
+                    c.review->Coverage(p, oi, def, r0, r1, piece.a + span.first * (piece.b - piece.a),
+                                       piece.a + span.second * (piece.b - piece.a));
                 if (run.routed) {
                     double& pending = run.pending[oi][oj];
                     double& pending_dist = run.pending_dist[oi][oj];
-                    if (chord > 0.0 && masked) {
-                        chord = c.ground->Seen(def.id, st.pos, def.defence.radius_m, p0, p1, r0.agl_m + (r1.agl_m - r0.agl_m) * piece.a,
-                                               r0.agl_m + (r1.agl_m - r0.agl_m) * piece.b, true);
-                    }
                     if (chord > 0.0) {
                         const double dist = SegmentDistance2d(st.pos, p0, p1);
                         // The pass goes on into the next leg: one engagement for the whole pass, where it ends.

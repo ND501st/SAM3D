@@ -1398,12 +1398,13 @@ private:
             if (ground_on_) TroopsBrought();
             for (const std::string& ev : events) Log("logistics", "our side", ev, false);
         }
-        Deliver();
+        const auto arrived = Deliver();
         if (ground_on_) {
             TroopsSupply();  // the stocks as the units' supply, for the hour's combat (F3.7)
             StepGround(t1);  // after the hour's air results, before the next plan reads the line (F3.3)
             TroopsSync();    // the tied troops from their units; overrun, escapes and the FSCL on the line moved (F3.7)
         }
+        if (review_) review_->Staff(*this, t1, arrived);
         SeenOnTheMarch(t0, t1);
         now_h_ = t1;
         if (marching_ && now_h_ + 1e-9 >= march_until_h_) {  // the march's end: at the new position
@@ -1459,11 +1460,11 @@ private:
         return player_missions_today_ < static_cast<int>(t.Get("pacing.max_per_day") + 0.5);
     }
 
-    void Deliver() {
+    std::vector<IntelReport> Deliver() {
         const Officer* io = staff_.HolderPtr(StaffRole::Intelligence);
         const double skill = Clamp01(data_.faction.intel.analyst_skill * 0.5 +
                                      0.5 * (io != nullptr ? io->Effective(io->def.skills.intelligence) : 0.4));
-        intel_.Deliver(now_h_ + 1.0, skill);
+        auto arrived = intel_.Deliver(now_h_ + 1.0, skill);
         // The truth comes out: something the pilots claimed destroyed is seen working again. The intelligence officer
         // and the planner lose face; the commander trusts claims less from now on.
         for (const std::string& key : intel_.resurrected) {
@@ -1487,6 +1488,7 @@ private:
             }
         }
         intel_.repaired.clear();
+        return arrived;
     }
 
     // The player's crew gets better as it fights (pillar 5: skill from the player's progression): every three aircraft
@@ -2072,6 +2074,7 @@ private:
             if (TouchesPlayer(p)) player_candidates_.insert(idx);
             on_call_.insert(p.id);
         };
+        if (review_) c.review = [this](const C2Message& msg, bool delivered) { review_->Message(msg, delivered); };
         c.intel = [this](const IntelReport& r) { intel_.Queue(r); };
         c.believed = [this](const std::string& key) -> const IntelEntry* { return key.empty() ? nullptr : intel_.Find(key); };
         c.log = [this](const std::string& kind, const std::string& who, const std::string& text, bool visible) { Log(kind, who, text, visible); };
@@ -3176,6 +3179,9 @@ private:
         env.intel = &intel_;  // the enemy's air sightings of our troops, for its picture of our side (F3.5)
         // The player's battery's sector: U1 there and either side (F3.6).
         if (player_ >= 0) env.player_sector = front_line_.SectorOf(truth_[static_cast<std::size_t>(player_)].pos);
+        if (review_) env.review = [this](double h, bool ours, std::size_t index) {
+            review_->GroundReport(*this, h, ours, index);
+        };
         ground_war_.Step(t1, env, front_line_);
         if (ground_war_.Log().empty()) return;
         if (!ground_war_.Profiling()) {
@@ -3983,6 +3989,7 @@ private:
             r.package = p.id;
             const double gap_h = DoubleTapGapH(observed_, r, kDoubleTapWithinH);
             observed_.push_back(r);
+            if (review_) review_->Warning(r, now_h_);
             if (gap_h >= 0.0) {
                 ++patterns_.double_taps;
                 patterns_.double_tap_gap_h = std::max(patterns_.double_tap_gap_h, gap_h);

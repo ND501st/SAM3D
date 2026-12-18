@@ -25,7 +25,7 @@ async function run() {
         return {mode:log.m[5], count:losses.length, events:log.events.length,
                 unique:new Set(losses.map(e => e[3])).size, start:log.start, end:log.end};
       });
-      console.log(i+1, meta.mode, meta.events, "events", meta.count, "aircraft losses");
+      console.log(i+1, meta.mode, meta.events, "events", meta.count, "Pannonian campaign aircraft losses");
       assert.equal(meta.count, meta.unique);
       const position = await page.evaluate(() => [cx,cy,z,now]);
       await page.uncheck("#mix");

@@ -24,12 +24,12 @@ const H=3600000, D=24*H, mint='#68decf', red='#ff857a', gold='#f6c274', blue='#8
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const pad=n=>String(Math.floor(n)).padStart(2,'0');
 const faction={nato:'NATO',warsaw_pact:'Warsaw Pact',rebels:'Rebels',neutral:'Neutral',scenario:'Local action',world:'World'};
-const runNames={'unreal':'Unreal · Practice map','import':'Imported save · 14 hours','radio':'Local · Intercepts','scene':'Local · Air battle','ew':'Local · Radar jamming','played':'Headless · Battery 21',
+const runNames={'optics':'Local · Osa TV sight','guns':'Local · Gun crews','pu12m battery':'Local · PU-12M and launchers','osa battery fight':'Local · Osa radar','linked':'Linked · PU-12M and Osa 21','unreal':'Unreal · Air battle','unreal-tv':'Unreal · Osa TV sight','import':'Imported save · 14 hours','radio':'Local · Intercepts','scene':'Local · Air battle','ew':'Local · Radar jamming','played':'Headless · Battery 21',
   'new-nato-6':'NATO · Revised','new-warsaw pact-6':'Warsaw Pact · Revised',
   'new-neutral-6':'Neutral · Revised','new-rebels-6':'Rebels · Revised',
   'baseline-nato':'NATO · Original','baseline-pact':'Warsaw Pact · Original'};
 const labels={
-  jamming:'Jamming',intercepts:'Intercepts',elint:'Emissions',signals:'Signal paths',notices:'Notifications',
+  sensors:'Show lines',unselected:'Unselected units',contacts:'Contact changes',outlines:'Contact outlines',jamming:'Jamming',intercepts:'Intercepts',elint:'Emissions',signals:'Signal paths',notices:'Notifications',
   own:'Pannonia',enemy:'Opponent',scene:'Local / unknown',terrain:'Geography',roads:'Roads',rail:'Railways',
   water:'Waterways',pipe:'Pipelines',towns:'Settlements',front:'Front line',routes:'Supply routes',
   fields:'Airfields',fleet:'Pannonian aircraft',air:'Enemy flights',army:'Ground assets',formations:'Formations',
@@ -48,6 +48,7 @@ function upper(rows,t){
 }
 async function parseLog(stream,ticket){
   const objects=new Map(), events=[], front=[], routes=new Map(), tracks=new Map();
+  const knowledge=[];
   let m, heartbeat, end, row=0, start=0;
   const read=(line,tail=false)=>{
     if(!line)return;
@@ -65,6 +66,7 @@ async function parseLog(stream,ticket){
       case 'r':if(!routes.has(id))routes.set(id,[]);routes.get(id).push(a);break;
       case 't':heartbeat=t;break;
       case 'end':end=t;break;
+      case 'k':case 'l':case 'v':case 'd':case 'b':case 'i':case 'q':knowledge.push(a);break;
       default:throw Error('Unknown record at row '+row);
     }
   }
@@ -92,7 +94,7 @@ async function parseLog(stream,ticket){
   // Keep their own timestamps, without backfilling positions from the first observed frame.
   for(const event of events)start=Math.min(start,event[1]);
   const scene=!front.length && !objects.has('stores');
-  return {m,start,end:finish,partial:end==null,scene,objects,events:events.filter(a=>a[1]>=start&&a[1]<=finish).sort(byTime),
+  return {m,start,end:finish,partial:end==null,scene,objects,knowledge,events:events.filter(a=>a[1]>=start&&a[1]<=finish).sort(byTime),
           front:front.sort(byTime),routes};
 }
 let log, now=0, span=0, left=0, playing=false, selected='', focusEvent=null, tab='events', cause='', matches=[], items=[];
@@ -102,14 +104,14 @@ let cx=0,cy=0,z=1,fitZoom=1,follow=false, hits=[];
 const isOn=k=>!disabled.has(k);
 const name=id=>log.objects.get(id)?.name||id;
 const isDead=s=>['Lost','Destroyed','Overrun'].includes(s[6]);
-const inactive=s=>['Exited','Aborted','Dormant'].includes(s[6]);
+const inactive=s=>['Exited','Aborted','Dormant','Contact lost'].includes(s[6]);
 const views=new Set();
 const signals=new Set(['intercepts','jamming','elint','radio']);
 const mapLayers={
   air:['fields','fleet','air','defence','missiles','localAir'],
   ground:['army','formations','regiments','vehicles','command'],
   logistics:['depots','freight','civil','fields'],
-  signals:[]
+  signals:['elint']
 };
 const eventLayers={
   air:['sorties','service','missiles','weapons','plans'],
@@ -119,13 +121,19 @@ const eventLayers={
 };
 const topic=k=>!views.size||views.has(k);
 function visible(o){
-  return !o||isOn(o.side)&&isOn(o.layer)&&(!views.size||[...views].some(k=>mapLayers[k].includes(o.layer)));
+  if(!o)return true;
+  if(!isOn(o.side)||!isOn(o.layer))return false;
+  if(!views.size||[...views].some(k=>mapLayers[k].includes(o.layer)))return true;
+  if(views.has('air')&&o.layer==='vehicles'&&(o.id.includes('/launcher/')||o.id.endsWith('/post')||
+     recording.observers.get(o.id)?.sensor))return true;
+  return views.has('signals')&&o.plot&&/ELINT|RWR|radio intercept/i.test(o.kind);
 }
 function relevant(e){
   if(!views.size)return true;
   const a=log.objects.get(e[3]), b=log.objects.get(e[6]);
   for(const k of views){
     if(eventLayers[k].includes(e[2]))return true;
+    if(k==='signals'&&e[2]==='contacts'&&/ELINT|RWR|radio intercept/i.test(e[5]))return true;
     if(signals.has(e[2])||k==='signals')continue;
     const layers=mapLayers[k];
     if(layers.includes(a?.layer)||layers.includes(b?.layer))return true;
@@ -134,7 +142,9 @@ function relevant(e){
 }
 const standardKey=$('key').innerHTML;
 function paintViews(){
-  $('key').innerHTML=views.size===1&&views.has('signals')?
+  $('key').innerHTML=log?.obs||log?.side?
+    '<span>● Pannonia</span><span>◆ Opponent</span><span style="color:#c5b2ff">◇ Unclassified</span><span style="color:#adc9d0">◌ Report</span>':
+    views.size===1&&views.has('signals')?
     '<span style="color:#8cbfff">→ Message</span><span style="color:#c6a4ff">┄ Intercept</span><span>→ Jamming</span>':standardKey;
   document.querySelectorAll('[data-view]').forEach(b=>{
     const on=b.dataset.view==='all'?!views.size:views.has(b.dataset.view);
@@ -154,14 +164,14 @@ document.querySelectorAll('[data-view]').forEach(b=>b.onclick=e=>{
 });
 paintViews();
 const coord=(x,y)=> (x/1000).toFixed(2)+' E   '+(y/1000).toFixed(2)+' N  km';
-function clock(t,brief=false){
+function clock(t,brief=false,precise=false){
   if(t<0){
     const dt=Math.abs(Math.round(t));
     return 'T−'+pad(dt/H)+':'+pad(dt%H/60000)+(brief?'':':'+pad(dt%60000/1000));
   }
   const value=Math.round(t)+log.m[4], hr=value% D;
   return (log.scene?'':'D'+pad(1+value/D)+' ')+pad(hr/H)+':'+pad(hr%H/60000)+
-    (brief?'':':'+pad(hr%60000/1000)+(span<=60000?'.'+String(value%1000).padStart(3,'0'):''));
+    (brief?'':':'+pad(hr%60000/1000)+(precise||span<=60000?'.'+String(value%1000).padStart(3,'0'):''));
 }
 // Animate a known convoy movement only along the recorded route. Never bridge a hold,
 // a route replacement or a gap in the hourly snapshots with a straight line.
@@ -205,7 +215,7 @@ function freightPosition(a,b,t){
 function sample(o,t=now){
   if(!o)return;
   const n=upper(o.states,t), s=o.states[n-1], b=o.states[n];
-  if(s && o.layer==='freight' && t!==s[1])return freightPosition(s,b,t);
+  if(s && !o.plot&&!o.self&&o.layer==='freight' && t!==s[1])return freightPosition(s,b,t);
   if(!s || !s[10] || !b?.[10] || b[1]>log.end || b[1]===s[1] || isDead(s) || inactive(s))return s;
   const p=s.slice(), f=(t-s[1])/(b[1]-s[1]);
   for(let k=3;k<=5;k++)p[k]+=f*(b[k]-s[k]);
@@ -220,7 +230,7 @@ function color(o){
   return o?.side==='enemy'?red:o?.layer==='freight'?gold:o?.side==='scene'?'#c5b2ff':
     o?.layer==='civil'?'#a1b5c3':o?.layer==='depots'?'#bba4f6':mint;
 }
-const eventColor=k=>k==='jamming'?gold:signals.has(k)?'#c6a4ff':['kills','damage'].includes(k)?red:['freight','weapons','missiles'].includes(k)?gold:
+const eventColor=k=>k==='contacts'?'#91afbd':k==='jamming'?gold:signals.has(k)?'#c6a4ff':['kills','damage'].includes(k)?red:['freight','weapons','missiles'].includes(k)?gold:
   ['plans','orders','operations'].includes(k)?'#c3acff':blue;
 function filterPanel(){
   const box=$('filters');
@@ -232,7 +242,8 @@ function filterPanel(){
       const id=events?'log/'+k:k, label=el('label',list);
       const cb=el('input',label);cb.type='checkbox';cb.checked=isOn(id);
       cb.onchange=()=>{if(cb.checked)disabled.delete(id);else disabled.add(id);refresh()};
-      el('span',label,caption(k));
+      if(k.startsWith('sense/'))swatch(label,k.slice(6),false);
+      else el('span',label,caption(k));
     }
   };
   button(box,'Show all',()=>{disabled.clear();views.clear();paintViews();filterPanel();refresh()});
@@ -240,7 +251,8 @@ function filterPanel(){
   button(box,'Hide events',()=>{for(const k of matrix)disabled.add('log/'+k);filterPanel();refresh()});
   group('Sides',['own','enemy','scene']);
   group('Map symbols',[...new Set([...log.objects.values()].map(o=>o.layer))].filter(k=>k!=='plans').sort());
-  group('Display',['signals','notices','lost','activity','trails','names','group','front','routes']);
+  if(recording.sensors.length)group('Sensor lines',['sensors','unselected',...Object.keys(sensorStyle).map(k=>'sense/'+k)]);
+  group('Display',['outlines','signals','notices','lost','activity','trails','names','group','front','routes']);
   if(!log.scene)group('Base map',['terrain','water','towns','roads','rail','pipe']);
   group('Timeline and log',matrix,true);
 }
@@ -261,7 +273,15 @@ async function loadRecording(i){
     if(typeof data==='string'||/\.gz$/i.test(blob.name))stream=stream.pipeThrough(new DecompressionStream('gzip'));
     const next=await parseLog(stream,ticket);
     if(ticket!==version)return;
-    log=next;
+    log=recording=next;perspective='';pictureLimit=-1;
+    span=Math.max(1,log.end-log.m[6]);
+    indexAwareness(log,log.knowledge);delete log.knowledge;
+    followEye=false;
+    $('perspective').hidden=!log.aware;
+    $('perspective').classList.remove('active');
+    $('povName').textContent='Objective truth';
+    $('mode').hidden=$('tip').hidden=true;
+    document.querySelector('[data-tab="losses"]').hidden=false;
     $('intro').hidden=true;
     $('meta').textContent=log.m[5]+'  /  '+(faction[log.m[2]]||log.m[2])+(log.scene?'':'  /  Seed '+log.m[3])+(log.partial?'  /  Partial':'');
     const duration=log.end-log.m[6], history=log.end-log.start;
@@ -270,13 +290,18 @@ async function loadRecording(i){
     options('window',[...full,...[ [D,'24 hours'],[6*H,'6 hours'],[H,'1 hour'],[300000,'5 min'],[60000,'1 min'],[10000,'10 sec'],[1000,'1 sec'] ].filter(a=>a[0]<duration)],span);
     options('speed',[.1,.25,.5,1,2,5,10,30,60,300,900,1800,3600,7200,21600].map(s=>[s,s+'×']),duration>D?1800:duration>300000?5:1);
     matrix=[...new Set(log.events.map(e=>e[2]))].sort();
+    if(log.changes.length)matrix.push('contacts');
     previousView=null;views.clear();paintViews();disabled=new Set(['routes']);selected='';follow=false;focusEvent=null;cause='';
     const losses=log.events.filter(e=>e[2]==='kills' && e[3].startsWith('tail/'));
     const interference=log.scene&&log.events.find(e=>e[2]==='jamming'&&e[11]?.[1][1]!=null);
     const intercept=log.scene&&log.events.find(e=>e[2]==='intercepts'&&e[11]?.[2][1]!=null);
     const first=intercept||log.events.find(e=>e[2]==='kills')||interference||log.events.find(e=>e[2]==='weapons');
-    now=losses.find(e=>e[10].includes('parking'))?.[1]??first?.[1]??(log.m[6]+Math.round(duration*.25));
+    const demoStart={optics:'optic','unreal-tv':'optic',guns:'eye'}[library[i]?.[0]];
+    const demo=demoStart&&log.sensors.find(o=>o.states[0][11][19]===demoStart&&
+      (demoStart==='optic'||o.observer.includes('/gun/')));
+    now=demo?.states[0][1]??losses.find(e=>e[10].includes('parking'))?.[1]??first?.[1]??(log.m[6]+Math.round(duration*.25));
     filterPanel();fitMap();setTab(losses.length?'losses':'events',intercept?'intercepts':interference?'jamming':undefined);
+    if(demo)frameSensorExample(demo);
   }catch(e){$('intro').textContent=e.message; console.error(e)}
 }
 function choose(i){
@@ -295,6 +320,32 @@ $('file').onchange=e=>{files(e.target.files);e.target.value=''};
 window.ondragover=e=>e.preventDefault();
 window.ondrop=e=>{e.preventDefault();files(e.dataTransfer.files)};
 $('help').onclick=()=>$('guide').showModal();
+$('clock').onclick=()=>{
+  if(!log)return;
+  pause();
+  $('timeHint').textContent=(log.scene?'':'Day and ')+'HH:MM:SS · optional milliseconds';
+  $('timeInput').value=clock(now,false,true).replace('−','-');
+  $('timeBounds').textContent=clock(log.start)+'   –   '+clock(log.end);
+  $('goTime').showModal();$('timeInput').select();
+};
+$('closeTime').onclick=()=>$('goTime').close();
+$('timeForm').onsubmit=e=>{
+  e.preventDefault();
+  const text=$('timeInput').value.trim();
+  const parts=/^(?:D(\d+)\s+|T?[-−])?(\d+):([0-5]?\d)(?::([0-5]?\d)(?:\.(\d{1,3}))?)?$/i.exec(text);
+  if(parts){
+    const [,day,h,m,s=0,ms='']=parts;
+    const negative=/^T?[-−]/i.test(text);
+    const dayStart=day?(+day-1)*D:Math.max(0,Math.floor((now+log.m[4])/D))*D;
+    const value=+h*H + +m*60000 + +s*1000 + +ms.padEnd(3,'0');
+    const t=negative?-value:(log.scene?0:dayStart)+value-log.m[4];
+    if(!(log.scene&&day)&&(!day||+day>0)&&(negative||log.scene||+h<24)&&t>=log.start&&t<=log.end){
+      $('goTime').close();seek(t,true);return;
+    }
+  }
+  $('timeBounds').textContent='Enter a time from '+clock(log.start)+' to '+clock(log.end);
+  $('timeInput').select();
+};
 $('dismiss').onclick=()=>$('guide').close();
 $('layers').onclick=()=>{if(log)$('filters').hidden=!$('filters').hidden};
 $('panel').onclick=()=>{$('sidebar').hidden=!$('sidebar').hidden};
@@ -321,12 +372,20 @@ document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>setTab(b.datase
 $('scope').onchange=$('search').oninput=()=>{cause='';if(tab==='inspect')clearSelection();refresh()};
 function clearSelection(){selected='';focusEvent=null;follow=false}
 function related(e,id){
-  return id && (e[3]===id||e[6]===id||log.objects.get(e[3])?.parent===id);
+  const eye=recording.observers.get(id)?.sensor;
+  return id && (e[3]===id||e[6]===id||eye&&e[6]===eye||log.objects.get(e[3])?.parent===id||
+    knownView()&&e[2]==='contacts'&&[id,eye].filter(Boolean).includes(log.objects.get(e[3])?.observer));
 }
 function refresh(){
   if(!log)return;
   const q=$('search').value.toLowerCase().trim(), k=$('scope').value;
-  const filter=log.events.filter(e=>{
+  syncPicture();
+  const auxiliary=!knownView()&&log.changes.length;
+  const events=auxiliary&&tab==='events'&&k==='contacts'?log.changes:
+    auxiliary&&tab==='inspect'&&selected?[...log.events,...log.changes].sort(byTime):log.events;
+  const filter=events.filter(e=>{
+    if(knownView()&&e[1]>now)return false;
+    if(knownView()&&!log.obs&&tab==='events'&&k==='all'&&e.quiet&&!q)return false;
     if(!relevant(e)||!isOn('log/'+e[2])||!isOn(log.objects.get(e[3])?.side))return false;
     if(tab==='losses'&&(e[2]!=='kills'||k!=='all'&&k!==lossGroup(e)))return false;
     if(tab==='events'&&k!=='all'&&k!==e[2])return false;
@@ -336,7 +395,7 @@ function refresh(){
   if(tab==='losses')drawBreakdown(filter);
   matches=cause?filter.filter(e=>e[10]===cause):filter;
   if(tab==='inspect'&&!selected&&!focusEvent){
-    items=[...log.objects.values()].filter(o=>visible(o)&&(k==='all'||o.layer===k)&&
+    items=[...log.objects.values()].filter(o=>visible(o)&&(!knownView()||sample(o)&&!inactive(sample(o)))&&(k==='all'||o.layer===k)&&
       (!q||[o.name,o.kind,o.id,o.parent].join(' ').toLowerCase().includes(q))).sort((a,b)=>a.name.localeCompare(b.name));
   }else items=matches;
   current=null;
@@ -365,11 +424,12 @@ function inspect(id,event=null,centre=true){
   pause();clearSelection();selected=id;focusEvent=event;
   if(event)now=event[1];
   const obj=log.objects.get(id);
-  if(!event && obj?.states.length && now<obj.states[0][1])now=Math.min(log.end,obj.states[0][1]);
+  if(!knownView()&&!event && obj?.states.length && now<obj.states[0][1])now=Math.min(log.end,obj.states[0][1]);
   const s=sample(obj);
   const x=event?.[7]??s?.[3], y=event?.[8]??s?.[4];
   if(centre && x!=null){cx=x;cy=y}
-  if(centre && s && !inactive(s) && !event?.[11])follow=true;
+  if(centre)followEye=false;
+  if(centre && s?.[3]!=null && !inactive(s) && !event?.[11])follow=true;
   if(centre && event?.[11]){
     const pts=event[11].slice(0,3).filter(a=>a[1]!=null);
     if(pts.length>1){
@@ -391,13 +451,16 @@ function details(){
   const box=$('summary');
   const o=log.objects.get(selected), s=sample(o);
   if(tab==='events'||!selected&&!focusEvent){
-    const str=items.length.toLocaleString()+(tab==='events'?' events  ·  Full recording':' units and sites  ·  Full recording');
+    const str=items.length.toLocaleString()+(tab==='events'?' events':' units and sites')+(knownView()?'  ·  Through cursor':'  ·  Full recording');
     if(box.textContent!==str){box.replaceChildren();el('small',box,str)}
     return;
   }
-  const e=focusEvent;
-  if(current && current[0]===s?.[1] && current[1]===e && current[2]===follow && !s?.[10])return;
-  current=[s?.[1],e,follow];
+  const losses=!knownView()&&s&&isDead(s)&&recording.casualties.get(selected);
+  const e=focusEvent||(losses?losses[upper(losses,now)-1]:null);
+  const sensorOwner=recording.observers.get(selected)?.sensor||selected;
+  if(current && !o?.plot && !recording.sensorOwners.has(sensorOwner) && current[3]===upper(recording.bySubject.get(selected)||[],now) &&
+     current[4]===Math.floor(now/60000) && current[0]===s?.[1] && current[1]===e && current[2]===follow && !s?.[10])return;
+  current=[s?.[1],e,follow,upper(recording.bySubject.get(selected)||[],now),Math.floor(now/60000)];
   const top=box.dataset.id===selected?box.scrollTop:0;box.dataset.id=selected;
   box.replaceChildren();
   const b=button(box,'×',()=>{clearSelection();setTab('inspect')});b.style.float='right';
@@ -408,16 +471,17 @@ function details(){
     setTab(v.tab,v.scope);$('search').value=v.query;cause=v.cause;refresh();
   });
   el('h2',box,o?.name||e?.[4]||selected);
-  if(o)el('small',box,caption(o.side)+'  /  '+caption(o.layer)+'  /  '+o.kind);
+  if(o)el('small',box,[caption(o.side),caption(o.layer),o.kind===o.layer?'':o.kind].filter(Boolean).join('  /  '));
   if(s){
-    el('div',box,s[6]+'   ·   '+Math.round(s[7]/10)+'%    '+(s[5]?'  ·  '+Math.round(s[5])+' m':'')+'\n'+s[8],'detail');
-    el('small',box,coord(s[3],s[4])+'  ·  '+(s[10]&&s[1]<now?'between samples, last ':'')+clock(s[1]));
+    el('div',box,s[6]+(o.plot?'':'   ·   '+Math.round(s[7]/10)+'%')+(s[5]?'  ·  '+Math.round(s[5])+' m':'')+'\n'+s[8],'detail');
+    if(s[3]!=null)el('small',box,coord(s[3],s[4])+'  ·  '+(s[10]&&s[1]<now&&o.states[upper(o.states,now)]?.[10]?'between samples, last ':'')+clock(s[1]));
   }else if(o?.states.length)el('div',box,'No position at this time.','detail');
   if(e){
     el('h4',box,caption(e[2])+'    '+clock(e[1]));
     if(e[11])el('div',box,signalText(e),'detail mint');
     el('div',box,(o?e[4]:'')+(e[5]!==s?.[8]?'\n'+e[5]:''),'detail');
     if(e[2]==='kills'){
+      if(e[10]==='scene'&&!knownView())lastSensorFix(box,e);
       // Only direct resolver evidence is eligible. A nearby or same-hour sortie is not evidence.
       const site=e[3].startsWith('tail/')?e[6]:e[3];
       const cited=new Set(e[5].split('\n'));
@@ -426,12 +490,13 @@ function details(){
       for(const hit of hits)button(box,'↗ '+clock(hit[1])+'  '+hit[4],()=>showEvent(hit));
     }
   }
-  if(s){
-    button(box,follow?'Following':'Follow',()=>{follow=!follow;seek(now)},follow?'active':'');
+  if(s)assetAwareness(box,o,s);
+  if(s?.[3]!=null){
+    button(box,follow?'Following':'Follow',()=>{followEye=false;follow=!follow;seek(now)},follow?'active':'');
     button(box,'Zoom in',()=>{cx=s[3];cy=s[4];z=Math.min(8,Math.max(z*2,fitZoom*10));drawMap()});
     const i=upper(o.states,now);
     if(i>1)button(box,'‹ State',()=>{pause();seek(o.states[i-2][1])});
-    if(i<o.states.length&&o.states[i][1]<=log.end)button(box,'State ›',()=>{pause();seek(o.states[i][1])});
+    if(!knownView()&&i<o.states.length&&o.states[i][1]<=log.end)button(box,'State ›',()=>{pause();seek(o.states[i][1])});
   }
   const links=new Set([o?.parent,s?.[9],e?.[3],e?.[6]]);
   for(const id of links)if(id&&id!==selected&&log.objects.has(id))button(box,'↗ '+name(id),()=>inspect(id));
@@ -526,13 +591,17 @@ function fitMap(){
   let west=-183000,east=146000,south=-180000,north=145000;
   if(scene){
     west=east=south=north=0;
-    for(const o of log.objects.values())for(const s of o.states){
+    for(const o of log.objects.values())for(const s of knownView()?[sample(o)]:o.states){
+      if(s?.[3]==null||knownView()&&(inactive(s)||!visible(o)))continue;
       west=Math.min(west,s[3]);east=Math.max(east,s[3]);north=Math.max(north,s[4]);south=Math.min(south,s[4]);
     }
   }
   cx=(east+west)/2;cy=(south+north)/2;
-  z=fitZoom=Math.min($('map').clientWidth/Math.max(east-west,500),$('map').clientHeight/Math.max(north-south,500))*.91;
-  follow=false;drawMap();
+  const margin=scene&&knownView()?Math.min(186,map.clientHeight*.4):0;
+  const minimum=margin?10000:500;
+  z=fitZoom=Math.min(map.clientWidth/Math.max(east-west,minimum),(map.clientHeight-margin)/Math.max(north-south,minimum))*.91;
+  if(margin)cy+=margin*.14/z;
+  follow=false;followEye=false;drawMap();
 }
 function scaleAt(x,y,f){
   const next=clamp(z*f,fitZoom*.25,12);
@@ -633,13 +702,18 @@ function drawMap(){
   const [c,w,h]=canvas('map');
   if(w<1||h<1)return;
   const tracked=sample(log.objects.get(selected));
-  if(follow&&tracked&&visible(log.objects.get(selected))){cx=tracked[3];cy=tracked[4]}
+  const eye=sample(log.objects.get(perspective));
+  if(followEye&&eye?.[3]!=null&&!inactive(eye)){cx=eye[3];cy=eye[4]}
+  $('trackEye').classList.toggle('active',followEye);
+  $('trackEye').textContent=followEye?'Following':'Follow';
+  if(follow&&tracked?.[3]!=null&&!inactive(tracked)&&visible(log.objects.get(selected))){cx=tracked[3];cy=tracked[4]}
   const X=x=>w/2+(x-cx)*z,Y=y=>h/2-(y-cy)*z;
   baseMap(c,w,h,X,Y);
-  $('early').hidden=now>=log.m[6];
+  $('early').hidden=now>=log.m[6]||knownView();
   const zoom=z/fitZoom, dense=zoom>4||!isOn('group');
-  const occupied=[],tags=[],placements=new Map(), units=[], parked=new Map();
+  const occupied=[],tags=[],placements=new Map(), units=[], parked=new Map(), freightGroups=new Map();
   hits=[];
+  drawSensors(c,X,Y,w,h);
   function tag(x,y,label,col,priority=0){tags.push({x,y,label,col,priority})}
   if(!log.scene&&geo&&isOn('towns')){
     for(const [x,y,label,pop] of geo.towns)if(pop>35000||zoom>2.5){
@@ -650,35 +724,41 @@ function drawMap(){
   for(const o of log.objects.values()){
     if(!visible(o)||o.id==='stores')continue;
     const s=sample(o);
-    if(!s||inactive(s)||isDead(s)&&!isOn('lost'))continue;
+    if(s?.[3]==null||inactive(s)||isDead(s)&&!isOn('lost'))continue;
+    if(s[6]==='Raid report'&&now-s[1]>H&&o.id!==selected)continue;
     const chosen=o.id===selected;
     let x=X(s[3]),y=Y(s[4]);
     if(x< -110||y< -110||x>w+110||y>h+110)continue;
     const k=o.layer;
     const atBase=k==='fleet'&&['Ready','Servicing','Lost'].includes(s[6])&&s[9]&&sample(log.objects.get(s[9]))?.[3]===s[3]&&sample(log.objects.get(s[9]))?.[4]===s[4];
     if(atBase&&!isDead(s))parked.set(s[9],1+(parked.get(s[9])||0));
-    if(!chosen&&!dense&&(atBase&&isOn('fields')||k==='regiments'&&isOn('formations')))continue;
-    if(!chosen&&k==='freight'&&!views.has('logistics')&&!dense&&s[6]==='Loading')continue;
+    if(o.id!==perspective&&!chosen&&!dense&&(atBase&&isOn('fields')&&log.objects.has(s[9])||k==='regiments'&&isOn('formations')&&!knownView()))continue;
+    if(o.id!==perspective&&!chosen&&k==='freight'&&!views.has('logistics')&&!dense&&s[6]==='Loading')continue;
     const cell=Math.round(x/10)+'/'+Math.round(y/10), n=placements.get(cell)||0;
+    if(!chosen&&o.plot&&k==='freight'&&!dense){
+      if(freightGroups.has(cell)){freightGroups.get(cell).count++;continue}
+      freightGroups.set(cell,{count:1});
+    }
     placements.set(cell,n+1);
-    if(!chosen&&dense&&(n||atBase)){
+    if(!chosen&&(dense&&(n||atBase)||o.plot&&n)){
       const a=n*2.4,r=Math.sqrt(n+1)*13;
       x+=r*Math.cos(a);y+=r*Math.sin(a);
       c.strokeStyle='#91abba47';c.lineWidth=1;c.beginPath();c.moveTo(X(s[3]),Y(s[4]));c.lineTo(x,y);c.stroke();
     }
-    const priority=chosen?20:['air','missiles','localAir'].includes(k)?9:k==='fields'?8:k==='formations'?7:k==='fleet'?6:k==='civil'?0:3;
-    units.push({o,s,x,y,priority,chosen});
+    const priority=chosen?20:o.id===perspective?18:['air','missiles','localAir'].includes(k)?9:k==='fields'?8:k==='formations'?7:k==='fleet'?6:k==='civil'?0:3;
+    units.push({o,s,x,y,priority,chosen,cluster:k==='freight'&&!chosen?freightGroups.get(cell):null});
   }
   units.sort((a,b)=>a.priority-b.priority);
-  for(const {o,s,x,y,priority,chosen} of units){
+  for(const {o,s,x,y,priority,chosen,cluster} of units){
     const k=o.layer,i=upper(o.states,now), prev=o.states[i-2], next=o.states[i];
-    const from=prev||s,to=next&&next[1]<=log.end&&!isDead(s)?next:s;
+    const from=prev&&!away(prev)&&prev[3]!=null?prev:s,to=!knownView()&&next&&next[1]<=log.end&&!isDead(s)?next:s;
     const angle=Math.atan2(from[4]-to[4],to[3]-from[3]);
     if(isOn('trails')&&k!=='freight'&&(chosen||s[10]&&!isDead(s))){
       const age=log.scene?60000:chosen?12*H:H;
       c.strokeStyle=color(o)+(chosen?'dc':'7f');c.lineWidth=chosen?2:1.2;c.beginPath();
       for(let j=Math.max(0,i-800);j<i;j++){
         const p=o.states[j];
+        if(away(p)||p[3]==null){c.beginPath();continue}
         if(p[1]>=now-age)c.lineTo(X(p[3]),Y(p[4]));
       }
       c.lineTo(X(s[3]),Y(s[4]));c.stroke();
@@ -688,15 +768,21 @@ function drawMap(){
       const path=r?.[upper(r,now)-1]?.[3];
       if(path){c.beginPath();for(let j=0;j<path.length;j+=2)c.lineTo(X(path[j]),Y(path[j+1]));c.strokeStyle=gold;c.lineWidth=2;c.stroke()}
     }
+    plotRing(c,o,s,x,y,chosen);
+    const old=o.plot&&(s[6]==='Prior'||now-s[11][9]>(s[11][17]==='local'?30000:14*H));
+    if(old&&!chosen)c.globalAlpha=.55;
     icon(c,o,s,x,y,angle,chosen);
-    hits.push({x,y,o,s});
-    if(isOn('names')&&(chosen||dense||k==='fields'||k==='localAir'||k==='air'&&zoom>1.3||k==='formations'||log.scene)){
+    c.globalAlpha=1;
+    hits.push({x,y,o,s,cluster});
+    if(cluster?.count>1)tag(x+7,y-4,'×'+cluster.count,gold,11);
+    if(isOn('names')&&(chosen||o.id===perspective||dense||k==='fields'||k==='localAir'||k==='air'&&zoom>1.3||k==='formations'||log.scene)){
       let label=o.name;
       if(k==='fields')label=label.replace(/The capital.s/i,'Capital').replace(/ (air base|airfield|heliport|airstrip|strip|airport|grass|helicopter|reserve|dispersal).*/i,'')+(parked.has(o.id)?'  '+parked.get(o.id):'');
       if(!dense&&!chosen&&k==='formations')label=label.replace('Armored Division','AD').replace('Regiment','Rgt');
       tag(x+12,y-1,label,chosen?'#fff':color(o),priority+1);
     }
   }
+  drawContactLosses(c,X,Y);
   drawSignals(c,X,Y,tag);
   if(isOn('activity')){
     const limit=log.scene?5000:Math.min(1200000,Math.max(1000,span/20));
@@ -734,7 +820,7 @@ function near(x,y){
     const d=Math.hypot(x-h.x,y-h.y);
     if(d<=closest){pick=h;closest=d}
   }
-  return pick;
+  return pick||nearSensor(x,y);
 }
 map.onpointerdown=e=>{
   map.setPointerCapture(e.pointerId);
@@ -745,7 +831,7 @@ map.onpointermove=e=>{
   const x=e.offsetX,y=e.offsetY;
   if(drag){
     if(Math.hypot(x-drag.x,y-drag.y)>3)drag.moved=true;
-    if(drag.moved){follow=false;cx=drag.cx-(x-drag.x)/z;cy=drag.cy+(y-drag.y)/z;drawMap()}
+    if(drag.moved){follow=false;followEye=false;cx=drag.cx-(x-drag.x)/z;cy=drag.cy+(y-drag.y)/z;drawMap()}
     return;
   }
   $('pointer').textContent=coord(cx+(x-map.clientWidth/2)/z,cy-(y-map.clientHeight/2)/z);
@@ -753,7 +839,8 @@ map.onpointermove=e=>{
   tip.hidden=!hit;
   map.style.cursor=hit?'pointer':'grab';
   if(!hit)return;
-  tip.textContent=hit.signal?hit.signal[4]+'\n'+signalText(hit.signal):hit.o.name+'\n'+caption(hit.o.layer)+'  ·  '+hit.s[6]+(hit.s[5]?'  ·  '+Math.round(hit.s[5])+' m':'');
+  tip.textContent=hit.description||(hit.signal?hit.signal[4]+'\n'+signalText(hit.signal):hit.o.name+'\n'+caption(hit.o.layer)+'  ·  '+hit.s[6]+(hit.s[5]?'  ·  '+Math.round(hit.s[5])+' m':''));
+  if(hit.cluster?.count>1)tip.textContent+='\n'+hit.cluster.count+' transport reports here · zoom in to separate';
   tip.style.left=clamp(x+14,5,map.clientWidth-tip.offsetWidth-4)+'px';
   tip.style.top=clamp(y+14,5,map.clientHeight-tip.offsetHeight-4)+'px';
 };
@@ -795,17 +882,19 @@ function drawTime(){
   c.fillStyle='#f4fffa';c.fillRect(clamp(cursor-1,0,w-2),2,2,h-19);
   c.beginPath();c.moveTo(cursor-5,2);c.lineTo(cursor+5,2);c.lineTo(cursor,9);c.fill();
   $('readout').textContent=count.toLocaleString()+' matching events';
-  $('clock').textContent=clock(now);
+  $('clock').textContent=clock(now,false,log.scene);
 }
 function centreTime(){left=clamp(Math.round(now-span/2),log.start,Math.max(log.start,log.end-span))}
 function seek(t,force=false){
   if(!log)return;
+  $('tip').hidden=true;
   now=clamp(Math.round(t),log.start,log.end);
   if(now<left||now>left+span)centreTime();
   if(focusEvent&&focusEvent[1]!==now){
     focusEvent=null;
     if(!selected&&tab==='inspect'){setTab('events');return}
   }
+  if(syncPicture()){refresh();return}
   details();eventList(force);drawTime();drawMap();
 }
 $('window').onchange=e=>{span=+e.target.value;centreTime();current=null;seek(now,true)};
@@ -839,8 +928,22 @@ timeline.onpointermove=e=>{
 };
 timeline.onpointerup=timeline.onpointercancel=()=>scrub=false;
 function jump(dir){
-  if(!log||!matches.length)return;
+  if(!log)return;
   pause();
+  if(knownView()&&dir>0){
+    const k=$('scope').value;
+    const q=$('search').value.trim().toLowerCase();
+    for(let i=upper(log.events,now);i<log.events.length;i++){
+      const e=log.events[i];
+      if(!isOn('log/'+e[2])||!relevant(e)||!isOn(log.objects.get(e[3])?.side))continue;
+      if(tab==='events'&&(k!=='all'?k!==e[2]:e.quiet&&!log.obs&&!q))continue;
+      if(tab==='inspect'&&selected&&!related(e,selected))continue;
+      if(q&&![e[4],e[5]].join(' ').toLowerCase().includes(q))continue;
+      seek(e[1]);return;
+    }
+    return;
+  }
+  if(!matches.length)return;
   const next=clamp((dir>0?upper(matches,now):upper(matches,now-1)-1),0,matches.length-1);
   seek(matches[next][1]);
 }
@@ -862,11 +965,12 @@ $('play').onclick=()=>{
   playing=true;$('play').textContent='Ⅱ';previousFrame=performance.now();requestAnimationFrame(advance);
 };
 window.onkeydown=e=>{
-  if(!log||$('guide').open||['INPUT','SELECT'].includes(e.target.tagName))return;
+  if(!log||$('guide').open||$('chooseView').open||$('goTime').open||['INPUT','SELECT'].includes(e.target.tagName))return;
   if(e.key===' '){e.preventDefault();$('play').click()}
   else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();jump(e.key==='ArrowRight'?1:-1)}
   else if(e.key==='['||e.key===']'){pause();seek(now+(e.key==='['?-1:1)*Math.max(1,Math.round(span/1000)))}
   else if(e.key.toLowerCase()==='f')fitMap();
+  else if(e.key.toLowerCase()==='g')$('clock').click();
   else if(e.key==='Escape'){clearSelection();$('filters').hidden=true;setTab('events')}
 };
 new ResizeObserver(()=>{if(log){drawMap();drawTime()}}).observe(map);
@@ -892,12 +996,16 @@ function drawSignals(c,X,Y,tag){
     if(seen.has(key))continue;
     seen.add(key);
     const [from,to,listener]=e[11], col=eventColor(e[2]), highlight=e===focusEvent;
+    // Leave room for the much fainter local sensor paths in the all-topics view.
+    const background=!highlight&&!views.has('signals')&&sensorLines.length&&e[2]==='elint';
+    c.save();
+    if(background)c.globalAlpha=.22;
     function endpoint(p,colour){
       if(p[1]==null)return;
       const x=X(p[1]),y=Y(p[2]);
       c.beginPath();c.arc(x,y,6,0,2*Math.PI);c.fillStyle='#132531';c.fill();
       c.strokeStyle=colour;c.lineWidth=2;c.stroke();
-      hits.push({x,y,signal:e});
+      if(!background)hits.push({x,y,signal:e});
       if(isOn('names')&&(highlight||views.has('signals')))tag(x+9,y-10,p[0],colour,highlight?40:12);
     }
     function link(p,colour,dashed){
@@ -910,7 +1018,9 @@ function drawSignals(c,X,Y,tag){
       c.translate(u,v);c.rotate(d);c.beginPath();c.moveTo(-14,-4);c.lineTo(-7,0);c.lineTo(-14,4);c.stroke();c.restore();
     }
     link(to,e[2]==='jamming'?gold:blue,false);link(listener,col,true);
-    endpoint(from,col);endpoint(to,e[2]==='jamming'?gold:blue);endpoint(listener,col);
+    endpoint(from,col);endpoint(to,e[2]==='jamming'?gold:blue);endpoint(listener,col);c.restore();
   }
 }
+/*SENSORS*/
+/*AWARENESS*/
 if(library.length)choose(0);

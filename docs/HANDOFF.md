@@ -2,8 +2,12 @@
 
 [Campaign review](campaign/14_REVIEW.md) covers the external viewer, capture switches and
 checks. Launch the new Unreal build with `-SimReview` for a local file. Preserve the
-`parking_mode` replay switch when merging. The campaign review is omniscient and must stay
-out of the player's and NPCs' information paths. The seed comparison and remaining logistics
+`parking_mode` replay switch when merging. The recording contains objective truth and must stay
+out of the player's and NPCs' information paths. The viewer also projects staff, army, post,
+regiment and individual observer perspectives from recorded beliefs. Preserve the difference
+between collection time and delivery time. The [sensor paths](campaign/14_REVIEW.md#reading-sensor-lines)
+use each observer’s own measurements. See the [two replay examples](campaign/14_REVIEW.md#two-examples-in-the-supplied-recordings).
+The seed comparison and remaining logistics
 work are in [campaign logistics](campaign/13_LOGISTICS.md#review-and-runway-damage-18-december-2026).
 
 [Campaign supply and airfields](campaign/13_LOGISTICS.md) covers the new-game theatre and the

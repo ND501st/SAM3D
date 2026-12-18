@@ -8,6 +8,8 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "SimWorldSubsystem.generated.h"
 
+namespace simcore { namespace review { class Recorder; } }
+
 class ACesium3DTileset;
 class USimKnowledgeComponent;
 class USimCrewSeatComponent;

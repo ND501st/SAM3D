@@ -91,3 +91,40 @@ dialog h2{margin-top:0}
 @media(max-width:1050px){#key{bottom:45px;font-size:10px}#views button{padding:6px 7px;font-size:12px}}
 @media(max-width:655px){#views{left:55px;max-width:calc(100% - 65px)}#layers{display:block}#workspace:has(+ aside:not([hidden])) #layers{display:none}#workspace:has(+ aside[hidden]) #views{left:8px;max-width:calc(100% - 160px)}}
 #early{top:72px;left:16px;border-radius:6px;background:#172937eb;color:#b5ccdb;padding:7px 12px;font-size:12px;pointer-events:none}
+
+#perspective{display:flex;align-items:center;gap:8px;max-width:min(25vw,320px)}
+#perspective span,#perspective.active{color:var(--mint)}
+#povName{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:500}
+#mode{top:66px;left:16px;display:flex;align-items:center;max-width:calc(100% - 32px);gap:10px;padding:4px 6px 4px 11px;border:1px solid #334752;background:#10202cf2;color:#a8bdcb;font-size:12px;border-radius:7px}
+#mode label{white-space:nowrap;gap:3px}
+#mode button{padding:1px 6px;border:0;background:transparent;font-size:16px}
+#mode #trackEye{font-size:12px;padding:3px 6px;color:var(--mint);border:1px solid #3c5962}
+#mode #trackEye.active{background:#204746}
+#basis{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#chooseView{width:min(560px,94vw);max-width:94vw}
+#sides,#findObserver{display:flex;gap:7px}
+#sides button{flex:1}
+#sides button.active,#summary .look{color:var(--mint);border-color:#45877f}
+#observerQuery{flex:1;cursor:text}
+#observerType{max-width:42%}
+#observers{height:min(43vh,380px);overflow:auto;margin-top:12px}
+#observers .row{padding:8px 10px}
+#viewHint,.observed{font-size:12px;line-height:1.5;color:#a7bccb}
+.observed{white-space:pre-line;border-left:2px solid #5a8591;padding-left:9px;margin:6px 0}
+#summary .observed button{font-size:11px}
+#summary .observed summary{cursor:pointer}
+#summary .observed summary:hover{color:white}
+@media(max-width:1240px){#meta,header .subtitle{display:none}}
+@media(max-width:820px){#open{font-size:0}#open:after{content:"＋";font-size:13px}#perspective{max-width:35vw}#perspective span{display:none}#mode{left:8px;gap:4px}}
+@media(max-width:655px){header svg{display:none}#perspective{gap:3px;padding:6px}#mode{padding:3px 6px}}
+.swatch{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.swatch canvas{width:31px;height:10px}
+#sensorKey{display:flex;gap:12px;bottom:94px;left:17px;font-size:11px;color:#c9dce2;text-shadow:0 1px 3px #09151c;pointer-events:none;flex-wrap:wrap;max-width:calc(100% - 90px)}
+#summary>.swatch{display:flex;margin-top:6px}
+#summary .swatch{font-size:12px;margin-right:7px;color:#d0e5ec}
+@media(max-width:860px){#sensorKey{bottom:52px}}
+.transport #clock{width:auto;white-space:nowrap;border-color:transparent;background:transparent}
+.transport #clock:hover{color:var(--mint);border-color:#48616f}
+#goTime{width:345px;padding:16px 20px}
+#timeInput{font:16px Consolas,monospace;width:calc(100% - 55px);cursor:text;margin-top:10px}
+#timeBounds,#timeHint{font-size:12px;color:#afc1d0}

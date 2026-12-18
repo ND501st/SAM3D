@@ -491,7 +491,7 @@ void USimWorldSubsystem::SampleReview(bool bFinal)
 	else if (Link)
 	{
 		ReviewRecorder->SceneStep(Link->Post(), "Post", 0.0, bFinal);
-		ReviewRecorder->SceneStep(Link->Osa(), "Osa", 0.0, bFinal);
+		ReviewRecorder->SceneStep(Link->Osa(), "Osa " + Link->Callsign(), 0.0, bFinal);
 	}
 	else if (Runner) ReviewRecorder->SceneStep(*Runner, "Station", 0.0, bFinal);
 	else if (SimWorld) ReviewRecorder->WorldStep(*SimWorld);

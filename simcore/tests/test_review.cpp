@@ -71,6 +71,7 @@ SC_TEST("review: observation preserves campaign replay and every emitted row par
     std::ifstream in(file);
     std::string line;
     bool header = false, end = false, signal = false, field = false;
+    bool staff = false, collection = false, defence = false, warning = false;
     while (std::getline(in, line)) {
         json::Value row;
         SC_EXPECT(json::Parse(line, row));
@@ -78,9 +79,81 @@ SC_TEST("review: observation preserves campaign replay and every emitted row par
         end |= line.find("[\"end\",50400000]") == 0;
         signal |= line.find("\"elint\"") != std::string::npos;
         field |= line.find("\"dombas_heliport\"") != std::string::npos;
+        staff |= line.find("[\"k\",0,\"enemy\",") == 0 && line.find("\"Prior\"") != std::string::npos;
+        warning |= line.find("\"Warning net\"") != std::string::npos && line.find("\"Raid report\"") != std::string::npos;
+        collection |= line.find("[\"q\",") == 0;
+        defence |= line.find("[\"i\",") == 0;
     }
     SC_EXPECT(header && end && signal && field);
+    SC_EXPECT(staff && warning && collection && defence);
     in.close();
     std::filesystem::remove(file);
+}
+SC_TEST("review: coverage is clipped to the visible portion of a flight") {
+    const Vec3 p0{-2000.0, 0.0, 0.0}, p1{2000.0, 0.0, 0.0};
+    double entry = -1.0, leave = -1.0;
+    SC_EXPECT_NEAR(ChordInCircle2d(p0, p1, {}, 1000.0, &entry, &leave), 2000.0, 1e-9);
+    SC_EXPECT_NEAR(entry, 0.25, 1e-9);
+    SC_EXPECT_NEAR(leave, 0.75, 1e-9);
+    RouteGround ground;
+    std::vector<std::pair<double, double>> spans;
+    const auto distance = ground.Seen("site", {}, 1000.0, p0, p1, 100.0, 100.0, false, nullptr, &spans);
+    SC_EXPECT_NEAR(distance, 2000.0, 1e-9);
+    SC_EXPECT(spans.size() == 1);
+    if (spans.empty()) return;
+    SC_EXPECT_NEAR(spans.front().first, entry, 1e-9);
+    SC_EXPECT_NEAR(spans.front().second, leave, 1e-9);
+    ground.Seen("site", {0.0, 2000.0, 0.0}, 1000.0, p0, p1, 100.0, 100.0, false, nullptr, &spans);
+    SC_EXPECT(spans.size() == 1);
+}
+SC_TEST("review: a TV-only Osa track uses the command board with both radars silent") {
+    auto def = std::make_unique<ScenarioDef>();
+    auto console = std::make_unique<ConsoleData>();
+    std::string error;
+    const auto file = std::filesystem::path("test-optical-review.samlog");
+    const bool loaded = LoadScenarioFile(data + "/scenarios/osa_emcon_tv.json", data, *def, *console, &error);
+    SC_EXPECT(loaded);
+    if (!loaded) return;
+    auto runner = std::make_unique<ScenarioRunner>(std::move(*def), std::move(*console));
+    review::Recorder log(file);
+    log.SceneStep(*runner, "Station", 0.0, true);
+    int samples = 0;
+    while (!runner->Finished() && runner->Time() < 500.0) {
+        runner->Step(0.05);
+        log.SceneStep(*runner, "Station");
+        if (runner->Engagement().Method() == TrackMethod::Tv) ++samples;
+    }
+    log.Close();
+    SC_EXPECT(samples > 0);
+    std::ifstream in(file);
+    std::string line;
+    bool acquired = false, ended = false, destroyed = false, credited = false;
+    while (std::getline(in, line)) {
+        if (line.find("[\"l\",") == 0 && acquired) ended = true;
+        if (line.find("[\"s\",") == 0 && line.find("\"Station/a/1\"") != std::string::npos &&
+            line.find("\"Destroyed\"") != std::string::npos) destroyed = true;
+        if (line.find("\"kills\",\"Station/a/1\"") != std::string::npos &&
+            line.find("Missile 1") != std::string::npos) credited = true;
+        if (line.find("[\"k\",") != 0) continue;
+        if (line.find("\"optic\"") != std::string::npos &&
+            line.find("range from command board") != std::string::npos) acquired = true;
+        SC_EXPECT(line.find("\"search\"") == std::string::npos);
+        SC_EXPECT(line.find("\"echo\"") == std::string::npos);
+        SC_EXPECT(line.find("\"track\"") == std::string::npos);
+    }
+    SC_EXPECT(acquired && ended && destroyed && credited);
+    in.close();
+    std::filesystem::remove(file);
+}
+
+SC_TEST("review: a gun sight uses the layer's range and angular errors") {
+    PassErrors errors;
+    errors.range_share = -0.2;
+    errors.across_rad = 0.01;
+    errors.up_rad = 0.02;
+    const Vec3 p = GunMeasurement({0.0, 0.0, 2.0}, {0.0, 1000.0, 2.0}, errors);
+    SC_EXPECT_NEAR(p.x, 10.0, 1e-9);
+    SC_EXPECT_NEAR(p.y, 800.0, 1e-9);
+    SC_EXPECT_NEAR(p.z, 22.0, 1e-9);
 }
 }  // namespace
