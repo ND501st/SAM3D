@@ -32,7 +32,7 @@ The staging tool checks each rig against its meshes and each stage file against 
 ### Field detail
 
 Open [Shared halt at Kesmark](../crew/FIELD_DETAIL.md) under Training → Drills for two crews or Field detail for shovel work. Press the semicolon key in a held seat
-to choose the work. The catalogue now includes 61 entries. Keep field_relief, field_osa, field_post and field_detail in the staged data.
+to choose the work. Keep field_osa and field_post together with the country roads and chain data. The two exercise files now use the country origin. The catalogue now includes 61 entries. Keep field_relief, field_osa, field_post and field_detail in the staged data.
 
 ### Live observer map
 

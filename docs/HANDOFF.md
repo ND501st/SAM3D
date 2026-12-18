@@ -10,10 +10,13 @@ map return, seat and walking with the look check in the field drill. Verify phys
 capture after switching windows. The mission menu keeps the notes behind Tab. The field
 sheet gives a suggestion, then separate pages for work, transport and time off.
 
-The latest native run passed 52 checks covering crew movement, orders, missions, local
-transport and occupied shelter. Check field contacts and impact effects in the native tests.
-The quiet drill has no attack. The next checks include longer campaign handovers, guided
-paths near the cut and transport between distant sites.
+The joint exercise uses the country coordinate frame and a mapped works yard at Kesmark depot.
+Keep both vehicle definitions in the same frame. A works request requires the pair, the post,
+a countersignature and an open approach. The campaign order card remains the commander's.
+Run the crew mobility, orders and mission tests for release, recall, depot travel, handover and
+repair. Add -SimHandsCheck to the unattended linked field test for the rhythm and breach frames.
+The quiet exercise has no unscripted attack. Check physical input, longer campaign duties,
+extended closures, depot inventory and saving active journeys in further work.
 
 [Continue the campaign](scenery/PANNONIA_PLAY.md#checking-continue-the-campaign) has a guarded menu-to-cabin test with screenshots. Include this path in renderer memory checks.
 

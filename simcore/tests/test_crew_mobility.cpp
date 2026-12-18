@@ -829,9 +829,11 @@ SC_TEST("field detail: campaign save retains work at its map position and reads 
     a.frame.origin = Vec3{234., -56., 102.};
     a.priority = 2;
     a.dig_s = 133.;
+    a.broken=5; a.cleared_s=60.; a.reissue=true;
     a.respite_s = 413.; a.joint = true; a.issued = true; a.plant_s = 132.;
     SC_EXPECT(campaign::LoadCampaignSaveJson(campaign::CampaignSaveJson(s), back));
     const FieldSite& b = back.battery.osa_field;
+    SC_EXPECT(b.broken==5 && b.cleared_s==60. && b.reissue);
     SC_EXPECT(b.joint && b.issued && b.plant_s == 132.);
     SC_EXPECT(b.marked && b.dig_s == 133. && b.frame.origin.y == -56. && b.priority == 2 && b.respite_s == 413.);
 }
@@ -939,7 +941,7 @@ SC_TEST("shared halt: the other crew delivers stores authority in person and tak
     auto step = [&](int seconds) { for (int i = 0; i < seconds * 10; ++i) link->Step(.1); };
     auto order = [&](A act) {
         const auto error = r.FieldOrder(role,act);
-        if (!error.empty()) std::printf("Act %d: %s (%s)\n", int(act), error.c_str(), f.Status().c_str());
+        if (!error.empty()) { std::printf("Act %d: %s (%s)\n", int(act), error.c_str(), f.Status().c_str()); std::fflush(stdout); }
         SC_EXPECT(error.empty());
     };
     step(1);
@@ -982,8 +984,18 @@ SC_TEST("shared halt: the other crew delivers stores authority in person and tak
     SC_EXPECT(!f.machine && f.site.dig_s == 1500.);
     order(A::Dig); step(535);
     order(A::Call); step(165);
+    SC_EXPECT(f.haul.Coming() && f.haul.road.length_m>12000. && !f.Parked());
+    std::printf("Field haul %s %.0f m   %.1f s\n",f.haul.depot.c_str(),f.haul.road.length_m,f.haul.road.time_s);
+    std::fflush(stdout);
+    SC_EXPECT(!r.FieldOrder(role,A::Unload).empty());
+    for (int i=0;i<400 && !f.Parked() && f.truck;++i) step(10);
+    SC_EXPECT(f.Parked() && f.haul.leg==FieldHaul::Leg::Local);
     order(A::Unload); step(240);
-    order(A::Roof); step(990);
+    SC_EXPECT(f.haul.leg==FieldHaul::Leg::Back);
+    order(A::Roof); step(1);
+    SC_EXPECT(!f.liaison.empty() && f.site.roof_s==0.);
+    step(989);
+    SC_EXPECT(f.liaison.empty());
     SC_EXPECT(f.site.Roof() && p.Party().site.Roof());
     order(A::Enter); step(50);
     SC_EXPECT(f.place == 4 && f.together);
@@ -1073,7 +1085,9 @@ SC_TEST("shared halt: relieve a pair partway through a powered shift without los
     SC_EXPECT(osa.TakeSeat(deputy,"First"));
     step(1);
     auto work = [&](A act, int seconds) {
-        SC_EXPECT(osa.FieldOrder(deputy,act).empty());
+        const auto reason=osa.FieldOrder(deputy,act);
+        if (!reason.empty()) std::printf("Work %d: %s\n",int(act),reason.c_str());
+        SC_EXPECT(reason.empty());
         step(seconds);
     };
     work(A::Right,105);
@@ -1186,4 +1200,164 @@ SC_TEST("field shelter: individual occupants, ramp exposure, near misses and roo
         SC_EXPECT(site.Walkable(site.frame.ToBody(last),site.frame.ToBody(p)));
         last=p;
     }
+}
+
+SC_TEST("field rhythm: one strike per cue, miss recovery and timed two-hand carry") {
+    FieldRhythm rhythm;
+    rhythm.Start(false,1.);
+    rhythm.Press();
+    SC_EXPECT(rhythm.missed==1 && rhythm.matched==0);
+    for (int i=0;i<44;++i) rhythm.Step(.1);
+    rhythm.Press();
+    rhythm.Press();
+    SC_EXPECT(rhythm.matched==1 && rhythm.credit_s>0.);
+    rhythm.Start(true,.85);
+    for (int i=0;i<21;++i) rhythm.Step(.1);
+    rhythm.Press();
+    SC_EXPECT(rhythm.held);
+    for (int i=0;i<34;++i) rhythm.Step(.1);
+    rhythm.Release();
+    SC_EXPECT(rhythm.matched==1 && !rhythm.held);
+    rhythm.Start(true,1.);
+    rhythm.Step(1.8);
+    rhythm.Press();
+    rhythm.Release();
+    SC_EXPECT(rhythm.missed==1);
+    FieldParty pair;
+    pair.Begin(FieldAct::Post);
+    pair.rhythm.Start(false,1.);
+    pair.Tick(.1,1.,false);
+    SC_EXPECT(!pair.rhythm.Active() && pair.site.post_s==0.);
+}
+
+SC_TEST("field structure: loss is local, repeated hits, replacement issue and clearance") {
+    FieldParty f;
+    f.site.marked=f.site.joint=f.linked=true;
+    f.site.dig_s=f.site.dig_time;
+    f.site.roof_s=f.site.roof_time;
+    f.site.unload_s=f.site.unload_time;
+    f.site.Breach(8.);
+    f.site.Breach(8.);
+    SC_EXPECT(f.site.Bays()==1 && f.site.reissue && !f.site.Timber() && !f.site.Roof());
+    SC_EXPECT(f.site.Shelter({0.,8.,0.})==FieldSite::Cover::Below);
+    SC_EXPECT(f.site.Shelter({0.,10.,0.})==FieldSite::Cover::Inside);
+    f.site.Breach(10.);
+    SC_EXPECT(f.site.Bays()==2);
+    f.Begin(FieldAct::Clear);
+    f.Tick(120.,1.,true);
+    SC_EXPECT(f.site.Debris());
+    f.Tick(120.,1.,true);
+    SC_EXPECT(!f.site.Debris());
+    f.Begin(FieldAct::Roof);
+    const double before=f.site.roof_s;
+    f.Tick(30.,1.,true);
+    SC_EXPECT(f.site.roof_s==before);
+    f.loan_here=true;
+    f.site.unload_s=f.site.unload_time;
+    f.site.reissue=false;
+    f.Tick(500.,1.,true);
+    SC_EXPECT(f.site.Roof() && !f.site.broken);
+}
+
+SC_TEST("field freight: road closure holds the load and recall retraces the travelled leg") {
+    FieldHaul h;
+    nav::Route path;
+    path.path={{0.,0.},{3000.,0.}};
+    path.time_s=300.;
+    nav::RouteStretch road;
+    road.time_s=300.;
+    path.stretches.push_back(road);
+    h.Assign("yard",path);
+    h.Step(150.,true);
+    h.Step(100.,true);
+    h.Step(10.,false);
+    SC_EXPECT(h.blocked_s>0. && h.Position().east_m==1000.);
+    h.Return();
+    h.Step(50.,true);
+    SC_EXPECT(h.Position().east_m==500.);
+    h.Step(50.,true);
+    SC_EXPECT(!h.Busy());
+}
+
+SC_TEST("shared halt: neither commander can be impersonated and a recall breaks the rhythm") {
+    using A=FieldAct;
+    std::string why;
+    auto link=LoadBatteryLinkFile(kData+"/scenarios/field_relief.json",kData,&why);
+    SC_EXPECT(link!=nullptr);
+    if (!link) return;
+    auto& r=link->Osa();
+    auto& p=link->Post();
+    const std::string seat="deputy_commander";
+    auto wait=[&](int seconds) { for (int i=0;i<seconds*10;++i) link->Step(.1); };
+    SC_EXPECT(r.TakeSeat(seat,"Player") && r.TakeSeat("commander","Chief"));
+    wait(1);
+    SC_EXPECT(!r.FieldOrder(seat,A::Right).empty() && !r.Party().Active());
+    r.LeaveSeat("commander");
+    SC_EXPECT(r.FieldOrder(seat,A::Right).empty());
+    wait(105);
+    SC_EXPECT(r.FieldOrder(seat,A::PostFirst).empty());
+    wait(35);
+    SC_EXPECT(p.TakeSeat("battery_commander","Post"));
+    SC_EXPECT(!r.FieldOrder(seat,A::Relief).empty() && r.Party().liaison.empty());
+    p.LeaveSeat("battery_commander");
+    SC_EXPECT(r.FieldOrder(seat,A::Post).empty());
+    wait(2);
+    SC_EXPECT(r.FieldOrder(seat,A::Rhythm).empty());
+    SC_EXPECT(!r.FieldOrder("operator",A::Beat).empty());
+    const double done=r.Party().site.post_s;
+    SC_EXPECT(r.OrderMount());
+    wait(3);
+    SC_EXPECT(!r.Party().Active() && !r.Party().rhythm.Active() && r.Party().site.post_s==done);
+}
+
+SC_TEST("shared halt: restored shelter takes a hit and both crews earn replacement stores and repair") {
+    using A=FieldAct;
+    std::string why;
+    auto link=LoadBatteryLinkFile(kData+"/scenarios/field_relief.json",kData,&why);
+    SC_EXPECT(link!=nullptr);
+    if (!link) return;
+    auto& r=link->Osa();
+    auto& p=link->Post();
+    const auto& f=r.Party();
+    const std::string seat="deputy_commander";
+    auto step=[&](int seconds) { for (int i=0;i<seconds*10;++i) link->Step(.1); };
+    auto order=[&](A a,int seconds) {
+        const auto reason=r.FieldOrder(seat,a);
+        if (!reason.empty()) std::printf("Repair %d  %s  %s\n",int(a),reason.c_str(),f.Status().c_str());
+        SC_EXPECT(reason.empty());
+        step(seconds);
+    };
+    SC_EXPECT(r.TakeSeat(seat,"Player"));
+    step(1);
+    order(A::Right,105);
+    if (!f.together) return;
+    auto site=f.site;
+    site.joint=true;
+    site.priority=1;
+    site.post_s=site.post_time;
+    site.dig_s=site.dig_time;
+    site.roof_s=site.roof_time;
+    site.unload_s=site.unload_time;
+    site.plant_s=site.setup_s+site.powered_s;
+    r.RestoreField(site);
+    p.RestoreField(site);
+    r.FieldImpact(site.Point(4),5.);
+    SC_EXPECT(f.site.broken==2 && p.Party().site.broken==2 && f.site.reissue);
+    SC_EXPECT(!r.FieldOrder(seat,A::Call).empty() && !r.FieldOrder(seat,A::Roof).empty());
+    order(A::Relief,180);
+    order(A::Call,80);
+    SC_EXPECT(f.haul.Coming() && !p.Party().site.reissue);
+    order(A::Clear,260);
+    SC_EXPECT(!f.site.Debris() && f.haul.Coming());
+    for (int i=0;i<350 && f.truck && !f.Parked();++i) step(10);
+    SC_EXPECT(f.Parked());
+    if (!f.Parked()) return;
+    order(A::Unload,260);
+    order(A::Roof,2);
+    SC_EXPECT(!f.liaison.empty());
+    order(A::Pause,100);
+    SC_EXPECT(f.liaison.empty() && !f.site.Roof());
+    order(A::Roof,420);
+    SC_EXPECT(f.site.Roof() && p.Party().site.Roof() && f.liaison.empty());
+    SC_EXPECT(f.site.plant_s==site.plant_s && !f.site.reissue);
 }

@@ -912,6 +912,30 @@ public:
     };
     std::vector<WorldMover> MoversInView() const {
         std::vector<WorldMover> out;
+        // Neither crew receives a tracking marker. The lorry is scenery only
+        // inside normal visual range, even when viewed from the other vehicle.
+        const auto* roads=FieldRoads();
+        if (roads) {
+            auto lorry=[&](const FieldHaul& h, int id) {
+                if (!h.Driving()) return;
+                double yaw=0.;
+                const auto at=h.Position(&yaw);
+                const double range=nav::VisualRangeUnlitM(def_.weather.visibility_km*1000.,light_.sun_elevation_deg,
+                                                          roads->nav_->Range(),light_.moon_share);
+                if (std::hypot(at.east_m-Pose().origin.x,at.north_m-Pose().origin.y)>range) return;
+                WorldMover v;
+                v.id=id;
+                v.mover="works_lorry";
+                v.model="ural_truck";
+                v.kind="vehicle";
+                v.position=GroundEnu(at.east_m,at.north_m);
+                v.heading_deg=yaw*180./3.141592653589793;
+                v.moving=h.blocked_s<=0.;
+                out.push_back(v);
+            };
+            lorry(party_.haul,def_.has_post ? 908001 : 908002);
+            if (works_peer_) lorry(works_peer_->party_.haul,def_.has_post ? 908002 : 908001);
+        }
         if (!nav_) return out;
         for (const nav::SessionNav::Seen& s : nav_->Visible()) {
             WorldMover v;
@@ -1809,7 +1833,15 @@ public:
         party_.liaison.clear();
         party_.loan_here = false;
     }
-    std::string InviteRelief() {
+    bool GrantDetail(const std::string& applicant) {
+        if (applicant==Cmdr()) return !commander_fallen_; // the player in command issued it
+        const auto* chief=Mover(Cmdr());
+        // Signing out a pair never assigns the commander to the detail or
+        // cancels his own console procedure. He can assent from inside.
+        return chief && chief->Inside() && SeatHolder(Cmdr()).empty() && InEarshot(Cmdr(),applicant) &&
+            NpcDoes(Cmdr(),SeatDuty::Drill(Cmdr(),"release_detail","release a detail at the halt"));
+    }
+    std::string InviteRelief(bool roof=false) {
         ScenarioRunner* p = works_peer_;
         if (!p || !p->AtHalt() || p->party_.Active() || !p->loaned_.empty() || !p->CrewKnowsHostile().empty())
             return "Other crew unavailable";
@@ -1821,14 +1853,16 @@ public:
             const auto* m = p->Mover(role);
             if (!m || role == p->Cmdr() || !p->SeatHolder(role).empty() || p->PlayerBodyTracked(role) ||
                 c.IsBusy() || !c.StaysAt().empty() || m->Moving() || m->Place() != BodyPlace::Seated) continue;
+            if (!p->GrantDetail(role)) continue;
             if (!p->NpcDoes(role, SeatDuty::Drill(role, "field_visit", "carry the work sheet to the other crew"))) continue;
             CrewMover test = *m;
-            if (!test.GoTo(MoveGoal::OnGround(party_.Meeting()), &p->console_, p->Pose())) continue;
-            p->visit_at_ = party_.Meeting();
+            const Vec3 meeting=roof ? party_.site.frame.ToEnu({-2.55,8.,0.}) : party_.Meeting();
+            if (!test.GoTo(MoveGoal::OnGround(meeting), &p->console_, p->Pose())) continue;
+            p->visit_at_ = meeting;
             p->loaned_ = role;
             party_.liaison = role;
             c.StayAt("field_visit");
-            p->Event(role, "takes the stores sheet over to the other crew");
+            p->Event(role, roof ? "released to help with roof timbers" : "takes the approved stores sheet over");
             return {};
         }
         return "Other crew has no free member for the handover";
@@ -1894,7 +1928,11 @@ public:
                 if (m.first==f.leader || m.first==f.partner) worst=std::max(worst,shock);
             }
             if (direct) {
-                f.site.roof_s=FieldSite::roof_time*.5;
+                f.site.Breach(f.site.frame.ToBody(where).y);
+                if (f.Active() && (f.task==FieldAct::Rest || f.task==FieldAct::Roof || f.task==FieldAct::Enter || f.task==FieldAct::Unload)) {
+                    unit.ReleaseLiaison();
+                    f.Pause("Roof damaged - leave by the ramp");
+                }
                 unit.Event("field","roof damaged - repairs needed");
             }
             if (worst>0. && f.Active()) {
@@ -1932,6 +1970,7 @@ public:
         ShareWork();
         ReleaseLiaison();
         // A recall releases borrowed transport. Earned labour is retained.
+        if (party_.haul.Coming()) party_.haul.Return();
         party_.journey.Recall();
         party_.machine = party_.truck = false;
         party_.leader.clear();
@@ -1980,7 +2019,7 @@ public:
         if (!f.Active()) {
             if (me->Place() != BodyPlace::Seated || me->Moving()) return "Board to collect kit and agree the detail";
             if (act == A::Abandon || act == A::Confirm) {
-                if (f.journey.Busy() || (works_peer_ && works_peer_->party_.journey.Busy())) return "Wait for the driver to return";
+                if (f.journey.Busy() || f.haul.Busy() || (works_peer_ && (works_peer_->party_.journey.Busy() || works_peer_->party_.haul.Busy()))) return "Wait for the driver to return";
                 if (act == A::Abandon) { f.confirm = true; f.note = "Leave this camp behind?"; }
                 else {
                     if (f.site.joint && works_peer_) works_peer_->party_ = FieldParty{};
@@ -1990,6 +2029,7 @@ public:
                 return {};
             }
             if (!CrewKnowsHostile().empty()) return "Watch has signalled recall";
+            if (works_peer_ && !GrantDetail(role)) return "Wait for your commander to release the detail";
             FieldSite site = f.site;
             if (!site.marked) {
                 // Try dry, clear sites in the chosen sector. Prefer a usable last leg
@@ -2029,6 +2069,8 @@ public:
                 f.lane = ClearField(site.frame, true);
                 f.linked = works_peer_ != nullptr;
                 f.machinery = f.linked && def_.year >= 1980 && ClearPlant(site.frame);
+                if (works_peer_) GivePaper({"detail:"+std::to_string(time_),role,time_,"Halt duty",
+                    "One pair released. Stores require a countersignature. Return on recall.",SpeakerName(Cmdr())});
                 f.source.clear();
                 if (def_.briefings.present) {
                     const auto* card = OwnCard();
@@ -2047,12 +2089,19 @@ public:
         if (!CrewKnowsHostile().empty() && act!=A::Leave && act!=A::Enter) return "Recall - stay under cover or return";
         if (!f.together || me->Moving() || me->Place() != BodyPlace::Ground ||
             (me->View(Pose()).feet_enu - f.At(false)).HorizontalLength() > 2. || !InEarshot(role, f.partner)) return "Wait for both of you in earshot";
+        if (act==A::Rhythm) {
+            f.rhythm.Start(f.LiftJob(),std::min(SeatSpeed(role),SeatSpeed(f.partner))/NeedsFactor());
+            return {};
+        }
+        if (act==A::Assist) { f.rhythm={}; return {}; }
+        if (act==A::Beat) { f.rhythm.Press(); return {}; }
+        if (act==A::Call && works_peer_ && works_peer_->party_.haul.Busy()) return "Lorry still away";
         if (act == A::Call && !ClearField(f.site.frame, true)) return "Lorry approach obstructed - shovel work only";
         if (act == A::Request && !ClearPlant(f.site.frame)) return "Machine access lost - use shovels";
         if ((act==A::Call || act==A::Request) && works_peer_ && works_peer_->party_.journey.Busy())
             return "Other crew still has the transport";
-        if (act == A::Relief) {
-            const auto why_not = InviteRelief();
+        if (act==A::Relief || (act==A::Roof && f.linked)) {
+            const auto why_not = InviteRelief(act==A::Roof);
             if (!why_not.empty()) return why_not;
         }
         FieldParty next = f;
@@ -2065,6 +2114,86 @@ public:
         return {};
     }
 
+    void LowerFieldLoad(const std::string& role) {
+        auto& f=party_;
+        if (role==f.leader && !SeatHolder(role).empty() && f.together && f.rhythm.held && AtHalt() && InEarshot(role,f.partner)) f.rhythm.Release();
+    }
+    const ScenarioRunner* FieldRoads() const {
+        if (works_peer_ && works_peer_->def_.has_post && works_peer_->nav_) return works_peer_;
+        return nav_ ? this : nullptr;
+    }
+    // The post's signed stores issue is for one load. The fictional works
+    // yard shares a mapped depot anchor, not the battery's fuel or ATZ.
+    bool IssueTimber() {
+        auto& f=party_;
+        if (!DispatchTransport(false)) return false;
+        const auto* post=FieldRoads();
+        if (!post || !f.linked) return true;
+        const auto& roads=*post->nav_;
+        nav::RouteRequest q;
+        q.to={f.journey.route.back().x,f.journey.route.back().y};
+        q.mobility=roads.MobilityClasses().Find("truck");
+        q.night=post->light_.dark;
+        q.swim=false;
+        q.h=post->Time()/3600.;
+        std::vector<std::string> depots=post->def_.fuel_depots;
+        if (depots.empty() && post->def_.id=="field_post") depots.push_back("kesmark_depot");
+        if (depots.empty()) return true;
+        nav::Route best;
+        std::string source;
+        for (const auto& id:depots) {
+            const auto* yard=roads.GetAnchors().Find(id);
+            if (!q.mobility || !yard || post->DepotBelievedDown(id)) continue;
+            q.from=yard->at;
+            auto route=roads.Graph().Find(q,post->RoadsBelieved());
+            if (route.found && (!best.found || route.time_s<best.time_s)) {
+                source=id;
+                best=std::move(route);
+            }
+        }
+        if (!best.found) { f.journey={}; return false; }
+        f.haul.Assign(source,std::move(best));
+        f.journey.load_s=0.;
+        const std::string record="One load from "+post->PlaceName(source)+". Allow about "+
+            std::to_string(int(std::ceil((f.haul.issue_s+f.haul.road.time_s+f.journey.Remaining())/60.)))+" minutes.";
+        GivePaper({"timber:"+std::to_string(time_),f.leader,time_,"Stores docket",record,"Works detail"});
+        f.note="Depot request filed - see papers";
+        return true;
+    }
+    void StepFreight(double dt) {
+        auto& f=party_;
+        auto& h=f.haul;
+        if (!h.Busy()) return;
+        const auto* post=FieldRoads();
+        if (!post) return;
+        if (h.leg==FieldHaul::Leg::Issue && post->DepotDown(h.depot)) {
+            if (h.issue_s>dt) { h.issue_s-=dt; return; }
+            h.Return();
+            f.journey={};
+            f.truck=false;
+            f.note="No issue received - try later";
+            return;
+        }
+        if (h.leg==FieldHaul::Leg::Local) {
+            if (!f.journey.Busy()) h.Return();
+            return;
+        }
+        const bool moving=h.Driving();
+        bool open=true;
+        if (moving) {
+            const auto here=h.Position();
+            for (const auto& id:h.road.crossings) {
+                if (!post->nav_->Truth().Down(id,post->Time()/3600.)) continue;
+                const auto* x=post->nav_->Graph().Crossing(id);
+                if (!x) continue;
+                const double dist=std::hypot(x->at.east_m-here.east_m,x->at.north_m-here.north_m);
+                if (dist>45.) continue;
+                const auto ahead=nav::PointAlong(h.road,nav::ArcAfter(h.road,h.travel_s+(h.Coming()? .5 : -.5)));
+                if (std::hypot(x->at.east_m-ahead.east_m,x->at.north_m-ahead.north_m)<dist) open=false;
+            }
+        }
+        h.Step(moving ? dt*post->surface_.RoadPace() : dt,open);
+    }
     bool TransportClear(const Vec3& p) const {
         const auto& t=world_.GetTerrain();
         if ((p-Pose().origin).HorizontalLength()<6. ||
@@ -2112,7 +2241,8 @@ public:
     }
     void StepField(double dt) {
         FieldParty& f = party_;
-        if (f.journey.Busy()) {
+        StepFreight(dt);
+        if (f.journey.Busy() && !f.haul.Coming()) {
             f.journey.Advance(dt,[&](const Vec3& v) { return TransportClear(v); });
             if (f.journey.held_s>=30. && f.journey.state==FieldJourney::State::Inbound) {
                 f.journey.Recall();
@@ -2143,7 +2273,7 @@ public:
             b->Place() == BodyPlace::Ground && (a->View(Pose()).feet_enu - f.At(false)).HorizontalLength() <= 2. &&
             (b->View(Pose()).feet_enu - f.At(true)).HorizontalLength() <= 1. && InEarshot(f.leader, f.partner);
         using A = FieldAct;
-        if (f.task == A::Relief) {
+        if (f.NeedsVisitor()) {
             const CrewMover* visitor = LiaisonBody();
             auto* worker = works_peer_ ? works_peer_->MemberAt(f.liaison) : nullptr;
             if (!visitor || !worker || worker->StaysAt() != "field_visit" || worker->IsBusy() ||
@@ -2154,13 +2284,13 @@ public:
                 return;
             }
             f.loan_here = !visitor->Moving() && visitor->Place() == BodyPlace::Ground &&
-                (visitor->View(works_peer_->Pose()).feet_enu - f.Meeting()).HorizontalLength() < 1.;
+                (visitor->View(works_peer_->Pose()).feet_enu - works_peer_->visit_at_).HorizontalLength() < 1.;
         }
         const FieldAct prior = f.task;
         const double old_elapsed = f.elapsed_s;
         f.Tick(dt, std::clamp(std::min(SeatSpeed(f.leader), SeatSpeed(f.partner)) / NeedsFactor(), .35, 1.5), ready);
         if ((prior==A::Call && f.truck) || (prior==A::Request && f.machine)) {
-            if (!DispatchTransport(f.machine)) {
+            if (!(f.machine ? DispatchTransport(true) : IssueTimber())) {
                 f.machine=f.truck=false;
                 f.site.issued=f.site.plant_s>0.;
                 f.Pause("Route blocked - driver declined");
@@ -2183,8 +2313,10 @@ public:
             }
         }
         if (prior != f.task) {
+            if (prior==A::Roof) ReleaseLiaison();
             if (prior == A::Relief && f.site.joint) {
-                const std::string record = "One timber load and one machine shift. Relieve at the case.";
+                const std::string record = f.site.broken ? "Replacement timber only. Machine allowance unchanged." :
+                    "One timber load and one machine shift. Relieve at the case.";
                 GivePaper({"stores:" + std::to_string(time_), f.leader, time_, "Joint issue", record, works_peer_->SpeakerName(f.liaison)});
                 works_peer_->GivePaper({"stores:" + std::to_string(time_),f.liaison,works_peer_->Time(),"Joint issue",record,SpeakerName(f.leader)});
                 AddSceneLine({"field_briefing",time_,works_peer_->SpeakerName(f.liaison),"stores",record});

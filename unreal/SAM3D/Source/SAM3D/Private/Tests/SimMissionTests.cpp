@@ -44,6 +44,14 @@ bool FSimMissionsMenuTest::RunTest(const FString& Parameters)
 		Detail.truck=true;
 		Detail.journey.state=simcore::FieldJourney::State::Waiting;
 		const FSimFieldBook Due(Detail,0);
+		simcore::FieldParty Shift=Detail;
+		Shift.Begin(Act::Unload);
+		Shift.together=true;
+		const FSimFieldBook Invite(Shift,0);
+		TestTrue(TEXT("Hands-on work is optional"),Invite.Rows.Num()>1 && Invite.Rows[0].Act==Act::Rhythm);
+		Shift.rhythm.Start(true,1.);
+		const FSimFieldBook Weight(Shift,0);
+		TestTrue(TEXT("Lowering cue and handoff"),Weight.Rows.Num()>2 && Weight.Rows[0].Act==Act::Beat && Weight.Rows[1].Act==Act::Assist);
 		TestTrue(TEXT("Waiting load gets priority"),Due.Rows.Num()>0 && Due.Rows[0].Act==Act::Unload && !Has(2,Act::Request));
 	}
 	const FString Options = ASimMissionMenuHUD::OptionsFor(TEXT("battery_link_practice"), TEXT("post"), TEXT("battery_commander"));

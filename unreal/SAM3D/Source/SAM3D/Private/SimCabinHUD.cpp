@@ -324,7 +324,7 @@ void ASimCabinHUD::DrawHUD()
 		const float S=FMath::Min(1.55f,FMath::Min(Canvas->ClipX/1250.f,Canvas->ClipY/726.f));
 		const float Left=28.f*S;
 		const int32 Lines=FMath::Min(5,Count);
-		const float ListY=143.f;
+		const float ListY=F.rhythm.Active() ? 187.f : 143.f;
 		const float End=ListY+Lines*33.f+9.f;
 		const float Height=End+66.f;
 		const float Top=(Canvas->ClipY-Height*S)*.42f;
@@ -376,7 +376,7 @@ void ASimCabinHUD::DrawHUD()
 		FString Transport=TEXT("No delivery requested");
 		if (!F.lane) Transport=TEXT("Foot access only");
 		if (Site.Timber()) Transport=TEXT("Timber received");
-		if (F.linked && !Site.joint) Transport=TEXT("Both crews must sign for stores");
+		if (F.linked && (!Site.joint || Site.reissue)) Transport=TEXT("Both crews must sign for stores");
 		if (J.Busy())
 		{
 			const FString Driver=J.plant ? TEXT("EOV-4421") : TEXT("Lorry");
@@ -388,6 +388,14 @@ void ASimCabinHUD::DrawHUD()
 			else if (J.state==simcore::FieldJourney::State::Returning) Transport=Driver+TEXT("   /   Returning");
 			else Transport=Driver+TEXT("   /   On the way     ~")+Due;
 		}
+		const auto& Haul=F.haul;
+		if (Haul.Coming())
+		{
+			// The docket promises a window, never the driver's live map position.
+			const int32 Estimate=FMath::CeilToInt((Haul.road.time_s+150.+J.Remaining())/60.);
+			Transport=FString::Printf(TEXT("Depot docket   /   allow %d min   /   O"),Estimate);
+		}
+		else if (Haul.leg==simcore::FieldHaul::Leg::Back && !J.Busy()) Transport=TEXT("Lorry released to depot");
 		if (Book.Page==2)
 		{
 			Now=Transport;
@@ -403,8 +411,24 @@ void ASimCabinHUD::DrawHUD()
 			if (!F.game.last.empty()) With=Text(F.game.last)+TEXT("    ")+With;
 		}
 		else if (F.Active() && Book.Page==0 && R->ShelterFor(F.leader)==simcore::FieldSite::Cover::Inside)
-			With=TEXT("Under cover    /    Roof intact");
+			With=Site.broken ? TEXT("Covered here    /    Other bays damaged") : TEXT("Under cover    /    Roof intact");
 		else if (!F.Active() && Site.marked) With=TEXT("Marked halt    /    M   Map");
+		if (F.Active() && Site.broken && Book.Page!=2 && !F.Playing() && F.task==simcore::FieldAct::Pause &&
+			(Site.frame.origin-R->Pose().origin).HorizontalLength()<100.)
+		{
+			With=FString::Printf(TEXT("Roof    %s   %s   %s     /     %s"),
+				Site.broken&1 ? TEXT("X") : TEXT("I"),Site.broken&2 ? TEXT("X") : TEXT("II"),
+				Site.broken&4 ? TEXT("X") : TEXT("III"), Site.Debris() ? TEXT("Debris") :
+				Site.reissue ? TEXT("Sign for timber") : Site.Timber() ? TEXT("Ready to repair") : TEXT("Timber needed"));
+		}
+		if (F.task==simcore::FieldAct::Roof && F.loan_here) With=TEXT("Other crew holding the timber");
+		if (F.rhythm.Active())
+		{
+			const auto& Rhythm=F.rhythm;
+			Now=Text(Rhythm.Cue());
+			With=FString::Printf(TEXT("%s    /    %d matched    /    %d in rhythm"), Rhythm.Lift() ?
+				TEXT("Shared lift") : TEXT("Mallets"), Rhythm.matched,Rhythm.run);
+		}
 		Put(28,76,338,Now,Pen,1.11f);
 		Put(28,102,338,With,Soft,.94f);
 		Bar(26,129,336,2,Rule);
@@ -416,6 +440,29 @@ void ASimCabinHUD::DrawHUD()
 				Bar(26+I*114,127,108,5,Rule);
 				Bar(26+I*114,127,108*float(Done[I]),5,Lacquer);
 			}
+		}
+		if (F.rhythm.Active())
+		{
+			const auto& Rhythm=F.rhythm;
+			const float Span=328.f;
+			Bar(30,135,Span,14,Rule);
+			if (Rhythm.Lift())
+			{
+				Bar(30+Span*.21f,135,Span*.22f,14,Lacquer);
+				Bar(30+Span*.68f,135,Span*.21f,14,Lacquer);
+				Put(99,154,84,TEXT("HOLD"),Pen,.85f);
+				Put(248,154,90,TEXT("RELEASE"),Pen,.85f);
+			}
+			else
+			{
+				Bar(30+Span*.14f,133,3,18,Soft);
+				Bar(30+Span*.47f,135,Span*.26f,14,Lacquer);
+				Put(42,154,108,TEXT("PARTNER"),Soft,.85f);
+				Put(193,154,123,TEXT("YOUR STRIKE"),Pen,.85f);
+			}
+			const float Needle=30+Span*float(Rhythm.Phase());
+			Bar(Needle-3,130,7,24,Light);
+			Bar(Needle-2,131,5,22,Rust);
 		}
 		const int32 First=FMath::Clamp(Pick-2,0,Count-Lines);
 		for (int32 I=First;I<First+Lines;++I)
@@ -435,6 +482,8 @@ void ASimCabinHUD::DrawHUD()
 		if (Count>Lines) Foot=FString::Printf(TEXT("%d of %d     /     Comma or period for more"),Pick+1,Count);
 		if (Book.Page==1) Foot=FString::Printf(TEXT("Post  %d%%       Cut  %d%%       Roof  %d%%"),
 			int32(100.*Site.post_s/Site.post_time),int32(100.*Site.dig_s/Site.dig_time),int32(100.*Site.roof_s/Site.roof_time));
+		if (F.rhythm.Active()) Foot=Text(F.Status());
+		else if (F.HandsOn() && F.together && (!F.NeedsVisitor() || F.loan_here)) Foot=TEXT("Join at normal time or let the pair work");
 		if (!Vehicle->FieldMessage().IsEmpty()) Foot=Vehicle->FieldMessage();
 		Put(28,End+2,339,Foot,Rust,.94f);
 		Bar(0,End+30,378,36,Pen);

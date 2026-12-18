@@ -4,16 +4,20 @@
   "description": "Osa and PU-12M at a two-hour halt. Start as Osa deputy. Press semicolon, period, slash for the right side. Brief the pair and ask the other crew to countersign. Lift turf before booking machinery. Return for timber and a rest under cover.",
   "source": "sam3d",
   "confidence": "estimate",
-  "notes": "Quiet shared work drill. Crew availability, times, equipment issue and local movements are estimates. See docs/crew/FIELD_DETAIL.md.",
+  "notes": "Fictional joint halt. Original exercise positions transformed to the country frame for depot routing. The works yard shares a depot anchor. Issue times, roof effects and cooperative tasks are game estimates. See docs/crew/FIELD_DETAIL.md.",
   "seed": 21,
   "origin": {
-    "lat_deg": 46.817217,
-    "lon_deg": 19.77862,
-    "alt_m": 107.6
+    "lat_deg": 46.9,
+    "lon_deg": 19.7,
+    "alt_m": 110
   },
   "terrain": {
     "type": "map",
     "map": "maps/kesmark_range.json"
+  },
+  "nav": {
+    "country": "maps/pannonia.json",
+    "chain": "command/chain_pannonia.json"
   },
   "weather": "clear",
   "post": {
@@ -23,18 +27,18 @@
     "library": "command/regiment_radars.json",
     "regiment": {
       "position": {
-        "east_m": -6000,
-        "north_m": -5000,
-        "up_m": 2
+        "east_m": 4.994,
+        "north_m": -14205.981,
+        "up_m": -11.462
       },
       "radars": [
         {
           "id": "p19_regiment",
           "type": "p19",
           "position": {
-            "east_m": -6200,
-            "north_m": -5000,
-            "up_m": 2
+            "east_m": -195.006,
+            "north_m": -14206.181,
+            "up_m": -11.275
           }
         }
       ],
@@ -125,9 +129,9 @@
   "own_unit": {
     "console": "procedures/pu12m.json",
     "position": {
-      "east_m": -18,
-      "north_m": -28,
-      "up_m": 20.7
+      "east_m": 5982.031,
+      "north_m": -9228.022,
+      "up_m": 8.815
     },
     "heading_deg": 290,
     "inputs": {
@@ -185,9 +189,9 @@
         "id": "21",
         "kind": "launcher",
         "position": {
-          "east_m": 0,
-          "north_m": 0,
-          "up_m": 20.7
+          "east_m": 6000.003,
+          "north_m": -9200.004,
+          "up_m": 8.839
         }
       }
     ]

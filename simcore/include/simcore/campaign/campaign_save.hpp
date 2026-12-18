@@ -497,6 +497,9 @@ inline std::string CampaignSaveJson(const CampaignSave& s) {
         Put(x, "cut", Num(f.dig_s));
         Put(x, "load", Num(f.unload_s));
         Put(x, "roof", Num(f.roof_s));
+        Put(x, "breaches", Num(f.broken));
+        Put(x, "cleared", Num(f.cleared_s));
+        Put(x, "reissue", Bool(f.reissue));
         Put(x, "respite", Num(f.respite_s));
         Put(x, "joint", Bool(f.joint));
         Put(x, "issued", Bool(f.issued));
@@ -630,6 +633,9 @@ inline bool LoadCampaignSaveJson(const std::string& text, CampaignSave& out, std
         f.dig_s = std::clamp(Num(*x, "cut"), 0., f.dig_time);
         f.unload_s = std::clamp(Num(*x, "load"), 0., f.unload_time);
         f.roof_s = std::clamp(Num(*x, "roof"), 0., f.roof_time);
+        f.broken = static_cast<int>(std::clamp(Num(*x,"breaches"),0.,7.));
+        f.cleared_s = std::clamp(Num(*x,"cleared"),0.,f.ClearTime());
+        f.reissue = f.broken && Flag(*x,"reissue");
         f.respite_s = std::clamp(Num(*x, "respite"), 0., 3600.);
         f.joint = Flag(*x, "joint");
         f.issued = Flag(*x, "issued");

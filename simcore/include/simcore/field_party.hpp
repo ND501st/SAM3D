@@ -7,11 +7,12 @@
 #include <string>
 #include <vector>
 #include "simcore/field_journey.hpp"
+#include "simcore/field_work.hpp"
 
 namespace simcore {
 enum class FieldAct {
     Left, Right, Ahead, Rejoin, Abandon, Confirm, PostFirst, PitFirst, Post, Dig, Call, Unload, Roof,
-    Relief, Request, Machine, Enter, Leave, Rest, Dominoes, Pass, Sticks, One, Two, Three, Pause, Return, Tile, LastTile = Tile + 13
+    Relief, Request, Machine, Enter, Leave, Rest, Dominoes, Pass, Sticks, One, Two, Three, Pause, Return, Clear, Rhythm, Beat, Assist, Tile, LastTile = Tile + 13
 };
 struct FieldChoice { FieldAct act; std::string label; };
 
@@ -30,7 +31,24 @@ struct FieldSite {
     bool Post() const { return post_s >= post_time; }
     bool Pit() const { return dig_s >= dig_time; }
     bool Timber() const { return unload_s >= unload_time; }
-    bool Roof() const { return roof_s >= roof_time; }
+    // Bits run from entrance to back wall. A breach leaves neighbouring
+    // sections standing. A replacement issue needs another joint receipt.
+    int broken = 0;
+    bool reissue = false;
+    double cleared_s = 0.;
+    int Bays() const { return (broken&1)+((broken>>1)&1)+((broken>>2)&1); }
+    double ClearTime() const { return Bays()*120.; }
+    bool Debris() const { return cleared_s<ClearTime(); }
+    bool Roof() const { return !broken && roof_s >= roof_time; }
+    static int Bay(double y) { return std::clamp(int((y-7.5)*3./3.5),0,2); }
+    bool Covered(double y) const { return Roof() || (broken && !(broken & (1<<Bay(y)))); }
+    void Breach(double y) {
+        if (!Covered(y)) return;
+        broken|=1<<Bay(y);
+        roof_s=std::min(roof_s,roof_time-Bays()*180.);
+        unload_s=0.;
+        reissue=joint;
+    }
     // The visible cut and the first-person floor use this same profile. Local x is
     // across the entrance, y along the walk from the map case. Game geometry in metres.
     double Depth() const { return 1.85 * std::clamp((dig_s - 120.) / 1380., 0., 1.); }
@@ -55,7 +73,7 @@ struct FieldSite {
     Cover Shelter(const Vec3& enu) const {
         const Vec3 q=frame.ToBody(enu);
         if (!marked || !Pit() || std::abs(q.x)>1.65 || q.y<7.5 || q.y>=11.) return Cover::Open;
-        return Roof() ? Cover::Inside : Cover::Below;
+        return Covered(q.y) ? Cover::Inside : Cover::Below;
     }
     // Route guided walkers through the entrance, including a recall to the vehicle.
     std::vector<Vec3> AroundCut(const Vec3& a, const Vec3& b) const {
@@ -171,6 +189,11 @@ struct FieldParty {
     TableGame game;
     double elapsed_s = 0., recovery = 0.;
     FieldJourney journey;
+    FieldHaul haul;
+    FieldRhythm rhythm;
+    bool LiftJob() const { return task==FieldAct::Unload || (task==FieldAct::Post && site.post_s>=60. && site.post_s<210.); }
+    bool HandsOn() const { return task==FieldAct::Post || task==FieldAct::Unload || task==FieldAct::Roof; }
+    bool NeedsVisitor() const { return task==FieldAct::Relief || (linked && task==FieldAct::Roof); }
     double shaken_s = 0.;
     bool truck = false, together = false, met = false, lane = false;
     bool linked = false, machinery = false, loan_here = false;
@@ -188,6 +211,7 @@ struct FieldParty {
     }
     std::string Destination() const { return "field_" + std::to_string(place); }
     void Pause(const std::string& why) {
+        rhythm={};
         task = FieldAct::Pause;
         note = why;
         elapsed_s = 0.;
@@ -232,6 +256,12 @@ struct FieldParty {
             if (game.left >= 2) v.push_back({A::Two, "Take two"});
             if (game.left >= 3) v.push_back({A::Three, "Take three"});
         }
+        if (HandsOn() && together && (!NeedsVisitor() || loan_here)) {
+            if (rhythm.Active()) {
+                v.push_back({A::Beat, rhythm.Lift() ? "Hold to lift, release to lower" : "Strike between partner blows"});
+                v.push_back({A::Assist, "Let the pair set the pace"});
+            } else v.push_back({A::Rhythm, LiftJob() ? "Take the weight together" : "Match your partner's hammer"});
+        }
         if (task != A::Pause) v.push_back({A::Pause, Playing() ? "Leave game" : "Pause work"});
         else {
             if (!site.priority) {
@@ -240,19 +270,21 @@ struct FieldParty {
             } else {
                 if (!site.Post() && (site.priority == 1 || site.Pit()))
                     v.push_back({A::Post, site.post_s < 60. ? "Peg out command post shelter" : site.post_s < 210. ? "Raise poles and canvas" : "Fit map board and log"});
-                if (linked && !site.joint && !machine && !truck)
-                    v.push_back({A::Relief, "Ask other crew to sign the work sheet"});
+                if (linked && (!site.joint || site.reissue) && !machine && !truck)
+                    v.push_back({A::Relief, site.reissue ? "Countersign replacement timber" : "Ask other crew to sign the work sheet"});
                 if (machinery && site.joint && !machine && !truck && !journey.Busy() && site.dig_s >= 120. && site.dig_s < 1500.)
                     v.push_back({A::Request, "Book EOV-4421 and operator"});
                 if (OnSite()) v.push_back({A::Machine, "Guide the operator from the marker"});
                 if (!machine && !site.Pit() && (site.priority == 2 || site.Post()))
                     v.push_back({A::Dig, site.dig_s < 120. ? "Mark cut and lift turf" : site.dig_s < 1500. ? "Dig in pairs with shovels" : "Dress the banks"});
-                if (lane && site.Post() && (!linked || site.joint) && !machine && !truck && !journey.Busy() && !site.Timber()) v.push_back({A::Call, "Arrange timber delivery"});
+                if (lane && site.Post() && !haul.Busy() && (!linked || (site.joint && !site.reissue)) && !machine && !truck && !journey.Busy() && !site.Timber()) v.push_back({A::Call, "Arrange timber delivery"});
                 if (Parked()) v.push_back({A::Unload, "Meet driver and unload timber"});
-                if (site.Pit() && site.Timber() && !site.Roof()) v.push_back({A::Roof, "Line dugout and lay roof"});
+                if (site.Debris()) v.push_back({A::Clear,"Clear broken timbers in pairs"});
+                if (site.Pit() && site.Timber() && !site.Roof() && !site.Debris())
+                    v.push_back({A::Roof, site.broken ? "Refit damaged roof sections" : "Line dugout and lay roof"});
                 if (site.Roof() && place != 4) v.push_back({A::Enter, "Walk down into the dugout"});
                 if (place == 4) v.push_back({A::Leave, "Walk up to the map case"});
-                if (site.Pit() && (!site.Roof() || place == 4))
+                if (site.Pit() && !site.broken && (!site.Roof() || place == 4))
                     v.push_back({A::Rest, site.Roof() ? "Rest in the dugout" : "Rest by earth bank"});
             }
             v.push_back({A::Dominoes, "Block dominoes - empty your rack"});
@@ -270,7 +302,7 @@ struct FieldParty {
             return;
         }
         place = a == A::Enter || (a == A::Rest && site.Roof()) ? 4 :
-                a == A::Machine ? 3 : a == A::Dig || a == A::Roof || a == A::Rest ? 1 : a == A::Unload ? 2 : 0;
+                a == A::Machine || a == A::Clear ? 3 : a == A::Dig || a == A::Roof || a == A::Rest ? 1 : a == A::Unload ? 2 : 0;
         task = a;
         elapsed_s = 0.;
         together = false;
@@ -292,20 +324,23 @@ struct FieldParty {
             truck=machine=false;
         }
         together = ready;
-        if (!ready || task == A::Pause) return;
+        if (!ready || task == A::Pause || (linked && task==A::Roof && !loan_here)) {
+            if (!ready) rhythm={};
+            return;
+        }
         if (Playing()) {
             if (game.reply_s > 0. && (game.reply_s -= dt) <= 0.) FinishGame(game.Turn(true, 0));
             return;
         }
         elapsed_s += dt;
         auto work = [&](double& value, double end, const char* done) {
-            value = std::min(end, value + dt * effort);
+            value = std::min(end, value + rhythm.Step(dt) * effort);
             if (value >= end) Pause(done);
         };
         switch (task) {
         case A::Relief:
             if (!loan_here) elapsed_s = 0.;
-            if (elapsed_s >= 45.) { site.joint = true; Pause("Both crews signed - stores released"); }
+            if (elapsed_s >= 45.) { site.joint = true; site.reissue=false; Pause("Both crews signed - stores released"); }
             break;
         case A::Request:
             if (elapsed_s >= 60.) { machine = true; site.issued = true; Pause("Engineer crew on the way"); }
@@ -342,7 +377,11 @@ struct FieldParty {
             if (elapsed_s >= 30.) { truck = true; Pause("Load booked with the works crew"); }
             break;
         case A::Unload: work(site.unload_s, site.unload_time, "Timber received - driver released"); break;
-        case A::Roof: work(site.roof_s, site.roof_time, "Dugout covered - rest under cover"); break;
+        case A::Clear: work(site.cleared_s,site.ClearTime(),"Debris cleared - check replacement stores"); break;
+        case A::Roof:
+            work(site.roof_s, site.roof_time, "Dugout covered - rest under cover");
+            if (site.roof_s>=site.roof_time) { site.broken=0; site.cleared_s=0.; }
+            break;
         case A::Rest:
             if (elapsed_s >= 300.) { Recover(site.Roof() ? .04 : .015); Pause("Break over"); }
             break;
@@ -372,7 +411,10 @@ struct FieldParty {
             : "Operator and guides   " + Clock((1500.-site.dig_s) * FieldSite::powered_s / 1380.);
         case A::Post: return "Canvas and fittings   " + Clock(site.post_time - site.post_s);
         case A::Dig: return "Cut and banks   " + Clock(site.dig_time - site.dig_s);
-        case A::Roof: return "Timber lining   " + Clock(site.roof_time - site.roof_s);
+        case A::Clear: return "Clearing debris   " + Clock(site.ClearTime()-site.cleared_s);
+        case A::Roof:
+            if (linked && !loan_here) return "Waiting for a third hand";
+            return "Timber lining   " + Clock(site.roof_time - site.roof_s);
         case A::Call: return "Arranging delivery   " + Clock(30. - elapsed_s);
         case A::Unload: return "Receiving timber   " + Clock(site.unload_time - site.unload_s);
         case A::Rest: return "Resting   " + Clock(300. - elapsed_s);

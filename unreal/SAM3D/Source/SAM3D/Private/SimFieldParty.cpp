@@ -9,6 +9,8 @@
 #include "SimMapActor.h"
 #include "Components/PointLightComponent.h"
 #include "SimFieldPose.h"
+#include "Components/AudioComponent.h"
+#include "Sound/SoundWaveProcedural.h"
 #include "SAM3D.h"
 #include "UnrealClient.h"
 #include "SimViewComponent.h"
@@ -102,6 +104,52 @@ void ASimOsaVehicle::HandleField(APlayerController* Pc, USimWorldSubsystem* Sim)
 		if (R->Finished()) { Fail(TEXT("Clock expired")); return; }
 		if (Phase>0 && Phase<22 && !Detail.Active()) { Fail(UTF8_TO_TCHAR(Detail.note.c_str())); return; }
 		if (Phase>0 && Phase<22 && (!Detail.together || Body!=EBodyMode::Ground)) return;
+		// Opt-in development check. Play both rhythms at 1x before resuming
+		// the normal fast-forward drill. Do not synthesize completed work.
+		const bool bHands=FApp::IsUnattended() && FParse::Param(FCommandLine::Get(),TEXT("SimHandsCheck"));
+		static int32 Lessons=0;
+		if (bHands && (Phase==4 || Phase==5) && Lessons<Phase-3 && Detail.task==A::Post)
+		{
+			if (!Detail.rhythm.Active())
+			{
+				Sim->SetTimeScale(1.f);
+				const auto Error=R->FieldOrder(FieldSeat,A::Rhythm);
+				if (!Error.empty()) Fail(UTF8_TO_TCHAR(Error.c_str()));
+				BodyPitchDeg=Detail.rhythm.Lift() ? 3. : -13.;
+				return;
+			}
+			const auto& Play=Detail.rhythm;
+			if (Play.missed>2) { Fail(TEXT("Could not follow partner")); return; }
+			if (Play.matched==2)
+			{
+				UE_LOG(LogSAM3D,Log,TEXT("Work rhythm passed  %s    %d matches"),Play.Lift() ? TEXT("lift") : TEXT("hammer"),Play.matched);
+				R->FieldOrder(FieldSeat,A::Assist);
+				++Lessons;
+				BodyPitchDeg=-15.;
+				Sim->SetTimeScale(32.f);
+				return;
+			}
+			const double P=Play.Phase();
+			static int32 Plates=0;
+			if (Play.matched==1 && P>.50 && P<.57 && !Play.tried && Plates==Lessons)
+			{
+				++Plates;
+				Photo(Play.Lift() ? TEXT("03c-carry.png") : TEXT("03b-hammer.png"));
+				bPhoto=false;
+			}
+			if (!Play.tried && !Play.held && P>=(Play.Lift() ? .3 : .57)) R->FieldOrder(FieldSeat,A::Beat);
+			if (Play.held && P>.74) R->LowerFieldLoad(FieldSeat);
+			return;
+		}
+		static bool bDepotPhoto=false;
+		if (bHands && Phase==7 && Detail.haul.Coming() && !bDepotPhoto)
+		{
+			FieldPage=2;
+			Photo(TEXT("04a-depot.png"));
+			bDepotPhoto=true; bPhoto=false;
+			UE_LOG(LogSAM3D,Log,TEXT("Depot road   %.1f m   %.1f s"),Detail.haul.road.length_m,Detail.haul.road.time_s);
+		}
+		if (Phase==7 && !Detail.haul.Coming() && Detail.journey.state==simcore::FieldJourney::State::Loading) bPhoto=false;
 		if (Phase==9 && Detail.task==A::Unload && Detail.site.unload_s>30. && !bPhoto)
 			Photo(TEXT("05b-unload.png"));
 		if (Phase==17 && Detail.task==A::Rest && Detail.elapsed_s>120. && !bPhoto)
@@ -115,9 +163,30 @@ void ASimOsaVehicle::HandleField(APlayerController* Pc, USimWorldSubsystem* Sim)
 		case 0:
 			bFieldOpen=true;
 			Sim->SetTimeScale(32.f);
-			if (Photo(TEXT("01-detail.png"))) return;
-			Order(A::Right);
-			break;
+			{
+				static bool bFirst=true;
+				if (bFirst)
+				{
+					bFirst=false;
+					Photo(TEXT("01-detail.png"));
+					bPhoto=false;
+					return;
+				}
+				// The chief may have gone out on his survey before the
+				// player takes the seat. Wait for the actual mover to return.
+				if (Detail.linked || Sim->IsBatteryLink())
+				{
+					const auto* Chief=R->Mover("commander");
+					if (!Chief || Chief->Moving() || Chief->Place()!=simcore::BodyPlace::Seated)
+					{
+						if (R->Time()>900.) Fail(TEXT("Chief did not return from survey"));
+						return;
+					}
+					UE_LOG(LogSAM3D,Log,TEXT("Chief back aboard at %.1f s"),R->Time());
+				}
+				Order(A::Right);
+				break;
+			}
 		case 1:
 			if (!Detail.lane || !FieldRoot.IsValid()) { Fail(TEXT("No lorry lane or scenery")); return; }
 			BodyYawDeg=90.; BodyPitchDeg=-18.;
@@ -203,7 +272,28 @@ void ASimOsaVehicle::HandleField(APlayerController* Pc, USimWorldSubsystem* Sim)
 		{
 			static bool bFaceRamp=false;
 			if (!bFaceRamp) { bFaceRamp=true; bPhoto=false; BodyYawDeg=151.; BodyPitchDeg=-7.; Hold=7; return; }
-			if (Photo(TEXT("08-doorway.png"))) return;
+			static int32 Damage=0;
+			if (!Damage && Photo(TEXT("08-doorway.png"))) return;
+			if (bHands && Detail.linked && !Damage)
+			{
+				// Only in the opt-in test, apply the same event as an in-game
+				// impact to the middle bay. Normal practice is always quiet.
+				R->FieldImpact(Detail.site.Point(4),6.);
+				if (Detail.site.broken!=2 || Detail.site.Roof() || !Detail.site.Debris() || !Detail.site.reissue)
+					{ Fail(TEXT("Middle bay remained intact")); return; }
+				BodyPitchDeg=64.; BodyYawDeg=90.;
+				Damage=1;
+				Hold=15;
+				return;
+			}
+			if (Damage==1)
+			{
+				if (Detail.shaken_s>0.) return;
+				if (Photo(TEXT("08b-breach.png"))) return;
+				UE_LOG(LogSAM3D,Log,TEXT("Breach check passed  middle bay   other bays standing"));
+				BodyPitchDeg=-7.; BodyYawDeg=151.;
+				Damage=2;
+			}
 			Order(A::Leave); Hold=10; break;
 		}
 		case 18: BodyYawDeg=90.; BodyPitchDeg=-35.; Order(A::Dominoes); Hold=7; break;
@@ -225,6 +315,16 @@ void ASimOsaVehicle::HandleField(APlayerController* Pc, USimWorldSubsystem* Sim)
 	}
 #endif
 
+	const auto& Current=R->Party();
+	if (Current.rhythm.Active() && Current.leader==TCHAR_TO_UTF8(*StationId) && bHoldingSeat &&
+		!Sim->IsMirrorOnly() && !Sim->IsSimPaused())
+	{
+		if (Pc->WasInputKeyJustReleased(EKeys::Slash)) R->LowerFieldLoad(Current.leader);
+		if (!bFieldOpen || Sim->GetTimeScale()>1.01f || Pc->WasInputKeyJustPressed(EKeys::Semicolon) ||
+			Pc->WasInputKeyJustPressed(EKeys::O) || Pc->WasInputKeyJustPressed(EKeys::G) ||
+			Pc->WasInputKeyJustPressed(EKeys::M) || Pc->WasInputKeyJustPressed(EKeys::V))
+			R->FieldOrder(Current.leader,simcore::FieldAct::Assist);
+	}
 	if (Pc->WasInputKeyJustPressed(EKeys::O) || Pc->WasInputKeyJustPressed(EKeys::G) ||
 		Pc->WasInputKeyJustPressed(EKeys::M) || Pc->WasInputKeyJustPressed(EKeys::V))
 	{
@@ -283,6 +383,7 @@ void ASimOsaVehicle::HandleField(APlayerController* Pc, USimWorldSubsystem* Sim)
 	const std::string Error = R->FieldOrder(FieldSeat, Action);
 	FieldNotice = UTF8_TO_TCHAR(Error.c_str());
 	if (!Error.empty()) return;
+	if (Action==simcore::FieldAct::Rhythm) Sim->SetTimeScale(1.f);
 	FieldPage=FieldPick=0;
 	const auto* M = R->Mover(FieldSeat);
 	if (M && M->Moving()) StartGuide();
@@ -340,7 +441,12 @@ void ASimOsaVehicle::UpdateFieldArt(USimWorldSubsystem* Sim)
 		: bMatches ? F.game.left + 1 : 0;
 	const bool bHandling = F.together && F.task==simcore::FieldAct::Unload;
 	const bool bPlant = F.journey.Draw() && F.journey.plant;
-	const int32 Stage = (bHandling ? 1 << 21 : 0) + (bPlant ? 1 << 20 : 0) + (Table << 10) + (bDigging ? 512 : 0) + Bank + (S.post_s >= 60. ? 8 : 0) + (S.post_s >= 210. ? 16 : 0) +
+	const bool bRhythm=F.rhythm.Active() && F.together;
+	const bool bHammer=bRhythm && !F.rhythm.Lift();
+	const bool bRaise=F.together && F.task==simcore::FieldAct::Post && S.post_s>=60. && S.post_s<210.;
+	const int32 Stage = (bRaise ? 1<<29 : 0) + (S.broken<<22) + (S.Debris() ? 1<<25 : 0) + (bRhythm ? 1<<26 : 0) +
+		(bHammer ? 1<<27 : 0) + (F.task==simcore::FieldAct::Roof && F.loan_here ? 1<<28 : 0) +
+		(bHandling ? 1 << 21 : 0) + (bPlant ? 1 << 20 : 0) + (Table << 10) + (bDigging ? 512 : 0) + Bank + (S.post_s >= 60. ? 8 : 0) + (S.post_s >= 210. ? 16 : 0) +
 		(S.Post() ? 32 : 0) + (S.Timber() ? 64 : 0) + (S.Roof() ? 128 : 0) + (F.journey.Draw() && !F.journey.plant ? 256 : 0);
 	if (FieldStage != Stage || !FieldRoot.IsValid())
 	{
@@ -451,6 +557,45 @@ void ASimOsaVehicle::UpdateFieldArt(USimWorldSubsystem* Sim)
 				Part({1.79,Side*.94,1.01}, {.04,1.4,2.02}, Olive);
 			}
 		}
+		if (bRhythm)
+		{
+			auto* Sound=NewObject<UAudioComponent>(this);
+			Sound->SetupAttachment(Base);
+			Sound->bAutoActivate=false;
+			Sound->SetVolumeMultiplier(.32f);
+			Sound->RegisterComponent();
+		}
+		if (bRaise)
+		{
+			// A rolled fly tied to its pole. Leave a grip on either side of the middle binding.
+			auto Roll=[&](double X,double Radius,double Span,const TCHAR* Finish)
+			{
+				auto* Piece=Part({X,0,0},{2.*Radius,2.*Radius,Span},Finish,FRotator(90.,0.,0.),Shape::Cylinder);
+				Piece->ComponentTags.Add(TEXT("RolledFly"));
+			};
+			Roll(0.,.027,1.82,Wood);
+			Roll(0.,.060,1.56,Olive);
+			for (double Side : {-1.,1.})
+			{
+				Roll(Side*.77,.063,.026,TEXT("#41462C"));
+				Roll(Side*.58,.065,.047,TEXT("#725238"));
+				Roll(Side*.59,.067,.006,Iron);
+				Roll(Side*.87,.030,.042,Iron);
+			}
+			Roll(0.,.064,.045,TEXT("#725238"));
+		}
+		if (bHammer)
+		{
+			auto* Handle=Part({0,0,0},{.034,.034,.37},Wood,FRotator::ZeroRotator,Shape::Cylinder);
+			Handle->ComponentTags.Add(TEXT("MalletGrip"));
+			auto* Head=Part({0,0,0},{.084,.165,.09},Iron);
+			Head->ComponentTags.Add(TEXT("MalletHead"));
+		}
+		if (F.task==simcore::FieldAct::Roof && F.loan_here)
+		{
+			const double Z=Level(8.,-2.55)+1.39;
+			Part({8.21,-1.06,Z-.12},{.15,2.6,.16},Wood,FRotator(0.,0.,5.));
+		}
 		if (bHandling)
 		{
 			auto* Beam=Part({-6.,.50,1.},{.13,.13,1.52},Wood,FRotator(90.,0.,0.),Shape::Cylinder);
@@ -485,7 +630,7 @@ void ASimOsaVehicle::UpdateFieldArt(USimWorldSubsystem* Sim)
 			for(int32 I=0; I<15; ++I)
 				Part({-4.+I%5*.22,1.8,Level(-4.,1.8)+.11+I/5*.22},{.21,.21,3.94},I%2 ? Wood : TEXT("#69513C"),FRotator(0.,0.,90.),Shape::Cylinder);
 		}
-		if (S.Roof())
+		if (S.Roof() || S.broken)
 		{
 			const TCHAR* Pine = TEXT("#A58257");
 			const TCHAR* Dark = TEXT("#58412B");
@@ -535,14 +680,32 @@ void ASimOsaVehicle::UpdateFieldArt(USimWorldSubsystem* Sim)
 			for (int32 I=0; I<17; ++I)
 			{
 				const double X=7.50+I*.214;
+				if (!S.Covered(X))
+				{
+					for (double Edge : {-1.,1.})
+					{
+						const double Stub=.45+.09*(I%4);
+						Part({X,Edge*(2.06-Stub*.5),Grade+.31},{.21,.21,Stub},Dark,
+							FRotator(0.,0.,90.-Edge*(7.+4.*(I%3))),Shape::Cylinder);
+					}
+					if (S.Debris() && I%2)
+						Part({X,1.1*(I%4==1 ? -1. : 1.),Floor+.25},{.16,.16,.82},Dark,
+							FRotator(13.,23.*I,70.),Shape::Cylinder);
+					continue;
+				}
 				Part({X,0,Grade+.35},{.22,.22,4.12},I%2 ? Wood : Dark,FRotator(0.,0.,90.),Shape::Cylinder);
 			}
 			for (double X : {7.58,9.17,10.75})
 				Part({X,0,Grade+.17},{.12,3.1,.15},Pine);
-			Part({9.19,0,Grade+.49},{3.61,4.15,.115},Soil);
-			for (int32 I=-4; I<=4; ++I)
-				Part({9.18+.035*(I%2),I*.463,Grade+.56},{3.72,.91,.24+.036*(I%3)},I%2 ? TEXT("#545331") : TEXT("#615635"),
-					FRotator::ZeroRotator,Shape::Sphere);
+			for (int32 Bay=0;Bay<3;++Bay)
+			{
+				const double X=7.5+(Bay+.5)*3.5/3.;
+				if (!S.Covered(X)) continue;
+				Part({X,0,Grade+.49},{1.18,4.15,.115},Soil);
+				for (int32 I=-4; I<=4; ++I)
+					Part({X+.035*(I%2),I*.463,Grade+.56},{1.29,.91,.24+.036*(I%3)},I%2 ? TEXT("#545331") : TEXT("#615635"),
+						FRotator::ZeroRotator,Shape::Sphere);
+			}
 			// Small shelf with a bottle, enamel mugs, a folded letter and a shaded lamp.
 			Part({10.73,0,Floor+1.02},{.35,1.82,.07},Dark);
 			Part({10.71,-.48,Floor+1.19},{.15,.15,.28},Olive,FRotator::ZeroRotator,Shape::Cylinder);
@@ -606,9 +769,83 @@ void ASimOsaVehicle::UpdateFieldArt(USimWorldSubsystem* Sim)
 	}
 	if (bHandling)
 	{
-		const double Height=FSimFieldPose::LoadHeight(S.unload_s)+Level(-6.,.9);
+		const double Height=FSimFieldPose::Carry(F)+Level(-6.,.9);
 		for (USceneComponent* Piece:FieldRoot->GetAttachChildren())
 			if (Piece->ComponentHasTag(TEXT("WorkTimber"))) Piece->SetRelativeLocation({-600.,49.5,Height*100.});
+	}
+	if ((bHammer || bRaise) && Sim->GetBodyData())
+	{
+		if (const auto* Mate=R->Mover(F.partner))
+		{
+			// Use the same solved wrist as the body in the work site's own frame.
+			auto M=Mate->View(Pose);
+			M.feet_m=S.frame.ToBody(M.feet_enu);
+			M.feet_m.z=Level(M.feet_m.y,M.feet_m.x);
+			M.yaw_m=simcore::DegToRad(-90.);
+			const auto Solved=FSimFieldPose::Task(M,Sim->GetBodyData()->dims,F,R->Time(),false);
+			if (bRaise)
+			{
+				const auto Grip=(Solved.wrist[0]+Solved.wrist[1])*.5;
+				for (USceneComponent* Piece:FieldRoot->GetAttachChildren())
+				{
+					if (!Piece->ComponentHasTag(TEXT("RolledFly"))) continue;
+					Piece->SetRelativeLocation({Piece->GetRelativeLocation().X,(Grip.x-.055)*100.,(Grip.z+.035)*100.});
+				}
+			}
+			else
+			{
+				const auto Hand=Solved.wrist[1];
+				const double Rise=FSimFieldPose::Mallet(F);
+				const double Angle=.27+Rise*1.23;
+				const FVector Knuckles(Hand.y,Hand.x,Hand.z);
+				const FVector Axis(0.,-FMath::Cos(Angle),FMath::Sin(Angle));
+				for (USceneComponent* Piece:FieldRoot->GetAttachChildren())
+				{
+					const bool bHead=Piece->ComponentHasTag(TEXT("MalletHead"));
+					if (!bHead && !Piece->ComponentHasTag(TEXT("MalletGrip"))) continue;
+					Piece->SetRelativeLocationAndRotation((Knuckles+Axis*(bHead ? .285 : .124))*100.,
+						FRotator(0.,0.,90.-FMath::RadiansToDegrees(Angle)));
+				}
+			}
+		}
+	}
+	if (bRhythm)
+	{
+		// Short original wooden knocks. One cue per transition even when the
+		// viewport renders many frames per simulation tick.
+		for (USceneComponent* Part:FieldRoot->GetAttachChildren())
+		{
+			auto* Sound=Cast<UAudioComponent>(Part);
+			if (!Sound) continue;
+			const double P=F.rhythm.Phase();
+			const bool bCue=bHammer ? P>=.14 && P<.32 : (P>=.21 && P<.36) || (P>=.68 && P<.81);
+			auto Pulse=[&](const FName Key,bool bNow,double Hz)
+			{
+				if (!bNow) { Sound->ComponentTags.Remove(Key); return; }
+				if (Sound->ComponentHasTag(Key)) return;
+				Sound->ComponentTags.Add(Key);
+				Sound->Stop();
+				auto* Wave=NewObject<USoundWaveProcedural>(Sound);
+				Wave->NumChannels=1;
+				Wave->SetSampleRate(24000);
+				Wave->Duration=.18f;
+				Wave->bLooping=false;
+				TArray<int16> Samples;
+				Samples.Reserve(4320);
+				for (int32 I=0;I<4320;++I)
+				{
+					const double T=I/24000., A=Hz*T*simcore::kTwoPi;
+					Samples.Add(int16(14600.*std::exp(-32.*T)*(std::sin(A)+.43*std::sin(2.67*A)+
+						.36*std::exp(-150.*T)*std::sin(12.8*A))));
+				}
+				Wave->QueueAudio(reinterpret_cast<const uint8*>(Samples.GetData()),Samples.Num()*sizeof(int16));
+				Sound->SetSound(Wave);
+				Sound->Play();
+			};
+			Pulse(TEXT("MateCue"),bCue,bHammer ? 202. : 127.);
+			Pulse(TEXT("ReplyCue"),F.rhythm.tried && !F.rhythm.feedback.empty() && F.rhythm.run>0,269.);
+			if (!bCue && !F.rhythm.tried && Sound->IsPlaying()) Sound->Stop();
+		}
 	}
 	if (WorksTruck.IsValid() && F.journey.Draw())
 	{

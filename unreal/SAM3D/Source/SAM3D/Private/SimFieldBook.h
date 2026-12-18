@@ -31,7 +31,7 @@ struct FSimFieldBook
 	{
 		switch (Option.act)
 		{
-		case A::Relief: return TEXT("Call the other crew to sign");
+		case A::Relief: return Option.label.find("replacement")!=std::string::npos ? TEXT("Countersign replacement timber") : TEXT("Call the other crew to sign");
 		case A::Sticks: return TEXT("Matches");
 		case A::Dominoes: return TEXT("Block dominoes");
 		case A::PostFirst: return TEXT("Brief for the post first");
@@ -48,7 +48,8 @@ struct FSimFieldBook
 		auto Link=[&](const TCHAR* Text,int32 To) { Rows.Add(FRow{Text,A::Pause,To}); };
 		if (!F.Active() || F.task!=A::Pause || !F.site.priority || F.shaken_s>0.)
 		{
-			Title=!F.Active() ? (F.site.marked ? TEXT("Return to camp") : TEXT("Choose a site")) :
+			Title=F.rhythm.Active() ? (F.rhythm.Lift() ? TEXT("Lift and lower") : TEXT("Hammer in turn")) :
+				!F.Active() ? (F.site.marked ? TEXT("Return to camp") : TEXT("Choose a site")) :
 				F.Playing() ? (F.task==A::Dominoes ? TEXT("Block dominoes") : TEXT("Matches")) :
 				F.shaken_s>0. ? TEXT("Regroup") : !F.site.priority ? TEXT("At the map case") : TEXT("On duty");
 			for (const auto& Opt:Options)
@@ -75,7 +76,7 @@ struct FSimFieldBook
 			const A Act=Options[I].act;
 			const int32 GroupId=Group(Act);
 			if (GroupId==1) bWork=true;
-			const int32 Rank=Act==A::Unload || Act==A::Machine ? 9 :
+			const int32 Rank=Act==A::Clear ? 10 : Act==A::Unload || Act==A::Machine ? 9 :
 				Act==A::Relief || Act==A::Request || Act==A::Call ? 8 :
 				Act==A::Rest && F.place==4 ? 7 : GroupId==1 ? 5 : 0;
 			if (Rank>Best) { Best=Rank; Pick=I; }

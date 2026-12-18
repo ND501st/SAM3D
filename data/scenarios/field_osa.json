@@ -4,19 +4,23 @@
   "description": "Osa and PU-12M at a two-hour halt. Start as Osa deputy. Press semicolon, period, slash for the right side. Brief the pair and ask the other crew to countersign. Lift turf before booking machinery. Return for timber and a rest under cover.",
   "source": "sam3d",
   "confidence": "estimate",
-  "notes": "Quiet shared work drill. Crew availability, times, equipment issue and local movements are estimates. See docs/crew/FIELD_DETAIL.md.",
+  "notes": "Fictional joint halt. Original exercise positions transformed to the country frame for depot routing. The works yard shares a depot anchor. Issue times, roof effects and cooperative tasks are game estimates. See docs/crew/FIELD_DETAIL.md.",
   "seed": 11,
   "faults": {
     "random": false
   },
   "origin": {
-    "lat_deg": 46.817217,
-    "lon_deg": 19.77862,
-    "alt_m": 107.6
+    "lat_deg": 46.9,
+    "lon_deg": 19.7,
+    "alt_m": 110
   },
   "terrain": {
     "type": "map",
     "map": "maps/kesmark_range.json"
+  },
+  "nav": {
+    "country": "maps/pannonia.json",
+    "chain": "command/chain_pannonia.json"
   },
   "weather": "clear",
   "battery": {
@@ -29,27 +33,27 @@
         "id": "PU-12",
         "kind": "command_post",
         "position": {
-          "east_m": -18,
-          "north_m": -28,
-          "up_m": 20.7
+          "east_m": 5982.031,
+          "north_m": -9228.022,
+          "up_m": 8.815
         }
       },
       {
         "id": "TZM",
         "kind": "reload",
         "position": {
-          "east_m": -1000,
-          "north_m": -2300,
-          "up_m": 7.9
+          "east_m": 5002.293,
+          "north_m": -11500.984,
+          "up_m": -6.348
         }
       },
       {
         "id": "ATZ",
         "kind": "fuel",
         "position": {
-          "east_m": -800,
-          "north_m": -2600,
-          "up_m": 6.8
+          "east_m": 5202.592,
+          "north_m": -11800.781,
+          "up_m": -8.069
         }
       }
     ]
@@ -66,9 +70,9 @@
       "track_radar": "osa_ak_ssc"
     },
     "position": {
-      "east_m": 0,
-      "north_m": 0,
-      "up_m": 20.7
+      "east_m": 6000.003,
+      "north_m": -9200.004,
+      "up_m": 8.839
     },
     "heading_deg": 290,
     "inputs": {
