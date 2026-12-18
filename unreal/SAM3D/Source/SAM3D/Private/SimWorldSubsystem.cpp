@@ -666,6 +666,14 @@ bool USimWorldSubsystem::StartCampaign(const FString& How, const FString& Seat, 
 			OutError = ToF(Error);
 			return false;
 		}
+#if WITH_DEV_AUTOMATION_TESTS
+		// Photograph a daylight duty cycle, including the morning support window.
+		if (FApp::IsUnattended() && FParse::Param(FCommandLine::Get(), TEXT("SimSortieCheck")))
+		{
+			Def.day = 2;
+			Def.start_hour = 10.;
+		}
+#endif
 	}
 	else if (How == TEXT("continue"))
 	{

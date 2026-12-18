@@ -513,6 +513,12 @@ void USimViewComponent::UpdateViews(APlayerController* Pc, float DeltaSeconds)
 	// ASimMapActor; the air battle's, FSimAirShots): taking the view back every frame would photograph this view instead of theirs.
 	static const bool bPhotographer = []()
 	{
+#if WITH_DEV_AUTOMATION_TESTS
+		if (FApp::IsUnattended() && FParse::Param(FCommandLine::Get(), TEXT("SimSortieCheck")))
+		{
+			return true;
+		}
+#endif
 		FString Folder;
 		return FParse::Value(FCommandLine::Get(), TEXT("SimShots="), Folder) || FParse::Value(FCommandLine::Get(), TEXT("SimModelGallery="), Folder) ||
 			   FParse::Value(FCommandLine::Get(), TEXT("SimMapShots="), Folder) || FParse::Value(FCommandLine::Get(), TEXT("SimAirShots="), Folder);

@@ -164,6 +164,27 @@ SC_TEST("Persistent aircraft divert, hold on closure, and join a live raid witho
     auto& truth = const_cast<std::vector<ObjectState>&>(c.Truth());
     auto& a = truth[static_cast<std::size_t>(war.theatre.IndexOf("kecel_airbase"))];
     auto& b = truth[static_cast<std::size_t>(war.theatre.IndexOf("tiszavar_airbase"))];
+    // The runway can change after dispatch, including during a takeoff roll.
+    a.function = .5;
+    b.function = .5;
+    for (int j=0; j<100; ++j) line.Step(r,c,.1,nullptr);
+    SC_EXPECT(line.Planes()[0].phase == P::TaxiOut);
+    SC_EXPECT(line.Planes()[2].phase == P::Ready);
+    a.function = .49;
+    for (int j=0; j<110; ++j) line.Step(r,c,.1,nullptr);
+    SC_EXPECT(line.Planes()[0].phase == P::Ready);
+    SC_EXPECT(line.Planes()[0].launches == 0);
+    SC_EXPECT((line.Planes()[0].position-saved[0].position).Length() < 1.);
+    a.function = 1.;
+    for (int j=0; j<3000 && line.Planes()[0].phase!=P::Takeoff; ++j) line.Step(r,c,.1,nullptr);
+    SC_EXPECT(line.Planes()[0].phase == P::Takeoff);
+    for (int j=0; j<60; ++j) line.Step(r,c,.1,nullptr);
+    a.function = .1;
+    line.Step(r,c,.1,nullptr);
+    SC_EXPECT(line.Planes()[0].phase == P::Rollout);
+    for (int j=0; j<4000 && line.Planes()[0].phase!=P::Repair; ++j) line.Step(r,c,.1,nullptr);
+    SC_EXPECT(line.Planes()[0].phase == P::Repair);
+    SC_EXPECT(line.Planes()[1].phase == P::Ready);
     a.function = 0.;
     b.function = .8;
     saved[0].phase = P::Final;
