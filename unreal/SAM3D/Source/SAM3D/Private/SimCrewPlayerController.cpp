@@ -161,17 +161,17 @@ void ASimCrewGameMode::BeginPlay()
 			USimWorldSubsystem* Sim = GetWorld()->GetSubsystem<USimWorldSubsystem>();
 			if (Sim != nullptr)
 			{
-				FString Seats;
+				FString SeatSummary;
 				if (const simcore::ScenarioRunner* R = Sim->GetScenarioRunner())
 				{
 					for (const simcore::ConsoleStation& St : R->Console().stations)
 					{
 						const FString Id = UTF8_TO_TCHAR(St.id.c_str());
-						Seats += FString::Printf(TEXT(" %s '%s',"), *Id, *Sim->GetSeatHolder(Id));
+						SeatSummary += FString::Printf(TEXT(" %s '%s',"), *Id, *Sim->GetSeatHolder(Id));
 					}
 				}
 				UE_LOG(LogSAM3D, Display, TEXT("SIMCREW SMOKE server: t %.1f s, seats:%s pwr.gta %d, board %d targets"),
-					Sim->GetSimTimeSeconds(), *Seats, Sim->GetControlPosition(TEXT("pwr.gta")), Sim->GetPostBoardNumbers().Num());
+					Sim->GetSimTimeSeconds(), *SeatSummary, Sim->GetControlPosition(TEXT("pwr.gta")), Sim->GetPostBoardNumbers().Num());
 			}
 			FGenericPlatformMisc::RequestExit(false);
 		}), Smoke, false);

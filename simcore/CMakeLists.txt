@@ -128,6 +128,7 @@ add_executable(simcore_tests
   tests/test_map_leftovers.cpp
   tests/test_damage.cpp
   tests/test_mission_session.cpp
+  tests/test_sorties.cpp
   tests/test_campaign_save.cpp
   tests/test_opening_march.cpp
   tests/test_orders_in_person.cpp

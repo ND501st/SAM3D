@@ -523,6 +523,21 @@ inline std::string CampaignSaveJson(const CampaignSave& s) {
     };
     sleep_log("post_sleep",b.post_sleep);
     sleep_log("osa_sleep",b.osa_sleep);
+    json::Value tails = Arr();
+    for (const auto& tail : b.sorties) {
+        auto v = Obj();
+        Put(v,"field",Str(tail.field)); Put(v,"bay",Num(tail.bay)); Put(v,"rejected",Num(tail.rejected ? 1 : 0));
+        Put(v,"base",Str(tail.base)); Put(v,"slot",Num(tail.slot)); Put(v,"launches",Num(tail.launches));
+        Put(v,"phase",Num(static_cast<int>(tail.phase))); Put(v,"elapsed",Num(tail.elapsed));
+        Put(v,"fuel",Num(tail.fuel)); Put(v,"stores",Num(tail.stores)); Put(v,"heading",Num(tail.heading));
+        Put(v,"emergency",Num(tail.emergency ? 1 : 0));
+        const auto point = [&](const char* key, Vec3 p) {
+            auto a = Obj(); Put(a,"x",Num(p.x)); Put(a,"y",Num(p.y)); Put(a,"z",Num(p.z)); Put(v,key,a);
+        };
+        point("position",tail.position); point("velocity",tail.velocity); point("entry",tail.entry); point("task",tail.task);
+        Push(tails,v);
+    }
+    Put(bj,"flight_line",tails);
     json::Value retired=Arr(), bays=Arr();
     for (const auto& site:b.field_record.vacant) {
         json::Value row=Obj();
@@ -691,6 +706,26 @@ inline bool LoadCampaignSaveJson(const std::string& text, CampaignSave& out, std
     };
     sleep_log("post_sleep",b.post_sleep);
     sleep_log("osa_sleep",b.osa_sleep);
+    if (const auto* tails=bj->Find("flight_line")) for (const auto& v : tails->items) {
+        Sortie s;
+        s.base = Str(v,"base");
+        s.field = Str(v,"field");
+        s.bay = static_cast<int>(std::clamp(Num(v,"bay"),0.,7.));
+        s.rejected = Num(v,"rejected") != 0.;
+        s.slot = static_cast<int>(std::clamp(Num(v,"slot"),0.,1.));
+        s.launches = static_cast<int>(std::clamp(Num(v,"launches"),0.,1000000.));
+        s.phase = static_cast<SortiePhase>(static_cast<int>(std::clamp(Num(v,"phase"),0.,static_cast<double>(SortiePhase::Lost))));
+        s.elapsed = std::max(0.,Num(v,"elapsed"));
+        s.fuel = std::clamp(Num(v,"fuel"),0.,1.);
+        s.stores = std::clamp(Num(v,"stores"),0.,1.);
+        s.heading = Num(v,"heading"); s.emergency = Num(v,"emergency") != 0.;
+        const auto point = [&](const char* key) {
+            const auto* a = v.Find(key);
+            return a ? Vec3{Num(*a,"x"),Num(*a,"y"),Num(*a,"z")} : Vec3{};
+        };
+        s.position = point("position"); s.velocity = point("velocity"); s.entry = point("entry"); s.task = point("task");
+        b.sorties.push_back(s);
+    }
     if (const auto* rows=bj->Find("vacated")) for (const auto& row:rows->items) {
         FieldSite old;
         field("site",old,row);

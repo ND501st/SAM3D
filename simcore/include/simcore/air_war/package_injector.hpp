@@ -147,6 +147,7 @@ inline InjectedPackage InjectPackage(ScenarioRunner& r, const RaidScenario& rs, 
         out.error = e;
         return out;
     }
+    if (r.HasFlightLine()) r.JoinRaid(raid, [&](const Vec3& v) { return MoveFrame(from, to, v); });
     out.aircraft = raid.targets.size();
     std::vector<ScenarioTrigger> trs;
     for (ScenarioTrigger t : raid.triggers) {

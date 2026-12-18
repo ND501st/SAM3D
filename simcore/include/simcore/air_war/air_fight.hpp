@@ -89,6 +89,7 @@ inline std::vector<double> SpreadFighterCover(double front, const std::vector<do
 
 // What the fight knows of the package's day.
 struct AbstractFightSetup {
+    const std::vector<ObjectState>* fields = nullptr;
     Vec3 sector;  // representative receiver for ground control in this abstract fight
     double fight_h = 0.0;
     double friendly_fighters = 0.0;  // the front's fighter threat, 0..1
@@ -182,11 +183,34 @@ public:
         AbstractFightResult out;
         Rng r(seed ^ 0xB8F16A0000000001ull);
         if (ours_ == nullptr || ac_->ours.regiments.empty()) return out;
+        // Only the resolver has actual runway states. The enemy planner still works
+        // from its belief. Regimental bases follow oob_pannonia.json.
+        const auto available = [&](const OurRegimentDef& regiment, const std::string& type) {
+            if (!s.fields || d_->legacy_runways) return true;
+            const char* base = regiment.id == "fighter_rgt_1" ? "kecel_airbase" :
+                               regiment.id == "fighter_rgt_2" ? "bory_airbase" : "tiszavar_airbase";
+            const int index = d_->theatre.IndexOf(base);
+            if (index < 0 || static_cast<std::size_t>(index) >= s.fields->size()) return false;
+            const auto& field = (*s.fields)[static_cast<std::size_t>(index)];
+            return Accepts(field.function,field.overrun,RunwayFor(type));
+        };
+        std::vector<double> rw;
+        double nominal = 0., ready = 0.;
+        for (const auto& regiment : ac_->ours.regiments) {
+            double weight = 0.;
+            for (const auto& ty : regiment.types) {
+                nominal += ty.second;
+                if (available(regiment,ty.first)) weight += ty.second;
+            }
+            rw.push_back(weight);
+            ready += weight;
+        }
+        if (ready <= 0.) return out;
         // Sent, and found.
         double det = s.night ? f_->a0_detect_night : f_->a0_detect_day;
         if (s.poor_weather) det *= f_->a0_detect_poor;
         if (p.profile == Profile::Low) det *= f_->a0_detect_low;
-        out.attempted = r.Chance(std::clamp(s.friendly_fighters * f_->a0_intercept, 0.0, 1.0));
+        out.attempted = r.Chance(std::clamp(s.friendly_fighters * (ready/nominal) * f_->a0_intercept, 0.0, 1.0));
         if (!out.attempted) return out;
         out.found = r.Chance(std::clamp(det, 0.0, 1.0));
         if (!out.found) {
@@ -195,15 +219,9 @@ public:
         }
         // Our group: one regiment's pair or four.
         const int n = r.Chance(0.5) ? 4 : 2;
-        std::vector<double> rw;
-        for (const OurRegimentDef& rg : ac_->ours.regiments) {
-            double t = 0.0;
-            for (const auto& ty : rg.types) t += ty.second;
-            rw.push_back(t);
-        }
         const OurRegimentDef& rg = ac_->ours.regiments[static_cast<std::size_t>(r.Weighted(rw))];
         std::vector<double> tw;
-        for (const auto& ty : rg.types) tw.push_back(ty.second);
+        for (const auto& ty : rg.types) tw.push_back(available(rg,ty.first) ? ty.second : 0.);
         std::vector<Fighter> ours;
         for (int i = 0; i < n; ++i) {
             Fighter x;

@@ -429,6 +429,21 @@ struct SquadronState {
 };
 
 // The player's side as it really is.
+// Fictional game access classes. Rotary traffic uses pads independent of the strip.
+enum class RunwayClass { Light, Standard, Rotary };
+inline RunwayClass RunwayFor(const std::string& type) {
+    if (type == "mig21mf" || type == "mig21bis") return RunwayClass::Light;
+    if (type == "mi8" || type == "mi24" || type == "mi24d" || type == "mi2" || type == "helicopters") return RunwayClass::Rotary;
+    return RunwayClass::Standard;
+}
+inline bool Accepts(double condition, bool overrun, RunwayClass aircraft) {
+    if (overrun) return false;
+    return aircraft == RunwayClass::Rotary || condition >= (aircraft == RunwayClass::Light ? .5 : 1.);
+}
+inline double RunwayHours(double condition) {
+    return std::max(4., std::min(48., 48.*(1.-condition)));
+}
+
 struct ObjectState {
     std::string id;
     Vec3 pos;

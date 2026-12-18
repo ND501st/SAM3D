@@ -2956,6 +2956,42 @@ void USimWorldSubsystem::BuildEntityList(const simcore::World& InWorld, TArray<F
 			}
 		}
 	}
+	// The regular aircraft feed owns patrols. The same model stays on the
+	// flight line during departure, recovery and servicing, including a queued spawn.
+	if (Session && Runner && W == &Runner->GetWorld())
+	{
+		const auto& Line = Session->Sorties();
+		for (std::size_t I = 0; I < Line.Planes().size(); ++I)
+		{
+			if (!Line.DrawPose(I, *Runner)) continue;
+			const auto& Tail = Line.Planes()[I];
+			FSimEntityState& S = Out.Add_GetRef(MakeState(99000 + static_cast<int32>(I), ToF(Tail.Tail()), false, true, Tail.position, Tail.velocity));
+			S.Model = ToF(Line.Model(I));
+			S.bFlightLine = true;
+			const auto Stage = Tail.phase;
+			using SortieStage = simcore::campaign::SortiePhase;
+			if (S.Model != TEXT("mi8") && (Stage <= SortieStage::Takeoff || Stage >= SortieStage::Rollout)) S.GearExtension = 1.;
+			else if (Stage == SortieStage::Climb) S.GearExtension = FMath::Clamp(1.-Tail.elapsed/6.,0.,1.);
+			else if (Stage == SortieStage::Final || Stage == SortieStage::Emergency) S.GearExtension = FMath::Clamp(Tail.elapsed/6.,0.,1.);
+			S.bFriendly = true;
+			S.Rotation.Yaw = HeadingToYawDeg(S.Location, FMath::RadiansToDegrees(Tail.heading));
+			if (Tail.phase == simcore::campaign::SortiePhase::Hold || Tail.phase == simcore::campaign::SortiePhase::Stack)
+				S.Rotation.Roll = 35.;
+			using Phase = simcore::campaign::SortiePhase;
+			if (Tail.phase == Phase::Refuel || Tail.phase == Phase::Rearm || Tail.phase == Phase::Repair)
+			{
+				const bool bFuel = Tail.phase == Phase::Refuel;
+				const FString Name = ToF(Tail.Tail()) + (bFuel ? TEXT(" tanker") : TEXT(" service"));
+				const int32 Id = GroundIdentities.FindOrAdd(Name, GroundIdBase + GroundIdentities.Num());
+				FSimEntityState Truck = MakeState(Id, Name, false, true, Line.ServiceTruck(I,*Runner), {});
+				Truck.Rotation = FRotator(0., S.Rotation.Yaw, 0.);
+				Truck.bIsGround = Truck.bFriendly = true;
+				Truck.Kind = bFuel ? TEXT("fuel") : TEXT("maintenance");
+				Truck.Model = bFuel ? TEXT("atz_38") : TEXT("ural_truck");
+				Out.Add(Truck);
+			}
+		}
+	}
 	for (const simcore::Missile& M : W->MissileList())
 	{
 		FSimEntityState S = MakeState(M.id, TEXT("Missile"), true, M.Active(), M.position, M.velocity);

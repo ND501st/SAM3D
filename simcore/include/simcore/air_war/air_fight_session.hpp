@@ -179,6 +179,11 @@ public:
             if (error != nullptr) *error = "air_fight: not started";
             return false;
         }
+        if (target >= 0) {
+            const auto index = static_cast<std::size_t>(target);
+            if (ids_.size() <= index) ids_.resize(index+1);
+            ids_[index] = fd.target;
+        }
         added_.push_back(fd);
         if (!Make(added_.back(), target, error)) {
             added_.pop_back();

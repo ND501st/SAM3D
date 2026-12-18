@@ -114,7 +114,7 @@ struct CampaignAction {
     // defence control point): `what` the object, `by` "road" (closed and on the road: at no place) or "there" (open at `to`).
     // BatteryReport: the battery's combat report of a played package, reached the regiment after the package came back
     // (roadmap 18.1): `package_id`, the report's numbers in `outcome`'s reported_*.
-    enum class Kind { Advance, Relocate, Skip, Complete, Transmit, Take, Report, PostAttack, UnitMove, FighterCover, OwnPost, BatteryReport };
+    enum class Kind { Advance, Relocate, Skip, Complete, Transmit, Take, Report, PostAttack, UnitMove, FighterCover, OwnPost, BatteryReport, SupportPass };
     Kind kind = Kind::Advance;
     BatteryPosture posture;  // the battery's posture when it was done
     double until_h = 0.0;    // Advance
@@ -224,6 +224,7 @@ class AirCampaign {
 public:
     bool Init(const AirWarData& data, unsigned seed, std::string* error = nullptr) {
         data_ = data;
+        data_.legacy_runways = data_.legacy_runway_actions > 0;
         data_.legacy_package_jamming = data_.legacy_jamming_actions > 0;
         ground_.reset();
         rebuild_.Reset();
@@ -486,6 +487,14 @@ public:
         return c2_;
     }
     // Packages in the air now (the abstract ones, stepped in time).
+    void SupportPass(const Vec3& point, const std::string& flight) {
+        if (!ground_on_) return;
+        auto& a = Record(CampaignAction::Kind::SupportPass);
+        a.to = point;
+        a.by = flight;
+        ground_war_.CloseSupport(front_line_.SectorOf(point));
+        Log("own_intel",flight,"Close support pass completed.",true);
+    }
     int AirborneCount() const { return static_cast<int>(airborne_.size()); }
 
 private:
@@ -663,6 +672,7 @@ public:
         }
         for (std::size_t i = 0; i < actions.size(); ++i) {
             // Preserve the draws that led to an old checkpoint. New play uses the current model.
+            data_.legacy_runways = i < data_.legacy_runway_actions;
             data_.legacy_package_jamming = i < data_.legacy_jamming_actions;
             const CampaignAction& a = actions[i];
             posture_ = a.posture;
@@ -686,6 +696,7 @@ public:
                 case CampaignAction::Kind::Report:
                     NoteReport(a.package_id, a.flight, a.what, a.to, a.sigma_m, a.observed_h, a.from);
                     break;
+                case CampaignAction::Kind::SupportPass: SupportPass(a.to,a.by); break;
                 case CampaignAction::Kind::PostAttack: StrikePost(a.what, a.by); break;
                 case CampaignAction::Kind::BatteryReport:
                     NoteBatteryReport(a.package_id, a.outcome.reported_destroyed, a.outcome.reported_targets, a.outcome.reported_missiles,
@@ -716,6 +727,7 @@ public:
                     break;
             }
         }
+        data_.legacy_runways = false;
         data_.legacy_package_jamming = false;
         return true;
     }
@@ -1596,6 +1608,8 @@ public:
         for (std::size_t i = 0; i < data_.theatre.objects.size(); ++i) {
             const TheatreObject& o = data_.theatre.objects[i];
             if (o.kind != ObjectKind::Airfield) continue;
+            if (!data_.legacy_runways && i<truth_.size() &&
+                !Accepts(truth_[i].function,truth_[i].overrun,RunwayClass::Light)) continue;
             command::OwnAirZone z;
             z.id = "corridor " + o.id;
             const Vec3 a = truth_.size() > i ? truth_[i].pos : o.pos;
@@ -2075,7 +2089,7 @@ private:
         const TuningTable& tune = data_.tuning;
         p.resolved = true;
         if (fighters_on_) LearnFighterCover(p);  // its pilots' debrief: what it met of our fighters there (F4.3)
-        if (data_.tuning.Get("rebuild.mode") >= 1.0) {  // 13.5: engineers at a site the raid struck are hit
+        if (!data_.legacy_runways || data_.tuning.Get("rebuild.mode") >= 1.0) {  // 13.5: engineers at a site the raid struck are hit
             std::vector<RebuildNews> news;
             for (const auto& d : o.damage) rebuild_.Struck(data_.theatre.IndexOf(d.first), p.tot_h, now_h_, data_.tuning, news);
             TellRebuild(news);
@@ -4084,7 +4098,7 @@ private:
                                                       std::to_string(static_cast<int>(n.hours + 0.999)) + " h.", true);
                     break;
                 case RebuildNews::Kind::Opened:
-                    Log("own_intel", "engineers", name + " is open again, a makeshift.", true);
+                    Log("own_intel", "engineers", name + " is open again.", true);
                     break;
                 case RebuildNews::Kind::TeamLost:
                     Log("own_intel", "engineers", "The raid on " + name + " hit the engineers at work there: the team is lost for now.", true);
@@ -4094,9 +4108,10 @@ private:
     }
     void Repair(double dt) {
         const bool engineers = data_.tuning.Get("rebuild.mode") >= 1.0;
-        if (engineers) {  // 13.5: the wrecked structures wait for a team (rebuild.hpp)
+        const bool strips = !data_.legacy_runways;
+        if (engineers || strips) {  // 13.5: the wrecked structures wait for a team (rebuild.hpp)
             std::vector<RebuildNews> news;
-            rebuild_.Step(now_h_, dt, data_.theatre.objects, truth_, data_.tuning, news);
+            rebuild_.Step(now_h_, dt, data_.theatre.objects, truth_, data_.tuning, news, strips, !engineers);
             TellRebuild(news);
         }
         const double restored = data_.tuning.Get("repair.restored_function");
@@ -4106,6 +4121,7 @@ private:
             ObjectState& st = truth_[i];
             if (o.kind == ObjectKind::Troops && st.supply < needs_supply) continue;  // out of stocks, nothing is mended
             if (st.overrun || (ground_on_ && ground_war_.TieOf(i) >= 0)) continue;  // the enemy's; or its unit's strength (F3.7)
+            if (strips && o.kind == ObjectKind::Airfield) continue;
             if (st.function < 1.0 && o.repair_h > 0.0) {
                 if (st.function <= 0.0 && st.wrecked_h >= 0.0) {
                     if (engineers && NeedsEngineers(o.kind)) continue;

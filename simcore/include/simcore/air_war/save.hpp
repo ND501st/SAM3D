@@ -541,6 +541,7 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
     Put(root, "damage_mode", Num(c.Data().tuning.Get("damage.mode")));
     Put(root, "light_mode", Num(c.Data().tuning.Get("light.mode")));
     Put(root, "radio_mode", Num(c.Data().tuning.Get("radio.mode")));
+    Put(root, "legacy_runway_actions", Num(static_cast<double>(c.Data().legacy_runway_actions)));
     Put(root, "legacy_jamming_actions", Num(static_cast<double>(c.Data().legacy_jamming_actions)));
     Put(root, "air_fight_mode", Num(c.Data().tuning.Get("air_fight.mode")));
     Put(root, "learning_mode", Num(c.Data().tuning.Get("learning.mode")));
@@ -606,6 +607,12 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
                 Put(x, "from_up_m", Num(a.from.z));
                 Put(x, "sigma_m", Num(a.sigma_m));
                 Put(x, "observed_h", Num(a.observed_h));
+                break;
+            case CampaignAction::Kind::SupportPass:
+                Put(x,"kind",Str("support_pass"));
+                Put(x,"east",Num(a.to.x));
+                Put(x,"north",Num(a.to.y));
+                Put(x,"by",Str(a.by));
                 break;
             case CampaignAction::Kind::PostAttack:
                 Put(x, "kind", Str("post_attack"));
@@ -748,6 +755,10 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
             } else if (kind == "take") {
                 a.kind = CampaignAction::Kind::Take;
                 a.package_id = r.Int(x, "package_id", -1);
+            } else if (kind == "support_pass") {
+                a.kind = CampaignAction::Kind::SupportPass;
+                a.to = {r.Number(x,"east",0.),r.Number(x,"north",0.),0.};
+                a.by = r.String(x,"by");
             } else if (kind == "post_attack") {
                 a.kind = CampaignAction::Kind::PostAttack;
                 a.what = r.String(x, "post");
@@ -822,6 +833,12 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
         if (error != nullptr) *error = "invalid legacy_jamming_actions";
         return false;
     }
+    const double old_runways = r.Number(root,"legacy_runway_actions",static_cast<double>(actions.size()));
+    if (old_runways < 0. || old_runways > static_cast<double>(actions.size()) || old_runways != std::floor(old_runways)) {
+        if (error) *error = "invalid legacy_runway_actions";
+        return false;
+    }
+    data.legacy_runway_actions = static_cast<std::size_t>(old_runways);
     data.legacy_jamming_actions = static_cast<std::size_t>(old_actions);
     data.tuning.values["air_fight.mode"] = air_fight_mode;
     data.tuning.values["learning.mode"] = learning_mode;

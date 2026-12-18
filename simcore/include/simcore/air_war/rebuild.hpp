@@ -57,6 +57,8 @@ inline int RebuildPriority(ObjectKind k) {
 }
 
 struct RebuildTeam {
+    int materials = -1; // depot of the load in transit
+    double assigned_condition = 0.;
     int site = -1;        // the object it is on its way to or working on (-1 free)
     bool placed = false;  // it has worked somewhere: it sets out from there
     Vec3 at;              // where it is (or where it last worked)
@@ -80,25 +82,36 @@ public:
     // The hour from `now_h`: work done opens its object (restored_function, a makeshift the field repair then
     // completes), and free teams are sent to the wrecked sites by priority, the longest wrecked first.
     void Step(double now_h, double dt, const std::vector<TheatreObject>& objects, std::vector<ObjectState>& truth,
-              const TuningTable& tune, std::vector<RebuildNews>& news) {
+              const TuningTable& tune, std::vector<RebuildNews>& news,
+              bool runways = false, bool only_runways = false) {
         const std::size_t n = static_cast<std::size_t>(std::max(0.0, tune.Get("rebuild.teams")));
         if (teams_.size() != n) teams_.resize(n);
         for (RebuildTeam& team : teams_) {
             if (team.site < 0) continue;
             ObjectState& st = truth[static_cast<std::size_t>(team.site)];
-            if (st.overrun || st.function > 0.0) {  // the enemy's, or open again by another way
+            const bool strip = runways && objects[static_cast<std::size_t>(team.site)].kind == ObjectKind::Airfield;
+            if (st.overrun || (strip ? st.function != team.assigned_condition || team.materials < 0 : st.function > 0.0)) {  // the enemy's, or open again by another way
                 team.site = -1;
                 continue;
             }
             if (now_h + dt >= team.done_h) {
-                st.function = tune.Get("repair.restored_function");
+                st.function = strip ? 1. : tune.Get("repair.restored_function");
+                if (strip) st.wrecked_h = -1.;
                 news.push_back({RebuildNews::Kind::Opened, team.site, 0.0});
                 team.site = -1;
             }
         }
+        // District theatres without specialist yards draw the same load from a general depot.
+        const bool yards = std::any_of(objects.begin(),objects.end(),[](const auto& o){ return o.kind == ObjectKind::MaterialsDepot; });
+        const auto source = yards ? ObjectKind::MaterialsDepot : ObjectKind::Depot;
         for (RebuildTeam& team : teams_) {
             if (team.site >= 0 || now_h < team.free_h) continue;
-            const int best = NextSite(objects, truth);
+            bool supplied = false;
+            if (runways) for (std::size_t i=0; i<objects.size(); ++i) {
+                if (objects[i].kind == source && !truth[i].overrun &&
+                    truth[i].function >= tune.Get("rebuild.materials_min")) supplied = true;
+            }
+            const int best = NextSite(objects, truth, runways, only_runways, supplied);
             if (best < 0) return;
             const std::size_t b = static_cast<std::size_t>(best);
             const TheatreObject& o = objects[b];
@@ -106,7 +119,7 @@ public:
             const Vec3 from = team.placed ? team.at : truth[b].pos;
             int depot = -1;
             for (std::size_t i = 0; i < objects.size(); ++i) {
-                if (i == b || objects[i].kind != ObjectKind::MaterialsDepot || truth[i].overrun) continue;
+                if (i == b || objects[i].kind != (runways && o.kind == ObjectKind::Airfield ? source : ObjectKind::MaterialsDepot) || truth[i].overrun) continue;
                 if (truth[i].function < tune.Get("rebuild.materials_min")) continue;
                 if (depot < 0 || Dist2d(truth[i].pos, from) < Dist2d(truth[static_cast<std::size_t>(depot)].pos, from))
                     depot = static_cast<int>(i);
@@ -121,6 +134,12 @@ public:
                 work_h *= tune.Get("rebuild.no_materials_factor");
             }
             const double road_h = road_m * tune.Get("rebuild.detour") / std::max(0.1, tune.Get("rebuild.road_mps")) / 3600.0;
+            if (runways && o.kind == ObjectKind::Airfield) {
+                if (depot < 0) continue;
+                work_h = RunwayHours(truth[b].function);
+            }
+            team.materials = depot;
+            team.assigned_condition = truth[b].function;
             team.site = best;
             team.placed = true;
             team.at = truth[b].pos;
@@ -142,12 +161,16 @@ public:
 
 private:
     // The wrecked structure next to be taken: by priority, then the longest wrecked; none a team is on.
-    int NextSite(const std::vector<TheatreObject>& objects, const std::vector<ObjectState>& truth) const {
+    int NextSite(const std::vector<TheatreObject>& objects, const std::vector<ObjectState>& truth,
+                 bool runways, bool only_runways, bool supplied) const {
         int best = -1;
         for (std::size_t i = 0; i < objects.size(); ++i) {
             const TheatreObject& o = objects[i];
             const ObjectState& st = truth[i];
-            if (st.function > 0.0 || st.wrecked_h < 0.0 || st.overrun || !(o.repair_h > 0.0) || !NeedsEngineers(o.kind)) continue;
+            if (only_runways && o.kind != ObjectKind::Airfield) continue;
+            if (runways && o.kind == ObjectKind::Airfield) {
+                if (st.overrun || st.function >= 1. || !supplied) continue;
+            } else if (st.function > 0.0 || st.wrecked_h < 0.0 || st.overrun || !(o.repair_h > 0.0) || !NeedsEngineers(o.kind)) continue;
             bool taken = false;
             for (const RebuildTeam& t : teams_) taken = taken || t.site == static_cast<int>(i);
             if (taken) continue;

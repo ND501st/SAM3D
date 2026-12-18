@@ -21,8 +21,8 @@ namespace
 	TAutoConsoleVariable<int32> CVarInstructorVoice(TEXT("sam3d.InstructorVoice"), 1,
 		TEXT("A lesson's instructor reads each new step aloud (an English voice): 1 on, 0 off."), ECVF_Default);
 
-	FString ToF(const std::string& S) { return FString(UTF8_TO_TCHAR(S.c_str())); }
-	std::string ToStd(const FString& S) { return std::string(TCHAR_TO_UTF8(*S)); }
+	FString VoiceToF(const std::string& S) { return FString(UTF8_TO_TCHAR(S.c_str())); }
+	std::string VoiceToStd(const FString& S) { return std::string(TCHAR_TO_UTF8(*S)); }
 
 	// 16-bit PCM from a WAV file (mono, or stereo mixed down); false if it isn't plain PCM.
 	bool ReadWav(const FString& Path, TArray<int16>& Out, int32& OutRate)
@@ -213,9 +213,9 @@ void USimCrewVoiceComponent::ChooseLanguage(const simcore::VoiceData& Voices)
 	{
 		for (const std::string& L : Voices.languages)
 		{
-			if (Speech.NumVoices(ToF(L)) > 0)
+			if (Speech.NumVoices(VoiceToF(L)) > 0)
 			{
-				Chosen = ToF(L);
+				Chosen = VoiceToF(L);
 				break;
 			}
 		}
@@ -245,7 +245,7 @@ void USimCrewVoiceComponent::GiveRecordedLengths(USimWorldSubsystem& Sim)
 	{
 		return;
 	}
-	const std::string From = Language.IsEmpty() ? std::string() : ToStd(RecordingsRoot(Sim));
+	const std::string From = Language.IsEmpty() ? std::string() : VoiceToStd(RecordingsRoot(Sim));
 	if (Runner->RecordedLengthsFrom() == From)
 	{
 		return;
@@ -398,13 +398,13 @@ bool USimCrewVoiceComponent::PlayRecorded(const simcore::SpokenCallout& Line, co
 		return false;
 	}
 	const FString Root = RecordingsRoot(*Sim);
-	for (const FString& Path : {FPaths::Combine(Root, ToF(Line.from), ToF(Line.id) + TEXT(".wav")), FPaths::Combine(Root, ToF(Line.id) + TEXT(".wav"))})
+	for (const FString& Path : {FPaths::Combine(Root, VoiceToF(Line.from), VoiceToF(Line.id) + TEXT(".wav")), FPaths::Combine(Root, VoiceToF(Line.id) + TEXT(".wav"))})
 	{
 		TArray<int16> Pcm;
 		int32 Rate = 0;
 		if (ReadWav(Path, Pcm, Rate))
 		{
-			Play(MoveTemp(Pcm), Rate, Channel, Settings, Line.priority, ToF(Line.from));
+			Play(MoveTemp(Pcm), Rate, Channel, Settings, Line.priority, VoiceToF(Line.from));
 			return true;
 		}
 	}
@@ -518,10 +518,10 @@ void USimCrewVoiceComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 			Stress = A.station == Line.from ? A.stress : Stress;
 		}
 		const simcore::VoiceSettings Settings = simcore::VoiceFor(*Voices, Line.from, Stress, Line.channel);
-		const FString Channel = ToF(Line.channel);
+		const FString Channel = VoiceToF(Line.channel);
 		// Coalesce consecutive copies of the same audio only. Keep the event history intact.
-		const FString Spoken = ToF(simcore::SpeechText(Line, ToStd(Language), *Voices));
-		const FString Speaker = ToF(Line.from);
+		const FString Spoken = VoiceToF(simcore::SpeechText(Line, VoiceToStd(Language), *Voices));
+		const FString Speaker = VoiceToF(Line.from);
 		const double Now = FPlatformTime::Seconds();
 		const FRecentVoice* Previous = RecentVoices.Find(Channel);
 		if (Previous && !Spoken.IsEmpty() && Previous->Speaker == Speaker && Previous->Text.Equals(Spoken, ESearchCase::CaseSensitive)
@@ -546,7 +546,7 @@ void USimCrewVoiceComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 		R.Pitch = Settings.pitch;
 		R.Rate = Settings.rate;
 		R.VoiceIndex = SeatIndex;
-		Pending.Add(R.Id, FPendingLine{Channel, Settings, Line.start_s, Line.priority, ToF(Line.from)});
+		Pending.Add(R.Id, FPendingLine{Channel, Settings, Line.start_s, Line.priority, VoiceToF(Line.from)});
 		Speech.Request(R);
 	}
 	VoiceRadioLog(*Sim, *Runner, *Voices, Speech);

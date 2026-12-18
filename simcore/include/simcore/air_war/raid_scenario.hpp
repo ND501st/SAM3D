@@ -1246,6 +1246,7 @@ public:
                 const TheatreObject& ob = th.objects[oi];
                 const ObjectState& os = c.Truth()[oi];
                 if (ob.kind != ObjectKind::Airfield || os.function <= 0.05) continue;
+                if (!d.legacy_runways && !Accepts(os.function,os.overrun,RunwayClass::Light)) continue;
                 const Vec3 b = to_scen(os.pos);
                 json::Value r = Obj();
                 Put(r, "id", Str(ob.id));

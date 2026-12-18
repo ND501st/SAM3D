@@ -1,5 +1,10 @@
 #include "SimScenarioDirector.h"
 #include "SimPlayerMouse.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "GameFramework/HUD.h"
+#include "Misc/App.h"
+#include "simcore/campaign/mission_session.hpp"
 #include "SimFxSubsystem.h"
 #include "SimFleetVisuals.h"
 
@@ -455,6 +460,50 @@ void ASimScenarioDirector::Tick(float DeltaSeconds)
 		bTerrainRequested = Sim->RequestCesiumTerrain(TerrainTileset, TerrainHalfSizeMeters, TerrainSpacingMeters);
 	}
 	SpawnMissingEntityActors();
+#if WITH_DEV_AUTOMATION_TESTS
+	// Disposable observer run only. It follows the first duty aircraft without
+	// issuing orders or advancing an extra simulation tick.
+	if (FApp::IsUnattended() && FParse::Param(FCommandLine::Get(),TEXT("SimSortieCheck")))
+	{
+		const auto* Session = Sim->GetCampaignSession();
+		if (Session && !Session->Sorties().Planes().empty())
+		{
+			const auto& Tail = Session->Sorties().Planes().front();
+			const auto* Pilot = Session->Runner().TargetAircraft(Tail.Flight());
+			const int32 Id = Pilot ? Pilot->id : 99000;
+			const int32 Stage = static_cast<int32>(Tail.phase);
+			const FSimEntityState* Pose = Sim->FindEntityStateCached(Id);
+			if (Pose && Pose->bAlive)
+			{
+				if (!SortieCamera.IsValid()) SortieCamera = GetWorld()->SpawnActor<ACameraActor>();
+				if (auto* Camera = SortieCamera.Get())
+				{
+					const FVector At = Sim->GetRenderLocation(*Pose);
+					const FVector Eye = At + FRotator(0.,Pose->Rotation.Yaw,0.).RotateVector(FVector(1820.,2450.,840.));
+					Camera->SetActorLocationAndRotation(Eye,(At-Eye).Rotation());
+					Camera->GetCameraComponent()->SetFieldOfView(46.f);
+					if (auto* PC = GetWorld()->GetFirstPlayerController())
+					{
+						if (PC->MyHUD) PC->MyHUD->bShowHUD=false;
+						PC->SetViewTarget(Camera);
+					}
+				}
+				if (LastSortieStage != Stage && Tail.elapsed > 2.)
+				{
+					LastSortieStage = Stage;
+					UE_LOG(LogSAM3D,Log,TEXT("SortieCheck phase=%d id=%d model=%s gear=%.2f fuel=%.3f"),Stage,Id,*Pose->Model,Pose->GearExtension,Tail.fuel);
+					if (!FParse::Param(FCommandLine::Get(),TEXT("nullrhi")))
+						FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Sortie_%02d.png"),Stage),false,false);
+				}
+			}
+			if (Tail.launches >= 2 || Session->Runner().Time() > 5300.)
+			{
+				UE_LOG(LogSAM3D,Log,TEXT("SortieCheck launches=%d"),Tail.launches);
+				FGenericPlatformMisc::RequestExit(false);
+			}
+		}
+	}
+#endif
 	UpdatePositionWorks();
 	if (!bNeighboursSpawned && Sim->IsScenarioRunning())
 	{

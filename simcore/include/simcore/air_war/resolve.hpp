@@ -482,6 +482,7 @@ private:
         const AbstractAirFight fight(d);
         AbstractFightSetup setup = AbstractAirFight::SetupFor(d, p, c.awacs, c.weather, c.fighters, where);
         setup.fight_h = t_h;
+        setup.fields = c.truth;
         std::vector<int> alive(p.flights.size(), 0);
         for (std::size_t fi = 0; fi < p.flights.size(); ++fi) alive[fi] = std::max(0, p.flights[fi].count - p.flights[fi].lost);
         Rng fork = R().Fork(0xB8F16B47ull ^ static_cast<std::uint64_t>(p.id));

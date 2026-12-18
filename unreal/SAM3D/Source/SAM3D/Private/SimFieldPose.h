@@ -66,12 +66,12 @@ struct FSimFieldPose
 	static simcore::BodyPose Task(const simcore::MoverView& M, const simcore::BodyDims& D,
 		const simcore::FieldParty& F, double Now, bool bGuest)
 	{
-		using V=simcore::Vec3;
+		using PoseVector=simcore::Vec3;
 		using A=simcore::FieldAct;
 		const A Job=F.together ? F.task : A::Pause;
-		const V Z{0.,0.,1.};
-		const V Ahead{std::sin(M.yaw_m),std::cos(M.yaw_m),0.};
-		const V Right{Ahead.y,-Ahead.x,0.};
+		const PoseVector Z{0.,0.,1.};
+		const PoseVector Ahead{std::sin(M.yaw_m),std::cos(M.yaw_m),0.};
+		const PoseVector Right{Ahead.y,-Ahead.x,0.};
 		const bool bDig=Job==A::Dig;
 		const bool bTimber=Job==A::Unload;
 		const bool bRoof=Job==A::Roof;
@@ -161,8 +161,8 @@ struct FSimFieldPose
 			}
 			else
 			{
-				const V Relax=M.feet_m+Ahead*(.068+.022*Breath)+Right*(Side*.267)+Z*(.82+.012*Breath);
-				const V Knee=Seat.hip+Ahead*.39+Right*(Side*.18)+Z*.04;
+				const PoseVector Relax=M.feet_m+Ahead*(.068+.022*Breath)+Right*(Side*.267)+Z*(.82+.012*Breath);
+				const PoseVector Knee=Seat.hip+Ahead*.39+Right*(Side*.18)+Z*.04;
 				W.wrist=Relax+(Knee-Relax)*Sit;
 				W.dir=(-Z+Ahead*(.18+.91*Sit)).Normalized();
 				W.up=Right*Side;

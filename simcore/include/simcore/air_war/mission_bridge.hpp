@@ -359,7 +359,13 @@ public:
         // Our fighters' kills in the air battle (roadmap B8): written with the regiment, counted apart.
         std::vector<bool> by_fighter(m_.aircraft.size(), false);
         if (const AirFightSession* af = r.AirFight()) {
+            const auto belongs = [&](const std::string& target) {
+                return std::any_of(m_.aircraft.begin(),m_.aircraft.end(),[&](const auto& a){ return a.target_id == target; });
+            };
+            bool fought = false;
             for (const AirFightSession::Kill& k : af->Kills()) {
+                if (!belongs(k.target) && !belongs(k.shooter)) continue;
+                fought = true;
                 for (std::size_t i = 0; i < m_.aircraft.size(); ++i) {
                     if (m_.aircraft[i].target_id != k.target || !kill_by_[i].empty() || !af->IsOurs(k.shooter)) continue;
                     kill_by_[i] = k.by;
@@ -367,7 +373,8 @@ public:
                 }
                 if (af->IsOurs(k.target)) o.our_fighters_lost.push_back(af->RegimentOf(k.target));
             }
-            if (!af->Kills().empty() || !af->Shots().empty()) ++o.air_fights;
+            for (const auto& shot : af->Shots()) fought = fought || belongs(shot.target) || belongs(shot.shooter);
+            if (fought) ++o.air_fights;
         }
         // Which aircraft went down: our missiles' hits (the engagement model's HIT), a neighbour's ("destroyed by
         // <neighbour>"), the battery's launchers ("<launcher> destroys <target>", unless it "takes back the kill of" it)

@@ -21,7 +21,7 @@ namespace
 	TUniquePtr<simcore::scenery::ModelLibrary> GLibrary;
 	bool bTriedLibrary = false;
 	TMap<FString, TObjectPtr<UMaterialInstanceDynamic>> GColours;
-	TObjectPtr<UStaticMesh> GShapes[4] = {nullptr, nullptr, nullptr, nullptr};
+	TObjectPtr<UStaticMesh> GBasicShapes[4] = {nullptr, nullptr, nullptr, nullptr};
 }
 
 const simcore::scenery::ModelLibrary* FSimBasicModels::Library()
@@ -48,17 +48,17 @@ const simcore::scenery::ModelLibrary* FSimBasicModels::Library()
 UStaticMesh* FSimBasicModels::ShapeMesh(simcore::scenery::Shape Shape)
 {
 	const int32 I = static_cast<int32>(Shape);
-	if (GShapes[I] == nullptr)
+	if (GBasicShapes[I] == nullptr)
 	{
 		const TCHAR* Paths[] = {TEXT("/Engine/BasicShapes/Cube.Cube"), TEXT("/Engine/BasicShapes/Cylinder.Cylinder"),
 			TEXT("/Engine/BasicShapes/Cone.Cone"), TEXT("/Engine/BasicShapes/Sphere.Sphere")};
-		GShapes[I] = LoadObject<UStaticMesh>(nullptr, Paths[I]);
-		if (GShapes[I] != nullptr)
+		GBasicShapes[I] = LoadObject<UStaticMesh>(nullptr, Paths[I]);
+		if (GBasicShapes[I] != nullptr)
 		{
-			GShapes[I]->AddToRoot();
+			GBasicShapes[I]->AddToRoot();
 		}
 	}
-	return GShapes[I];
+	return GBasicShapes[I];
 }
 
 UMaterialInterface* FSimBasicModels::ColourMaterial(const FLinearColor& Colour)

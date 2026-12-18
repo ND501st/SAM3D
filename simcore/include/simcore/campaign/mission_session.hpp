@@ -68,6 +68,7 @@
 #include "simcore/ground_war/session_units.hpp"
 #include "simcore/scenario.hpp"
 #include "simcore/scenario_runner.hpp"
+#include "simcore/campaign/sorties.hpp"
 
 namespace simcore {
 namespace campaign {
@@ -139,6 +140,9 @@ public:
             if (error != nullptr) *error = w;
             return false;
         };
+        line_ = FlightLine{};
+        next_support_s_ = 0.;
+        support_due_ = false;
         ScenarioDef def;
         ConsoleData console;
         std::string e;
@@ -332,6 +336,7 @@ public:
             if (!LoadNeedsRules(data_dir, d.needs, needs_rules_, &e)) return fail(e);
             StartNeeds(d);
         }
+        if (seams_) line_.Start(*runner_,*campaign_,d.battery ? d.battery->sorties : std::vector<Sortie>{});
         StartGroundUnits();
         SitePosts(d);
         if (campaign_) FollowExperience();
@@ -355,6 +360,14 @@ public:
             }
         }
         if (live_) live_->Step(*runner_);
+        if (campaign_ && !line_.Planes().empty() && dt > 0.) {
+            if (runner_->Time() >= next_support_s_) {
+                next_support_s_ = runner_->Time()+30.;
+                support_due_ = SupportRequest();
+            }
+            line_.Step(*runner_,*campaign_,dt,support_due_ ? &support_point_ : nullptr);
+            for (const auto& pass : line_.Passes()) campaign_->SupportPass(ToTheatre(pass.task),pass.Flight());
+        }
         if (osa_) SyncOsa();
         StepBriefings();
         FollowRegiment();
@@ -545,6 +558,7 @@ public:
         double heard_s = -1.0;
     };
 
+    const FlightLine& Sorties() const { return line_; }
     ScenarioRunner& Runner() { return *runner_; }
     const ScenarioRunner& Runner() const { return *runner_; }
     // O3: the battery's Osa beside the post (null without MissionSessionDef::osa_scenario), and its callsign.
@@ -784,6 +798,7 @@ public:
         s.has_needs = needs_on_;
         s.needs = crew_needs_;
         s.field_record=runner_->Positions();
+        s.sorties = line_.Planes();
         s.post_sleep=runner_->RestBook();
         if (osa_) s.osa_sleep=osa_->RestBook();
         s.post_field = runner_->Party().site;
@@ -3443,6 +3458,36 @@ private:
     double fell_recorded_s_ = -1.0;     // 21.6: the runner's commander's fall recorded in the chain
     double arrived_recorded_s_ = -1.0;  // and his replacement's arrival
     double cp_overland_s_ = -1.0;  // O6: across country, the reckoned arrival (< 0: by the roads, or not moving)
+    FlightLine line_;
+    double next_support_s_ = 0.;
+    bool support_due_ = false;
+    Vec3 support_point_;
+    // A reported opponent and our own formation in the same sector. Use the
+    // reported front, never a hidden formation's position.
+    bool SupportRequest() {
+        const auto* g = campaign_->Ground();
+        if (!g) return false;
+        const auto& line = campaign_->FrontLine();
+        const auto& pic = g->Picture(groundwar::Side::Ours);
+        for (std::size_t sector = 0; sector < line.SectorCount(); ++sector) {
+            bool ours = false, theirs = false;
+            for (std::size_t i=0; i<pic.units.size(); ++i) {
+                const auto& u = pic.units[i];
+                if (u.out || u.sector != static_cast<int>(sector) || campaign_->Now()-u.observed_h > 6. ||
+                    u.source == groundwar::PictureSource::None || u.source == groundwar::PictureSource::Prior) continue;
+                if (g->Formations()[i].unit.side == groundwar::Side::Ours) ours = true;
+                else theirs = true;
+            }
+            if (!ours || !theirs) continue;
+            const auto& sec = line.Sector(sector);
+            const double a = .5*(sec.from_m+sec.to_m);
+            if (pic.line_m.empty()) continue;
+            const auto k = std::min(pic.line_m.size()-1,static_cast<std::size_t>(std::max(0.,a/line.StationSpacing())));
+            support_point_ = FromTheatre(line.PointAt(a)+line.InwardNormal(a)*pic.line_m[k]);
+            return true;
+        }
+        return false;
+    }
     std::unique_ptr<airwar::LivePackages> live_;
     std::unique_ptr<RegimentTasking> regiment_;
     double h0_ = 0.0;

@@ -6306,6 +6306,7 @@ private:
                 return dh <= 4120.0 * (std::sqrt(ha) + std::sqrt(ht));
             });
         }
+        if (persistent_air_) return;  // the flight line owns all dispatches, including reliefs
         std::vector<command::SectorTrack> picture;
         for (const command::GciTrack& k : o.gci.At(time_)) picture.push_back({k.id, k.pos, k.vel, k.Hostile()});
         int busy = 0;  // the controller's channels taken: pairs still flying
@@ -6646,6 +6647,7 @@ private:
 
     // close and fire by what they know; a kill comes back through DestroyTarget with our regiment's id.
     std::unique_ptr<airwar::AirFightSession> air_fight_;
+    bool persistent_air_ = false;
     bool air_fight_failed_ = false;
 
     void UpdateAirFight() {
@@ -6809,6 +6811,86 @@ private:
 
 
 public:
+    // A continuous mission imports raid pilots into one fight. Never replace the definition
+    // under a running AirFightSession (its pilots keep pointers into the definition).
+    void UseFlightLine() { persistent_air_ = true; }
+    bool HasFlightLine() const { return persistent_air_; }
+    void JoinRaid(const ScenarioDef& raid, const std::function<Vec3(const Vec3&)>& move) {
+        if (!persistent_air_ || !raid.air_fight.present) return;
+        if (!def_.air_fight.present) {
+            def_.air_fight = raid.air_fight;
+            for (auto& c : def_.air_fight.controllers) {
+                c.pos = move(c.pos);
+                if (c.side == "ours") c.post.clear(); // no package-specific radio post in the continuous session
+            }
+            def_.own_air = raid.own_air;
+            auto& d = def_.own_air;
+            d.raid_warning_s = -1.;
+            d.notices.clear();
+            d.gci_radar = move(d.gci_radar);
+            d.front = move(d.front);
+            for (auto& r : d.regiments) r.base_pos = move(r.base_pos);
+            own_air_.reset();
+            return;
+        }
+        for (const auto& f : raid.air_fight.fighters) {
+            if (!air_fight_) def_.air_fight.fighters.push_back(f);
+            else {
+                std::string why;
+                if (!air_fight_->AddFighter(f, static_cast<int>(TargetIndexOf(f.target)), &why)) Event("air fight", why);
+            }
+        }
+    }
+    bool JoinPatrol(const std::string& id, const std::string& base, const Vec3& home, bool support) {
+        if (!air_fight_ || !own_air_) return false;
+        const auto i = TargetIndexOf(id);
+        if (i >= targets_.size()) return false;
+        airwar::AirFightFighterDef f;
+        f.target = id;
+        f.type = def_.targets[i].model;
+        f.faction = "ours";
+        f.regiment = base;
+        f.controller = "our_gci";
+        f.role = support ? "strike" : "intercept";
+        f.has_home = true;
+        f.home = home;
+        OurHot(f);
+        std::string why;
+        if (!air_fight_->AddFighter(f, static_cast<int>(i), &why)) {
+            Event("air fight", why);
+            return false;
+        }
+        own_air_->ours_controlled.insert(id);
+        command::OwnAirScenarioNotice notice;
+        notice.aircraft.push_back(id);
+        command::OwnPairPlan plan;
+        plan.callsign = id;
+        plan.ids = {id};
+        plan.name = f.type;
+        plan.appear_s = time_;
+        plan.alt_m = support ? 1600. : 3000.;
+        plan.speed_mps = def_.targets[i].speed_mps;
+        plan.route = {home,def_.targets[i].start};
+        for (const Vec3& w : def_.targets[i].waypoints) plan.route.push_back(w);
+        plan.route.push_back(home);
+        notice.notice = command::NoticeOf(plan,100+static_cast<int>(i),std::max(0.,def_.clock_start_s),def_.own_air.def.notice);
+        notice.sent_s = time_;
+        own_air_->notices.push_back(notice);
+        own_air_->traces.emplace_back();
+        own_air_->sent.push_back(0);
+        own_air_->regiment_at_s.push_back(-1.);
+        own_air_->pair_targets.push_back({i});
+        return true;
+    }
+    void RecoverFlight(const std::string& id) {
+        const auto i = TargetIndexOf(id);
+        if (i >= targets_.size()) return;
+        auto& s = targets_[i];
+        s.gone = true;
+        flights_->Gone(static_cast<int>(i));
+        if (s.spawned) world_.RemoveAircraft(s.world_id);
+        if (own_air_) own_air_->ours_controlled.erase(id);
+    }
     const airwar::AirFightSession* AirFight() const { return air_fight_.get(); }
 
 private:
@@ -19126,6 +19208,10 @@ public:
             if (!s.spawned || !o.spawned) continue;
             Aircraft* a = world_.FindAircraft(s.world_id);
             const Aircraft* b = truth.world_.FindAircraft(o.world_id);
+            if (a && !b && o.gone && truth.persistent_air_ && truth.def_.targets[i].friendly) {
+                RecoverFlight(def_.targets[i].id);
+                continue;
+            }
             if (a == nullptr || b == nullptr) continue;
             a->position = b->position;
             a->velocity = b->velocity;

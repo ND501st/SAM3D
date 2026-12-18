@@ -74,6 +74,9 @@ struct SAM3D_API FSimEntityState
 	/** How long it may be carried on by Velocity before its lowest point meets the ground (s; roadmap R5): an aircraft or
 	 *  weapon diving at the ground is not drawn into it between steps. Negative: no limit. */
 	double GroundClearSeconds = -1.0;
+	// Flight-line aircraft keep their display actor through successive turnarounds.
+	bool bFlightLine = false;
+	double GearExtension = 0.;
 };
 
 /** Something standing in the world that the views visit but that is no entity: an air defence site near the scenario, a

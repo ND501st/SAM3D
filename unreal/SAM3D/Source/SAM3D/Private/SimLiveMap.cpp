@@ -117,7 +117,7 @@ void FSimLiveMap::BuildBase(USimWorldSubsystem& Sim)
 		}
 	}
 	// Scan convert the actual woods, lakes and towns once. No world scene capture or additional camera.
-	auto Fill = [&](const TArray<V>& Path, FColor Ink)
+	auto Fill = [&](const TArray<V>& Path, FColor ObserverInk)
 	{
 		if (Path.Num()<3) return;
 		TArray<V> P;
@@ -141,7 +141,7 @@ void FSimLiveMap::BuildBase(USimWorldSubsystem& Sim)
 				for (int32 X=FMath::Max(0,FMath::CeilToInt(Edges[K-1]));X<N && X<Edges[K];++X)
 				{
 					FColor& Pxl=Pixels[Y*N+X];
-					Pxl=FColor((Pxl.R+2*Ink.R)/3,(Pxl.G+2*Ink.G)/3,(Pxl.B+2*Ink.B)/3);
+					Pxl=FColor((Pxl.R+2*ObserverInk.R)/3,(Pxl.G+2*ObserverInk.G)/3,(Pxl.B+2*ObserverInk.B)/3);
 				}
 		}
 	};
@@ -260,7 +260,26 @@ void FSimLiveMap::Collect(USimWorldSubsystem& Sim)
 		const EKind K=E.bIsGround ? EKind::Ground : (E.bIsMissile || E.bIsWeapon) ? EKind::Missile : EKind::Air;
 		const FVector Location=Sim.GetRenderLocation(E);
 		if (K==EKind::Air) AirSides.Add(E.Name,E.bFriendly);
-		Add(FString::Printf(TEXT("e%d"),E.Id),E.Name,E.Model.IsEmpty()?E.Kind:E.Model,K,E.bFriendly,
+		FString Key=FString::Printf(TEXT("e%d"),E.Id);
+		FString Detail=E.Model.IsEmpty()?E.Kind:E.Model;
+		// F10 follows one tail across the pose/target handoff. Crew maps stay report-only.
+		if (Session && K==EKind::Air && E.bFriendly)
+		{
+			static const TCHAR* const Phases[] = {
+				TEXT("Ready"),TEXT("Taxi out"),TEXT("Takeoff"),TEXT("Climb"),TEXT("Hold"),TEXT("Join"),
+				TEXT("CAP"),TEXT("Intercept"),TEXT("CAS"),TEXT("RTB"),TEXT("Stack"),TEXT("Final"),
+				TEXT("Emergency"),TEXT("Rollout"),TEXT("Taxi in"),TEXT("Repair"),TEXT("Refuel"),TEXT("Rearm"),TEXT("Lift"),TEXT("Ferry"),TEXT("Descend"),TEXT("Unload"),TEXT("Lost")
+			};
+			static_assert(UE_ARRAY_COUNT(Phases)==1+static_cast<int32>(simcore::campaign::SortiePhase::Lost));
+			for (const auto& Tail : Session->Sorties().Planes())
+			{
+				if (E.Name!=TextOf(Tail.Tail()) && E.Name!=TextOf(Tail.Flight())) continue;
+				Key=TEXT("tail/")+TextOf(Tail.Tail());
+				Detail=FString::Printf(TEXT("%s | %.0f%% fuel | %.0f%% stores"),Phases[static_cast<int32>(Tail.phase)],100.*Tail.fuel,100.*Tail.stores);
+				break;
+			}
+		}
+		Add(Key,E.Name,Detail,K,E.bFriendly,
 			Sim.ToEnu(Location),Sim.YawToHeadingDeg(Location,E.Rotation.Yaw),E.Velocity.Size()*.01);
 	}
 	if (!Sim.IsMirrorOnly())
@@ -316,6 +335,25 @@ void FSimLiveMap::Collect(USimWorldSubsystem& Sim)
 			{
 				const auto& Obj=War->Data().theatre.objects[I];
 				const auto& St=War->Truth()[I];
+				if (Obj.kind==O::Airfield && !St.overrun)
+				{
+					const auto P=MoveFrame(Theatre,Local,St.pos);
+					FString Status=St.function>=1. ? TEXT("Open") : St.function>=.5 ? TEXT("Light jets / heli") : TEXT("Helicopters only");
+					if (St.function<1.)
+					{
+						FString Work=TEXT("awaiting supply");
+						for (const auto& Team : War->Rebuilding().Teams())
+						{
+							if (Team.site!=static_cast<int32>(I)) continue;
+							const bool bRoad=War->Now()<Team.start_h;
+							Work=FString::Printf(TEXT("%s %.1fh"),bRoad ? TEXT("delivery") : TEXT("repair"),
+								FMath::Max(0.,(bRoad ? Team.start_h : Team.done_h)-War->Now()));
+						}
+						Status+=TEXT(" | ")+Work;
+					}
+					Add(TEXT("runway/")+TextOf(Obj.id),TextOf(Obj.name),Status,EKind::Site,true,P);
+					continue;
+				}
 				if (Obj.player || St.overrun || St.function<=.05) continue;
 				switch (Obj.kind)
 				{
@@ -611,7 +649,7 @@ Colour RGB(uint32 Code, float Opacity=1.f)
 	C.A=Opacity;
 	return C;
 }
-const Colour Ink=RGB(0x0a171f), Panel=RGB(0x0d1c26,.97f), White=RGB(0xf1f6f4), Muted=RGB(0xabbfc3);
+const Colour ObserverInk=RGB(0x0a171f), Panel=RGB(0x0d1c26,.97f), White=RGB(0xf1f6f4), Muted=RGB(0xabbfc3);
 const Colour Blue=RGB(0x76d6ff), Red=RGB(0xff8679), Player=RGB(0xffda80), Mint=RGB(0x71e4c1);
 Colour Team(const Mark& M) { return M.Kind==Kind::Own ? Player : M.Friend ? Blue : Red; }
 FString ShortName(const Mark& M)
@@ -700,7 +738,7 @@ struct FMapPaint
 		const V D=Direction(M.Heading), R(-D.Y,D.X);
 		auto Stroke=[&](V A,V B,Colour Hue,double W)
 		{
-			Line(P+A*S,P+B*S,Ink,(W+2.8)*S);
+			Line(P+A*S,P+B*S,ObserverInk,(W+2.8)*S);
 			Line(P+A*S,P+B*S,Hue,W*S);
 		};
 		if (Selected) Ring(P,17.*S,White,1.4*S);
@@ -715,7 +753,7 @@ struct FMapPaint
 		if (M.Kind==Kind::Air || M.Kind==Kind::Own)
 		{
 			const bool Me=M.Kind==Kind::Own;
-			if (Me) { Ring(P,13.*S,Ink,4.*S); Ring(P,13.*S,C,1.8*S); }
+			if (Me) { Ring(P,13.*S,ObserverInk,4.*S); Ring(P,13.*S,C,1.8*S); }
 			else Stroke(D*7.,D*20.,C,1.3);
 			Stroke(D*9.,-D*(Me?5.:8.),C,2.7);
 			Stroke(D*6.,-D*3.+R*8.,C,2.3);
@@ -727,9 +765,9 @@ struct FMapPaint
 		if (M.Kind==Kind::Ground) Stroke(D*5.,D*13.,C,1.6);
 		if (M.Friend)
 		{
-			Box(P-V(8.,6.)*S,V(16.,12.)*S,Ink);
+			Box(P-V(8.,6.)*S,V(16.,12.)*S,ObserverInk);
 			Box(P-V(7.,5.)*S,V(14.,10.)*S,C);
-			Box(P-V(5.3,3.3)*S,V(10.6,6.6)*S,Ink);
+			Box(P-V(5.3,3.3)*S,V(10.6,6.6)*S,ObserverInk);
 		}
 		else
 		{
@@ -794,7 +832,7 @@ void FSimLiveMap::Paint(AHUD* Hud,bool bRecord)
 		V P=Lens.Screen(L.A), Q=Lens.Screen(L.B);
 		if (!Clip(P,Q,Extent)) continue;
 		const double Thickness=FMath::Max(.7,Weights[L.Layer]*U*FMath::Clamp(1.22-Mpp*.0014,.62,1.25));
-		if (L.Layer==6 || L.Layer==2) D.Line(P,Q,Ink,Thickness+1.2);
+		if (L.Layer==6 || L.Layer==2) D.Line(P,Q,ObserverInk,Thickness+1.2);
 		D.Line(P,Q,Tints[L.Layer],Thickness);
 	}
 	for (const auto& Town:Towns)
@@ -856,7 +894,7 @@ void FSimLiveMap::Paint(AHUD* Hud,bool bRecord)
 			if (!Clear) continue;
 			Used.Add(Candidate.ExpandBy(U));
 			if (Tag) D.Box(Candidate.Min,BoxSize,RGB(0x0a171f,.84f));
-			else D.Text(Text,Candidate.Min+V(6.*U,BoxSize.Y*.5+U),Ink,FontSize);
+			else D.Text(Text,Candidate.Min+V(6.*U,BoxSize.Y*.5+U),ObserverInk,FontSize);
 			D.Text(Text,Candidate.Min+V(5.*U,BoxSize.Y*.5),C,FontSize);
 			break;
 		}
@@ -888,7 +926,7 @@ void FSimLiveMap::Paint(AHUD* Hud,bool bRecord)
 			const FString Count=FString::FromInt(Hit.Indices.Num());
 			const double Size=D.Width(Count,13.)+6.*U;
 			D.Box(Hit.At+At(8.,-12.),V(Size,15.*U),Team(M));
-			D.Text(Count,Hit.At+At(11.,-4.5),Ink,13.);
+			D.Text(Count,Hit.At+At(11.,-4.5),ObserverInk,13.);
 		}
 	}
 
@@ -899,13 +937,13 @@ void FSimLiveMap::Paint(AHUD* Hud,bool bRecord)
 		V Start=P,Stop=Q;
 		if (Clip(Start,Stop,Extent))
 		{
-			D.Line(Start,Stop,Ink,4.*U);
+			D.Line(Start,Stop,ObserverInk,4.*U);
 			D.Line(Start,Stop,Player,1.9*U);
 			for (V Pt:{P,Q}) D.Ring(Pt,5.*U,Player,2.*U);
 			const double Bearing=FMath::Fmod(FMath::RadiansToDegrees(std::atan2(B.X-A.X,B.Y-A.Y))+360.,360.);
 			const FString Value=FString::Printf(TEXT("%s    %03d deg"),*Distance((B-A).Size()),FMath::RoundToInt(Bearing)%360);
 			const V Mid=(Start+Stop)*.5;
-			D.Box(Mid-At(83.,13.),At(166.,26.),Ink);
+			D.Box(Mid-At(83.,13.),At(166.,26.),ObserverInk);
 			D.Text(Value,Mid,Player,16.,true);
 		}
 	}
@@ -944,7 +982,7 @@ void FSimLiveMap::Paint(AHUD* Hud,bool bRecord)
 		D.Text(Crowd>1?TEXT("Click again to cycle this stack"):(Pinned?TEXT("Click empty ground to clear"):TEXT("Click to select")),At(30.,187.),Muted,13.);
 	}
 	// Top command strip. The map never issues commands to the simulation.
-	D.Box(V::ZeroVector,V(W,59.*U),Ink);
+	D.Box(V::ZeroVector,V(W,59.*U),ObserverInk);
 	D.Box(V(0.,58.*U),V(W,U),RGB(0x48636b));
 	D.Box(At(16.,14.),At(4.,31.),Mint);
 	D.Text(TEXT("PANNONIA"),At(29.,21.),White,21.);
@@ -972,7 +1010,7 @@ void FSimLiveMap::Paint(AHUD* Hud,bool bRecord)
 		D.Text(Title,Btn.Box.GetCenter(),On?Hue:Hot?White:Muted,14.,true);
 	}
 	D.Text(bPaused?TEXT("PAUSED"):Clock,V(W-88.*U,29.*U),bPaused?Player:White,15.,true);
-	D.Box(V(0.,H-34.*U),V(W,34.*U),Ink);
+	D.Box(V(0.,H-34.*U),V(W,34.*U),ObserverInk);
 	const double Y=H-17.*U;
 	D.Text(TEXT("F10  /  ESC     RETURN"),V(16.*U,Y),Mint,14.);
 	D.Text(bRuler ? TEXT("Click two points to measure     R  Cancel ruler") :

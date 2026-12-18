@@ -259,6 +259,47 @@ void ASimEntityActor::FollowWreck(const USimWorldSubsystem& Sim)
 	}
 }
 
+// Generic retractable gear for the flight-line stand-ins. Dimensions are visual game values.
+void ASimEntityActor::DrawFlightGear(double Extension)
+{
+	if (FlightGear.IsEmpty())
+	{
+		if (Extension <= 0.) return;
+		UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+		if (!Cylinder) return;
+		for (int32 I=0; I<9; ++I)
+		{
+			UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this);
+			Part->SetupAttachment(Root);
+			Part->SetStaticMesh(Cylinder);
+			Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Part->SetMaterial(0,FSimBasicModels::ColourMaterial(FString(I%3==1 ? TEXT("#222222") : TEXT("#777973"))));
+			Part->RegisterComponent();
+			FlightGear.Add(Part);
+		}
+	}
+	for (int32 I=0; I<FlightGear.Num(); ++I)
+	{
+		UStaticMeshComponent* Part = FlightGear[I];
+		Part->SetVisibility(Extension > .01);
+		if (Extension <= .01) continue;
+		const bool bFront = I < 3;
+		const bool bLeg = I%3 == 0;
+		const double X = bFront ? 385. : -110.;
+		const double Y = bFront ? 0. : (I < 6 ? -148. : 148.)*Extension;
+		const double Diameter = bFront ? 52. : 72.;
+		const double Drop = (180.-Diameter*.5)*Extension;
+		Part->SetRelativeLocation(FVector(X,Y,bLeg ? -.5*Drop : -Drop));
+		if (bLeg) Part->SetRelativeScale3D(FVector(.11,.11,Drop*.01));
+		else
+		{
+			const double D = Diameter*(I%3==1 ? .01 : .005);
+			Part->SetRelativeScale3D(FVector(D,D,I%3==1 ? .21 : .23));
+			Part->SetRelativeRotation(FRotator(0.,0.,90.));
+		}
+	}
+}
+
 void ASimEntityActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -288,6 +329,12 @@ void ASimEntityActor::Tick(float DeltaSeconds)
 
 	if (State->bAlive)
 	{
+		// A flight-line pose leaves the list while the airborne target owns the model.
+		if (State->bFlightLine)
+		{
+			if (IsHidden()) SetActorHiddenInGame(false);
+			DrawFlightGear(State->GearExtension);
+		}
 		if (bReportedInactive)
 		{
 			RoadPose.Time = -1.;

@@ -1,5 +1,7 @@
 # SAM3D — Handoff for the next AI model
 
+[Friendly campaign sorties and airfield repair](campaign/15_FRIENDLY_SORTIES.md) describes the duty flights, F10 tracking, diversions, depot deliveries and checkpoint format. Preserve the legacy replay prefix. Before combining with rear services, give each physical tail a single inventory owner and account for each material delivery once.
+
 [Aircraft jamming](research/AIRCRAFT_JAMMING.md) now uses the assigned emitter and
 the receiver at each encounter. A campaign replay retains its original decisions up to
 the old checkpoint. Keep `legacy_jamming_actions` on the next save. Use the new

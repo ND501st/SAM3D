@@ -114,4 +114,7 @@ private:
 
 	TSharedPtr<class FSimFlightArt> FlightArt;
 	FString BasicModel;
+	void DrawFlightGear(double Extension);
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> FlightGear;
 };
