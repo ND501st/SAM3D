@@ -1,5 +1,11 @@
 # SAM3D — Handoff for the next AI model
 
+[Campaign positions and watch](crew/CAMPAIGN_WORKS.md) links O3, O5, O7 and the field detail.
+Try a new Rebels campaign as Osa 21 deputy. Compare the duty slip with the crew briefing
+and the post's last return. Do not fill missing reports from the map. Use the formation record
+for who can relieve whom. The position on a sector card can be far from a deployed launcher.
+Keep the physical register in the air campaign replay and the dated return at the battery seam.
+
 [Shared halt at Kesmark](crew/FIELD_DETAIL.md) connects the O3 crew briefing to a work sheet,
 a visiting crew member, a shared load and machine time. Try the linked drill from the Osa deputy seat.
 The single-crew field detail retains the shovel route. The map cut follows the currently drawn site.

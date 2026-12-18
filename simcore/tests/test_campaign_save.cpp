@@ -169,6 +169,17 @@ SC_TEST("campaign save (O1): the rebels' campaign saved in the evening comes bac
     // On to 21:30: the battery at its new position by the bridges and ready there; saved then (as a seam is).
     while (a.Runner().Time() < 2.5 * 3600.0) a.Step(0.1);
     SC_EXPECT(a.Runner().TaskReadyS() >= 0.0);
+    SC_EXPECT(a.Campaign()->Posture().field_program);
+    SC_EXPECT(a.Campaign()->Positions().plots.size()>1);
+    SC_EXPECT(a.Runner().OrderedWorks()>1);
+    SC_EXPECT(a.Osa() && a.Osa()->Party().off_watch && !a.Runner().Party().off_watch);
+    if (a.Osa() && !a.Osa()->SectorCards().empty()) {
+        SC_EXPECT(a.Campaign()->Posture().field_order==a.Osa()->SectorCards().front().work_limit);
+        SC_EXPECT(a.Osa()->Party().roster.find("22 on watch")!=std::string::npos);
+    }
+    SC_EXPECT(!a.Runner().LocalPositions().stands.empty());
+    SC_EXPECT(!a.Runner().Positions().received.empty());
+    SC_EXPECT(a.Osa() && !a.Osa()->SectorCards().empty() && !a.Osa()->SectorCards().front().field_instruction.empty());
     seam.air_war = airwar::SaveCampaignJson(*a.Campaign(), a.TheatreFile(), a.FactionFile());
     seam.battery = a.BatteryNow();
     const campaign::CampaignSave saved = campaign::SaveOfSeam(header, a, seam);
@@ -186,6 +197,15 @@ SC_TEST("campaign save (O1): the rebels' campaign saved in the evening comes bac
     SC_EXPECT_NEAR(b.Campaign()->Now(), a.Campaign()->Now(), 1e-9);
     SC_EXPECT(b.Campaign()->Actions().size() == a.Campaign()->Actions().size());
     SC_EXPECT(b.Campaign()->Packages().size() == a.Campaign()->Packages().size());
+    const auto& before=a.Campaign()->Positions();
+    const auto& after=b.Campaign()->Positions();
+    SC_EXPECT(before.plots.size()==after.plots.size());
+    SC_EXPECT(a.Runner().Positions().received==b.Runner().Positions().received);
+    SC_EXPECT(a.Runner().Positions().stands.size()==b.Runner().Positions().stands.size());
+    for (std::size_t i=0;i<std::min(before.plots.size(),after.plots.size());++i) {
+        SC_EXPECT(before.plots[i].holder==after.plots[i].holder);
+        SC_EXPECT_NEAR(before.plots[i].hours,after.plots[i].hours,1e-6);
+    }
     SC_EXPECT_NEAR(b.CampaignHourAtStart(), a.Campaign()->Now(), 1e-9);
     SC_EXPECT_NEAR(b.Runner().Def().clock.start_local_h, loaded.battery.local_h, 1e-9);
     // The battery where it stood, holding its task, ready; the campaign has it there.
@@ -417,3 +437,118 @@ SC_TEST("crew experience (19.4): the battery's crews rise a class for every thre
     for (std::size_t i = 0; i < own.size(); ++i) SC_EXPECT(a.Runner().Def().crew[i].skill == own[i].skill);
 }
 
+SC_TEST("earthworks: a move detaches the position, permits a different team and cannot duplicate one bay") {
+    using namespace works;
+    Register ground;
+    ground.teams.resize(3);
+    const Vec3 place{123.,456.,0.};
+    ground.Inspect(0,place,true,1.);
+    SC_EXPECT(!ground.Work(0,"battery",1.,.1,Design::Bay,true));
+    auto p=ground.Work(0,"battery",2.,1.,Design::Bay,true);
+    SC_EXPECT(p && !p->Ready() && p->hours==1.);
+    ground.Work(0,"battery",3.,1.,Design::Bay,false);
+    SC_EXPECT(ground.teams[0].stock==2 && ground.plots[0].hours==1.);
+    ground.Inspect(0,place,false,3.);
+    ground.Inspect(1,place,true,3.);
+    p=ground.Work(1,"armour",5.,2.,Design::Bay,true);
+    SC_EXPECT(p && p->Ready() && p->holder=="armour" && ground.teams[1].stock==4);
+    SC_EXPECT(ground.teams[1].Rate()>1. && ground.teams[0].Rate()==1.);
+    ground.Inspect(1,place,false,5.);
+    ground.Mail(5.1);
+    SC_EXPECT(ground.Offered(place,100.)<0);
+    ground.Mail(5.6);
+    SC_EXPECT(ground.Offered(place,100.)==0);
+    ground.Inspect(2,place,true,6.);
+    ground.Inspect(0,place,true,6.);
+    p=ground.Work(2,"equipment",6.3,.3,Design::None,false);
+    SC_EXPECT(p && p->Ready() && p->holder=="equipment");
+    SC_EXPECT(!ground.Work(0,"battery",6.3,.3,Design::Bay,true));
+    SC_EXPECT(ground.plots.size()==1);
+    SC_EXPECT(Choose(24.,4,false,true)==Design::None && Choose(.5,4,false,false)==Design::None);
+    SC_EXPECT(Choose(24.,0,false,false)==Design::Scrape);
+    SC_EXPECT(Spec(Design::Screen).visible<Spec(Design::Bay).visible);
+    SC_EXPECT(Spec(Design::Screen).exposed>Spec(Design::Bay).exposed);
+}
+
+SC_TEST("earthworks: condition at the site versus delayed and ageing picture") {
+    airwar::ObjectState st;
+    st.cover=.45; st.screen=.3;
+    SC_EXPECT_NEAR(st.LossShare(),.55,1e-6);
+    SC_EXPECT_NEAR(st.SeenShare(),.70,1e-6);
+    st.pos.x=40.;
+    SC_EXPECT(st.LossShare()==1. && st.SeenShare()==1.);
+    airwar::IntelPicture intel;
+    airwar::IntelReport report;
+    report.object_id="site";
+    report.source=airwar::IntelSource::AirRecce;
+    report.photo_cover=.45;
+    report.observed_h=3.; report.arrive_h=5.;
+    intel.Queue(report);
+    intel.Deliver(4.,1.);
+    SC_EXPECT(!intel.Find("site"));
+    intel.Deliver(5.,1.);
+    SC_EXPECT(intel.Find("site"));
+    if (!intel.Find("site")) return;
+    SC_EXPECT_NEAR(intel.Find("site")->ReportedCover(5.),.375,1e-6);
+    report.photo_cover=.1; report.observed_h=2.; report.arrive_h=6.;
+    intel.Queue(report);
+    intel.Deliver(6.,1.);
+    SC_EXPECT_NEAR(intel.Find("site")->ReportedCover(6.),.3375,1e-6);
+    SC_EXPECT(intel.Find("site")->ReportedCover(15.)==0.);
+}
+
+SC_TEST("earthworks: the ground and the regiment return round trip independently") {
+    campaign::CampaignSave s;
+    s.kind="task"; s.adversary="rebels"; s.mission="scenarios/pu12m_mission_cover.json"; s.air_war="{}";
+    s.battery.present=true;
+    auto& book=s.battery.field_record;
+    FieldSite cut;
+    cut.marked=true; cut.joint=true; cut.holder="old";
+    cut.frame.origin={23.,24.,0.};
+    cut.dig_s=cut.dig_time; cut.roof_s=cut.roof_time; cut.broken=2; cut.reissue=true;
+    book.File(cut);
+    book.File(cut);
+    book.stands.push_back({{12.,15.,0.},30.,.4,.2,3});
+    book.received_h=1.;
+    book.received="Last reported intact";
+    campaign::CampaignSave back;
+    std::string err;
+    SC_EXPECT(campaign::LoadCampaignSaveJson(campaign::CampaignSaveJson(s),back,&err));
+    auto& saved=back.battery.field_record;
+    SC_EXPECT(saved.vacant.size()==1 && saved.stands.size()==1);
+    SC_EXPECT(saved.Summary(6.).find("stale")!=std::string::npos);
+    SC_EXPECT(saved.Summary(6.).find("intact")!=std::string::npos);
+    FieldSite other;
+    SC_EXPECT(!saved.Find({300.,0.,0.},other));
+    SC_EXPECT(saved.Find({0.,0.,0.},other) && other.Pit() && other.broken==2 && other.holder.empty() && !other.joint);
+    SC_EXPECT(saved.vacant.empty());
+}
+
+SC_TEST("watch: relief requires a recent ready report from somebody else on this order") {
+    using Session=campaign::MissionSession;
+    Battery::Vehicle member;
+    member.deployed=true;
+    member.position={1700.,0.,0.};
+    SC_EXPECT(Session::WithBattery(&member));
+    member.detached=true;
+    SC_EXPECT(!Session::WithBattery(&member));
+    member.detached=false;
+    member.away=true;
+    SC_EXPECT(!Session::WithBattery(&member));
+    LauncherStatus row;
+    row.callsign="22";
+    row.reported_s=90.;
+    row.missiles=3;
+    row.state=LauncherStatus::State::Ready;
+    std::string by;
+    SC_EXPECT(Session::ConfirmedShift({row},"21",100.,80.,by) && by=="22");
+    SC_EXPECT(!Session::ConfirmedShift({row},"22",100.,80.,by));
+    SC_EXPECT(!Session::ConfirmedShift({row},"21",100.,91.,by));
+    SC_EXPECT(!Session::ConfirmedShift({row},"21",80.,40.,by));
+    SC_EXPECT(!Session::ConfirmedShift({row},"21",2000.,80.,by));
+    row.out_of_action=true;
+    SC_EXPECT(!Session::ConfirmedShift({row},"21",100.,80.,by));
+    row.out_of_action=false;
+    row.state=LauncherStatus::State::March;
+    SC_EXPECT(!Session::ConfirmedShift({row},"21",100.,80.,by));
+}

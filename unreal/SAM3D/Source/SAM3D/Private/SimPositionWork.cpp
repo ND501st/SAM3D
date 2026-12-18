@@ -69,21 +69,44 @@ void ASimPositionWork::Build(bool bEmplacement, bool bNets, double LengthM, doub
 	{
 		// The parapet: a bank of earth along each side and across the front (+X, the vehicle's front), sloped on both
 		// faces (two boxes leaning together), the back open. Below ground the pit is implied: the terrain is the sim's.
-		const double Slope = FMath::RadiansToDegrees(FMath::Atan2(ParapetHeightM, 0.5 * ParapetBaseM));
-		const double Face = FMath::Sqrt(ParapetHeightM * ParapetHeightM + 0.25 * ParapetBaseM * ParapetBaseM);
+		int32 Design=0,Stage=3;
+		for (const FName& Tag:Tags)
+		{
+			const FString Key=Tag.ToString();
+			if (!Key.StartsWith(TEXT("Field_"))) continue;
+			Design=FCString::Atoi(*Key.Mid(6,1));
+			Stage=FCString::Atoi(*Key.Right(1));
+		}
+		const double HeightM=(Design==1 ? .49 : Design==2 ? .78 : ParapetHeightM)*(.4+.2*Stage);
+		const double BaseM=Design==1 ? 1.65 : Design==2 ? 2.1 : ParapetBaseM;
+		const double Slope = FMath::RadiansToDegrees(FMath::Atan2(HeightM, 0.5 * BaseM));
+		const double Face = FMath::Sqrt(HeightM * HeightM + 0.25 * BaseM * BaseM);
 		auto Bank = [&](const FVector& Centre, double Yaw, double Length)
 		{
 			for (int32 Side = -1; Side <= 1; Side += 2)
 			{
 				// Each face: a slab tilted about the bank's long axis, its foot on the ground.
-				const FVector Out = FRotator(0.0, Yaw + 90.0, 0.0).Vector() * (Side * 0.25 * ParapetBaseM);
-				AddBox(FVector(Length, Face, 0.3), Centre + Out + FVector(0.0, 0.0, 0.5 * ParapetHeightM),
+				const FVector Out = FRotator(0.0, Yaw + 90.0, 0.0).Vector() * (Side * 0.25 * BaseM);
+				AddBox(FVector(Length, Face, 0.3), Centre + Out + FVector(0.0, 0.0, 0.5 * HeightM),
 					FRotator(0.0, Yaw, Side * Slope), EarthColor, 0.95f, Earth);
 			}
 		};
-		Bank(FVector(0.0, HalfW + 0.5 * ParapetBaseM, 0.0), 0.0, 2.0 * HalfL + ParapetBaseM);
-		Bank(FVector(0.0, -HalfW - 0.5 * ParapetBaseM, 0.0), 0.0, 2.0 * HalfL + ParapetBaseM);
-		Bank(FVector(HalfL + 0.5 * ParapetBaseM, 0.0, 0.0), 90.0, 2.0 * HalfW);
+		Bank(FVector(0.0, HalfW + 0.5 * BaseM, 0.0), 0.0, 2.0 * HalfL + BaseM);
+		Bank(FVector(0.0, -HalfW - 0.5 * BaseM, 0.0), 0.0, 2.0 * HalfL + BaseM);
+		if (Design!=1) Bank(FVector(HalfL + 0.5 * BaseM, 0.0, 0.0), 90.0, 2.0 * HalfW);
+		if (Design==4 && Stage>=2)
+		{
+			// The inner facing and retaining posts distinguish the last two courses.
+			for (double Side : {-1.,1.})
+			{
+				for (int32 Row=0; Row<Stage+1; ++Row)
+					AddBox(FVector(HalfL*1.93,.12,.22),FVector(0.,Side*HalfW,.14+Row*.235),
+						FRotator::ZeroRotator,FLinearColor(.145f,.093f,.046f),.94f,Earth);
+				for (int32 Post=-2; Post<=2; ++Post)
+					AddBox(FVector(.13,.13,1.04),FVector(HalfL*Post*.45,Side*(HalfW-.12),.52),
+						FRotator::ZeroRotator,PoleColor,.92f,Earth);
+			}
+		}
 	}
 	if (bNets)
 	{

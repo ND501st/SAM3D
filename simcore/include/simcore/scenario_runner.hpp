@@ -72,6 +72,7 @@
 #include "simcore/crew_decisions.hpp"
 #include "simcore/crew_mobility.hpp"
 #include "simcore/field_party.hpp"
+#include "simcore/earthworks.hpp"
 #include "simcore/drill_master.hpp"
 #include "simcore/em/replication.hpp"
 #include "simcore/pu12.hpp"
@@ -843,6 +844,16 @@ public:
     // left its place (more than 15 m off it). Empty without a prepared position.
     std::vector<em::ViewWork> Works() const {
         std::vector<em::ViewWork> out;
+        for (const auto& stand:LocalPositions().stands) {
+            if (stand.cover<.06 || (stand.point-def_.unit_position).HorizontalLength()>4500.) continue;
+            em::ViewWork k;
+            k.position=stand.point;
+            k.ground=GroundEnu(k.position.x,k.position.y);
+            k.heading_deg=stand.heading;
+            k.emplacement=true;
+            k.nets=stand.screen>.25;
+            out.push_back(k);
+        }
         if (!def_.prepared.present) return out;
         for (const WorkPlace& w : work_places_) {
             em::ViewWork k;
@@ -1068,6 +1079,8 @@ public:
         def_.task = std::move(t);
         def_.has_task = true;
         def_.task_given_s = time_;
+        field_choice_=0;
+        observed_works_.clear();
         def_.task_means = means;
         task_order_ = -1;
         task_given_ = false;
@@ -1756,6 +1769,9 @@ public:
             AddSceneLine({"crew_briefing", t, who, it.id, campaign::FillLine(it.en, f)}, true);
             t += def_.briefings.crew.line_s;
         }
+        if (!c->field_instruction.empty())
+            AddSceneLine({"crew_briefing",t,who,"field_detail",c->field_instruction+
+                (c->duty ? " Duty launcher. A relief must report before handover." : " Await relief before rest.")},true);
         crew_briefed_card_s_ = c->given_s;
         log_.Record({time_, DebriefEntry::Kind::Scenario, who, "the crew's briefing", "at the vehicle, on the intercom"});
         return true;
@@ -1833,6 +1849,100 @@ public:
         party_.liaison.clear();
         party_.loan_here = false;
     }
+    // The held order may change only at the command post. Launchers act from their own card.
+    void StartFieldProgramme() { party_.campaign=true; }
+    int WorksLimit() const {
+        using K=campaign::TaskKind;
+        if (!HasTask() || task_received_s_<0. || !task_plan_.planned) return 0;
+        const auto& t=def_.task;
+        const double left=t.lasts_s<0. ? 24. : (def_.task_given_s+t.lasts_s-time_)/3600.;
+        if (left<=0.) return 0;
+        const bool mobile=t.roving || t.kind==K::CoverMarch || t.kind==K::Ambush || t.kind==K::Relocate;
+        return 1+static_cast<int>(works::Choose(left,3,false,mobile));
+    }
+    int OrderedWorks() const {
+        const int limit=WorksLimit();
+        return field_choice_>0 ? std::min(limit,field_choice_) : limit;
+    }
+    static std::string WorkWords(int order) {
+        if (order<=0) return "Await orders";
+        if (order==1) return "Inspect existing cover only";
+        return works::Spec(static_cast<works::Design>(order-1)).name;
+    }
+    std::string CommandSlip() const {
+        return "Inspect earlier works on arrival. "+WorkWords(OrderedWorks())+". Report condition and relief to the post.";
+    }
+    bool FieldLink() const { return HearsBatteryNet() && CmdrHearsBatteryNet(); }
+    bool FieldQuiet() { return !commander_fallen_ && AtHalt() && CrewKnowsHostile().empty(); }
+    bool HasFieldCard(double issued) const {
+        for (const auto& card:sector_cards_) if (card.vehicle==OwnCallsign() && card.given_s==issued) return true;
+        return false;
+    }
+    FieldRecord& Positions() { return field_record_; }
+    const FieldRecord& LocalPositions() const {
+        return works_peer_ && works_peer_->def_.has_post ? works_peer_->field_record_ : field_record_;
+    }
+    double VehicleLossShare(const Vec3& at) const {
+        for (const auto& slot:LocalPositions().stands)
+            if ((slot.point-at).HorizontalLength()<6.) return 1.-slot.cover;
+        for (const auto& slot:work_places_)
+            if (def_.prepared.emplacement && !slot.vehicle.empty() && (slot.position-at).HorizontalLength()<6.) return .70;
+        return 1.;
+    }
+    double VehicleSeenShare(const Vec3& at) const {
+        for (const auto& slot:LocalPositions().stands)
+            if ((slot.point-at).HorizontalLength()<6.) return 1.-slot.screen;
+        return 1.;
+    }
+    void PositionTeam(const works::Plot& plot) {
+        // Keep each stand on the ground where work started. A vehicle arriving late cannot
+        // carry an already finished emplacement to a fresh place.
+        if (!battery_) return;
+        for (const auto& v:battery_->Vehicles()) {
+            if (v.absent || v.away || v.detached || v.broken || v.afloat || std::abs(v.speed_mps)>.1) continue;
+            auto& ends=field_record_.stands;
+            auto it=std::find_if(ends.begin(),ends.end(),[&](const FieldRecord::Stand& k) {
+                return (k.point-v.position).HorizontalLength()<6.;
+            });
+            if (it==ends.end()) {
+                if (plot.Progress()>.15 || !v.deployed) continue;
+                ends.push_back({v.position,v.heading_deg,0.,0.,static_cast<int>(plot.design)});
+                it=ends.end()-1;
+            }
+            if (it->design!=static_cast<int>(plot.design)) continue;
+            it->cover=plot.Shield();
+            it->screen=plot.Concealment();
+        }
+    }
+    void SetFieldWatch(int authority,bool relief,const std::string& reason,bool can_issue) {
+        auto& f=party_;
+        f.campaign=true;
+        f.issue=can_issue && !SeatHolder(Cmdr()).empty();
+        f.directive=WorkWords(f.issue ? OrderedWorks() : authority);
+        f.roster=reason;
+        f.off_watch=relief;
+        field_limit_=authority;
+        if ((f.Playing() || f.task==FieldAct::Rest) && !relief) f.Pause("Watch recalled - game put away");
+        if (!f.Active() && !f.haul.Busy() && !f.journey.Busy()) {
+            auto& files=works_peer_ && works_peer_->def_.has_post ? works_peer_->field_record_ : field_record_;
+            if (f.site.marked && (Pose().origin-f.site.frame.origin).HorizontalLength()>110.) {
+                if (!works_peer_ || !f.site.joint || !works_peer_->party_.site.marked ||
+                    (works_peer_->Pose().origin-f.site.frame.origin).HorizontalLength()>110.) files.File(f.site);
+                f.site={};
+                f.confirm=false;
+            }
+            if (left_site_ && (Pose().origin-left_at_).HorizontalLength()>110.) left_site_=false;
+            if (!left_site_ && !f.site.marked && authority>0 && AtHalt() && files.Find(Pose().origin,f.site))
+                f.note="Previous detail found - inspect before use";
+        }
+    }
+    std::string ReceivedWorks() const { return sent_works_; }
+    double WorksReportedAt() const { return sent_works_s_; }
+    void ObserveWorks(const std::string& report) {
+        if (report!=observed_works_ && !report.empty()) regiment_reported_=false;
+        observed_works_=report;
+    }
+
     bool GrantDetail(const std::string& applicant) {
         if (applicant==Cmdr()) return !commander_fallen_; // the player in command issued it
         const auto* chief=Mover(Cmdr());
@@ -1878,12 +1988,19 @@ public:
     FieldSite::Cover ShelterFor(const std::string& seat) const {
         const auto* body=Mover(seat);
         if (!body || body->Place()!=BodyPlace::Ground) return FieldSite::Cover::Open;
-        return party_.site.Shelter(body->View(Pose()).feet_enu);
+        const auto point=body->View(Pose()).feet_enu;
+        const auto active=party_.site.Shelter(point);
+        if (active!=FieldSite::Cover::Open) return active;
+        for (const auto& old:LocalPositions().vacant) {
+            const auto answer=old.Shelter(point);
+            if (answer!=FieldSite::Cover::Open) return answer;
+        }
+        return active;
     }
     double TakeFieldLoss() { const double lost=field_loss_; field_loss_=0.; return lost; }
     double ExposureOf(const std::string& seat) const {
         const auto* body=Mover(seat);
-        if (!party_.site.marked || !body || body->Place()!=BodyPlace::Ground) return 0.;
+        if (!body || body->Place()!=BodyPlace::Ground) return 0.;
         const auto shelter=ShelterFor(seat);
         return shelter==FieldSite::Cover::Inside ? 0. : shelter==FieldSite::Cover::Below ? .25 : 1.;
     }
@@ -1908,7 +2025,7 @@ public:
         }
     }
     // Existing game impact footprint, no extra ballistic model. People are resolved
-    // independently before changing either copy of the site. No vehicle protection.
+    // independently before changing either copy of the site. Vehicle losses use VehicleLossShare.
     void FieldImpact(const Vec3& where, double reach) {
         if (reach<=0.) return;
         auto affect=[&](ScenarioRunner& unit) {
@@ -1944,6 +2061,9 @@ public:
         };
         affect(*this);
         if (works_peer_) affect(*works_peer_);
+        auto& files=works_peer_ && works_peer_->def_.has_post ? works_peer_->field_record_ : field_record_;
+        for (auto& old:files.vacant)
+            if (old.Shelter(where)==FieldSite::Cover::Inside) old.Breach(old.frame.ToBody(where).y);
     }
 
     const FieldParty& Party() const { return party_; }
@@ -2006,6 +2126,24 @@ public:
         const auto choices = f.Choices();
         if (std::none_of(choices.begin(), choices.end(), [act](const FieldChoice& c) { return c.act == act; }))
             return "Check the work sheet again";
+        if (act==A::Watch) {
+            std::string text=f.roster+".";
+            if (role==Cmdr() || CrewKnows(role,"field_detail")) text+=" Works: "+f.directive+".";
+            GivePaper({"watch:"+std::to_string(time_),role,time_,"Watch and detail",text,SpeakerName(Cmdr())});
+            f.note="Duty slip in map case - O";
+            return {};
+        }
+        if (act==A::Directive) {
+            if (role!=Cmdr() || commander_fallen_ || !f.issue || !WorksLimit()) return "Command decision required";
+            if (sector_cards_.size() && sector_cards_.front().given_s>=task_received_s_)
+                return "Order already delivered - await next task";
+            field_choice_=OrderedWorks()%WorksLimit()+1;
+            f.directive=WorkWords(OrderedWorks());
+            Event(role,"draft works instruction: "+f.directive);
+            return {};
+        }
+        if (f.campaign && !f.off_watch && (act==A::Dominoes || act==A::Sticks || act==A::Rest))
+            return "On watch - relief must take over first";
         if (act == A::Pause) { ReleaseLiaison(); f.Begin(act); return {}; }
         if (!loaned_.empty() || (works_peer_ && works_peer_->party_.Active() && (works_peer_->party_.site.joint || f.site.joint)))
             return "Other crew has the shift - wait for stand down";
@@ -2018,18 +2156,35 @@ public:
         }
         if (!f.Active()) {
             if (me->Place() != BodyPlace::Seated || me->Moving()) return "Board to collect kit and agree the detail";
+            if (f.campaign && role!=Cmdr() && role!="deputy_commander" && act!=A::Rejoin)
+                return "Only a commander may site or release works";
+            if (f.campaign && act==A::Rejoin && field_limit_==0) return "Await a halt order";
+            if (f.campaign && act!=A::Rejoin && act!=A::Abandon && act!=A::Confirm && field_limit_<2)
+                return "No new works authorised at this halt";
             if (act == A::Abandon || act == A::Confirm) {
+                if (f.campaign && (role!=Cmdr() || commander_fallen_)) return "Commander must sign the handover";
                 if (f.journey.Busy() || f.haul.Busy() || (works_peer_ && (works_peer_->party_.journey.Busy() || works_peer_->party_.haul.Busy()))) return "Wait for the driver to return";
                 if (act == A::Abandon) { f.confirm = true; f.note = "Leave this camp behind?"; }
                 else {
-                    if (f.site.joint && works_peer_) works_peer_->party_ = FieldParty{};
-                    f = FieldParty{};
+                    auto& files=works_peer_ && works_peer_->def_.has_post ? works_peer_->field_record_ : field_record_;
+                    files.File(f.site);
+                    left_site_=true;
+                    left_at_=Pose().origin;
+                    if (f.site.joint && works_peer_) {
+                        works_peer_->party_.site={};
+                        works_peer_->party_.confirm=false;
+                        works_peer_->left_site_=true;
+                        works_peer_->left_at_=works_peer_->Pose().origin;
+                    }
+                    f.site={};
+                    f.confirm=false;
+                    f.note="Works left in place";
                     Event(role, "leaves the old field site");
                 }
                 return {};
             }
             if (!CrewKnowsHostile().empty()) return "Watch has signalled recall";
-            if (works_peer_ && !GrantDetail(role)) return "Wait for your commander to release the detail";
+            if ((works_peer_ || f.campaign) && !GrantDetail(role)) return "Wait for your commander to release the detail";
             FieldSite site = f.site;
             if (!site.marked) {
                 // Try dry, clear sites in the chosen sector. Prefer a usable last leg
@@ -2089,6 +2244,13 @@ public:
         if (!CrewKnowsHostile().empty() && act!=A::Leave && act!=A::Enter) return "Recall - stay under cover or return";
         if (!f.together || me->Moving() || me->Place() != BodyPlace::Ground ||
             (me->View(Pose()).feet_enu - f.At(false)).HorizontalLength() > 2. || !InEarshot(role, f.partner)) return "Wait for both of you in earshot";
+        if (f.campaign && (act==A::Relief || act==A::PostFirst || act==A::PitFirst || act==A::Post || act==A::Dig || act==A::Call ||
+            act==A::Request || act==A::Roof || act==A::Machine || act==A::Clear)) {
+            if (field_limit_<2) return "No works order for this halt";
+            if (role!=Cmdr() && role!="deputy_commander") return "Wait for the detail leader";
+            if (role!=Cmdr() && (!SeatHolder(Cmdr()).empty() || commander_fallen_)) return "Commander must confirm";
+            if (field_limit_<3 && (act==A::Request || act==A::Roof || act==A::Call)) return "Hand tools only on this order";
+        }
         if (act==A::Rhythm) {
             f.rhythm.Start(f.LiftJob(),std::min(SeatSpeed(role),SeatSpeed(f.partner))/NeedsFactor());
             return {};
@@ -2257,7 +2419,7 @@ public:
         CrewMember* mate = MemberAt(f.partner);
         const CrewMover* a = Mover(f.leader);
         const CrewMover* b = Mover(f.partner);
-        if (!a || !b || !mate || !AtHalt() || SeatHolder(f.leader).empty() || !SeatHolder(f.partner).empty() ||
+        if ((f.campaign && field_limit_==0) || !a || !b || !mate || !AtHalt() || SeatHolder(f.leader).empty() || !SeatHolder(f.partner).empty() ||
             (!CrewKnowsHostile().empty() && !(f.site.Roof() && f.place==4)) || a->Stuck() || b->Stuck() || mate->IsBusy() || (f.met && mate->StaysAt() != f.Destination()) ||
             (f.site.frame.origin - Pose().origin).HorizontalLength() > 100. ||
             (!a->Moving() && a->Place() == BodyPlace::Seated)) {
@@ -7736,6 +7898,7 @@ private:
         order.time_s = time_;
         order.title = "Combat order, " + def_.task.unit;
         order.text = campaign::TaskDocument(def_.task, def_.task_given_s, clock, [this](const std::string& id) { return PlaceName(id); });
+        if (party_.campaign) order.text+="\nRegiment. "+CommandSlip();
         order.from = def_.task_means == "radio" ? "taken down from the regiment's net" : "the regiment commander";
         own_papers_.push_back(order);
         HeldPaper mine;
@@ -7777,6 +7940,7 @@ private:
         order.title = "Combat order, " + def_.task.unit;
         order.text = campaign::TaskDocument(def_.task, def_.task_given_s, [this](double t) { return DayClock(t); },
                                             [this](const std::string& id) { return PlaceName(id); });
+        if (party_.campaign) order.text+="\nRegiment. "+CommandSlip();
         order.from = "held from before (the regiment's order)";
         own_papers_.push_back(order);
     }
@@ -7962,6 +8126,11 @@ private:
         base.point = point;
         base.point_name = point_name;
         base.given_s = time_;
+        if (party_.campaign) {
+            base.work_limit=OrderedWorks();
+            base.field_instruction=CommandSlip()+" Alternate watch by the hour, subject to a confirmed replacement.";
+            if (!written && !def_.task.support.empty()) base.field_instruction+=" "+def_.task.support.back();
+        }
         base.given = DayClock(time_);
         if (def_.has_task) {  // O4: his spot's leeway, the fire mode the battery commander has them in, the emission at most
             base.spot_m = LauncherSpotM();
@@ -8352,7 +8521,8 @@ private:
 
     const command::SectorCard* OwnCard() const {
         if (!battery_ || battery_->Own() == nullptr) return nullptr;
-        return SectorCardOf(battery_->Own()->def.id);
+        const auto* c=SectorCardOf(battery_->Own()->def.id);
+        return c ? c : SectorCardOf(OwnCallsign());
     }
     // The combat order's words for the scene and the short form.
     std::map<std::string, std::string> CombatOrderFields() const {
@@ -8373,6 +8543,10 @@ private:
             for (const campaign::TaskSector& d : def_.task.sectors) add(d.vehicle, d.from_deg, d.to_deg);
         }
         f["sectors"] = sectors;
+        if (party_.campaign) {
+            f["sectors"]+=". "+CommandSlip();
+            if (!def_.task.support.empty()) f["sectors"]+=" "+def_.task.support.back();
+        }
         f["regime"] = def_.task.emission.empty() ? std::string("as it is") : def_.task.emission;
         f["point"] = PlaceName(def_.task.main);
         f["reserve"] = def_.task.reserve.empty() ? std::string("none") : PlaceName(def_.task.reserve.front());
@@ -10958,6 +11132,12 @@ private:
         last_report_missiles_ = missiles;  // O7: what the regiment was told (its tasking reads the report, not the truth)
         last_report_launchers_ = ready;    // 21.6: and its launchers fit (the regiment's merge reads it)
         last_report_s_ = time_;
+        if (party_.campaign && !observed_works_.empty()) {
+            sent_works_s_=time_;
+            sent_works_=observed_works_;
+            log_.Record({time_,DebriefEntry::Kind::Scenario,SpeakerName(Cmdr()),"regiment","Works return. "+sent_works_});
+            if (!relayed) Radio("regiment net",SpeakerName(talker),sent_works_,false,NetHearers("regiment"));
+        }
         // O4: arrived, the battery's place as a grid reference (the launchers' middle as he reads it off his map).
         const std::string grid = command::GridRef(LaunchersCentre(), def_.held_map);
         const std::string arrived = moved_since_report_ ? "в назначенный район прибыла, " + grid + ", " : std::string();
@@ -13999,6 +14179,13 @@ private:
     double own_fire_seen_s_ = -1.0;            // the fire lamps lit since (< 0: none burning)
     // ---- The crew's bodies out of their seats (crew_mobility.hpp).
     FieldParty party_;
+    FieldRecord field_record_;
+    int field_choice_=0,field_limit_=0;
+    bool left_site_=false;
+    Vec3 left_at_;
+    double next_relief_check_=0.;
+    double sent_works_s_=-1.;
+    std::string observed_works_,sent_works_;
     double field_loss_ = 0.;
     std::map<std::string,double> field_shock_until_;
     std::map<std::string,std::uint64_t> field_objects_;
@@ -19657,11 +19844,19 @@ private:
     void ReportReadiness() {
         if (!post_ || !battery_fire_) return;
         const bool hears = NetHears();
+        // Scheduled voice returns by the abstract launchers only. The linked crew speaks for itself.
+        const bool watch_return=party_.campaign && hears && !MarchRadioBan() && !sector_cards_.empty() &&
+            time_>=next_relief_check_ && !post_out_;
+        if (watch_return) next_relief_check_=time_+1200.;
         for (const BatteryFire::Shooter& s : battery_fire_->Shooters()) {
             if (s.external) continue;  // a linked Osa reports for itself
             if (BoardOutOfAction(s.callsign)) continue;  // 21.6: reported struck
             bool& reported = reported_deployed_[s.callsign];
-            if (s.deployed && !reported && hears) {
+            bool repeat=false;
+            if (watch_return && reported) for (const auto& row:status_boards_) {
+                if (row.callsign==s.callsign && row.state==LauncherStatus::State::Ready) repeat=true;
+            }
+            if (s.deployed && (!reported || repeat) && hears) {
                 reported = true;
                 if (callouts_) callouts_->Say(time_, "report_ready", "battery", {{"callsign", s.callsign}, {"missiles", std::to_string(s.missiles)}});
                 Status(s.callsign, s.missiles > 0 ? LauncherStatus::State::Ready : LauncherStatus::State::Empty, s.missiles, 0);

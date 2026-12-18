@@ -20,6 +20,7 @@
 // Deterministic for a seed. The journal keeps the enemy's mind (hidden until the debrief) and what the player's side
 // learns (visible).
 #pragma once
+#include "simcore/earthworks.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -239,6 +240,9 @@ public:
         // The front's line of contact (track F, F2.1): its base line, sectors and stations, every offset zero.
         front_line_.Build(*front, data_.tuning.Get("air_front.station_m"));
         truth_.clear();
+        works_={};
+        works_.teams.resize(data_.theatre.objects.size());
+        works_h_=0.;
         for (const TheatreObject& o : data_.theatre.objects) {
             ObjectState s;
             s.id = o.id;
@@ -735,6 +739,14 @@ public:
     double LocalHour() const { return std::fmod(data_.theatre.start_hour + now_h_, 24.0); }
     const AirWarData& Data() const { return data_; }
     const AirStaff& Staff() const { return staff_; }
+    const works::Register& Positions() const { return works_; }
+    const works::Plot* HeldPosition() const {
+        if (player_<0 || !posture_.field_program || posture_.field_order==0 || marching_) return nullptr;
+        const auto i=static_cast<std::size_t>(player_);
+        const int slot=works_.teams[i].plot;
+        if (slot<0 || !truth_[i].InWorks()) return nullptr;
+        return &works_.plots[static_cast<std::size_t>(slot)];
+    }
     const IntelPicture& Intel() const { return intel_; }
     // The front's line of contact and its sectors (track F, front_line.hpp); the ground war moves it (F3.3).
     const LineOfContact& FrontLine() const { return front_line_; }
@@ -1100,6 +1112,8 @@ private:
     int phase_ = 0;
     double next_plan_h_ = 0.0;
     std::vector<ObjectState> truth_;
+    works::Register works_;
+    double works_h_=0.;
     int player_ = -1;
     BatteryCost battery_cost_;  // the plans without the battery, compared (roadmap 13.6)
     std::vector<int> dummies_;
@@ -1279,6 +1293,8 @@ private:
             Plan();
             next_plan_h_ += data_.faction.doctrine.planning_cycle_h;
         }
+        if (posture_.field_program) AdvanceWorks(t0);
+        else works_h_=t0;
         Collect(t0, t1);
         if (Legacy()) {
             // Before roadmap B5 (a save of version 1 replayed, c2.mode 0): each package resolved whole at its first hour.
@@ -2052,6 +2068,17 @@ private:
             TellRebuild(news);
         }
         // The truth.
+        if (posture_.field_program) for (const auto& damage:o.damage) {
+            const int index=data_.theatre.IndexOf(damage.first);
+            if (index<0 || damage.second<=0.) continue;
+            const auto j=static_cast<std::size_t>(index);
+            const int slot=works_.teams[j].plot;
+            if (slot<0 || !truth_[j].InWorks()) continue;
+            auto& plot=works_.plots[static_cast<std::size_t>(slot)];
+            plot.condition=std::max(0.,plot.condition-damage.second);
+            truth_[j].cover=plot.Shield();
+            truth_[j].screen=plot.Concealment();
+        }
         if (!o.truth_applied) {
             for (const auto& d : o.damage) {
                 const int i = data_.theatre.IndexOf(d.first);
@@ -2376,6 +2403,7 @@ private:
         r.source = src;
         r.object_id = o.id;
         r.kind = o.decoy ? o.looks_like : o.kind;
+        if (src==IntelSource::Satellite || src==IntelSource::AirRecce) r.photo_cover=1.-st.LossShare();
         r.pos = st.pos + Vec3{rng_.Normal(0.0, sigma_m * 0.7), rng_.Normal(0.0, sigma_m * 0.7), 0.0};
         r.sigma_m = sigma_m;
         r.exists = 0.9;
@@ -2670,6 +2698,15 @@ private:
         m.cls = cls;
         m.from = st.pos;
         m.to = o.to;
+        // Stay within the ordered locality and sector. A stale handover may be disappointing on arrival.
+        if (posture_.field_program) {
+            const int offer=works_.Offered(o.to,250.);
+            if (offer>=0) {
+                const auto at=works_.plots[static_cast<std::size_t>(offer)].point;
+                if (front_line_.SectorOf(at)==front_line_.SectorOf(o.to) && BehindFront(at)>=BehindFront(o.to)-1.)
+                    m.to=at;
+            }
+        }
         m.heard_h = o.heard_h;
         m.start_h = now_h_;
         m.depart_h = now_h_ + c.pack_h;
@@ -3549,7 +3586,7 @@ private:
                     const TheatreObject& o = data_.theatre.objects[i];
                     double pd = o.mobile || o.decoy ? in.satellite_detect : 0.9;
                     if (static_cast<int>(i) == player_ && posture_.nets) pd *= 0.5;
-                    if (!rng_.Chance(pd * cloud)) continue;
+                    if (!rng_.Chance(pd * cloud * truth_[i].SeenShare())) continue;
                     IntelReport r = ReportAbout(static_cast<int>(i), IntelSource::Satellite, when, when + in.satellite_latency_h, 150.0);
                     r.function = truth_[i].function;
                     if (o.decoy) {
@@ -4071,6 +4108,44 @@ private:
         }
     }
 
+    // Detached sections, one per formation, independent of the playable pair.
+    void AdvanceWorks(double now) {
+        const double elapsed=now-works_h_;
+        if (elapsed+1e-10<1./60.) return;
+        works_h_=now;
+        works_.Mail(now);
+        for (std::size_t i=0;i<truth_.size();++i) {
+            auto& st=truth_[i];
+            const auto& def=data_.theatre.objects[i];
+            const bool unit=def.kind==ObjectKind::SamSite || def.kind==ObjectKind::Troops ||
+                def.kind==ObjectKind::Aaa || def.kind==ObjectKind::EwRadar || def.kind==ObjectKind::CommandPost;
+            if (!unit || def.decoy) continue;
+            const bool stationary=!def.player || (!marching_ && posture_.field_order>0);
+            works_.Inspect(i,st.pos,stationary && !st.overrun && st.march==0 && st.function>.05,now);
+            st.cover=st.screen=0.;
+        }
+        for (std::size_t i=0;i<truth_.size();++i) {
+            const auto& team=works_.teams[i];
+            if (!team.stationed) continue;
+            auto& st=truth_[i];
+            const auto& def=data_.theatre.objects[i];
+            const double window=def.relocate_h>0. ? def.relocate_h-(now-st.last_moved_h) : 24.;
+            const bool kit=def.kind==ObjectKind::EwRadar || def.kind==ObjectKind::CommandPost;
+            auto request=works::Choose(window,team.stock,kit,def.relocate_h>0. && def.relocate_h<2.);
+            if (def.player) {
+                const int authorised=std::clamp(posture_.field_order-1,0,4);
+                request=static_cast<works::Design>(authorised);
+                if (works::Spec(request).stores>team.stock)
+                    request=works::Choose(6.,team.stock,false,false);
+            }
+            const bool labour=st.supply>=.25 && st.function>=.4 && (!def.player || posture_.field_labour);
+            const auto* plot=works_.Work(i,st.id,now,elapsed,request,labour);
+            if (!plot) continue;
+            st.works_at=plot->point;
+            st.cover=plot->Shield();
+            st.screen=plot->Concealment();
+        }
+    }
     void Relocate() {
         for (std::size_t i = 0; i < truth_.size(); ++i) {
             const TheatreObject& o = data_.theatre.objects[i];
@@ -4098,6 +4173,11 @@ private:
                     if (Dist2d(q, st.pos) > 1.0 && BehindFront(q) >= keep_m && (cls < 0 || front_line_.SectorOf(q) == sector_now)) options.push_back(q);
                 }
                 if (!options.empty()) {
+                    if (posture_.field_program) {
+                        std::vector<Vec3> offered;
+                        for (const auto& q:options) if (works_.Offered(q,15.)>=0) offered.push_back(q);
+                        if (!offered.empty()) options.swap(offered);
+                    }
                     const auto& next = options[static_cast<std::size_t>(rng_.Index(static_cast<int>(options.size())))];
                     LocalTrip(i, st.pos, next);
                     st.pos = next;

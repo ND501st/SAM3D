@@ -1825,7 +1825,7 @@ private:
 
     double HardnessOf(const IntelEntry& e) const {
         if (!e.object_id.empty()) {
-            if (const TheatreObject* o = c_->data->theatre.Find(e.object_id)) return o->hardness;
+            if (const TheatreObject* o = c_->data->theatre.Find(e.object_id)) return Clamp01(o->hardness+(1.-o->hardness)*e.ReportedCover(c_->now_h));
         }
         return 0.5;
     }

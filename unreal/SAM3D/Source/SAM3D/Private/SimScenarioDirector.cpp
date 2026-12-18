@@ -475,6 +475,9 @@ void ASimScenarioDirector::Tick(float DeltaSeconds)
 
 void ASimScenarioDirector::RunMenuCheck(float DeltaSeconds)
 {
+#if WITH_DEV_AUTOMATION_TESTS
+	if (FApp::IsUnattended() && FParse::Param(FCommandLine::Get(),TEXT("SimRosterCheck"))) return;
+#endif
 	// The mission the menu check started: the player's first view in his seat, then the mission's menu, then quit.
 	ASimOsaVehicle* Vehicle = PlayerVehicle.Get();
 	if (MenuTestStep == 0 && TimeSinceBeginPlay >= 25.0f)
@@ -870,10 +873,41 @@ void ASimScenarioDirector::UpdatePositionWorks()
 		return;
 	}
 	const TArray<FSimPositionWorkState> Works = Sim->GetPositionWorks();
+	// The visible portion of the position register changes as the column moves.
+	// Retire presentation actors only. The works remain at their original coordinates.
+	while (PositionWorks.Num()>Works.Num())
+	{
+		if (ASimPositionWork* Last=PositionWorks.Last()) Last->Destroy();
+		PositionWorks.Pop();
+	}
+	const auto* Local=Sim->IsCampaign() ? Sim->GetScenarioRunner() : nullptr;
+	TArray<FName> Patterns;
+	if (Local)
+	{
+		for (const auto& Place:Local->LocalPositions().stands)
+		{
+			if (Place.cover<.06 || (Place.point-Local->UnitPosition()).HorizontalLength()>4500.) continue;
+			const auto Design=static_cast<simcore::works::Design>(Place.design);
+			const double MaxCover=1.-simcore::works::Spec(Design).exposed;
+			const int32 Stage=MaxCover>0. ? FMath::Clamp(FMath::FloorToInt(Place.cover*4./MaxCover),0,3) : 0;
+			Patterns.Add(FName(*FString::Printf(TEXT("Field_%d_%d"),Place.design,Stage)));
+		}
+	}
 	for (int32 I = 0; I < Works.Num(); ++I)
 	{
 		const FSimPositionWorkState& W = Works[I];
-		if (I >= PositionWorks.Num())
+		const FName Pattern=Patterns.IsValidIndex(I) ? Patterns[I] : FName(TEXT("Prepared"));
+		if (PositionWorks.IsValidIndex(I) && PositionWorks[I])
+		{
+			ASimPositionWork* Old=PositionWorks[I];
+			if (!Old->ActorHasTag(Pattern) || !Old->GetActorLocation().Equals(W.Location,1.) ||
+				(Old->HasNets()!=W.bNets && Patterns.IsValidIndex(I)))
+			{
+				Old->Destroy();
+				PositionWorks[I]=nullptr;
+			}
+		}
+		if (!PositionWorks.IsValidIndex(I) || !PositionWorks[I])
 		{
 			FActorSpawnParameters Params;
 			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -884,11 +918,13 @@ void ASimScenarioDirector::UpdatePositionWorks()
 				return;
 			}
 			Work->WorkIndex = I;
+			Work->Tags.Add(Pattern);
 			Work->Build(W.bEmplacement, W.bNets);
 #if WITH_EDITOR
 			Work->SetActorLabel(FString::Printf(TEXT("PositionWork_%d"), I));
 #endif
-			PositionWorks.Add(Work);
+			if (PositionWorks.IsValidIndex(I)) PositionWorks[I]=Work;
+			else PositionWorks.Add(Work);
 		}
 		if (ASimPositionWork* Work = PositionWorks[I])
 		{

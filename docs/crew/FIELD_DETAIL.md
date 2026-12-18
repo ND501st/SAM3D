@@ -1,5 +1,9 @@
 # Shared halt and field detail at Kesmark
 
+For operational duty, see [Campaign positions and watch](CAMPAIGN_WORKS.md).
+The training halts allow recreation for practice. Campaign crews need an actual release.
+Vehicle cover comes from the formation's separate stands. A personnel cut shelters its occupants.
+
 18 December 2026 · Pannonia play branch · Roadmap 8.14, G4, G7 and phase 20
 
 ## Choosing the drill
@@ -54,7 +58,7 @@ Start a job and wait for your partner. The first line offers a short stretch of 
 4. **File the timber request early.** Once the canvas post is fitted and the crews have signed, ask for one load. Open O for the stores docket. In Shared halt the lorry leaves the yard at Kesmark depot and follows the country roads. Allow roughly half an hour for issue, travel and the local approach in this exercise. Start marking the cut while you wait. Meet the driver and unload together. Once the lorry clears the approach it heads back to the depot. The local excavator can use the lane while the lorry is on its way home. A site with only foot access cannot receive timber.
 5. **Choose how to dig.** Mark the cut and lift the turf by hand. Continue with shovels or book the EOV-4421 and operator if the approach is clear. Allow time for issue, dispatch and travel. A blocked road can delay or cancel the run. Guide the operator together from the marker. Setup takes 90 seconds and the full powered cut takes eight minutes. Pausing saves completed work. After the machine leaves, dress the banks with shovels.
 6. **Go below ground.** Line the dugout and lay the roof. In the linked drill a third person must come from the other crew to help hold the timbers. Give them time to get there. If their commander recalls them, request help again. Choose **Walk down into the dugout**, rest with your partner, then walk up to the map case. When walking freely, use the ramp. Moving across a steep edge is blocked.
-7. **Hand over.** Choose **Stand down and board**. Once seated, switch vehicles with V, take an available seat and rejoin the party from that vehicle. One pair works at a time. A recall releases transport. After a recall use Shift+F to board. Rejoin within 100 m and rebook unfinished deliveries. Striking camp discards the shared site after a second confirmation.
+7. **Hand over.** Choose **Stand down and board**. Once seated, switch vehicles with V, take an available seat and rejoin the party from that vehicle. One pair works at a time. A recall releases transport. After a recall use Shift+F to board. Rejoin within 100 m and rebook unfinished deliveries. Confirming departure leaves the cut in the campaign. A returning detail can inspect it. The drill itself ends without a save.
 8. **Play at the case.** In block dominoes each player has seven tiles. Match either end and empty your rack, or hold fewer pips if both pass. There is no draw pile. Your partner's tiles stay face down. With matches, take one to three and leave the last for your partner. Neither game uses stakes. Campaign recovery has a shared one-hour cooldown. Winning grants no extra benefit.
 
 ## What the dugout changes

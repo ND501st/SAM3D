@@ -317,7 +317,8 @@ void ASimCabinHUD::DrawHUD()
 		const auto& F = R->Party();
 		const auto& Site = F.site;
 		if (F.Active() && F.leader != TCHAR_TO_UTF8(*Vehicle->GetStationId())) return;
-		const FSimFieldBook Book(F,Vehicle->FieldPageIndex());
+		const std::string Reader=TCHAR_TO_UTF8(*Vehicle->GetStationId());
+		const FSimFieldBook Book(F,Vehicle->FieldPageIndex(),R,Reader);
 		const int32 Count=Book.Rows.Num();
 		if (!Count) return;
 		const int32 Pick=FMath::Clamp(Vehicle->FieldIndex(),0,Count-1);
@@ -429,6 +430,13 @@ void ASimCabinHUD::DrawHUD()
 			With=FString::Printf(TEXT("%s    /    %d matched    /    %d in rhythm"), Rhythm.Lift() ?
 				TEXT("Shared lift") : TEXT("Mallets"), Rhythm.matched,Rhythm.run);
 		}
+		if (F.campaign && !F.roster.empty() && (!F.Active() || Book.Page==3))
+		{
+			With=Text(F.roster);
+			const bool bTold=Reader==R->Cmdr() || R->CrewKnows(Reader,"field_detail");
+			if (!F.Active()) Now=bTold ? Text(F.directive) : TEXT("Report to your commander");
+			if (Book.Page==3) Now=F.off_watch ? TEXT("Released until change of watch") : TEXT("Remain available for duty");
+		}
 		Put(28,76,338,Now,Pen,1.11f);
 		Put(28,102,338,With,Soft,.94f);
 		Bar(26,129,336,2,Rule);
@@ -484,6 +492,7 @@ void ASimCabinHUD::DrawHUD()
 			int32(100.*Site.post_s/Site.post_time),int32(100.*Site.dig_s/Site.dig_time),int32(100.*Site.roof_s/Site.roof_time));
 		if (F.rhythm.Active()) Foot=Text(F.Status());
 		else if (F.HandsOn() && F.together && (!F.NeedsVisitor() || F.loan_here)) Foot=TEXT("Join at normal time or let the pair work");
+		if (F.campaign && !F.Active()) Foot=Site.marked ? TEXT("M   Site mark       O   Orders") : TEXT("O   Orders       V   Change crew");
 		if (!Vehicle->FieldMessage().IsEmpty()) Foot=Vehicle->FieldMessage();
 		Put(28,End+2,339,Foot,Rust,.94f);
 		Bar(0,End+30,378,36,Pen);
@@ -729,7 +738,7 @@ float ASimCabinHUD::DrawWheelGauge(const FSimTutorialStep& Step, float X, float 
 	UFont* Font = GEngine != nullptr ? GEngine->GetSmallFont() : nullptr;
 	const FLinearColor Paper(0.93f, 0.92f, 0.86f);
 	const FLinearColor Green(0.45f, 1.0f, 0.55f);
-	const FLinearColor Amber(1.0f, 0.78f, 0.35f);
+	const FLinearColor CabinAmber(1.0f, 0.78f, 0.35f);
 	const float Line = LineHeight(Font, TextScale);
 	if (!Step.bTargetKnown)
 	{
@@ -757,7 +766,7 @@ float ASimCabinHUD::DrawWheelGauge(const FSimTutorialStep& Step, float X, float 
 	DrawRect(FLinearColor(0.2f, 0.7f, 0.3f, 0.9f), Cx - Band, BarY, 2.0f * Band, 8.0f * S);
 	DrawLine(Cx, BarY - 4.0f * S, Cx, BarY + 12.0f * S, Paper, 1.5f * S);
 	const float At = Cx + static_cast<float>(FMath::Clamp(Err / Span, -1.0, 1.0)) * Half;
-	DrawRect(Step.bOnMark ? Green : Amber, At - 3.0f * S, BarY - 5.0f * S, 6.0f * S, 18.0f * S);
+	DrawRect(Step.bOnMark ? Green : CabinAmber, At - 3.0f * S, BarY - 5.0f * S, 6.0f * S, 18.0f * S);
 	const FString Way = Step.bOnMark ? FString(TEXT("On the mark: hold it there"))
 		: Err < 0.0 ? FString(TEXT("Turn it up: drag right, or scroll up")) : FString(TEXT("Turn it down: drag left, or scroll down"));
 	const float Mark = Line * 0.7f;
@@ -768,9 +777,9 @@ float ASimCabinHUD::DrawWheelGauge(const FSimTutorialStep& Step, float X, float 
 	else
 	{
 		// The arrow points the way the marker has to go on the bar.
-		DrawArrowhead(FVector2f(X + (Err < 0.0 ? Mark : 0.0f), WayY + Line * 0.5f), FVector2f(Err < 0.0 ? 1.0f : -1.0f, 0.0f), Mark, Amber, 2.0f * S);
+		DrawArrowhead(FVector2f(X + (Err < 0.0 ? Mark : 0.0f), WayY + Line * 0.5f), FVector2f(Err < 0.0 ? 1.0f : -1.0f, 0.0f), Mark, CabinAmber, 2.0f * S);
 	}
-	DrawText(Way, Step.bOnMark ? Green : Amber, X + Mark + 8.0f * S, WayY, Font, TextScale);
+	DrawText(Way, Step.bOnMark ? Green : CabinAmber, X + Mark + 8.0f * S, WayY, Font, TextScale);
 	return WayY + Line - Y;
 }
 
@@ -893,7 +902,7 @@ void ASimCabinHUD::DrawGuide(USimWorldSubsystem* Sim, const ASimOsaVehicle* Vehi
 	}
 	DrawLessonMarker(Step, Vehicle);
 	UFont* Font = GEngine != nullptr ? GEngine->GetSmallFont() : nullptr;
-	const FLinearColor Amber(1.0f, 0.78f, 0.35f);
+	const FLinearColor CabinAmber(1.0f, 0.78f, 0.35f);
 	const FLinearColor Paper(0.93f, 0.92f, 0.86f);
 	const FLinearColor Dim(0.62f, 0.66f, 0.6f);
 	const FLinearColor Green(0.45f, 1.0f, 0.55f);
@@ -939,7 +948,7 @@ void ASimCabinHUD::DrawGuide(USimWorldSubsystem* Sim, const ASimOsaVehicle* Vehi
 	Y += 11.0f * S;
 	// The step: its title, the action in one line (the control and the position to set, or the order or report), what
 	// to do, and why.
-	Add(Step.Title, Amber, TitleScale, 4.0f);
+	Add(Step.Title, CabinAmber, TitleScale, 4.0f);
 	const bool bAction = Step.Phase == ESimTutorialPhase::Act || Step.Phase == ESimTutorialPhase::Wait;
 	if (bAction && !Step.Control.IsEmpty() && !Step.bWheel)
 	{
@@ -983,7 +992,7 @@ void ASimCabinHUD::DrawGuide(USimWorldSubsystem* Sim, const ASimOsaVehicle* Vehi
 	const int32 HintTo = Lines.Num();
 	// The status line: what happens next, always.
 	FString Status;
-	FLinearColor StatusColor = Amber;
+	FLinearColor StatusColor = CabinAmber;
 	// A control or the crew menu needs the lesson's seat (driving or a view doesn't); a job done outside is worked at its
 	// place instead, and simcore says where his body must go first (Away: out to it, or back in for a control inside).
 	const bool bOutsideJob = !Step.Place.IsEmpty();
@@ -1072,7 +1081,7 @@ void ASimCabinHUD::DrawGuide(USimWorldSubsystem* Sim, const ASimOsaVehicle* Vehi
 	GetTextSize(Of, Ow, Oh, Font, HeadScale);
 	DrawText(Of, Dim, X + Width - Ow - Pad, HeadY, Font, HeadScale);
 	DrawRect(FLinearColor(0.2f, 0.22f, 0.2f, 1.0f), Tx, BarY, Inner, 3.0f * S);
-	DrawRect(Amber, Tx, BarY, Inner * static_cast<float>(Step.Number) / static_cast<float>(FMath::Max(1, Step.Count)), 3.0f * S);
+	DrawRect(CabinAmber, Tx, BarY, Inner * static_cast<float>(Step.Number) / static_cast<float>(FMath::Max(1, Step.Count)), 3.0f * S);
 	const float HintPulse = bStuck ? 0.65f + 0.35f * FMath::Sin(GetWorld()->GetRealTimeSeconds() * 4.0f) : 1.0f;
 	for (int32 I = 0; I < Lines.Num(); ++I)
 	{
@@ -1106,7 +1115,7 @@ void ASimCabinHUD::DrawKeys(const ASimOsaVehicle* Vehicle)
 {
 	UFont* Medium = GEngine != nullptr ? GEngine->GetMediumFont() : nullptr;
 	UFont* Small = GEngine != nullptr ? GEngine->GetSmallFont() : nullptr;
-	const FLinearColor Amber(1.0f, 0.78f, 0.35f);
+	const FLinearColor CabinAmber(1.0f, 0.78f, 0.35f);
 	const FLinearColor Paper(0.93f, 0.92f, 0.86f);
 	struct FGroup
 	{
@@ -1207,10 +1216,10 @@ void ASimCabinHUD::DrawKeys(const ASimOsaVehicle* Vehicle)
 	}
 	const float Y0 = FMath::Max(0.0f, (Canvas->ClipY - Height) * 0.5f);
 	DrawRect(FLinearColor(0.015f, 0.02f, 0.015f, 0.88f), X, Y0, W, Height);
-	DrawText(TEXT("Keys   (G closes)"), Amber, X + 16.0f, Y0 + 10.0f, Medium);
+	DrawText(TEXT("Keys   (G closes)"), CabinAmber, X + 16.0f, Y0 + 10.0f, Medium);
 	for (const FKeyLine& Row : Rows)
 	{
-		DrawText(Row.Text, Row.bHeading ? Amber : Paper, X + Row.OffsetX, Y0 + Row.OffsetY, Small, Scale);
+		DrawText(Row.Text, Row.bHeading ? CabinAmber : Paper, X + Row.OffsetX, Y0 + Row.OffsetY, Small, Scale);
 	}
 	if (Vehicle->GetViews() != nullptr)
 	{
@@ -1228,7 +1237,7 @@ void ASimCabinHUD::DrawInstructor(USimWorldSubsystem* Sim, const ASimOsaVehicle*
 {
 	UFont* Medium = GEngine != nullptr ? GEngine->GetMediumFont() : nullptr;
 	UFont* Small = GEngine != nullptr ? GEngine->GetSmallFont() : nullptr;
-	const FLinearColor Amber(1.0f, 0.78f, 0.35f);
+	const FLinearColor CabinAmber(1.0f, 0.78f, 0.35f);
 	const FLinearColor Paper(0.93f, 0.92f, 0.86f);
 	const FLinearColor Dim(0.62f, 0.64f, 0.58f);
 	const TArray<FSimInstructorTrack> Picture = Sim->GetInstructorPicture();
@@ -1237,7 +1246,7 @@ void ASimCabinHUD::DrawInstructor(USimWorldSubsystem* Sim, const ASimOsaVehicle*
 	float Y = 20.0f;
 	const float Rows = static_cast<float>(FMath::Max(1, Picture.Num()));
 	DrawRect(FLinearColor(0.015f, 0.02f, 0.015f, 0.78f), X - 10.0f, Y - 8.0f, W + 20.0f, 96.0f + Rows * 20.0f);
-	DrawText(TEXT("Instructor (9F632 trainer): two targets at a time"), Amber, X, Y, Medium);
+	DrawText(TEXT("Instructor (9F632 trainer): two targets at a time"), CabinAmber, X, Y, Medium);
 	Y += 28.0f;
 	if (Picture.Num() == 0)
 	{
@@ -1250,7 +1259,7 @@ void ASimCabinHUD::DrawInstructor(USimWorldSubsystem* Sim, const ASimOsaVehicle*
 		const FString Row = FString::Printf(TEXT("%s %-4s %5.1f km %03.0f   heading %03.0f   %5.0f m   %3.0f m/s%s%s   %s"),
 			bPicked ? TEXT(">") : TEXT(" "), *T.Id, T.RangeKm, T.AzimuthDeg, T.HeadingDeg, T.AglM, T.SpeedMps,
 			T.bHeld ? TEXT("   HELD") : TEXT(""), T.bHasJammer ? (T.bJamming ? TEXT("   jammer ON") : TEXT("   jammer off")) : TEXT(""), *T.Name);
-		DrawText(Row, bPicked ? Amber : Paper, X, Y, Small);
+		DrawText(Row, bPicked ? CabinAmber : Paper, X, Y, Small);
 		Y += 20.0f;
 	}
 	Y += 6.0f;
@@ -1260,7 +1269,7 @@ void ASimCabinHUD::DrawInstructor(USimWorldSubsystem* Sim, const ASimOsaVehicle*
 	const FString Feedback = Vehicle->GetInstructorFeedback();
 	if (!Feedback.IsEmpty())
 	{
-		DrawText(Feedback, Amber, X, Y, Small);
+		DrawText(Feedback, CabinAmber, X, Y, Small);
 	}
 }
 
@@ -1269,7 +1278,7 @@ void ASimCabinHUD::DrawMissionMenu(USimWorldSubsystem* Sim, const ASimOsaVehicle
 	UFont* Large = GEngine != nullptr ? GEngine->GetLargeFont() : nullptr;
 	UFont* Medium = GEngine != nullptr ? GEngine->GetMediumFont() : nullptr;
 	UFont* Small = GEngine != nullptr ? GEngine->GetSmallFont() : nullptr;
-	const FLinearColor Amber(1.0f, 0.78f, 0.35f);
+	const FLinearColor CabinAmber(1.0f, 0.78f, 0.35f);
 	const FLinearColor Paper(0.93f, 0.92f, 0.86f);
 	const FLinearColor Dim(0.62f, 0.64f, 0.58f);
 	const float W = Canvas->ClipX;
@@ -1278,7 +1287,7 @@ void ASimCabinHUD::DrawMissionMenu(USimWorldSubsystem* Sim, const ASimOsaVehicle
 	DrawRect(FLinearColor(0.015f, 0.02f, 0.015f, 0.82f), 0.0f, 0.0f, W, H);
 	const bool bEnded = Sim->IsScenarioFinished();
 	float Y = FMath::Max(24.0f, H * 0.06f);
-	DrawText(bEnded ? TEXT("The scenario has ended") : TEXT("Paused"), Amber, X, Y, Large, 1.2f);
+	DrawText(bEnded ? TEXT("The scenario has ended") : TEXT("Paused"), CabinAmber, X, Y, Large, 1.2f);
 	Y += 44.0f;
 	DrawText(Sim->GetScenarioName(), Paper, X, Y, Medium);
 	Y += 34.0f;
@@ -1330,7 +1339,7 @@ void ASimCabinHUD::DrawMissionMenu(USimWorldSubsystem* Sim, const ASimOsaVehicle
 	}
 	// The debrief's summary: from its totals to the crew's grades (the event list above it is in the log).
 	Y += 16.0f;
-	DrawText(TEXT("Debrief"), Amber, X, Y, Medium);
+	DrawText(TEXT("Debrief"), CabinAmber, X, Y, Medium);
 	Y += 28.0f;
 	TArray<FString> DebriefLines;
 	Sim->GetDebriefText().ParseIntoArrayLines(DebriefLines, false);
@@ -1354,7 +1363,7 @@ void ASimCabinHUD::DrawReveal(USimWorldSubsystem* Sim)
 {
 	UFont* Large = GEngine != nullptr ? GEngine->GetLargeFont() : nullptr;
 	UFont* Small = GEngine != nullptr ? GEngine->GetSmallFont() : nullptr;
-	const FLinearColor Amber(1.0f, 0.78f, 0.35f);
+	const FLinearColor CabinAmber(1.0f, 0.78f, 0.35f);
 	const FLinearColor Paper(0.93f, 0.92f, 0.86f);
 	const FLinearColor Truth(1.0f, 0.62f, 0.55f);
 	const FLinearColor Dim(0.62f, 0.64f, 0.58f);
@@ -1363,7 +1372,7 @@ void ASimCabinHUD::DrawReveal(USimWorldSubsystem* Sim)
 	const float X = FMath::Max(16.0f, W * 0.03f);
 	DrawRect(FLinearColor(0.01f, 0.012f, 0.01f, 0.95f), 0.0f, 0.0f, W, H);
 	float Y = FMath::Max(16.0f, H * 0.03f);
-	DrawText(TEXT("The reveal"), Amber, X, Y, Large, 1.1f);
+	DrawText(TEXT("The reveal"), CabinAmber, X, Y, Large, 1.1f);
 	DrawText(TEXT("V or Esc: back"), Dim, W - X - 120.0f, Y + 8.0f, Small);
 	Y += 40.0f;
 	TArray<FString> Lines;
@@ -1391,7 +1400,7 @@ void ASimCabinHUD::DrawReveal(USimWorldSubsystem* Sim)
 			const bool bTruth = L.Contains(TEXT("truth:")) || L.Contains(TEXT("[their mind]")) || (Col == 1 && !L.Contains(TEXT("[we learned]")));
 			for (const FString& Part : Wrap(L, ColW, Small))
 			{
-				DrawText(Part, bHead ? Amber : bTruth ? Truth : Paper, Cx, Cy, Small);
+				DrawText(Part, bHead ? CabinAmber : bTruth ? Truth : Paper, Cx, Cy, Small);
 				Cy += 16.0f;
 			}
 		}

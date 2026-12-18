@@ -58,6 +58,11 @@ struct IntelEntry {
     bool claim_was_false = false;       // (truth, for the story) it was not destroyed when they claimed it
     double losses_credited = 0.0;       // aircraft the enemy believes it shot down
 
+    // Only photo interpretation supplies this. A new location or old image loses its relevance.
+    double observed_cover = 0., photo_h = -1e9;
+    double ReportedCover(double now) const {
+        return observed_cover*std::clamp(1.-(now-photo_h)/12.,0.,1.);
+    }
     bool IsThreat() const { return threat_radius_m > 0.0 && threat_lethality > 0.0; }
     // A radar SAM site: what a rollback hunts and counts. Guns, radar-laid or not, are flown round or over and left to the
     // strike's escort.
@@ -71,6 +76,7 @@ struct IntelEntry {
 
 // Something the enemy will learn at `arrive_h`.
 struct IntelReport {
+    double photo_cover = -1.;
     double arrive_h = 0.0;
     double observed_h = 0.0;
     IntelSource source = IntelSource::None;
@@ -240,6 +246,7 @@ private:
             n.first_h = delivering_h_;
             n.observed_h = r.observed_h;
             n.source = r.source;
+            if (r.photo_cover>=0.) { n.observed_cover=r.photo_cover; n.photo_h=r.observed_h; }
             n.mobile = r.kind == ObjectKind::SamSite || r.kind == ObjectKind::Troops || IsColumn(r.kind) || r.ghost;
             n.move_mps = r.move_mps;
             n.emitter = r.threat_radar && IsAirDefence(r.kind);
@@ -273,6 +280,8 @@ private:
                 e->pos = (e->pos * w_old + r.pos * w_new) * (1.0 / (w_old + w_new));
                 e->sigma_m = std::sqrt(1.0 / (w_old + w_new));
             }
+            if (moved>3.*(e->sigma_m+r.sigma_m)) e->observed_cover=0.;
+            if (r.photo_cover>=0.) { e->observed_cover=r.photo_cover; e->photo_h=r.observed_h; }
             e->observed_h = r.observed_h;
             e->source = r.source;
         }

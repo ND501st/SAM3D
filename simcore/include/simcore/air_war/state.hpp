@@ -449,6 +449,12 @@ struct ObjectState {
     // On a move on orders (track F, F4.2; unit_moves.hpp): 1 packing, or setting up and checking at its new place (off the
     // air, still there); 2 on the road (off the air, at no place: `pos` is the place it left until it arrives). 0 otherwise.
     int march = 0;
+    // Cached only for the occupied point. Moving cannot take the works along.
+    Vec3 works_at;
+    double cover = 0., screen = 0.;
+    bool InWorks() const { return march==0 && (cover>0. || screen>0.) && (pos-works_at).HorizontalLength()<=15.; }
+    double SeenShare() const { return InWorks() ? 1.-screen : 1.; }
+    double LossShare() const { return InWorks() ? 1.-cover : 1.; }
 };
 
 // How the player's battery behaves between and during fights: the commander's choices the enemy reacts to.
@@ -471,6 +477,10 @@ struct BatteryPosture {
     std::string decoy_mode = "when_radar_off";  // their decoy emitters: always, with_radar, when_radar_off, "" none
     bool nets = true;
     bool emplacement = true;
+    // Recorded with each advance for deterministic reconstruction and pre-works saves.
+    bool field_program = false;
+    int field_order = 0;  // 0 on the road, 1 inspect only, 2..5 the authorised design
+    bool field_labour = false;
     double relocate_every_h = 0.0;   // 0: stays where it is
     bool fight_silent = false;       // the battery's radars stay silent; fights by the TV on the PU-12's designations
 };

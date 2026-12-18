@@ -8,12 +8,15 @@
 #include "SAM3D.h"
 
 #if PLATFORM_WINDOWS
+// Keep the Windows graphics macro out of Cesium's AlphaMode enum in unity builds.
+#pragma push_macro("OPAQUE")
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include "Windows/PreWindowsApi.h"
 #include <objbase.h>
 #include <sapi.h>
 #include "Windows/PostWindowsApi.h"
 #include "Windows/HideWindowsPlatformTypes.h"
+#pragma pop_macro("OPAQUE")
 #endif
 
 namespace

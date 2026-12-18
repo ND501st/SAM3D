@@ -484,7 +484,7 @@ inline std::string CampaignSaveJson(const CampaignSave& s) {
         Put(n, "morale", Num(b.needs.morale));
         Put(bj, "needs", n);
     }
-    auto field = [&](const char* key, const FieldSite& f) {
+    auto field = [&](const char* key, const FieldSite& f, json::Value& parent) {
         if (!f.marked) return;
         json::Value x = Obj();
         Put(x, "holder", Str(f.holder));
@@ -504,10 +504,27 @@ inline std::string CampaignSaveJson(const CampaignSave& s) {
         Put(x, "joint", Bool(f.joint));
         Put(x, "issued", Bool(f.issued));
         Put(x, "plant", Num(f.plant_s));
-        Put(bj, key, x);
+        Put(parent, key, x);
     };
-    field("post_field", b.post_field);
-    field("osa_field", b.osa_field);
+    field("post_field", b.post_field,bj);
+    field("osa_field", b.osa_field,bj);
+    json::Value retired=Arr(), bays=Arr();
+    for (const auto& site:b.field_record.vacant) {
+        json::Value row=Obj();
+        field("site",site,row);
+        Push(retired,row);
+    }
+    for (const auto& k:b.field_record.stands) {
+        json::Value row=Obj();
+        Put(row,"e",Num(k.point.x)); Put(row,"n",Num(k.point.y)); Put(row,"z",Num(k.point.z));
+        Put(row,"heading",Num(k.heading)); Put(row,"cover",Num(k.cover)); Put(row,"screen",Num(k.screen));
+        Put(row,"design",Num(k.design));
+        Push(bays,row);
+    }
+    Put(bj,"vacated",retired); Put(bj,"stands",bays);
+    Put(bj,"works_return",Str(b.field_record.received));
+    Put(bj,"works_area",Str(b.field_record.received_place));
+    Put(bj,"works_h",Num(b.field_record.received_h));
     if (!b.regiment_cp.empty()) Put(bj, "regiment_cp", Str(b.regiment_cp));
     if (b.regiment.present) Put(bj, "regiment", save_json::RegimentMemoryJson(b.regiment));
     if (!b.relay_place.empty()) {  // O7: the rest place's post that relays
@@ -621,8 +638,8 @@ inline bool LoadCampaignSaveJson(const std::string& text, CampaignSave& out, std
         b.needs.rest_by_day = Flag(*n, "rest_by_day");
         b.needs.morale = Num(*n, "morale", b.needs.morale);
     }
-    auto field = [&](const char* key, FieldSite& f) {
-        const json::Value* x = bj->Find(key);
+    auto field = [&](const char* key, FieldSite& f,const json::Value& parent) {
+        const json::Value* x = parent.Find(key);
         if (!x || !x->Is(json::Type::Object)) return;
         f.marked = true;
         f.holder = Str(*x, "holder");
@@ -641,8 +658,27 @@ inline bool LoadCampaignSaveJson(const std::string& text, CampaignSave& out, std
         f.issued = Flag(*x, "issued");
         f.plant_s = std::clamp(Num(*x, "plant"), 0., FieldSite::setup_s + FieldSite::powered_s);
     };
-    field("post_field", b.post_field);
-    field("osa_field", b.osa_field);
+    field("post_field", b.post_field,*bj);
+    field("osa_field", b.osa_field,*bj);
+    if (const auto* rows=bj->Find("vacated")) for (const auto& row:rows->items) {
+        FieldSite old;
+        field("site",old,row);
+        b.field_record.File(old);
+    }
+    if (const auto* rows=bj->Find("stands")) for (const auto& row:rows->items) {
+        FieldRecord::Stand k;
+        k.point={Num(row,"e"),Num(row,"n"),Num(row,"z")};
+        k.heading=Num(row,"heading");
+        k.cover=std::clamp(Num(row,"cover"),0.,.57);
+        k.screen=std::clamp(Num(row,"screen"),0.,.48);
+        k.design=static_cast<int>(std::clamp(Num(row,"design"),0.,4.));
+        if (k.design>0) b.field_record.stands.push_back(k);
+    }
+    if (bj->Find("works_h")) {
+        b.field_record.received_h=Num(*bj,"works_h");
+        b.field_record.received=Str(*bj,"works_return");
+        b.field_record.received_place=Str(*bj,"works_area");
+    }
     b.regiment_cp = Str(*bj, "regiment_cp");
     b.relay_place = Str(*bj, "relay_place");
     b.relay_via = Str(*bj, "relay_via");

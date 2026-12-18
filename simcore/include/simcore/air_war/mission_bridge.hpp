@@ -533,6 +533,7 @@ public:
         if (recce_closest_.size() != m_.aircraft.size()) {
             recce_closest_.assign(m_.aircraft.size(), std::vector<double>());
             recce_netted_.assign(m_.aircraft.size(), 0);
+            recce_visible_.assign(m_.aircraft.size(),1.);
         }
         std::vector<double>& closest = recce_closest_[i];
         const std::size_t n = 1 + m_.dummies.size() + m_.objects.size() + m_.neighbours.size();
@@ -541,10 +542,15 @@ public:
         // The battery: under its camouflage nets as its track came closest when its vehicle stood at its netted place
         // (the runner's own rule, ScenarioRunner::Works: a vehicle's net comes down once it has left its place).
         double battery = SegmentDistance2d(r.UnitPosition(), from, to);
-        for (const auto& v : m_.battery) battery = std::min(battery, SegmentDistance2d(v.second, from, to));
+        Vec3 nearest=r.UnitPosition();
+        for (const auto& v:m_.battery) {
+            const double gap=SegmentDistance2d(v.second,from,to);
+            if (gap<battery) { battery=gap; nearest=v.second; }
+        }
         if (battery < closest[0]) {
             closest[0] = battery;
             recce_netted_[i] = Netted(r) ? 1 : 0;
+            recce_visible_[i]=r.VehicleSeenShare(nearest);
         }
         std::size_t k = 1;
         for (const auto& dm : m_.dummies) pass(k++, dm.second);
@@ -590,7 +596,8 @@ public:
             for (std::size_t k = 0; k < ids.size(); ++k) {
                 if (closest[k] > corridor) continue;
                 double pd = quality * (1.0 - closest[k] / corridor * 0.5);
-                if (k == 0 && i < recce_netted_.size() && recce_netted_[i] != 0) pd *= 0.6;  // resolve.hpp's factor for the nets
+                if (k==0 && i<recce_visible_.size() && recce_visible_[i]<1.) pd*=recce_visible_[i];
+                else if (k == 0 && i < recce_netted_.size() && recce_netted_[i] != 0) pd *= 0.6;  // resolve.hpp's factor for the nets
                 if (m_.poor_weather) pd *= 0.4;
                 pd *= dark;
                 if (!draws.Chance(pd)) continue;
@@ -697,6 +704,7 @@ private:
     bool radar_silenced_ = false;
     bool photographed_ = false;
     std::vector<std::vector<double>> recce_closest_;  // per aircraft (a recce's), per object: its track's closest (Overflies)
+    std::vector<double> recce_visible_;
     std::vector<char> recce_netted_;                  // per aircraft: the battery under its nets at that closest pass
     bool delivered_ = false;
     bool hit_something_ = false;
@@ -1082,7 +1090,7 @@ private:
         // Our vehicle.
         if (Dist2d(imp.where, m_.own_enu) < lethal) {
             hit = true;
-            if (chance(pk)) {
+            if (chance(pk*r.VehicleLossShare(m_.own_enu))) {
                 ++blast_kills_;
                 blast_what_ = m_.own_object;
                 unit_destroyed_ = true;
@@ -1095,7 +1103,7 @@ private:
         }
         // The battery's other vehicles: each one lost costs the battery a quarter of its strength.
         for (const auto& v : m_.battery) {
-            if (Dist2d(imp.where, v.second) < lethal && chance(pk)) {
+            if (Dist2d(imp.where, v.second) < lethal && chance(pk*r.VehicleLossShare(v.second))) {
                 hit = true;
                 ++blast_kills_;
                 if (blast_what_.empty()) blast_what_ = v.first;
@@ -1161,12 +1169,14 @@ private:
         TargetClass cls = TargetClass::Light;
         bool moving = false;
         double best = tune.Get("opportunity.find_m");
+        double exposure=1.;
         const auto consider = [&](const Vec3& at, const std::string& id, int k, TargetClass c, bool mv) {
             const double dist = Dist2d(at, f.aim);
             if (dist >= best) return;
             best = dist;
             what = id;
             kind = k;
+            exposure=k<=1 && !mv ? r.VehicleLossShare(at) : 1.;
             cls = c;
             moving = mv;
         };
@@ -1190,7 +1200,7 @@ private:
         const bool night_eye = m_.night && (type == nullptr || !type->night);
         const PassEffect eff = GunPassEffect(f.pass, cls, moving, f.under_fire, night_eye, tune);
         const double u = OppDraw(opp_seed_, f.aircraft, static_cast<std::uint64_t>(n), 40, 0);
-        const bool hit = kind >= 0 && u < eff.kill;
+        const bool hit = kind >= 0 && u < eff.kill*exposure;
         if (hit) r.FieldImpact(f.aim,tune.Get("scenario.bomb_lethal_m")*.5);
         const bool burnt = hit && OppDraw(opp_seed_, f.aircraft, static_cast<std::uint64_t>(n), 41, 0) < eff.catastrophic;
         const std::string how = IsRocketPass(f) ? "rocket pass" : "gun run";

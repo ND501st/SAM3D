@@ -691,6 +691,12 @@ G7, on hold.
 [Field detail at Kesmark](crew/FIELD_DETAIL.md) connects 8.14, G4 and parts of 20.1 and 20.5.
 At a halt a pair can brief, raise a post shelter, dig, receive a timber load, finish the roof, rest,
 play dominoes or matches, and return. The campaign carries the site across checkpoints.
+[Campaign positions and watch](crew/CAMPAIGN_WORKS.md) connects the O3 order to standing
+works, local personnel cuts and a conditional release. NPC formations inspect, occupy, leave
+and reuse positions. The O5 return carries last reported condition into the review. Outstanding
+work includes individual sleep, a transport account for formation stores and driveable earth cuts
+for vehicle stands. The campaign's timing and protection figures are game estimates.
+
 In Shared halt the O3 crew briefing feeds a local work sheet. A member of the other vehicle's
 crew visits to sign for timber and machine time. Either crew can continue the work after relief.
 The mapped dugout has a ramp, a furnished interior and occupancy effects for observation and

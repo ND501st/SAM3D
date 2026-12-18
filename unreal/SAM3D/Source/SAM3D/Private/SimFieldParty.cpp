@@ -45,6 +45,42 @@ void ASimOsaVehicle::HandleField(APlayerController* Pc, USimWorldSubsystem* Sim)
 	auto* R = Sim->GetScenarioRunner();
 	if (!Pc || !R || !bInCabin || bMenuOpen || bAtJournal || bHeldMapOpen || bViewOverride || Views->IsFreeCamera()) return;
 #if WITH_DEV_AUTOMATION_TESTS
+	// Exercise the normal campaign and the seat's own sheet, with saving suppressed by SimMenuTest.
+	static FString Folder;
+	static const bool bRosterCheck=FApp::IsUnattended() && FParse::Param(FCommandLine::Get(),TEXT("SimRosterCheck")) &&
+		FParse::Value(FCommandLine::Get(),TEXT("SimMenuTest="),Folder);
+	if (bRosterCheck && Sim->IsCampaign() && bHoldingSeat)
+	{
+		static int32 Pass=0;
+		static int32 Finish=0;
+		Sim->SetTimeScale(32.f);
+		bFieldOpen=true;
+		const auto& Sheet=R->Party();
+		if (!Pass && R->Time()>90. && Sheet.campaign)
+		{
+			FScreenshotRequest::RequestScreenshot(FPaths::Combine(Folder,TEXT("on-watch.png")),false,false);
+			UE_LOG(LogSAM3D,Log,TEXT("Watch slip   %s"),UTF8_TO_TCHAR(Sheet.roster.c_str()));
+			Pass=1;
+		}
+		if (Pass==1 && Sheet.off_watch)
+		{
+			FScreenshotRequest::RequestScreenshot(FPaths::Combine(Folder,TEXT("relieved.png")),false,false);
+			UE_LOG(LogSAM3D,Log,TEXT("Relief reached crew   %s"),UTF8_TO_TCHAR(Sheet.roster.c_str()));
+			Pass=2;
+		}
+		if (Pass==2 && !Sheet.off_watch && ++Finish>6)
+		{
+			UE_LOG(LogSAM3D,Log,TEXT("Campaign roster passed   %.1f s"),R->Time());
+			Pass=3;
+			FGenericPlatformMisc::RequestExit(false);
+		}
+		if (R->Time()>18400. && Pass!=3)
+		{
+			UE_LOG(LogSAM3D,Error,TEXT("No confirmed shift change in the campaign check"));
+			FGenericPlatformMisc::RequestExit(false);
+		}
+		return;
+	}
 	// Real fixed-step run for the quiet drill. Uses the sheet's own actions and camera
 	// hand-off. No accelerated project values or invented crew positions.
 	static FString Capture;
@@ -348,7 +384,7 @@ void ASimOsaVehicle::HandleField(APlayerController* Pc, USimWorldSubsystem* Sim)
 		FieldNotice.Reset();
 		FieldLastTask=int32(F.task);
 	}
-	const FSimFieldBook Book(F,FieldPage);
+	const FSimFieldBook Book(F,FieldPage,R,TCHAR_TO_UTF8(*StationId));
 	const int32 N=Book.Rows.Num();
 	if (!N) return;
 	FieldPick = FMath::Clamp(FieldPick, 0, N - 1);

@@ -12,7 +12,7 @@
 namespace simcore {
 enum class FieldAct {
     Left, Right, Ahead, Rejoin, Abandon, Confirm, PostFirst, PitFirst, Post, Dig, Call, Unload, Roof,
-    Relief, Request, Machine, Enter, Leave, Rest, Dominoes, Pass, Sticks, One, Two, Three, Pause, Return, Clear, Rhythm, Beat, Assist, Tile, LastTile = Tile + 13
+    Relief, Request, Machine, Enter, Leave, Rest, Dominoes, Pass, Sticks, One, Two, Three, Pause, Return, Clear, Rhythm, Beat, Assist, Watch, Directive, Tile, LastTile = Tile + 13
 };
 struct FieldChoice { FieldAct act; std::string label; };
 
@@ -182,7 +182,45 @@ struct TableGame {
     }
 };
 
+// Archives belong to the campaign, irrespective of the current vehicle.
+struct FieldRecord {
+    std::vector<FieldSite> vacant;
+    struct Stand { Vec3 point; double heading=0., cover=0., screen=0.; int design=0; };
+    std::vector<Stand> stands;
+    std::string received, received_place;
+    double received_h=-1.;
+    void File(const FieldSite& site) {
+        if (!site.marked || (site.dig_s<=0. && site.post_s<=0.)) return;
+        auto copy=site;
+        copy.holder.clear();
+        // Personal authorisations and machine time do not renew when a crew moves on.
+        copy.joint=false;
+        for (auto& prior:vacant) {
+            if ((prior.frame.origin-copy.frame.origin).HorizontalLength()<.5) { prior=copy; return; }
+        }
+        vacant.push_back(copy);
+    }
+    bool Find(const Vec3& pos,FieldSite& site) {
+        auto best=vacant.end();
+        double d=90.;
+        for (auto it=vacant.begin();it!=vacant.end();++it) {
+            const double gap=(it->frame.origin-pos).HorizontalLength();
+            if (gap<d) { d=gap; best=it; }
+        }
+        if (best==vacant.end()) return false;
+        site=*best;
+        vacant.erase(best);
+        return true;
+    }
+    std::string Summary(double now) const {
+        if (received_h<0. || received_h>now+1e-6) return "Works unconfirmed. No return received.";
+        const auto age=static_cast<int>((now-received_h)*60.);
+        return "Battery return, "+std::to_string(age)+" min ago"+(age>=180 ? " (stale)":"")+". "+received;
+    }
+};
 struct FieldParty {
+    bool campaign=false, off_watch=false, issue=false;
+    std::string roster, directive;
     FieldSite site;
     std::string leader, partner, note;
     FieldAct task = FieldAct::Pause;
@@ -233,9 +271,13 @@ struct FieldParty {
     std::vector<FieldChoice> Choices() const {
         using A = FieldAct;
         if (!Active()) {
-            if (site.marked) return {{A::Rejoin, "Rejoin the work party"},
-                {confirm ? A::Confirm : A::Abandon, confirm ? "Confirm strike - lose this camp" : "Strike camp and move on"}};
-            return {{A::Left, "Survey left of vehicle"}, {A::Right, "Survey right of vehicle"}, {A::Ahead, "Survey ahead"}};
+            std::vector<FieldChoice> result;
+            if (site.marked) result={{A::Rejoin,"Rejoin the work party"},
+                {confirm ? A::Confirm : A::Abandon,confirm ? "Confirm handover - works stay" : "Leave site for the next crew"}};
+            else result={{A::Left,"Survey left of vehicle"},{A::Right,"Survey right of vehicle"},{A::Ahead,"Survey ahead"}};
+            if (campaign) result.push_back({A::Watch,"Read duty and works slip"});
+            if (issue) result.push_back({A::Directive,"Next works order / "+directive});
+            return result;
         }
         std::vector<FieldChoice> v;
         if (shaken_s > 0.) {
@@ -287,8 +329,10 @@ struct FieldParty {
                 if (site.Pit() && !site.broken && (!site.Roof() || place == 4))
                     v.push_back({A::Rest, site.Roof() ? "Rest in the dugout" : "Rest by earth bank"});
             }
-            v.push_back({A::Dominoes, "Block dominoes - empty your rack"});
-            v.push_back({A::Sticks, "Matches - last one loses"});
+            if (!campaign || off_watch) {
+                v.push_back({A::Dominoes, "Block dominoes - empty your rack"});
+                v.push_back({A::Sticks, "Matches - last one loses"});
+            } else v.push_back({A::Watch,"Read duty and works slip"});
         }
         v.push_back({A::Return, "Stand down and board"});
         return v;

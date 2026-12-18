@@ -1,5 +1,5 @@
-// simcore/campaign/mission_session.hpp — the battery's mission as one session with the enemy's air war in step
-// (roadmap 15.2, first form; docs/campaign/05_THE_SYSTEMS.md §6).
+// simcore/campaign/mission_session.hpp â€” the battery's mission as one session with the enemy's air war in step
+// (roadmap 15.2, first form; docs/campaign/05_THE_SYSTEMS.md Â§6).
 //
 // A battery mission (a scenario with the regiment's "task", phase 14) plays in one ScenarioRunner from the order to
 // its end, and the enemy's air campaign runs beside it on the same clock: the campaign's hour at the session's start is
@@ -184,8 +184,13 @@ public:
             osa_callsign_ = d.osa_callsign;
         }
         runner_ = std::make_unique<ScenarioRunner>(std::move(def), std::move(console));
+        if (d.seams && !d.faction.empty()) {
+            runner_->StartFieldProgramme();
+            if (osa_) osa_->StartFieldProgramme();
+        }
         if (d.battery != nullptr) runner_->SetRelayHeld(d.battery->relay_place, d.battery->relay_via);  // O7
         if (d.battery) {
+            runner_->Positions()=d.battery->field_record;
             runner_->RestoreField(d.battery->post_field);
             if (osa_) osa_->RestoreField(d.battery->osa_field);
         }
@@ -340,6 +345,7 @@ public:
             osa_->Step(dt);
             osa_->HearPostRadarOf(*runner_);
         }
+        if (seams_) StepRoster();
         if (live_) live_->Step(*runner_);
         if (osa_) SyncOsa();
         StepBriefings();
@@ -497,6 +503,19 @@ public:
         if (r.HasTask() && d.task.main == was_main && r.TaskReceivedS() >= 0.0 && r.TaskReadyS() < r.TaskReceivedS() && r.TaskPlan().ready_by_s > r.Time()) {
             d.task.ready_in_s = std::max(d.task.ready_in_s, r.TaskPlan().ready_by_s - r.Time());
         }
+        // Issue a support paragraph with the task, using only the previous return or a received handover.
+        if (seams_ && campaign_) {
+            const auto& file=r.Positions();
+            const auto* main=r.Nav() ? r.Nav()->GetAnchors().Find(d.task.main) : nullptr;
+            const bool offer=main && campaign_->Positions().Offered(ToTheatre(Vec3{main->at.east_m,main->at.north_m,0.}),15.)>=0;
+            const bool held=file.received_place==d.task.main && file.received_h>=0. &&
+                campaign_->Now()>=file.received_h && campaign_->Now()-file.received_h<=3.;
+            const std::string word=offer ? "Earlier unit reports vacant works. Inspect and occupy if serviceable" :
+                held ? "Check last return before continuing. "+file.Summary(campaign_->Now()) :
+                "No current return. Inspect on arrival";
+            d.task.support.push_back(word);
+            d.task.reports.push_back("State of works and watch relief");
+        }
         // O3: at the briefing, with the battery commander there, the task is traced on his map in person.
         const bool there = brief_.present && trip_ == Trip::AtCp;
         if (!r.GiveTask(d.task, there ? "in_person" : "radio", &why)) {
@@ -650,6 +669,11 @@ public:
         if (!r.DayRecordSince(summed_from_s_, rec, standing_.unit)) return;
         SummingUp s = GradeDay(rec, r.Grading(), r.AfterAction(), [this](double t) { return Clock(t); });
         s.campaign_h = campaign_ ? campaign_->Now() : h0_ + r.Time() / 3600.0;
+        if (seams_) {
+            const auto& entry=r.Positions();
+            s.lines.push_back(entry.received_h<h0_+summed_from_s_/3600. ?
+                "Works annex outstanding. Obtain a signed return." : entry.Summary(s.campaign_h));
+        }
         standing_.Add(s, rec);
         summings_.push_back(s);
         summed_from_s_ = r.Time();
@@ -751,6 +775,7 @@ public:
         s.crew_grades = CrewGradesAll();  // O5: his marks for his crews, as his log has them
         s.has_needs = needs_on_;
         s.needs = crew_needs_;
+        s.field_record=runner_->Positions();
         s.post_field = runner_->Party().site;
         if (osa_) s.osa_field = osa_->Party().site;
         s.regiment_cp = posts_on_ ? std::string() : CpPlace();  // O6: a move it is on is made again from there
@@ -910,7 +935,7 @@ public:
     }
     // What the regiment's staff drew on its tracing beside the battery's own task (pl_rssp_1980's combat order: the
     // neighbours and the regiment's posts), as they stood when the task was handed over: the regiment's other batteries
-    // within reach of its posts, its КП and ТПУ.
+    // within reach of its posts, its ÐšÐŸ and Ð¢ÐŸÐ£.
     void AddTracingMarks(command::HeldMap& m) const {
         const ScenarioRunner& r = *runner_;
         if (tracing_key_s_ != r.TaskReceivedS()) {
@@ -944,7 +969,7 @@ public:
             if (posts_on_) {
                 for (const RegimentPost& p : posts_.Posts()) {
                     const bool moving = p.stage == PostStage::Closing || p.stage == PostStage::Moving;
-                    stamp("command_post", p.post, moving ? p.to : p.at, posts_.Abbr(p.post) + " полка");
+                    stamp("command_post", p.post, moving ? p.to : p.at, posts_.Abbr(p.post) + " Ð¿Ð¾Ð»ÐºÐ°");
                 }
             }
         }
@@ -1494,7 +1519,7 @@ private:
     // ---- Track O, O6: the regiment moves with the division ----
     // The place of the regiment's command post now: its briefings are held there.
     const std::string& CpPlace() const {
-        if (posts_on_) {  // the post in control: the КП, or the ТПУ while the КП moves
+        if (posts_on_) {  // the post in control: the ÐšÐŸ, or the Ð¢ÐŸÐ£ while the ÐšÐŸ moves
             if (const RegimentPost* c = posts_.Control()) return c->anchor;
         }
         return cp_place_.empty() ? brief_.regiment.place : cp_place_;
@@ -1597,7 +1622,7 @@ private:
     }
     // ---- The regiment's posts, sited and moved by its commander (command/post_siting.hpp, campaign/regiment_posts.hpp) ----
     // At the start: each post sited against the regiment's battle formation (or where a save had it), its place on the
-    // roads moved there, the КП's radars and net with it, the battery commander knowing where it stands from his order.
+    // roads moved there, the ÐšÐŸ's radars and net with it, the battery commander knowing where it stands from his order.
     void SitePosts(const MissionSessionDef& d) {
         if (!posts_on_) return;
         nav::SessionNav* nav = runner_->MutableNav();
@@ -1617,7 +1642,7 @@ private:
         posts_.SetArrived([this](const RegimentPost& p) { return p.post != "regiment_kp" || ColumnThere(); });
         SiteDivisionPosts(d, g);
         if (div_on_) {
-            // The division's КП and its moves are told to the regiment (pl_rssp_1980 § 84): its commander sites his КП by it.
+            // The division's ÐšÐŸ and its moves are told to the regiment (pl_rssp_1980 Â§ 84): its commander sites his ÐšÐŸ by it.
             posts_.SetSuperior([this](const std::string& post, Vec3& at) {
                 const RegimentPost* q = div_posts_.Find(post);
                 if (q == nullptr) return false;
@@ -1669,7 +1694,7 @@ private:
             runner_->SetBelievedRegimentCp(kp->anchor, kp->name, kp->at);
         }
     }
-    // A post's place on the session's roads at where it stands now: the КП's radars and the regiment's net with it, the
+    // A post's place on the session's roads at where it stands now: the ÐšÐŸ's radars and the regiment's net with it, the
     // chain's place moved for the pipeline.
     void PlacePost(const RegimentPost& p) {
         MoveTheatrePosts(p, posts_data_, "there");
@@ -1693,14 +1718,14 @@ private:
         // Not in a decisive moment: a raid in the sky, or the battery commanders' briefing he is holding (or one coming to it).
         const bool briefing = brief_.present && (trip_ == Trip::AtCp || trip_ == Trip::Driving);
         const bool quiet = !(live_ && live_->Active()) && !briefing;
-        // The division's commander first: the regiment's КП moves at the same time as his (pl_rssp_1980 § 83).
+        // The division's commander first: the regiment's ÐšÐŸ moves at the same time as his (pl_rssp_1980 Â§ 83).
         if (div_on_ && div_posts_.Ready()) {
             for (const PostEvent& ev : div_posts_.Decide(DivisionFormation(), runner_->Time(), attacks, quiet)) Note("the division's posts: " + ev.text);
         }
         for (const PostEvent& ev : posts_.Decide(Formation(), runner_->Time(), attacks, quiet)) Note("the regiment's posts: " + ev.text);
     }
-    // The moves carried out: the КП's column on the roads, the net worked from the ТПУ while it moves, the battery told
-    // on the regiment's net where the post in control is (pl_rssp_1980 § 84).
+    // The moves carried out: the ÐšÐŸ's column on the roads, the net worked from the Ð¢ÐŸÐ£ while it moves, the battery told
+    // on the regiment's net where the post in control is (pl_rssp_1980 Â§ 84).
     void StepPosts() {
         if (!posts_on_ || !posts_.Ready()) return;
         ScenarioRunner& r = *runner_;
@@ -1743,7 +1768,7 @@ private:
         FollowPostsStruck(false);
     }
     // 21.4: a post struck in the air war (an object of its own there at or below kStandsAbove) is out of action until
-    // repaired: the other post takes control and tells the battery on the regiment's net; back, the КП takes it again.
+    // repaired: the other post takes control and tells the battery on the regiment's net; back, the ÐšÐŸ takes it again.
     // `start`: as the session begins or resumes, said only in the notes.
     void FollowPostsStruck(bool start) {
         if (!posts_on_ || !posts_.Ready() || !campaign_) return;
@@ -1778,13 +1803,13 @@ private:
         if (!changed) return;
         const RegimentPost* c = posts_.Control();
         const bool all_out = c == nullptr || c->out;
-        if (runner_->SetRegimentOffAir(all_out, all_out ? "the regiment's КП and ТПУ out of action" : "a post of the regiment's back in action"))
+        if (runner_->SetRegimentOffAir(all_out, all_out ? "the regiment's ÐšÐŸ and Ð¢ÐŸÐ£ out of action" : "a post of the regiment's back in action"))
             Note(std::string("the regiment's posts: the command net ") + (all_out ? "silent: every post out of action" : "on the air again"));
     }
     void TellControl(const RegimentPost& c, const std::string& text) {
         if (!runner_->RegimentTellsControlPost(c.anchor, c.name, c.at, text, kRegimentTellsS)) Note("not told (no R-111 in the session): " + text);
     }
-    // The КП's column there (or never sent: its move ends at the reckoned time).
+    // The ÐšÐŸ's column there (or never sent: its move ends at the reckoned time).
     bool ColumnThere() {
         if (cp_going_.empty()) return true;
         if (cp_overland_s_ >= 0.0) {
@@ -1955,7 +1980,7 @@ private:
         return pl.side > 0.0 ? pl.distance_m : 0.0;
     }
     // Where the regiment's commander has the battery played: where it stands, or once it is on the march to its task's
-    // area, that area (the КП follows its batteries, pl_rssp_1980 § 83: it is not sited at an area the battery has not
+    // area, that area (the ÐšÐŸ follows its batteries, pl_rssp_1980 Â§ 83: it is not sited at an area the battery has not
     // been ordered to, nor dragged along the march's every bound).
     Vec3 OurBatteryAt() const {
         const ScenarioRunner& r = *runner_;
@@ -1967,7 +1992,7 @@ private:
         return Vec3{c.x, c.y, 0.0};
     }
     // The battery relieved and gone to rest at the regiment's rear (on its way there, resting, or rested and not yet given
-    // another task): not a firing position the posts keep clear of, for it rests by the ТПУ. Before it sets off it stands
+    // another task): not a firing position the posts keep clear of, for it rests by the Ð¢ÐŸÐ£. Before it sets off it stands
     // at its firing position still.
     bool OursAtRest() const {
         const ScenarioRunner& r = *runner_;
@@ -2067,6 +2092,10 @@ private:
                 r.AddSceneLine({"regiment_briefing", t, Speaker(r.Grading().speaker), "summing_up_grade", l});
                 t += brief_.regiment.line_s;
             }
+            if (seams_ && summing_lines_.empty()) {
+                r.AddSceneLine({"regiment_briefing",t,Speaker(it.by),"works_return",r.Positions().Summary(h0_+r.Time()/3600.)});
+                t+=brief_.regiment.line_s;
+            }
             summing_lines_.clear();
         }
         brief_end_s_ = t;
@@ -2092,6 +2121,8 @@ private:
         ScenarioRunner& r = *runner_;
         const double now = r.Time();
         table_until_s_ = NextHourS(now + 1.0, 0.0) + 86400.0;
+        if (seams_) r.GivePaper({"works_return:"+std::to_string(briefings_held_),r.Cmdr(),now,
+            "Evening assessment / works",r.Positions().Summary(h0_+now/3600.),"Regiment duty officer"});
         for (const BriefingPaper& pp : brief_.regiment.papers) {
             HeldPaper paper;
             paper.id = pp.id + ":" + std::to_string(briefings_held_);
@@ -2165,7 +2196,7 @@ private:
         for (const std::string& cs : osa.TakeCommandTaken()) post.ExternalTookCommand(cs);
         for (const std::string& cs : post.TakeCommandTaken()) osa.HearCommandTaken(cs);
         for (int to : post.TakeBatteryNetOrders()) osa.HearBatteryNetOrder(to);
-        osa.HearLinkedOrderEvents(post.TakeLinkedOrderEvents());  // «К маршу!» and the rest, to its commander
+        osa.HearLinkedOrderEvents(post.TakeLinkedOrderEvents());  // Â«Ðš Ð¼Ð°Ñ€ÑˆÑƒ!Â» and the rest, to its commander
         for (const EmissionRegime& er : post.TakeBatteryEmissionOrders()) osa.HearBatteryEmissionOrder(er);
         for (const std::string& az : osa.TakeArmAttackReports()) post.HearArmAttackReport(osa_callsign_, az);
         for (int number : osa.TakeReadbacks()) post.HearReadback(osa_callsign_, number);
@@ -2189,7 +2220,7 @@ private:
                 // Its hull faces the way it drives, and moving it is not halted: the halt's Qc and orientation go with the
                 // move, and the crew chief surveys again at the next halt. Before, the march carried it with
                 // vehicle_stopped still set, the first halt's Qc 00-00 kept for ever, and the gyro set to it never agreed
-                // with the hull's new heading: «Ориентировать машину!» every two minutes (the owner's campaign, 2 Dec 2026).
+                // with the hull's new heading: Â«ÐžÑ€Ð¸ÐµÐ½Ñ‚Ð¸Ñ€Ð¾Ð²Ð°Ñ‚ÑŒ Ð¼Ð°ÑˆÐ¸Ð½Ñƒ!Â» every two minutes (the owner's campaign, 2 Dec 2026).
                 if (v->speed_mps > 0.1) osa.SetUnitHeading(v->heading_deg);
                 ConsoleData& oc = osa.Console();
                 if (oc.equipment.HasInput("vehicle_stopped")) oc.equipment.SetInput("vehicle_stopped", v->speed_mps <= 0.1);
@@ -2850,6 +2881,115 @@ private:
         }
         return n;
     }
+public:
+    // Crews can be well away from the nominal point on a card even in a deployed battery.
+    static bool WithBattery(const Battery::Vehicle* v) {
+        return v && v->deployed && !v->absent && !v->away && !v->broken && !v->destroyed &&
+               !v->detached && std::abs(v->speed_mps)<.1;
+    }
+    // Only current returns count. A duty crew needs both an alternate and a duty unit left on station.
+    static bool ConfirmedShift(const std::vector<LauncherStatus>& board,const std::string& own,
+                               double now,double given,std::string& by,
+                               const ScenarioRunner* post=nullptr,bool duty=false) {
+        by.clear();
+        std::string watch,alternate;
+        for (const auto& row:board) {
+            if (row.callsign.empty() || row.callsign==own || row.out_of_action || row.missiles<=0 ||
+                row.state!=LauncherStatus::State::Ready || row.reported_s<given ||
+                row.reported_s<0. || row.reported_s>now || now-row.reported_s>1800.) continue;
+            if (!post) { by=row.callsign; return true; }
+            const auto* peer=post->SectorCardOf(row.callsign);
+            if (!peer || peer->given_s!=given || !post->GetBattery() ||
+                !WithBattery(post->GetBattery()->Find(row.callsign))) continue;
+            if (peer->duty) watch=row.callsign;
+            else if (alternate.empty()) alternate=row.callsign;
+        }
+        if (watch.empty() || (duty && alternate.empty())) return false;
+        by=duty ? alternate : watch;
+        return true;
+    }
+private:
+    void StepRoster() {
+        auto& post=*runner_;
+        const double now=post.Time();
+        if (!campaign_ || !seams_ || now<roster_at_) return;
+        roster_at_=now+10.;
+        const double hour=h0_+now/3600.;
+        auto& stance=campaign_->Posture();
+        stance.field_program=true;
+        auto& ledger=post.Positions();
+        if (post.WorksReportedAt()>last_return_s_) {
+            last_return_s_=post.WorksReportedAt();
+            ledger.received=post.ReceivedWorks();
+            ledger.received_h=h0_+last_return_s_/3600.;
+            ledger.received_place=reported_area_;
+        }
+        const auto* card=osa_ ? post.SectorCardOf(osa_callsign_) : nullptr;
+        // Size the work when the order is drafted. The time left falls while it is being done.
+        // Never change its design on the way to the site or downgrade a signed card mid-job.
+        int instruction=0;
+        double stamp=post.TaskReceivedS();
+        for (const auto& c:post.SectorCards()) {
+            if (c.given_s<stamp || c.work_limit<=0) continue;
+            stamp=c.given_s;
+            instruction=c.work_limit;
+        }
+        const bool issued=instruction>0;
+        const bool arrived=post.HasTask() && post.TaskReceivedS()>=0. && at_==post.Task().main && !at_.empty();
+        const bool quiet=post.FieldQuiet();
+        const bool rear=rest_until_s_>now && OursAtRest();
+        const bool granted=arrived && issued && post.WorksLimit()>0 && !post.PostCommandLost();
+        const int order=granted ? instruction : 0;
+        const bool delivered=card && osa_->HasFieldCard(card->given_s) && card->given_s>=post.TaskReceivedS();
+        // The Osa's detail is under its own commander. Its seat does not magically receive a new card.
+        const bool linked=delivered && post.PostBatteryNetUp() && osa_->FieldLink();
+        const bool present=linked && osa_->FieldQuiet() && post.GetBattery() &&
+                           WithBattery(post.GetBattery()->Find(osa_callsign_));
+        std::string by;
+        const bool relief=granted && present && quiet &&
+                          ConfirmedShift(post.StatusBoards(),osa_callsign_,now,card->given_s,by,&post,card->duty);
+        const bool post_turn=static_cast<int>(std::floor(hour))%2==0;
+        const bool post_rest=quiet && (rear || (relief && post_turn));
+        const bool osa_rest=present && (rear || (relief && !post_turn));
+        auto words=[&](bool off) ->std::string {
+            if (off && rear) return "Rest area - reserve in place";
+            if (off) return "Released this hour - "+by+" on watch";
+            if (!issued) return "On watch - await combat order";
+            if (!linked) return "Independent watch - no relief";
+            return relief ? "On watch - alternate next hour" : "On watch - relief unconfirmed";
+        };
+        post.SetFieldWatch(order,post_rest,words(post_rest),post.WorksLimit()>0 && !issued);
+        if (osa_) {
+            const int local=delivered && arrived && order>0 ? card->work_limit : 0;
+            osa_->SetFieldWatch(local,osa_rest,words(osa_rest),false);
+        }
+        const bool working=post.Party().Active() || (osa_ && osa_->Party().Active());
+        duty_busy_=duty_busy_ || working || (!post_rest && !osa_rest);
+        stance.field_order=order;
+        stance.field_labour=order>1 && quiet && !working && !rear;
+        std::string condition;
+        if (order>0) {
+            condition=post.PlaceNameOf(at_)+". ";
+            if (const auto* site=campaign_->HeldPosition()) {
+                post.PositionTeam(*site);
+                condition+=works::Spec(site->design).name;
+                condition+=site->condition<.99 ? " damaged" : site->Ready() ? " serviceable" : " in hand";
+            } else condition+=order==1 ? "mobile halt, no digging" : "inspection pending";
+            // The post can vouch for a local cut or a jointly signed return, never the other crew's private work.
+            const auto& cut=post.Party().site;
+            if (cut.marked && (cut.frame.origin-post.Pose().origin).HorizontalLength()<110.) {
+                if (cut.broken) condition+=". Roof damaged";
+                else if (cut.Pit()) condition+=cut.Roof() ? ". Crew shelter covered" : ". Open cut";
+            }
+            condition+=relief ? ". Relief reported by "+by : ". Relief unconfirmed";
+            reported_area_=at_;
+        }
+        post.ObserveWorks(condition);
+    }
+    double roster_at_=0., last_return_s_=-1.;
+    std::string reported_area_;
+    bool duty_busy_=false;
+
     void StepNeeds() {
         const double now = LocalOfCampaign(h0_ + runner_->Time() / 3600.0);
         if (now < needs_at_h_ + 0.25) return;
@@ -2865,7 +3005,8 @@ private:
             Note(crew_needs_.rest_by_day ? "the battery rests by day from now: the enemy comes by night"
                                          : "the battery rests by night again");
         }
-        LiveThrough(crew_needs_, needs_rules_, needs_at_h_, now, driving, Alarms(needs_at_h_, now));
+        LiveThrough(crew_needs_, needs_rules_, needs_at_h_, now, driving || duty_busy_, Alarms(needs_at_h_, now));
+        duty_busy_=false;
         needs_at_h_ = now;
         // What happened to the battery since (19.2's morale): the raids near it, its vehicles struck out, its kills.
         int raids = 0;
@@ -3219,8 +3360,8 @@ private:
     std::string cp_place_;
     std::string cp_going_;
     // The regiment's posts (command/post_siting.hpp, campaign/regiment_posts.hpp; posts_on_ false: none).
-    static constexpr const char* kKpPlaceId = "rgt_cp";          // the chain's place the КП is
-    static constexpr const char* kKpNextId = "rgt15_kp_next";    // where the КП's column is going
+    static constexpr const char* kKpPlaceId = "rgt_cp";          // the chain's place the ÐšÐŸ is
+    static constexpr const char* kKpNextId = "rgt15_kp_next";    // where the ÐšÐŸ's column is going
     static constexpr double kFoundPostM = 1000.0;                 // he finds the post when he comes this near it
     command::PostSitingData posts_data_;
     RegimentPosts posts_;

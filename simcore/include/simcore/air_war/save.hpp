@@ -109,6 +109,11 @@ inline json::Value PostureJson(const BatteryPosture& p) {
     Put(o, "decoy_mode", Str(p.decoy_mode));
     Put(o, "nets", Bool(p.nets));
     Put(o, "emplacement", Bool(p.emplacement));
+    if (p.field_program) {
+        Put(o,"field_program",Bool(true));
+        Put(o,"field_order",Num(p.field_order));
+        Put(o,"field_labour",Bool(p.field_labour));
+    }
     Put(o, "relocate_every_h", Num(p.relocate_every_h));
     Put(o, "fight_silent", Bool(p.fight_silent));
     return o;
@@ -348,6 +353,9 @@ public:
         b.decoy_mode = String(p, "decoy_mode", b.decoy_mode);
         b.nets = Boolean(p, "nets", b.nets);
         b.emplacement = Boolean(p, "emplacement", b.emplacement);
+        b.field_program=Boolean(p,"field_program",false);
+        b.field_order=std::clamp(Int(p,"field_order",0),0,5);
+        b.field_labour=Boolean(p,"field_labour",false);
         b.relocate_every_h = Number(p, "relocate_every_h", b.relocate_every_h);
         b.fight_silent = Boolean(p, "fight_silent", b.fight_silent);
         return b;

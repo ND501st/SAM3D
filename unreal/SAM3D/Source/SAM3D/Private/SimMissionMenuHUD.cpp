@@ -21,7 +21,7 @@
 namespace
 {
 	const FLinearColor Paper(0.93f, 0.92f, 0.86f, 1.0f);
-	const FLinearColor Dim(0.62f, 0.64f, 0.58f, 1.0f);
+	const FLinearColor MenuMuted(0.62f, 0.64f, 0.58f, 1.0f);
 	const FLinearColor Faint(0.42f, 0.44f, 0.40f, 1.0f);
 	const FLinearColor Amber(1.0f, 0.78f, 0.35f, 1.0f);
 	const FLinearColor Bad(1.0f, 0.4f, 0.3f, 1.0f);
@@ -1371,7 +1371,7 @@ void ASimMissionMenuHUD::DrawHUD()
 		DrawRect(Sand,Mark,Y+11,46,41);
 		DrawText(TEXT("21"),Backdrop,Mark+8,Y+14,Medium,1.45f);
 		DrawText(TEXT("OSA-AK    /    PU-12M"),Paper,Mark+58,Y+12,Small);
-		DrawText(TEXT("BATTERY RECORDS"),Dim,Mark+58,Y+32,Small);
+		DrawText(TEXT("BATTERY RECORDS"),MenuMuted,Mark+58,Y+32,Small);
 	}
 	Y+=H<670 ? 78.f : 91.f;
 	TArray<FString> Crumbs;
@@ -1385,7 +1385,7 @@ void ASimMissionMenuHUD::DrawHUD()
 	}
 	if (Crumbs.Num() > 0)
 	{
-		DrawText(FString::Join(Crumbs, TEXT("   /   ")).ToUpper(), Dim, Margin, Y, Small);
+		DrawText(FString::Join(Crumbs, TEXT("   /   ")).ToUpper(), MenuMuted, Margin, Y, Small);
 		Y+=21.f;
 	}
 	DrawLine(Margin,Y,W-Margin,Y,FLinearColor(.81f,.70f,.54f,.38f),1.0f);
@@ -1420,7 +1420,7 @@ void ASimMissionMenuHUD::DrawHUD()
 		if (!bOn) DrawRect(FLinearColor(.14f,.20f,.155f),Margin,Y,3.f,RowH-6.f);
 		const FLinearColor Colour=bOn ? Night : !It.bEnabled ? Faint : Paper;
 		const float Mid=Y+(RowH-6.f)*.5f;
-		DrawText(FString::Printf(TEXT("%02d"),I+1),bOn ? Night : Dim,Margin+13,Mid-8,Small);
+		DrawText(FString::Printf(TEXT("%02d"),I+1),bOn ? Night : MenuMuted,Margin+13,Mid-8,Small);
 		const bool ShowValue=!It.Value.IsEmpty() && !bMain;
 		float LabelW=0,LabelH=0;
 		GetTextSize(It.Label,LabelW,LabelH,Medium);
@@ -1441,7 +1441,7 @@ void ASimMissionMenuHUD::DrawHUD()
 				Shown = Shown.LeftChop(5) + TEXT("...");
 				GetTextSize(Shown, Vw, Vh, Small);
 			}
-			DrawText(Shown, bOn ? Night : Dim, Margin + ListW - Vw - 14.0f, Y + (RowH - 6.0f) * 0.5f - Vh * 0.5f, Small);
+			DrawText(Shown, bOn ? Night : MenuMuted, Margin + ListW - Vw - 14.0f, Y + (RowH - 6.0f) * 0.5f - Vh * 0.5f, Small);
 		}
 		Y += RowH;
 	}
@@ -1494,7 +1494,7 @@ void ASimMissionMenuHUD::DrawHUD()
 	}
 	Keys += Stack.Num() > 1 ? TEXT("    Esc back") : TEXT("    Q quit");
 	if (bAnySetting) Keys += TEXT("    H helper    F faults");
-	DrawText(Keys, Dim, Margin + (Stack.Num() > 1 ? 140.0f : 0.0f), Fy + 9.0f, Small);
+	DrawText(Keys, MenuMuted, Margin + (Stack.Num() > 1 ? 140.0f : 0.0f), Fy + 9.0f, Small);
 	if (bMain && FParse::Param(FCommandLine::Get(), TEXT("SimDevHints")))
 	{
 		const FString Dev = TEXT("Shift+1-4 / Shift+C: the air war's staff screen (developer)");

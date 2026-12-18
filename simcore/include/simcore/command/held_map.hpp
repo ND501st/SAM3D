@@ -428,6 +428,8 @@ struct SectorCard {
     double spot_m = -1.0;  // < 0: the held map's leeway
     std::string fire;
     std::string emission;
+    std::string field_instruction;
+    int work_limit = 0;  // 0 no release, 1 inspect only, 2..5 agreed works
 };
 
 inline std::string SectorCardText(const SectorCard& c, const HeldMapValues& v) {
@@ -437,6 +439,7 @@ inline std::string SectorCardText(const SectorCard& c, const HeldMapValues& v) {
     s += "Your point: " + c.point_name + ", square " + GridSquare(c.point, v) + "; your spot within " +
          Km(c.spot_m >= 0.0 ? c.spot_m : v.decision_leeway_m) + " of your place in the formation; report it.\n";
     s += "Your sector: " + Deg(c.from_deg) + " to " + Deg(c.to_deg) + ".\n";
+    if (!c.field_instruction.empty()) s += c.field_instruction+"\n";
     if (!c.fire.empty()) s += std::string("Fire: ") + campaign::FireModeWords(c.fire) + ".\n";
     if (!c.emission.empty()) s += "Emission: " + c.emission + " at most.\n";
     if (!c.landmarks.empty()) {

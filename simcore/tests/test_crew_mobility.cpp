@@ -1361,3 +1361,28 @@ SC_TEST("shared halt: restored shelter takes a hit and both crews earn replaceme
     SC_EXPECT(f.site.Roof() && p.Party().site.Roof() && f.liaison.empty());
     SC_EXPECT(f.site.plant_s==site.plant_s && !f.site.reissue);
 }
+
+SC_TEST("field orders: driver cannot found a campaign site or issue the battery order") {
+    auto r=RunnerFor("school_pu12m_driver.json");
+    SC_EXPECT(r && r->TakeSeat("driver","Player"));
+    if (!r) return;
+    r->Step(.1);
+    r->SetFieldWatch(5,false,"On watch",true);
+    SC_EXPECT(!r->FieldOrder("driver",FieldAct::Right).empty());
+    SC_EXPECT(!r->FieldOrder("driver",FieldAct::Directive).empty());
+    SC_EXPECT(!r->Party().Active() && !r->Party().site.marked);
+    SC_EXPECT(r->FieldOrder("driver",FieldAct::Watch).empty());
+    FieldParty f;
+    f.campaign=true;
+    f.leader="deputy_commander";
+    f.partner="driver";
+    f.site.marked=true;
+    f.site.priority=1;
+    const auto play=[&]() {
+        for (const auto& option:f.Choices()) if (option.act==FieldAct::Sticks) return true;
+        return false;
+    };
+    SC_EXPECT(!play());
+    f.off_watch=true;
+    SC_EXPECT(play());
+}

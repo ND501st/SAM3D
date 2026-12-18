@@ -1039,7 +1039,7 @@ private:
             int killed = 0;
             for (int n = 0; n < alive && working > 0; ++n) {
                 for (int k = 0; k < per_aircraft && working > 0; ++k) {
-                    if (!R().Chance(kill)) continue;
+                    if (!R().Chance(kill*st.LossShare())) continue;
                     --working;
                     ++killed;
                 }
@@ -1047,7 +1047,7 @@ private:
             removed = static_cast<double>(killed) / aim;
         } else {
             for (int n = 0; n < alive; ++n) {
-                if (R().Chance(acc)) removed += a.strike_power * (1.0 - 0.7 * o.hardness);
+                if (R().Chance(acc*st.LossShare())) removed += a.strike_power * (1.0 - 0.7 * o.hardness);
             }
         }
         if (removed <= 0.0) {
@@ -1081,7 +1081,7 @@ private:
             double pd = a.recce_quality * (1.0 - best / corridor * 0.5);
             if (o.player && c_->posture->nets) pd *= 0.6;
             if (c_->weather == Weather::Poor) pd *= 0.4;
-            pd *= dark;
+            pd *= dark*st.SeenShare();
             if (R().Chance(pd)) seen.push_back(o.id);
         }
     }

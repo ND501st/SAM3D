@@ -1,5 +1,9 @@
 # Track G research: the march, battery orders, mobility, the battery area and the missiles' way (G0, October 2026)
 
+December supplement on [relief and the evidence for rotating duty](../crew/CAMPAIGN_WORKS.md#evidence-and-limits).
+The camp orderly roster is separate from a combat watch. The hour-long windows in Pannonia
+and the validity of a readiness report are game timings.
+
 What track G's data rests on (`docs/campaign/11_BATTERY_LIFE_PROPOSAL.md` §6, G0), where each value went, and what is
 still to find. Every value is in its data file with its `source` and `confidence`; this note is the index, not a second
 copy. Sources are the ids of `docs/SOURCES.md`; "sam3d estimate" and "game value" mark what is ours.

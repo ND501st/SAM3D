@@ -22,7 +22,7 @@ struct FSimFieldBook
 		switch (Act)
 		{
 		case A::Relief: case A::Call: case A::Unload: case A::Request: return 2;
-		case A::Rest: case A::Dominoes: case A::Sticks: return 3;
+		case A::Watch: case A::Rest: case A::Dominoes: case A::Sticks: return 3;
 		case A::Return: return 0;
 		default: return 1;
 		}
@@ -41,9 +41,14 @@ struct FSimFieldBook
 		default: return Words(Option.label);
 		}
 	}
-	explicit FSimFieldBook(const simcore::FieldParty& F, int32 Requested)
+	explicit FSimFieldBook(const simcore::FieldParty& F, int32 Requested, const simcore::ScenarioRunner* Unit=nullptr,
+		const std::string& Seat={})
 	{
 		const auto Options=F.Choices();
+		const bool bOfficer=Unit && Seat==Unit->Cmdr();
+		const bool bLeader=bOfficer || Seat=="deputy_commander";
+		const bool bNotReleased=F.issue || F.directive.empty() || F.directive=="Await orders";
+		const bool bInspect=F.directive=="Inspect existing cover only";
 		auto Add=[&](const simcore::FieldChoice& Option) { Rows.Add(FRow{Name(Option),Option.act}); };
 		auto Link=[&](const TCHAR* Text,int32 To) { Rows.Add(FRow{Text,A::Pause,To}); };
 		if (!F.Active() || F.task!=A::Pause || !F.site.priority || F.shaken_s>0.)
@@ -52,8 +57,15 @@ struct FSimFieldBook
 				!F.Active() ? (F.site.marked ? TEXT("Return to camp") : TEXT("Choose a site")) :
 				F.Playing() ? (F.task==A::Dominoes ? TEXT("Block dominoes") : TEXT("Matches")) :
 				F.shaken_s>0. ? TEXT("Regroup") : !F.site.priority ? TEXT("At the map case") : TEXT("On duty");
+			if (F.campaign && !F.Active()) Title=TEXT("Orders and duty");
 			for (const auto& Opt:Options)
 			{
+				if (F.campaign && !F.Active())
+				{
+					if ((Opt.act==A::Left || Opt.act==A::Right || Opt.act==A::Ahead) && (!bLeader || bNotReleased || bInspect)) continue;
+					if ((Opt.act==A::Abandon || Opt.act==A::Confirm || Opt.act==A::Directive) && !bOfficer) continue;
+					if (Opt.act==A::Rejoin && bNotReleased) continue;
+				}
 				if (F.Active() && !F.site.priority && F.task==A::Pause && Group(Opt.act)==3) continue;
 				Add(Opt);
 			}
@@ -62,8 +74,12 @@ struct FSimFieldBook
 		Page=Requested;
 		if (Page)
 		{
-			Title=Page==1 ? TEXT("Work detail") : Page==2 ? TEXT("Transport & stores") : TEXT("Off watch");
-			for (const auto& Opt:Options) if (Group(Opt.act)==Page) Add(Opt);
+			Title=Page==1 ? TEXT("Work detail") : Page==2 ? TEXT("Transport & stores") : (F.campaign && !F.off_watch ? TEXT("Duty roster") : TEXT("Off watch"));
+			for (const auto& Opt:Options) if (Group(Opt.act)==Page)
+			{
+				if (F.campaign && !F.off_watch && Opt.act==A::Rest) continue;
+				Add(Opt);
+			}
 			Link(TEXT("Back to the work sheet"),0);
 			return;
 		}
@@ -75,6 +91,7 @@ struct FSimFieldBook
 		{
 			const A Act=Options[I].act;
 			const int32 GroupId=Group(Act);
+			if (F.campaign && !F.off_watch && Act==A::Rest) continue;
 			if (GroupId==1) bWork=true;
 			const int32 Rank=Act==A::Clear ? 10 : Act==A::Unload || Act==A::Machine ? 9 :
 				Act==A::Relief || Act==A::Request || Act==A::Call ? 8 :
@@ -84,7 +101,7 @@ struct FSimFieldBook
 		if (Pick>=0) Add(Options[Pick]);
 		if (bWork || F.site.priority) Link(TEXT("Work detail"),1);
 		Link(TEXT("Transport & stores"),2);
-		Link(TEXT("Off watch"),3);
+		Link(F.campaign && !F.off_watch ? TEXT("Duty roster") : TEXT("Off watch"),3);
 		for (const auto& Opt:Options) if (Opt.act==A::Return) Add(Opt);
 	}
 };
