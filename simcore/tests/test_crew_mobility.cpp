@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include <set>
+#include "simcore/campaign/campaign_save.hpp"
 #include "simcore/cabin.hpp"
 #include "simcore/console_data.hpp"
 #include "simcore/crew_mobility.hpp"
@@ -702,4 +704,218 @@ SC_TEST("crew mobility: at a road's edge the crew gets down and up on the side a
     const Out off_road = out_from(away_m);
     std::printf("    %.0f m off the road: down by %s\n", away_m, off_road.way.c_str());
     SC_EXPECT(off_road.side == 0 && !off_road.way.empty());
+}
+
+
+
+SC_TEST("field detail: walk together, brief, unload, break off and return through the hatch") {
+    using A = FieldAct;
+    auto r = RunnerFor("field_detail.json");
+    SC_EXPECT(r != nullptr);
+    if (!r) return;
+    const std::string role = "deputy_commander";
+    SC_EXPECT(r->TakeSeat(role, "Player"));
+    r->Step(.1);
+    auto order = [&](A a) {
+        const std::string err = r->FieldOrder(role, a);
+        if (!err.empty()) std::printf("    field %d: %s (%s)\n", int(a), err.c_str(), r->Party().Status().c_str());
+        SC_EXPECT(err.empty());
+    };
+    auto step = [&](int seconds) { for (int i = 0; i < seconds * 10; ++i) r->Step(.1); };
+    order(A::Right);
+    const FieldParty& f = r->Party();
+    if (!f.Active()) return;
+    const std::string mate = f.partner;
+    SC_EXPECT(!r->FieldOrder(role, A::PostFirst).empty());
+    SC_EXPECT(!r->StopOnFoot(role));
+    step(90);
+    SC_EXPECT(f.together && r->Outside(mate) && r->Outside(role));
+    if (!f.together) return;
+    order(A::PostFirst);
+    step(32);
+    SC_EXPECT(f.site.priority == 1);
+    SC_EXPECT(!r->FieldOrder(role, A::Dig).empty());
+    order(A::Post);
+    step(10);
+    const double seconds = f.site.post_s;
+    SC_EXPECT(seconds > 0. && seconds < 60.);
+    r->SetPlayerBody(role, BodyPlace::Ground, Vec3{9., 0., 0.}, 0.);
+    step(8);
+    SC_EXPECT(f.site.post_s == seconds);
+    r->SetPlayerBody(role, BodyPlace::Ground, r->Pose().ToBody(f.At(false)), 0.);
+    step(190);
+    SC_EXPECT(f.site.post_s == 60.);
+    order(A::Post);
+    step(455);
+    order(A::Post);
+    step(275);
+    SC_EXPECT(f.site.Post());
+    order(A::Call);
+    step(40);
+    SC_EXPECT(!r->FieldOrder(role, A::Unload).empty());
+    step(90);
+    SC_EXPECT(f.Parked());
+    order(A::Unload);
+    step(390);
+    SC_EXPECT(f.site.Timber() && !f.truck);
+    order(A::Dig);
+    step(60);
+    SC_EXPECT(f.site.dig_s > 0.);
+    SC_EXPECT(r->OrderMount());
+    const double dug = f.site.dig_s;
+    SC_EXPECT(!f.Active());
+    SC_EXPECT(r->PlayerGoTo(role, MoveGoal::Seat()));
+    step(100);
+    SC_EXPECT(f.site.dig_s == dug);
+    SC_EXPECT(r->Mover(role)->Place() == BodyPlace::Seated && r->Mover(mate)->Place() == BodyPlace::Seated);
+}
+
+SC_TEST("field detail: walking stop holds map position and vehicle motion prevents boarding") {
+    auto r = RunnerFor("field_detail.json");
+    SC_EXPECT(r != nullptr);
+    if (!r) return;
+    const std::string role = "operator";
+    SC_EXPECT(r->TakeSeat(role, "Player"));
+    r->SetPlayerBody(role, BodyPlace::Ground, Vec3{8.,0.,0.}, 0.);
+    r->Console().equipment.SetInput("vehicle_stopped", false);
+    SC_EXPECT(!r->PlayerGoTo(role, MoveGoal::Seat()));
+    r->Console().equipment.SetInput("vehicle_stopped", true);
+    SC_EXPECT(r->PlayerGoTo(role, MoveGoal::OnGround(r->Pose().ToEnu(Vec3{45.,0.,0.}))));
+    r->Step(.1);
+    SC_EXPECT(r->StopOnFoot(role));
+    const Vec3 pos = r->Mover(role)->View(r->Pose()).feet_enu;
+    r->Step(.1);
+    SC_EXPECT((r->Mover(role)->View(r->Pose()).feet_enu - pos).Length() < .001);
+    r->SetUnitPosition(r->UnitPosition() + Vec3{2., 0., 0.});
+    SC_EXPECT((r->Mover(role)->View(r->Pose()).feet_enu - pos).Length() < .001);
+}
+
+SC_TEST("field detail: games alternate, finish, and respect shared respite cooldown") {
+    using A = FieldAct;
+    FieldParty f;
+    f.leader = "driver";
+    f.Begin(A::Sticks);
+    for (int i = 0; i < 20 && f.Playing(); ++i) {
+        f.Begin(A::One);
+        if (f.Playing()) {
+            SC_EXPECT(f.game.reply_s > 0.);
+            f.Tick(4., 1., false);
+            SC_EXPECT(f.game.reply_s > 0.);
+            f.Tick(4., 1., true);
+        }
+    }
+    SC_EXPECT(!f.Playing() && f.recovery > 0.);
+    f.Begin(A::Dominoes);
+    for (int i = 0; i < 500 && f.Playing(); ++i) {
+        if (f.game.reply_s <= 0.) f.Begin(f.Choices().front().act);
+        f.Tick(4., 1., true);
+    }
+    SC_EXPECT(!f.Playing() && (f.game.hands[0].empty() || f.game.hands[1].empty() || f.game.passed));
+    SC_EXPECT(f.recovery == .01);
+}
+
+SC_TEST("field detail: campaign save retains work at its map position and reads old saves") {
+    campaign::CampaignSave s, back;
+    s.kind = "task";
+    s.adversary = "rebels";
+    s.mission = "scenarios/pu12m_mission_cover.json";
+    s.air_war = "{}";
+    s.battery.present = true;
+    SC_EXPECT(campaign::LoadCampaignSaveJson(campaign::CampaignSaveJson(s), back));
+    SC_EXPECT(!back.battery.osa_field.marked);
+    FieldSite& a = s.battery.osa_field;
+    a.marked = true;
+    a.frame.origin = Vec3{234., -56., 102.};
+    a.priority = 2;
+    a.dig_s = 133.;
+    a.respite_s = 413.;
+    SC_EXPECT(campaign::LoadCampaignSaveJson(campaign::CampaignSaveJson(s), back));
+    const FieldSite& b = back.battery.osa_field;
+    SC_EXPECT(b.marked && b.dig_s == 133. && b.frame.origin.y == -56. && b.priority == 2 && b.respite_s == 413.);
+}
+
+
+SC_TEST("field detail: shovel work alone buys rest but never a timber roof") {
+    using A = FieldAct;
+    FieldParty f;
+    f.site.marked = true;
+    f.leader = "driver";
+    f.lane = false;
+    auto offered = [&](A act) {
+        for (const auto& option : f.Choices()) if (option.act == act) return true;
+        return false;
+    };
+    SC_EXPECT(!offered(A::Dig));
+    f.Begin(A::PitFirst);
+    f.Tick(31., 1., true);
+    SC_EXPECT(offered(A::Dig) && !offered(A::Post));
+    for (int i = 0; i < 3; ++i) {
+        f.Begin(A::Dig);
+        f.Tick(1801., 1., true);
+    }
+    SC_EXPECT(f.site.Pit() && offered(A::Rest) && offered(A::Post) && !offered(A::Roof));
+    f.Begin(A::Rest);
+    f.Tick(300., 1., true);
+    SC_EXPECT(f.recovery == .015);
+    f.site.post_s = f.site.post_time;
+    SC_EXPECT(!offered(A::Call));
+    f.lane = true;
+    SC_EXPECT(offered(A::Call));
+    f.Begin(A::Call);
+    f.Tick(31., 1., true);
+    f.Tick(90., 1., false);
+    SC_EXPECT(f.Parked() && offered(A::Unload));
+    f.Begin(A::Unload);
+    f.Tick(100., 1., true);
+    f.Tick(100., 1., false);
+    SC_EXPECT(!f.site.Timber());
+    f.Tick(20., 1., true);
+    SC_EXPECT(offered(A::Roof));
+    f.Begin(A::Roof);
+    f.Tick(600., 1., true);
+    SC_EXPECT(f.site.Roof() && !f.truck && !offered(A::Roof));
+}
+
+SC_TEST("field detail: double-six hands are disjoint and either end can be used") {
+    for (unsigned i = 1; i < 101; ++i) {
+        FieldParty f;
+        f.game.seed = i;
+        f.leader = "driver";
+        f.Begin(FieldAct::Dominoes);
+        std::set<int> dealt;
+        for (const auto& hand : f.game.hands)
+            for (int t : hand) SC_EXPECT(dealt.insert(t).second);
+        SC_EXPECT(dealt.size() == 14);
+        for (int j = 0; j < 35 && f.Playing(); ++j) {
+            if (f.game.reply_s <= 0.) f.Begin(f.Choices().front().act);
+            f.Tick(4., 1., true);
+        }
+        SC_EXPECT(!f.Playing());
+    }
+    TableGame g;
+    g.hands[0] = {10, 0};
+    g.ends[0] = 1;
+    g.ends[1] = 3;
+    SC_EXPECT(g.Options(0).size() == 2);
+    g.Turn(false, 1);
+    SC_EXPECT(g.ends[0] == 1 && g.ends[1] == 1);
+}
+
+SC_TEST("field detail: PU-12M crew can form a pair with a watch aboard and return") {
+    auto r = RunnerFor("school_pu12m_driver.json");
+    SC_EXPECT(r != nullptr);
+    if (!r) return;
+    SC_EXPECT(r->TakeSeat("driver", "Player"));
+    r->Step(.1);
+    for (auto a : {FieldAct::Right, FieldAct::Ahead, FieldAct::Left})
+        if (r->FieldOrder("driver", a).empty()) break;
+    SC_EXPECT(r->Party().Active());
+    if (!r->Party().Active()) return;
+    const std::string mate = r->Party().partner;
+    for (int i = 0; i < 1200; ++i) r->Step(.1);
+    SC_EXPECT(r->Party().together && r->Outside(mate) && r->Outside("driver"));
+    SC_EXPECT(!r->Outside("battery_commander"));
+    SC_EXPECT(r->FieldOrder("driver", FieldAct::Return).empty());
+    for (int i = 0; i < 1200; ++i) r->Step(.1);
+    SC_EXPECT(!r->Outside("driver") && !r->Outside(mate));
 }

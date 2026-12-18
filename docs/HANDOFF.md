@@ -1,5 +1,17 @@
 # SAM3D — Handoff for the next AI model
 
+[Field detail at Kesmark](crew/FIELD_DETAIL.md) covers the new drill, campaign checkpoints, estimated
+timings, controls and the fixed-step Unreal check. Use the existing saved-game seams. Preserve the distinction
+between the canvas workspace and the PU-12M. The next integration is shared transport and crew allocation
+across runners, followed by actual ground relief and an occupied shelter.
+
+The 18 December field detail passed the header check and 33 mobility and catalogue tests. The three focused
+helper scenarios returned 18 runs with zero gaps. The earlier 59-mission catalogue returned 27 gaps in
+360 runs. The only additional row against the stored report, Kesmark senior operator, also missed capture
+in a separate run compiled from the unchanged parent revision. The helper is for seat duties and does
+not select field work. Use the scripted drill for that path. Physical keyboard and longer campaign play
+still need human evaluation.
+
 [Continue the campaign](scenery/PANNONIA_PLAY.md#checking-continue-the-campaign) has a guarded menu-to-cabin test with screenshots. Include this path in renderer memory checks.
 
 [Scenery reloads](scenery/PANNONIA_PLAY.md#testing-scenery-reloads) use a frame boundary to release the old local meshes before allocating replacements. For memory checks use the guarded player with rendering enabled and make multiple trips across the loading boundary.

@@ -185,6 +185,10 @@ public:
         }
         runner_ = std::make_unique<ScenarioRunner>(std::move(def), std::move(console));
         if (d.battery != nullptr) runner_->SetRelayHeld(d.battery->relay_place, d.battery->relay_via);  // O7
+        if (d.battery) {
+            runner_->RestoreField(d.battery->post_field);
+            if (osa_) osa_->RestoreField(d.battery->osa_field);
+        }
         task_seen_given_s_ = runner_->Def().task_given_s;  // the mission's own task, or one given again: no seam
         if (osa_) {
             runner_->SetExternalLauncher(osa_callsign_);
@@ -355,7 +359,14 @@ public:
         if (campaign_) FollowDoctrine(false);
         if (campaign_) FollowReturns(false);
         if (campaign_) FollowAim(false);
-        if (needs_on_) StepNeeds();
+        if (needs_on_) {
+            const double lift = runner_->TakeRecovery() + (osa_ ? osa_->TakeRecovery() : 0.);
+            if (lift > 0.) {
+                crew_needs_.morale = std::min(1., crew_needs_.morale + lift);
+                ApplyNeeds();
+            }
+            StepNeeds();
+        }
         if (campaign_) FollowExperience();
         if (regiment_ && runner_->Time() + 1e-9 >= next_decide_s_) {
             next_decide_s_ = runner_->Time() + kDecideEveryS;
@@ -738,6 +749,8 @@ public:
         s.crew_grades = CrewGradesAll();  // O5: his marks for his crews, as his log has them
         s.has_needs = needs_on_;
         s.needs = crew_needs_;
+        s.post_field = runner_->Party().site;
+        if (osa_) s.osa_field = osa_->Party().site;
         s.regiment_cp = posts_on_ ? std::string() : CpPlace();  // O6: a move it is on is made again from there
         if (posts_on_) {  // the regiment's posts (and the division's), each open where it stands or is going to
             std::vector<RegimentPost> all = posts_.Posts();

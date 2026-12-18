@@ -33,7 +33,7 @@ SC_TEST("missions: the catalogue loads and every mission in it starts, with its 
     if (!e.empty()) std::printf("    %s\n", e.c_str());
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     std::printf("    %zu missions in %zu groups, loaded in %.0f ms\n", c.Count(), c.groups.size(), ms);
-    SC_EXPECT(c.Count() == 13 + 17 + 4 + 7 + 7 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 1 + 1 && c.groups.size() == 6);  // the missions (with the two ARM drills and the emission regime) and drills, the tutorial and the Osa's and PU-12M's seat lessons, + the counter-jamming, low flier, VHF jamming and trainer drills, + ranges and history, + the air war's sample raids (docs/air_war/), + the test range, + the battery's orders by a means (the Osa's and the post's), + the march on the roads (G2.3), + the post's deployment with its lines laid (8.14), + the regiment's order carried out (14.1-14.5), + the dynamic campaign test, + the air battle shot check's two scenarios (B13), + the covered company (O4), + the function check finding faults (C4)
+    SC_EXPECT(c.Count() == 14 + 17 + 4 + 7 + 7 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 1 + 1 && c.groups.size() == 6);  // the missions (with the two ARM drills and the emission regime) and drills, the tutorial and the Osa's and PU-12M's seat lessons, + the counter-jamming, low flier, VHF jamming and trainer drills, + ranges and history, + the air war's sample raids (docs/air_war/), + the test range, + the battery's orders by a means (the Osa's and the post's), + the march on the roads (G2.3), + the post's deployment with its lines laid (8.14), + the regiment's order carried out (14.1-14.5), + the dynamic campaign test, + the air battle shot check's two scenarios (B13), + the covered company (O4), + the function check finding faults (C4)
     for (const MissionGroup& g : c.groups) {
         SC_EXPECT(!g.label.empty() && !g.notes.empty());
         for (const MissionDef& m : g.missions) {
@@ -50,6 +50,7 @@ SC_TEST("missions: the catalogue loads and every mission in it starts, with its 
 SC_TEST("missions: the commander's seat commands (the Osa's commander, the PU-12M's battery commander); a link offers both vehicles") {
     MissionCatalog c;
     SC_EXPECT(LoadMissionCatalog(kData, c));
+    SC_EXPECT(c.Find("field_detail") != nullptr);
     const MissionDef* crew = c.Find("osa_crew_practice");
     SC_EXPECT(crew != nullptr && !crew->link && crew->vehicles.size() == 1);
     if (crew != nullptr) {
@@ -88,6 +89,7 @@ SC_TEST("missions: every seat offered names its crewman and his duties, for the 
             }
         }
     }
+    SC_EXPECT(c.Find("field_detail") != nullptr);
     const MissionDef* crew = c.Find("osa_crew_practice");
     SC_EXPECT(crew != nullptr);
     if (crew != nullptr) {
@@ -124,7 +126,7 @@ SC_TEST("missions: every scenario of data/scenarios is in the menu, or is a half
         if (!listed) std::printf("    not in the menu: scenarios/%s\n", name.c_str());
         SC_EXPECT(listed);
     }
-    SC_EXPECT(files == 13 + 19 + 4 + 7 + 7 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 6 + 1);  // the missions (with the two ARM drills and the emission regime) and drills, the tutorial and the seat lessons, + the counter-jamming, low flier, VHF jamming and trainer drills, + ranges and history, + data/scenarios/air_war_*.json, + the test range, + the battery's orders by a means (the Osa's and the post's), + the march on the roads (G2.3), + the post's deployment with its lines laid (8.14), + the regiment's order carried out (14.1-14.5), + the dynamic campaign test, + the air battle shot check's two scenarios (B13), + the campaign's Osa (O3), + the covered company (O4), + the three wars' opening marches, post and Osa (O6), + the function check finding faults (C4)
+    SC_EXPECT(files == 14 + 19 + 4 + 7 + 7 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 6 + 1);  // the missions (with the two ARM drills and the emission regime) and drills, the tutorial and the seat lessons, + the counter-jamming, low flier, VHF jamming and trainer drills, + ranges and history, + data/scenarios/air_war_*.json, + the test range, + the battery's orders by a means (the Osa's and the post's), + the march on the roads (G2.3), + the post's deployment with its lines laid (8.14), + the regiment's order carried out (14.1-14.5), + the dynamic campaign test, + the air battle shot check's two scenarios (B13), + the campaign's Osa (O3), + the covered company (O4), + the three wars' opening marches, post and Osa (O6), + the function check finding faults (C4)
 }
 
 SC_TEST("missions: a mission that would not start is refused, naming its place in the list") {

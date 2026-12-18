@@ -757,6 +757,18 @@ void ASimCabinHUD::DrawHeldMap(USimWorldSubsystem* Sim, ASimOsaVehicle* Vehicle,
 		}
 	}
 
+	// A local pencil note on the map carried by the member who visited the work site.
+	if (R && R->Party().site.marked && R->Party().site.holder == TCHAR_TO_UTF8(*Station))
+	{
+		const auto& Site = R->Party().site;
+		const FVector2D Pin = S.ToScreen(Site.frame.origin.x, Site.frame.origin.y);
+		if (Box.IsInside(Pin))
+		{
+			Circle(Pin, 6., CInk, 1.5f, false, 41);
+			Text(Site.Post() ? TEXT("Post shelter") : TEXT("Work party"), CInk, Pin.X + 9., Pin.Y - 6., Small);
+		}
+	}
+
 	// ---- the marks, in pencil
 	struct FHover
 	{

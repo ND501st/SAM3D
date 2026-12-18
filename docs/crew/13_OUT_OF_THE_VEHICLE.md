@@ -147,7 +147,7 @@ its way there, and По местам while every NPC is in his seat ("уже в�
 
 ## 3. The player (Unreal)
 
-The player's body goes through the same legs; nothing is a teleport.
+The player's body follows the same legs. **Shift+F** follows the whole route in either direction. **X** stops a guided ground walk. See [field detail](FIELD_DETAIL.md) for the paired work.
 
 - **Inside**, X gets him up and walks him (as before). Under a hatch, looking up at it, **F** opens it and climbs out: the
   camera rises through the hatch along the ClimbOut leg (simcore's `PlayerGoTo`, the hull point beside it) and he
@@ -175,7 +175,7 @@ as a subsystem's `start_time_s`, and the drill's procedure). The later tasks fit
 |---|---|---|---|
 | Laying a field telephone line (P-274) to a launcher or the regiment (`ru_pu12_text`: four lines at 500 m in 25-30 min) | a reel's walk from the vehicle to the far end: a moving place along a line | `line<n>.laid` on the RTK-1's lines (`radio_nets.hpp` LineDef, today taken as laid) | **built (30 Oct 2026), section 4.1** |
 | Servicing the AB-1, changing a wheel, the engine | the set, a wheel, the engine deck | maintenance switches | the fault model's repairs |
-| A dugout, a small command post, camouflage | a spot near the vehicle | a dig job with hours of time | shifts of men; tools |
+| A dugout and a command post workspace | surveyed work site | [First playable detail](FIELD_DETAIL.md) | two people, shovels, a delivered timber load for the roof. Camouflage remains open |
 | Rest, meals, guard | the vehicle's side, a tent | the battery's routine (halts every 3-4 h, `voenizdat_osa_1991` p. 236) | the time of day |
 | Signals on the march by flags and lamps (pp. 232-239) | the commander in his hatch | a signal control | the hatch as a place to stand |
 

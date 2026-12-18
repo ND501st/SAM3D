@@ -10,7 +10,7 @@ The source catalogue explicitly selects the Kesmark level for the three addition
 | --- | ---: | ---: |
 | Lessons | 11 | 11 |
 | Missions | 17 | 17 |
-| Drills | 13 | 13 |
+| Drills | 14 | 14 |
 | Theatre examples | 7 | 7 |
 | Test range | 2 | 4 |
 | Historical and other ranges | 0 | 7 |
@@ -28,6 +28,11 @@ Start with a clean play build at the integration revision. Keep existing install
 Generate the [70 ground models](GROUND_FLEET.md) and [their animation files](STUDIO.md) in the assets checkout before staging. Run `python tools/fleet_finish.py`, then `blender -b --factory-startup --python-exit-code 1 -P tools/blender/pannonia_fleet.py -- --defer`. Run the Unreal Python commandlet in the ground fleet instructions to create the four finish packages. Check the resulting directory with `python tools/placement/fleet.py .`. Generated runtime data and Unreal imports stay local.
 
 The staging tool checks each rig against its meshes and each stage file against its rig. The manifest includes 75 meshes, 70 motion files, 70 stage files and four material and texture packages, plus the separate PU-12M mast rig from the source checkout. A missing file or mismatched export stops staging. The fleet path is enabled by default. The legacy flag also disables the generated scenery.
+
+### Field detail
+
+Open [Field detail at Kesmark](../crew/FIELD_DETAIL.md) under Drills. Press the semicolon key in a held seat
+to choose the work. The catalogue now includes 60 entries. Keep the new scenario in the staged data.
 
 ### Live observer map
 
@@ -119,5 +124,9 @@ Use a disposable player copy with a campaign save. Start the development player 
 Only the unattended test moves the scenery centre. It shifts 3.3 km east at four seconds, another 3.4 km north at eight seconds and back at fourteen seconds. The campaign vehicle stays under simulation control. Check for four `Local scenery ready` messages and three matching pairs of `before release` and `after release`. Compare process memory across each pair and check the launcher peak separately. Test an ordinary windowed journey as well when assessing long sessions.
 
 ## Checks
+
+The 18 December field detail adds one mapped drill to the original checks below. The current menu has 51 mapped entries among 60 in total. The mission loader test covers all 60 and the Unreal menu test checks the deputy commander start. [The field drill](../crew/FIELD_DETAIL.md) explains the independent offscreen check. Include the installed map and underlying assets with a test overlay.
+
+### Earlier integration checks
 
 The native mission loader accepted the 50 Pannonia menu entries. All eight campaign files resolved their district. The native scenery reader accepted all five placement caches, with zero skipped instances. The original environment covered 957 files. With the fleet, the stage verifier checks 1,178 files plus the installed map level and ground arrays. These checks do not cover individual spawn clearance, camera views, gameplay progression or saved campaigns. Review those in a disposable player copy before replacing any working installation.

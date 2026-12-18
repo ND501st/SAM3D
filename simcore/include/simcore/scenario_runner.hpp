@@ -71,6 +71,7 @@
 #include "simcore/crew_callouts.hpp"
 #include "simcore/crew_decisions.hpp"
 #include "simcore/crew_mobility.hpp"
+#include "simcore/field_party.hpp"
 #include "simcore/drill_master.hpp"
 #include "simcore/em/replication.hpp"
 #include "simcore/pu12.hpp"
@@ -345,6 +346,7 @@ public:
         }
         player_.Update(dt);
         UpdateMovers(dt);
+        StepField(dt);
         for (Seat& st : seats_) {
             st.tracker.Update(dt);  // a seat's min_wait_s counts as the single player's does
             PassSeatChecks(st);
@@ -1790,6 +1792,164 @@ public:
     // ---- The crew out of their seats (docs/crew/13_OUT_OF_THE_VEHICLE.md, crew_mobility.hpp): each crewman's body over the
     // vehicle and the ground, out and in by the vehicle's hatches. Nothing of it without a vehicle file
     // (data/vehicles/<system>.json): the crew then stays in its seats as before.
+    const FieldParty& Party() const { return party_; }
+    void RestoreField(const FieldSite& site) { party_.site = site; }
+    double TakeRecovery() { const double reward = party_.recovery; party_.recovery = 0.; return reward; }
+    bool AtHalt() const {
+        return std::abs(driver_.speed_mps) <= .1 &&
+               (!console_.equipment.HasInput("vehicle_stopped") || console_.equipment.GetInput("vehicle_stopped"));
+    }
+    // Stop on foot immediately. A climb must finish before either end can take over.
+    bool StopOnFoot(const std::string& role) {
+        auto it = movers_.find(role);
+        if (it == movers_.end() || !PlayerBodyTracked(role)) return false;
+        const MoverView v = it->second.View(Pose());
+        if (v.place != BodyPlace::Ground || (v.leg_active && v.leg != LegKind::GroundWalk)) return false;
+        it->second.Hold(BodyPlace::Ground, v.feet_enu, v.heading_rad);
+        return true;
+    }
+    void StandDown(const std::string& why) {
+        if (!party_.Active()) return;
+        CrewMember* c = MemberAt(party_.partner);
+        if (c && c->StaysAt() == party_.Destination()) c->StayAt("");
+        Event(party_.leader, why);
+        party_.leader.clear();
+        party_.partner.clear();
+        party_.met = false;
+        party_.Pause(why);
+    }
+    bool ClearField(const VehiclePose& frame, bool lane) const {
+        const Terrain& ground = world_.GetTerrain();
+        for (int i = lane ? 1 : -3; i <= (lane ? 26 : 3); ++i) {
+            for (int j = lane ? -8 : -3; j <= (lane ? -4 : 11); ++j) {
+                const Vec3 p = frame.ToEnu(Vec3{double(i), double(j), 0.});
+                if (ground.WaterAt(p.x, p.y) || ground.ObstacleHeightAt(p.x, p.y) > .6 ||
+                    std::abs(ground.HeightAt(p.x, p.y) - frame.origin.z) > (lane ? 1.6 : .65) ||
+                    (p - Pose().origin).HorizontalLength() < 7.) return false;
+                if (map_ground_) {
+                    Vec3 centre;
+                    double width = 0.;
+                    if (map_ground_->NearestRoad(p.x, p.y, 12., centre, width) &&
+                        (centre - p).HorizontalLength() <= width * .5 + .5) return false;
+                }
+            }
+        }
+        return true;
+    }
+    // The caller follows the planned mover when this succeeds. The partner uses the ordinary
+    // WantedPlace / UpdateMovers path, yielding to new orders and never crossing the player in the hatch.
+    std::string FieldOrder(const std::string& role, FieldAct act) {
+        using A = FieldAct;
+        FieldParty& f = party_;
+        const CrewMover* me = Mover(role);
+        if (!me || SeatHolder(role).empty() || (f.Active() && role != f.leader)) return "Take your own seat first";
+        const auto choices = f.Choices();
+        if (std::none_of(choices.begin(), choices.end(), [act](const FieldChoice& c) { return c.act == act; }))
+            return "Check the work sheet again";
+        if (act == A::Pause) { f.Begin(act); return {}; }
+        if (!AtHalt()) return "Wait for a full halt";
+        std::string why;
+        if (act == A::Return) {
+            if (!PlayerGoTo(role, MoveGoal::Seat(), &why)) return why;
+            StandDown("Work party stood down");
+            return {};
+        }
+        if (!f.Active()) {
+            if (me->Place() != BodyPlace::Seated || me->Moving()) return "Board to collect kit and agree the detail";
+            if (act == A::Abandon || act == A::Confirm) {
+                if (f.truck) return "Release the delivery first";
+                if (act == A::Abandon) { f.confirm = true; f.note = "Leave this camp behind?"; }
+                else { f = FieldParty{}; Event(role, "leaves the old field site"); }
+                return {};
+            }
+            if (!CrewKnowsHostile().empty()) return "Watch has signalled recall";
+            FieldSite site = f.site;
+            if (!site.marked) {
+                // Try dry, clear sites in the chosen sector. Prefer a usable last leg
+                // for timber, but a pair on foot can work without one.
+                for (double range : {26., 34., 42., 50.}) {
+                    VehiclePose probe = Pose();
+                    probe.origin = Pose().ToEnu(Vec3{act == A::Left ? -range : act == A::Right ? range : 0.,
+                                                    act == A::Ahead ? range : 0., 0.});
+                    probe.origin.z = world_.GetTerrain().HeightAt(probe.origin.x, probe.origin.y);
+                    if (act == A::Left) probe.heading_rad += DegToRad(180.);
+                    if (!ClearField(probe, false)) continue;
+                    site.frame = probe;
+                    site.marked = true;
+                    if (ClearField(probe, true)) break;
+                }
+                if (!site.marked) return "Uneven, wet or occupied ground - try a different side";
+            } else if ((site.frame.origin - Pose().origin).HorizontalLength() > 100.) {
+                return "Return to the marked halt to collect the detail";
+            }
+            for (CrewMember& c : crew_) {
+                const std::string& seat = c.Role();
+                const CrewMover* m = Mover(seat);
+                if (!m || seat == role || seat == Cmdr() || c.IsBusy() || !c.StaysAt().empty() ||
+                    !SeatHolder(seat).empty() || PlayerBodyTracked(seat) || m->Moving() ||
+                    m->Place() != BodyPlace::Seated || !InEarshot(role, seat)) continue;
+                if (!NpcDoes(seat, SeatDuty::Drill(seat, "field_party", "pair up for work outside"))) continue;
+                FieldParty trial = f;
+                trial.site = site;
+                trial.place = 0;
+                CrewMover preview = *m;
+                if (!preview.GoTo(MoveGoal::OnGround(trial.At(true)), &console_, Pose(), &why)) continue;
+                if (!PlayerGoTo(role, MoveGoal::OnGround(trial.At(false)), &why)) return why;
+                f = trial;
+                f.leader = role;
+                f.site.holder = role;
+                f.confirm = false;
+                f.lane = ClearField(site.frame, true);
+                f.partner = seat;
+                f.together = false;
+                f.game.seed ^= static_cast<std::uint32_t>(time_ * 10.);
+                f.Pause(site.priority ? "Resume the detail" : "Choose the first job at the table");
+                Event(role, "forms a field party with " + seat);
+                return {};
+            }
+            return why.empty() ? "No free partner aboard - finish current drills first" : why;
+        }
+        if (!f.together || me->Moving() || me->Place() != BodyPlace::Ground ||
+            (me->View(Pose()).feet_enu - f.At(false)).HorizontalLength() > 2. || !InEarshot(role, f.partner)) return "Wait for both of you in earshot";
+        if (act == A::Call && !ClearField(f.site.frame, true)) return "Lorry approach obstructed - shovel work only";
+        FieldParty next = f;
+        next.Begin(act);
+        if (next.place != f.place) {
+            if (!PlayerGoTo(role, MoveGoal::OnGround(next.At(false)), &why)) return why;
+            MemberAt(f.partner)->StayAt(next.Destination());
+        }
+        f = next;
+        return {};
+    }
+
+    void StepField(double dt) {
+        FieldParty& f = party_;
+        if (!f.Active()) {
+            if (f.site.marked) f.Tick(dt, 0., false);
+            return;
+        }
+        CrewMember* mate = MemberAt(f.partner);
+        const CrewMover* a = Mover(f.leader);
+        const CrewMover* b = Mover(f.partner);
+        if (!a || !b || !mate || !AtHalt() || SeatHolder(f.leader).empty() || !SeatHolder(f.partner).empty() ||
+            !CrewKnowsHostile().empty() || a->Stuck() || b->Stuck() || mate->IsBusy() || (f.met && mate->StaysAt() != f.Destination()) ||
+            (f.site.frame.origin - Pose().origin).HorizontalLength() > 100. ||
+            (!a->Moving() && a->Place() == BodyPlace::Seated)) {
+            StandDown("Recalled - work saved, Shift+F to board");
+            return;
+        }
+        if (!f.met && a->Place() == BodyPlace::Ground) {
+            f.met = true;
+            mate->StayAt(f.Destination());
+        }
+        const bool ready = f.met && !a->Moving() && !b->Moving() && a->Place() == BodyPlace::Ground &&
+            b->Place() == BodyPlace::Ground && (a->View(Pose()).feet_enu - f.At(false)).HorizontalLength() <= 2. &&
+            (b->View(Pose()).feet_enu - f.At(true)).HorizontalLength() <= 1. && InEarshot(f.leader, f.partner);
+        const FieldAct prior = f.task;
+        f.Tick(dt, std::clamp(std::min(SeatSpeed(f.leader), SeatSpeed(f.partner)) / NeedsFactor(), .35, 1.5), ready);
+        if (prior != f.task) Event(f.leader, f.note);
+    }
+
     bool HasVehicle() const { return def_.has_vehicle; }
     const VehicleDef* Vehicle() const { return def_.has_vehicle ? &def_.vehicle : nullptr; }
     const WalkingDef& Walking() const { return def_.walking; }
@@ -1843,6 +2003,7 @@ public:
     // the cable paid out), "" his seat. What the engine asks for to walk the player out to a job.
     MoveGoal PlaceGoal(const std::string& place) const {
         if (place.empty()) return MoveGoal::Seat();
+        if (party_.Active() && place == party_.Destination()) return MoveGoal::OnGroundAt(party_.At(true), place);
         if (place == "lineup") return MoveGoal::InLineup();
         if (const int n = LinePlace(place)) {
             Vec3 end_at;
@@ -1993,6 +2154,11 @@ public:
         tracked_.insert(station);
         UpdateTrafficSide();
         it->second.SetKeepOffSide(traffic_side_);
+        if (!AtHalt() && (goal.kind == MoveGoal::Kind::Hull ||
+            (it->second.Place() == BodyPlace::Ground) != (goal.kind == MoveGoal::Kind::Ground || goal.kind == MoveGoal::Kind::Place))) {
+            if (why) *why = "Wait for a full halt before climbing";
+            return false;
+        }
         MoveGoal g = goal;
         if (g.kind == MoveGoal::Kind::Seat || g.kind == MoveGoal::Kind::Cabin) g.shut_after = true;  // unless a man is still out
         const bool ok = it->second.GoTo(g, &console_, Pose(), why);
@@ -2035,6 +2201,7 @@ public:
     }
     // The work of the two orders without their words (the order menu's orders speak their own: GiveCrewOrder).
     void LineUpCrew() {
+        StandDown("Detail released for line-up");
         for (CrewMember& c : crew_) {  // they leave what they are doing and get out
             Vec3 at;
             if (!SeatHolder(c.Role()).empty() || !def_.vehicle.LineupPoint(c.Role(), at)) continue;
@@ -2044,6 +2211,7 @@ public:
         Event(Cmdr(), "К машинам: the crew lines up beside the vehicle");
     }
     void MountCrew() {
+        StandDown("Crew recalled");
         for (CrewMember& c : crew_) c.StayAt(std::string());
         Event(Cmdr(), "По местам: the crew mounts");
     }
@@ -13441,6 +13609,7 @@ private:
     double own_fire_act_s_ = -1.0e9;           // the driver's last press of the fire button
     double own_fire_seen_s_ = -1.0;            // the fire lamps lit since (< 0: none burning)
     // ---- The crew's bodies out of their seats (crew_mobility.hpp).
+    FieldParty party_;
     std::map<std::string, CrewMover> movers_;
     std::map<std::string, bool> hatches_;           // exit id -> standing open
     mutable std::map<std::string, double> way_s_;    // the drill master's ways: "station|from|to" -> seconds

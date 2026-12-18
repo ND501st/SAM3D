@@ -484,6 +484,24 @@ inline std::string CampaignSaveJson(const CampaignSave& s) {
         Put(n, "morale", Num(b.needs.morale));
         Put(bj, "needs", n);
     }
+    auto field = [&](const char* key, const FieldSite& f) {
+        if (!f.marked) return;
+        json::Value x = Obj();
+        Put(x, "holder", Str(f.holder));
+        Put(x, "e", Num(f.frame.origin.x));
+        Put(x, "n", Num(f.frame.origin.y));
+        Put(x, "z", Num(f.frame.origin.z));
+        Put(x, "heading", Num(f.frame.heading_rad));
+        Put(x, "priority", Num(f.priority));
+        Put(x, "post", Num(f.post_s));
+        Put(x, "cut", Num(f.dig_s));
+        Put(x, "load", Num(f.unload_s));
+        Put(x, "roof", Num(f.roof_s));
+        Put(x, "respite", Num(f.respite_s));
+        Put(bj, key, x);
+    };
+    field("post_field", b.post_field);
+    field("osa_field", b.osa_field);
     if (!b.regiment_cp.empty()) Put(bj, "regiment_cp", Str(b.regiment_cp));
     if (b.regiment.present) Put(bj, "regiment", save_json::RegimentMemoryJson(b.regiment));
     if (!b.relay_place.empty()) {  // O7: the rest place's post that relays
@@ -597,6 +615,22 @@ inline bool LoadCampaignSaveJson(const std::string& text, CampaignSave& out, std
         b.needs.rest_by_day = Flag(*n, "rest_by_day");
         b.needs.morale = Num(*n, "morale", b.needs.morale);
     }
+    auto field = [&](const char* key, FieldSite& f) {
+        const json::Value* x = bj->Find(key);
+        if (!x || !x->Is(json::Type::Object)) return;
+        f.marked = true;
+        f.holder = Str(*x, "holder");
+        f.frame.origin = Vec3{Num(*x, "e"), Num(*x, "n"), Num(*x, "z")};
+        f.frame.heading_rad = Num(*x, "heading");
+        f.priority = static_cast<int>(std::clamp(Num(*x, "priority"), 0., 2.));
+        f.post_s = std::clamp(Num(*x, "post"), 0., f.post_time);
+        f.dig_s = std::clamp(Num(*x, "cut"), 0., f.dig_time);
+        f.unload_s = std::clamp(Num(*x, "load"), 0., f.unload_time);
+        f.roof_s = std::clamp(Num(*x, "roof"), 0., f.roof_time);
+        f.respite_s = std::clamp(Num(*x, "respite"), 0., 3600.);
+    };
+    field("post_field", b.post_field);
+    field("osa_field", b.osa_field);
     b.regiment_cp = Str(*bj, "regiment_cp");
     b.relay_place = Str(*bj, "relay_place");
     b.relay_via = Str(*bj, "relay_via");

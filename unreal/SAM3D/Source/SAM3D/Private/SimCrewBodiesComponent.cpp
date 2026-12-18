@@ -8,6 +8,7 @@
 #include "SAM3D.h"
 #include "SimCabinComponent.h"
 #include "SimWorldSubsystem.h"
+#include "SimFieldPose.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -294,7 +295,32 @@ void USimCrewBodiesComponent::PoseAway(FBody& Body, const simcore::MoverView& Vi
 	const double Moved = std::sqrt(D.x * D.x + D.y * D.y);
 	Body.StridePhase += Moved < 1.0 ? Moved / 1.5 : 0.0;
 	Body.LastFeet = View.feet_m;
-	const simcore::BodyPose Pose = simcore::WalkingPose(View, Dims, Body.StridePhase);
+	auto Working = View;
+	const auto* Sim = GetWorld()->GetSubsystem<USimWorldSubsystem>();
+	const auto* Runner = Sim ? Sim->GetScenarioRunner() : nullptr;
+	// The mover measures metres in the map plane. Render at the drawn
+	// surface, which can be well above that plane on the vehicle's slope.
+	if (Sim && View.place == simcore::BodyPlace::Ground)
+	{
+		const FTransform T = GetOwner()->GetActorTransform();
+		FVector Query = BodyPoint(View.feet_m);
+		Query.Z = 0.;
+		FVector Ground;
+		if (Sim->GroundAt(T.TransformPosition(Query), Ground, nullptr, GetOwner()))
+			Working.feet_m.z = .01 * T.InverseTransformPosition(Ground).Z;
+	}
+	const auto* Team = Runner ? &Runner->Party() : nullptr;
+	const bool bOnDetail = Team && Team->Active() && Team->partner == View.station &&
+		View.place == simcore::BodyPlace::Ground && !View.moving && View.at == Team->Destination();
+	if (bOnDetail)
+	{
+		Working.yaw_m = Runner->Pose().ToBodyYaw(Team->site.frame.heading_rad) - simcore::DegToRad(90.);
+	}
+	simcore::BodyPose Pose = simcore::WalkingPose(Working, Dims, Body.StridePhase);
+	if (bOnDetail && Team->together && Team->task == simcore::FieldAct::Dig)
+	{
+		FSimFieldPose(Team->site.dig_s).Grip(Pose, Working, Dims);
+	}
 	const std::vector<simcore::BodyPart> Parts = simcore::PartsOf(Pose, Dims);
 	for (int32 I = 0; I < Body.Parts.Num() && I < static_cast<int32>(Parts.size()); ++I)
 	{
@@ -446,7 +472,10 @@ void USimCrewBodiesComponent::TickComponent(float DeltaTime, ELevelTick TickType
 		}
 		if (Body.bAway)
 		{
-			if (bShow)
+			// A mate can pass within the camera clearance on the way to
+			// the far side of a table. Move hidden meshes too, or their old
+			// bounds keep them invisible until the player walks away.
+			if (Body.Station != HiddenStation)
 			{
 				PoseAway(Body, *View, Sim->GetBodyData()->dims);
 			}

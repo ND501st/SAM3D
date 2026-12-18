@@ -286,6 +286,12 @@ void USimViewComponent::Press(ESimView InView, bool bBack)
 		View = IsAllowed(BeforeMap) ? BeforeMap : ESimView::Vehicle;
 		LiveMap.Reset();
 	}
+	// A camera change would reset the mover to its seat, skipping the return climb.
+	if (V->IsOutside())
+	{
+		Note(TEXT("Board before switching views   Shift+F"));
+		return;
+	}
 	const bool bRepeat = View == InView;
 	if (InView == ESimView::Cabin)
 	{

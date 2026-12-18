@@ -35,6 +35,11 @@ kitchen) from a period reference; slopes for every class.
 
 ## 4. The battery area (G4)
 
+**18 December 2026.** [Soviet internal service regulations](https://djvu.online/file/qIpQTTciwFvow)
+arts. 189 and 322–323 and appendix 16 confirm leisure, tent accommodation, camp duty and rest by relief.
+These are general rules. They supply neither the Osa battery's precise daily schedule nor a labour table.
+See [the field detail evidence table](../crew/FIELD_DETAIL.md) for the playable interpretation.
+
 `data/campaign/battery_area.json`: pairs 200-500 m within and up to 3 km apart, the TZMs within 500 m of their pair, the
 command post at a distance that keeps control steady, a reserve position within 2 km, nothing tall within 20 m of a
 launcher (`voenizdat_osa_1991` pp. 232-239); the aiming circles 30-40 m from the PU-12M and 20-50 m from a launcher

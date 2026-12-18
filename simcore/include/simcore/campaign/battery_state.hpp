@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "simcore/battery.hpp"
+#include "simcore/field_party.hpp"
 #include "simcore/campaign/battery_task.hpp"
 #include "simcore/campaign/grading.hpp"
 #include "simcore/geo.hpp"
@@ -78,6 +79,7 @@ struct BatteryState {
     std::vector<CrewGrade> crew_grades;  // O5: the battery commander's marks for his crews, as his log had them
     bool has_needs = false;              // 19.2: the crews' sleep and food as they stood (crew_needs.hpp)
     CrewNeeds needs;
+    FieldSite post_field, osa_field;
     // O6: the place the regiment's command post stood at (its briefings there; "": the briefings' own place). A move it
     // was on is made again from there (the task held names where it goes).
     std::string regiment_cp;

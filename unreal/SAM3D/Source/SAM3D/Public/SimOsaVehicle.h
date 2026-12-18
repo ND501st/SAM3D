@@ -228,6 +228,9 @@ public:
 	/** Where the player's body is, for the HUD ("on the roof", "on the ground", "climbing out"...). */
 	UFUNCTION(BlueprintPure, Category = "SAM3D|Cabin")
 	FString GetBodyText() const;
+	bool FieldOpen() const { return bFieldOpen && bInCabin && !bMenuOpen && !bInstructorOpen; }
+	int32 FieldIndex() const { return FieldPick; }
+	const FString& FieldMessage() const { return FieldNotice; }
 
 	/** X: up from the seat onto the cabin's floor, or down into the seat he stands by (FeedbackText says why not). */
 	UFUNCTION(BlueprintCallable, Category = "SAM3D|Cabin")
@@ -560,6 +563,20 @@ private:
 	/** Several jobs at one place (the AB-1: set out, start): the mouse wheel picks among them. */
 	int32 JobPick = -1;
 	float BodyReportClock = 0.0f;
+	bool bFieldOpen = false;
+	int32 FieldPick = 0;
+	FString FieldNotice;
+	TWeakObjectPtr<USceneComponent> FieldRoot;
+	TWeakObjectPtr<USceneComponent> WorksTruck;
+	int32 FieldStage = INDEX_NONE;
+	void ClearFieldArt();
+	void UpdateFieldArt(USimWorldSubsystem* Sim);
+	void HandleField(APlayerController* Pc, USimWorldSubsystem* Sim);
+	void StartGuide();
+	void KeepGroundPosition(USimWorldSubsystem* Sim);
+	FVector LastGroundOrigin = FVector::ZeroVector;
+	double LastGroundHeading = 0.;
+	bool bGroundFixed = false;
 
 	void HandleOutside(float DeltaSeconds, class APlayerController* Pc, USimWorldSubsystem* Sim);
 	/** -SimNightShots=<folder> (roadmap R8, docs/LIGHT.md section 8): after -SimShotDelay= seconds the player's crewman

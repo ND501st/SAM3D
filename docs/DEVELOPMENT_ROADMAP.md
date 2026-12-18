@@ -685,7 +685,13 @@ night march and the radiotelephonist the next morning, each as tired as that per
 commander, a vehicle commander, a driver; the TZM and its crew are not playable). 19.2-19.3 would come forward with
 G7, on hold.
 
-## Phase 20 - Between fights (planned)
+## Phase 20 - Between fights (first playable detail)
+
+18 December 2026, Pannonia play. The owner brought the outdoor work and minigames in G7 forward.
+[Field detail at Kesmark](crew/FIELD_DETAIL.md) connects 8.14, G4 and parts of 20.1 and 20.5.
+At a halt a pair can brief, raise a post shelter, dig, receive a timber load, finish the roof, rest,
+play dominoes or matches, and return. The campaign carries the site across checkpoints.
+The full schedule, a pooled transport fleet and shared projects between human crews remain open.
 
 The battery's day: watch, sleep, meals, maintenance, repairs, reloads, digging, wire, briefings, training, guard and
 recreation, each holding people and equipment away from readiness; scheduled by the battery commander, broken into by

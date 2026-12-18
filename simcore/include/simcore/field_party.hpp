@@ -1,0 +1,290 @@
+// Field work at a halt. Times and the locally attached works lorry are gameplay estimates.
+// Movement and earshot are supplied by ScenarioRunner. Only earned construction survives a relief.
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <string>
+#include <vector>
+#include "simcore/crew_mobility.hpp"
+
+namespace simcore {
+enum class FieldAct {
+    Left, Right, Ahead, Rejoin, Abandon, Confirm, PostFirst, PitFirst, Post, Dig, Call, Unload, Roof,
+    Rest, Dominoes, Pass, Sticks, One, Two, Three, Pause, Return, Tile, LastTile = Tile + 13
+};
+struct FieldChoice { FieldAct act; std::string label; };
+
+struct FieldSite {
+    bool marked = false;
+    std::string holder;  // whose map case carries the pencil mark
+    VehiclePose frame;  // map table, fixed in the scenario frame even when the vehicle leaves
+    double post_s = 0., dig_s = 0., unload_s = 0., roof_s = 0.;
+    int priority = 0;  // read back at the map case: 1 canvas first, 2 shovel work first
+    double respite_s = 0.;  // cooldown on campaign recovery
+    static constexpr double post_time = 300., dig_time = 1800., unload_time = 120., roof_time = 600.;
+    bool Post() const { return post_s >= post_time; }
+    bool Pit() const { return dig_s >= dig_time; }
+    bool Timber() const { return unload_s >= unload_time; }
+    bool Roof() const { return roof_s >= roof_time; }
+    Vec3 Point(int place) const {
+        return frame.ToEnu(Vec3{0., place == 1 ? 8. : place == 2 ? -6. : 0., 0.});
+    }
+};
+
+// Double-six block dominoes. Seven each, no draw, both ends playable. On a block
+// the lower pip count wins. The opponent sees only his own rack and the ends.
+struct TableGame {
+    std::vector<int> hands[2];
+    int ends[2] = {-1,-1};
+    bool passed = false;
+    int left = 0;
+    double reply_s = 0.;
+    std::string last;
+    std::uint32_t seed = 1;
+    int Sample(int count) {
+        seed = seed * 1664525u + 1013904223u;
+        return static_cast<int>((seed >> 8) % static_cast<unsigned>(count)) + 1;
+    }
+    void Deal() {
+        std::vector<int> bag;
+        for (int a = 0; a <= 6; ++a)
+            for (int b = a; b <= 6; ++b) bag.push_back(a * 7 + b);
+        for (auto& hand : hands) for (int i = 0; i < 7; ++i) {
+            auto it = bag.begin() + Sample(static_cast<int>(bag.size())) - 1;
+            hand.push_back(*it);
+            bag.erase(it);
+        }
+    }
+    static std::string Tile(int t) { return "[" + std::to_string(t/7) + "|" + std::to_string(t%7) + "]"; }
+    static int Pips(int t) { return t/7 + t%7; }
+    static int Sum(const std::vector<int>& hand) {
+        int total = 0;
+        for (int t : hand) total += Pips(t);
+        return total;
+    }
+    std::vector<int> Options(int player) const {
+        std::vector<int> moves;
+        int index = 0;
+        for (int t : hands[player]) {
+            for (int edge = 0; edge < (ends[0] == ends[1] ? 1 : 2); ++edge)
+                if (ends[edge] < 0 || t/7 == ends[edge] || t%7 == ends[edge]) moves.push_back(2 * index + edge);
+            ++index;
+        }
+        return moves;
+    }
+    int Turn(bool npc, int take) {
+        const std::string who = npc ? "Mate" : "You";
+        reply_s = npc ? 0. : 3.;
+        if (left > 0) {
+            if (npc) {
+                take = (left - 1) % 4;
+                if (!take || Sample(4) == 1) take = Sample(std::min(3, left));
+            }
+            left -= take;
+            last = who + " took " + std::to_string(take);
+            return left ? 0 : npc ? 1 : -1;
+        }
+        auto& hand = hands[npc ? 1 : 0];
+        const auto moves = Options(npc ? 1 : 0);
+        if (moves.empty()) {
+            last = who + " passed";
+            if (passed) {
+                int diff = Sum(hands[1]) - Sum(hands[0]);
+                return diff == 0 ? 2 : diff > 0 ? 1 : -1;
+            }
+            passed = true;
+            return 0;
+        }
+        if (npc) {
+            take = moves.front();
+            for (int i : moves) if (Pips(hand[i/2]) > Pips(hand[take/2])) take = i;
+        }
+        passed = false;
+        const int t = hand[take/2];
+        hand.erase(hand.begin() + take/2);
+        int& edge = ends[take%2];
+        if (edge < 0) { ends[0] = t/7; ends[1] = t%7; }
+        else edge = edge == t/7 ? t%7 : t/7;
+        last = who + " played " + Tile(t);
+        return hand.empty() ? (npc ? -1 : 1) : 0;
+    }
+};
+
+struct FieldParty {
+    FieldSite site;
+    std::string leader, partner, note;
+    FieldAct task = FieldAct::Pause;
+    TableGame game;
+    double elapsed_s = 0., dispatch_s = 0., recovery = 0.;
+    bool truck = false, together = false, met = false, lane = false;
+    int place = 0;
+    bool confirm = false;
+    bool Active() const { return !leader.empty(); }
+    bool Playing() const { return task == FieldAct::Sticks || task == FieldAct::Dominoes; }
+    bool Parked() const { return truck && dispatch_s >= 90. && !site.Timber(); }
+    Vec3 TruckAt() const {
+        // Last leg from a local holding point. Reverse away again once unloaded.
+        const double gap = std::clamp(90. - dispatch_s, 0., 12.);
+        return site.frame.ToEnu(Vec3{4. + gap * 1.5, -6., 0.});
+    }
+    Vec3 At(bool mate) const {
+        return site.Point(place) + (site.frame.ToEnu(Vec3{mate ? 0.9 : -0.9, 0., 0.}) - site.frame.origin);
+    }
+    std::string Destination() const { return "field_" + std::to_string(place); }
+    void Pause(const std::string& why) {
+        task = FieldAct::Pause;
+        note = why;
+        elapsed_s = 0.;
+    }
+    void FinishGame(int result) {
+        if (!result) return;
+        Pause(game.last + (result == 2 ? "  /  Draw" : result > 0 ? "  /  You won" : "  /  Mate won"));
+        Recover(0.01);
+    }
+    void Recover(double amount) {
+        if (site.respite_s > 0.) return;
+        recovery += amount;
+        site.respite_s = 3600.;
+    }
+    static std::string Clock(double seconds) {
+        const int s = static_cast<int>(std::ceil(std::max(0., seconds)));
+        return std::to_string(s / 60) + (s % 60 < 10 ? ":0" : ":") + std::to_string(s % 60);
+    }
+    std::vector<FieldChoice> Choices() const {
+        using A = FieldAct;
+        if (!Active()) {
+            if (site.marked) return {{A::Rejoin, "Rejoin the work party"},
+                {confirm ? A::Confirm : A::Abandon, confirm ? "Confirm strike - lose this camp" : "Strike camp and move on"}};
+            return {{A::Left, "Survey left of vehicle"}, {A::Right, "Survey right of vehicle"}, {A::Ahead, "Survey ahead"}};
+        }
+        std::vector<FieldChoice> v;
+        if (task == A::Dominoes && game.reply_s <= 0.) {
+            for (int move : game.Options(0)) {
+                const auto tile = static_cast<A>(static_cast<int>(A::Tile) + move);
+                v.push_back({tile, "Play " + game.Tile(game.hands[0][move/2]) +
+                    (game.ends[0] == game.ends[1] ? "" : move%2 ? " on right" : " on left")});
+            }
+            if (v.empty()) v.push_back({A::Pass, "Pass - no match"});
+        }
+        if (task == A::Sticks && game.reply_s <= 0.) {
+            v.push_back({A::One, "Take one"});
+            if (game.left >= 2) v.push_back({A::Two, "Take two"});
+            if (game.left >= 3) v.push_back({A::Three, "Take three"});
+        }
+        if (task != A::Pause) v.push_back({A::Pause, Playing() ? "Leave game" : "Pause work"});
+        else {
+            if (!site.priority) {
+                v.push_back({A::PostFirst, "Brief pair - post shelter first"});
+                v.push_back({A::PitFirst, "Brief pair - dugout first"});
+            } else {
+                if (!site.Post() && (site.priority == 1 || site.Pit()))
+                    v.push_back({A::Post, site.post_s < 60. ? "Peg out command post shelter" : site.post_s < 210. ? "Raise poles and canvas" : "Fit map board and log"});
+                if (!site.Pit() && (site.priority == 2 || site.Post()))
+                    v.push_back({A::Dig, site.dig_s < 120. ? "Mark cut and lift turf" : site.dig_s < 1500. ? "Dig in pairs with shovels" : "Dress the banks"});
+                if (lane && site.Post() && !truck && !site.Timber()) v.push_back({A::Call, "Arrange timber delivery"});
+                if (Parked()) v.push_back({A::Unload, "Meet driver and unload timber"});
+                if (site.Pit() && site.Timber() && !site.Roof()) v.push_back({A::Roof, "Line dugout and lay roof"});
+                if (site.Pit()) v.push_back({A::Rest, site.Roof() ? "Rest under cover" : "Rest by earth bank"});
+            }
+            v.push_back({A::Dominoes, "Block dominoes - empty your rack"});
+            v.push_back({A::Sticks, "Matches - last one loses"});
+        }
+        v.push_back({A::Return, "Stand down and board"});
+        return v;
+    }
+
+    void Begin(FieldAct a) {
+        using A = FieldAct;
+        if (a == A::Pause) { Pause("Off duty"); return; }
+        if (Playing()) {
+            FinishGame(game.Turn(false, a == A::One ? 1 : a == A::Two ? 2 : a == A::Three ? 3 : int(a) - int(A::Tile)));
+            return;
+        }
+        place = a == A::Dig || a == A::Roof || a == A::Rest ? 1 : a == A::Unload ? 2 : 0;
+        task = a;
+        elapsed_s = 0.;
+        together = false;
+        if (Playing()) {
+            const auto seed = game.seed;
+            game = TableGame{};
+            game.seed = seed;
+            if (a == A::Sticks) game.left = 16;
+            else game.Deal();
+        }
+        note.clear();
+    }
+    void Tick(double dt, double effort, bool ready) {
+        using A = FieldAct;
+        site.respite_s = std::max(0., site.respite_s - dt);
+        if (truck) {
+            dispatch_s += site.Timber() ? -dt : dt;
+            dispatch_s = std::min(90., dispatch_s);
+            if (dispatch_s <= 78. && site.Timber()) truck = false;
+        }
+        together = ready;
+        if (!ready || task == A::Pause) return;
+        if (Playing()) {
+            if (game.reply_s > 0. && (game.reply_s -= dt) <= 0.) FinishGame(game.Turn(true, 0));
+            return;
+        }
+        elapsed_s += dt;
+        auto work = [&](double& value, double end, const char* done) {
+            value = std::min(end, value + dt * effort);
+            if (value >= end) Pause(done);
+        };
+        switch (task) {
+        case A::PostFirst: case A::PitFirst:
+            if (elapsed_s >= 30.) {
+                site.priority = task == A::PostFirst ? 1 : 2;
+                Pause(site.priority == 1 ? "Read back - command post first" : "Read back - dugout first");
+            }
+            break;
+        case A::Post:
+            if (site.post_s < 60.) work(site.post_s, 60., "Corners pegged");
+            else if (site.post_s < 210.) work(site.post_s, 210., "Canvas up");
+            else work(site.post_s, site.post_time, "Post shelter open - book timber");
+            break;
+        case A::Dig:
+            if (site.dig_s < 120.) work(site.dig_s, 120., "Turf lifted");
+            else if (site.dig_s < 1500.) work(site.dig_s, 1500., "Cut complete");
+            else work(site.dig_s, site.dig_time, "Earth banks ready for a break");
+            break;
+        case A::Call:
+            if (elapsed_s >= 30.) { truck = true; dispatch_s = 0.; Pause("Load booked with the works crew"); }
+            break;
+        case A::Unload: work(site.unload_s, site.unload_time, "Timber received - driver released"); break;
+        case A::Roof: work(site.roof_s, site.roof_time, "Dugout covered - rest under cover"); break;
+        case A::Rest:
+            if (elapsed_s >= 300.) { Recover(site.Roof() ? .04 : .015); Pause("Break over"); }
+            break;
+        default: break;
+        }
+    }
+    std::string Status() const {
+        using A = FieldAct;
+        if (!Active()) return note.empty() ? "Form a pair from your seat at a halt" : note;
+        if (!together) return "Meet at " + std::string(place == 1 ? "the cut" : place == 2 ? "the lorry" : "the map case") + " in earshot";
+        if (Playing()) {
+            const std::string turn = game.reply_s > 0. ? "Mate" : "You";
+            return task == A::Sticks ? turn + "  /  " + std::to_string(game.left) + " left   /   last loses" :
+                turn + "   /   " + (game.ends[0] < 0 ? "lead any tile" :
+                "ends " + std::to_string(game.ends[0]) + " ... " + std::to_string(game.ends[1])) +
+                "   /   mate holds " + std::to_string(game.hands[1].size());
+        }
+        switch (task) {
+        case A::PostFirst: case A::PitFirst:
+            if (elapsed_s < 10.) return "Map case open - watch stays aboard";
+            if (elapsed_s < 20.) return task == A::PostFirst ? "First raise canvas, then dig" : "First dig, then raise canvas";
+            return "Read back - halt work on recall";
+        case A::Post: return "Canvas and fittings   " + Clock(site.post_time - site.post_s);
+        case A::Dig: return "Cut and banks   " + Clock(site.dig_time - site.dig_s);
+        case A::Roof: return "Timber lining   " + Clock(site.roof_time - site.roof_s);
+        case A::Call: return "Arranging delivery   " + Clock(30. - elapsed_s);
+        case A::Unload: return "Receiving timber   " + Clock(site.unload_time - site.unload_s);
+        case A::Rest: return "Resting   " + Clock(300. - elapsed_s);
+        default: return note;
+        }
+    }
+};
+}  // namespace simcore

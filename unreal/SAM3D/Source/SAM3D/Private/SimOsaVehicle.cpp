@@ -273,7 +273,7 @@ void ASimOsaVehicle::Tick(float DeltaSeconds)
 	UpdateOutsideLamps(Sim);
 	if (Sim != nullptr && Sim->IsScenarioRunning())
 	{
-		if (KeysPc != nullptr && !bMenuOpen && Sim->IsBatteryLink() && Pc->WasInputKeyJustPressed(SwitchVehicleKey))
+		if (KeysPc != nullptr && !bMenuOpen && !IsOutside() && Sim->IsBatteryLink() && Pc->WasInputKeyJustPressed(SwitchVehicleKey))
 		{
 			Sim->SwitchLinkedVehicle();
 		}
@@ -298,6 +298,8 @@ void ASimOsaVehicle::Tick(float DeltaSeconds)
 			PendingSeat.Reset();
 		}
 		UpdateSim(Sim);
+		KeepGroundPosition(Sim);
+		UpdateFieldArt(Sim);
 		if (KeysPc != nullptr && Pc->WasInputKeyJustPressed(EKeys::F9) && (bInstructorOpen || Sim->CanInstruct()))
 		{
 			SetInstructorOpen(!bInstructorOpen);
@@ -324,6 +326,7 @@ void ASimOsaVehicle::Tick(float DeltaSeconds)
 		}
 		UpdateJobMarkers(Sim);
 		HandleCrew(KeysPc, Sim, DeltaSeconds);
+		HandleField(KeysPc, Sim);
 		if (bIsPost && !bMenuOpen)
 		{
 			HandlePost(KeysPc);
@@ -1026,7 +1029,12 @@ void ASimOsaVehicle::HandleCrew(APlayerController* Pc, USimWorldSubsystem* Sim, 
 		return;
 	}
 	// T: take this seat (its NPC stops and its orders become yours), or give it back.
-	if (Pc->WasInputKeyJustPressed(EKeys::T) && Sim->IsTutorialStrict())
+	if (Pc->WasInputKeyJustPressed(EKeys::T) && IsOutside())
+	{
+		FeedbackText = TEXT("Board before handing over your seat");
+		FeedbackSecondsLeft = 3.f;
+	}
+	else if (Pc->WasInputKeyJustPressed(EKeys::T) && Sim->IsTutorialStrict())
 	{
 		FeedbackText = TEXT("The lesson keeps you in your seat");
 		FeedbackSecondsLeft = 2.5f;
@@ -1562,6 +1570,9 @@ void ASimOsaVehicle::ConfigureForScenario(USimWorldSubsystem* Sim)
 	{
 		return;
 	}
+	ClearFieldArt();
+	bFieldOpen = bGroundFixed = false;
+	FieldNotice.Reset();
 	if (ConfiguredFor != nullptr)
 	{
 		// A battery link: the player moved to the other vehicle. Out of the cabin, the vehicle where that one stands, the
@@ -2926,6 +2937,13 @@ bool ASimOsaVehicle::GoBody(USimWorldSubsystem* Sim, const simcore::MoveGoal& Go
 		FeedbackSecondsLeft = 4.0f;
 		return false;
 	}
+	StartGuide();
+	return true;
+}
+
+void ASimOsaVehicle::StartGuide()
+{
+	bGroundFixed = false;
 	Body = EBodyMode::Guided;
 	bWalking = false;
 	StandStation = INDEX_NONE;
@@ -2935,7 +2953,6 @@ bool ASimOsaVehicle::GoBody(USimWorldSubsystem* Sim, const simcore::MoveGoal& Go
 	BodyPitchDeg = 0.0;
 	HoverText.Reset();
 	Cabin->SetHighlightedItem(INDEX_NONE);
-	return true;
 }
 
 void ASimOsaVehicle::Climb(USimWorldSubsystem* Sim)
@@ -2949,6 +2966,28 @@ void ASimOsaVehicle::Climb(USimWorldSubsystem* Sim)
 		return;
 	}
 	const std::string Me = ToStdS(StationId);
+	APlayerController* Pc = Cast<APlayerController>(GetController());
+	if (Pc && (Pc->IsInputKeyDown(EKeys::LeftShift) || Pc->IsInputKeyDown(EKeys::RightShift)))
+	{
+		if (Body == EBodyMode::Ground || Body == EBodyMode::Hull)
+		{
+			if (GoBody(Sim, simcore::MoveGoal::Seat()))
+			{
+				Sim->GetScenarioRunner()->StandDown("Returning to the vehicle");
+				PendingJob.Reset();
+			}
+			return;
+		}
+		if (Body == EBodyMode::Seat && Cabin->GetStationId(Station) == StationId)
+		{
+			for (const auto& Way : V->ways)
+			{
+				if (simcore::WayOnSide(Way, R->TrafficSide())) continue;
+				GoBody(Sim, simcore::MoveGoal::OnGround(R->Pose().ToEnu(Way.bottom_m)));
+				return;
+			}
+		}
+	}
 	auto Near2 = [](const simcore::Vec3& A, const simcore::Vec3& B) { return std::hypot(A.x - B.x, A.y - B.y); };
 	switch (Body)
 	{
@@ -3072,6 +3111,9 @@ bool ASimOsaVehicle::StopGuided(USimWorldSubsystem* Sim)
 		FeedbackSecondsLeft = 3.0f;
 		return false;
 	}
+	if (!Sim->GetScenarioRunner()->StopOnFoot(ToStdS(StationId))) return false;
+	PendingJob.Reset();
+	bGroundFixed = false;
 	Body = EBodyMode::Ground;
 	OutFeet = FromBodyM(V.feet_m);
 	OutFeet.Z = GroundZ(OutFeet);
@@ -3099,6 +3141,7 @@ void ASimOsaVehicle::FollowGuide(USimWorldSubsystem* Sim, float DeltaSeconds)
 	const simcore::CabinLayout* Layout = Sim->GetCabinLayout();
 	const double Stoop = Layout != nullptr && Layout->stand_eye_m > 0.0 ? 100.0 * Layout->stand_eye_m : 100.0 * V.feet_m.z + 0.83 * Stand;
 	FVector Eye = FromBodyM(V.feet_m);
+	if (V.place == simcore::BodyPlace::Ground) Eye.Z = GroundZ(Eye);
 	if (V.place == simcore::BodyPlace::Hatch)
 	{
 		// Out of the hatch he straightens up: from the compartment's stoop to his full height over the roof.
@@ -3114,7 +3157,10 @@ void ASimOsaVehicle::FollowGuide(USimWorldSubsystem* Sim, float DeltaSeconds)
 		Eye.Z += Stand;
 	}
 	CabinCamera->SetRelativeLocationAndRotation(Eye, FRotator(BodyPitchDeg, FMath::RadiansToDegrees(V.yaw_m) + BodyYawDeg, 0.0));
-	HoverText = FString::Printf(TEXT("%s   (X stop here, F back to your seat)"), *ToFS(simcore::ToString(V.leg)));
+	const bool bCanStop = V.place == simcore::BodyPlace::Ground && V.leg == simcore::LegKind::GroundWalk;
+	const FString Progress = V.leg_progress > 0. ? FString::Printf(TEXT("  %d%%"), FMath::RoundToInt(V.leg_progress * 100.)) : FString();
+	HoverText = FString::Printf(TEXT("%s%s   %s"), *ToFS(simcore::ToString(V.leg)), *Progress,
+		bCanStop ? TEXT("X stop   F board") : TEXT("F return to seat"));
 	if (M->Moving())
 	{
 		return;
@@ -3133,6 +3179,12 @@ void ASimOsaVehicle::FollowGuide(USimWorldSubsystem* Sim, float DeltaSeconds)
 			OutFeet.Z = GroundZ(OutFeet);
 		}
 		BodyYawDeg = Yaw;
+		if (Body == EBodyMode::Ground && R->Party().Active() && R->Party().leader == ToStdS(StationId))
+		{
+			BodyYawDeg = FMath::RadiansToDegrees(R->Pose().ToBodyYaw(R->Party().site.frame.heading_rad))
+				+ (R->Party().place == 1 && R->Party().site.Roof() ? 42. : 90.);
+			BodyPitchDeg = R->Party().place == 2 ? -4. : -28.;
+		}
 		FeedbackText = Body == EBodyMode::Hull ? TEXT("On the roof: W A S D, F at a hatch or by a wheel") : TEXT("On the ground: W A S D, Shift runs, F by a wheel climbs up");
 		FeedbackSecondsLeft = 3.0f;
 		break;
@@ -3302,6 +3354,8 @@ void ASimOsaVehicle::HandleOutside(float DeltaSeconds, APlayerController* Pc, US
 		{
 			if (GoBody(Sim, simcore::MoveGoal::Seat()))
 			{
+				if (Sim->GetScenarioRunner()) Sim->GetScenarioRunner()->StandDown("Returning to the vehicle");
+				PendingJob.Reset();
 				FeedbackText = TEXT("Back to your seat");
 				FeedbackSecondsLeft = 3.0f;
 			}
@@ -3369,7 +3423,7 @@ void ASimOsaVehicle::HandleOutside(float DeltaSeconds, APlayerController* Pc, US
 		}
 	}
 	CabinCamera->SetRelativeLocationAndRotation(OutFeet + FVector(0.0, 0.0, StandingEyeCm(Sim)), FRotator(BodyPitchDeg, BodyYawDeg, 0.0));
-	if (Pc->WasInputKeyJustPressed(ClimbKey))
+	if (!bMenuOpen && Pc->WasInputKeyJustPressed(ClimbKey))
 	{
 		Climb(Sim);
 		return;
@@ -3431,15 +3485,26 @@ void ASimOsaVehicle::HandleOutside(float DeltaSeconds, APlayerController* Pc, US
 			const simcore::Vec3& At = Body == EBodyMode::Hull ? W.top_m : W.bottom_m;
 			if (std::hypot(Feet.x - At.x, Feet.y - At.y) < (Body == EBodyMode::Hull ? 0.9 : 1.5))
 			{
-				HoverText = FString::Printf(TEXT("F: climb %s (%s)"), Body == EBodyMode::Hull ? TEXT("down") : TEXT("up"), *ToFS(W.label));
+				HoverText = simcore::WayOnSide(W, R->TrafficSide()) ? TEXT("Traffic side   Use the opposite wheel") :
+					FString::Printf(TEXT("F climb %s   %s"), Body == EBodyMode::Hull ? TEXT("down") : TEXT("up"), *ToFS(W.label));
+				break;
 			}
 		}
-		for (const simcore::VehicleExit& E : V->exits)
+		if (Body == EBodyMode::Hull && HoverText.IsEmpty())
 		{
-			if (Body == EBodyMode::Hull && !E.to_ground && std::hypot(Feet.x - E.out_m.x, Feet.y - E.out_m.y) < 0.9)
+			for (const simcore::VehicleExit& E : V->exits)
 			{
-				HoverText = FString::Printf(TEXT("F: climb in (%s)"), *ToFS(E.label));
+				if (!E.to_ground && std::hypot(Feet.x - E.out_m.x, Feet.y - E.out_m.y) < 0.9)
+				{
+					HoverText = FString::Printf(TEXT("F climb in   %s"), *ToFS(E.label));
+					break;
+				}
 			}
+		}
+		if (HoverText.IsEmpty())
+		{
+			HoverText = Body == EBodyMode::Hull ? TEXT("Walk to a wheel or hatch   Shift+F board") :
+				FString::Printf(TEXT("Shift+F board   %.0f m to vehicle"), Feet.HorizontalLength());
 		}
 	}
 	if (!HoveredJob.IsEmpty())

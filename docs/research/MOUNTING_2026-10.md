@@ -63,8 +63,11 @@ for climbing the hull. SAM3D's times are estimates (§5).
 
 ## 3. The drill: dismounting and mounting
 
-From the drill regulation (`stroevoy_ustav_1993`, the RF's 1993 regulation carrying over the USSR's 1975 one; the 1975
-text itself was not found online):
+**Period check, 18 December 2026.** The [1979 Soviet compilation](https://djvu.online/file/qIpQTTciwFvow)
+(`ussr_ustavy_1979`) confirms the pace in art. 31. Drill arts. 157–161 and 166 cover forming up, boarding,
+closing up and dismounting, including the right-shoulder restriction. Art. 159 allows a BTR several exits,
+depending on its construction. The PU-12M's aisle and roof route remains an inference from its fittings.
+The following article numbers refer to the later Russian comparison text (`stroevoy_ustav_1993`).
 
 - **К МАШИНАМ** (art. 145-146, 154): line up at the vehicles before mounting; from the vehicles, **get out quickly and
   line up beside them** (or act on the commanders' orders). Heavy weapons are handed down to those already out.

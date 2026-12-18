@@ -262,7 +262,7 @@ void ASimCabinHUD::DrawHUD()
 		}
 	}
 	const FString Hover = Vehicle->GetCabinHoverText();
-	if (!Hover.IsEmpty())
+	if (!Hover.IsEmpty() && !Vehicle->FieldOpen())
 	{
 		DrawText(Hover, FLinearColor(1.0f, 0.9f, 0.4f), Cx + 16.0f, Cy + 12.0f, Font);
 	}
@@ -282,10 +282,15 @@ void ASimCabinHUD::DrawHUD()
 	const FString Feedback = Vehicle->GetCabinFeedbackText();
 	if (!Feedback.IsEmpty())
 	{
-		DrawText(Feedback, FLinearColor(1.0f, 0.4f, 0.3f), Cx + 16.0f, Cy + 32.0f, Font);
+		DrawText(Feedback, FLinearColor(1.0f, 0.4f, 0.3f), Cx + 16.0f, Vehicle->FieldOpen() ? Canvas->ClipY - 56.f : Cy + 32.0f, Font);
 	}
 	const FString CommanderStation = Sim != nullptr ? Sim->GetCommanderStation() : FString(TEXT("commander"));
-	if (Vehicle->IsWalking())
+	if (Vehicle->IsOutside())
+	{
+		DrawText(Vehicle->GetBodyText() + TEXT("    |    F climb    Shift+F board    [ ; ] field detail    L torch    G keys"),
+			Ink, 20.0f, Canvas->ClipY - 40.0f, Font);
+	}
+	else if (Vehicle->IsWalking())
 	{
 		DrawText(FString::Printf(TEXT("On your feet (from the %s's seat)   |   W A S D walk   mouse looks   X sit down at a seat   Tab back to a seat   Caps Lock %s   G keys%s"),
 					 *Vehicle->GetCabinStationLabel(), Vehicle->GetStationId() == CommanderStation ? TEXT("orders") : TEXT("reports"), *SwitchHint),
@@ -293,7 +298,7 @@ void ASimCabinHUD::DrawHUD()
 	}
 	else
 	{
-		DrawText(FString::Printf(TEXT("%s%s   |   F1/Tab next seat   X get up   C or F2 outside   T %s   Caps Lock %s   H help   B board   G keys%s"),
+		DrawText(FString::Printf(TEXT("%s%s   |   Tab seat   X stand   F hatch   Shift+F dismount   [ ; ] field detail   T %s   Caps Lock %s   H help   B board   G keys%s"),
 					 *Vehicle->GetCabinStationLabel(), Vehicle->IsHoldingSeat() ? TEXT(" (your seat)") : TEXT(""),
 					 Vehicle->IsHoldingSeat() ? TEXT("give the seat back") : TEXT("take this seat"),
 					 Vehicle->GetStationId() == CommanderStation ? TEXT("orders") : TEXT("reports"), *SwitchHint),
@@ -307,6 +312,102 @@ void ASimCabinHUD::DrawHUD()
 	if (Sim != nullptr && Vehicle->IsAtJournal())
 	{
 		DrawJournal(Sim, Vehicle);
+	}
+	// Local field notebook. Only the acting seat gets the work choices and game hand.
+	if (Vehicle->FieldOpen() && Sim && !Vehicle->IsAtJournal() && !Vehicle->IsMissionMenuOpen())
+	{
+		const auto* R = Sim->GetScenarioRunner();
+		if (!R) return;
+		const auto& F = R->Party();
+		const auto& Site = F.site;
+		if (F.Active() && F.leader != TCHAR_TO_UTF8(*Vehicle->GetStationId())) return;
+		const float Scale = FMath::Clamp(FMath::Min(Canvas->ClipX / 1260.f, Canvas->ClipY / 745.f), .65f, 1.3f);
+		const float Left = 22.f * Scale;
+		const float Top = Canvas->ClipY * .20f;
+		const float Width = 382.f * Scale;
+		const FLinearColor Paper(.79f,.745f,.56f,.98f), Pen(.048f,.066f,.041f), Red(.32f,.066f,.034f);
+		const FLinearColor Faint(.38f,.38f,.25f), Light(.93f,.89f,.74f);
+		auto Stripe = [&](float Y, float H, FLinearColor C)
+		{
+			DrawRect(C, Left, Top + Y*Scale, Width, H*Scale);
+		};
+		auto Write = [&](float Y, const FString& T, FLinearColor C, float X = 15.f)
+		{
+			float W = 0, H = 0;
+			GetTextSize(T, W, H, Font);
+			const float Fit = FMath::Min(1.f, (365.f-X) / FMath::Max(W,1.f));
+			DrawText(T, C, Left+X*Scale, Top+Y*Scale, Font, Scale*Fit);
+		};
+		Stripe(0,344,Paper);
+		Stripe(0,36,Pen);
+		Write(9,TEXT("FIELD DETAIL     /     WORK SHEET"),Light);
+		Write(9,TEXT("[ ; ]   Fold"),Light,294);
+		auto Words = [](const std::string& S) { return FString(UTF8_TO_TCHAR(S.c_str())); };
+		FString Who = TEXT("Two crew required     /     at a halt");
+		if (F.Active())
+		{
+			Who = Words(F.partner).Replace(TEXT("_"),TEXT(" "));
+			Who = TEXT("Partner   /   ") + Who + (F.together ? TEXT("    -    ready") : TEXT("    -    assembling"));
+		}
+		Write(46,Who,Pen);
+		Write(69,Words(F.Status()),Red);
+		if (F.Playing())
+		{
+			Write(95,Words(F.game.last),Pen);
+			if (F.task == simcore::FieldAct::Dominoes)
+			{
+				FString Hand;
+				for (int Tile : F.game.hands[0]) Hand += Words(F.game.Tile(Tile)) + TEXT("   ");
+				Write(119,Hand,Pen);
+			}
+			else
+			{
+				for (int32 I = 0; I < F.game.left; ++I)
+				{
+					const float X = Left + (20.f + I*20.f)*Scale;
+					DrawRect(Pen,X,Top+116*Scale,3*Scale,19*Scale);
+					DrawRect(Red,X-Scale,Top+114*Scale,5*Scale,5*Scale);
+				}
+			}
+		}
+		else if (Site.marked)
+		{
+			Write(95,FString::Printf(TEXT("Canvas  %d%%       Cut  %d%%       Roof  %d%%"),
+				int32(100.*Site.post_s/Site.post_time), int32(100.*Site.dig_s/Site.dig_time), int32(100.*Site.roof_s/Site.roof_time)),Pen);
+			FString Supply = Site.Timber() ? TEXT("Timber on site") : !F.lane ? TEXT("Foot access only") : TEXT("Lorry approach clear");
+			if (F.Parked()) Supply = TEXT("Driver waiting   /   timber on board");
+			else if (F.truck) Supply = Site.Timber() ? TEXT("Lorry departing") : TEXT("Lorry due   ") + Words(F.Clock(90.-F.dispatch_s));
+			if (!F.together && F.Active())
+			{
+				const auto* BodyView = R->Mover(F.leader);
+				if (BodyView)
+				{
+					const auto D = F.At(false) - BodyView->View(R->Pose()).feet_enu;
+					Supply = FString::Printf(TEXT("Rendezvous   %.0f m    /    %03d deg     M map"), D.HorizontalLength(),
+						(FMath::RoundToInt(FMath::RadiansToDegrees(FMath::Atan2(D.x,D.y))) + 360) % 360);
+				}
+			}
+			Write(119,Supply,Pen);
+		}
+		else
+		{
+			Write(95,TEXT("Check open ground for a dry site."),Pen);
+			Write(119,TEXT("Take the map case and two shovels."),Pen);
+		}
+		Stripe(144,1,Faint);
+		const auto Options = F.Choices();
+		const int32 Count = int32(Options.size());
+		const int32 Pick = FMath::Clamp(Vehicle->FieldIndex(),0,Count-1);
+		const int32 First = FMath::Clamp(Pick-2,0,FMath::Max(0,Count-5));
+		for (int32 I=First; I<Count && I<First+5; ++I)
+		{
+			const float Y = 151.f + (I-First)*25.f;
+			if (I == Pick) Stripe(Y,24,Pen);
+			Write(Y+3,FString::Printf(TEXT("%02d    %s"),I+1,*Words(Options[I].label)),I==Pick ? Light : Pen);
+		}
+		Write(282,Vehicle->FieldMessage().IsEmpty() ? FString::Printf(TEXT("Line %d of %d    /    Shift+F to board"),Pick+1,Count) : Vehicle->FieldMessage(),Red);
+		Stripe(309,35,Pen);
+		Write(318,TEXT("[ , ]  [ . ]    Select           [ / ]    Confirm"),Light);
 	}
 }
 
@@ -950,6 +1051,8 @@ void ASimCabinHUD::DrawKeys(const ASimOsaVehicle* Vehicle)
 			TEXT("N   the helper makes its move for you (not in a lesson)")}},
 	};
 	const TArray<FGroup> Right = {
+		{TEXT("On foot"), {TEXT("F   hatch or wheel     Shift+F   full dismount or board"),
+			TEXT("[ ; ]   field detail    [ , ] [ . ]   select    [ / ]   confirm    X   stop walking")}},
 		{TEXT("Driving (outside)"), {TEXT("W / S   throttle, reverse"), TEXT("A / D   steer"), TEXT("Space   brake: a halt for the crew")}},
 		{TEXT("In the cabin"),
 			{TEXT("C   in and out of the cabin"), TEXT("Tab / F1   the next seat"), TEXT("Mouse   look round; the cross names the control"),

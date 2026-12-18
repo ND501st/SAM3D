@@ -1,7 +1,7 @@
 {
   "status": "first pass (docs/crew/13_OUT_OF_THE_VEHICLE.md)",
   "notes": "A crewman on his feet: his pace inside a compartment, on a hull's top and over the ground, and how far his voice carries out of doors (simcore/crew_mobility.hpp). Generic human numbers, not system data.",
-  "source": "stroevoy_ustav_1993; tobler_1993; iso_9921", "confidence": "medium",
+  "source": "ussr_ustavy_1979; stroevoy_ustav_1993; tobler_1993; iso_9921", "confidence": "medium",
   "gait": {
     "walk_mps": 1.44,
     "run_mps": 2.49,
@@ -12,7 +12,7 @@
     "steepest": 1.0,
     "stand_up_s": 1.5,
     "sit_down_s": 1.0,
-    "source": "stroevoy_ustav_1993 art. 31 (110-120 steps a minute of 70-80 cm walking: 1.28-1.60 m/s, the middle taken; running 165-180 steps of 85-90 cm: 2.34-2.70 m/s); the slope by tobler_1993 (simcore's ToblerFactor); cabin, hull, woods, the steepest slope and the seat times: sam3d estimate (the cabin pace is the in-cabin walk's, 90 cm/s; standing and sitting as data/crew/osa_ak_crew.json)",
+    "source": "ussr_ustavy_1979 drill art. 31, compared with stroevoy_ustav_1993 art. 31 (110-120 steps a minute of 70-80 cm walking: 1.28-1.60 m/s, the middle taken; running 165-180 steps of 85-90 cm: 2.34-2.70 m/s); the slope by tobler_1993 (simcore's ToblerFactor); cabin, hull, woods, the steepest slope and the seat times: sam3d estimate (the cabin pace is the in-cabin walk's, 90 cm/s; standing and sitting as data/crew/osa_ak_crew.json)",
     "confidence": "medium",
     "notes": "The woods factor stands for undergrowth and roots; a road through a wood is not told apart yet."
   },

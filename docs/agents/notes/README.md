@@ -16,3 +16,4 @@ Status belongs in `docs/HANDOFF.md` and `docs/DEVELOPMENT_ROADMAP.md`, rules for
 | [cold-war-period-not-modern.md](cold-war-period-not-modern.md) | Tactics, weapons and C2 as of 1985; later wars only as flagged hindsight |
 | [play-art.md](play-art.md) | Check local imports and compiled crew variants in the running checkout |
 | [fleet-geometry-review.md](fleet-geometry-review.md) | Check likeness separately from load, shading and motion |
+| [field-ground.md](field-ground.md) | Check crew and kit against rendered ground on a slope during an actual halt |
