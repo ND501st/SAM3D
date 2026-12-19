@@ -880,6 +880,12 @@
       "appear_at_s": 150,
       "board_type": 9,
       "formation": 2,
+      "behaviour": {
+        "kind": "terrain_following",
+        "agl_m": 12000,
+        "max_climb_mps": 120,
+        "lookahead_s": 6
+      },
       "reactions": {
         "profile": "warsaw_pact",
         "aircraft": "mig25bm",
@@ -1006,6 +1012,12 @@
       "appear_at_s": 150,
       "board_type": 9,
       "formation": 2,
+      "behaviour": {
+        "kind": "terrain_following",
+        "agl_m": 12200,
+        "max_climb_mps": 120,
+        "lookahead_s": 6
+      },
       "reactions": {
         "profile": "warsaw_pact",
         "aircraft": "mig25bm",
@@ -1132,6 +1144,12 @@
       "appear_at_s": 150,
       "board_type": 9,
       "formation": 1,
+      "behaviour": {
+        "kind": "terrain_following",
+        "agl_m": 12000,
+        "max_climb_mps": 120,
+        "lookahead_s": 6
+      },
       "reactions": {
         "profile": "warsaw_pact",
         "aircraft": "mig25bm",
