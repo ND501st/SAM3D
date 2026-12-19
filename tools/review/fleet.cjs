@@ -1,5 +1,5 @@
 // node tools/review/fleet.cjs viewer.html
-// Fixture order: NATO and Pact continuous sessions followed by their strategic campaigns.
+// Fixture order: two continuous campaigns, two live sessions and two legacy strategic campaigns.
 const {chromium}=require('playwright');
 const {pathToFileURL}=require('node:url');
 const assert=require('node:assert/strict');
@@ -10,11 +10,19 @@ const assert=require('node:assert/strict');
  const errors=[];
  p.on('pageerror',e=>errors.push(e.message));
  await p.goto(pathToFileURL(process.argv[2]).href);
- for(let i=0;i<4;i++){
+ for(let i=0;i<6;i++){
  if(i)await p.selectOption('#runs',String(i));
  await p.waitForFunction(i=>$('intro').hidden&&log.index===i,i);
- if(i<2)assert(await p.evaluate(()=>selected.startsWith('tail/')&&follow&&sample(log.objects.get(selected))[6]==='CAP'));
- if(i>=2)assert(await p.evaluate(()=>follow&&sample(log.objects.get(selected))[6]==='Intercept'));
+ if(i<4)assert(await p.evaluate(()=>selected.startsWith('tail/')&&follow&&sample(log.objects.get(selected))[6]==='CAP'));
+ if(i>=4)assert(await p.evaluate(()=>follow&&sample(log.objects.get(selected))[6]==='Intercept'));
+ if(i<2){
+   for(const role of ['CAS','CAS pass','Vector','Intercept']){
+     await p.selectOption('#ownRole',role);
+     await p.click('#ownFlight');
+     assert(await p.evaluate(role=>follow&&selected.startsWith('tail/')&&dutyRole(focusEvent)===role,role));
+   }
+   await p.selectOption('#ownRole','all');
+ }
  await p.click('#ownFlight');
  const result=await p.evaluate(()=>{
    const obj=log.objects.get(selected);
@@ -32,6 +40,18 @@ const assert=require('node:assert/strict');
  });
  console.log(result);assert(result[0].startsWith('tail/'));assert(result[2]);
  }
+ await p.selectOption('#runs','6');
+ await p.waitForFunction(()=>$('intro').hidden&&log.index===6,null,{timeout:60000});
+ const release=await p.evaluate(()=>{
+   const strike=log.events.find(e=>e[2]==='missiles'&&e[4].includes('fab250')&&e[5]==='soltvar_airbase-1/1'&&e[1]===62505600);
+   if(!strike)return null;
+   seek(strike[1]);
+   inspect('tail/109');
+   const s=sample(log.objects.get(selected));
+   return [s[6],s[8].split(' · ')[0],Math.hypot(s[3]-strike[7],s[4]-strike[8])];
+ });
+ console.log('CAS release',release);
+ assert(release&&release[0]==='Support'&&release[1]==='soltvar_airbase-1/1'&&release[2]<300);
  assert.deepEqual(errors,[]);
  }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

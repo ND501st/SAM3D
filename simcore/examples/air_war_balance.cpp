@@ -611,6 +611,7 @@ int main(int argc, char** argv) {
             data.tuning.values["ad_strategy.mode"] = 1.0;
         }
         for (const auto& kv : sets) data.tuning.values[kv.first] = kv.second;
+        data.continuous_duty = !data.theatre.stores.empty();
         ApplyLightMode(data);  // --set light.mode=0: the tuned theatre undated, as before roadmap S8
         for (int careful = 0; careful < 2; ++careful) {
             RunStats r;

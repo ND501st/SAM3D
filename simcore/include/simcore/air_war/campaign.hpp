@@ -36,6 +36,7 @@
 #include <utility>
 #include <vector>
 
+#include "simcore/air_war/campaign_flights.hpp"
 #include "simcore/air_war/air_front.hpp"
 #include "simcore/air_war/c2.hpp"
 #include "simcore/air_war/data.hpp"
@@ -230,6 +231,7 @@ public:
     }
     bool Init(const AirWarData& data, unsigned seed, std::string* error = nullptr) {
         review_.reset();
+        flights_=CampaignFlights{};
         data_ = data;
         data_.legacy_runways = data_.legacy_runway_actions > 0;
         data_.legacy_package_jamming = data_.legacy_jamming_actions > 0;
@@ -1232,6 +1234,12 @@ private:
     std::map<std::pair<int, std::string>, bool> session_heard_;  // (day, false corridor) -> heard in a played session (S6 follow-ups)
     int corridor_days_fed_ = 0;
     std::vector<Package> packages_;
+    CampaignFlights flights_;
+    void FlyUntil(double h) {
+        if (data_.continuous_duty)
+            flights_.Advance(h,airborne_,packages_,supply_.Rear(),data_,truth_,front_line_,fighter_shares_,
+                             ground_on_?&ground_war_:nullptr,review_.get(),seed_);
+    }
     std::shared_ptr<ReviewObserver> review_;
     std::vector<JournalEntry> journal_;
     std::vector<Weather> weather_;
@@ -1297,6 +1305,12 @@ private:
         rc.truth = &truth_;
         rc.review = review_.get();
         if (supply_.Rear().On()) rc.rear = &supply_.Rear();
+        if (data_.continuous_duty && rc.rear) {
+            rc.patrol=[this](const Vec3& at,int id){return flights_.Offer(supply_.Rear(),at,id);};
+            rc.engage=[this](const ScrambleOffer& offer,const AbstractFightResult& fight,double h){
+                flights_.Engage(supply_.Rear(),offer,fight,h,review_.get());
+            };
+        }
         rc.posture = &posture_;
         rc.staff = &staff_;
         rc.weather = WeatherAt(now_h_);
@@ -2027,10 +2041,12 @@ private:
                 if (due < when || (!first && due == when)) { first = &a; when = due; }
             }
             if (!first) break;
+            FlyUntil(when);
             ResolveContext rc = Context();
             rc.weather = first->weather;
             Resolver().StepTo(packages_[static_cast<std::size_t>(first->package)], rc, first->run, when);
         }
+        FlyUntil(ts);
         C2Context cx = C2Ctx();
         for (Airborne& a : airborne_) c2_.OnEvents(packages_[static_cast<std::size_t>(a.package)], a.run, ts, cx);
         c2_.StepTo(ts, cx);

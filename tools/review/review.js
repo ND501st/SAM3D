@@ -190,15 +190,29 @@ function ownFlightEvents(){
 }
 $('ownFlight').onclick=()=>{
   if(!log||knownView())return;
-  const flights=ownFlightEvents();
+  const role=$('ownRole').value;
+  const flights=role==='all'?ownFlightEvents():log.events.filter(e=>dutyRole(e)===role);
   const e=flights.find(e=>e[1]>now)||flights[0];
   if(!e)return;
   disabled.delete('own');disabled.delete('fleet');
   if(views.size)views.add('air');
   paintViews();filterPanel();showEvent(e);
 };
+function dutyRole(e){
+  if(e[2]!=='sorties'||!e[3].startsWith('tail/'))return '';
+  const [order,phase]=e[4].split(' · ');
+  if(['Scramble','Vector','Intercept','CAS pass','Refuel','Delivery','Divert'].includes(phase))return phase;
+  if(phase==='Takeoff'||phase==='Lift'||e[5].includes('Strategic estimate'))return order;
+  return '';
+}
+let dutyRecording;
 function paintViews(){
-  $('ownFlight').hidden=!log||knownView()||!ownFlightEvents().length;
+  if(log&&!knownView()&&dutyRecording!==log){
+    dutyRecording=log;
+    const roles=new Set(log.events.map(dutyRole).filter(Boolean));
+    options('ownRole',[['all','All flights'],...[...roles].sort().map(k=>[k,k])],'all');
+  }
+  $('ownControls').hidden=!log||knownView()||!ownFlightEvents().length;
   $('key').innerHTML=log?.obs||log?.side?
     '<span>● Pannonia</span><span>◆ Opponent</span><span style="color:#c5b2ff">◇ Unclassified</span><span style="color:#adc9d0">◌ Report</span>':
     views.size===1&&views.has('signals')?
@@ -589,6 +603,18 @@ function details(){
     const body=o.members?info.split('\n').filter(line=>!line.includes(' remaining · ')&&!line.startsWith('Damage reports in flight')).join('\n'):info;
     const health=o.plot||o.layer==='missiles'||o.layer==='localAir'||o.members||o.slot||o.layer==='equipment'?'':'   ·   '+Math.round(s[7]/10)+'%';
     el('div',box,state+health+(s[5]?'  ·  '+Math.round(s[5])+' m':'')+'\n'+body,'detail');
+    if(o.layer==='fleet'&&!knownView()&&!isDead(s)){
+      const base=log.objects.get(s[9]),field=sample(base);
+      if(base?.layer==='fields'&&field){
+        const atBase=['Ready','Servicing','Recovery'].includes(s[6]);
+        el('small',box,(atBase?'Station':'Assigned field')+' · '+base.name+' · '+field[6]+' '+Math.round(field[7]/10)+'%');
+        if(atBase&&field[7]===0)el('div',box,'Airfield unavailable. Aircraft condition is tracked separately.','detail');
+        if(atBase){
+          const stocks=field[8].split('\n').find(line=>/jet_kg|air_loads|parts/.test(line)&&!line.startsWith('Inbound'));
+          if(stocks)el('small',box,'On hand · '+stocks);
+        }
+      }
+    }
     if(o.slot&&!o.shared)el('small',box,positionText(s),'position');
     if(o.memberDamage&&!knownView()){
       const last=o.memberDamage[upper(o.memberDamage,now)-1];
@@ -621,6 +647,10 @@ function details(){
     if(!knownView()&&i<o.states.length&&o.states[i][1]<=log.end)button(box,'State ›',()=>{pause();seek(o.states[i][1])});
   }
   const links=new Set([o?.parent,s?.[9],e?.[3],e?.[6]]);
+  if(!knownView()&&o?.layer==='fleet'){
+    const report=(e?.[5]||s?.[8]||'').match(/([a-z_]+) → (raid\/\d+)/);
+    if(report){links.add(report[1]);links.add(report[2])}
+  }
   for(const id of links)if(id&&id!==selected&&log.objects.has(id))button(box,'↗ '+name(id),()=>inspect(id));
   if(o?.layer==='fields'||o?.layer==='plans'||o?.layer==='formations'){
     const children=[...log.objects.values()].filter(a=>{

@@ -268,4 +268,51 @@ SC_TEST("review: a gun sight uses the layer's range and angular errors") {
     SC_EXPECT_NEAR(p.y, 800.0, 1e-9);
     SC_EXPECT_NEAR(p.z, 22.0, 1e-9);
 }
+
+SC_TEST("Continuous friendly duty uses the same roster with and without recording and on load") {
+    AirWarData d;
+    std::string error;
+    SC_EXPECT(LoadAirWarData(data,theatre,kReviewFaction,d,&error));
+    d.continuous_duty=true;
+    d.tuning.values["ground.mode"]=1.;
+    d.tuning.values["ad_strategy.mode"]=1.;
+    d.tuning.values["air_front.mode"]=2.;
+    auto campaign=std::make_unique<AirCampaign>();
+    SC_EXPECT(campaign->Init(d,6,&error));
+    const std::filesystem::path file="test-duty.samlog";
+    campaign->Observe(std::make_shared<review::Recorder>(file));
+    while (campaign->Advance(.5)) campaign->SkipPlayerMission();
+    const auto& rear=campaign->Supply().Rear();
+    SC_EXPECT(rear.Sorties()>=2 && rear.Balanced());
+    const auto saved=SaveCampaignJson(*campaign,theatre,kReviewFaction);
+    auto copy=std::make_unique<AirCampaign>();
+    SC_EXPECT(LoadCampaignJson(saved,data,*copy,&error));
+    SC_EXPECT(copy->Data().continuous_duty);
+    for (auto* game:{campaign.get(),copy.get()}) {
+        while (game->Advance(8.)) game->SkipPlayerMission();
+        SC_EXPECT(game->Supply().Rear().Balanced());
+    }
+    const auto& other=copy->Supply().Rear();
+    SC_EXPECT(rear.Sorties()==other.Sorties() && rear.Sorties()>2);
+    SC_EXPECT(rear.Account().used==other.Account().used);
+    SC_EXPECT(rear.Fleet().size()==other.Fleet().size());
+    for (std::size_t i=0;i<rear.Fleet().size();++i) {
+        const auto& a=rear.Fleet()[i];
+        const auto& b=other.Fleet()[i];
+        SC_EXPECT(a.duty==b.duty && a.fuel_kg==b.fuel_kg && a.field==b.field && a.armed==b.armed);
+    }
+    campaign.reset();
+    bool patrol=false,recovery=false,vector=false,pass=false;
+    std::ifstream input(file);
+    for (std::string row;std::getline(input,row);) {
+        if (row.find("tail/")==std::string::npos) continue;
+        vector|=row.find("CAP · Vector")!=std::string::npos;
+        pass|=row.find("CAS · CAS pass")!=std::string::npos;
+        patrol|=row.find("\"CAP\"")!=std::string::npos;
+        recovery|=row.find("\"Recovery\"")!=std::string::npos;
+    }
+    SC_EXPECT(patrol && recovery && vector && pass);
+    input.close();
+    std::filesystem::remove(file);
+}
 }  // namespace

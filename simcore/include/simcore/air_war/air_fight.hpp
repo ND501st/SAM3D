@@ -92,6 +92,7 @@ struct AbstractFightSetup {
     const std::vector<ObjectState>* fields = nullptr;
     Vec3 sector;  // representative receiver for ground control in this abstract fight
     double fight_h = 0.0;
+    bool on_station = false;
     int available = -1;
     std::string regiment;
     std::string fit;
@@ -218,7 +219,7 @@ public:
         double det = s.night ? f_->a0_detect_night : f_->a0_detect_day;
         if (s.poor_weather) det *= f_->a0_detect_poor;
         if (p.profile == Profile::Low) det *= f_->a0_detect_low;
-        out.attempted = r.Chance(std::clamp(s.friendly_fighters * (s.available<0 ? ready/nominal : 1.) * f_->a0_intercept, 0.0, 1.0));
+        out.attempted = s.on_station || r.Chance(std::clamp(s.friendly_fighters * (s.available<0 ? ready/nominal : 1.) * f_->a0_intercept, 0.0, 1.0));
         if (!out.attempted || (s.available >= 0 && s.available < 2)) return out;
         if (s.available > 0) out.dispatched = 2;
         out.found = r.Chance(std::clamp(det, 0.0, 1.0));

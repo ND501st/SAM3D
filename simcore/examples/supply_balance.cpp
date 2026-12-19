@@ -69,6 +69,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     if (legacy) d.tuning.values["logistics.parking_mode"] = 0.0;
+    d.continuous_duty = !legacy;
     d.tuning.values["ground.mode"] = 1.0;
     d.tuning.values["ad_strategy.mode"] = 1.0;
     d.tuning.values["air_front.mode"] = 2.0;

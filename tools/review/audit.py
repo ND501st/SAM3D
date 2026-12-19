@@ -22,12 +22,15 @@ def write_sensors(rows, path, names, intervals, end):
                        (last[20] / 1000) % 360 if len(last) == 21 else None, last[16]])
 
 
-def audit(path, rows=None, sensors=None, aircraft=None, damage=None):
+def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None):
     members, terminal = {}, {}
     positions = {}
     friendly, moving = {}, set()
     launches = collections.Counter()
+    phases = collections.Counter()
     collapsed = 0
+    fastest = 0.0
+    last_launch = None
     layers = {}
     definitions = set()
     active = {}
@@ -81,6 +84,8 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None):
                     if value[10] and previous and previous[10] and previous[3:6] != value[3:6]:
                         if previous[1] < value[1]:
                             moving.add(value[2])
+                            distance = ((previous[3]-value[3])**2+(previous[4]-value[4])**2)**.5
+                            fastest = max(fastest, 1000*distance/(value[1]-previous[1]))
                         elif previous[1] == value[1] and 'Assigned leg' in previous[8]:
                             collapsed += 1
                     friendly[value[2]] = value
@@ -101,8 +106,13 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None):
                 category = value[2]
                 if category == 'sorties' and value[3].startswith('tail/'):
                     parts = value[4].split(' · ')
+                    if len(parts)>1:
+                        phases[parts[1]] += 1
+                    if duty:
+                        duty.writerow([path.name,value[1],value[3],names.get(value[3],''),value[4],value[6],*value[7:10],value[5]])
                     if len(parts)>1 and (parts[1] in ('Takeoff','Lift') or 'Strategic estimate' in value[5]):
                         launches[parts[0]] += 1
+                        last_launch = max(last_launch or 0, value[1])
                 if category == 'damage':
                     if value[4].startswith('Hit · '):
                         hits[value[3]] = value
@@ -201,7 +211,8 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None):
     if not killed <= lost or (header[6] == 0 and killed != lost):
         raise ValueError('Loss ledger and final fleet disagree')
     return dict(recording=path.name, elapsed_h=(end - header[6]) / 3600000, events=counts,
-                moving_pannonian_tails=len(moving), pannonian_dispatches=launches, collapsed_legs=collapsed,
+                fastest_fleet_leg_mps=round(fastest,3), last_fleet_launch_ms=last_launch,
+                moving_pannonian_tails=len(moving), pannonian_dispatches=launches, duty_phases=phases, collapsed_legs=collapsed,
                 tracked_aircraft=len(members), member_positions=len(positions), member_losses=len(terminal),
                 aircraft_lost=len(killed), causes=causes, parked_by_field=fields,
                 awareness=intelligence, reporting_observers=len(observers))
@@ -214,9 +225,10 @@ def main():
     parser.add_argument('--sensors', type=Path, help='Optional objective CSV of local sensor contact intervals')
     parser.add_argument('--aircraft', type=Path, help='Individual campaign flight tracks and positions (objective)')
     parser.add_argument('--damage', type=Path, help='Non-terminal damage events, separate from losses')
+    parser.add_argument('--duty', type=Path, help='Pannonian sortie event log by roster tail')
     args = parser.parse_args()
     reserved = {p.resolve() for p in args.logs}
-    for output in (args.csv, args.sensors, args.aircraft, args.damage):
+    for output in (args.csv, args.sensors, args.aircraft, args.damage, args.duty):
         if not output:
             continue
         if output.suffix.lower() != '.csv' or output.resolve() in reserved:
@@ -236,8 +248,10 @@ def main():
         damage = writer(args.damage, ['recording', 'elapsed_ms', 'subject', 'name', 'layer', 'source', 'event', 'evidence'])
         aircraft = writer(args.aircraft, ['recording', 'elapsed_ms', 'flight_id', 'aircraft_id', 'name',
                                           'east_m', 'north_m', 'agl_m', 'state', 'detail'])
+        duty = writer(args.duty, ['recording','elapsed_ms','tail','aircraft','event','related','east_m',
+                                  'north_m','up_m','details'])
         for path in args.logs:
-            print(json.dumps(audit(path, losses, contacts, aircraft, damage), ensure_ascii=False))
+            print(json.dumps(audit(path, losses, contacts, aircraft, damage, duty), ensure_ascii=False))
 
 
 if __name__ == '__main__':

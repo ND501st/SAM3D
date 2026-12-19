@@ -69,13 +69,18 @@ bool USimAirCampaignSubsystem::NewCampaign(const FString& InFactionId, int32 See
 	const FString DataDir = DataDirectory();
 	AirWarData Data;
 	std::string Error;
-	const FString NewTheatre = TEXT("air_war/theatre_pannonia_nation.json");
+	const FString NewTheatre = TEXT("air_war/theatre_pannonia_supply.json");
 	if (!LoadAirWarData(AirWarToStd(DataDir), AirWarToStd(NewTheatre), "air_war/faction_" + AirWarToStd(InFactionId) + ".json", Data, &Error))
 	{
 		OutError = AirWarToF(Error);
 		UE_LOG(LogSAM3D, Error, TEXT("Air war: the campaign data don't load: %s"), *OutError);
 		return false;
 	}
+	// New standalone strategic games have no MissionSession to own the roster.
+	Data.continuous_duty = true;
+	Data.tuning.values["ground.mode"] = 1.0;
+	Data.tuning.values["ad_strategy.mode"] = 1.0;
+	Data.tuning.values["air_front.mode"] = 2.0;
 	TUniquePtr<AirCampaign> New = MakeUnique<AirCampaign>();
 	if (!New->Init(Data, static_cast<unsigned>(FMath::Max(1, Seed)), &Error))
 	{

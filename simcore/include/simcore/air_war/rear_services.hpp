@@ -83,6 +83,7 @@ inline int MoveGoods(int& src, int& dst, int count) {
 }
 
 class RearServices {
+    friend class CampaignFlights;
 public:
     bool On() const { return !nodes_.empty(); }
     const FreightAccount& Account() const { return book_; }
@@ -752,6 +753,7 @@ private:
         std::map<std::string, int> assigned;
         for (auto& f : fleet_) {
             if (f.local || !CanUse(f.field,f,truth) || f.interceptor || f.tanker || f.duty != Airframe::Duty::Ready || assigned[f.regiment] >= 2 || !CanFly(d, f.field, truth)) continue;
+            if (d.continuous_duty && f.regiment=="fb_regiment") continue; // tasked by reported ground contacts
             const bool lift = f.Lift();
             double need = 0.0;
             std::size_t supported = 0;

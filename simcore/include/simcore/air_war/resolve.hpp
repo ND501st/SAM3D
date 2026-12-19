@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstddef>
 #include <string>
+#include <functional>
 #include <vector>
 
 #include "simcore/air_war/air_fight.hpp"
@@ -39,6 +40,7 @@ struct PackageRun;
 // Optional synchronous observations of committed steps. No game state or random draws flow back.
 struct ReviewObserver {
     virtual ~ReviewObserver() = default;
+    virtual void DutyPoint(std::size_t, const Airframe&, double, const Vec3&, const std::string&, const std::string&, bool) {}
     virtual void Frame(const AirCampaign& game, bool force) = 0;
     virtual void Staff(const AirCampaign&, double, const std::vector<IntelReport>&) {}
     virtual void Message(const C2Message&, bool) {}
@@ -62,6 +64,8 @@ struct ReviewObserver {
 struct ResolveContext {
     ReviewObserver* review = nullptr;
     RearServices* rear = nullptr;
+    std::function<ScrambleOffer(const Vec3&,int)> patrol;
+    std::function<void(const ScrambleOffer&,const AbstractFightResult&,double)> engage;
     const AirWarData* data = nullptr;
     std::vector<ObjectState>* truth = nullptr;  // parallel to data->theatre.objects
     const BatteryPosture* posture = nullptr;    // the player's battery
@@ -600,8 +604,9 @@ private:
         setup.fields = c.truth;
         ScrambleOffer offer;
         if (c.rear) {
-            offer = c.rear->Offer(d, *c.truth, where);
+            offer = c.patrol ? c.patrol(where,p.id) : c.rear->Offer(d, *c.truth, where);
             if (offer.aircraft.empty()) return;
+            setup.on_station = static_cast<bool>(c.patrol);
             setup.regiment = offer.regiment;
             setup.fit = offer.type;
             setup.available = static_cast<int>(offer.aircraft.size());
@@ -612,7 +617,8 @@ private:
         const std::uint64_t seed = fork.Next();
         const AbstractFightResult res = fight.Resolve(p, alive, setup, seed);
         if (c.rear) {
-            c.rear->Fly(offer, res.dispatched, static_cast<int>(res.ours_lost.size()), res.found, t_h);
+            if (c.engage) c.engage(offer,res,t_h);
+            else c.rear->Fly(offer, res.dispatched, static_cast<int>(res.ours_lost.size()), res.found, t_h);
             if (c.review) c.review->Intercept(p, *c.rear, offer, res, where, t_h);
         }
         if (!res.found) return;

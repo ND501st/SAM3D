@@ -178,4 +178,6 @@ dialog h2{margin-top:0}
 .flightRoster .wounded{color:#f7cd85}
 #summary .position{font-variant-numeric:tabular-nums;color:#cbdadf}
 
-#ownFlight{position:absolute;right:0;top:44px;white-space:nowrap;color:var(--mint)}
+#ownControls{position:absolute;right:0;top:44px;white-space:nowrap}
+#ownControls select{max-width:125px}
+#ownFlight{color:var(--mint)}

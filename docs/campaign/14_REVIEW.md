@@ -489,7 +489,10 @@ original baseline and through 72 hours in the revised NATO and Warsaw Pact games
 ### Finding Pannonian flights
 
 In objective truth use **Next Pannonian flight** to jump to and follow a departure.
-Continuous session recordings with CAP open on the first recorded patrol.
+Choose a role or phase beside the button to jump directly to a scramble,
+vector, interception, CAS launch, CAS pass, diversion or cargo delivery.
+The selector only offers events in the current recording. It is hidden
+outside objective truth. Recordings with CAP open on the first patrol.
 The flight line uses the roster tail ID, so selecting the aircraft links its
 parked, airborne and recovery states. Session samples are approximately one
 second apart. The altitude coordinate is theatre ENU up, not height above terrain.
@@ -500,14 +503,43 @@ The two campaign runners answer different questions.
 * A new campaign in playtest or an Unreal mission session with review enabled
   records the continuous flight line. CAP, alert, local support and tanker
   decisions run here. The campaign may already have advanced to briefing time.
-* supply_balance advances the strategic war and skips playable missions.
-  Ferry and support legs interpolate scheduled endpoints. Interception is
-  adjudicated at a point. Only survivors have a projected return. These
-  assignments are labelled abstract and have no measured altitude. The
-  strategic support count includes transport. It cannot measure CAS passes.
-* Old recordings retain their original timing. Co-timed departure and arrival
-  samples cannot establish an airborne trajectory.
+* The normal supply_balance runner, air_war_balance on a supply theatre,
+  and new standalone Unreal air campaigns use the strategic flight line.
+  Operators receive launch, position, task, fuel, stores, contact and
+  recovery events on the same clock as enemy packages. A continuous
+  MissionSession keeps its own tactical controller to avoid dispatching
+  a second set of aircraft. Saves without continuous_duty retain their
+  original model. The --legacy-parking comparison also uses the old runner.
+* Archived strategic recordings label estimated assignments as abstract.
+  Older recordings can have co-timed departure and arrival events, which
+  cannot establish an airborne trajectory.
 
-The review audit reports distinct moving Pannonian tails, recorded launch
-or assignment events by role and collapsed scheduled legs. These event counts
-exclude interceptors lost immediately at abstract adjudication.
+### Strategic simulation and replay
+
+CampaignFlights advances every 30 seconds up to each air event. Review
+samples at most a minute apart and at phase changes. Both the flight
+controller and the package resolver draw on the same rear services fleet.
+The recorder is an observer. Loading reconstructs flights by replaying the
+seed and actions with the recorded mode.
+
+Sector shares, time of day, alert rules, open runways, fleet readiness,
+fuel and stores determine the available patrols. The warning simulation
+uses functioning radar sites and current positions with estimated range
+gates. A patrol can redirect or an alert pair can launch. A package air
+battle uses a nearby airborne pair and the existing abstract air combat
+resolver. The tactical runner retains its own sensors and weapon simulation.
+
+CAS uses recent friendly and opposing formation reports in the same sector.
+A pass must still have a valid request on arrival. Expenditure comes from
+the aircraft and disruption goes through the ground war's CloseSupport.
+This is a sector effect. It awards no individual vehicle kills. The live
+mission can separately record the weapon and its trajectory. Cargo goes
+to its receiver on arrival or back to the actual recovery field after an
+aborted delivery. Service and rearming draw from that field.
+
+All flight-line rates, range gates, formation offsets, relief intervals and
+support effects are fictional gameplay estimates. The strategic model
+does not resolve each friendly cockpit, radar pulse or weapon flight.
+The review audit reports distinct moving tails, launches by role, phase
+counts and collapsed scheduled legs. Use --duty pannonian-sorties.csv for
+a separate event ledger keyed by recording and tail.

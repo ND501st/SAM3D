@@ -21,6 +21,7 @@ class Recorder final : public Awareness {
         std::size_t field = 0;
         bool lost = false;
     };
+    bool continuous_ = false;
     bool live_line_ = false;
     double next_line_h_ = -1.;
     std::map<int, std::string> line_phase_;
@@ -339,7 +340,7 @@ class Recorder final : public Awareness {
         std::string info = f.regiment + "\n" + base + "\n" + std::to_string(f.fuel_kg) + " kg fuel" + (f.armed ? " · armed" : "");
         Vec3 position = at ? *at : places_[f.field];
         // Never project a future abstract arrival over continuous flight-line poses.
-        if (live_line_ && (f.Flying() || f.local || f.guided) && f.duty != Duty::Lost) return;
+        if ((continuous_ || live_line_) && (f.Flying() || f.local || f.guided) && f.duty != Duty::Lost) return;
         if (f.duty == Duty::Lost) {
             if (f.loss_h >= 0.0) h = f.loss_h;
             if (live_line_ && line_phase_.count(static_cast<int>(i)))
@@ -469,6 +470,7 @@ public:
     void Frame(const War& game, bool force) override {
         if (closed_) return;
         const double h = game.Now();
+        continuous_=game.Data().continuous_duty;
         Header(game.Data().faction.id, game.Seed(), game.Data().theatre.start_hour, game.Data().theatre.origin, h);
         if (!force && h + 1e-9 < next_h_) return;
         next_h_ = h + 1.0 / 60.0;
@@ -536,6 +538,19 @@ public:
                (effect.jn > effect.strongest_jn ? " · strongest source shown" : ""),
                {f.callsign, &at}, {site.id, &site.pos});
     }
+    void DutyPoint(std::size_t i,const Plane& a,double h,const Vec3& pos,const std::string& phase,
+                   const std::string& role,bool change) override {
+        if (closed_ || i>=wings_.size() || wings_[i].lost || a.field>=names_.size()) return;
+        const auto id=Wing(i);
+        if (a.duty==Duty::Lost) { Aircraft(i,a,h,&pos);return; }
+        auto& w=wings_[i];
+        w.duty=static_cast<int>(a.duty); w.field=a.field;
+        const std::string info=role+"\n"+a.regiment+" · "+names_[a.field]+"\n"+std::to_string(a.fuel_kg)+" kg fuel"+
+            (a.armed?" · armed":"")+(a.cargo?" · "+std::to_string(a.cargo)+" rations":"");
+        State(h,id,pos,phase,1.,info,names_[a.field],true);
+        if (change) Event(h,"sorties",id,role.substr(0,role.find(" · "))+" · "+phase+" · "+a.type+" #"+
+            std::to_string(i+1),info,names_[a.field],&pos);
+    }
     void Intercept(const Package& p, const airwar::RearServices& rear, const airwar::ScrambleOffer& offer,
                    const airwar::AbstractFightResult& fight, const Vec3& at, double h) override {
         const int count = fight.dispatched;
@@ -553,7 +568,9 @@ public:
             const auto i = offer.aircraft[static_cast<std::size_t>(j)];
             if (rear.Fleet()[i].duty == Plane::Duty::Lost && lost < fight.our_loss_causes.size())
                 shot_[Wing(i)] = fight.our_loss_causes[lost++];
-            Aircraft(i, rear.Fleet()[i], h, &at, Raid(p.id));
+            if (continuous_ && rear.Fleet()[i].duty!=Duty::Lost) continue;
+            const auto point=continuous_ && pos_.count(Wing(i))?pos_.at(Wing(i)):at;
+            Aircraft(i, rear.Fleet()[i], h, &point, Raid(p.id));
         }
     }
     void Weapons(const Package& p, std::size_t flight, const airwar::ObjectState& site, double h, int rounds, bool incoming,
