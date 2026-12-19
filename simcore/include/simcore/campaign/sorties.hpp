@@ -134,6 +134,51 @@ class FlightLine {
         if (distance < 45.+run) return f.At(x+std::copysign(distance-45.,end-x),180.);
         return f.At(end,225.+run-distance);
     }
+    // Continuous steering in session ENU. The limits here are game tuning.
+    // The velocity sent to the simulation and the visible bank both come from
+    // this turn. Sampling ahead lets a climbing flight anticipate rising ground.
+    static bool Steer(const ScenarioRunner& r, Sortie& s, Vec3 goal, double cruise,
+                      double clearance, bool rotary, double dt) {
+        const double distance=Range(s.position,goal);
+        const double speed=s.velocity.HorizontalLength();
+        const double bearing=std::atan2(goal.x-s.position.x,goal.y-s.position.y);
+        const double error=std::remainder(bearing-s.heading,kTwoPi);
+        const double rate=rotary ? .21 : std::min(.10,7.5/std::max(1.,speed));
+        // With a close fix inside the turn circle, extend before turning back.
+        // Otherwise a fast aircraft can circle a short leg indefinitely.
+        const double radius=speed/rate;
+        const bool extend=!rotary && distance>260. && distance<2.*radius*std::abs(std::sin(error));
+        const double turn=extend ? 0. : std::clamp(error,-rate*dt,rate*dt);
+        s.heading=std::remainder(s.heading+turn,kTwoPi);
+        const double bank=std::clamp(std::atan2(speed*turn/dt,kStandardGravity),-.68,.68);
+        s.bank_rad+=std::clamp(bank-s.bank_rad,-.3*dt,.3*dt);
+        const Vec3 dir{std::sin(s.heading),std::cos(s.heading),0.};
+        const double target=rotary ? std::min(cruise,std::sqrt(4.*distance)) :
+                            std::min(cruise,std::sqrt(85.*85.+4.*distance));
+        const double step=(speed+std::clamp(target-speed,-3.*dt,2.*dt))*dt;
+        const Vec3 prev=s.position;
+        // A helicopter can brake to a hover. Fixed wing flies through the fix.
+        const bool arrived=distance<=std::max(step,rotary ? 2. : 260.);
+        const Vec3 next=arrived && rotary ? goal : prev+dir*step;
+        const double z=Ground(r,next,clearance).z;
+        const double ahead=Ground(r,next+dir*std::min(distance,12.*speed),clearance).z;
+        const double climb=(rotary ? 6. : 16.)*dt;
+        s.position={next.x,next.y,std::max(z-clearance+50.,prev.z+std::clamp(std::max(z,ahead)-prev.z,-climb,climb))};
+        s.velocity=(s.position-prev)/dt;
+        return arrived;
+    }
+    static void Direct(Sortie& s) {
+        s.route.bypass=false;
+        s.route.review_s=0.;
+    }
+    // The report board changes on the duty cycle. Re-check it without resetting
+    // the actual aircraft position or interrupting the current turn.
+    bool Review(Sortie& s, Vec3 goal, double dt) const {
+        s.route.review_s-=dt;
+        if (s.route.review_s>0.) return true;
+        s.route.review_s=2.;
+        return staff_.Route(s.position,goal,s.route);
+    }
     // Dombas sends an inspection party to the damaged strip. The engineers and
     // material load still travel by road. A rotorcraft uses the apron, never the runway.
     void Shuttle(ScenarioRunner& r, const airwar::AirCampaign& war, Sortie& s, const Field& home, double dt) {
@@ -179,11 +224,24 @@ class FlightLine {
                 s.position = Ground(r,s.entry,std::min(150.,t*5.));
                 if (t >= 30.) Begin(s,P::Ferry);
             } else if (s.phase == P::Ferry) {
-                const double u = std::min(1.,t*60./std::max(1.,Range(s.entry,s.task)));
-                s.position = Ground(r,s.entry+(s.task-s.entry)*u,150.);
-                if (u >= 1.) Begin(s,P::Descend);
+                if ((!Review(s,s.task,dt) || staff_.Danger(s.task) || s.emergency ||
+                     s.fuel*9500.<Range(s.position,home.centre)/60.+180.) && !returning) {
+                    s.field=station;
+                    s.task=home.At(Stand(home,s.bay),225.);
+                    s.reason="Recall inspection";
+                    Direct(s);
+                    return;
+                }
+                if (s.route.bypass) s.reason="Avoid reported traffic";
+                else s.reason=returning ? "Return inspection" : "Inspect damaged strip";
+                if (Steer(r,s,s.route.bypass ? s.route.waypoint : s.task,60.,150.,true,dt)) {
+                    if (!s.route.bypass) Begin(s,P::Descend);
+                    Direct(s);
+                }
+                return;
             } else if (s.phase == P::Descend) {
-                s.position = Ground(r,s.task,std::max(0.,150.-t*5.));
+                s.position = s.entry+(Ground(r,s.task)-s.entry)*std::min(1.,t/30.);
+                s.bank_rad=0.;
                 if (t >= 30.) Begin(s,returning ? P::Refuel : P::Unload);
             }
         }
@@ -550,114 +608,289 @@ class FlightLine {
             rt.launch=true;
         }
     }
-    // Other campaign tasks retain their existing dispatch, loads and timing.
-    // Project the recorded trip into the observer, including ferry destinations.
-    bool Mirror(ScenarioRunner& r, const airwar::AirCampaign& war, Sortie& s, Runtime& rt, double now) {
-        const auto& ac = war.Supply().Rear().Fleet()[static_cast<std::size_t>(s.fleet)];
-        if (ac.duty == Duty::Lost) {
+    // Campaign flights have paid for the scheduled leg, including any load.
+    // Adopt it once. The front office cannot land a flight that is still here.
+    bool AcceptTrip(ScenarioRunner& r, airwar::AirCampaign& war, Sortie& s, Runtime& rt, double now) {
+        const auto& ac=war.Supply().Rear().Fleet()[static_cast<std::size_t>(s.fleet)];
+        const Field* src=FindField(ac.origin);
+        const Field* dst=FindField(ac.field);
+        if (!src || !dst || (!ac.guided && !war.LineAction(s.fleet,Event::Guide))) return false;
+        const auto& frame=r.GetWorld().Frame();
+        const auto project=[&](Vec3 point) {
+            return frame.GeodeticToEnu(LocalFrame(war.Data().theatre.origin).EnuToGeodetic(point));
+        };
+        s.order=AirOrder::Reserve;
+        s.reason=ac.duty==Duty::Ferry ? "Relocating" : ac.duty==Duty::Intercept ? "Duty intercept" :
+                 ac.cargo ? "Supply lift" : "Sector support";
+        s.task=ac.duty==Duty::Ferry ? dst->centre : project(ac.duty==Duty::Support ? war.Truth()[ac.receiver].pos : ac.objective);
+        s.route={};
+        s.route.prepaid_s=3600.*std::max(0.,ac.until_h-std::max(now,ac.departed_h));
+        s.fuel=double(ac.fuel_kg)/ac.tank_kg;
+        s.stores=ac.armed ? 1. : 0.;
+        s.emergency=false;
+        ++s.launches;
+        // A campaign joined in progress has no live history. Seed its first
+        // fix once, or preserve a saved aircraft's actual pose on migration.
+        const double fraction=(now-ac.departed_h)/std::max(1.e-6,ac.until_h-ac.departed_h);
+        if (fraction>.04 || (s.phase!=P::Ready && s.phase!=P::Refuel)) {
+            const bool inbound=ac.duty==Duty::Ferry || fraction>=.5;
+            s.route.leg=inbound ? RemoteLeg::Recover : RemoteLeg::Outbound;
+            if (s.phase==P::Ready || s.phase==P::Refuel) {
+                const auto a=inbound && ac.duty!=Duty::Ferry ? s.task : src->centre;
+                const auto b=inbound ? dst->centre : s.task;
+                const double u=ac.duty==Duty::Ferry ? fraction : 2.*fraction-(inbound ? 1. : 0.);
+                s.position=Ground(r,a+(b-a)*std::clamp(u,0.,1.),ac.Rotary()?150.:1400.);
+                s.heading=std::atan2(b.x-a.x,b.y-a.y);
+                s.velocity={std::sin(s.heading)*Cruise(ac),std::cos(s.heading)*Cruise(ac),0.};
+            }
+            AssignDestination(war,s,rt,ac.field);
+            Begin(s,P::Ferry);
+        } else {
+            if (rt.field.object!=src->object) {
+                AssignDestination(war,s,rt,src->object);
+                s.position=Ground(r,src->At(Stand(*src,s.bay),225.));
+            }
+            s.field=war.Truth()[ac.origin].id;
+            s.route.leg=RemoteLeg::Depart;
+            Begin(s,P::Ready);
+        }
+        return true;
+    }
+    static double Cruise(const airwar::Airframe& ac) {
+        if (ac.Rotary()) return 62.;
+        if (ac.interceptor || ac.type=="su22m3") return 215.;
+        return ac.type=="an2" ? 65. : 135.;
+    }
+    void AssignDestination(const airwar::AirCampaign& war, Sortie& s, Runtime& rt, std::size_t site) {
+        if (rt.field.object==site) return;
+        const auto* dst=FindField(site);
+        if (!dst) return;
+        Assign(rt,*dst);
+        s.field=war.Truth()[site].id;
+        for (int bay=0;bay<dst->capacity;++bay) {
+            bool held=false;
+            for (const auto& t : planes_) if (&t!=&s && t.field==s.field && t.bay==bay && t.phase!=P::Lost) held=true;
+            if (!held) { s.bay=bay; break; }
+        }
+    }
+    void RemoteFlight(ScenarioRunner& r, airwar::AirCampaign& war, Sortie& s, Runtime& rt, double dt) {
+        const auto& ac=war.Supply().Rear().Fleet()[static_cast<std::size_t>(s.fleet)];
+        const auto& f=rt.field;
+        const bool rotary=ac.Rotary();
+        const double x=Stand(f,s.bay);
+        const bool departing=s.route.leg==RemoteLeg::Depart;
+        const double t=s.elapsed+=dt;
+        const auto prev=s.position;
+        const bool open=Open(war,f,ac.type);
+        const auto clear=[&]() {
+            if (rotary) {
+                for (const auto& other : planes_)
+                    if (&other!=&s && other.field==s.field && other.phase==P::Lift) return false;
+                return true;
+            }
+            for (const auto& other : planes_) {
+                if (&other==&s || other.field!=s.field) continue;
+                if (Busy(other.phase) || (departing && (other.phase==P::Stack || other.phase==P::Return)) ||
+                    (!s.emergency && other.emergency && other.phase==P::Stack)) return false;
+            }
+            return true;
+        };
+        const auto park=[&]() {
+            const int remaining=ac.fuel_kg-static_cast<int>(std::round(s.fuel*ac.tank_kg));
+            if (remaining>0) war.LineAction(s.fleet,Event::Burn,remaining);
+            if (!war.LineAction(s.fleet,Event::Park,static_cast<int>(f.object))) return;
+            s.route={};
+            s.reason="Ground service";
+            s.velocity={};
+            s.bank_rad=0.;
+            Begin(s,P::Refuel);
+        };
+        if (s.phase==P::Ready) {
+            if (war.Truth()[f.object].overrun) { war.LineAction(s.fleet,Event::DirectHit); Begin(s,P::Lost); return; }
+            if (!open || (staff_.Danger(f.centre) && t>180.)) { park(); return; }
+            if (staff_.Danger(f.centre) || !clear()) { s.reason="Waiting for departure"; return; }
+            s.reason=ac.cargo ? "Supply lift" : ac.duty==Duty::Ferry ? "Relocating" : "Mission departure";
+            Begin(s,rotary ? P::Lift : P::TaxiOut);
+            return;
+        }
+        if (s.phase!=P::TaxiIn && s.phase!=P::Rollout) {
+            const double extra=std::max(0.,dt-s.route.prepaid_s);
+            s.route.prepaid_s=std::max(0.,s.route.prepaid_s-dt);
+            s.fuel=std::max(0.,s.fuel-extra/(ac.interceptor ? 4200. : 8000.));
+            const int used=ac.fuel_kg-static_cast<int>(std::round(s.fuel*ac.tank_kg));
+            if (used>0 && used>=ac.tank_kg/50)
+                war.LineAction(s.fleet,Event::Burn,used);
+            if (s.fuel<=0. && s.route.prepaid_s<=0.) {
+                war.LineAction(s.fleet,Event::Exhaust);
+                Begin(s,P::Lost);
+                return;
+            }
+        }
+        if (departing && war.Truth()[f.object].overrun && s.phase!=P::Climb && s.phase!=P::Lift) {
+            war.LineAction(s.fleet,Event::DirectHit);
+            Begin(s,P::Lost);
+            return;
+        }
+        if (!departing && s.phase!=P::Rollout && s.phase!=P::TaxiIn) {
+            const bool low=s.route.prepaid_s+s.fuel*(ac.interceptor ? 4200. : 8000.)<Range(s.position,f.centre)/Cruise(ac)+300.;
+            if (!open || (!s.emergency && staff_.Danger(f.centre))) {
+                if (Divert(s,rt,war,open)) {
+                    s.reason="Diverting to "+s.field;
+                    s.route.leg=RemoteLeg::Recover;
+                    Direct(s);
+                    Begin(s,P::Ferry);
+                    return;
+                }
+                if (!open && (s.phase==P::Descend || s.phase==P::Final || s.phase==P::Emergency)) {
+                    s.reason="Go around";
+                    Direct(s);
+                    Begin(s,P::Ferry);
+                    return;
+                }
+            }
+            if (low) s.emergency=true;
+        }
+        switch (s.phase) {
+            case P::TaxiOut: {
+                const double duration=(225.+f.end+x)/10.;
+                if (!open || staff_.Danger(f.centre)) {
+                    s.reason="Departure cancelled";
+                    Begin(s,P::TaxiIn);
+                    s.rejected=true;
+                    s.elapsed=std::max(0.,duration-t+dt);
+                    return;
+                }
+                s.position=Ground(r,Taxi(f,x,t,false));
+                if (t>=duration) Begin(s,P::Takeoff);
+                break;
+            }
+            case P::Takeoff:
+                if (!open) {
+                    Begin(s,P::Rollout);
+                    s.elapsed=(1.-std::sqrt(std::max(0.,1.-2.5*(t-dt)*(t-dt)/(2.*f.end))))*4.*f.end/100.;
+                    return;
+                }
+                s.position=Ground(r,f.At(-f.end+std::min(2.*f.end,2.5*t*t)));
+                if (2.5*t*t>=2.*f.end) Begin(s,P::Climb);
+                break;
+            case P::Climb:
+            case P::Lift:
+                if (rotary) s.position=Ground(r,s.entry,std::min(150.,t*5.));
+                else {
+                    const double speed=std::clamp(Cruise(ac),s.velocity.HorizontalLength()-2.*dt,s.velocity.HorizontalLength()+2.*dt);
+                    s.position=Ground(r,prev+f.axis*(speed*dt),std::min(t,40.)*15.);
+                }
+                if (t>=(rotary ? 30. : 40.)) {
+                    AssignDestination(war,s,rt,ac.field);
+                    s.route.leg=ac.duty==Duty::Ferry ? RemoteLeg::Recover : RemoteLeg::Outbound;
+                    Begin(s,P::Ferry);
+                }
+                break;
+            case P::Ferry:
+            case P::Stack: {
+                const bool outbound=s.route.leg==RemoteLeg::Outbound;
+                const bool approach=s.phase==P::Stack;
+                const auto goal=outbound ? s.task : rotary ? f.At(x,225.) : f.At(-f.end-(approach ? 10000. : 18000.));
+                const bool blocked=outbound && ac.duty==Duty::Support &&
+                    (war.Truth()[ac.receiver].overrun || war.Truth()[ac.receiver].function<=.3 || staff_.Danger(goal));
+                if (outbound && (blocked || s.emergency)) {
+                    s.reason=blocked ? "Support withdrawn" : "Emergency recovery";
+                    s.route.leg=RemoteLeg::Recover;
+                    Direct(s);
+                    return;
+                }
+                if (!Review(s,goal,dt)) {
+                    if (outbound) {
+                        s.reason="Route withdrawn";
+                        s.route.leg=RemoteLeg::Recover;
+                        Direct(s);
+                        return;
+                    }
+                    if (!s.emergency && Divert(s,rt,war,true)) {
+                        s.reason="Route diversion";
+                        Direct(s);
+                        Begin(s,P::Ferry);
+                        return;
+                    }
+                }
+                if (s.route.bypass) s.reason="Avoid reported traffic";
+                else if (outbound) s.reason=ac.cargo ? "Supply lift" : ac.duty==Duty::Intercept ? "Duty intercept" : "Sector support";
+                else if (s.emergency) s.reason="Emergency recovery";
+                else if (s.reason=="Avoid reported traffic") s.reason="Resuming recovery";
+                const auto fix=s.route.bypass ? s.route.waypoint : goal;
+                const double agl=rotary ? 150. : !outbound && Range(prev,goal)<18000. ? 700. : 1500.;
+                if (!Steer(r,s,fix,approach ? 100. : Cruise(ac),agl,rotary,dt)) return;
+                if (s.route.bypass) { Direct(s); return; }
+                Direct(s);
+                if (outbound) {
+                    if (ac.cargo) war.LineAction(s.fleet,Event::Deliver);
+                    s.reason=ac.cargo ? "Cargo returning" : "Task complete";
+                    s.route.leg=RemoteLeg::Recover;
+                } else if (!rotary && !approach) {
+                    Begin(s,P::Stack);
+                } else if (open && clear()) {
+                    s.reason=s.emergency ? "Emergency recovery" : "Cleared to land";
+                    Begin(s,rotary ? P::Descend : s.emergency ? P::Emergency : P::Final);
+                } else {
+                    s.reason="Holding for recovery";
+                    Begin(s,P::Ferry);
+                }
+                return;
+            }
+            case P::Descend:
+                s.position=s.entry+(Ground(r,f.At(x,225.))-s.entry)*std::min(1.,t/30.);
+                if (t>=30.) { park(); return; }
+                break;
+            case P::Emergency:
+            case P::Final: {
+                const double u=std::min(1.,t/(s.emergency ? 80. : 100.));
+                s.position=s.entry+(Ground(r,f.At(-f.end))-s.entry)*u;
+                if (u>=1.) Begin(s,P::Rollout);
+                break;
+            }
+            case P::Rollout: {
+                const double u=std::min(1.,t*100./(4.*f.end));
+                s.position=Ground(r,f.At(f.end*(1.-2.*(1.-u)*(1.-u))));
+                if (u>=1.) Begin(s,P::TaxiIn);
+                break;
+            }
+            case P::TaxiIn:
+                s.position=Ground(r,s.rejected ? Taxi(f,x,(225.+f.end+x)/10.-t,false) : Taxi(f,x,t,true));
+                if (t*10.>=225.+f.end+(s.rejected ? x : -x)) {
+                    s.rejected=false;
+                    park();
+                    return;
+                }
+                break;
+            default: return;
+        }
+        s.bank_rad=0.;
+        s.velocity=(s.position-prev)/dt;
+        if (s.velocity.HorizontalLength()>.1) s.heading=std::atan2(s.velocity.x,s.velocity.y);
+    }
+    bool Mirror(ScenarioRunner& r, airwar::AirCampaign& war, Sortie& s, Runtime& rt, double now, double dt) {
+        const auto& ac=war.Supply().Rear().Fleet()[static_cast<std::size_t>(s.fleet)];
+        if (ac.duty==Duty::Lost) {
             if (Flying(s.phase) && rt.queued) r.RecoverFlight(s.Flight());
             Begin(s,P::Lost);
             return true;
         }
         if (ac.local) return false;
-        if (ac.field != rt.field.object) {
-            const auto* dest = FindField(ac.field);
-            if (!dest) return true;
-            Assign(rt,*dest);
-            s.field = war.Truth()[ac.field].id;
-            for (int bay=0;bay<dest->capacity;++bay) {
-                bool held = false;
-                for (const auto& t : planes_) if (&t != &s && t.field == s.field && t.bay == bay && t.phase != P::Lost) held = true;
-                if (!held) { s.bay = bay; break; }
-            }
-            rt.external = true;
-        }
-        s.fuel = double(ac.fuel_kg)/ac.tank_kg;
-        s.stores = ac.armed ? 1. : 0.;
         if (ac.Flying()) {
-            s.reason = ac.duty==Duty::Ferry ? "Relocating" : ac.duty==Duty::Intercept ? "Duty intercept" :
-                       ac.cargo ? "Supply lift" : "Sector support";
-        }
-        if (!ac.Flying() && !rt.external && ac.duty == Duty::Ready && s.phase == P::Ready) return !rt.launch;
-        const auto& dest = rt.field;
-        const Vec3 stand = dest.At(Stand(dest,s.bay),225.);
-        rt.external = ac.duty != Duty::Ready;
-        if (!ac.Flying()) {
-            s.position = Ground(r,stand);
-            s.velocity = {};
-            s.phase = rt.external ? P::Refuel : P::Ready;
-            s.elapsed = 0.;
+            rt.external=true;
+            if (s.route.leg==RemoteLeg::None && !AcceptTrip(r,war,s,rt,now)) return true;
+            RemoteFlight(r,war,s,rt,dt);
             return true;
         }
-        const auto* origin = FindField(ac.origin);
-        if (!origin) return true;
-        const double duration = std::max(1.,(ac.until_h-ac.departed_h)*3600.);
-        const double t = std::clamp((now-ac.departed_h)*3600.,0.,duration);
-        const double u = t/duration;
-        const auto& frame = r.GetWorld().Frame();
-        Vec3 middle = (origin->centre+dest.centre)*.5;
-        if (ac.duty == Duty::Support) middle = frame.GeodeticToEnu(LocalFrame(war.Data().theatre.origin).EnuToGeodetic(war.Truth()[ac.receiver].pos));
-        if (ac.duty == Duty::Intercept) middle = frame.GeodeticToEnu(LocalFrame(war.Data().theatre.origin).EnuToGeodetic(ac.objective));
-        // Sample the paid campaign trip, including its runway legs. The campaign
-        // owns the departure and arrival clocks even after a mid-flight reload.
-        const double x0 = Stand(*origin,s.bay%origin->capacity);
-        const double x1 = Stand(dest,s.bay);
-        const auto pose = [&](double v,P& phase) {
-            const double height = ac.Rotary() ? 130. : 1600.;
-            const auto lane = [&](Vec3 p,Vec3 q,double frac,double z) {
-                return Ground(r,p+(q-p)*frac,z);
-            };
-            if (ac.Rotary()) {
-                const auto pad = origin->At(x0,225.);
-                if (v < .06) { phase=P::Lift; return Ground(r,pad,height*v/.06); }
-                if (v >= .94) { phase=P::Descend; return Ground(r,stand,height*(1.-v)/.06); }
-                phase=P::Ferry;
-                return v < .5 ? lane(pad,middle,(v-.06)/.44,height) : lane(middle,stand,(v-.5)/.44,height);
-            }
-            if (v < .09) {
-                phase=P::TaxiOut;
-                return Ground(r,Taxi(*origin,x0,v/.09*(225.+origin->end+x0)/10.,false));
-            }
-            if (v < .13) {
-                phase=P::Takeoff;
-                const double roll=(v-.09)/.04;
-                return Ground(r,origin->At(origin->end*(2.*roll*roll-1.)));
-            }
-            const auto climb = origin->At(origin->end+6500.);
-            const auto gate = dest.At(-dest.end-10000.);
-            if (v < .2) {
-                phase=P::Climb;
-                const double frac=(v-.13)/.07;
-                return lane(origin->At(origin->end),climb,frac,height*frac);
-            }
-            if (v < .75) {
-                phase=P::Ferry;
-                return v < .475 ? lane(climb,middle,(v-.2)/.275,height) : lane(middle,gate,(v-.475)/.275,height);
-            }
-            if (!Open(war,dest,ac.type)) {
-                phase=P::Stack;
-                return Ground(r,Circle(dest,gate,(now-ac.departed_h-.75*duration/3600.)*30.,2800.),height);
-            }
-            if (v < .87) {
-                phase=P::Final;
-                const double frac=(v-.75)/.12;
-                return lane(gate,dest.At(-dest.end),frac,height*(1.-frac));
-            }
-            if (v < .91) {
-                phase=P::Rollout;
-                const double roll=(.91-v)/.04;
-                return Ground(r,dest.At(dest.end*(1.-2.*roll*roll)));
-            }
-            phase=P::TaxiIn;
-            return Ground(r,Taxi(dest,x1,(v-.91)/.09*(225.+dest.end-x1)/10.,true));
-        };
-        const Vec3 prev = s.position;
-        const double delta_s = t-s.elapsed;
-        s.position = pose(u,s.phase);
-        s.velocity = delta_s>0. && delta_s<5. ? (s.position-prev)/delta_s : Vec3{};
-        if (s.velocity.HorizontalLength()>.1) s.heading = std::atan2(s.velocity.x,s.velocity.y);
-        if (u >= 1. && s.phase != P::Stack) { s.phase=P::Refuel; s.velocity={}; }
-        s.elapsed = t;
+        if (!rt.external && ac.field==rt.field.object && ac.duty==Duty::Ready && s.phase==P::Ready) return !rt.launch;
+        AssignDestination(war,s,rt,ac.field);
+        s.fuel=double(ac.fuel_kg)/ac.tank_kg;
+        s.stores=ac.armed ? 1. : 0.;
+        rt.external=ac.duty!=Duty::Ready;
+        s.position=Ground(r,rt.field.At(Stand(rt.field,s.bay),225.));
+        s.velocity={};
+        s.emergency=false;
+        Begin(s,rt.external ? P::Refuel : P::Ready);
         return true;
     }
     // Also expose paid campaign flights, ferry legs, departures and recoveries
@@ -840,6 +1073,12 @@ public:
                 if (ac.duty == Duty::Lost) s.phase = P::Lost;
                 Runtime rt;
                 rt.field = *host;
+                // A relocation reserves the destination when dispatched, but a
+                // checkpoint during taxi must restore the departure runway.
+                if (s.route.leg==RemoteLeg::Depart) {
+                    if (const auto* origin=FindField(ac.origin)) rt.field=*origin;
+                }
+                rt.external=ac.guided;
                 rt.field.type = ac.type;
                 rt.field.support = ac.regiment == "fb_regiment";
                 rt.regiment = ac.regiment;
@@ -888,7 +1127,7 @@ public:
             auto& s = planes_[i];
             if (s.phase == P::Lost) continue;
             auto& rt = runtime_[i];
-            if (inventory_ && Mirror(r,war,s,rt,now_h >= 0. ? now_h : war.Now())) continue;
+            if (inventory_ && Mirror(r,war,s,rt,now_h >= 0. ? now_h : war.Now(),dt)) continue;
             const Field& f = rt.field;
             const P before = s.phase;
             if (inventory_ && (s.phase == P::Refuel || s.phase == P::Rearm || s.phase == P::Repair) &&

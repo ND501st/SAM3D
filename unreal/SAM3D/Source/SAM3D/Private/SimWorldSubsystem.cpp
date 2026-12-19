@@ -711,7 +711,7 @@ bool USimWorldSubsystem::StartCampaign(const FString& How, const FString& Seat, 
 		if (FApp::IsUnattended() && FParse::Param(FCommandLine::Get(), TEXT("SimSortieCheck")))
 		{
 			Def.day = 2;
-			Def.start_hour = 10.;
+			Def.start_hour = FParse::Param(FCommandLine::Get(), TEXT("SimRemoteCheck")) ? 9.98 : 10.;
 		}
 #endif
 	}
@@ -3031,6 +3031,8 @@ void USimWorldSubsystem::BuildEntityList(const simcore::World& InWorld, TArray<F
 			S.Rotation.Yaw = HeadingToYawDeg(S.Location, FMath::RadiansToDegrees(Tail.heading));
 			if (Tail.phase == simcore::campaign::SortiePhase::Hold || Tail.phase == simcore::campaign::SortiePhase::Stack)
 				S.Rotation.Roll = 35.;
+			if (Tail.route.leg != simcore::campaign::RemoteLeg::None || Tail.order == simcore::campaign::AirOrder::Inspect)
+				S.Rotation.Roll = FMath::RadiansToDegrees(Tail.bank_rad);
 			using Phase = simcore::campaign::SortiePhase;
 			if (Line.Managed(I) && (Tail.phase == Phase::Refuel || Tail.phase == Phase::Rearm || Tail.phase == Phase::Repair))
 			{

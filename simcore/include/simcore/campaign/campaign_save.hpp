@@ -536,6 +536,10 @@ inline std::string CampaignSaveJson(const CampaignSave& s) {
             auto a = Obj(); Put(a,"x",Num(p.x)); Put(a,"y",Num(p.y)); Put(a,"z",Num(p.z)); Put(v,key,a);
         };
         point("orbit",tail.orbit);
+        Put(v,"bank_rad",Num(tail.bank_rad));
+        Put(v,"remote_leg",Num(static_cast<int>(tail.route.leg)));
+        Put(v,"prepaid_s",Num(tail.route.prepaid_s)); Put(v,"review_s",Num(tail.route.review_s));
+        Put(v,"bypass",Num(tail.route.bypass ? 1 : 0)); point("waypoint",tail.route.waypoint);
         Put(v,"order",Num(static_cast<int>(tail.order))); Put(v,"reason",Str(tail.reason));
         Put(v,"link",Num(static_cast<int>(tail.link))); Put(v,"mate",Num(tail.mate));
         Put(v,"received",Num(tail.received_kg)); Put(v,"leg",Num(tail.leg));
@@ -732,6 +736,12 @@ inline bool LoadCampaignSaveJson(const std::string& text, CampaignSave& out, std
             const auto* a = v.Find(key);
             return a ? Vec3{Num(*a,"x"),Num(*a,"y"),Num(*a,"z")} : Vec3{};
         };
+        s.bank_rad = std::clamp(Num(v,"bank_rad"),-1.,1.);
+        s.route.leg = static_cast<RemoteLeg>(static_cast<int>(std::clamp(Num(v,"remote_leg"),0.,3.)));
+        s.route.prepaid_s = std::max(0.,Num(v,"prepaid_s"));
+        s.route.review_s = std::clamp(Num(v,"review_s"),0.,5.);
+        s.route.bypass = Num(v,"bypass") != 0.;
+        s.route.waypoint = point("waypoint");
         if (v.Find("order")) {
             s.order = static_cast<AirOrder>(static_cast<int>(std::clamp(Num(v,"order"),0.,6.)));
             s.reason = Str(v,"reason");

@@ -470,9 +470,22 @@ void ASimScenarioDirector::Tick(float DeltaSeconds)
 		{
 			const auto& Tails = Session->Sorties().Planes();
 			const bool bPhotographFuel = FParse::Param(FCommandLine::Get(),TEXT("SimFuelCheck"));
+			const bool bRemote = FParse::Param(FCommandLine::Get(), TEXT("SimRemoteCheck"));
 			std::size_t Selected = 0;
+			using Remote = simcore::campaign::RemoteLeg;
+			if (bRemote && RemoteTailIndex < 0)
+			{
+				for (std::size_t I=0; I<Tails.size(); ++I)
+				{
+					if (Tails[I].route.leg == Remote::None) continue;
+					RemoteTailIndex = static_cast<int32>(I);
+					if (Session->Campaign()->Supply().Rear().Fleet()[Tails[I].fleet].cargo) break;
+				}
+			}
+			if (bRemote && RemoteTailIndex >= 0 && static_cast<std::size_t>(RemoteTailIndex)<Tails.size())
+				Selected = static_cast<std::size_t>(RemoteTailIndex);
 			using Link = simcore::campaign::LinkStage;
-			if (bPhotographFuel)
+			if (bPhotographFuel && !bRemote)
 				for (std::size_t I=0; I<Tails.size(); ++I)
 					if (Tails[I].link==Link::Contact || Tails[I].link==Link::Breakaway || Tails[I].link==Link::Join || Tails[I].received_kg>0)
 					{
@@ -482,7 +495,7 @@ void ASimScenarioDirector::Tick(float DeltaSeconds)
 			const auto& Tail = Tails[Selected];
 			const auto* Pilot = Session->Runner().TargetAircraft(Tail.Flight());
 			const int32 Id = Pilot ? Pilot->id : 99000+static_cast<int32>(Selected);
-			const int32 Stage = Selected==0 ? static_cast<int32>(Tail.phase) :
+			const int32 Stage = bRemote ? 100+static_cast<int32>(Tail.route.leg)*30+static_cast<int32>(Tail.phase) : Selected==0 ? static_cast<int32>(Tail.phase) :
 				(Tail.link==Link::Contact ? (Tail.received_kg>=330 ? 32 : 31) : Tail.link==Link::Join ? 30 : Tail.link==Link::Breakaway ? 33 : 34);
 			const FSimEntityState* Pose = Sim->FindEntityStateCached(Id);
 			if (Pose && Pose->bAlive)
@@ -508,7 +521,16 @@ void ASimScenarioDirector::Tick(float DeltaSeconds)
 					(Stage!=31 || Tail.received_kg>=30) && (Stage!=33 || Tail.link_s>1.))
 				{
 					LastSortieStage = Stage;
-					if (Selected!=0) UE_LOG(LogSAM3D,Log,TEXT("FuelCheck stage=%d peer=%d received=%d kg balanced=%d"),Stage,Tail.mate,Tail.received_kg,Session->Campaign()->Supply().Rear().Balanced() ? 1 : 0);
+					if (bRemote)
+					{
+						UE_LOG(LogSAM3D,Log,TEXT("RemoteCheck stage=%d tail=%d bank=%.2f speed=%.1f cargo=%d balanced=%d"),
+							Stage, RemoteTailIndex, Pose->Rotation.Roll, Tail.velocity.HorizontalLength(),
+							Session->Campaign()->Supply().Rear().Fleet()[Tail.fleet].cargo, Session->Campaign()->Supply().Rear().Balanced() ? 1 : 0);
+					}
+					else if (Selected!=0)
+					{
+						UE_LOG(LogSAM3D,Log,TEXT("FuelCheck stage=%d peer=%d received=%d kg balanced=%d"),Stage,Tail.mate,Tail.received_kg,Session->Campaign()->Supply().Rear().Balanced() ? 1 : 0);
+					}
 					UE_LOG(LogSAM3D,Log,TEXT("SortieCheck phase=%d id=%d model=%s gear=%.2f fuel=%.3f"),Stage,Id,*Pose->Model,Pose->GearExtension,Tail.fuel);
 					if (!FParse::Param(FCommandLine::Get(),TEXT("nullrhi")))
 						FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Sortie_%02d.png"),Stage),false,false);
@@ -516,7 +538,7 @@ void ASimScenarioDirector::Tick(float DeltaSeconds)
 			}
 			const auto& Roster = Session->Sorties().Planes();
 			const bool bReleased = Tail.launches > 0 && Tail.phase == simcore::campaign::SortiePhase::Ready;
-			if ((bPhotographFuel ? (LastSortieStage==34 && Tail.elapsed>10.) : (bReleased || Tail.launches>=2)) || Session->Runner().Time()>5300.)
+			if ((bRemote ? (RemoteTailIndex>=0 && Tail.route.leg==Remote::None) : bPhotographFuel ? (LastSortieStage==34 && Tail.elapsed>10.) : (bReleased || Tail.launches>=2)) || Session->Runner().Time()>5300.)
 			{
 				int32 Relief = 0;
 				for (const auto& Other : Roster)

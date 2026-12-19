@@ -41,6 +41,38 @@ public:
         }
         return false;
     }
+    // Use only the controller's delivered picture. Keep an existing dogleg
+    // while it is safe, even if the opposite side becomes marginally shorter.
+    bool Route(Vec3 from, Vec3 goal, SupportRoute& route) const {
+        if (!UnsafeLeg(from,goal)) { route.bypass=false; return true; }
+        if (route.bypass && (route.waypoint-from).HorizontalLength()>1500. &&
+            !UnsafeLeg(from,route.waypoint) && !UnsafeLeg(route.waypoint,goal)) return true;
+        route.bypass=false;
+        Vec3 leg=goal-from;
+        leg.z=0.;
+        const auto axis=leg.Normalized();
+        const Vec3 right{axis.y,-axis.x,0.};
+        double best=leg.Length()+110000.;
+        for (const auto& g : groups_) {
+            Vec3 offset=from-g;
+            offset.z=0.;
+            // Already within the exclusion circle. Fly out before replanning.
+            if (offset.Length()<22000.) {
+                route.waypoint=g+(offset.Length()>1. ? offset.Normalized() : right)*31000.;
+                route.bypass=true;
+                return true;
+            }
+            for (double width : {32000.,48000.,68000.}) for (double side : {-1.,1.}) {
+                const Vec3 turn=g+right*(width*side);
+                const double cost=(turn-from).HorizontalLength()+(turn-goal).HorizontalLength();
+                if (cost>=best || UnsafeLeg(from,turn) || UnsafeLeg(turn,goal)) continue;
+                route.waypoint=turn;
+                route.bypass=true;
+                best=cost;
+            }
+        }
+        return route.bypass;
+    }
     int Groups() const { return static_cast<int>(groups_.size()); }
     bool Alert(const command::OwnAirDef& rules, Vec3 base, double now_s, double taxi_s, int committed, bool night, Vec3& point) const {
         const auto& d = rules.duty;

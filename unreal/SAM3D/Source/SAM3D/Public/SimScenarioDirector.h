@@ -217,6 +217,7 @@ private:
 	/** -SimMenuTest=<folder>, in a mission started from the menu: its first view and its menu photographed, then quit. */
 	TWeakObjectPtr<class ACameraActor> SortieCamera;
 	int32 LastSortieStage = -1;
+	int32 RemoteTailIndex = -1;
 	FString MenuTestFolder;
 	int32 MenuTestStep = 0;
 	float MenuTestWaitFrom = 0.0f;

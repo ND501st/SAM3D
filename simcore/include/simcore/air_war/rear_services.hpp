@@ -31,10 +31,11 @@ struct Depot {
 };
 
 // Mutations from the continuous session are replayed in campaign order.
-enum class LineEvent { Reserve, Depart, Burn, Expend, Divert, Land, Inspect, Fill, Arm, Release, Destroy, Exhaust, Convert, Offload, DirectHit, HaulHit };
+enum class LineEvent { Reserve, Depart, Burn, Expend, Divert, Land, Inspect, Fill, Arm, Release, Destroy, Exhaust, Convert, Offload, DirectHit, HaulHit, Guide, Deliver, Park };
 
 struct Airframe {
     Vec3 objective;
+    bool guided = false; // airborne assignment now stepped by the continuous session
     bool local = false, inspected = false, tanker = false;
     // Fictional Pannonian conversion programme. Only this regiment has receiver kits.
     bool Probe() const { return interceptor && type == "mig23ml"; }
@@ -123,7 +124,35 @@ public:
             f.tanker = true;
             return true;
         }
-        if (action != LineEvent::Reserve && !f.local) return false;
+        // The background scheduler has already charged the trip. The live controller
+        // now owns arrival, so crossing until_h cannot unload or renew this aircraft.
+        if (action == LineEvent::Guide) {
+            if (f.local || f.guided || !f.Flying()) return false;
+            f.guided = true;
+            return true;
+        }
+        if (action == LineEvent::Deliver) {
+            if (!f.guided || !f.cargo || !Open(f.receiver,truth)) return false;
+            nodes_[f.receiver].incoming[Rations] -= f.cargo;
+            book_.delivered[Rations] += MoveGoods(f.cargo,nodes_[f.receiver].stock[Rations],f.cargo);
+            return true;
+        }
+        if (action == LineEvent::Park) {
+            if (!f.guided || (static_cast<std::size_t>(value)!=f.field && static_cast<std::size_t>(value)!=f.origin)) return false;
+            // Cancellation on the ground can leave the flight at a closed origin.
+            f.field = static_cast<std::size_t>(value);
+            // An aborted mission brings its consignment to the actual recovery base.
+            if (f.cargo) {
+                nodes_[f.receiver].incoming[Rations] -= f.cargo;
+                MoveGoods(f.cargo,nodes_[f.field].stock[Rations],f.cargo);
+            }
+            f.guided = false;
+            f.duty = Duty::Service;
+            f.until_h = at_h + 1.;
+            return true;
+        }
+        const bool movement = f.guided && (action == LineEvent::Burn || action == LineEvent::Divert || action == LineEvent::Exhaust);
+        if (action != LineEvent::Reserve && !f.local && !movement) return false;
         auto& stock = nodes_[f.field].stock;
         const bool service = f.duty == Duty::Service && CanUse(f.field,f,truth);
         switch (action) {
@@ -614,6 +643,7 @@ private:
             nodes_[f.receiver].incoming[Rations] -= f.cargo;
             MoveGoods(f.cargo,book_.lost[Rations],f.cargo);
         }
+        f.guided = false;
         f.loss = cause;
         f.duty = Airframe::Duty::Lost;
         MoveGoods(f.fuel_kg, book_.lost[JetKg], f.fuel_kg);
@@ -634,7 +664,7 @@ private:
         std::map<std::size_t, int> parked, serviced;
         for (const auto& f : fleet_) if (f.duty != Airframe::Duty::Lost) ++parked[f.field];
         for (auto& f : fleet_) {
-            if (f.local || f.duty == Airframe::Duty::Lost || f.until_h > hour_) continue;
+            if (f.local || f.guided || f.duty == Airframe::Duty::Lost || f.until_h > hour_) continue;
             if (f.Flying()) {
                 if (f.cargo) {
                     nodes_[f.receiver].incoming[Rations] -= f.cargo;

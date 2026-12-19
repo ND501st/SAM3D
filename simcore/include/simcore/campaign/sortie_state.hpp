@@ -12,7 +12,18 @@ enum class SortiePhase {
 // Preserve the serialized phase numbers. Task and connection are independent of runway phase.
 enum class AirOrder { Reserve, Patrol, Scramble, Support, Inspect, Tanker, Disperse };
 enum class LinkStage { None, Transit, Orbit, Join, Contact, Breakaway };
+// A support assignment accepted from rear services. The time allowance covers
+// the fuel already charged on dispatch. Only additional flying incurs a second debit.
+enum class RemoteLeg { None, Depart, Outbound, Recover };
+struct SupportRoute {
+    RemoteLeg leg = RemoteLeg::None;
+    double prepaid_s = 0., review_s = 0.;
+    Vec3 waypoint;
+    bool bypass = false;
+};
 struct Sortie {
+    SupportRoute route;
+    double bank_rad = 0.;
     AirOrder order = AirOrder::Reserve;
     LinkStage link = LinkStage::None;
     int mate = -1, received_kg = 0, leg = 0;
