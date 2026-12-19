@@ -13,7 +13,7 @@ struct Hull {
     std::string id, owner, regiment, type, cause, attacker;
     std::size_t formation=0;
     int holding=-1, slot=0, reg=-1;
-    Vec3 pos{};
+    Vec3 pos{}, facing{1.,0.,0.};
     HullState state=HullState::Ready;
     double changed=0., fuel=100., ammo=100.;
     bool enemy=false, moving=false, direct=false;

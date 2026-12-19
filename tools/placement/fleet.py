@@ -25,7 +25,7 @@ def fleet_files(source, assets):
     catalog = json.loads((source/'data/scenery/basic_models.json').read_text(encoding='utf-8-sig'))
     models = [m for m in catalog['models']
               if (m['archetype'] in KINDS or m['id'] == 'cp_tent')
-              and m['id'] not in ('locomotive', 'rail_wagon')]
+              and m['id'] not in ('locomotive', 'rail_wagon', 'air_paving', 'air_flight_load', 'air_workshop')]
     if len(models) != 70 or len({m['id'] for m in models}) != len(models):
         raise ValueError('Expected the 70 distinct ground models in basic_models.json')
     paths = []

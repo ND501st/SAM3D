@@ -72,6 +72,49 @@ private:
             }
         }
     }
+    bool dispersed_=true;
+    // Use the same sector and echelon assignments as AssignStations at both U0 and U1.
+    // No random stream or level-of-detail dependent choice of positions.
+    bool CombatPlace(const Formation& f,const Axis* axis,const airwar::LineOfContact& line,
+                     const Hull& v,Vec3& goal,Vec3& facing) const {
+        if (!dispersed_ || line.Empty() || f.spent || f.unit.state==UnitState::Reforming) return false;
+        const bool defending=!v.enemy && f.first_sector>=0;
+        if (!defending && !axis) return false;
+        double lo=defending?line.Sector(static_cast<std::size_t>(f.first_sector)).from_m:axis->along_m-axis->half_width_m;
+        double hi=defending?line.Sector(static_cast<std::size_t>(f.last_sector)).to_m:axis->along_m+axis->half_width_m;
+        const Regiment* reg=v.reg>=0?&regs_[static_cast<std::size_t>(v.reg)]:nullptr;
+        if (reg && reg->relief_for>=0) return false;
+        if (reg && reg->first) {
+            int ordinal=0, count=0;
+            for (int j=f.first_regiment;j<f.first_regiment+f.regiment_count;++j)
+                if (regs_[static_cast<std::size_t>(j)].first) {++count;if (j<v.reg) ++ordinal;}
+            const double width=(hi-lo)/std::max(1,count);
+            lo+=ordinal*width;hi=lo+width;
+        }
+        // Stable blocks of ten. Separate the small groups within each assigned sector.
+        const unsigned slot=static_cast<unsigned>(v.slot);
+        const unsigned seed=static_cast<unsigned>(v.formation+1)*2654435761u;
+        const auto fraction=[](unsigned x) {
+            x^=x>>16;x*=0x7feb352du;x^=x>>15;x*=0x846ca68bu;x^=x>>16;
+            return double(x&65535u)/65536.;
+        };
+        const unsigned group=slot/10u;
+        const double centre=std::fmod(fraction(seed)+group*.61803398875,1.);
+        const double span=std::min(500.,(hi-lo)*.15);
+        const double station=std::clamp(lo+span*.5+centre*(hi-lo-span)+
+            ((slot%10u)+.2+.6*fraction(seed+slot+7u)-5.)*.1*span,0.,line.Length());
+        const bool rear=f.second || f.role==DeployRole::SecondEchelon || (reg && !reg->first);
+        const bool guns=(reg && reg->support) || f.role==DeployRole::Support ||
+            v.type=="d30" || v.type=="bm21" || v.type=="2s1" || v.type=="2s3" ||
+            v.type=="m109" || v.type=="m110" || v.type=="mlrs";
+        const double band=v.holding<0?.74:guns?.49:rear?.27:0.;
+        const double back=band*kSecondEchelonDepthM+kFirstEchelonDepthM*
+            (.08+.76*fraction(seed+group+31u)+.14*fraction(seed+slot+173u));
+        const double edge=defending?line.Offset(station):axis->depth_m;
+        facing=line.InwardNormal(station)*(v.enemy?1.:-1.);
+        goal=line.PointAt(station)+line.InwardNormal(station)*edge-facing*back;
+        return true;
+    }
     void DeployFleet(std::size_t fi,const airwar::LineOfContact& line,bool initial) {
         const auto& f=forms_[fi];
         const bool ours=f.unit.side==Side::Ours;
@@ -80,6 +123,13 @@ private:
             const auto& members=ours?x.defenders:x.first;
             if (std::find(members.begin(),members.end(),static_cast<int>(fi))!=members.end() &&
                 !(x.raid && x.status==AxisStatus::Waiting)) {axis=&x;break;}
+        }
+        if (dispersed_) {
+            const int assigned=ours?f.task_axis:f.axis;
+            if (assigned>=0 && static_cast<std::size_t>(assigned)<axes_.size()) {
+                const auto& x=axes_[static_cast<std::size_t>(assigned)];
+                if (!x.raid || x.status!=AxisStatus::Waiting) axis=&x;
+            }
         }
         const bool column=f.unit.state==UnitState::March;
         for (auto& v:hulls_[fi]) {
@@ -97,8 +147,9 @@ private:
                 if (r.pos.HorizontalLength()>1.) base=r.pos;
             }
             const Vec3 along{-depth.y,depth.x,0.};
-            const auto goal=column?base-depth*(35.*slot):
+            auto goal=column?base-depth*(35.*slot):
                 base+along*((slot%31-15)*45.+(fi%5)*7.)+depth*((slot/31)*65.+(fi%7)*7.);
+            if (!column) CombatPlace(f,axis,line,v,goal,v.facing);
             if (!initial && axis && !column && v.holding>=0 &&
                 (axis->status==AxisStatus::Attacking || axis->status==AxisStatus::Counterattacked))
                 v.ammo=std::max(0.,v.ammo-2.);
@@ -113,8 +164,9 @@ private:
         }
     }
 public:
-    void StartVehicles(const airwar::LineOfContact& line) {
+    void StartVehicles(const airwar::LineOfContact& line,bool dispersed=true) {
         if (!hulls_.empty()) return;
+        dispersed_=dispersed;
         hulls_.resize(forms_.size());
         for (std::size_t i=0;i<forms_.size();++i) {
             Muster(i);DeployFleet(i,line,true);Reconcile(i);

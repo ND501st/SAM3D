@@ -148,7 +148,7 @@ inline std::vector<U2Unit> U2Near(const GroundWar& w, const airwar::LineOfContac
             u.id=v.id;u.regiment=v.regiment.empty()?v.owner:v.regiment;u.reg=v.reg;
             u.side=v.enemy?Side::Enemy:Side::Ours;
             u.type=v.type;u.model=U2Model(v.type,u.side,d.faction,our_types);
-            u.place=v.pos;u.along={1.,0.,0.};
+            u.place=v.pos;u.along=v.facing;
             u.kind=v.state==HullState::Lost?"wreck":v.state==HullState::Workshop?"workshop":
                    v.state==HullState::Disabled?"disabled":v.state==HullState::Damaged?"damaged":
                    v.holding<0?"transport":"combat_vehicle";
@@ -302,7 +302,7 @@ public:
                 }
                 if (m->state==nav::MoverState::BrokenDown) m->state=nav::MoverState::Arrived;
             }
-            if (std::hypot(u.place.x - h->place.x, u.place.y - h->place.y) <= kMoveM) continue;
+            if (std::hypot(u.place.x - h->place.x, u.place.y - h->place.y) <= (m->IsHull()?15.:kMoveM)) continue;
             h->place = u.place;
             March(*m, nav, u.place, t_s, night);
         }

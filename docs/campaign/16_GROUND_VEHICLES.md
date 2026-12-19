@@ -36,3 +36,36 @@ return to service, permanent destruction and replay. Use test_ground_levels
 with the F5.2 filter for local mission checks. Build a review with NATO and
 Warsaw Pact ground recordings first and run node tools/review/ground.cjs
 against the HTML to check the roster, selected marker, loss time and rewind.
+
+## Frontage and visual assets
+
+New campaigns use the sector limits, axis widths and current first-echelon
+membership described in [Ground War section 3](../fronts/03_GROUND_WAR.md).
+The existing game tables supply the frontage. The sector may be wider than
+the nominal frontage for a thin screen. Each forward regiment occupies a
+share of the sector. The opposing force uses its assigned axis. The existing
+3 km and 12 km depth scales bound the bands for forward groups, reserves,
+artillery and transport. The exact spacing within a group, depth fractions
+and grouping of ten consecutive slots are gameplay estimates. They are
+independent of camera distance and consume no campaign random numbers.
+
+Positions follow the local line normal. Surviving vehicles move towards
+their assigned points subject to fuel and march speed. Wrecks stay in place.
+Unassigned rear units retain their assembly layout. This does not select
+individual covered positions or perform obstacle avoidance. Local sessions
+update hull destinations after a 15 m change. A save without dispersed_fleets
+retains the previous strategic vehicle placement.
+
+Install an existing fleet export with the command below from the project root.
+The source should have build/placement/runtime and unreal/SAM3D/Content/Fleet.
+The installer checks the 70 models against the catalogue before copying.
+Generated assets are local build inputs. Keep them with the staged game.
+
+    python tools/install_fleet.py PATH_TO_FLEET_EXPORT
+    python tools/placement/fleet.py
+
+The Unreal vehicle actors use the existing fleet body component. Wheel
+rotation and track links respond to travelled distance where the model has
+those joints. Site equipment retains its existing controls. Railway stock
+and airfield service props use separate artwork. The engine can still use
+the basic shapes if an export is absent.

@@ -368,6 +368,18 @@ SC_TEST("ground vehicles: divisional inventory, local identity, supplies, repair
         if (v.type=="t55" && v.Operational()) tank=&v;
     }
     SC_EXPECT(enemy>0 && tank!=nullptr);
+    double widest=0.;
+    for (const auto& fleet:g->MotorPool()) {
+        if (fleet.empty()) continue;
+        const auto& f=g->Formations()[fleet.front().formation];
+        if (f.first_sector<0 || f.unit.side!=Side::Ours) continue;
+        for (const auto& v:fleet) {
+            SC_EXPECT(std::abs(v.facing.HorizontalLength()-1.)<1e-6);
+            widest=std::max(widest,(v.pos-fleet.front().pos).HorizontalLength());
+        }
+    }
+    std::printf("    Maximum deployed separation %.1f km\n",widest/1000.);
+    SC_EXPECT(widest>3000.);
     SC_EXPECT(counts["t55"]==156 && counts["bmp1"]==93 && counts["btr60"]==93);
     SC_EXPECT(counts["ural_truck"]==116);
     if (!tank) return;

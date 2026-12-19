@@ -81,6 +81,7 @@ for k,v in {'':'BASE_COLOR',**props}.items():
     if not mel.connect_material_property(node,k,getattr(u.MaterialProperty,'MP_'+v)):
         raise ValueError(v)
 mel.layout_material_expressions(mat)
+mel.set_base_material_usage(mat,u.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES,True)
 mel.recompile_material(mat)
 if not lib.save_loaded_asset(mat,False):
     raise RuntimeError(path)
