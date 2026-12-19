@@ -285,9 +285,29 @@ SC_TEST("Continuous friendly duty uses the same roster with and without recordin
     const auto& rear=campaign->Supply().Rear();
     SC_EXPECT(rear.Sorties()>=2 && rear.Balanced());
     const auto saved=SaveCampaignJson(*campaign,theatre,kReviewFaction);
+    SC_EXPECT(campaign->Ground()!=nullptr);
+    if (campaign->Ground()) {
+        auto battle=std::make_unique<groundwar::GroundWar>(*campaign->Ground());
+        bool exercised=false;
+        for (const auto& axis:battle->Axes()) {
+            for (int index:axis.defenders) {
+                const auto n=static_cast<std::size_t>(index);
+                const double prior=battle->Formations()[n].unit.cohesion;
+                SC_EXPECT(!battle->FriendlySupportHit(-1,index));
+                if (!battle->FriendlySupportHit(axis.sector,index)) continue;
+                SC_EXPECT(battle->Formations()[n].unit.cohesion<prior);
+                for (std::size_t k=0;k<battle->Formations().size();++k)
+                    if (k!=n) SC_EXPECT(battle->Formations()[k].unit.cohesion==campaign->Ground()->Formations()[k].unit.cohesion);
+                exercised=true;
+                break;
+            }
+            if (exercised) break;
+        }
+        SC_EXPECT(exercised);
+    }
     auto copy=std::make_unique<AirCampaign>();
     SC_EXPECT(LoadCampaignJson(saved,data,*copy,&error));
-    SC_EXPECT(copy->Data().continuous_duty && copy->Data().sector_reports && copy->Data().field_perception);
+    SC_EXPECT(copy->Data().continuous_duty && copy->Data().sector_reports && copy->Data().field_perception && copy->Data().visual_errors);
     for (auto* game:{campaign.get(),copy.get()}) {
         while (game->Advance(8.)) game->SkipPlayerMission();
         SC_EXPECT(game->Supply().Rear().Balanced());
@@ -325,6 +345,29 @@ SC_TEST("Continuous friendly duty uses the same roster with and without recordin
     input.close();
     std::filesystem::remove(file);
 }
+SC_TEST("review: recognition errors persist until a clearer look or a fresh encounter") {
+    using command::RecognitionRisk;
+    using command::VisualLevel;
+    using command::UncertainReleaseChance;
+    const double choice=UncertainReleaseChance(VisualLevel::Detected,3600.,1.,false);
+    SC_EXPECT(choice>0. && choice<1.);
+    SC_EXPECT(UncertainReleaseChance(VisualLevel::Detected,3600.,1.,true)<choice);
+    SC_EXPECT(UncertainReleaseChance(VisualLevel::Detected,5500.,1.,false)<choice);
+    SC_EXPECT(UncertainReleaseChance(VisualLevel::None,7000.,1.,false)==0.);
+    SC_EXPECT(UncertainReleaseChance(VisualLevel::Identified,700.,1.,false)==0.);
+    const double close=RecognitionRisk(700.,false,1.,false);
+    const double front=RecognitionRisk(700.,false,1.,true);
+    const double edge=RecognitionRisk(3000.,false,1.,true);
+    SC_EXPECT(0.<close && close<front && front<edge && edge<1.);
+    SC_EXPECT(RecognitionRisk(700.,false,.5,true)>front);
+    command::VisualAssessment contact;
+    SC_EXPECT(contact.Update(1,edge,.12));
+    SC_EXPECT(contact.Update(2,edge,.99));
+    SC_EXPECT(!contact.Update(3,front,.01));
+    SC_EXPECT(contact.Update(5,front,.01));
+    SC_EXPECT(!contact.Update(8,edge,.99));
+}
+
 SC_TEST("review: visual detection precedes classification and voice drops beyond the horizon") {
     using command::VisualLook;
     using command::VisualLevel;

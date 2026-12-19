@@ -37,11 +37,40 @@ inline VisualLevel VisualLook(double slant_m,bool aircraft,double visibility) {
     if (slant_m>limit || visibility<=0.) return VisualLevel::None;
     return slant_m<=limit*.48?VisualLevel::Identified:VisualLevel::Detected;
 }
+// Fictional gameplay priors. Only applied after the recognition gate.
+// One keyed draw persists through an encounter. A clearer look can correct
+// the assessment without rerolling every time the recorder takes a sample.
+inline double RecognitionRisk(double range_m,bool aircraft,double visibility,bool contested) {
+    const double reach=(aircraft?9500.:6500.)*.48*std::max(.01,visibility);
+    const double edge=std::clamp(range_m/reach,0.,1.);
+    return std::clamp(.02+.14*edge*edge+.12*(1.-visibility)+(contested?.04:0.),0.,.35);
+}
+// One decision per pass, independent of the recognition draw. Only
+// unclassified movement is eligible. No blind release or known friend.
+inline double UncertainReleaseChance(VisualLevel level,double range_m,double visibility,bool friend_seen) {
+    if (level!=VisualLevel::Detected || visibility<=0.) return 0.;
+    const double clarity=std::clamp((1.-range_m/(6500.*visibility))/.52,0.,1.);
+    return (.10+.45*clarity)*visibility*(friend_seen?.4:1.);
+}
+struct VisualAssessment {
+    int last=-2;
+    double roll=0.;
+    bool mistaken=false;
+    bool Update(int tick,double chance,double draw) {
+        if (tick>last+1) roll=draw;
+        last=tick;
+        mistaken=roll<chance;
+        return mistaken;
+    }
+};
 struct VisualReport {
     std::string observer,subject,label;
     Vec3 estimate;
     double observed;
     bool enemy,aircraft,identified;
+    bool assessed_friendly=false, error=false, correction=false;
+    double risk=0.;
+    std::string actual{};
 };
 
 // Same effective-earth convention as the campaign's abstract radio.

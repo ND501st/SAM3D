@@ -211,6 +211,10 @@ $('ownFlight').onclick=()=>{
   if(!e)return;
   disabled.delete('own');disabled.delete('fleet');
   if(views.size)views.add('air');
+  if(e[2]==='sightings'||e[2]==='operations'){
+    for(const key of [e[2],'sensors','sense/eye','contacts','enemy','formations'])disabled.delete(key);
+    if(views.size)views.add('ground');
+  }
   if(e.visualRole){
     for(const key of ['sensors','sense/eye','contacts','enemy','formations'])disabled.delete(key);
     if(views.size)views.add('ground');
@@ -223,6 +227,12 @@ $('ownFlight').onclick=()=>{
   paintViews();filterPanel();showEvent(e);
 };
 function dutyRole(e){
+  if(e[2]==='sightings'){
+    if(e[4]==='Misidentification')return 'Misidentifications';
+    if(e[4]==='Identification corrected')return 'Corrected IDs';
+    if(e[4].startsWith('Uncertain CAS · '))return 'Uncertain CAS';
+  }
+  if(e[2]==='operations'&&e[4]==='Friendly fire · CAS')return 'Friendly fire';
   if(e[2]==='intercepts'&&e[4].startsWith('Voice intercept · '))return 'Voice intercepts';
   if(e[2]==='radio'){
     if(e[4].startsWith('No copy · '))return 'Missed calls';
@@ -661,6 +671,12 @@ function details(){
   if(e){
     el('h4',box,caption(e[2])+'    '+clock(e[1]));
     if(e[11])el('div',box,signalText(e),'detail mint');
+    if(!knownView()&&['Misidentifications','Corrected IDs','Uncertain CAS','Friendly fire'].includes(dutyRole(e))){
+      el('small',box,'Objective target · '+(log.objects.get(e[6])?.name||e[6]));
+      for(const peer of log.events)if(peer!==e&&peer[1]===e[1]&&peer[3]===e[3]&&peer[6]===e[6]&&
+        ['Misidentification','Friendly fire · CAS','Ground support · CAS','Uncertain CAS · Engage'].includes(peer[4]))
+        button(box,peer[4],()=>showEvent(peer));
+    }
     if(!knownView()&&e.radarReport){
       const r=e.radarReport;
       button(box,'Radar report · '+clock(r[1])+' · '+(log.objects.get(r[3])?.name||r[3]),()=>showEvent(r));

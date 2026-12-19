@@ -22,7 +22,7 @@ def write_sensors(rows, path, names, intervals, end):
                        (last[20] / 1000) % 360 if len(last) == 21 else None, last[16]])
 
 
-def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, voice=None):
+def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, voice=None, recognition=None):
     members, terminal = {}, {}
     positions = {}
     friendly, moving = {}, set()
@@ -106,6 +106,12 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
                     if any(len(ep) != 4 for ep in [src, dst, listener]) or duration < 0:
                         raise ValueError(f'line {n} has invalid endpoints')
                 category = value[2]
+                if category in ('operations','sightings') and value[4] in (
+                        'Misidentification', 'Identification corrected', 'Uncertain CAS · Engage',
+                        'Uncertain CAS · Hold', 'Friendly fire · CAS', 'Ground support · CAS'):
+                    intelligence[value[4]] += 1
+                    if recognition:
+                        recognition.writerow([path.name,value[1],value[3],value[6],value[4],value[5],*value[7:10]])
                 if category in ('radio', 'intercepts') and len(value) == 12:
                     if voice:
                         voice.writerow([path.name, value[1], category, value[3], value[6], listener[0],
@@ -250,9 +256,10 @@ def main():
     parser.add_argument('--damage', type=Path, help='Non-terminal damage events, separate from losses')
     parser.add_argument('--duty', type=Path, help='Pannonian sortie event log by roster tail')
     parser.add_argument('--voice', type=Path, help='Objective transmissions and intercepted words with separate endpoints')
+    parser.add_argument('--recognition', type=Path, help='Objective identification errors, uncertain decisions and support effects')
     args = parser.parse_args()
     reserved = {p.resolve() for p in args.logs}
-    for output in (args.csv, args.sensors, args.aircraft, args.damage, args.duty, args.voice):
+    for output in (args.csv, args.sensors, args.aircraft, args.damage, args.duty, args.voice, args.recognition):
         if not output:
             continue
         if output.suffix.lower() != '.csv' or output.resolve() in reserved:
@@ -277,8 +284,10 @@ def main():
         voice = writer(args.voice, ['recording','elapsed_ms','event','from','to','listener','title','message',
                                     'source_e','source_n','source_z','destination_e','destination_n','destination_z',
                                     'listener_e','listener_n','listener_z'])
+        recognition = writer(args.recognition, ['recording','elapsed_ms','observer','objective_subject','event',
+                                                'details','east_m','north_m','height_m'])
         for path in args.logs:
-            print(json.dumps(audit(path, losses, contacts, aircraft, damage, duty, voice), ensure_ascii=False))
+            print(json.dumps(audit(path, losses, contacts, aircraft, damage, duty, voice, recognition), ensure_ascii=False))
 
 
 if __name__ == '__main__':

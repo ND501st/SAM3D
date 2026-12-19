@@ -547,12 +547,27 @@ public:
             Signal(m.time,"intercepts",m.from,m.to,"Voice intercept · "+m.title,m.fragment,
                    {m.from,&m.origin},{m.to,&m.destination},{m.listener,&m.receiver});
     }
+    void SupportDecision(double h,const std::string& pilot,const std::string& target,
+                         double chance,bool engage,const Vec3& at) override {
+        if (!closed_) Event(h,"sightings",pilot,engage?"Uncertain CAS · Engage":"Uncertain CAS · Hold",
+            "Ground movement · affiliation unknown\nEngagement probability "+N(100.*chance)+"%",target,&at);
+    }
+    void SupportImpact(double h,const std::string& pilot,const std::string& target,const Vec3& at,bool friendly) override {
+        if (closed_) return;
+        Event(h,"operations",pilot,friendly?"Friendly fire · CAS":"Ground support · CAS",
+              "Forward elements · "+target+"\nCohesion reduced · no individual loss inferred",target,&at);
+    }
     void VisualContact(double h,const command::VisualReport& v,bool relayed) override {
         if (closed_) return;
         const auto key=(relayed?"relay/":"eye/")+v.observer+"/"+v.subject;
-        ContactAt(h,key,v.enemy?"enemy":"own",v.subject,v.aircraft?"air":"formations",v.enemy?"own":"enemy",
+        const auto side=v.assessed_friendly?!v.enemy:v.enemy;
+        if (!relayed && (v.error || v.correction))
+            Event(h,"sightings",v.observer,v.error?"Misidentification":"Identification corrected",
+                  "Reported · "+v.label+"\nActual · "+v.actual+"\nError probability "+N(100.*v.risk)+"%",
+                  v.subject,&v.estimate);
+        ContactAt(h,key,v.enemy?"enemy":"own",v.subject,v.aircraft?"air":"formations",side?"own":"enemy",
             v.label,v.observer,v.observed,relayed?"Visual report":v.identified?"Identified":"Detected",
-            &v.estimate,v.identified?250.:1000.,v.identified?.8:.45,
+            &v.estimate,v.identified?250.:1000.,v.identified?(v.risk>0.?1.-v.risk:.8):.45,
             (relayed?"Relayed by radio · ":"Visual · ")+v.label,relayed?"staff":"local",
             relayed?"":v.observer,relayed?"":"eye");
         air_expiry_[key]=h+(relayed?180.:30.)/3600.;

@@ -775,6 +775,29 @@ public:
             auto& f = forms_[i];
             if (identified>=0 && i!=static_cast<std::size_t>(identified)) continue;
             if (f.unit.side != Side::Enemy || f.spent || f.second || SectorOfFormation(i) != sector) continue;
+            return DisruptFormation(i);
+        }
+        return false;
+    }
+    // Axis membership locates the screen. A parent may still be in
+    // reserve while its first-echelon regiments hold the line.
+    static bool ForwardDefender(const Formation& f) {
+        return f.unit.side==Side::Ours && !f.spent &&
+               (f.unit.state==UnitState::InLine || f.unit.state==UnitState::Reserve);
+    }
+    // A mistaken attack affects only the selected forward defender.
+    bool FriendlySupportHit(int sector,int identified) {
+        if (sector<0 || identified<0 || static_cast<std::size_t>(identified)>=forms_.size()) return false;
+        const auto& f=forms_[static_cast<std::size_t>(identified)];
+        if (!ForwardDefender(f)) return false;
+        for (const auto& x:axes_) if (x.sector==sector &&
+            std::find(x.defenders.begin(),x.defenders.end(),identified)!=x.defenders.end())
+            return DisruptFormation(static_cast<std::size_t>(identified));
+        return false;
+    }
+private:
+    bool DisruptFormation(std::size_t i) {
+            auto& f=forms_[i];
             constexpr double disruption = .01;
             f.unit.cohesion = std::max(0.,f.unit.cohesion-disruption);
             for (int n=0; n<f.regiment_count; ++n) {
@@ -782,9 +805,8 @@ public:
                 r.cohesion = std::max(0.,r.cohesion-disruption);
             }
             return true;
-        }
-        return false;
     }
+public:
     const std::vector<Formation>& Formations() const { return forms_; }
     const std::vector<Axis>& Axes() const { return axes_; }
     const std::vector<GroundCommander>& Commanders() const { return cmdrs_; }

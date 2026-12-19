@@ -597,8 +597,9 @@ and warning radar crews look for those flights. Opposing formations can see
 Pannonian aircraft from their recorded ground positions. A formation's
 forward elements may be kilometres away from its map anchor. Their position
 comes from the ground battle's advance along the axis. The pilot navigates by
-the latest reported depth or the sector estimate. Choose **No visual ID** to jump to aborted passes. A support crew which cannot
-identify forward elements at arrival retains its stores. Identification here
+the latest reported depth or the sector estimate. Choose **No visual ID** to jump to aborted passes. In recordings made
+before probabilistic recognition, a support crew which cannot identify
+forward elements at arrival retains its stores. Identification here
 does not mean reading a vehicle serial or determining individual damage.
 
 **Visual reports** shows pilot calls to the nearest available relay or
@@ -630,3 +631,48 @@ controllers, radar control and airborne warning posts, and the broken
 text approximation are game estimates. No terrain occlusion, cockpit
 blind spots, voice audio, language interpretation or tactical frequency
 matching is inferred. Old saves preserve the earlier model.
+
+## Recognition and close support
+
+New strategic campaigns distinguish the observer's assessment from the
+actual object. All numbers here are fictional balancing assumptions.
+Older saves without visual_errors replay with their previous decisions.
+
+* **Misidentifications** jumps to an erroneous assessment. The objective
+  inspector displays both labels and the probability for that look.
+  Aircrews and observers can confuse helicopters with fixed-wing aircraft.
+  A pilot can misjudge the affiliation of ground troops in either direction.
+  Local plots, radio calls and relayed plots use the assessment. A new
+  **Corrected IDs** entry marks a correction on a subsequent look.
+* **Uncertain CAS** shows a decision and its engagement probability.
+  An armed pilot needs a current request and an available command post.
+  The pilot prefers the nearest visually assessed opponent in the assigned
+  sector. If the only candidates are unclassified movement, there is one
+  decision on the nearest such contact. A pilot who sees neither movement
+  nor an opponent returns armed. A recognised friendly is excluded.
+* **Friendly fire** links an actual friendly hit to the relevant decision
+  or erroneous identification at the same time. The reverse link also
+  appears in the objective inspector. These entries appear only when
+  present. The simulated effect is disruption to the selected formation
+  and its component regiments, with the same expenditure and cohesion
+  penalty used for opposing units. No personnel or equipment losses are
+  inferred. The original pilot call leaves the effect unconfirmed.
+* Use --recognition recognition.csv to export the objective evidence.
+  Multiple looks can record the same mistake. Count release or impact
+  rows separately from assessments.
+
+The probability of error starts at 2 percent. It increases by up to 14
+percentage points with squared distance relative to the recognition limit,
+by up to 12 points as visibility degrades, and by 4 points for forward
+elements. A keyed draw belongs to the observer, subject and encounter.
+Consecutive classified looks use the same draw against the current risk.
+The model represents one active formation on each side of an axis, with
+the defending screen 600 metres inside the front. This is a proxy for
+forward troops, separate from the formation's rear anchor.
+
+For unclassified movement, the base willingness to engage ranges from 10
+percent at the detection boundary to 55 percent near recognition distance.
+Multiply by current visibility, and by 0.4 if friendly troops are recognised
+nearby in the sector. This decision uses a different draw from recognition.
+A friendly hit can follow a mistaken hostile assessment or a decision to
+release against unclassified movement.

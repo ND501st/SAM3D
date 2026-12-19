@@ -1,5 +1,5 @@
 // node tools/review/fleet.cjs viewer.html
-// Fixture order: two visual campaigns, two signals campaigns, two continuous campaigns, two live sessions and two legacy strategic campaigns.
+// Fixture order: two recognition campaigns, two visual campaigns, two signals campaigns, two continuous campaigns, two live sessions and two legacy strategic campaigns.
 const {chromium}=require('playwright');
 const {pathToFileURL}=require('node:url');
 const assert=require('node:assert/strict');
@@ -10,12 +10,28 @@ const assert=require('node:assert/strict');
  const errors=[];
  p.on('pageerror',e=>errors.push(e.message));
  await p.goto(pathToFileURL(process.argv[2]).href);
- for(let i=0;i<10;i++){
+ for(let i=0;i<12;i++){
  if(i)await p.selectOption('#runs',String(i));
  await p.waitForFunction(i=>$('intro').hidden&&log.index===i,i);
- if(i<8)assert(await p.evaluate(()=>selected.startsWith('tail/')&&follow&&sample(log.objects.get(selected))[6]==='CAP'));
- if(i>=8)assert(await p.evaluate(()=>follow&&sample(log.objects.get(selected))[6]==='Intercept'));
+ if(i<10)assert(await p.evaluate(()=>selected.startsWith('tail/')&&follow&&sample(log.objects.get(selected))[6]==='CAP'));
+ if(i>=10)assert(await p.evaluate(()=>follow&&sample(log.objects.get(selected))[6]==='Intercept'));
  if(i<2){
+   await p.selectOption('#ownRole','Misidentifications');
+   await p.click('#ownFlight');
+   assert(await p.evaluate(()=>{
+     const e=focusEvent,view=projection(e[3]);
+     return e[4]==='Misidentification'&&e[5].includes('Error probability')&&
+       !view.events.some(m=>m[4]==='Misidentification'||m[5]?.includes('Actual · '))&&
+       view.tracks.some(t=>t.states.some(s=>s[1]===e[1]&&s[11][4]===e[6]&&e[5].startsWith('Reported · '+s[11][7]+'\n')));
+   }));
+   for(const role of ['Friendly fire','Uncertain CAS','Corrected IDs']){
+     if(!await p.evaluate(role=>log.events.some(e=>dutyRole(e)===role),role))continue;
+     await p.selectOption('#ownRole',role);
+     await p.click('#ownFlight');
+     assert(await p.evaluate(role=>dutyRole(focusEvent)===role&&$('summary').textContent.includes('Objective target'),role));
+   }
+ }
+ if(i<4){
    for(const role of ['Pilot sightings','Ground sightings','Voice intercepts','Missed calls','No visual ID']){
      await p.selectOption('#ownRole',role);
      await p.click('#ownFlight');
@@ -33,7 +49,7 @@ const assert=require('node:assert/strict');
      },role),role);
    }
  }
- if(i<4){
+ if(i<6){
    await p.selectOption('#ownRole','Ground control');
    await p.click('#ownFlight');
    assert(await p.evaluate(()=>{
@@ -45,7 +61,7 @@ const assert=require('node:assert/strict');
        !projection('enemy').publicEvents.some(m=>m[2]==='radio'&&m[5].includes(e[5]));
    }));
  }
- if(i<6){
+ if(i<8){
    for(const role of ['CAS','CAS pass','Vector','Intercept']){
      await p.selectOption('#ownRole',role);
      await p.click('#ownFlight');
@@ -70,8 +86,8 @@ const assert=require('node:assert/strict');
  });
  console.log(result);assert(result[0].startsWith('tail/'));assert(result[2]);
  }
- await p.selectOption('#runs','10');
- await p.waitForFunction(()=>$('intro').hidden&&log.index===10,null,{timeout:60000});
+ await p.selectOption('#runs','12');
+ await p.waitForFunction(()=>$('intro').hidden&&log.index===12,null,{timeout:60000});
  const release=await p.evaluate(()=>{
    const strike=log.events.find(e=>e[2]==='missiles'&&e[4].includes('fab250')&&e[5]==='soltvar_airbase-1/1'&&e[1]===62505600);
    if(!strike)return null;
@@ -82,6 +98,31 @@ const assert=require('node:assert/strict');
  });
  console.log('CAS release',release);
  assert(release&&release[0]==='Support'&&release[1]==='soltvar_airbase-1/1'&&release[2]<300);
+ // The separate seed 8 check contains an uncertain release at 07:20:30 elapsed.
+ await p.selectOption('#runs','14');
+ await p.waitForFunction(()=>$('intro').hidden&&log.index===14);
+ assert(await p.evaluate(()=>{
+   const e=log.events.find(e=>e[4]==='Uncertain CAS · Engage');
+   if(!e)return false;
+   showEvent(e);
+   return $('summary').textContent.includes('Engagement probability')&&
+     log.events.some(r=>r[1]===e[1]&&r[3]===e[3]&&r[6]===e[6]&&r[4]==='Ground support · CAS')&&
+     !projection(e[3]).publicEvents.some(r=>r[4]==='Ground support · CAS');
+ }));
+ // A deliberately selected demonstration seed tests fratricide without
+ // requiring it in either comparison run.
+ await p.selectOption('#runs','17');
+ await p.waitForFunction(()=>$('intro').hidden&&log.index===17);
+ await p.selectOption('#ownRole','Friendly fire');
+ await p.click('#ownFlight');
+ assert(await p.evaluate(()=>{
+   const e=focusEvent;
+   if(e[4]!=='Friendly fire · CAS'||e[3]!=='tail/109'||e[6]!=='force/mrd_9')return false;
+   const crew=projection(e[3]);
+   return $('summary').textContent.includes('Misidentification')&&
+     crew.tracks.some(t=>t.states.some(s=>s[1]===e[1]&&s[11][4]===e[6]&&s[11][6]==='enemy'))&&
+     !crew.events.some(m=>m[4].includes('Friendly fire')||m[4]==='Misidentification');
+ }));
  assert.deepEqual(errors,[]);
  }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
