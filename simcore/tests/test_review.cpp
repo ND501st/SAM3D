@@ -17,6 +17,29 @@ const std::string data = SIMCORE_DATA_DIR;
 const std::string theatre = "air_war/theatre_pannonia_supply.json";
 const std::string kReviewFaction = "air_war/faction_nato.json";
 
+SC_TEST("review: equipment follows road bends in stable order and disperses at both ends") {
+    UnitMove m;
+    m.from={};m.to={5000.,5000.,0.};
+    m.AddPoint(m.from);m.AddPoint({5000.,0.,0.});m.AddPoint(m.to);
+    m.depart_h=1.;m.arrive_h=2.;
+    const auto lead=m.MemberAt(1.5,0,5),rear=m.MemberAt(1.5,4,5);
+    SC_EXPECT_NEAR(lead.x,5000.,1.e-6);
+    SC_EXPECT(lead.y>0. && rear.x<5000.);
+    SC_EXPECT_NEAR(rear.y,0.,1.e-6);
+    SC_EXPECT_NEAR((m.MemberAt(1.,3,5)-UnitMove::Slot(m.from,3)).Length(),0.,1.e-6);
+    SC_EXPECT_NEAR((m.MemberAt(2.,3,5)-UnitMove::Slot(m.to,3)).Length(),0.,1.e-6);
+    SC_EXPECT((m.MemberAt(2.,3,5)-m.MemberAt(2.,2,5)).Length()>10.);
+}
+SC_TEST("review: CAP racetrack has continuous joins, long straight legs and closes") {
+    const Vec3 axis{0.,1.,0.};
+    const double lap=2.*(36000.+5200.*3.141592653589793);
+    SC_EXPECT_NEAR(PatrolTrack(lap,axis,36000.).Length(),0.,1.e-5);
+    SC_EXPECT_NEAR(PatrolTrack(15000.,axis,36000.).y,15000.,1.e-6);
+    SC_EXPECT_NEAR(PatrolTrack(.5*lap,axis,36000.).x,-10400.,1.e-5);
+    for (double d=10.;d<=lap;d+=10.)
+        SC_EXPECT_NEAR((PatrolTrack(d,axis,36000.)-PatrolTrack(d-10.,axis,36000.)).Length(),10.,.001);
+}
+
 SC_TEST("review: campaign member positions use the phase table and preserve identity through damage") {
     Flight f;
     f.count = 4;

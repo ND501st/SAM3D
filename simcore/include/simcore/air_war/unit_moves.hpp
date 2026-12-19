@@ -120,6 +120,24 @@ struct UnitMove {
         return f >= 1.0 ? to : AtDistance(d);
     }
 
+    // Game estimates for units without surveyed individual parking spots.
+    // Compress the column on short journeys. Everyone finishes before setup.
+    static Vec3 Slot(const Vec3& centre,std::size_t index) {
+        const double angle=2.399963229728653*index;
+        const double radius=38.*std::sqrt(1.+index);
+        return centre+Vec3{radius*std::cos(angle),radius*std::sin(angle),0.};
+    }
+    Vec3 MemberAt(double h,std::size_t index,std::size_t count) const {
+        if (h<=depart_h) return Slot(from,index);
+        if (h>=arrive_h) return Slot(to,index);
+        if (path.size()<2 || arc.back()<1.) return Slot(from+(to-from)*((h-depart_h)/MarchHours()),index);
+        const double length=arc.back();
+        const double gap=std::min(42.,length*.35/std::max<std::size_t>(1,count));
+        const double progress=(h-depart_h)/MarchHours();
+        const double d=progress*(length+gap*(count+1))-gap*(index+1);
+        const double blend=std::clamp(1.-std::min(d,length-d)/std::min(240.,length*.4),0.,1.);
+        return AtDistance(d)+(Slot({},index)*blend);
+    }
     double MarchHours() const { return arrive_h - depart_h; }
     // Off the air between from_h and to_h: from packing to ready (or its end).
     double OfflineHours(double now_h) const {

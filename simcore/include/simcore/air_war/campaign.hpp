@@ -657,6 +657,26 @@ public:
     // The pilots' reports of the battery seen on the road by day under it, so far.
     int MarchSightings() const { return march_sightings_; }
     // On the march to a new position (G9.5): where to, and the hour it arrives.
+    // Build a timed march for an uncrewed headless session. Live players
+    // continue to choose whether to accept their mission orders.
+    bool BatteryRoadOrder(const Vec3& to) {
+        if (!moves_on_ || player_<0 || !CanRelocateBattery(to)) return false;
+        const auto i=static_cast<std::size_t>(player_);
+        if (truth_[i].function<=.05 || truth_[i].overrun) return false;
+        for (std::size_t j=0;j<move_rules_.classes.size();++j) {
+            if (move_rules_.classes[j].id!="kub") continue;
+            UnitMove trip;
+            trip.from=truth_[i].pos;trip.to=to;trip.AddPoint(trip.from);
+            trip.depart_h=now_h_;
+            trip.arrive_h=now_h_+MarchHours(static_cast<int>(j),trip.from,to,now_h_,trip);
+            trip.AddPoint(to);
+            if (trip.MarchHours()<=0.) return false;
+            RelocateBattery(to,trip.MarchHours());
+            local_moves_[i]=std::move(trip);
+            return true;
+        }
+        return false;
+    }
     bool Marching() const { return marching_; }
     const Vec3& MarchTo() const { return march_to_; }
     double MarchArriveH() const { return march_until_h_; }

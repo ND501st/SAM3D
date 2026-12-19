@@ -7,6 +7,8 @@
 #include <string>
 #include "simcore/air_war.hpp"
 #include "simcore/review.hpp"
+#include "simcore/command.hpp"
+#include "simcore/campaign/relief_watch.hpp"
 
 namespace {
 using namespace simcore::airwar;
@@ -73,10 +75,23 @@ int main(int argc, char** argv) {
     d.tuning.values["ground.mode"] = 1.0;
     d.tuning.values["ad_strategy.mode"] = 1.0;
     d.tuning.values["air_front.mode"] = 2.0;
+    simcore::command::ChainData chain;
+    simcore::command::InfoNet net;
+    simcore::command::CampaignFeed feed;
     auto war = std::make_unique<AirCampaign>();
     if (!war->Init(d, seed, &error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return 1;
+    }
+    if (!legacy) {
+        if (!simcore::command::LoadChainData(data,"command/chain_pannonia.json",chain,&error)) {
+            std::fprintf(stderr,"%s\n",error.c_str());
+            return 1;
+        }
+        net.Init(chain,seed,d.theatre.start_hour);
+        simcore::command::GiveTheatreSky(net,d.theatre);
+        feed.Bind(&net);
+        war->SetOrderSource(feed.OrderSource());
     }
     std::shared_ptr<simcore::review::Recorder> review;
     if (argc > 5) {
@@ -87,12 +102,21 @@ int main(int argc, char** argv) {
     }
     std::puts("hour,good,opening,produced,on_hand,freight,aircraft_stores,issued,lost,delivered,field_sites,cut_routes,"
               "ready_fighters,aircraft_lost,fighter_sorties,support_sorties,transfers,replacements,repairs,packages");
+    simcore::campaign::ReliefWatch watch;
     if (!Report(*war)) return 1;
     for (unsigned h = 6; h <= 24 * days; h += 6) {
-        while (war->Advance(h)) war->SkipPlayerMission();
+        bool mission;
+        do {
+            mission=war->Advance(h);
+            if (mission) war->SkipPlayerMission();
+            if (!legacy) feed.Pump(*war);
+        } while (mission);
+        if (!legacy && h<24*days)
+            watch.Review(*war,feed.Ad(),chain.PositionIndex("rgt_commander"),review.get());
         if (!Report(*war)) return 1;
         if (war->Now() + 1e-6 < h) break;
     }
+    std::fprintf(stderr,"Ordered moves %zu\n",war->UnitMoves().size());
     if (review) {
         review->Frame(*war, true);
         review->Close();

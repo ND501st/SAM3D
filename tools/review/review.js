@@ -246,7 +246,7 @@ function dutyRole(e){
   if(e[2]!=='sorties'||!e[3].startsWith('tail/'))return '';
   const [order,phase]=e[4].split(' · ');
   if(order==='CAS'&&phase==='Recall'&&e[5].includes('No visual identification'))return 'No visual ID';
-  if(['Scramble','Vector','Intercept','CAS pass','Refuel','Delivery','Divert'].includes(phase))return phase;
+  if(['Scramble','Vector','Investigate','Resume','Break off','Intercept','CAS pass','Refuel','Delivery','Divert'].includes(phase))return phase;
   if(phase==='Takeoff'||phase==='Lift'||e[5].includes('Strategic estimate'))return order;
   return '';
 }

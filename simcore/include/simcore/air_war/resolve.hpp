@@ -865,9 +865,11 @@ private:
                 }
             }
         }
-        // The defender's fighters (roadmap B8, air_fight.hpp): the air battle over the whole package, once, when its first
-        // strike flight reaches the leg they meet it on.
-        if (front != nullptr && main && static_cast<int>(si) == fighter_leg && alive > 0 && !run.fought) {
+        // Legacy runs use a fixed leg. Continuous patrols retain the package
+        // opportunity until a responding pair is in range at a main leg.
+        const bool reactive=c.patrol && c.data->reactive_flights && c.data->field_perception && c.data->sector_reports;
+        if (front != nullptr && main && alive>0 && !run.fought &&
+            (reactive ? !c.patrol(r1.pos,p.id).aircraft.empty() : static_cast<int>(si)==fighter_leg)) {
             run.fought = true;
             AirBattle(p, r1.t_h, r1.pos);
             alive = fl.count - fl.lost;

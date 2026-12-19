@@ -160,13 +160,18 @@ function indexAircraft(raw){
       (site.parts??=[]).push(o.id);
       continue;
     }
-    if(!model)continue;
+    o.positioned=o.states.some(s=>s[8]?.includes('Formation position'));
+    if(!model){(site.parts??=[]).push(o.id);continue;}
     o.role=model[1];
     o.number=Number(o.id.split('/').pop());
     o.name=model[0]+(['launcher','telar','reload','gun','support','power'].includes(o.role)?' '+o.number:'');
     (site.parts??=[]).push(o.id);
   }
   for(const e of raw.events){
+    if(e[4]==='Battery orders'){
+      const site=raw.objects.get(e[3]);
+      if(site)(site.batteryOrders??=[]).push(e);
+    }
     // Old runner entries are actual actions. A crew report that mentions chaff is not a release.
     if(e[2]==='crew'&&['\ndispenses chaff','\nfires flares'].includes(e[5])&&e[4].endsWith(' · event')){
       const id=aircraft.get(e[3]+'/'+e[4].split(' · ')[0]);
@@ -453,15 +458,40 @@ function aircraftDetails(box,o,s,e){
     if(site!==o)el('small',box,(ctx.shooter?'Credited to ':'Part of ')+site.name,'siteName');
     rangeReadout(box,profile);
   }
+  const battery=o?.positioned?log.objects.get(o.parent):o;
+  if(battery?.batteryOrders&&!knownView()){
+    const orders=battery.batteryOrders, order=orders[upper(orders,now)-1];
+    if(order){
+      const panel=el('div',box,null,'parts batteryDuty');
+      el('small',panel,'Last battery order · '+clock(order[1]));
+      button(panel,order[5],()=>showEvent(order));
+      if(log.objects.has(order[6]))button(panel,'Inspect supported formation',()=>inspect(order[6]));
+    }
+  }
+  if(o?.positioned&&!knownView()){
+    const panel=el('div',box,null,'parts roadHistory');
+    button(panel,'Battery roster',()=>inspect(o.parent));
+    const legs=o.states.filter((a,i)=>a[10]&&!o.states[i-1]?.[10]);
+    if(legs.length){
+      const select=el('select',panel);
+      select.setAttribute('aria-label','Jump to march');
+      select.add(new Option('March history · '+legs.length,''));
+      for(const a of legs)select.add(new Option(clock(a[1]),String(a[1])));
+      select.onchange=()=>{if(select.value){pause();follow=true;seek(Number(select.value),true)}};
+    }
+  }
   if(o?.parts&&isOn('equipment')){
     const panel=el('div',box,null,'parts');
-    el('small',panel,(log.objects.get(o.parts[0])?.role==='section'?'Target sections':'Equipment')+' · '+o.parts.length+' · schematic');
+    el('small',panel,(log.objects.get(o.parts[0])?.role==='section'?'Target sections':'Equipment')+' · '+o.parts.length+(log.objects.get(o.parts[0])?.positioned?' · estimated positions':' · schematic'));
     for(const id of o.parts){
       const part=log.objects.get(id), state=sample(part);
       if(!state||!visible(part))continue;
       const load=state[8].match(/Ready (\d+\/\d+)/)?.[1];
       const note=state[6]==='Disabled'?' · disabled':state[6]==='Site inactive'?' · inactive':load?' · '+load:'';
-      button(panel,part.name+note,()=>inspect(id,null,false)).title=state[8];
+      button(panel,part.name+note+(state[6]==='Redeploying'?' · moving':''),()=>{
+        if(part.positioned&&!knownView())z=Math.max(z,Math.min(map.clientWidth,map.clientHeight)/900);
+        inspect(id,null,!!part.positioned);
+      }).title=state[8];
     }
     if(log.objects.get(o.parts[0])?.roster)el('small',panel,'Roster only · individual states unavailable');
   }
@@ -538,6 +568,7 @@ function drawAircraftActivity(c,X,Y,tag){
   c.restore();
 }
 function arrangeEquipment(o,s,x,y,c){
+  if(o.positioned)return [x,y];
   const parent=log.objects.get(o.parent);
   const siblings=parent?.parts;
   if(!siblings)return;

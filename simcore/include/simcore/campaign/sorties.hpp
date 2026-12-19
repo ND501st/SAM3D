@@ -30,6 +30,7 @@ class FlightLine {
     struct Runtime {
         Field field;
         double orbit_s=2400.;
+        bool racetrack=true;
         bool queued = false, joined = false;
         std::size_t shots = 0;
         bool engage = true, external = false, launch = false;
@@ -272,6 +273,13 @@ class FlightLine {
         if (f.support) {
             wp(s.task+offset);
             wp(s.task+offset+f.axis*5000.);
+        } else if (rt.racetrack) {
+            const auto inbound=s.task-f.centre;
+            const double distance=inbound.HorizontalLength();
+            const auto axis=distance>1.?Vec3{-inbound.y/distance,inbound.x/distance,0.}:f.right;
+            const double leg=std::clamp(.5*distance,18000.,46000.);
+            for (double m=0.;m<=t.speed_mps*(rt.orbit_s+60.);m+=3000.)
+                wp(s.task+offset+airwar::PatrolTrack(m,axis,leg));
         } else {
             for (int k = 0; k < 80; ++k) wp(Circle(f,s.task+offset,k/8.,9000.));
         }
@@ -1229,6 +1237,7 @@ public:
                 planes_.push_back(s);
                 runtime_.emplace_back();
                 runtime_.back().field = f;
+                runtime_.back().racetrack=war.Data().reactive_flights;
             }
         }
         if (inventory_) {
@@ -1265,6 +1274,7 @@ public:
                 rt.field.support = ac.regiment == "fb_regiment";
                 rt.regiment = ac.regiment;
                 rt.orbit_s=war.Data().own_air.alert_orbit_s;
+                rt.racetrack=war.Data().reactive_flights;
                 rt.engage = ac.interceptor || rt.field.support;
                 planes_.push_back(s);
                 runtime_.push_back(rt);
@@ -1295,6 +1305,7 @@ public:
             planes_.push_back(s);
             runtime_.emplace_back();
             runtime_.back().field = f;
+            runtime_.back().racetrack=war.Data().reactive_flights;
         }
         for (std::size_t i=0;i<planes_.size();++i) sequence_.push_back(i);
         if (!planes_.empty()) r.UseFlightLine();

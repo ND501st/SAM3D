@@ -12,6 +12,28 @@ const assert=require('node:assert/strict');
   for(let i=0;i<2;i++){
    if(i)await p.selectOption('#runs',String(i));
    await p.waitForFunction(i=>$('intro').hidden&&log.index===i,i,{timeout:120000});
+   const march=await p.evaluate(()=>{
+    const battery=log.objects.get('osa_21');
+    const vehicle=battery?.parts?.map(id=>log.objects.get(id)).find(o=>o.positioned&&o.role==='telar');
+    if(!vehicle)return null; // older recording
+    const i=vehicle.states.findIndex((s,n)=>s[10]&&vehicle.states[n+1]?.[10]&&vehicle.states[n+1][1]>s[1]);
+    if(i<0)throw Error('Missing intermediate TELAR positions');
+    const t=vehicle.states[i][1];
+    seek(t,true);inspect(battery.id);
+    const buttons=[...$('summary').querySelectorAll('.parts button')];
+    const link=buttons.find(b=>b.textContent.startsWith(vehicle.name));
+    if(!link)throw Error('Missing equipment control');
+    link.click();
+    if(!follow||selected!==vehicle.id||!$('summary').querySelector('.roadHistory select'))throw Error('TELAR follow failed');
+    const start=sample(vehicle);
+    seek(t+60000,true);
+    const next=sample(vehicle);
+    const distinct=new Set(battery.parts.map(k=>sample(log.objects.get(k)).slice(3,5).join(',')));
+    seek(t,true);
+    if(distinct.size<2||start[3]===next[3]&&start[4]===next[4]||start[3]!==sample(vehicle)[3])throw Error('Equipment motion mismatch');
+    return {vehicle:vehicle.id,t,distinct:distinct.size};
+   });
+   console.log(march);
    const result=await p.evaluate(()=>{
     seek(log.m[6],true);
     inspect('force/mrd_9');

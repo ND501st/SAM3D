@@ -46,6 +46,8 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
     killed = set()
     hulls = {}
     hull_losses = {}
+    equipment_last, marchers = {}, set()
+    battery_orders, contacts = collections.Counter(), collections.Counter()
     initial_hulls = 0
     hits = {}
     final = {}
@@ -75,6 +77,13 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
             elif key == 's':
                 if value[2] not in definitions or len(value) != 11:
                     raise ValueError(f'line {n} has an invalid track')
+                if layers.get(value[2]) == 'equipment' and 'Formation position' in value[8]:
+                    part = value[2]
+                    if value[10]:
+                        prev = equipment_last.get(part)
+                        if prev and prev[10] and prev[1] < value[1] and prev[3:5] != value[3:5]:
+                            marchers.add(part)
+                    equipment_last[part] = value
                 if value[2] in hulls:
                     side, model, owner, last = hulls[value[2]]
                     if last and (last[0] > value[1] or last[1] == 'Destroyed'):
@@ -108,6 +117,12 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
             elif key == 'e':
                 if len(value) not in (11, 12, 13):
                     raise ValueError(f'line {n} has an invalid event')
+                if value[4] == 'Battery orders':
+                    battery_orders[value[3]] += 1
+                if value[2] == 'sorties' and value[3].startswith('tail/'):
+                    for phase in ('Investigate', 'Intercept', 'Resume', 'Break off'):
+                        if f' · {phase} · ' in value[4]:
+                            contacts[phase] += 1
                 if len(value) == 13:
                     path_data = value[12]
                     if (value[11] is not None or value[2] != 'missiles' or
@@ -262,7 +277,9 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
             raise ValueError(f'{vehicle} loss time or position disagrees with wreck')
     if header[6] == 0 and hull_losses.keys() != wrecks.keys():
         raise ValueError('Ground vehicle loss ledger and final roster disagree')
-    return dict(initial_vehicles=initial_hulls, tracked_vehicles=len(hulls), vehicle_losses=len(hull_losses),
+    return dict(battery_orders=battery_orders, flight_reactions=contacts,
+                moving_equipment=len(marchers), moving_sites=sorted({equipment_last[k][9] for k in marchers}),
+                initial_vehicles=initial_hulls, tracked_vehicles=len(hulls), vehicle_losses=len(hull_losses),
                 recording=path.name, elapsed_h=(end - header[6]) / 3600000, events=counts,
                 fastest_fleet_leg_mps=round(fastest,3), last_fleet_launch_ms=last_launch,
                 air_ground_calls=calls, vector_age_seconds=plot_age,

@@ -11,6 +11,8 @@ class Recorder final : public Awareness {
     using Loss = Plane::Loss;
     struct Site {
         double condition = -1.0;
+        double sample_h = -1.;
+        std::vector<airwar::FireEquipment> roster;
         int leg = -2, march = -1;
         std::string reason;
         bool held = false, active = false;
@@ -247,6 +249,7 @@ class Recorder final : public Awareness {
             }
             if (st.missiles >= 0) info += "\nLauncher stock " + std::to_string(st.missiles);
             if (layer == "army" || layer == "defence") info += "\nSupply " + Pct(st.supply);
+            if (ob.player && game.Marching()) status="On the road";
             if (st.march) status = st.march == 2 ? "On the road" : "Changing position";
             if (!active) status = node && node->requested ? "Under construction" : "Dormant";
             if (st.function < 0.999 && !column && active) status = "Damaged";
@@ -263,8 +266,28 @@ class Recorder final : public Awareness {
             else if (known && old.condition < 0.999 && st.function >= 0.999)
                 Event(h, "repairs", id, "Repairs complete", ob.name, {}, &st.pos);
             if (known && st.march != old.march) Event(h, layer, id, status, ob.name, {}, &st.pos);
-            State(h, id, st.pos, status, st.function, info, {}, false);
-            for (const auto& part : st.equipment.parts) Equipment(st, part, h);
+            const auto* trip=game.RoadTrip(i,h);
+            // Campaign frames may be an hour apart. Fill only elapsed road
+            // segments, using the previous roster until a new state is known.
+            if (trip && old.sample_h>=0. && trip->arrive_h>old.sample_h && trip->depart_h<h) {
+                const double start=std::max(old.sample_h,trip->depart_h);
+                const double end=std::min(h,trip->arrive_h);
+                const auto point=[&](double when) {
+                    double angle=0.;
+                    State(when,id,trip->AtHour(when,angle),"On the road",old.condition,"Road march",{},true);
+                    for (const auto& part:old.roster) Equipment(st,part,when,trip);
+                };
+                if (start<end) {
+                    for (double when=start;when<end-1.e-8;when+=10./3600.) point(when);
+                    if (end==trip->arrive_h) point(end);
+                }
+            }
+            old.sample_h=h;
+            if (!st.equipment.Segmented()) old.roster=st.equipment.parts;
+            const bool moving=trip && h<trip->arrive_h;
+            double heading=0.;
+            State(h,id,moving?trip->AtHour(h,heading):st.pos,status,st.function,info,{},moving);
+            for (const auto& part : st.equipment.parts) Equipment(st,part,h,moving?trip:nullptr);
             old.condition = st.function;
             old.active = active;
             old.leg = st.leg;
@@ -272,15 +295,25 @@ class Recorder final : public Awareness {
         }
     }
 
-    void Equipment(const airwar::ObjectState& st, const airwar::FireEquipment& part, double h) {
-        // A shared campaign coordinate is deliberate. The viewer arranges the equipment schematically.
+    void Equipment(const airwar::ObjectState& st, const airwar::FireEquipment& part, double h,const airwar::UnitMove* trip=nullptr) {
         Name(part.id, "equipment", "own", part.model + " " + part.id.substr(part.id.rfind('/') + 1), part.model, st.id);
         const char* state = st.overrun ? "Overrun" : part.disabled ? "Disabled" : st.function <= 0.0 ? "Site inactive" :
-                            st.march ? "Redeploying" : part.capacity && !part.loaded ? "Empty" : "In position";
+                            trip || st.march ? "Redeploying" : part.capacity && !part.loaded ? "Empty" : "In position";
         std::string info = part.role;
         if (part.capacity) info += "\nReady " + N(part.loaded) + "/" + N(part.capacity) + " · fired " + N(part.fired);
-        State(h, part.id, st.pos, state, part.disabled ? 0.0 : 1.0, info, st.id);
+        Vec3 at=st.pos;
+        if (part.role!="section") {
+            const auto& parts=st.equipment.parts;
+            const auto it=std::find_if(parts.begin(),parts.end(),[&](const auto& x){return x.id==part.id;});
+            const auto index=static_cast<std::size_t>(it-parts.begin());
+            at=trip?trip->MemberAt(h,index,parts.size()):airwar::UnitMove::Slot(st.pos,index);
+            info+="\nFormation position · estimated";
+            if (part.disabled) at=disabled_at_.emplace(part.id,at).first->second;
+            else disabled_at_.erase(part.id);
+        }
+        State(h,part.id,at,state,part.disabled?0.:1.,info,st.id,trip && !part.disabled);
     }
+    std::map<std::string,Vec3> disabled_at_;
     double vehicle_hour_=-1.;
     std::map<std::string,groundwar::HullState> vehicle_state_;
     void Vehicle(const groundwar::Hull& v,const std::string& parent,double h) {
@@ -490,6 +523,9 @@ class Recorder final : public Awareness {
     }
 
 public:
+    void Attachment(double h,const std::string& unit,const Vec3& from,const std::string& task,const std::string& formation) {
+        Event(h,"defence",unit,"Battery orders",task,"force/"+formation,&from);
+    }
     explicit Recorder(const std::filesystem::path& file, std::string mode = "Campaign") :
         out_(file, std::ios::binary | std::ios::trunc), mode_(std::move(mode)) {}
     Recorder(const Recorder&) = delete;
