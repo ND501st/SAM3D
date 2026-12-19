@@ -107,6 +107,14 @@ function flightPanel(box,o){
   });
   if(o.slot)button(panel,'Back to flight',()=>inspect(parent.id,null,false));
 }
+// Slope of the current recorded leg, independent of playback speed and direction.
+function altitudeLeg(o,s){
+  if(!airAsset(o)||!s?.[10]||isDead(s)||inactive(s)||knownView())return '';
+  const b=o.states[upper(o.states,now)];
+  if(!b?.[10]||b[1]<=now||b[1]>log.end||isDead(b))return '';
+  const rate=(b[5]-s[5])*1000/(b[1]-now);
+  return Math.abs(rate)<.05?'Level':(rate>0?'↑ ':'↓ ')+Math.abs(rate).toFixed(1)+' m/s';
+}
 const positionText=s=>s.slice(3,6).map((v,i)=>Number(v).toFixed(1)+[' m E',' m N',' m AGL'][i]).join(' · ');
 function indexAircraft(raw){
   indexFlights(raw);
@@ -346,7 +354,7 @@ function pinAsset(id){
   current=null;
 }
 $('pin').onclick=()=>{pinAsset('');seek(now)};
-function crewEvidence(o){
+function crewEvidence(o,air=false){
   const observations=[];
   const ids=new Set([o.id]);
   if(!knownView()&&o.mirror)ids.add(o.mirror);
@@ -356,7 +364,7 @@ function crewEvidence(o){
     const s=sample(plot);
     if(!s||away(s))continue;
     const a=s[11];
-    if(a[5]==='army'||a[5]==='defence'||a[5]==='civil'||a[5]==='freight'||a[5]==='depots'||a[5]==='fields')
+    if(air?a[5]==='air':a[5]==='army'||a[5]==='defence'||a[5]==='civil'||a[5]==='freight'||a[5]==='depots'||a[5]==='fields')
       observations.push({plot,s,a});
   }
   return observations;
@@ -535,6 +543,18 @@ function aircraftDetails(box,o,s,e){
       const reason=p.showFire&&p.distance<=p.fire?'Engage':'Search';
       const b=button(row,reason+' · '+km(p.distance)+' · '+p.o.name,()=>{pinAsset(o.id);inspect(p.o.id,null,false)});
       b.title='Show site and retain this aircraft for comparison';
+    }
+  }
+  const airContacts=crewEvidence(o,true);
+  if(airContacts.length&&isOn('log/contacts')){
+    const panel=el('div',box,null,'observed airContacts');
+    el('small',panel,'Local air contacts · '+airContacts.length);
+    for(const {plot,s:fix,a} of airContacts.sort((u,v)=>v.a[9]-u.a[9]).slice(0,5)){
+      const who=knownView()?plot:log.objects.get(a[4]);
+      const evidence=a[7]==='Possible contrail'?a[7]:sensorName(a[19])||a[8];
+      const line=clock(a[9],false,true)+' · '+evidence+' · '+fix[6]+' · '+(who?.name||a[7]);
+      if(who)button(panel,line,()=>{pinAsset(o.id);inspect(who.id,null,false)});
+      else el('div',panel,line);
     }
   }
   const contacts=crewEvidence(o);

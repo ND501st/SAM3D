@@ -319,7 +319,7 @@ function projection(id){
     const clone={...plot,side:'scene',name:'',kind:'Contact'};
     // The objective log joins the sighting to its actual target. A silhouette
     // alone carries no affiliation in a participant's picture.
-    if(plot.states.some(s=>s[11][19]==='eye'&&s[11][16].startsWith('Visual · '))){
+    if(plot.states.some(s=>s[11][16].startsWith('Onboard radar · ')||s[11][19]==='eye'&&s[11][16].startsWith('Visual · '))){
       clone.states=plot.states.map(s=>{
         if(s[11][10]!=='Detected')return s;
         const copy=s.slice();copy[11]=s[11].slice();copy[11][6]='scene';

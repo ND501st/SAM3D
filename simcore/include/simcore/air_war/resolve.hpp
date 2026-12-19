@@ -46,6 +46,8 @@ struct ReviewObserver {
     virtual void AirDecision(double,const std::string&,const Vec3&,const std::string&,const std::string&) {}
     virtual void VehicleChanged(const groundwar::GroundWar&,const std::string&,double) {}
     virtual void SupportImpact(double,const std::string&,const std::string&,const Vec3&,bool) {}
+    virtual void AirTrail(double,const std::string&,const std::string&,const Vec3&,bool) {}
+    virtual void AirSearch(double,const std::string&,const std::string&,const Vec3&,bool) {}
     virtual void VisualContact(double,const command::VisualReport&,bool) {}
     virtual void AirGroundCall(const command::AirGroundMessage&) {}
     virtual void SectorContact(double,const command::SectorReport&,const std::string&,const std::string&) {}
@@ -76,6 +78,7 @@ struct ResolveContext {
     RearServices* rear = nullptr;
     std::function<ScrambleOffer(const Vec3&,int)> patrol;
     std::function<FightLoad(std::size_t)> remaining;
+    std::function<bool(std::size_t,const std::string&,double)> acquired;
     std::function<Vec3(std::size_t)> position;
     std::function<void(const ScrambleOffer&,const AbstractFightResult&,double)> engage;
     const AirWarData* data = nullptr;
@@ -281,16 +284,15 @@ struct PackageRun {
 // Send a flight in the air somewhere new from where it is now (a post's divert, a hunter's own leave: roadmap B5): its
 // route from the leg it flies goes from its place at `now_h` to `place` and then on to the rest of its route (its last
 // point, with `release_there`: its weapons are for the new place), the times moved by the detour at `speed_mps`.
-inline bool RedirectFlight(Package& p, PackageRun& run, std::size_t fi, const Vec3& place, double now_h, double speed_mps, bool release_there) {
+inline bool RedirectFlight(Package& p, PackageRun& run, std::size_t fi, const Vec3& place, double now_h, double speed_mps, bool release_there, double desired_agl_m = -1.) {
     if (fi >= p.flights.size() || fi >= run.next_leg.size() || run.FlightDone(p, fi) || speed_mps <= 0.0) return false;
     Flight& fl = p.flights[fi];
     const std::size_t si = run.next_leg[fi];
     const RoutePoint& r0 = fl.route[si];
     if (now_h < r0.t_h) now_h = r0.t_h;
     RoutePoint here;
-    here.pos = PackageRun::PlaceOf(fl, now_h);
+    here.pos = FlightPositionAt(fl, now_h, &here.agl_m);
     here.pos.z = r0.pos.z;
-    here.agl_m = r0.agl_m;
     here.t_h = now_h;
     here.tag = "divert";
     RoutePoint there = here;
@@ -312,6 +314,15 @@ inline bool RedirectFlight(Package& p, PackageRun& run, std::size_t fi, const Ve
         const std::size_t next = si + 1;
         const double back_h = there.t_h + Dist2d(there.pos, fl.route[next].pos) / speed_mps / 3600.0;
         const double shift = std::max(0.0, back_h - fl.route[next].t_h);
+        if (desired_agl_m>=0.) {
+            // Gameplay rate limit on both the diversion and the return to plan.
+            const double out=25.*3600.*(there.t_h-now_h);
+            const double back=25.*3600.*(fl.route[next].t_h+shift-there.t_h);
+            const double resume=fl.route[next].agl_m;
+            const double low=std::max(here.agl_m-out,resume-back);
+            const double high=std::min(here.agl_m+out,resume+back);
+            if (low<=high) route.back().agl_m=std::clamp(desired_agl_m,low,high);
+        }
         for (std::size_t k = next; k < fl.route.size(); ++k) {
             RoutePoint q = fl.route[k];
             q.t_h += shift;
@@ -645,6 +656,10 @@ private:
                 if (run.FlightDone(p,fi) || fl.aborted || run.fight_home[fi] || fl.route.empty() ||
                     t_h<fl.route.front().t_h || t_h>fl.route.back().t_h ||
                     Dist2d(PackageRun::PlaceOf(fl,t_h),where)>30000.) alive[fi]=0;
+                if (alive[fi] && c.acquired) {
+                    const auto subject="raid/"+std::to_string(p.id)+"/"+std::to_string(fi+1);
+                    for (auto tail:offer.aircraft) if (c.acquired(tail,subject,t_h)) setup.local_fix=true;
+                }
                 setup.warned[fi]=run.warned_until.count(fi) && run.warned_until.at(fi)>=t_h;
             }
         }

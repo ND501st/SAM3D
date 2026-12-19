@@ -1353,6 +1353,7 @@ private:
         if (data_.continuous_duty && rc.rear) {
             rc.position=[this](std::size_t tail){return flights_.Position(tail);};
             rc.remaining=[this](std::size_t tail){return flights_.Remaining(tail);};
+            rc.acquired=[this](std::size_t tail,const std::string& subject,double h){return flights_.Acquired(tail,subject,h);};
             rc.patrol=[this](const Vec3& at,int id){return flights_.Offer(supply_.Rear(),at,id);};
             rc.engage=[this](const ScrambleOffer& offer,const AbstractFightResult& fight,double h){
                 flights_.Engage(supply_.Rear(),offer,fight,h,review_.get());

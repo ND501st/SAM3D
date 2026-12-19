@@ -192,6 +192,26 @@ SC_TEST("air fight: mapped aircraft cannot shoot across the theatre or lose one 
     SC_EXPECT(shots>0);
 }
 
+SC_TEST("air fight: an observed A-10 demonstration flight cannot fail a second acquisition roll") {
+    const auto d=LoadWar("nato");
+    Package p;
+    p.id=3;
+    p.flights={MakeFlight(FlightRole::Decoy,"a10a",2,Profile::Medium)};
+    p.flights.front().route={{{0.,0.,0.},3000.,0.,"entry"},{{0.,0.,0.},3000.,1.,"exit"}};
+    const AbstractAirFight fight(d);
+    auto setup=Day(1.);
+    setup.on_station=true;setup.local_fix=true;
+    setup.fit="mig21mf";setup.available=2;setup.regiment="fighter_rgt_1";
+    setup.tails={{"tail/4",{412.,0.,3000.}},{"tail/3",{412.,300.,3000.}}};
+    setup.warned={true};
+    for(unsigned seed=1;seed<=32;++seed) {
+        FightStores stores;
+        setup.remaining=&stores;
+        const auto result=fight.Resolve(p,{2},setup,seed);
+        SC_EXPECT(result.found && result.reached);
+    }
+}
+
 SC_TEST("air fight: repeat contacts do not refill either side") {
     const auto d=LoadWar("nato");
     Package p;

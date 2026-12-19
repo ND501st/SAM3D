@@ -79,6 +79,49 @@ const assert=require('node:assert/strict');
    assert.equal(result.tanks,156);
    assert(result.plotted&&result.dead&&result.rewound&&result.stable);
   }
+  if(await p.evaluate(()=>fingerprints.includes('17dcab9a'))){
+    console.log(await p.evaluate(async()=>{
+      await loadRecording(fingerprints.indexOf('17dcab9a'));
+      seek(7832377,true);inspect('tail/1');
+      const a=sample(log.objects.get('tail/1')),b=sample(log.objects.get('raid/8/1'));
+      const range=Math.hypot(a[3]-b[3],a[4]-b[4],a[5]-b[5]);
+      if(Math.abs(range-5840)>3||a[5]!==4500||b[5]!==4500)throw Error('Original crossing mismatch');
+      seek(26880000,true);inspect('tail/4');
+      const mig=sample(log.objects.get('tail/4')),decoy=sample(log.objects.get('raid/3/4'));
+      const pass=Math.hypot(mig[3]-decoy[3],mig[4]-decoy[4],mig[5]-decoy[5]);
+      if(Math.abs(pass-412)>2)throw Error('Original decoy pass mismatch');
+      return {range,pass};
+    }));
+  }
+  if(await p.evaluate(()=>library.some(r=>r[0]==='contact-nato'))){
+    console.log(await p.evaluate(async()=>{
+      await loadRecording(library.findIndex(r=>r[0]==='contact-nato'));
+      const panel=(t,id)=>{seek(t,true);inspect(id);return $('summary').textContent};
+      if(!panel(6790000,'tail/41').includes('Search radar'))throw Error('No local radar return');
+      if(!panel(7180000,'raid/2/3').includes('↓ 9.9 m/s'))throw Error('No descent');
+      if(!panel(7230000,'tail/42').includes('estimated course'))throw Error('Missing search');
+      if(!panel(7260000,'tail/42').includes('Reacquired'))throw Error('Missing reacquisition');
+      if(!panel(25860000,'raid/14/5').includes('Possible contrail'))throw Error('Missing trail');
+      if(!panel(26730000,'tail/4').includes('sector 2 · Contact'))throw Error('Lost the decoy acquisition');
+      return 'Search, reacquisition, trail, descent, radar and decoy acquisition OK';
+    }));
+  }
+  if(await p.evaluate(()=>library.some(r=>r[0]==='lookout-nato'))){
+    console.log(await p.evaluate(async()=>{
+      await loadRecording(library.findIndex(r=>r[0]==='lookout-nato'));
+      seek(7280000,true);inspect('tail/1');
+      const panel=$('summary').querySelector('.airContacts');
+      if(!panel?.textContent.includes('Search radar'))throw Error('No pilot radar contact '+$('summary').textContent);
+      const radar=panel.textContent;
+      seek(7785000,true);inspect('tail/41');
+      if(sample(log.objects.get('tail/41'))[6]!=='Return'||!$('summary').querySelector('.airContacts')?.textContent.includes('Search radar'))
+        throw Error('Returning patrol missed its radar report');
+      seek(7447000,true);inspect('raid/23/1');
+      const climb=$('summary').querySelector('.position')?.textContent;
+      if(!climb?.includes('↑ 25.0 m/s'))throw Error('Missing altitude trend '+climb);
+      return {radar,climb};
+    }));
+  }
   if(await p.evaluate(()=>fingerprints.includes('2fa5bd06'))){
     const old=await p.evaluate(async()=>{
       const i=fingerprints.indexOf('2fa5bd06');

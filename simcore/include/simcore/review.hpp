@@ -636,6 +636,22 @@ public:
     void AirDecision(double h,const std::string& flight,const Vec3& at,const std::string& decision,const std::string& detail) override {
         Event(h,"sorties",flight,decision,detail,{},&at);
     }
+    void AirTrail(double h,const std::string& observer,const std::string& subject,const Vec3& target,bool enemy) override {
+        if (closed_) return;
+        const auto key="contrail/"+observer+"/"+subject;
+        Vec3 estimate{5000.*std::round(target.x/5000.),5000.*std::round(target.y/5000.),1000.*std::round(target.z/1000.)};
+        ContactAt(h,key,enemy?"enemy":"own",subject,"air","scene","Possible contrail",observer,h,
+                  "Detected",&estimate,5000.,.25,"Visual · Possible contrail","local",observer,"eye");
+        air_expiry_[key]=h+60./3600.;
+    }
+    void AirSearch(double h,const std::string& observer,const std::string& subject,const Vec3& target,bool enemy) override {
+        if (closed_) return;
+        const auto key="airsearch/"+observer+"/"+subject;
+        Vec3 estimate{1000.*std::round(target.x/1000.),1000.*std::round(target.y/1000.),250.*std::round(target.z/250.)};
+        ContactAt(h,key,enemy?"enemy":"own",subject,"air",enemy?"own":"enemy","Aircraft",observer,h,
+                  "Detected",&estimate,1000.,.5,"Onboard radar · search return","local",observer,"search");
+        air_expiry_[key]=h+30./3600.;
+    }
     void VisualContact(double h,const command::VisualReport& v,bool relayed) override {
         if (closed_) return;
         const auto key=(relayed?"relay/":"eye/")+v.observer+"/"+v.subject;

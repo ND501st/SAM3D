@@ -103,6 +103,7 @@ struct AbstractFightSetup {
     Vec3 sector;  // representative receiver for ground control in this abstract fight
     double fight_h = 0.0;
     bool on_station = false;
+    bool local_fix = false;
     int available = -1;
     std::string regiment;
     std::string fit;
@@ -242,7 +243,9 @@ public:
         out.attempted = s.on_station || r.Chance(std::clamp(s.friendly_fighters * (s.available<0 ? ready/nominal : 1.) * f_->a0_intercept, 0.0, 1.0));
         if (!out.attempted || (s.available >= 0 && s.available < 2)) return out;
         if (s.available > 0) out.dispatched = 2;
-        out.found = r.Chance(std::clamp(det, 0.0, 1.0));
+        // A fresh local fix on a participating flight already establishes
+        // acquisition. A projected position or a trail never sets this flag.
+        out.found = r.Chance(std::clamp(det, 0.0, 1.0)) || (s.on_station && s.local_fix);
         if (!out.found) {
             out.notes.push_back("our fighters were sent and did not find it");
             return out;
@@ -373,7 +376,7 @@ public:
         std::vector<Fighter> strikers;
         for (std::size_t fi = 0; fi < p.flights.size(); ++fi) {
             const Flight& fl = p.flights[fi];
-            if (!IsMain(fl.role) || fi >= alive.size()) continue;
+            if (!(IsMain(fl.role) || (s.remaining && fl.role==FlightRole::Decoy)) || fi >= alive.size()) continue;
             for (int k = 0; k < alive[fi]; ++k) {
                 Fighter x;
                 x.type = fl.aircraft;

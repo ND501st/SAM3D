@@ -681,7 +681,8 @@ function details(){
     if(s[3]!=null&&!knownView()){
       const next=o.states[upper(o.states,now)];
       const mode=s[1]===now?'Recorded':s[10]&&next?.[10]?'Interpolated':'Last recorded';
-      el('small',box,positionText(s)+' · '+mode+' '+clock(s[1],false,true),'position');
+      const vertical=altitudeLeg(o,s);
+      el('small',box,positionText(s)+(vertical?' · '+vertical:'')+' · '+mode+' '+clock(s[1],false,true),'position');
     }
     if(o.memberDamage&&!knownView()){
       const last=o.memberDamage[upper(o.memberDamage,now)-1];
@@ -1095,6 +1096,10 @@ function drawMap(){
       let label=o.slot&&!engagedMember&&!chosen&&!isDead(s)?'#'+o.slot:o.name;
       if(k==='fleet'&&!isDead(s)&&!['Ready','Servicing'].includes(s[6]))
         label+=' · '+s[6]+(/Assigned leg|Strategic estimate/.test(s[8])||!s[10]&&s[6]==='Intercept'?' (abstract)':'');
+      if(airAsset(o)&&!knownView()&&s[5]>0&&!isDead(s)&&(chosen||engagedMember||zoom>8)){
+        const trend=altitudeLeg(o,s);
+        label+=' · '+Math.round(s[5])+' m'+(trend&&trend!=='Level'?' '+trend[0]:'');
+      }
       if(o.members)label+=' · '+o.members.filter(id=>{const a=sample(log.objects.get(id));return a&&!isDead(a)}).length;
       if(k==='equipment'&&!chosen)label=({section:'§',support:'Truck ',height:'Height',launcher:'L',telar:'TELAR ',gun:'Gun ',reload:'T',guidance:'Track',search:o.name.split(' ')[0],power:'Power',command:'CP'}[o.role]||'')+
         (['section','power','support','launcher','telar','gun','reload'].includes(o.role)?o.number:'');

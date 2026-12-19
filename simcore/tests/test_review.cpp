@@ -17,6 +17,37 @@ const std::string data = SIMCORE_DATA_DIR;
 const std::string theatre = "air_war/theatre_pannonia_supply.json";
 const std::string kReviewFaction = "air_war/faction_nato.json";
 
+SC_TEST("review: a fading A-10 leaves a bounded course estimate and no knowledge of a new turn") {
+    PursuitFix track;
+    track.Update("raid/3/4",{-131000.,40000.,3000.},26850./3600.);
+    track.Update("raid/3/4",{-136000.,41000.,3000.},26880./3600.);
+    SC_EXPECT(track.Fresh(26910./3600.));
+    const Vec3 search=track.Predict(26910./3600.);
+    SC_EXPECT_NEAR(search.x,-146000.,.01);
+    SC_EXPECT_NEAR(search.y,43000.,.01);
+    SC_EXPECT(!track.Fresh(26971./3600.));
+    track.Update("raid/3/2",{-5000.,0.,3000.},26910./3600.);
+    SC_EXPECT_NEAR(track.velocity.Length(),0.,.01);
+    const double high=AirContrast({0.,0.,8000.},{12000.,0.,8000.});
+    SC_EXPECT(command::VisualLook(12000.,true,high)==command::VisualLevel::Detected);
+    SC_EXPECT(command::VisualLook(10000.,true,high*1.3)==command::VisualLevel::Identified);
+    SC_EXPECT(command::VisualLook(12000.,true,high*.23)==command::VisualLevel::None);
+    SC_EXPECT(command::VisualLook(30000.,true,high*1.3)==command::VisualLevel::None);
+}
+SC_TEST("review: Raven 90 crosses out of the MiG search sector before the bookmarked pass") {
+    const Vec3 nose{7100.,-1195.,0.};
+    const Vec3 mig{-79443.045,-10838.666,4500.};
+    const auto separation=[&](double seconds) {
+        const Vec3 raven=Vec3{-70000.,-10000.,4500.}+Vec3{-53000.,35000.,0.}*((21.576+seconds)/276.147);
+        return raven-(mig+nose*(seconds/30.));
+    };
+    const auto pause=separation(2.377);
+    SC_EXPECT_NEAR(pause.Length(),5840.,2.);
+    SC_EXPECT(InSearchSector("mig21mf",nose,separation(-10.)));
+    SC_EXPECT(!InSearchSector("mig21mf",nose,pause));
+    SC_EXPECT(!InSearchSector("mig21mf",{1.,0.,0.},{5000.,0.,1200.}));
+    SC_EXPECT(command::VisualLook(pause.Length(),true,1.)==command::VisualLevel::Detected);
+}
 SC_TEST("review: equipment follows road bends in stable order and disperses at both ends") {
     UnitMove m;
     m.from={};m.to={5000.,5000.,0.};
