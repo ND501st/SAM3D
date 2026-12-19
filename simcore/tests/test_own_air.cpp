@@ -939,6 +939,16 @@ SC_TEST("own air S1: NATO's and the Pact's damaged aircraft coming home may fall
     SC_EXPECT(per_damaged(pact.faction.own_ad) < per_damaged(nato.faction.own_ad));
     for (const char* faction : {"rebels", "neutral"}) SC_EXPECT(!War(faction, 1.0).faction.own_ad.present);
 
+    // Damage counts survivors only. A loss names a specific member, no longer in the repair queue.
+    const auto check_loss = [](const airwar::Package& p, const airwar::PackageOutcome& o, const airwar::LossRecord& l) {
+        const auto fi = static_cast<std::size_t>(l.flight);
+        SC_EXPECT(fi < p.flights.size());
+        if (fi >= p.flights.size()) return;
+        const auto& fl = p.flights[fi];
+        SC_EXPECT(fl.lost > 0 && l.slot > 0 && static_cast<std::size_t>(l.slot) <= fl.members.size() &&
+                  fl.members[static_cast<std::size_t>(l.slot - 1)] == 2);
+        for (const auto& repair : o.damaged_list) SC_EXPECT(repair.flight != l.flight || repair.slot != l.slot);
+    };
     int own_fire[2] = {0, 0};
     for (const char* faction : {"nato", "warsaw_pact", "rebels", "neutral"}) {
         const std::string f = faction;
@@ -954,8 +964,7 @@ SC_TEST("own air S1: NATO's and the Pact's damaged aircraft coming home may fall
                     for (const airwar::LossRecord& l : o.losses) {
                         if (!l.own_fire) continue;
                         SC_EXPECT(belted && mode >= 1.0 && l.by == belt);
-                        // Only a damaged aircraft comes home over its belt off its route.
-                        if (l.flight >= 0 && static_cast<std::size_t>(l.flight) < p.flights.size()) SC_EXPECT(p.flights[static_cast<std::size_t>(l.flight)].damaged > 0);
+                        check_loss(p, o, l);
                         own_fire[f == "nato" ? 0 : 1] += 1;
                     }
                 });
@@ -964,9 +973,7 @@ SC_TEST("own air S1: NATO's and the Pact's damaged aircraft coming home may fall
         }
     }
     std::printf("    lost to their own belts over 3 campaigns of 6 days: NATO %d, the Pact %d\n", own_fire[0], own_fire[1]);
-    // Every chance at 1 (a test's figures, not the data's): each damaged aircraft that came home is lost to the belt, so a
-    // campaign with any damaged aircraft has such losses, each written to the belt by its name, only to damaged flights,
-    // and noted in the faction's own words.
+    // With every chance at one, both campaigns must record losses and describe them in the faction's own words.
     for (const char* faction : {"nato", "warsaw_pact"}) {
         airwar::AirWarData sure = War(faction, 1.0);
         sure.faction.own_ad.off_mrr_damaged = 1.0;
@@ -983,7 +990,7 @@ SC_TEST("own air S1: NATO's and the Pact's damaged aircraft coming home may fall
                     if (!l.own_fire) continue;
                     ++belt;
                     SC_EXPECT(l.by == sure.faction.own_ad.belt);
-                    if (l.flight >= 0 && static_cast<std::size_t>(l.flight) < p.flights.size()) SC_EXPECT(p.flights[static_cast<std::size_t>(l.flight)].damaged > 0);
+                    check_loss(p, o, l);
                 }
                 for (const std::string& n : o.notes) {
                     if (n.find("lost to its own " + sure.faction.own_ad.belt) == std::string::npos) continue;
@@ -994,9 +1001,40 @@ SC_TEST("own air S1: NATO's and the Pact's damaged aircraft coming home may fall
             Run(c, 4.0);
         }
         std::printf("    %s, every chance 1: %d damaged, %d lost to the belt, %d noted\n", faction, damaged, belt, noted);
-        SC_EXPECT(damaged == 0 || belt > 0);
+        SC_EXPECT(belt > 0);
         SC_EXPECT(noted == belt);
     }
+}
+
+SC_TEST("own air S1: a certain belt loss takes only the damaged wingman, leaving the lead intact") {
+    using namespace airwar;
+    auto d = War("nato", 1.0);
+    auto& belt = d.faction.own_ad;
+    belt.off_mrr_damaged = belt.mode4_failed_damaged = belt.belt_kill = 1.0;
+    AirCampaign base;
+    base.Init(d, 1);
+    auto truth = base.Truth();
+    BatteryPosture posture;
+    airwar::AirStaff staff;
+    Rng rng(9);
+    staff.Build(d, rng, 0.0);
+    ResolveContext rc;
+    rc.data = &d;
+    rc.truth = &truth;
+    rc.posture = &posture;
+    rc.staff = &staff;
+    rc.rng = &rng;
+    Package p;
+    Flight& fl = p.flights.emplace_back();
+    fl.aircraft = "f4e";
+    fl.role = FlightRole::Escort;
+    fl.count = 2;
+    fl.damaged = 1;
+    fl.members = {0, 1};
+    fl.route = {{{-400000, 0, 0}, 4000, 0, "exit"}, {{-410000, 0, 0}, 4000, 0.02, "exit"}};
+    const auto out = Resolver().Resolve(p, rc);
+    SC_EXPECT(out.losses.size() == 1 && out.losses.front().own_fire && out.losses.front().slot == 2);
+    SC_EXPECT(fl.members[0] == 0 && fl.members[1] == 2 && fl.damaged == 0 && fl.lost == 1);
 }
 
 SC_TEST("own air S1: a save keeps its own_air mode; one made before S1 loads with it off and replays as played") {
