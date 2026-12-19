@@ -177,3 +177,5 @@ dialog h2{margin-top:0}
 .flightRoster .casualty{color:#ffa194}
 .flightRoster .wounded{color:#f7cd85}
 #summary .position{font-variant-numeric:tabular-nums;color:#cbdadf}
+
+#ownFlight{position:absolute;right:0;top:44px;white-space:nowrap;color:var(--mint)}

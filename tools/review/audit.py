@@ -25,6 +25,9 @@ def write_sensors(rows, path, names, intervals, end):
 def audit(path, rows=None, sensors=None, aircraft=None, damage=None):
     members, terminal = {}, {}
     positions = {}
+    friendly, moving = {}, set()
+    launches = collections.Counter()
+    collapsed = 0
     layers = {}
     definitions = set()
     active = {}
@@ -74,6 +77,13 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None):
 
                 if value[2].startswith('tail/'):
                     final[value[2]] = value[6]
+                    previous = friendly.get(value[2])
+                    if value[10] and previous and previous[10] and previous[3:6] != value[3:6]:
+                        if previous[1] < value[1]:
+                            moving.add(value[2])
+                        elif previous[1] == value[1] and 'Assigned leg' in previous[8]:
+                            collapsed += 1
+                    friendly[value[2]] = value
             elif key == 'e':
                 if len(value) not in (11, 12, 13):
                     raise ValueError(f'line {n} has an invalid event')
@@ -89,6 +99,10 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None):
                     if any(len(ep) != 4 for ep in [src, dst, listener]) or duration < 0:
                         raise ValueError(f'line {n} has invalid endpoints')
                 category = value[2]
+                if category == 'sorties' and value[3].startswith('tail/'):
+                    parts = value[4].split(' · ')
+                    if len(parts)>1 and (parts[1] in ('Takeoff','Lift') or 'Strategic estimate' in value[5]):
+                        launches[parts[0]] += 1
                 if category == 'damage':
                     if value[4].startswith('Hit · '):
                         hits[value[3]] = value
@@ -187,6 +201,7 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None):
     if not killed <= lost or (header[6] == 0 and killed != lost):
         raise ValueError('Loss ledger and final fleet disagree')
     return dict(recording=path.name, elapsed_h=(end - header[6]) / 3600000, events=counts,
+                moving_pannonian_tails=len(moving), pannonian_dispatches=launches, collapsed_legs=collapsed,
                 tracked_aircraft=len(members), member_positions=len(positions), member_losses=len(terminal),
                 aircraft_lost=len(killed), causes=causes, parked_by_field=fields,
                 awareness=intelligence, reporting_observers=len(observers))

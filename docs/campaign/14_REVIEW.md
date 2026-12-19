@@ -485,3 +485,29 @@ The 14-hour NATO seed 6 save replay recorded one combat loss with the new versio
 Removing that field from a copy reproduced 32 additional parked losses at Dombas. Six-hour
 campaign balance returns matched byte for byte with recording enabled and disabled on the
 original baseline and through 72 hours in the revised NATO and Warsaw Pact games.
+
+### Finding Pannonian flights
+
+In objective truth use **Next Pannonian flight** to jump to and follow a departure.
+Continuous session recordings with CAP open on the first recorded patrol.
+The flight line uses the roster tail ID, so selecting the aircraft links its
+parked, airborne and recovery states. Session samples are approximately one
+second apart. The altitude coordinate is theatre ENU up, not height above terrain.
+Order, phase and crew reason are separate. A support assignment need not be a strike.
+
+The two campaign runners answer different questions.
+
+* A new campaign in playtest or an Unreal mission session with review enabled
+  records the continuous flight line. CAP, alert, local support and tanker
+  decisions run here. The campaign may already have advanced to briefing time.
+* supply_balance advances the strategic war and skips playable missions.
+  Ferry and support legs interpolate scheduled endpoints. Interception is
+  adjudicated at a point. Only survivors have a projected return. These
+  assignments are labelled abstract and have no measured altitude. The
+  strategic support count includes transport. It cannot measure CAS passes.
+* Old recordings retain their original timing. Co-timed departure and arrival
+  samples cannot establish an airborne trajectory.
+
+The review audit reports distinct moving Pannonian tails, recorded launch
+or assignment events by role and collapsed scheduled legs. These event counts
+exclude interceptors lost immediately at abstract adjudication.

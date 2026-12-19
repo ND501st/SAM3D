@@ -182,7 +182,23 @@ function relevant(e){
   return false;
 }
 const standardKey=$('key').innerHTML;
+// Use the active perspective only. Never seek into an observer's future picture.
+function ownFlightEvents(){
+  return log.events.filter(e=>e[2]==='sorties'&&e[3].startsWith('tail/')&&
+    (e[4].includes(' · Takeoff · ')||e[4].includes(' · Lift · ')||
+     /^(Intercept|Support|Ferry) · /.test(e[4])&&e[5].includes('Strategic estimate')));
+}
+$('ownFlight').onclick=()=>{
+  if(!log||knownView())return;
+  const flights=ownFlightEvents();
+  const e=flights.find(e=>e[1]>now)||flights[0];
+  if(!e)return;
+  disabled.delete('own');disabled.delete('fleet');
+  if(views.size)views.add('air');
+  paintViews();filterPanel();showEvent(e);
+};
 function paintViews(){
+  $('ownFlight').hidden=!log||knownView()||!ownFlightEvents().length;
   $('key').innerHTML=log?.obs||log?.side?
     '<span>● Pannonia</span><span>◆ Opponent</span><span style="color:#c5b2ff">◇ Unclassified</span><span style="color:#adc9d0">◌ Report</span>':
     views.size===1&&views.has('signals')?
@@ -354,6 +370,12 @@ async function loadRecording(i){
     now=demo?.states[0][1]??losses.find(e=>e[10].includes('parking'))?.[1]??first?.[1]??(log.m[6]+Math.round(duration*.25));
     filterPanel();fitMap();setTab(losses.length?'losses':'events',intercept?'intercepts':interference?'jamming':undefined);
     if(demo)frameSensorExample(demo);
+    const patrol=log.events.find(e=>e[2]==='sorties'&&e[3].startsWith('tail/')&&e[4].startsWith('CAP · ')&&
+      sample(log.objects.get(e[3]),e[1])?.[6]==='CAP');
+    const duty=patrol||ownFlightEvents().find(e=>e[4].startsWith('Intercept · '));
+    if(duty){
+      views.add('air');paintViews();showEvent(duty);
+    }
     if(armDemo){
       inspectWeapon(armDemo);seek(Math.round(armDemo.start+.8*(armDemo.stop-armDemo.start)));
     }
@@ -824,6 +846,17 @@ function drawMap(){
   baseMap(c,w,h,X,Y);
   $('early').hidden=now>=log.m[6]||knownView();
   const zoom=z/fitZoom, dense=zoom>4||!isOn('group');
+  // The post and battery can each expose a tactical copy of a roster tail.
+  // Keep their sensor/event IDs, but draw only one marker in objective truth.
+  const roster=new Set();
+  if(!knownView()&&isOn('localAir')&&isOn('fleet')){
+    for(const tail of log.objects.values()){
+      if(tail.layer!=='fleet'||!visible(tail))continue;
+      const state=sample(tail);
+      const name=state?.[10]&&state[8].match(/^([^/\n]+-\d+)\/\d+/);
+      if(name)roster.add(name[1]);
+    }
+  }
   const occupied=[],tags=[],placements=new Map(), units=[], parked=new Map(), freightGroups=new Map();
   hits=[];
   drawRanges(c,X,Y);
@@ -838,6 +871,8 @@ function drawMap(){
   }
   for(const o of log.objects.values()){
     if(!visible(o)||o.id==='stores')continue;
+    if(o.layer==='localAir'&&o.side==='own'&&o.id!==selected&&o.id!==pinned&&
+       roster.has(o.name.split('/')[0]))continue;
     const formation=log.objects.get(selected);
     const expandedFlight=o.slot&&(o.parent===selected||formation?.parent===o.parent&&formation.slot);
     const last=o.slot&&o.states.at(-1);
@@ -856,7 +891,7 @@ function drawMap(){
     let x=X(s[3]),y=Y(s[4]);
     if(x< -110||y< -110||x>w+110||y>h+110)continue;
     const k=o.layer;
-    const atBase=k==='fleet'&&['Ready','Servicing','Lost'].includes(s[6])&&s[9]&&sample(log.objects.get(s[9]))?.[3]===s[3]&&sample(log.objects.get(s[9]))?.[4]===s[4];
+    const atBase=k==='fleet'&&['Ready','Servicing','Lost','Recovery','Ferry'].includes(s[6])&&s[9]&&sample(log.objects.get(s[9]))?.[3]===s[3]&&sample(log.objects.get(s[9]))?.[4]===s[4];
     if(atBase&&!isDead(s))parked.set(s[9],1+(parked.get(s[9])||0));
     if(o.id!==perspective&&!chosen&&!dense&&(atBase&&isOn('fields')&&log.objects.has(s[9])||k==='regiments'&&isOn('formations')&&!knownView()))continue;
     if(o.id!==perspective&&!chosen&&k==='freight'&&!views.has('logistics')&&!dense&&s[6]==='Loading')continue;
@@ -874,7 +909,7 @@ function drawMap(){
       x+=r*Math.cos(a);y+=r*Math.sin(a);
       c.strokeStyle='#91abba47';c.lineWidth=1;c.beginPath();c.moveTo(X(s[3]),Y(s[4]));c.lineTo(x,y);c.stroke();
     }
-    const priority=chosen?20:expandedFlight?17:o.id===perspective||o.id===pinned?18:expanded?15:['air','missiles','localAir'].includes(k)?9:k==='fields'?8:k==='formations'?7:k==='fleet'?6:k==='civil'?0:3;
+    const priority=chosen?20:expandedFlight?17:o.id===perspective||o.id===pinned?18:expanded?15:['air','missiles','localAir'].includes(k)?9:k==='fields'?8:k==='formations'?7:k==='fleet'&&!isDead(s)&&!atBase?10:k==='fleet'?6:k==='civil'?0:3;
     units.push({o,s,x,y,priority,chosen,cluster:k==='freight'&&!chosen?freightGroups.get(cell):null});
   }
   units.sort((a,b)=>a.priority-b.priority);
@@ -907,8 +942,10 @@ function drawMap(){
     c.globalAlpha=1;
     hits.push({x,y,o,s,cluster});
     if(cluster?.count>1)tag(x+7,y-4,'×'+cluster.count,gold,11);
-    if(isOn('names')&&(chosen||o.slot&&!isDead(s)||o.id===perspective||o.id===pinned||k==='equipment'||dense||k==='fields'||k==='localAir'||k==='air'&&zoom>1.3||k==='formations'||log.scene)){
+    if(isOn('names')&&(chosen||o.slot&&!isDead(s)||o.id===perspective||o.id===pinned||k==='equipment'||dense||k==='fleet'&&!isDead(s)&&!['Ready','Recovery','Servicing','Refuel','Repair','Rearm'].includes(s[6])||k==='fields'||k==='localAir'||k==='air'&&zoom>1.3||k==='formations'||log.scene)){
       let label=o.slot&&!chosen&&!isDead(s)?'#'+o.slot:o.name;
+      if(k==='fleet'&&!isDead(s)&&!['Ready','Servicing'].includes(s[6]))
+        label+=' · '+s[6]+(/Assigned leg|Strategic estimate/.test(s[8])||!s[10]&&s[6]==='Intercept'?' (abstract)':'');
       if(o.members)label+=' · '+o.members.filter(id=>{const a=sample(log.objects.get(id));return a&&!isDead(a)}).length;
       if(k==='equipment'&&!chosen)label=({section:'§',support:'Truck ',height:'Height',launcher:'L',telar:'TELAR ',gun:'Gun ',reload:'T',guidance:'Track',search:o.name.split(' ')[0],power:'Power',command:'CP'}[o.role]||'')+
         (['section','power','support','launcher','telar','gun','reload'].includes(o.role)?o.number:'');

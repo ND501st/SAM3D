@@ -21,6 +21,9 @@ class Recorder final : public Awareness {
         std::size_t field = 0;
         bool lost = false;
     };
+    bool live_line_ = false;
+    double next_line_h_ = -1.;
+    std::map<int, std::string> line_phase_;
     struct Scene {
         std::size_t calls = 0, heard = 0, enemy = 0;
         std::uint64_t fx_cursor = 0;
@@ -137,7 +140,7 @@ class Recorder final : public Awareness {
     }
     void State(double h, const std::string& id, const Vec3& p, const std::string& status, double health,
                const std::string& detail = {}, const std::string& host = {}, bool interpolate = false) {
-        const bool precise = id.find("/member/") != std::string::npos || id.find("/a/") != std::string::npos;
+        const bool precise = id.rfind("tail/",0)==0 || id.find("/member/") != std::string::npos || id.find("/a/") != std::string::npos;
         const auto position = precise ? std::to_string(p.x) + "," + std::to_string(p.y) + "," + std::to_string(p.z) : XYZ(p);
         const auto value = position + "," + Quote(status) + "," + N(health * 1000.0) + "," + Quote(detail) + "," +
                            Quote(host) + (interpolate ? ",1" : ",0");
@@ -335,9 +338,13 @@ class Recorder final : public Awareness {
         Name(id, "fleet", "own", label, f.type, f.regiment);
         std::string info = f.regiment + "\n" + base + "\n" + std::to_string(f.fuel_kg) + " kg fuel" + (f.armed ? " · armed" : "");
         Vec3 position = at ? *at : places_[f.field];
+        // Never project a future abstract arrival over continuous flight-line poses.
+        if (live_line_ && (f.Flying() || f.local || f.guided) && f.duty != Duty::Lost) return;
         if (f.duty == Duty::Lost) {
             if (f.loss_h >= 0.0) h = f.loss_h;
-            if (f.loss == Loss::Combat && !at && pos_.count(id)) position = pos_.at(id);
+            if (live_line_ && line_phase_.count(static_cast<int>(i)))
+                h=std::max(h,next_line_h_-1./3600.);
+            if ((f.loss == Loss::Combat || line_phase_.count(static_cast<int>(i))) && !at && pos_.count(id)) position = pos_.at(id);
             info = f.regiment + "\n" + base + " · " + cause;
             if (f.loss_fraction > 0) info += "\nField lost " + Pct(f.loss_fraction) + " of remaining function";
             if (f.loss == Loss::Combat && shot_.count(id)) info += "\nShot down by " + shot_[id];
@@ -352,10 +359,22 @@ class Recorder final : public Awareness {
                 position = places_[f.receiver];
             }
             if (f.duty == Duty::Ferry && known) info += "\nFrom " + names_[old.field];
+            // The hourly snapshot can be later than the entire assignment.
+            // Preserve the rear service clock. Intercept combat resolves at h,
+            // so only a survivor's return leg can be projected from that point.
+            if (!at && known && f.departed_h >= 0.) h = std::min(h,f.departed_h);
+            info += "\nStrategic estimate · altitude unknown";
             if (old.duty != d || old.field != f.field) {
                 Event(h, "sorties", id, std::string(states[d]) + " · " + label, info, raid.empty() ? base : raid, &position);
+                if (at && f.duty==Duty::Intercept && f.until_h>h) {
+                    State(h,id,position,"Intercept",1.,info,base,true);
+                    State(f.until_h,id,places_[f.field],"Recovery",1.,info,base,true);
+                    old.duty=d;
+                    old.field=f.field;
+                    return;
+                }
                 if (!at && known) {
-                    const auto& from = places_[old.field];
+                    const auto& from = places_[f.origin<places_.size()?f.origin:old.field];
                     State(h, id, from, states[d], 1.0, info + "\nAssigned leg", base, true);
                     const double arrival = std::max(h, f.until_h);
                     State(f.duty == Duty::Support ? (h + arrival) * 0.5 : arrival, id, position, states[d], 1.0,
@@ -1147,6 +1166,55 @@ public:
         const double offset = session.Packages() ? session.Packages()->HourOf(0.0) : 0.0;
         SceneStep(session.Runner(), "Post", offset, force);
         PostMaps(session, force);
+        const auto& planes = session.Sorties().Planes();
+        live_line_ = !planes.empty();
+        const double h = offset + session.Runner().Time()/3600.;
+        if (live_line_ && (force || h >= next_line_h_)) {
+            next_line_h_ = h + 1./3600.;
+            const LocalFrame src(session.Runner().Def().origin), dst(origin_);
+            const char* phases[] = {"Ready","Taxi out","Takeoff","Climb","Hold","Form up","CAP","Intercept","Support",
+                "Return","Stack","Final","Emergency","Rollout","Taxi in","Repair","Refuel","Rearm","Lift","Ferry","Descend","Unload","Lost"};
+            const char* orders[] = {"Reserve","CAP","Scramble","Support","Inspection","Tanker","Dispersal"};
+            using Phase = campaign::SortiePhase;
+            for (const auto& s : planes) {
+                if (s.fleet < 0 || static_cast<std::size_t>(s.fleet)>=wings_.size()) continue;
+                auto& w = wings_[static_cast<std::size_t>(s.fleet)];
+                if (w.lost) continue;
+                if (s.phase==Phase::Lost) {
+                    // LineAction uses the coarser strategic clock. Use the first
+                    // observed session loss for a moving tail, never backdate it
+                    // through recorded patrol positions.
+                    const auto* war=session.MutableCampaign();
+                    if (war && line_phase_.count(s.fleet)) {
+                        auto lost=war->Supply().Rear().Fleet()[static_cast<std::size_t>(s.fleet)];
+                        if (lost.duty==Duty::Lost) {
+                            lost.loss_h=h;
+                            const auto point=dst.GeodeticToEnu(src.EnuToGeodetic(s.position));
+                            Aircraft(static_cast<std::size_t>(s.fleet),lost,h,&point);
+                        }
+                    }
+                    continue;
+                }
+                const auto id = Wing(static_cast<std::size_t>(s.fleet));
+                if (s.phase==Phase::Ready) {
+                    if (line_phase_.erase(s.fleet) && w.field<places_.size())
+                        State(h,id,places_[w.field],"Ready",1.,s.field,s.field);
+                    continue;
+                }
+                const auto at = dst.GeodeticToEnu(src.EnuToGeodetic(s.position));
+                const std::string phase = phases[static_cast<int>(s.phase)];
+                const std::string role = orders[static_cast<int>(s.order)];
+                const std::string detail = s.Flight()+" · "+role+" · "+s.field+"\n"+s.reason+
+                    "\nFuel "+Pct(s.fuel)+" · stores "+Pct(s.stores)+" · "+N(s.velocity.Length())+" m/s";
+                auto& prior = line_phase_[s.fleet];
+                if (prior!=phase) {
+                    const bool service = s.phase==Phase::Repair || s.phase==Phase::Refuel || s.phase==Phase::Rearm;
+                    Event(h,service?"service":"sorties",id,(role==phase ? phase : role+" · "+phase)+" · "+s.Tail(),detail,s.field,&at);
+                    prior=phase;
+                }
+                State(h,id,at,phase,1.,detail,s.field,true);
+            }
+        }
         if (const auto* air = session.Runner().AirRadio()) {
             const LocalFrame src(session.Runner().Def().origin), dst(origin_);
             const auto project = [&](const Vec3& p) { return dst.GeodeticToEnu(src.EnuToGeodetic(p)); };
