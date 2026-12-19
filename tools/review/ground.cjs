@@ -12,6 +12,34 @@ const assert=require('node:assert/strict');
   for(let i=0;i<2;i++){
    if(i)await p.selectOption('#runs',String(i));
    await p.waitForFunction(i=>$('intro').hidden&&log.index===i,i,{timeout:120000});
+   if(await p.evaluate(()=>library[recording.index][0].startsWith('relay-'))){
+    console.log(await p.evaluate(()=>{
+      const calls=recording.events.filter(isAirCall);
+      const awacs=calls.filter(e=>e[4]==='AWACS warning');
+      if(!!awacs.length!==library[recording.index][0].endsWith('nato'))throw Error('Period AWACS mismatch');
+      const direct=calls.find(e=>e[4]==='Flight net'&&e[3].startsWith('raid/'));
+      const relay=calls.find(e=>e[4]==='Ground control warning'&&e[5].includes('via '));
+      const missed=calls.find(e=>e[4].startsWith('No copy')&&recording.observers.get(e[6])?.type==='pilot');
+      const cross=calls.find(e=>e[4]==='Ground control warning'&&e[3].startsWith('post/')&&e[6].startsWith('raid/'));
+      if(!cross)throw Error('No opposing controller relays');
+      if(!direct||!relay||!missed)throw Error('Missing warning paths');
+      for(const call of [direct,relay,cross,missed,...awacs.slice(0,1)]){
+        const view=projection(call[6]);
+        const heard=view.publicEvents.some(e=>e[1]===call[1]&&e[4].startsWith('Received')&&e[5].endsWith(call[5]));
+        if(heard===call[4].startsWith('No copy'))throw Error('Voice reception does not match call');
+      }
+      const warning=[...recording.plots.values()].find(o=>o.states[0][6]==='Warning received');
+      if(!warning)throw Error('No warning plot');
+      const s=warning.states[0],a=s[11];
+      if(a[6]!=='scene'||a[9]>=a[1]||a[19])throw Error('Warning promoted to sensor fix');
+      seek(s[1],true);changeView(warning.observer);inspect(warning.observer);
+      if(!$('summary').textContent.includes('Warning received'))throw Error('Missing warning in cockpit view');
+      changeView('');
+      if(!recording.events.some(e=>e[2]==='sorties'&&e[4].includes('Switch target')))throw Error('No target changes');
+      return {awacs:awacs.length,direct:direct[3],via:relay[3],other:cross[3],recipient:warning.observer};
+    }));
+    continue;
+   }
    const march=await p.evaluate(()=>{
     const battery=log.objects.get('osa_21');
     const vehicle=battery?.parts?.map(id=>log.objects.get(id)).find(o=>o.positioned&&o.role==='telar');

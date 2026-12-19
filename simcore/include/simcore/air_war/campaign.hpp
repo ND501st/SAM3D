@@ -1283,7 +1283,7 @@ private:
     void FlyUntil(double h) {
         if (data_.continuous_duty)
             flights_.Advance(h,airborne_,packages_,supply_.Rear(),data_,truth_,front_line_,fighter_shares_,
-                             ground_on_?&ground_war_:nullptr,review_.get(),seed_,C2().Posts(),[this](double t){return WeatherAt(t);});
+                             ground_on_?&ground_war_:nullptr,review_.get(),seed_,C2().Posts(),[this](double t){return WeatherAt(t);},support_.awacs);
     }
     std::shared_ptr<ReviewObserver> review_;
     std::vector<JournalEntry> journal_;

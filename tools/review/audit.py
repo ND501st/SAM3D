@@ -137,7 +137,7 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
                             raise ValueError(f'line {n} duplicates an active encounter')
                         last_encounter[group]=value[1]
                         encounters[group]+=1
-                    elif value[4] in ('Monitor','Evade','Investigate','Contact faded'):
+                    elif value[4] in ('Monitor','Evade','Investigate','Defend','Contact faded'):
                         reactions[value[4]]+=1
                 if value[4] == 'Battery orders':
                     battery_orders[value[3]] += 1

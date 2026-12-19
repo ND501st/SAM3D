@@ -2,6 +2,7 @@
 // radii and flow rates below are game estimates. Positions are theatre ENU metres.
 #pragma once
 #include "simcore/air_war/resolve.hpp"
+#include "simcore/air_war/flight_picture.hpp"
 #include "simcore/ground_war/ground_war.hpp"
 
 namespace simcore::airwar {
@@ -69,6 +70,10 @@ class CampaignFlights {
         Phase phase = Phase::Out;
         Vec3 pos, goal;
         PursuitFix pursuit;
+        FlightCue best;
+        std::string decision;
+        double dodge_until=-1.;
+        Vec3 dodge{};
         bool searching=false;
         Vec3 station{},direction{},previous{};
         FightLoad load{{},-1.};
@@ -83,7 +88,8 @@ class CampaignFlights {
         bool wing = false;
         std::string last;
     };
-    bool reactive_=false;
+    FlightVoice voice_;
+    bool reactive_=false,recurrent_=false;
     const RouteGround* terrain_=nullptr;
     using Duty = Airframe::Duty;
     std::map<std::size_t,Flight> active_;
@@ -118,7 +124,7 @@ class CampaignFlights {
     void Transmit(ReviewObserver* sink,command::AirGroundMessage m) const {
         if (!sink) return;
         const bool voice=perception_ && m.origin.z+m.destination.z>0. &&
-            (m.title=="Voice · vector" || m.title.find("Flight lead · ")==0);
+            (m.title=="Voice · vector" || m.title=="Flight net" || m.title=="Ground control warning" || m.title.find("Flight lead · ")==0);
         if (voice) {
             Vec3 tx=m.origin;
             if (tx.z<=0.) tx.z=25.;
@@ -555,6 +561,7 @@ public:
         const auto& d=*c.data;
         const auto* doc=d.air_combat.Doctrine(d.faction.id);
         const double doctrine=doc?doc->skill:.5;
+        std::map<std::size_t,std::size_t> challenges;
         for (const auto fi:run.order) {
             auto& fl=p.flights[fi];
             if (fl.aborted || run.fight_home[fi] || fl.lost>=fl.count || fl.role==FlightRole::Missile ||
@@ -570,35 +577,62 @@ public:
             const bool escort=fl.role==FlightRole::Escort || fl.role==FlightRole::Cap || fl.role==FlightRole::Sweep;
             const auto sets=d.sensors.Of(fl.aircraft,SensorKind::Radar,d.theatre.year,false);
             const auto nose=fl.route[run.next_leg[fi]+1].pos-at;
-            double nearest=1.e12;
-            Vec3 contact{};
-            std::string evidence;
+            FlightCue best;
+            std::size_t victim=0;
+            const auto previous=run.priority_contact[fi];
             for (const auto& item:active_) {
                 const auto& own=item.second;
-                if (own.pos.z<300. || own.task!=Task::Patrol) continue;
-                const auto delta=own.pos-at;
-                const double range=delta.Length();
-                if (range>=nearest || range>100000.) continue;
-                const auto key=id+"/"+Tail(item.first);
-                const bool ahead=delta.x*nose.x+delta.y*nose.y>.5*delta.HorizontalLength()*nose.HorizontalLength();
-                const bool warning=c.awacs>0. && Draw("warning/"+key)<c.awacs*.35;
-                const bool clear=!terrain_ || terrain_->LineOfSight(at,agl,own.pos,own.pos.z);
-                const double contrast=AirContrast(at,own.pos)*(run.warned_until.count(fi) && run.warned_until.at(fi)>=h?1.3:1.);
-                const double glimpse=AirGlimpse(range,9500.*visibility_*contrast,false);
-                const bool visual=clear && glimpse>0. && Draw("eye/"+key)<glimpse*(.4+.55*skill)*(ahead?1.:.55);
-                double reach=sets.empty()?0.:sets.front()->by_hand_m;
-                if (delta.z < -300. && !sets.empty()) reach=sets.front()->clutter_m>0.?sets.front()->clutter_m:.5*reach;
-                const bool radar=clear && (fl.aircraft=="mig21mf"?InSearchSector(fl.aircraft,nose,delta):ahead) && range<reach && Draw("set/"+key)<(.45+.5*skill)*(1.-.6*range/reach);
-                const bool trail=clear && own.pos.z>7500. && range<30000.*visibility_ && Draw("trail/"+key)<skill*.65;
-                if (trail && !visual && !radar && c.review) c.review->AirTrail(h,id,Tail(item.first),own.pos,true);
-                if (!visual && !radar && !warning && !trail) continue;
-                if (radar && c.review) c.review->AirSearch(h,id,Tail(item.first),own.pos,true);
-                if (visual) Sight(h,c.review,id,at,Tail(item.first),own.pos,true,true,"Fixed-wing aircraft",false,false,contrast);
-                const double grid=visual?250.:radar?1000.:5000.;
-                contact={grid*std::round(own.pos.x/grid),grid*std::round(own.pos.y/grid),250.*std::round(own.pos.z/250.)};
-                nearest=range;
-                evidence=visual?"Visual sighting":radar?"Onboard radar":warning?"Airborne warning":"Possible contrail";
+                if (own.pos.z<50. || (own.pos-at).Length()>150000.) continue;
+                const auto tail=Tail(item.first);
+                const auto key=id+"/"+tail;
+                FlightCue sight;
+                for (int back=25;back>=0;back-=5) {
+                    const double when=h-back/3600.;
+                    if (when<own.started || when<fl.route.front().t_h) continue;
+                    const auto point=own.pos+(own.previous-own.pos)*(back/step);
+                    if (point.z<50.) continue;
+                    double altitude=0.;
+                    auto here=FlightPositionAt(fl,when,&altitude);here.z=altitude;
+                    const auto delta=point-here;
+                    const double range=delta.Length();
+                    if (range>100000.) continue;
+                    const auto heading=back?at-here:nose;
+                    const bool ahead=delta.x*heading.x+delta.y*heading.y>.5*delta.HorizontalLength()*heading.HorizontalLength();
+                    const bool focused=previous==tail && run.warned_until.count(fi) && run.warned_until.at(fi)>=h;
+                    const double contrast=AirContrast(here,point)*(focused?1.3:1.);
+                    const double glimpse=AirGlimpse(range,9500.*visibility_*contrast,focused);
+                    double reach=sets.empty()?0.:sets.front()->by_hand_m;
+                    if (delta.z < -300. && !sets.empty()) reach=sets.front()->clutter_m>0.?sets.front()->clutter_m:.5*reach;
+                    const bool possible=point.z>7500. && range<30000.*visibility_;
+                    if (!glimpse && range>=reach && !possible) continue;
+                    if (terrain_ && !terrain_->LineOfSight(here,altitude,point,point.z)) continue;
+                    const auto sample=back?key+"/"+std::to_string(back):key;
+                    const double weight=back?.32:1.;
+                    const bool visual=glimpse>0. && Draw("eye/"+sample)<weight*glimpse*(.4+.55*skill)*(ahead?1.:.55);
+                    const bool radar=range<reach && (fl.aircraft=="mig21mf"?InSearchSector(fl.aircraft,heading,delta):ahead)
+                        && Draw("set/"+sample)<weight*(.45+.5*skill)*(1.-.6*range/reach);
+                    const bool trail=!back && possible && Draw("trail/"+sample)<skill*.65;
+                    if (!visual && !radar && (!trail || !sight.subject.empty())) continue;
+                    if (trail && !visual && !radar && c.review) c.review->AirTrail(when,id,tail,point,true);
+                    if (radar && c.review) c.review->AirSearch(when,id,tail,point,true);
+                    const bool identified=visual && Sight(when,c.review,id,here,tail,point,true,true,
+                        c.rear->fleet_[item.first].Rotary()?"Helicopter":"Fixed-wing aircraft",false,false,contrast);
+                    const double grid=visual?250.:radar?1000.:5000.;
+                    Vec3 estimate{grid*std::round(point.x/grid),grid*std::round(point.y/grid),250.*std::round(point.z/250.)};
+                    sight={tail,{},estimate,when,-1,visual,identified || sight.identified,true,!visual && !radar};
+                }
+                best.Consider(sight,at,h,previous);
+                if (best.subject==tail) victim=item.first;
             }
+            const auto& radio=d.faction.radio;
+            const bool silent=!escort && (best.point-at).Length()>9000. && Draw("silence/"+id)<radio.discipline;
+            // React follows Advance, which has already incremented tick_.
+            // Timestamp both sides by the observation clock.
+            if (!silent && best.Valid(h)) voice_.Report(static_cast<int>(std::lround(h*3600./step)),id,best);
+            const auto copied=voice_.copied.find(id);
+            if (copied!=voice_.copied.end()) best.Consider(copied->second,at,h,previous);
+            const auto contact=best.point;
+            const auto evidence=best.Valid(h)?best.Evidence():std::string{};
             // A recent launch cue is a reason to evade, never an air track.
             if (evidence.empty() && !escort && h>=run.next_turn[fi]) {
                 for (const auto& ev:run.events) {
@@ -618,40 +652,75 @@ public:
             }
             if (evidence.empty()) {
                 if (run.warned_until.count(fi) && run.warned_until[fi]<h) {
-                    run.warned_until.erase(fi);
+                    run.warned_until.erase(fi);run.priority_contact.erase(fi);run.air_choice.erase(fi);
                     if (c.review) c.review->AirDecision(h,id,at,"Contact faded","Continue assigned route");
                 }
                 continue;
             }
-            const bool fresh=!run.warned_until.count(fi);
+            const bool changed=previous!=best.subject;
+            run.priority_contact[fi]=best.subject;
             run.warned_until[fi]=h+60./3600.;
             const auto* type=d.faction.Aircraft(fl.aircraft);
-            const double range=Dist2d(at,contact);
-            if (type && h>=run.next_turn[fi] && range>500. && range<(escort?24000.:9000.) &&
-                h>fl.route[run.next_leg[fi]].t_h && fl.route[run.next_leg[fi]+1].t_h>h+10./3600. &&
-                (escort || fl.role==FlightRole::Strike || fl.role==FlightRole::Dead)) {
-                const Vec3 dir=(contact-at)*(1./range);
-                const Vec3 offset=escort?dir*std::min(6500.,range*.6):Vec3{-dir.y,dir.x,0.}*3500.;
-                // Seek the estimated level, or separate vertically on a break.
-                const double desired=escort?contact.z:at.z+(at.z<1000. || contact.z<at.z?700.:-700.);
+            const double range=(at-contact).Length();
+            const bool direct=best.local && !best.trail;
+            const bool urgent=direct && range<9000.;
+            const auto loads=run.stores.find(static_cast<int>(fi));
+            const bool armed=loads==run.stores.end() || loads->second.empty()?
+                !d.air_combat.LoadOutFor(fl.aircraft,d.theatre.year,false).Empty():
+                std::any_of(loads->second.begin(),loads->second.end(),[](const FightLoad& l){
+                    return l.gun_s>0. || std::any_of(l.missiles.begin(),l.missiles.end(),[](int n){return n>0;});
+                });
+            const bool engage=urgent && best.identified && best.Age(h)<=10.0001 && armed &&
+                (escort || fl.role==FlightRole::Strike || fl.role==FlightRole::Dead || fl.role==FlightRole::Sead ||
+                 fl.role==FlightRole::Hunter || fl.role==FlightRole::Decoy) && h>=run.next_fight_h;
+            if (engage) challenges.emplace(fi,victim);
+            const auto explain=[&](const std::string& action,const std::string& why) {
+                const auto key=action+(action=="Monitor"?"":best.subject)+evidence;
+                if (c.review && run.air_choice[fi]!=key)
+                    c.review->AirDecision(h,id,at,action,evidence+" · "+best.subject+" · "+why);
+                run.air_choice[fi]=key;
+            };
+            const bool investigate=escort && armed;
+            if (type && (h>=run.next_turn[fi] || (urgent && changed)) && range<(investigate?24000.:9000.) &&
+                h>fl.route[run.next_leg[fi]].t_h && fl.route[run.next_leg[fi]+1].t_h>h+3./3600.) {
+                const auto delta=contact-at;
+                const double leg=delta.HorizontalLength();
+                const Vec3 dir=leg>1.?Vec3{delta.x/leg,delta.y/leg,0.}:Vec3{1.,0.,0.};
+                const Vec3 offset=investigate && leg>500.?dir*std::min(6500.,leg*.6):Vec3{-dir.y,dir.x,0.}*3500.;
+                const double desired=investigate?contact.z:at.z+(at.z<1000. || contact.z<at.z?700.:-700.);
                 if (RedirectFlight(p,run,fi,at+offset,h,type->cruise_mps,false,desired)) {
-                    run.next_turn[fi]=h+180./3600.;
-                    if (c.review) c.review->AirDecision(h,id,at,escort?"Investigate":"Evade",evidence+" · resume route after diversion");
+                    run.next_turn[fi]=h+(urgent?60.:180.)/3600.;
+                    explain(investigate?"Investigate":"Evade","Resume assigned route after diversion");
                     continue;
                 }
             }
-            if (fresh && c.review) c.review->AirDecision(h,id,at,"Monitor",evidence);
+            explain(engage?"Defend":"Monitor",engage?"Close identified contact":
+                h<run.next_turn[fi]?"Previous manoeuvre in progress":urgent?"Maintain route through waypoint":"Outside diversion range");
         }
-        for (const auto fi:run.order) {
+        // Assess a close identified threat before a routine GCI opportunity.
+        auto order=run.order;
+        const auto rank=[&](std::size_t fi){
+            if (challenges.count(fi)) return 0;
+            const auto subject="raid/"+std::to_string(p.id)+"/"+std::to_string(fi+1);
+            for (const auto& observer:active_) if (Acquired(observer.first,subject,h)) return 1;
+            return 2;
+        };
+        std::stable_sort(order.begin(),order.end(),[&](std::size_t a,std::size_t b){return rank(a)<rank(b);});
+        for (const auto fi:order) {
             const auto& fl=p.flights[fi];
             if (fl.aborted || run.fight_home[fi] || fl.lost>=fl.count || run.FlightDone(p,fi) ||
-                fl.route.empty() || h<fl.route.front().t_h || h>=fl.route.back().t_h) continue;
-            if (fl.role!=FlightRole::Decoy && fl.role!=FlightRole::Strike && fl.role!=FlightRole::Dead && fl.role!=FlightRole::Helicopter &&
-                fl.role!=FlightRole::Escort && fl.role!=FlightRole::Sweep && fl.role!=FlightRole::Cap) continue;
+                fl.role==FlightRole::Missile || fl.route.empty() || h<fl.route.front().t_h || h>=fl.route.back().t_h) continue;
             const auto before=run.encounters;
             double height=0.;
             auto point=FlightPositionAt(fl,h,&height);point.z=height;
-            Resolver().Encounter(p,c,run,h,point);
+            const auto challenge=challenges.find(fi);
+            if (challenge!=challenges.end()) {
+                const auto tail=challenge->second;
+                const auto& a=c.rear->fleet_[tail];
+                const auto& f=active_.at(tail);
+                ScrambleOffer target{point,a.regiment,a.type,{tail},(point-f.pos).Length()};
+                Resolver().Encounter(p,c,run,h,point,&target,static_cast<int>(fi));
+            } else Resolver().Encounter(p,c,run,h,point);
             if (before!=run.encounters) {
                 if (c.review) c.review->AirDecision(h,"raid/"+std::to_string(p.id)+"/"+std::to_string(fi+1),point,
                     "Air encounter","Package "+std::to_string(p.id)+" · encounter "+std::to_string(run.encounters));
@@ -709,8 +778,15 @@ public:
             visual=visual || eye;radar=radar || hit;
             at=point;distance=range;observed=when;
         }
-        if (f.phase==Phase::Home || f.phase==Phase::Combat || fought) return;
         if (!radar && !visual && !trail) return;
+        if (route) {
+            const double grid=identified?250.:trail?5000.:1000.;
+            Vec3 estimate{grid*std::round(at.x/grid),grid*std::round(at.y/grid),250.*std::round(at.z/250.)};
+            f.best.Consider({target,{},estimate,observed,raid,visual,identified,true,trail},f.pos,h,
+                f.pursuit.Fresh(h)?f.pursuit.subject:"");
+            return;
+        }
+        if (f.phase==Phase::Home || f.phase==Phase::Combat || fought) return;
         if (!radar && !visual && trail) {
             if (f.task==Task::Patrol && f.raid<0 && h-f.local_h>60./3600.) {
                 f.local_h=h;f.goal={5000.*std::round(at.x/5000.),5000.*std::round(at.y/5000.),f.station.z};
@@ -727,18 +803,133 @@ public:
             return;
         }
         if (!f.HasStores(a) || (f.raid>=0 && f.raid!=raid && h-f.last_plot<60./3600.)) return;
-        if (route && f.pursuit.Fresh(h) && !focused && f.raid>=0) return;
+
         const bool first=f.raid!=raid || h-f.local_h>60./3600.;
-        const bool regained=focused && f.searching;
+
         const double grid=identified?250.:1000.;
         f.goal={grid*std::round(at.x/grid),grid*std::round(at.y/grid),std::clamp(250.*std::round(at.z/250.),500.,6500.)};
-        if (route) {
-            f.pursuit.Update(target,f.goal,observed);
-            f.searching=false;
-        }
         if (f.wing) f.goal.y+=350.;
         f.raid=raid;f.last_plot=f.local_h=h;f.phase=Phase::Out;
-        if (first || regained) Emit(sink,i,a,f,h,regained?"Reacquired":"Investigate",std::string(identified?"Visual identification":radar?"Onboard radar return":"Visual contact")+" · "+target);
+        if (first) Emit(sink,i,a,f,h,"Investigate",std::string(identified?"Visual identification":radar?"Onboard radar return":"Visual contact")+" · "+target);
+    }
+    // Deliberate once per pilot after all flights have been observed. A
+    // controller can cue a search, never supply the pilot's local fix.
+    void Decide(Flight& f,const Airframe& a,std::size_t i,double h,ReviewObserver* sink) {
+        const auto self=Tail(i);
+        auto& cue=f.best;
+        if (cue.Valid(h)) voice_.Report(tick_,self,cue);
+        const auto heard=voice_.copied.find(self);
+        if (heard!=voice_.copied.end()) cue.Consider(heard->second,f.pos,h,f.pursuit.subject);
+        if (!cue.Valid(h)) {f.decision.clear();return;}
+        const double range=(cue.point-f.pos).Length();
+        const bool direct=cue.local && !cue.trail;
+        const bool danger=direct && range<9000.;
+        const auto note=[&](const std::string& action,const std::string& reason) {
+            const auto key=action+(action=="Monitor" || action=="Continue recovery"?"":cue.subject)+cue.Evidence();
+            if (key!=f.decision && sink)
+                sink->AirDecision(h,self,f.pos,action,cue.Evidence()+" · "+cue.subject+" · "+reason);
+            f.decision=key;
+        };
+        if (f.phase==Phase::Home && !danger) {note("Continue recovery","Return order in force");return;}
+        if (f.phase==Phase::Home) {
+            note("Continue recovery","Close contact · preserve landing reserve");return;
+        }
+        if (f.task!=Task::Patrol || !f.HasStores(a)) {
+            if (danger && f.task==Task::Close && cue.identified && range<4500.) {
+                f.phase=Phase::Home;f.since=h;
+                Emit(sink,i,a,f,h,"Break off","Close aircraft sighted · abandon support pass");
+            } else if (danger && h>=f.dodge_until && f.phase!=Phase::Combat) {
+                const auto away=f.pos-cue.point;
+                const double length=away.HorizontalLength();
+                f.dodge=length>1.?Vec3{away.x/length,away.y/length,0.}:Vec3{1.,0.,0.};
+                f.dodge_until=h+30./3600.;
+                note("Evade","Separate before resuming task");
+            } else note("Monitor","Maintain assigned task");
+            return;
+        }
+        const bool focused=f.pursuit.Fresh(h) && f.pursuit.subject==cue.subject;
+        if (!direct) {
+            if (f.pursuit.Fresh(h) || f.phase==Phase::Combat || range>45000. ||
+                (f.raid>=0 && f.raid!=cue.raid && h-f.last_plot<60./3600.)) {
+                note("Monitor","Keep current assignment");return;
+            }
+            f.goal=cue.point;f.goal.z=std::clamp(f.goal.z,900.,6500.);
+            f.phase=Phase::Out;f.local_h=h;f.since=h;
+            note("Investigate","Search reported area · unconfirmed");
+            return;
+        }
+        if (f.phase==Phase::Combat && !danger) {note("Monitor","Separating from engagement");return;}
+        const bool change=(f.raid>=0 && f.raid!=cue.raid) || (f.pursuit.Fresh(h) && !focused);
+        const bool regain=focused && f.searching;
+        const bool initial=!focused;
+        f.goal=cue.point;f.goal.z=std::clamp(f.goal.z,500.,6500.);
+        f.pursuit.Update(cue.subject,f.goal,cue.observed);
+        f.raid=cue.raid;f.last_plot=f.local_h=h;f.phase=Phase::Out;f.searching=false;
+        if (initial || regain || f.decision.empty()) {
+            const std::string action=regain?"Reacquired":change?"Switch target":"Investigate";
+            Emit(sink,i,a,f,h,action,cue.Evidence()+" · "+cue.subject+
+                (change?" · higher priority local contact":" · pursue local fix"));
+        }
+        f.decision="Pursue"+cue.subject;
+    }
+    template<class Airborne,class Posts>
+    void Circuits(double h,const std::vector<Airborne>& airborne,const std::vector<Package>& packages,
+                  const AirWarData& d,const Posts& posts,const RearServices& rear,ReviewObserver* sink,double support) {
+        auto& nodes=voice_.nodes;
+        nodes.clear();
+        for (const auto& item:active_) {
+            const auto& f=item.second;
+            if (f.pos.z<50.) continue;
+            const auto& a=rear.fleet_[item.first];
+            nodes[Tail(item.first)]={"regiment/"+a.regiment+"/"+std::to_string(f.sector),f.pos,false};
+        }
+        for (const auto& relay:relays_) nodes[relay.first]={"Sector",relay.second,false,150000.,false,std::max(1,channels_)};
+        for (const auto& group:airborne) {
+            const auto& package=packages[static_cast<std::size_t>(group.package)];
+            for (auto fi:group.run.order) {
+                const auto& fl=package.flights[fi];
+                if (fl.aborted || fl.lost>=fl.count || fl.role==FlightRole::Missile || fl.route.empty() ||
+                    h<fl.route.front().t_h || h>=fl.route.back().t_h || group.run.FlightDone(package,fi)) continue;
+                double z=0.;
+                auto at=FlightPositionAt(fl,h,&z);at.z=z;
+                const auto id="raid/"+std::to_string(package.id);
+                nodes[id+"/"+std::to_string(fi+1)]={id,at,true};
+            }
+        }
+        for (const auto& post:posts) {
+            const bool awacs=post.kind=="airborne_warning";
+            if (!post.alive || (!awacs && post.kind!="radar_control") || post.def<0 ||
+                static_cast<std::size_t>(post.def)>=d.faction.c2.posts.size()) continue;
+            const auto& def=d.faction.c2.posts[static_cast<std::size_t>(post.def)];
+            if (def.from_year>d.theatre.year || def.net.empty() || def.net!=d.faction.radio.air_radio) continue;
+            bool allowed=false;
+            for (const auto& rule:d.faction.c2.authority)
+                if (rule.post==post.kind && rule.act=="warn" && rule.from_year<=d.theatre.year) allowed=true;
+            if (!allowed) continue;
+            const auto id="post/"+post.id;
+            if (awacs && em::Uniform01(em::DrawHash(seed_,em::Stream::AirRadio,em::StringKey(id),
+                static_cast<unsigned>(tick_/120),0u))>=support) continue;
+            auto at=post.at;at.z=awacs?8000.:20.;
+            nodes[id]={def.net,at,true,def.reach_km*1000.,awacs,std::max(1,static_cast<int>(d.faction.radio.gci_channels_per_post))};
+            std::set<std::pair<int,int>> cells;
+            if (awacs) for (const auto& item:active_) {
+                const auto& pos=item.second.pos;
+                if (pos.z<100. || (pos-at).Length()>def.reach_km*1000. ||
+                    Draw(id+Tail(item.first))>(pos.z<500.?.1:.35) ||
+                    (terrain_ && !terrain_->LineOfSight(at,at.z,pos,pos.z))) continue;
+                if (!cells.emplace(static_cast<int>(std::round(pos.x/5000.)),static_cast<int>(std::round(pos.y/5000.))).second) continue;
+                voice_.Report(tick_,id,{Tail(item.first),{},pos,h,-1,false,false,true,false});
+            }
+        }
+        voice_.Deliver(tick_,h,[&](const std::string& key){return Draw("copy/"+key);},
+            [&](const command::AirGroundMessage& m,bool enemy){
+                if (!sink) return;
+                if (enemy) sink->AirGroundCall(m); else Transmit(sink,m);
+            });
+        if (sink) for (const auto& copy:voice_.copied)
+            sink->AirWarning(h,copy.first,copy.second.subject,copy.second.point,copy.second.observed,
+                copy.second.source,nodes.at(copy.first).enemy);
+        for (auto& item:active_) Decide(item.second,rear.fleet_[item.first],item.first,h,sink);
     }
     template<class Airborne>
     void Picture(double h,const std::vector<Airborne>& airborne,const std::vector<Package>& packages,
@@ -752,7 +943,7 @@ public:
         if (network_) {
             army_.clear();
             relays_.clear();
-            if (perception_ && sink) for (const auto* id:{"sector1_cp","sector2_cp","sector1_cp_alt","sector2_cp_alt"}) {
+            if (perception_) for (const auto* id:{"sector1_cp","sector2_cp","sector1_cp_alt","sector2_cp_alt"}) {
                 const auto j=find(id);
                 if (!available(j)) continue;
                 auto antenna=truth[j].pos;antenna.z=25.;
@@ -862,8 +1053,13 @@ public:
             const double distance=Dist2d(f.pos,at);
             if (reactive_ && f.raid!=raid) continue;
             if (f.pos.z<300. || f.task!=Task::Patrol || (f.phase!=Phase::Hold && f.phase!=Phase::Out) || (f.raid!=raid && (f.raid>=0 || distance>25000.)) || !f.HasStores(a) || distance>=closest) continue;
+            if (f.best.local && f.best.identified && f.best.raid==raid && distance<9000. &&
+                Acquired(item.first,f.best.subject,(tick_-1)*step/3600.)) {
+                best={at,a.regiment,a.type,{item.first},distance};closest=distance;
+            }
             for (const auto& other:active_) {
                 const auto& b=rear.fleet_[other.first];
+                if (other.second.pursuit.Fresh((tick_-1)*step/3600.) && other.second.raid!=raid) continue;
                 if (other.first==item.first || other.second.pos.z<300. || other.second.task!=Task::Patrol || (other.second.phase!=Phase::Hold && other.second.phase!=Phase::Out) ||
                     other.second.started!=f.started || !other.second.HasStores(b) || b.type!=a.type || b.regiment!=a.regiment) continue;
                 if (terrain_ && Dist2d(other.second.pos,f.pos)>15000.) continue;
@@ -877,19 +1073,24 @@ public:
             const auto i=offer.aircraft[static_cast<std::size_t>(n)];
             auto& a=rear.fleet_[i];
             auto& f=active_.at(i);
-            if (!result.found && f.pursuit.Fresh(h)) {
-                f.phase=Phase::Out;f.goal=f.pursuit.Predict(h);f.searching=true;
-                Emit(sink,i,a,f,h,"Search","No new fix · estimated course · "+f.pursuit.subject);
+            if (!result.found && recurrent_) {
+                if (f.pursuit.Fresh(h)) { f.phase=Phase::Out;f.goal=f.pursuit.Predict(h); }
+                f.searching=true;
+                Emit(sink,i,a,f,h,"Search",f.pursuit.Fresh(h)?"No new fix · estimated course · "+f.pursuit.subject:
+                    "No local fix · continue search on last vector");
                 continue;
             }
-            f.phase=Phase::Combat;f.since=h;f.goal=f.pos;
-            Emit(sink,i,a,f,h,"Intercept",result.found?"Contact":"Search unsuccessful");
+            const bool defend=result.challenged;
+            if (!defend) {
+                f.phase=Phase::Combat;f.since=h;f.goal=f.pos;
+                Emit(sink,i,a,f,h,"Intercept",result.found?"Contact":"Search unsuccessful");
+            } else if (sink) sink->AirDecision(h,Tail(i),f.pos,"Defend","Opposing flight initiated encounter");
             if (network_ && !f.wing && plots_.count(f.raid) && static_cast<std::size_t>(n)>=result.ours_lost.size()) {
                 const auto& r=plots_.at(f.raid);
                 Call(sink,h,Tail(i),f.pos,r.controller,r.post,"Flight lead · contact report",
                      "Group "+std::to_string(f.raid)+(result.found?" · contact made":" · no contact"));
             }
-            if (result.found && a.armed) {a.armed=false;++rear.book_.used[AirLoads];}
+            if (result.found && a.armed && f.task==Task::Patrol) {a.armed=false;++rear.book_.used[AirLoads];}
             if (static_cast<std::size_t>(n)<result.ours_lost.size()) {
                 a.loss_h=h;rear.Lose(a,Airframe::Loss::Combat);
                 active_.erase(i);
@@ -902,10 +1103,11 @@ public:
     template<class Airborne,class Posts,class WeatherAt>
     void Advance(double until,const std::vector<Airborne>& airborne,const std::vector<Package>& packages,RearServices& rear,const AirWarData& d,const std::vector<ObjectState>& truth,
                  const LineOfContact& line,const std::vector<double>& shares,groundwar::GroundWar* ground,
-                 ReviewObserver* sink,unsigned seed,const Posts& posts,WeatherAt weather) {
+                 ReviewObserver* sink,unsigned seed,const Posts& posts,WeatherAt weather,double support=0.) {
         if (!rear.On()) return;
         perception_=d.sector_reports && d.field_perception;
         reactive_=perception_ && d.reactive_flights;
+        recurrent_=reactive_ && d.recurrent_air;
         visual_errors_=perception_ && d.visual_errors;
         seed_=seed;
         listeners_.clear();
@@ -932,7 +1134,7 @@ public:
                 auto& f=it->second;
                 if (!a.Flying()) {it=active_.erase(it);continue;}
                 const Vec3 previous=f.pos;
-                f.previous=previous;
+                f.previous=previous;f.best={};
                 const double speed=Speed(a)*(f.raid>=0 && f.phase==Phase::Out?1.25:1.);
                 const double age=(h-f.since)*3600.;
                 // Intercepts can fall between ticks. A pair that breaks off at
@@ -975,7 +1177,11 @@ public:
                         Emit(sink,i,a,f,h,"Divert","Recovery runway closed");
                     }
                 }
-                if (f.phase==Phase::Hold || f.phase==Phase::Combat) {
+                if (h<=f.dodge_until+1.e-8 && f.phase!=Phase::Home) {
+                    f.pos=f.pos+f.dodge*(seconds*speed);
+                    f.since=h;
+                    if (f.phase==Phase::Hold) f.phase=Phase::Out;
+                } else if (f.phase==Phase::Hold || f.phase==Phase::Combat) {
                     const double radius=f.task==Task::Tanker?6000.:9000.;
                     const double angle=age*speed/radius;
                     if (reactive_ && f.phase==Phase::Hold && f.task==Task::Patrol && f.sector>=0 &&
@@ -1075,6 +1281,7 @@ public:
                 ++it;
             }
             if (d.recurrent_air) Picture(h,airborne,packages,d,truth,sink,seed,rear);
+            if (reactive_ && d.recurrent_air) Circuits(h,airborne,packages,d,posts,rear,sink,support);
             Vector(h,rear,sink);
             // Take custody of scheduled movements exactly once. Their cruise fuel
             // was already paid by rear services. Delivery waits for physical arrival.

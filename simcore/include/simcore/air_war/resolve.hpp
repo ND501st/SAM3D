@@ -46,6 +46,7 @@ struct ReviewObserver {
     virtual void AirDecision(double,const std::string&,const Vec3&,const std::string&,const std::string&) {}
     virtual void VehicleChanged(const groundwar::GroundWar&,const std::string&,double) {}
     virtual void SupportImpact(double,const std::string&,const std::string&,const Vec3&,bool) {}
+    virtual void AirWarning(double,const std::string&,const std::string&,const Vec3&,double,const std::string&,bool) {}
     virtual void AirTrail(double,const std::string&,const std::string&,const Vec3&,bool) {}
     virtual void AirSearch(double,const std::string&,const std::string&,const Vec3&,bool) {}
     virtual void VisualContact(double,const command::VisualReport&,bool) {}
@@ -261,6 +262,7 @@ struct PackageRun {
     bool fought = false; // historical replay only
     FightStores stores;
     std::map<std::size_t,double> warned_until, next_turn;
+    std::map<std::size_t,std::string> priority_contact,air_choice;
     double next_fight_h=-1.;
     unsigned encounters=0;
     std::vector<bool> fight_home;
@@ -463,11 +465,11 @@ public:
     }
 
     // Walk every leg that ends by `t_h`, in the order of time (a tie: the flights' order over the target).
-    void Encounter(Package& p,ResolveContext& c,PackageRun& run,double h,const Vec3& at) {
-        if (h<run.next_fight_h || !c.patrol || c.patrol(at,p.id).aircraft.empty()) return;
+    void Encounter(Package& p,ResolveContext& c,PackageRun& run,double h,const Vec3& at,const ScrambleOffer* attacked=nullptr,int initiator=-1) {
+        if (h<run.next_fight_h || (!attacked && (!c.patrol || c.patrol(at,p.id).aircraft.empty()))) return;
         c_=&c;run_=&run;
         run.next_fight_h=h+90./3600.;
-        AirBattle(p,h,at);
+        AirBattle(p,h,at,attacked,initiator);
     }
     void StepTo(Package& p, ResolveContext& c, PackageRun& run, double t_h) {
         c_ = &c;
@@ -625,7 +627,7 @@ private:
     // The air battle over the package at `t_h` (roadmap B8): our fighters against its fighters and its strikers, the losses
     // written to each flight where it is then, with our regiment as the one that shot it down. Its draws come from a fork
     // of the package's stream (taking none from it) and the chain's keyed draws.
-    void AirBattle(Package& p, double t_h, const Vec3& where) {
+    void AirBattle(Package& p, double t_h, const Vec3& where,const ScrambleOffer* attacked=nullptr,int initiator=-1) {
         ResolveContext& c = *c_;
         PackageRun& run = *run_;
         PackageOutcome& out = run.out;
@@ -636,7 +638,7 @@ private:
         setup.fields = c.truth;
         ScrambleOffer offer;
         if (c.rear) {
-            offer = c.patrol ? c.patrol(where,p.id) : c.rear->Offer(d, *c.truth, where);
+            offer = attacked ? *attacked : c.patrol ? c.patrol(where,p.id) : c.rear->Offer(d, *c.truth, where);
             if (offer.aircraft.empty()) return;
             setup.on_station = static_cast<bool>(c.patrol);
             setup.regiment = offer.regiment;
@@ -647,13 +649,13 @@ private:
         for (std::size_t fi = 0; fi < p.flights.size(); ++fi) alive[fi] = std::max(0, p.flights[fi].count - p.flights[fi].lost);
         const bool recurrent=d.recurrent_air && d.reactive_flights && d.sector_reports && d.field_perception && c.patrol;
         if (recurrent) {
-            setup.remaining=&run.stores;
+            setup.remaining=&run.stores;setup.initiator=initiator;
             if (c.position) for (auto tail:offer.aircraft) setup.tails.emplace_back("tail/"+std::to_string(tail+1),c.position(tail));
             if (c.remaining) for (auto tail:offer.aircraft) setup.friendly.push_back(c.remaining(tail));
             setup.warned.resize(alive.size());
             for (std::size_t fi=0;fi<alive.size();++fi) {
                 const auto& fl=p.flights[fi];
-                if (run.FlightDone(p,fi) || fl.aborted || run.fight_home[fi] || fl.route.empty() ||
+                if ((initiator>=0 && static_cast<int>(fi)!=initiator) || run.FlightDone(p,fi) || fl.aborted || run.fight_home[fi] || fl.route.empty() ||
                     t_h<fl.route.front().t_h || t_h>fl.route.back().t_h ||
                     Dist2d(PackageRun::PlaceOf(fl,t_h),where)>30000.) alive[fi]=0;
                 if (alive[fi] && c.acquired) {

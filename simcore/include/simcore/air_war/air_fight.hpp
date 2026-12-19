@@ -104,6 +104,7 @@ struct AbstractFightSetup {
     double fight_h = 0.0;
     bool on_station = false;
     bool local_fix = false;
+    int initiator=-1; // opposing flight that actually sighted the defender
     int available = -1;
     std::string regiment;
     std::string fit;
@@ -124,6 +125,7 @@ struct AbstractFightResult {
     std::vector<int> casualties;
     std::vector<FightLoad> survivors;
     int dispatched = 0;
+    bool challenged=false;
     bool attempted = false;  // our fighters were sent
     bool found = false;      // ... and found the package
     bool met_cover = false;  // its fighters met ours first
@@ -241,17 +243,20 @@ public:
         if (s.poor_weather) det *= f_->a0_detect_poor;
         if (p.profile == Profile::Low) det *= f_->a0_detect_low;
         out.attempted = s.on_station || r.Chance(std::clamp(s.friendly_fighters * (s.available<0 ? ready/nominal : 1.) * f_->a0_intercept, 0.0, 1.0));
-        if (!out.attempted || (s.available >= 0 && s.available < 2)) return out;
-        if (s.available > 0) out.dispatched = 2;
+        const bool challenged=s.remaining && s.initiator>=0 && s.tails.size()==1 && s.available==1;
+        const bool solo=challenged || (s.remaining && s.local_fix && s.tails.size()==1 && s.available==1);
+        if (!out.attempted || (!solo && s.available >= 0 && s.available < 2)) return out;
+        out.challenged=challenged;
+        if (s.available > 0) out.dispatched = solo?1:2;
         // A fresh local fix on a participating flight already establishes
         // acquisition. A projected position or a trail never sets this flag.
-        out.found = r.Chance(std::clamp(det, 0.0, 1.0)) || (s.on_station && s.local_fix);
+        out.found = r.Chance(std::clamp(det, 0.0, 1.0)) || (s.on_station && s.local_fix) || challenged;
         if (!out.found) {
             out.notes.push_back("our fighters were sent and did not find it");
             return out;
         }
         // Our group: one regiment's pair or four.
-        const int n = r.Chance(0.5) && (s.available < 0 || s.available >= 4) ? 4 : 2;
+        const int n = solo?1:r.Chance(0.5) && (s.available < 0 || s.available >= 4) ? 4 : 2;
         out.dispatched = n;
         const OurRegimentDef& rg = ac_->ours.regiments[static_cast<std::size_t>(r.Weighted(rw))];
         std::vector<double> tw;
@@ -301,7 +306,7 @@ public:
             }
         }
         const bool jammed = disruption > 0.0 && r.Chance(f_->a0_gci_jammed * disruption);
-        if (jammed) {
+        if (jammed && !challenged) {
             for (Fighter& x : ours) {
                 if (ours_->OnControlLost(ours_->skill) == "abort" && r.Chance(f_->a0_green_home)) x.alive = false;
             }
@@ -325,6 +330,7 @@ public:
             surprise = false;
             out.notes.push_back("the package was warned of our fighters by its listeners' relay");
         }
+        if (challenged) surprise=false;
         const bool ours_cleared = ours_->roe == "cleared_bvr" || (ours_->roe == "controller" && !jammed);
         std::uint64_t shooter_key = 0;
         // Their fighters: a sweep first, then a CAP, then the close escort.
@@ -346,7 +352,7 @@ public:
                     them.push_back(x);
                 }
                 // A leader who commits himself needs the odds (NATO 0.5); a controller commits his.
-                if (theirs_ != nullptr && theirs_->commit_odds > 0.0 && static_cast<double>(them.size()) / std::max(1, Count(ours)) < theirs_->commit_odds) {
+                if (!challenged && theirs_ != nullptr && theirs_->commit_odds > 0.0 && static_cast<double>(them.size()) / std::max(1, Count(ours)) < theirs_->commit_odds) {
                     out.notes.push_back(std::string(FlightRoleName(role)) + " " + fl.callsign + " did not commit");
                     continue;
                 }
@@ -371,12 +377,13 @@ public:
                 }
             }
         }
-        if (Count(ours) == 0 || !AnyWeapon(ours)) return out;
+        if (Count(ours) == 0 || (!challenged && !AnyWeapon(ours))) return out;
         // The strikers.
         std::vector<Fighter> strikers;
         for (std::size_t fi = 0; fi < p.flights.size(); ++fi) {
             const Flight& fl = p.flights[fi];
-            if (!(IsMain(fl.role) || (s.remaining && fl.role==FlightRole::Decoy)) || fi >= alive.size()) continue;
+            if (!(IsMain(fl.role) || (s.remaining && !IsFighterCover(fl.role) && fl.role!=FlightRole::Missile)) ||
+                fi >= alive.size() || alive[fi]<=0) continue;
             for (int k = 0; k < alive[fi]; ++k) {
                 Fighter x;
                 x.type = fl.aircraft;
@@ -395,7 +402,7 @@ public:
         const bool aware = s.remaining ? std::any_of(strikers.begin(),strikers.end(),[&](const Fighter& x){
             return s.warned[static_cast<std::size_t>(x.flight)];
         }) : r.Chance(seen);
-        Fight(ours, strikers, ours_cleared, false, surprise || !aware ? 1 : 0, true, seed, shooter_key, r, out);
+        Fight(ours, strikers, ours_cleared, false, challenged?-1:surprise || !aware ? 1 : 0, true, seed, shooter_key, r, out);
         remember();
         Store(strikers,s);
         for (const Fighter& x : strikers) {
@@ -690,7 +697,11 @@ private:
                     for (std::size_t j = 0; j < b.size(); ++j) {
                         if (b[j].alive) live.push_back(j);
                     }
-                    const std::size_t j = live[static_cast<std::size_t>(r.Index(static_cast<int>(live.size())))];
+                    std::size_t j = live[static_cast<std::size_t>(r.Index(static_cast<int>(live.size())))];
+                    if (!a[i].id.empty()) {
+                        for (auto candidate:live)
+                            if ((b[candidate].position-a[i].position).Length()<(b[j].position-a[i].position).Length()) j=candidate;
+                    }
                     bool kill = false;
                     const std::uint64_t key = 0xB8000000ull + (++shooter_key);
                     const AirDoctrineDef* bdoc = &doc == ours_ ? td : ours_;

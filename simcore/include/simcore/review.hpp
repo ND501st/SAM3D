@@ -636,6 +636,14 @@ public:
     void AirDecision(double h,const std::string& flight,const Vec3& at,const std::string& decision,const std::string& detail) override {
         Event(h,"sorties",flight,decision,detail,{},&at);
     }
+    void AirWarning(double h,const std::string& observer,const std::string& subject,const Vec3& point,
+                    double observed,const std::string& source,bool enemy) override {
+        if (closed_) return;
+        const auto key="aircall/"+observer+"/"+subject;
+        ContactAt(h,key,enemy?"enemy":"own",subject,"air","scene","Reported aircraft",source,observed,
+                  "Warning received",&point,3000.,.35,source+" · unconfirmed","local",observer);
+        air_expiry_[key]=std::min(h+60./3600.,observed+90./3600.);
+    }
     void AirTrail(double h,const std::string& observer,const std::string& subject,const Vec3& target,bool enemy) override {
         if (closed_) return;
         const auto key="contrail/"+observer+"/"+subject;

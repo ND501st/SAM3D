@@ -204,7 +204,7 @@ function indexAircraft(raw){
       if(speaker)e[6]=aircraft.get(e[3]+'/'+speaker)||'';
     }
     if(!['jamming','countermeasures','sightings','alerts','reports','radio'].includes(e[2]))continue;
-    if(e[2]==='radio'&&!/^(threat_call|report|request)\n/.test(e[5]))continue;
+    if(e[2]==='radio'&&!isAirCall(e)&&!/^(threat_call|report|request)\n/.test(e[5]))continue;
     for(const id of new Set([e[3],e[6]]))if(airAsset(raw.objects.get(id)))addTo(raw.activity,id,e);
   }
 }
@@ -369,15 +369,20 @@ function crewEvidence(o,air=false){
   }
   return observations;
 }
+function isAirCall(e){
+  return e[2]==='radio'&&/^(No copy · )?(Flight net|Ground control warning|AWACS warning|Flight lead · air report)$/.test(e[4]);
+}
 function activities(o){
   // A private aircraft perspective can see its own releases and its outgoing transmissions.
   // A listener, an intercept and a staff delivery are separate records.
   const events=recording.activity.get(o.id)||[];
-  return events.slice(0,upper(events,now)).filter(e=>isOn('log/'+e[2])&&(!knownView()||
+  return events.slice(0,upper(events,now)).filter(e=>isOn('log/'+e[2])&&
+    !(knownView()&&isAirCall(e)&&e[4].startsWith('No copy · '))&&(!knownView()||
     o.id===perspective&&(e[2]==='countermeasures'||e[2]==='radio'||e[2]==='alerts'&&e[10]==='sent'||
     e[2]==='jamming'&&e[5].includes('Emitter state only'))));
 }
 function activityLabel(e){
+  if(isAirCall(e))return e[4]+' · '+e[3]+' → '+e[6];
   if(e[2]==='radio')return (e[5].includes('Dropped before')?'Unsent · ':'On air · ')+e[4];
   return e[4];
 }

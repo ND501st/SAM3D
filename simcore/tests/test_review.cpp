@@ -17,6 +17,49 @@ const std::string data = SIMCORE_DATA_DIR;
 const std::string theatre = "air_war/theatre_pannonia_supply.json";
 const std::string kReviewFaction = "air_war/faction_nato.json";
 
+SC_TEST("review: shared net and controller hops preserve age, affiliation uncertainty and failures") {
+    FlightVoice voice;
+    const VoiceStation lead{"patrol",{0.,0.,2000.},false};
+    voice.nodes["lead"]=lead;
+    voice.nodes["other"]=lead;
+    voice.nodes["remote"]={"different",{10000.,0.,1500.},false};
+    voice.nodes["enemy"]={"patrol",{1000.,0.,1500.},true};
+    voice.nodes["controller"]={"command",{5000.,0.,25.},false,50000.,false,2};
+    const FlightCue report{"raid/1/1",{},{3150.,2280.,2200.},0.,1,true,true,true,false};
+    voice.Report(0,"lead",report);
+    int lost=0;
+    const auto log=[&](const command::AirGroundMessage& m,bool){if (!m.received) ++lost;};
+    const auto ok=[](const std::string&){return 0.;};
+    voice.Deliver(0,0.,ok,log);
+    SC_EXPECT(voice.copied.empty());
+    voice.Deliver(1,30./3600.,ok,log);
+    SC_EXPECT(voice.copied.size()==1 && voice.copied.count("other"));
+    const auto cue=voice.copied.at("other");
+    SC_EXPECT(!cue.local && !cue.identified && !cue.visual && cue.point.x==3000.);
+    voice.Report(1,"other",cue);
+    auto dead=voice;
+    dead.nodes.erase("controller");
+    dead.Deliver(2,60./3600.,ok,log);
+    SC_EXPECT(dead.copied.empty());
+    voice.Deliver(2,60./3600.,ok,log);
+    SC_EXPECT(voice.copied.size()==1 && voice.copied.at("remote").observed==0.);
+    voice.Report(3,"lead",FlightCue{"raid/1/1",{},{},90./3600.,1,true,true,true,false});
+    voice.Deliver(4,120./3600.,[](const std::string&){return 1.1;},log);
+    SC_EXPECT(lost==2 && voice.copied.empty());
+    voice.Deliver(5,150./3600.,ok,log);
+    SC_EXPECT(voice.copied.empty());
+}
+SC_TEST("review: close direct observations outrank a prior vector regardless of evaluation order") {
+    const FlightCue old{"raid/14/1",{},{24000.,0.,0.},0.,14,false,false,false,false};
+    const FlightCue near{"raid/3/2",{},{3279.,0.,0.},0.,3,true,true,true,false};
+    for (bool reverse:{false,true}) {
+        FlightCue best;
+        best.Consider(reverse?near:old,{},0.,old.subject);
+        best.Consider(reverse?old:near,{},0.,old.subject);
+        SC_EXPECT(best.subject==near.subject);
+        SC_EXPECT(!best.Valid(91./3600.));
+    }
+}
 SC_TEST("review: a fading A-10 leaves a bounded course estimate and no knowledge of a new turn") {
     PursuitFix track;
     track.Update("raid/3/4",{-131000.,40000.,3000.},26850./3600.);

@@ -24,7 +24,7 @@ const H=3600000, D=24*H, mint='#68decf', red='#ff857a', gold='#f6c274', blue='#8
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const pad=n=>String(Math.floor(n)).padStart(2,'0');
 const faction={nato:'NATO',warsaw_pact:'Warsaw Pact',rebels:'Rebels',neutral:'Neutral',scenario:'Local action',world:'World'};
-const runNames={'u4-nato':'NATO · Ground vehicles · 14 days','u4-warsaw pact':'Warsaw Pact · Ground vehicles · 14 days','tracked-nato-6':'NATO · 14 days · Individual tracks','tracked-warsaw pact-6':'Warsaw Pact · 14 days · Individual tracks','arm':'Local · ARM drill','unreal-arm':'Unreal · ARM drill','agm':'Local · Air-to-ground','optics':'Local · Osa TV sight','guns':'Local · Gun crews','pu12m battery':'Local · PU-12M and launchers','osa battery fight':'Local · Osa radar','linked':'Linked · PU-12M and Osa 21','unreal':'Unreal · Air battle','unreal-tv':'Unreal · Osa TV sight','import':'Imported save · 14 hours','radio':'Local · Intercepts','scene':'Local · Air battle','ew':'Local · Radar jamming','played':'Headless · Battery 21',
+const runNames={'relay-nato':'NATO · Flight network · 24 h','relay-warsaw pact':'Warsaw Pact · Flight network · 24 h','u4-nato':'NATO · Ground vehicles · 14 days','u4-warsaw pact':'Warsaw Pact · Ground vehicles · 14 days','tracked-nato-6':'NATO · 14 days · Individual tracks','tracked-warsaw pact-6':'Warsaw Pact · 14 days · Individual tracks','arm':'Local · ARM drill','unreal-arm':'Unreal · ARM drill','agm':'Local · Air-to-ground','optics':'Local · Osa TV sight','guns':'Local · Gun crews','pu12m battery':'Local · PU-12M and launchers','osa battery fight':'Local · Osa radar','linked':'Linked · PU-12M and Osa 21','unreal':'Unreal · Air battle','unreal-tv':'Unreal · Osa TV sight','import':'Imported save · 14 hours','radio':'Local · Intercepts','scene':'Local · Air battle','ew':'Local · Radar jamming','played':'Headless · Battery 21',
   'bor':'Warsaw Pact · Bor impact review',
   'new-nato-6':'NATO · Revised','new-warsaw pact-6':'Warsaw Pact · Revised',
   'new-neutral-6':'Neutral · Revised','new-rebels-6':'Rebels · Revised',
@@ -230,7 +230,7 @@ $('ownFlight').onclick=()=>{
 function dutyRole(e){
   if(e[2]==='sorties'&&e[3].startsWith('raid/')){
     if(e[4]==='Air encounter')return 'Air encounters';
-    if(['Monitor','Evade','Investigate','Contact faded'].includes(e[4]))return 'Opponent · '+e[4];
+    if(['Monitor','Evade','Investigate','Defend','Contact faded'].includes(e[4]))return 'Opponent · '+e[4];
   }
   if(e[2]==='sightings'){
     if(e[4]==='Misidentification')return 'Misidentifications';
@@ -241,6 +241,7 @@ function dutyRole(e){
   if(e[2]==='intercepts'&&e[4].startsWith('Voice intercept · '))return 'Voice intercepts';
   if(e[2]==='radio'){
     if(e[4].startsWith('No copy · '))return 'Missed calls';
+    if(['Flight net','Ground control warning','AWACS warning'].includes(e[4]))return e[4];
     if(e[4]==='Flight lead · visual report')return 'Visual reports';
     if(/^(Automated plot|Manual board) · report$/.test(e[4]))return 'Radar reports';
     if(/^(Voice|Command link) · vector$/.test(e[4]))return 'Ground control';
@@ -251,7 +252,8 @@ function dutyRole(e){
   if(e[2]!=='sorties'||!e[3].startsWith('tail/'))return '';
   const [order,phase]=e[4].split(' · ');
   if(order==='CAS'&&phase==='Recall'&&e[5].includes('No visual identification'))return 'No visual ID';
-  if(['Scramble','Vector','Investigate','Resume','Break off','Intercept','CAS pass','Refuel','Delivery','Divert'].includes(phase))return phase;
+  if(['Monitor','Continue recovery','Evade','Defend','Investigate'].includes(order))return order;
+  if(['Switch target','Reacquired','Search','Scramble','Vector','Investigate','Resume','Break off','Intercept','CAS pass','Refuel','Delivery','Divert'].includes(phase))return phase;
   if(phase==='Takeoff'||phase==='Lift'||e[5].includes('Strategic estimate'))return order;
   return '';
 }

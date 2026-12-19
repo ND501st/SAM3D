@@ -212,6 +212,28 @@ SC_TEST("air fight: an observed A-10 demonstration flight cannot fail a second a
     }
 }
 
+SC_TEST("air fight: an opposing strike can initiate against a lone patrol") {
+    const auto d=LoadWar("nato");
+    Package p;
+    p.id=3;
+    p.flights={MakeFlight(FlightRole::Strike,"f16a",2,Profile::Low)};
+    p.flights.front().route={{{0.,0.,0.},60.,0.,"entry"},{{0.,0.,0.},60.,1.,"exit"}};
+    const AbstractAirFight fight(d);
+    auto setup=Day(1.);
+    setup.on_station=true;setup.initiator=0;
+    setup.fit="mig21mf";setup.available=1;setup.regiment="fighter_rgt_1";
+    setup.tails={{"tail/5",{3100.,0.,900.}}};
+    setup.warned={true};
+    int fired=0;
+    for(unsigned seed=1;seed<=32;++seed) {
+        FightStores stores;
+        setup.remaining=&stores;
+        const auto result=fight.Resolve(p,{2},setup,seed);
+        SC_EXPECT(result.found && result.dispatched==1 && result.reached);
+        for (const auto& shot:result.rounds) if (shot.target=="tail/5") ++fired;
+    }
+    SC_EXPECT(fired>0);
+}
 SC_TEST("air fight: repeat contacts do not refill either side") {
     const auto d=LoadWar("nato");
     Package p;

@@ -209,6 +209,7 @@ function personalObject(o){
     if(isDead(s))copy[8]='Unit no longer operational';
     else if(o.slot)copy[8]='';
     else if(o.layer==='air'||o.layer==='missiles')copy[8]=s[8].split('\n').filter(t=>!t.includes(' remaining · ')).join('\n');
+    if(o.layer==='fleet')copy[8]=copy[8].replace(/raid\/\d+(?:\/\d+)?/g,'air contact');
     copy[9]='';copy[10]=0;
     return copy;
   });
@@ -266,7 +267,8 @@ function projection(id){
     }
   }
   // Only copy the addressed message. Objective signal endpoints include precise positions.
-  if(obs&&side==='own')for(const e of r.events){
+  if(obs)for(const e of r.events){
+    if(side!=='own'&&!isAirCall(e))continue;
     if(e[2]!=='radio'||(e[3]!==id&&e[6]!==id)||!dutyRole(e))continue;
     const inbound=e[6]===id, peer=inbound?e[3]:e[6];
     if(e[4].startsWith('No copy · ')){
@@ -277,6 +279,11 @@ function projection(id){
     }
     view.publicEvents.push(['e',e[1],'radio',id,(inbound?'Received · ':'Sent · ')+e[4],
       (inbound?'From ':'To ')+peer+'\n'+e[5],'',null,null,null,'']);
+  }
+  if(obs?.type==='pilot')for(const e of r.events){
+    if(e[2]!=='sorties'||e[3]!==id||!['Investigate','Evade','Defend','Continue recovery','Monitor','Contact faded'].includes(e[4]))continue;
+    const note=e[5].replace(/(?:raid|tail)\/\d+(?:\/\d+)?/g,'air contact');
+    view.publicEvents.push(['e',e[1],'sorties',id,e[4],note,'',null,null,null,'']);
   }
   if(side==='enemy')for(const e of r.events){
     if(e[2]!=='intercepts'||!e[4].startsWith('Voice intercept · '))continue;
