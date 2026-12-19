@@ -535,6 +535,12 @@ inline std::string CampaignSaveJson(const CampaignSave& s) {
         const auto point = [&](const char* key, Vec3 p) {
             auto a = Obj(); Put(a,"x",Num(p.x)); Put(a,"y",Num(p.y)); Put(a,"z",Num(p.z)); Put(v,key,a);
         };
+        point("orbit",tail.orbit);
+        Put(v,"order",Num(static_cast<int>(tail.order))); Put(v,"reason",Str(tail.reason));
+        Put(v,"link",Num(static_cast<int>(tail.link))); Put(v,"mate",Num(tail.mate));
+        Put(v,"received",Num(tail.received_kg)); Put(v,"leg",Num(tail.leg));
+        Put(v,"clear_s",Num(tail.orbit_clear_s));
+        Put(v,"link_s",Num(tail.link_s)); Put(v,"assigned_h",Num(tail.assigned_h));
         point("position",tail.position); point("velocity",tail.velocity); point("entry",tail.entry); point("task",tail.task);
         Push(tails,v);
     }
@@ -726,6 +732,17 @@ inline bool LoadCampaignSaveJson(const std::string& text, CampaignSave& out, std
             const auto* a = v.Find(key);
             return a ? Vec3{Num(*a,"x"),Num(*a,"y"),Num(*a,"z")} : Vec3{};
         };
+        if (v.Find("order")) {
+            s.order = static_cast<AirOrder>(static_cast<int>(std::clamp(Num(v,"order"),0.,6.)));
+            s.reason = Str(v,"reason");
+            s.link = static_cast<LinkStage>(static_cast<int>(std::clamp(Num(v,"link"),0.,5.)));
+            s.mate = static_cast<int>(std::clamp(Num(v,"mate"),-1.,65535.));
+            s.received_kg = static_cast<int>(std::clamp(Num(v,"received"),0.,10000.));
+            s.leg = static_cast<int>(std::clamp(Num(v,"leg"),0.,1000000.));
+            s.orbit_clear_s = std::clamp(Num(v,"clear_s"),0.,12.);
+            s.link_s = std::max(0.,Num(v,"link_s"));
+            s.assigned_h = Num(v,"assigned_h"); s.orbit = point("orbit");
+        }
         s.position = point("position"); s.velocity = point("velocity"); s.entry = point("entry"); s.task = point("task");
         b.sorties.push_back(s);
     }

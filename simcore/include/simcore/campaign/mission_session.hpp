@@ -361,11 +361,28 @@ public:
         }
         if (live_) live_->Step(*runner_);
         if (campaign_ && !line_.Planes().empty() && dt > 0.) {
+            for (const auto& hit : runner_->TakeLineImpacts()) {
+                line_.Impact(*campaign_,hit.first,hit.second);
+                const auto& teams=campaign_->Rebuilding().Teams();
+                for (std::size_t team=0;team<teams.size();++team) {
+                    Vec3 at;
+                    double heading=0.;
+                    if (EngineerTruck(team,at,heading) && (at-hit.first).HorizontalLength()<=hit.second)
+                        campaign_->LineAction(static_cast<int>(team),airwar::LineEvent::HaulHit,teams[team].site);
+                }
+            }
             if (runner_->Time() >= next_support_s_) {
                 next_support_s_ = runner_->Time()+30.;
                 support_due_ = SupportRequest();
             }
             line_.Step(*runner_,*campaign_,dt,support_due_ ? &support_point_ : nullptr,h0_+runner_->Time()/3600.);
+            const auto& jobs=campaign_->Rebuilding().Teams();
+            for (std::size_t j=0;j<jobs.size();++j) {
+                Vec3 point;
+                double heading=0.;
+                const bool moving=EngineerTruck(j,point,heading);
+                runner_->SetLineGround(line_.Planes().size()+j,point,moving,true,true);
+            }
             for (const auto& pass : line_.Passes()) campaign_->SupportPass(ToTheatre(pass.task),pass.Flight());
         }
         if (osa_) SyncOsa();
@@ -3500,24 +3517,31 @@ private:
         if (!g) return false;
         const auto& line = campaign_->FrontLine();
         const auto& pic = g->Picture(groundwar::Side::Ours);
+        const auto& shares = campaign_->FighterShares();
+        double best=-1.;
         for (std::size_t sector = 0; sector < line.SectorCount(); ++sector) {
-            bool ours = false, theirs = false;
+            double ours=0., theirs=0.;
             for (std::size_t i=0; i<pic.units.size(); ++i) {
                 const auto& u = pic.units[i];
                 if (u.out || u.sector != static_cast<int>(sector) || campaign_->Now()-u.observed_h > 6. ||
                     u.source == groundwar::PictureSource::None || u.source == groundwar::PictureSource::Prior) continue;
-                if (g->Formations()[i].unit.side == groundwar::Side::Ours) ours = true;
-                else theirs = true;
+                const double weight=1./(1.+std::max(0.,campaign_->Now()-u.observed_h));
+                if (g->Formations()[i].unit.side == groundwar::Side::Ours) ours+=weight;
+                else theirs+=weight;
             }
-            if (!ours || !theirs) continue;
+            if (ours<=0. || theirs<=0.) continue;
+            const double urgency=theirs/(1.+ours)+(sector<shares.size() ? shares[sector] : 0.);
+            if (urgency<=best) continue;
             const auto& sec = line.Sector(sector);
             const double a = .5*(sec.from_m+sec.to_m);
             if (pic.line_m.empty()) continue;
             const auto k = std::min(pic.line_m.size()-1,static_cast<std::size_t>(std::max(0.,a/line.StationSpacing())));
-            support_point_ = FromTheatre(line.PointAt(a)+line.InwardNormal(a)*pic.line_m[k]);
-            return true;
+            const Vec3 point=FromTheatre(line.PointAt(a)+line.InwardNormal(a)*pic.line_m[k]);
+            if (line_.Danger(point)) continue;
+            best=urgency;
+            support_point_=point;
         }
-        return false;
+        return best>=0.;
     }
     std::unique_ptr<airwar::LivePackages> live_;
     std::unique_ptr<RegimentTasking> regiment_;

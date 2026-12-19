@@ -2985,6 +2985,7 @@ void USimWorldSubsystem::BuildEntityList(const simcore::World& InWorld, TArray<F
 	const simcore::scenery::ModelLibrary* Models = FSimBasicModels::Library();
 	for (const simcore::Aircraft& A : W->AircraftList())
 	{
+		if (A.line_driven) continue; // rendered once by the flight-line feed below
 		const FSimAircraftLook& Look = AircraftLookOf(A);
 		FSimEntityState& S = Out.Add_GetRef(MakeState(A.id, Look.Name, false, A.alive, A.position, A.velocity));
 		S.Model = Look.Model;
@@ -3018,6 +3019,9 @@ void USimWorldSubsystem::BuildEntityList(const simcore::World& InWorld, TArray<F
 			S.Model = ToF(Line.Model(I));
 			S.bFlightLine = true;
 			const auto Stage = Tail.phase;
+			using Link = simcore::campaign::LinkStage;
+			S.bHose = Tail.kit && Tail.link==Link::Orbit && Tail.mate>=0;
+			S.bProbe = !Tail.kit && (Tail.link==Link::Join || Tail.link==Link::Contact || Tail.link==Link::Breakaway);
 			using SortieStage = simcore::campaign::SortiePhase;
 			const bool bRotary = simcore::airwar::RunwayFor(Line.Model(I)) == simcore::airwar::RunwayClass::Rotary;
 			if (!bRotary && (Stage <= SortieStage::Takeoff || (Stage >= SortieStage::Rollout && Stage <= SortieStage::Rearm))) S.GearExtension = 1.;

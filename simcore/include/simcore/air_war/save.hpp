@@ -632,6 +632,7 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
                 Put(x,"kind",Str("flight_line"));
                 Put(x,"airframe",Num(a.flight));
                 Put(x,"operation",Num(a.package_id));
+                if (a.receiver >= 0) Put(x,"receiver",Num(a.receiver));
                 Put(x,"quantity",Num(a.quantity));
                 break;
             case CampaignAction::Kind::Issue:
@@ -790,6 +791,7 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
                 a.kind = CampaignAction::Kind::Flight;
                 a.flight = r.Int(x,"airframe",-1);
                 a.package_id = r.Int(x,"operation",-1);
+                a.receiver = r.Int(x,"receiver",-1);
                 a.quantity = r.Int(x,"quantity",-1);
             } else if (kind == "issue") {
                 a.kind = CampaignAction::Kind::Issue;

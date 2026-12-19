@@ -334,6 +334,12 @@ SC_TEST("Runway material loads wait for a route and remain in transit until unlo
     SC_EXPECT(rear.Account().used[DieselL]==250 && rear.Account().used[Stores]==0);
     const auto sent=works.Teams().front();
     SC_EXPECT(sent.haul.path.size()==3 && sent.start_h>2.);
+    auto ambush = works;
+    auto transit = rear;
+    SC_EXPECT(ambush.LoseHaul(0,static_cast<int>(field),2.,d.tuning,transit));
+    SC_EXPECT(!ambush.LoseHaul(0,static_cast<int>(field),2.,d.tuning,transit));
+    SC_EXPECT(transit.Balanced() && !transit.WorksLoad() && transit.Account().lost[Stores]==3);
+    SC_EXPECT(ambush.Teams().front().free_h>2. && ambush.Teams().front().site<0);
     auto resumed = works;
     auto stocks = rear;
     truth[field].function=.25;
@@ -356,4 +362,241 @@ SC_TEST("Runway material loads wait for a route and remain in transit until unlo
     SC_EXPECT(truth[field].function==.25);
     step(next.done_h);
     SC_EXPECT(truth[field].function==1.);
+}
+
+SC_TEST("Daylight patrol takes fuel from an individual tanker and resumes on its own account") {
+    using namespace campaign;
+    using namespace airwar;
+    const std::string data=SIMCORE_DATA_DIR;
+    CampaignsData cd;
+    MissionSessionDef md;
+    CampaignSave header;
+    std::string error;
+    SC_EXPECT(LoadCampaignsData(data,"campaign/campaigns.json",cd,&error));
+    SC_EXPECT(NewCampaign(cd,"rebels",data,"battery_commander",md,header,&error));
+    md.day=2;
+    md.start_hour=10.;
+    auto game=std::make_unique<MissionSession>();
+    SC_EXPECT(game->Start(md,data,&error));
+    const auto& line=game->Sorties();
+    const auto& rear=game->Campaign()->Supply().Rear();
+    std::map<std::string,int> activity;
+    bool connected=false, extended=false;
+    CampaignSave snapshot;
+    int receiving=-1, sending=-1;
+    for (int j=0;j<42000 && !extended;++j) {
+        game->Step(.1);
+        if (j%5!=0) continue;
+        for (const auto& s : line.Planes()) {
+            const auto& ac=rear.Fleet()[static_cast<std::size_t>(s.fleet)];
+            if (!ac.Probe() && !ac.tanker) continue;
+            const int stage=static_cast<int>(s.phase)*10+static_cast<int>(s.link);
+            if (activity[s.Tail()]!=stage && (ac.local || s.launches)) {
+                std::printf("  %.1f %s %d fuel %.3f, %d kg %s\n",game->Runner().Time(),s.Tail().c_str(),stage,s.fuel,s.received_kg,s.reason.c_str());
+                std::fflush(stdout);
+            }
+            activity[s.Tail()]=stage;
+            if (s.link==LinkStage::Contact && !connected && s.received_kg>0) {
+                connected=true;
+                SC_EXPECT(ac.Probe() && s.mate>=0 && s.mate<int(line.Planes().size()));
+                const auto& donor=line.Planes()[static_cast<std::size_t>(s.mate)];
+                SC_EXPECT(donor.kit && donor.mate==s.fleet && donor.link==LinkStage::Orbit);
+                SC_EXPECT_NEAR((donor.position-s.position).Length(),39.2,2.);
+                sending=donor.fleet;
+                receiving=s.fleet;
+                MissionSession::Seam seam;
+                seam.kind="task";
+                seam.air_war=SaveCampaignJson(*game->Campaign(),game->TheatreFile(),game->FactionFile());
+                seam.battery=game->BatteryNow();
+                SC_EXPECT(LoadCampaignSaveJson(CampaignSaveJson(SaveOfSeam(header,*game,seam)),snapshot,&error));
+                SC_EXPECT(snapshot.battery.sorties.size()==line.Planes().size());
+                SC_EXPECT(rear.Balanced());
+            }
+            if (s.phase==SortiePhase::Patrol && s.received_kg>=600 && s.link==LinkStage::None) extended=true;
+        }
+    }
+    SC_EXPECT(std::count_if(rear.Fleet().begin(),rear.Fleet().end(),[](const auto& ac){ return ac.tanker; })==2);
+    SC_EXPECT(connected && extended && rear.Balanced());
+    auto replay=std::make_unique<AirCampaign>();
+    SC_EXPECT(LoadCampaignJson(SaveCampaignJson(*game->Campaign(),game->TheatreFile(),game->FactionFile()),data,*replay,&error));
+    SC_EXPECT(replay->Supply().Rear().Balanced());
+    for (std::size_t i=0;i<rear.Fleet().size();++i) {
+        const auto& again=replay->Supply().Rear().Fleet()[i];
+        SC_EXPECT(again.fuel_kg==rear.Fleet()[i].fuel_kg && again.tanker==rear.Fleet()[i].tanker);
+    }
+    if (receiving<0 || sending<0 || snapshot.battery.sorties.empty()) return;
+    const auto index=static_cast<std::size_t>(receiving);
+    const auto peer=static_cast<std::size_t>(sending);
+    SC_EXPECT(snapshot.battery.sorties[index].mate==sending && snapshot.battery.sorties[peer].mate==receiving);
+    const auto saved_kg=snapshot.battery.sorties[index].received_kg;
+    auto resume=std::make_unique<MissionSession>();
+    if (!resume->Start(ResumeCampaign(snapshot,data),data,&error)) {
+        std::printf("  resuming during transfer: %s\n",error.c_str());
+        SC_EXPECT(false);
+        return;
+    }
+    const auto& resumed=resume->Sorties().Planes();
+    SC_EXPECT(resumed[index].received_kg==saved_kg);
+    for (int j=0;j<650;++j) resume->Step(.1);
+    SC_EXPECT(resumed[index].received_kg==660 && resumed[index].phase==SortiePhase::Patrol);
+    SC_EXPECT(resume->Campaign()->Supply().Rear().Balanced());
+    SC_EXPECT(!resume->MutableCampaign()->LineAction(sending,LineEvent::Convert));
+    // The surviving receiver disconnects if its donor is lost after loading the same save.
+    auto lost=std::make_unique<MissionSession>();
+    SC_EXPECT(lost->Start(ResumeCampaign(snapshot,data),data,&error));
+    lost->Step(.1);
+    lost->Step(.1);
+    const auto& target=lost->Sorties().Planes()[peer];
+    bool down=false;
+    for (const auto& aircraft : lost->Runner().GetWorld().AircraftList()) {
+        if (aircraft.line_driven && aircraft.name.find(target.Tail()+"/movement-")==0) {
+            down=lost->Runner().DestroyTarget(aircraft.name,"test");
+            break;
+        }
+    }
+    SC_EXPECT(down);
+    for (int j=0;j<150;++j) lost->Step(.1);
+    const auto& survivor=lost->Sorties().Planes()[index];
+    SC_EXPECT(survivor.link==LinkStage::None && survivor.mate<0 && survivor.received_kg==saved_kg);
+    SC_EXPECT(lost->Campaign()->Supply().Rear().Balanced());
+}
+
+SC_TEST("Air staff uses reported groups, readiness, warning age and route danger") {
+    campaign::AirStaff staff;
+    command::OwnAirDef rules;
+    rules.readiness.emplace_back();
+    command::GciTrack report;
+    report.seen_s=90.;
+    report.pos={10000.,1000.,2000.};
+    auto friendly=report, stale=report;
+    friendly.friend_reply=true;
+    stale.seen_s=0.;
+    staff.Update(rules,{friendly,stale},100.);
+    SC_EXPECT(staff.Groups()==0 && !staff.Danger({}));
+    auto second=report;
+    second.pos.x+=100.;
+    staff.Update(rules,{report,second},100.);
+    SC_EXPECT(staff.Groups()==1);
+    SC_EXPECT(staff.UnsafeLeg({-30000.,0.,0.},{40000.,0.,0.}));
+    Vec3 point;
+    SC_EXPECT(!staff.Alert(rules,{},100.,150.,0,false,point));
+    report.seen_s+=40.;
+    staff.Update(rules,{report},140.);
+    SC_EXPECT(staff.Alert(rules,{},140.,150.,0,false,point));
+    SC_EXPECT(!staff.Alert(rules,{200000.,0.,0.},140.,150.,0,false,point));
+    SC_EXPECT(!staff.Alert(rules,{},140.,150.,2,true,point));
+    staff.Update(rules,{report},300.);
+    SC_EXPECT(!staff.Alert(rules,{},300.,150.,0,false,point) && !staff.Danger(point));
+}
+
+SC_TEST("Ground impact retires just the exposed taxiing tail, including after replay") {
+    using namespace campaign;
+    using namespace airwar;
+    const std::string data=SIMCORE_DATA_DIR;
+    CampaignsData cd;
+    MissionSessionDef md;
+    CampaignSave header;
+    std::string error;
+    SC_EXPECT(LoadCampaignsData(data,"campaign/campaigns.json",cd,&error));
+    SC_EXPECT(NewCampaign(cd,"rebels",data,"battery_commander",md,header,&error));
+    auto game=std::make_unique<MissionSession>();
+    SC_EXPECT(game->Start(md,data,&error));
+    game->Step(.1);
+    const auto& lead=game->Sorties().Planes().front();
+    SC_EXPECT(lead.phase==SortiePhase::TaxiOut);
+    SC_EXPECT(game->Runner().LineGround().front().active);
+    game->Runner().FieldImpact(lead.position,3.);
+    game->Step(.1);
+    SC_EXPECT(lead.phase==SortiePhase::Lost);
+    SC_EXPECT(!game->Runner().LineGround().front().active);
+    auto replay=std::make_unique<AirCampaign>();
+    SC_EXPECT(LoadCampaignJson(SaveCampaignJson(*game->Campaign(),game->TheatreFile(),game->FactionFile()),data,*replay,&error));
+    const auto& rear=replay->Supply().Rear();
+    SC_EXPECT(rear.Fleet()[0].duty==Airframe::Duty::Lost && rear.Fleet()[1].duty!=Airframe::Duty::Lost);
+    SC_EXPECT(rear.Balanced());
+}
+
+SC_TEST("Air staff disperses a fighter from a dry station to an open supplied stand") {
+    using namespace campaign;
+    using namespace airwar;
+    const std::string data=SIMCORE_DATA_DIR;
+    AirWarData d;
+    std::string why;
+    SC_EXPECT(LoadAirWarData(data,"air_war/theatre_pannonia_supply.json","air_war/faction_nato.json",d,&why));
+    auto war=std::make_unique<AirCampaign>();
+    SC_EXPECT(war->Init(d,17));
+    ScenarioDef scenario;
+    ConsoleData console;
+    SC_EXPECT(LoadScenarioFile(data+"/scenarios/pu12m_mission_cover.json",data,scenario,console,&why));
+    auto runner=std::make_unique<ScenarioRunner>(std::move(scenario),std::move(console));
+    FlightLine line;
+    line.Start(*runner,*war,{});
+    const auto& rear=war->Supply().Rear();
+    const auto field=rear.Fleet().front().field;
+    SC_EXPECT(war->IssueStores("kecel_airbase","jet_kg",rear.Node(field).stock[JetKg]));
+    for (int j=0;j<2400;++j) {
+        runner->Step(.1);
+        line.Step(*runner,*war,.1,nullptr);
+    }
+    const auto& lead=line.Planes().front();
+    SC_EXPECT(lead.order==AirOrder::Disperse && lead.field!=lead.base);
+    const auto dest=rear.Fleet().front().field;
+    SC_EXPECT(dest!=field && rear.Node(dest).stock[JetKg]>0 && rear.Node(dest).stock[Parts]>0);
+    SC_EXPECT(rear.Balanced());
+}
+
+SC_TEST("Reported contacts launch a persistent alert section through the duty officer") {
+    using namespace simcore::airwar;
+    using namespace simcore::campaign;
+    const std::string data=SIMCORE_DATA_DIR;
+    std::string error;
+    AirWarData d;
+    SC_EXPECT(LoadAirWarData(data,"air_war/theatre_pannonia_supply.json","air_war/faction_nato.json",d,&error));
+    auto duty=std::make_unique<AirCampaign>();
+    SC_EXPECT(duty->Init(d,1));
+    AirWarData mission;
+    SC_EXPECT(LoadAirWarData(data,"air_war/theatre_pannonia.json","air_war/faction_nato.json",mission,&error));
+    auto sector=std::make_unique<AirCampaign>();
+    SC_EXPECT(sector->Init(mission,1));
+    sector->Posture().emission=.1;
+    sector->Posture().relocate_every_h=20.;
+    RaidScenario raid;
+    while (sector->Now()<144.) {
+        if (!sector->Advance(144.)) continue;
+        raid=RaidScenarioBuilder().Build(*sector,*sector->PlayerMission());
+        if (raid.ok) break;
+        sector->SkipPlayerMission();
+    }
+    SC_EXPECT(raid.ok);
+    if (!raid.ok) return;
+    ScenarioDef def;
+    ConsoleData console;
+    SC_EXPECT(LoadScenarioFile(data+"/scenarios/pu12m_mission_cover.json",data,def,console,&error));
+    auto runner=std::make_unique<ScenarioRunner>(std::move(def),std::move(console));
+    FlightLine line;
+    line.Start(*runner,*duty,{});
+    SC_EXPECT(InjectPackage(*runner,raid,data,0.).ok);
+    ScenarioTarget contact;
+    contact.id=contact.name="unidentified";
+    contact.type="Air+FixedWing";
+    contact.rcs_m2=20.;
+    contact.speed_mps=145.;
+    contact.start=GroundPointInFrame(runner->GetWorld().Frame(),10000.,9000.,4500.);
+    contact.waypoints={GroundPointInFrame(runner->GetWorld().Frame(),-78000.,-5000.,4500.)};
+    SC_EXPECT(runner->AddTargets({contact},"test"));
+    double plot=-1., order=-1.;
+    int count=0;
+    for (int j=0;j<4200 && count<2;++j) {
+        runner->Step(.1);
+        if (plot<0.) for (const auto& k:runner->DutyPicture()) if (k.Hostile()) plot=runner->Time();
+        line.Step(*runner,*duty,.1,nullptr);
+        count=0;
+        for (const auto& s:line.Planes()) if (s.order==AirOrder::Scramble && s.launches>0) {
+            if (order<0.) order=runner->Time();
+            ++count;
+        }
+    }
+    std::printf("   GCI plot %.1fs, first alert %.1fs, %d aircraft\n",plot,order,count);
+    SC_EXPECT(plot>=0. && order>=plot && count==2);
+    SC_EXPECT(runner->OwnScrambles().empty() && duty->Supply().Rear().Balanced());
 }

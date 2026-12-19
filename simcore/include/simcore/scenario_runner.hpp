@@ -2300,6 +2300,7 @@ public:
     // independently before changing either copy of the site. Vehicle losses use VehicleLossShare.
     void FieldImpact(const Vec3& where, double reach) {
         if (reach<=0.) return;
+        if (persistent_air_) line_impacts_.emplace_back(where,reach);
         auto affect=[&](ScenarioRunner& unit) {
             auto& f=unit.party_;
             if (!f.site.marked) return;
@@ -3989,6 +3990,7 @@ private:
     static constexpr int kUnitAcmiId = 0x7FFF0;
 
     struct TargetState {
+        bool line_driven = false;
         bool spawned = false;
         bool gone = false;
         int world_id = -1;
@@ -4103,9 +4105,10 @@ private:
     void UpdateTargets(double dt) {
         for (std::size_t i = 0; i < def_.targets.size(); ++i) {
             const ScenarioTarget& t = def_.targets[i];
-            if (targets_[i].spawned || t.on_cue || time_ + 1e-9 < t.appear_at_s) continue;
+            if (targets_[i].spawned || targets_[i].gone || t.on_cue || time_ + 1e-9 < t.appear_at_s) continue;
             Aircraft a;
             a.name = t.name;
+            a.line_driven = targets_[i].line_driven;
             a.type = t.type;
             a.position = t.start;
             a.speed_mps = t.speed_mps;
@@ -4156,6 +4159,7 @@ private:
             if (!s.spawned || s.gone) continue;
             Aircraft* a = world_.FindAircraft(s.world_id);
             if (a == nullptr) continue;
+            if (a->line_driven) continue;
             // An attack pass flown in its dive (roadmap S4): the pilot's height layer takes the pass's line while its
             // override is on.
             const PilotOverride* ov = flights_->OverrideOf(static_cast<int>(i));
@@ -4174,6 +4178,7 @@ private:
             if (!s.spawned) continue;
             Aircraft* a = world_.FindAircraft(s.world_id);
             if (a == nullptr) continue;
+            if (a->line_driven) continue;
             if (s.gone) {
                 // Past its last waypoint and flying on until it is taken out of the world (a wave's long gone): no more
                 // pilot's work, but still held over the ground (roadmap R5).
@@ -5645,6 +5650,18 @@ private:
             RefreshFieldContacts(pf,*this,"home:");
             if (works_peer_) RefreshFieldContacts(pf,*works_peer_,"other:");
         }
+        // Fresh observations use the same visibility, recognition and weather
+        // model as other road traffic. Old plots must age normally when a tail leaves.
+        for (auto& item : line_ground_) {
+            if (!item.active && !item.visual) continue;
+            const char* cls=item.moving ? "column_moving" : "vehicles_parked";
+            if (!item.visual) item.visual=pf.hub.AddGround(cls,item.at,item.owner);
+            if (auto* shape=pf.hub.FindGround(item.visual)) {
+                shape->cls=cls;
+                shape->pos=item.at;
+                shape->exposure=item.active ? 1. : 0.;
+            }
+        }
         if (percep_dummies_.empty()) {
             for (std::size_t k = 0; k < def_.prepared.dummies.size(); ++k) {
                 const Vec3& at = def_.prepared.dummies[k].position;
@@ -6652,6 +6669,7 @@ private:
     // close and fire by what they know; a kill comes back through DestroyTarget with our regiment's id.
     std::unique_ptr<airwar::AirFightSession> air_fight_;
     bool persistent_air_ = false;
+    std::vector<std::pair<Vec3,double>> line_impacts_;
     bool air_fight_failed_ = false;
 
     void UpdateAirFight() {
@@ -6817,7 +6835,33 @@ private:
 public:
     // A continuous mission imports raid pilots into one fight. Never replace the definition
     // under a running AirFightSession (its pilots keep pointers into the definition).
+    struct GroundMovement {
+        std::string owner;
+        Vec3 at;
+        bool active=false, moving=false;
+        std::uint64_t visual=0;
+    };
+    const std::vector<GroundMovement>& LineGround() const { return line_ground_; }
+    void SetLineGround(std::size_t index, Vec3 at, bool active, bool moving, bool engineer=false) {
+        if (line_ground_.size()<=index) line_ground_.resize(index+1);
+        auto& item=line_ground_[index];
+        if (item.owner.empty()) item.owner=(engineer ? "engineer:" : "apron:")+std::to_string(index);
+        item.at=at;
+        item.active=active;
+        item.moving=moving;
+    }
+private:
+    std::vector<GroundMovement> line_ground_;
+public:
     void UseFlightLine() { persistent_air_ = true; }
+    std::vector<command::GciTrack> DutyPicture() const {
+        return own_air_ ? own_air_->gci.At(time_) : std::vector<command::GciTrack>{};
+    }
+    auto TakeLineImpacts() {
+        std::vector<std::pair<Vec3,double>> result;
+        result.swap(line_impacts_);
+        return result;
+    }
     bool HasFlightLine() const { return persistent_air_; }
     void JoinRaid(const ScenarioDef& raid, const std::function<Vec3(const Vec3&)>& move) {
         if (!persistent_air_ || !raid.air_fight.present) return;
@@ -6884,6 +6928,43 @@ public:
         own_air_->sent.push_back(0);
         own_air_->regiment_at_s.push_back(-1.);
         own_air_->pair_targets.push_back({i});
+        return true;
+    }
+    // Local flight-line legs share the world's damage, identification and sensor
+    // paths. They have no second pilot, steering authority or extra load of weapons.
+    bool AddLineTrack(const std::string& id, const std::string& model, Vec3 position, bool rotary) {
+        ScenarioTarget t;
+        t.id=t.name=id;
+        t.model=model;
+        t.type=rotary ? "Air+Rotorcraft" : "Air+FixedWing";
+        t.friendly=t.iff_table=true;
+        t.start=position;
+        t.waypoints.push_back(position+Vec3{0.,100000.,0.});
+        t.speed_mps=1.;
+        t.appear_at_s=time_;
+        if (!AddTargets({t},"flight movement")) return false;
+        targets_.back().line_driven=true;
+        return true;
+    }
+    bool SyncLineTrack(const std::string& id, Vec3 at, Vec3 velocity) {
+        const auto i=TargetIndexOf(id);
+        if (i>=targets_.size() || !targets_[i].line_driven || targets_[i].gone) return false;
+        auto& state=targets_[i];
+        if (!state.spawned) return true;
+        auto* a=world_.FindAircraft(state.world_id);
+        if (!a || !a->alive) return false;
+        a->position=at;
+        a->velocity=velocity;
+        a->speed_mps=velocity.Length();
+        if (own_air_) own_air_->ours_controlled.insert(id);
+        if (air_fight_ && !air_fight_->IsOurs(id)) {
+            airwar::AirFightFighterDef fd;
+            fd.target=id;
+            fd.type=def_.targets[i].model;
+            fd.faction="ours";
+            fd.role="traffic";
+            air_fight_->AddFighter(fd,static_cast<int>(i));
+        }
         return true;
     }
     void RecoverFlight(const std::string& id) {

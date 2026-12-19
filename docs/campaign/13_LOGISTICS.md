@@ -58,7 +58,7 @@ quartermaster accounts are for validation. A crew should hear only what its comm
   with load factor. This motivates the two competing terms in the game model. The [KC-135 history](https://www.tinker.af.mil/News/Article-Display/Article/1229539/tinker-history-boeing-kc-135-stratotanker/)
   and [USAF overview](https://www.af.mil/About-Us/Fact-Sheets/Display/Article/1529736/kc-135-stratotanker/) support
   modelling a finite tanker mission and receiver compatibility. The tanker support pool belongs to the enemy
-  faction that fields it. There is no indigenous tanker squadron in Pannonia's 1985 roster.
+  faction that fields it. The 1985 continuous campaign can convert two transport aircraft for [Pannonian tanker duty](15_FRIENDLY_SORTIES.md).
 
 The primary design inputs are [the nation's briefing](10_BRIEFING_FORCES_AND_NATION.md),
 [our fighters](../air_battle/08_OUR_FIGHTERS.md), the [campaign plan](12_ORDERS_MAPS_AND_THE_CAMPAIGN.md),
@@ -151,8 +151,7 @@ new permission to attack. Changes in policy during the campaign still come from 
   and loaded radius, an equivalent turn on route corners and velocity samples in the live opportunity model.
   At cruise the multiplier is 1. At three times gravity and cruise speed it is 2.68. The coefficients, generic
   tank sizes and fast-jet reheat threshold are tunings. They do not reproduce a type-specific engine deck.
-  The aerial transfer models an assigned offload within the existing receiver budget. No contact animation
-  or physical hose, boom or tanker rendezvous is simulated.
+  The enemy aerial transfer models an assigned offload within the existing receiver budget. Friendly refuelling uses a separate flight-line rendezvous, physical contact check and two-airframe inventory transaction.
 
 ## Validation and remaining work
 

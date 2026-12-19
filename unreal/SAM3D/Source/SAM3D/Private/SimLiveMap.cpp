@@ -278,7 +278,11 @@ void FSimLiveMap::Collect(USimWorldSubsystem& Sim)
 				const auto& Tail = Tails[J];
 				if (!E.bFlightLine && E.Name!=TextOf(Tail.Flight())) continue;
 				Key=TEXT("tail/")+TextOf(Tail.Tail());
-				Detail=FString::Printf(TEXT("%s | %.0f%% fuel | %.0f%% stores"),Phases[static_cast<int32>(Tail.phase)],100.*Tail.fuel,100.*Tail.stores);
+				const TCHAR* Links[]={TEXT(""),TEXT("Tanker outbound"),TEXT("Tanker orbit"),TEXT("Joining tanker"),TEXT("Taking fuel"),TEXT("Disconnect")};
+				const TCHAR* Phase=Tail.link==simcore::campaign::LinkStage::None ? Phases[static_cast<int32>(Tail.phase)] : Links[static_cast<int32>(Tail.link)];
+				Detail=FString::Printf(TEXT("%s%s | %.0f%% fuel | %.0f%% stores"),Tail.kit?TEXT("An-26P "):TEXT(""),Phase,100.*Tail.fuel,100.*Tail.stores);
+				if (Tail.received_kg) Detail+=FString::Printf(TEXT(" | +%d kg"),Tail.received_kg);
+				if (Tail.phase!=simcore::campaign::SortiePhase::Ready && !Tail.reason.empty()) Detail+=TEXT(" | ")+TextOf(Tail.reason);
 				break;
 			}
 		}
@@ -347,6 +351,15 @@ void FSimLiveMap::Collect(USimWorldSubsystem& Sim)
 					{
 						const auto& Rear = War->Supply().Rear();
 						const auto& Stock = Rear.Node(I).stock;
+						int32 Ready=0, Tankers=0;
+						for (const auto& Airframe : Rear.Fleet())
+						{
+							if (Airframe.field!=I || !Rear.Dispatchable(War->Data(),Airframe,War->Truth())) continue;
+							++Ready;
+							if (Airframe.tanker) ++Tankers;
+						}
+						Status+=FString::Printf(TEXT(" | %d ready"),Ready);
+						if (Tankers>0) Status+=FString::Printf(TEXT(" (%d tanker)"),Tankers);
 						Status += FString::Printf(TEXT(" | %d kg fuel, %d loads, %d parts"),
 							Stock[simcore::airwar::JetKg], Stock[simcore::airwar::AirLoads], Stock[simcore::airwar::Parts]);
 					}

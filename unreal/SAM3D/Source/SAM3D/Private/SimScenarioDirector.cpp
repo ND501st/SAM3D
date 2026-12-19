@@ -468,10 +468,22 @@ void ASimScenarioDirector::Tick(float DeltaSeconds)
 		const auto* Session = Sim->GetCampaignSession();
 		if (Session && !Session->Sorties().Planes().empty())
 		{
-			const auto& Tail = Session->Sorties().Planes().front();
+			const auto& Tails = Session->Sorties().Planes();
+			const bool bPhotographFuel = FParse::Param(FCommandLine::Get(),TEXT("SimFuelCheck"));
+			std::size_t Selected = 0;
+			using Link = simcore::campaign::LinkStage;
+			if (bPhotographFuel)
+				for (std::size_t I=0; I<Tails.size(); ++I)
+					if (Tails[I].link==Link::Contact || Tails[I].link==Link::Breakaway || Tails[I].link==Link::Join || Tails[I].received_kg>0)
+					{
+						Selected=I;
+						break;
+					}
+			const auto& Tail = Tails[Selected];
 			const auto* Pilot = Session->Runner().TargetAircraft(Tail.Flight());
-			const int32 Id = Pilot ? Pilot->id : 99000;
-			const int32 Stage = static_cast<int32>(Tail.phase);
+			const int32 Id = Pilot ? Pilot->id : 99000+static_cast<int32>(Selected);
+			const int32 Stage = Selected==0 ? static_cast<int32>(Tail.phase) :
+				(Tail.link==Link::Contact ? (Tail.received_kg>=330 ? 32 : 31) : Tail.link==Link::Join ? 30 : Tail.link==Link::Breakaway ? 33 : 34);
 			const FSimEntityState* Pose = Sim->FindEntityStateCached(Id);
 			if (Pose && Pose->bAlive)
 			{
@@ -479,8 +491,11 @@ void ASimScenarioDirector::Tick(float DeltaSeconds)
 				if (auto* Camera = SortieCamera.Get())
 				{
 					const FVector At = Sim->GetRenderLocation(*Pose);
-					const FVector Eye = At + FRotator(0.,Pose->Rotation.Yaw,0.).RotateVector(FVector(1820.,2450.,840.));
-					Camera->SetActorLocationAndRotation(Eye,(At-Eye).Rotation());
+					const FRotator Heading(0.,Pose->Rotation.Yaw,0.);
+					const bool bTransfer = Stage>=30 && Stage<=33;
+					const FVector Aim = At+Heading.RotateVector(bTransfer ? FVector(2020.,0.,210.) : FVector::ZeroVector);
+					const FVector Eye = Aim+Heading.RotateVector(bTransfer ? FVector(-1960.,8260.,1990.) : FVector(1820.,2450.,840.));
+					Camera->SetActorLocationAndRotation(Eye,(Aim-Eye).Rotation());
 					Camera->GetCameraComponent()->SetFieldOfView(46.f);
 					if (auto* PC = GetWorld()->GetFirstPlayerController())
 					{
@@ -489,9 +504,11 @@ void ASimScenarioDirector::Tick(float DeltaSeconds)
 					}
 				}
 				const bool bServing = Tail.phase == simcore::campaign::SortiePhase::Refuel || Tail.phase == simcore::campaign::SortiePhase::Rearm;
-				if (LastSortieStage != Stage && Tail.elapsed > (bServing ? 15. : 2.))
+				if (LastSortieStage != Stage && Tail.elapsed > (bServing ? 15. : 2.) &&
+					(Stage!=31 || Tail.received_kg>=30) && (Stage!=33 || Tail.link_s>1.))
 				{
 					LastSortieStage = Stage;
+					if (Selected!=0) UE_LOG(LogSAM3D,Log,TEXT("FuelCheck stage=%d peer=%d received=%d kg balanced=%d"),Stage,Tail.mate,Tail.received_kg,Session->Campaign()->Supply().Rear().Balanced() ? 1 : 0);
 					UE_LOG(LogSAM3D,Log,TEXT("SortieCheck phase=%d id=%d model=%s gear=%.2f fuel=%.3f"),Stage,Id,*Pose->Model,Pose->GearExtension,Tail.fuel);
 					if (!FParse::Param(FCommandLine::Get(),TEXT("nullrhi")))
 						FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Sortie_%02d.png"),Stage),false,false);
@@ -499,7 +516,7 @@ void ASimScenarioDirector::Tick(float DeltaSeconds)
 			}
 			const auto& Roster = Session->Sorties().Planes();
 			const bool bReleased = Tail.launches > 0 && Tail.phase == simcore::campaign::SortiePhase::Ready;
-			if (bReleased || Tail.launches >= 2 || Session->Runner().Time() > 5300.)
+			if ((bPhotographFuel ? (LastSortieStage==34 && Tail.elapsed>10.) : (bReleased || Tail.launches>=2)) || Session->Runner().Time()>5300.)
 			{
 				int32 Relief = 0;
 				for (const auto& Other : Roster)

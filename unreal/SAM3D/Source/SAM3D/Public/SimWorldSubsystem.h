@@ -79,6 +79,7 @@ struct SAM3D_API FSimEntityState
 	// Flight-line aircraft keep their display actor through successive turnarounds.
 	bool bFlightLine = false;
 	double GearExtension = 0.;
+	bool bHose = false, bProbe = false;
 };
 
 /** Something standing in the world that the views visit but that is no entity: an air defence site near the scenario, a

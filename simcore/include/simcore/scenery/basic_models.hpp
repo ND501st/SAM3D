@@ -315,6 +315,18 @@ inline std::vector<Part> Expand(const std::string& arch, const Params& a, const 
         const double bed_h = std::min(H, 2.9);
         o.push_back(P(Shape::Box, Vec3{cab_l, W, 1.6}, Vec3{0.5 * L - cab_l * 0.5, 0.0, 1.0 + 0.8}, c));
         if (a.body == "workshop" || a.body == "paving" || a.body == "flight_load") {
+            // Wheel hubs, steps, split windscreens and a service grille.
+            for (double side : {-1.,1.}) {
+                for (double axle : {-.35,0.,.35})
+                    o.push_back(P(Shape::Cylinder,{.48,.48,.09},{axle*L,side*(W*.5+.04),.50},c2,'y'));
+                o.push_back(P(Shape::Box,{.9,.22,.09},{L*.5-.98,side*W*.5,.87},dark));
+                o.push_back(P(Shape::Box,{.15,.15,.29},{L*.5-.39,side*(W*.5+.13),2.12},dark));
+                o.push_back(P(Shape::Box,{.06,.36,.05},{L*.5-.39,side*W*.5,2.25},c));
+                o.push_back(P(Shape::Box,{.08,.2,.14},{-L*.5+.09,.88*side,1.13},"#b04d38"));
+            }
+            o.push_back(P(Shape::Box,{.09,.08,.57},{.5*L,0.,2.17},c));
+            for (int row=0;row<5;++row)
+                o.push_back(P(Shape::Box,{.06,1.18,.044},{.5*L,0.,1.34+.095*row},dark));
             // Common chassis with three different bodies for the airfield crews.
             const double bed = L - cab_l - .25, x = -cab_l*.5;
             o.push_back(P(Shape::Box,{bed,W,.24},{x,0.,1.12},c));
@@ -343,6 +355,8 @@ inline std::vector<Part> Expand(const std::string& arch, const Params& a, const 
                 }
                 o.push_back(P(Shape::Cylinder,{.26,.26,1.56},{x+bed*.42,-.88,2.04},c));
                 o.push_back(P(Shape::Box,{3.1,.21,.26},{x+.49,-.88,2.83},c));
+                o.push_back(P(Shape::Cylinder,{.04,.04,.51},{x-1.,-.88,2.47},dark));
+                o.push_back(P(Shape::Cylinder,{.19,.19,.11},{x-1.,-.88,2.21},"#d2ad47",'y'));
             }
         } else if (a.body == "tank") {
             o.push_back(P(Shape::Cylinder, Vec3{W * 0.9, 1.6, L - cab_l - 0.4}, Vec3{-cab_l * 0.5, 0.0, 1.0 + 0.8}, c, 'x'));

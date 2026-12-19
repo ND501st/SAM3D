@@ -404,7 +404,7 @@ private:
         f.gun_s = lo.gun != nullptr ? lo.gun->firing_s : 0.0;
         const std::vector<const SensorDef*> radars = def_->sensors.Of(fd.type, SensorKind::Radar, def_->year, f.ours);
         f.radar = radars.empty() ? nullptr : radars.front();
-        f.striker = fd.role == "strike";
+        f.striker = fd.role == "strike" || fd.role == "traffic";
         f.key = 0xF1600000ull + static_cast<std::uint64_t>(fighters_.size());
         // Roadmap S3: his tactic, whether his controller may vector him, his radar's look-down.
         f.tactic = f.doc->tactic.empty() ? std::string("turn") : f.doc->tactic;
@@ -807,7 +807,7 @@ private:
             if (static_cast<double>(own) / hostiles < f.doc->commit_odds) return GoHome(f, me, t, w, "the odds");
         }
         if (f.striker) {
-            if (hostile != nullptr && dh < fp.vid_m) Fire(f, me, *hostile, t, w);
+            if (f.def->role != "traffic" && hostile != nullptr && dh < fp.vid_m) Fire(f, me, *hostile, t, w);
             return;
         }
         if (s3) return Decide(f, me, hostile, dh, unknown, charge, t, w);

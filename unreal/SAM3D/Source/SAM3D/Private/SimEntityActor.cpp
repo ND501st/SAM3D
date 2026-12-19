@@ -318,6 +318,61 @@ void ASimEntityActor::DrawFlightGear(double Extension)
 	}
 }
 
+// The drogue centre is 30 m aft and 4 m below the donor. The receiver's
+// extended probe ends 9 m forward. The simulation owns both aircraft poses.
+void ASimEntityActor::DrawRefuelling(bool bHose, bool bProbe)
+{
+	const bool bShow = bHose || bProbe;
+	if (!FuelRig.IsEmpty())
+	{
+		if (FuelRig[0]->IsVisible()!=bShow)
+			for (auto& Item : FuelRig) Item->SetVisibility(bShow);
+		return;
+	}
+	if (!bShow) return;
+	auto* Cylinder=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	if (!Cylinder) return;
+	auto Tube=[&](FVector A, FVector B, double Width, const TCHAR* Colour)
+	{
+		auto* Section=NewObject<UStaticMeshComponent>(this);
+		Section->SetupAttachment(Root);
+		Section->SetStaticMesh(Cylinder);
+		Section->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Section->SetMaterial(0,FSimBasicModels::ColourMaterial(FString(Colour)));
+		Section->SetRelativeLocation((A+B)*.5);
+		Section->SetRelativeRotation(FRotationMatrix::MakeFromZ(B-A).Rotator());
+		Section->SetRelativeScale3D(FVector(Width,Width,(B-A).Size()*.01));
+		Section->RegisterComponent();
+		FuelRig.Add(Section);
+	};
+	if (bProbe)
+	{
+		Tube({370.,-36.,20.},{690.,-62.,0.},.17,TEXT("#859083"));
+		Tube({690.,-62.,0.},{880.,0.,0.},.13,TEXT("#afb1a7"));
+		Tube({880.,0.,0.},{910.,0.,0.},.20,TEXT("#262724"));
+		return;
+	}
+	Tube({-270.,0.,-136.},{-650.,0.,-136.},.71,TEXT("#747b6b"));
+	FVector Prev(-650.,0.,-136.);
+	for (int32 I=1; I<=16; ++I)
+	{
+		const double U=I/16.;
+		const FVector Next(-650.-2260.*U,0.,-136.-264.*U-105.*FMath::Sin(PI*U));
+		Tube(Prev,Next,.125,I%4==0 ? TEXT("#d9bf85") : TEXT("#242629"));
+		Prev=Next;
+	}
+	Tube(Prev,{-2970.,0.,-400.},.37,TEXT("#999b93"));
+	FVector Edge(-3000.,65.,-400.);
+	for (int32 I=1;I<=16;++I)
+	{
+		const double Angle=I*PI/8.;
+		const FVector Rim(-3000.,65.*FMath::Cos(Angle),-400.+65.*FMath::Sin(Angle));
+		Tube(Edge,Rim,.125,TEXT("#ede2c3"));
+		Tube(Prev,Rim,.062,TEXT("#979d9c"));
+		Edge=Rim;
+	}
+}
+
 void ASimEntityActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -351,7 +406,11 @@ void ASimEntityActor::Tick(float DeltaSeconds)
 		if (State->bFlightLine)
 		{
 			if (IsHidden()) SetActorHiddenInGame(false);
-			if (!State->bIsGround) DrawFlightGear(State->GearExtension);
+			if (!State->bIsGround)
+			{
+				DrawFlightGear(State->GearExtension);
+				DrawRefuelling(State->bHose,State->bProbe);
+			}
 		}
 		if (bReportedInactive)
 		{

@@ -123,6 +123,7 @@ struct CampaignAction {
     PackageOutcome outcome;  // Complete
     double end_h = 0.0;      // Complete
     std::vector<Transmission> calls;  // Transmit
+    int receiver = -1;       // Flight: recipient of a paired inventory movement
     int quantity = 0;        // Issue: external handoff to local simulation
     int package_id = -1;     // Take, Report; Complete of a taken raid (else -1: the raid waiting)
     int flight = -1;         // Report: the flight whose pilot saw it
@@ -715,7 +716,7 @@ public:
                                       a.outcome.reported_arms);
                     break;
                 case CampaignAction::Kind::Flight:
-                    if (!LineAction(a.flight,static_cast<LineEvent>(a.package_id),a.quantity)) {
+                    if (!LineAction(a.flight,static_cast<LineEvent>(a.package_id),a.quantity,a.receiver)) {
                         if (error) *error = "inconsistent aircraft inventory action " + std::to_string(i);
                         return false;
                     }
@@ -961,11 +962,15 @@ public:
     const SupportLevel& Support() const { return support_; }
     // Our supply lines: their ways, and what they delivered and lost (docs/air_war/14_LOGISTICS.md).
     const SupplyNetwork& Supply() const { return supply_; }
-    bool LineAction(int index, LineEvent event, int value = 0) {
-        if (index < 0 || !supply_.Rear().ApplyLine(data_,truth_,static_cast<std::size_t>(index),event,value,now_h_)) return false;
+    bool LineAction(int index, LineEvent event, int value = 0, int receiver = -1) {
+        if (index < 0) return false;
+        if (event == LineEvent::HaulHit) {
+            if (!rebuild_.LoseHaul(static_cast<std::size_t>(index),value,now_h_,data_.tuning,supply_.Rear())) return false;
+        } else if (!supply_.Rear().ApplyLine(data_,truth_,static_cast<std::size_t>(index),event,value,now_h_,receiver)) return false;
         auto& action = Record(CampaignAction::Kind::Flight);
         action.flight = index;
         action.package_id = static_cast<int>(event);
+        action.receiver = receiver;
         action.quantity = value;
         return true;
     }

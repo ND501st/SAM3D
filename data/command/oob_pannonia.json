@@ -394,6 +394,7 @@
     {"id": "transport_squadron", "name": "Transport squadron", "service": "air_force", "kind": "squadron", "parent": "air_force",
       "objects": ["capital_airport", "airport_aaa"],
       "equipment": {"an26": 8, "an2": 10},
+      "notes": "From 1985 two of the eight An-26s can serve as fictional An-26P hose tankers in the continuous supply campaign. See docs/campaign/15_FRIENDLY_SORTIES.md.",
       "personnel": {"officers": 30, "ncos": 50, "conscripts": 120, "basis": "estimate"} },
 
     {"id": "rear_services", "name": "The rear services", "service": "rear_services", "kind": "service", "parent": "general_staff",

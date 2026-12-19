@@ -31,11 +31,13 @@ struct Depot {
 };
 
 // Mutations from the continuous session are replayed in campaign order.
-enum class LineEvent { Reserve, Depart, Burn, Expend, Divert, Land, Inspect, Fill, Arm, Release, Destroy, Exhaust };
+enum class LineEvent { Reserve, Depart, Burn, Expend, Divert, Land, Inspect, Fill, Arm, Release, Destroy, Exhaust, Convert, Offload, DirectHit, HaulHit };
 
 struct Airframe {
     Vec3 objective;
-    bool local = false, inspected = false;
+    bool local = false, inspected = false, tanker = false;
+    // Fictional Pannonian conversion programme. Only this regiment has receiver kits.
+    bool Probe() const { return interceptor && type == "mig23ml"; }
     std::size_t origin = 0, home = 0;
     double departed_h = 0.;
     enum class Duty { Ready, Ferry, Intercept, Support, Service, Lost };
@@ -104,11 +106,24 @@ public:
     }
 
     bool ApplyLine(const AirWarData& d, const std::vector<ObjectState>& truth, std::size_t k,
-                   LineEvent action, int value, double at_h) {
+                   LineEvent action, int value, double at_h, int receiver = -1) {
         using Duty = Airframe::Duty;
         if (k >= fleet_.size() || value < 0) return false;
         auto& f = fleet_[k];
-        if (f.duty == Duty::Lost || (action != LineEvent::Reserve && !f.local)) return false;
+        if (f.duty == Duty::Lost) return false;
+        if (action == LineEvent::DirectHit) {
+            f.loss_h = at_h;
+            Lose(f,Airframe::Loss::Combat);
+            return true;
+        }
+        if (action == LineEvent::Convert) {
+            if (d.theatre.year < 1985 || f.type != "an26" || f.regiment != "transport_squadron" ||
+                f.tanker || f.local || f.duty != Duty::Ready ||
+                std::count_if(fleet_.begin(),fleet_.end(),[](const auto& ac){ return ac.tanker; }) >= 2) return false;
+            f.tanker = true;
+            return true;
+        }
+        if (action != LineEvent::Reserve && !f.local) return false;
         auto& stock = nodes_[f.field].stock;
         const bool service = f.duty == Duty::Service && CanUse(f.field,f,truth);
         switch (action) {
@@ -124,6 +139,14 @@ public:
                 f.duty = f.interceptor ? Duty::Intercept : Duty::Support;
                 if (f.interceptor) ++sorties_; else ++support_sorties_;
                 break;
+            case LineEvent::Offload: {
+                if (!f.tanker || !f.Flying() || receiver < 0 || static_cast<std::size_t>(receiver) >= fleet_.size() ||
+                    value <= 0 || value > f.fuel_kg - f.tank_kg/3) return false;
+                auto& dst = fleet_[static_cast<std::size_t>(receiver)];
+                if (!dst.Probe() || !dst.Flying() || !dst.local || value > dst.tank_kg-dst.fuel_kg) return false;
+                MoveGoods(f.fuel_kg,dst.fuel_kg,value);
+                break;
+            }
             case LineEvent::Burn:
                 if (!f.Flying() || value > f.fuel_kg) return false;
                 MoveGoods(f.fuel_kg, book_.used[JetKg], value);
@@ -385,11 +408,21 @@ public:
         const int journey_l = static_cast<int>(std::ceil(2.0 * length_m * litres_km / 1000.0));
         if (origin.stock[DieselL] < journey_l) return wait("Insufficient fuel for return journey");
         bool needed = false;
+        // A flight-line shortage warrants a small urgent delivery on the
+        // existing route, even below the ordinary quarter-load threshold.
+        Freight requested{};
+        if (s.stands) for (const auto& ac : fleet_) {
+            if (!ac.local || ac.field!=dst || ac.duty==Airframe::Duty::Lost) continue;
+            requested[JetKg]+=ac.Flying() ? ac.tank_kg : ac.tank_kg-ac.fuel_kg;
+            if (!ac.inspected) ++requested[Parts];
+            if (ac.NeedsLoad() && !ac.armed) ++requested[AirLoads];
+        }
         for (int g = 0; g < GoodsCount; ++g) {
             if (!l.freight[g] || (!dest.active && g != Stores)) continue;
             int want = s.capacity[g] - dest.stock[g] - dest.incoming[g];
             if (ob.defence.missiles > 0 && g >= Osa) want -= std::max(0, truth[dst].missiles);
-            if (want <= 0 || (want < s.capacity[g] / 4 && g < Osa && !s.establish_h)) continue;
+            const bool urgent=requested[g]>dest.stock[g]+dest.incoming[g];
+            if (want <= 0 || (!urgent && want < s.capacity[g] / 4 && g < Osa && !s.establish_h)) continue;
             needed = true;
             const int load = static_cast<int>(std::ceil(l.freight[g] * truth[i].function * truth[src].function));
             const int available = origin.stock[g] - (g == DieselL ? journey_l : 0);
@@ -577,6 +610,10 @@ private:
     }
     void Lose(Airframe& f, Airframe::Loss cause) {
         f.local = false;
+        if (f.cargo > 0) {
+            nodes_[f.receiver].incoming[Rations] -= f.cargo;
+            MoveGoods(f.cargo,book_.lost[Rations],f.cargo);
+        }
         f.loss = cause;
         f.duty = Airframe::Duty::Lost;
         MoveGoods(f.fuel_kg, book_.lost[JetKg], f.fuel_kg);
@@ -646,6 +683,7 @@ private:
             const double depth = front->DistanceTo(truth[src].pos);
             const bool urgent = depth < 32000.0 || truth[src].function < 0.7 || nodes_[src].stock[JetKg] < f.tank_kg;
             const bool stranded = f.Lift() && !origin.capacity[Rations];
+            if (!urgent && f.tanker) continue;
             if (!urgent && !stranded && parked[src] - origin.shelters <= 16) continue;
             std::size_t dst = src;
             double best = -1e18;
@@ -675,7 +713,7 @@ private:
         // Separate service tasking. Supply flights physically carry one lot at a time in the aircraft account.
         std::map<std::string, int> assigned;
         for (auto& f : fleet_) {
-            if (f.local || !CanUse(f.field,f,truth) || f.interceptor || f.duty != Airframe::Duty::Ready || assigned[f.regiment] >= 2 || !CanFly(d, f.field, truth)) continue;
+            if (f.local || !CanUse(f.field,f,truth) || f.interceptor || f.tanker || f.duty != Airframe::Duty::Ready || assigned[f.regiment] >= 2 || !CanFly(d, f.field, truth)) continue;
             const bool lift = f.Lift();
             double need = 0.0;
             std::size_t supported = 0;

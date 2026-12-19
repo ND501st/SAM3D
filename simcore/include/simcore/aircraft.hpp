@@ -66,6 +66,7 @@ struct Aircraft {
     std::size_t next_waypoint = 0;
     double waypoint_capture_radius_m = 500.0;
     bool alive = true;
+    bool line_driven = false; // flight line supplies the pose, world still resolves hits
     double bottom_m = 1.5;                // its lowest point below `position` (the pilot's ground floor; a game value)
 
     // Its type's limits (roadmap R3; the air war's AircraftType). 0: not given. With none of them it flies the old way.
@@ -440,7 +441,7 @@ inline void StepAlong(Aircraft& a, double dt, const Vec3& wind_mps) {
 // aircraft with it: `velocity` is over the ground, and the pilot crabs into the wind so the track over the ground still
 // runs to where he steers (the wind triangle: the air vector a with |a| = speed and a + wind along the track).
 inline void StepAircraft(Aircraft& a, double dt, const Vec3& wind_mps = Vec3{}) {
-    if (!a.alive) return;
+    if (!a.alive || a.line_driven) return;
     if (!a.demand.active) {
         flight::StepAlong(a, dt, wind_mps);
         return;

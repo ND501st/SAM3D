@@ -118,4 +118,7 @@ private:
 	void DrawFlightGear(double Extension);
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> FlightGear;
+	void DrawRefuelling(bool bHose, bool bProbe);
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> FuelRig;
 };

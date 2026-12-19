@@ -1159,6 +1159,13 @@ private:
                 }
             }
         }
+        for (const auto& item : r.LineGround()) {
+            if (!item.active || Dist2d(item.at,imp.where)>lethal) continue;
+            // FieldImpact has already queued the actual roster/cargo loss.
+            if (blast_what_.empty()) blast_what_=item.owner;
+            ++blast_kills_;
+            hit=hit_something_=burnt=true;
+        }
         // Other objects (a bridge, a depot) inside the scenario.
         for (const auto& ob : m_.objects) {
             if (Dist2d(imp.where, ob.second) > tune.Get("strike.stale_miss_m") * 0.5) continue;
@@ -1199,7 +1206,7 @@ private:
         const int n = ++pass_fires_;
         // What is really near the aim.
         std::string what;
-        int kind = -1;  // 0 our vehicle, 1 a battery vehicle, 2 a dummy, 3 an object, 4 a mover
+        int kind = -1;  // 0 our vehicle, 1 a battery vehicle, 2 a dummy, 3 an object, 4 a mover, 5 airfield traffic
         TargetClass cls = TargetClass::Light;
         bool moving = false;
         double best = tune.Get("opportunity.find_m");
@@ -1231,11 +1238,17 @@ private:
             }
         }
         const AircraftType* type = d_->faction.Aircraft(a.aircraft);
+        Vec3 line_hit;
+        for (const auto& item : r.LineGround()) if (item.active && Dist2d(item.at,f.aim)<best) {
+            consider(item.at,item.owner,5,TargetClass::Soft,item.moving);
+            line_hit=item.at;
+        }
         const bool night_eye = m_.night && (type == nullptr || !type->night);
         const PassEffect eff = GunPassEffect(f.pass, cls, moving, f.under_fire, night_eye, tune);
         const double u = OppDraw(opp_seed_, f.aircraft, static_cast<std::uint64_t>(n), 40, 0);
         const bool hit = kind >= 0 && u < eff.kill*exposure;
-        if (hit) r.FieldImpact(f.aim,tune.Get("scenario.bomb_lethal_m")*.5);
+        if (hit && kind==5) r.FieldImpact(line_hit,1.);
+        else if (hit) r.FieldImpact(f.aim,tune.Get("scenario.bomb_lethal_m")*.5);
         const bool burnt = hit && OppDraw(opp_seed_, f.aircraft, static_cast<std::uint64_t>(n), 41, 0) < eff.catastrophic;
         const std::string how = IsRocketPass(f) ? "rocket pass" : "gun run";
         int kills = 0;
@@ -1270,6 +1283,9 @@ private:
                     Log(r, a.target_id, how + ": " + (def != nullptr ? def->name : what) + " hit");
                     break;
                 }
+                case 5:
+                    Log(r,a.target_id,how+": airfield traffic hit");
+                    break;
                 default:
                     r.StrikeMover(what.substr(6), a.target_id);
                     Log(r, a.target_id, how + ": " + what.substr(6) + " put out of action on the road");

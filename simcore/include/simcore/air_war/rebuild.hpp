@@ -83,6 +83,17 @@ class RebuildWorks {
 public:
     const std::vector<RebuildTeam>& Teams() const { return teams_; }
     void Reset() { teams_.clear(); }
+    bool LoseHaul(std::size_t index, int site, double now_h, const TuningTable& tune, RearServices& rear) {
+        if (index >= teams_.size()) return false;
+        auto& team = teams_[index];
+        if (team.site != site || team.delivered || team.cargo <= 0) return false;
+        rear.UnloadWorks(team.cargo,true);
+        team.cargo = 0;
+        team.site = -1;
+        team.placed = false;
+        team.free_h = now_h + tune.Get("rebuild.team_lost_h");
+        return true;
+    }
 
     // The hour from `now_h`: work done opens its object (restored_function, a makeshift the field repair then
     // completes), and free teams are sent to the wrecked sites by priority, the longest wrecked first.

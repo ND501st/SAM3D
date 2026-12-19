@@ -1170,3 +1170,13 @@ links and scope for the Warsaw Pact statute, Tucholski on the Polish railways, F
 Željava and Säve, NASA Glenn
 and USAF tanker history. New sites, networks, storage, dispatch and fuel-model numbers are estimates
 under `sam3d`. The network inherits the theatre's earlier `fm100_2_3` transport estimates.
+
+### Continuous Pannonian aviation
+
+The [flight-line design record](campaign/15_FRIENDLY_SORTIES.md#air-staff-and-period-assumptions) applies
+`fm_100_2_1_1984`, p. 12-7, as a contemporary US estimate of readiness in Soviet frontal aviation.
+The duty categories for fighters are a game adaptation. The [RAF Museum account of airborne refuelling
+in 1982](https://www.rafmuseum.org.uk/blog/air-to-air-refuelling-in-the-falklands-war/) is a retrospective
+museum history. The sections on transport conversions, probes and drogues inform the concept and its
+depiction. The Pannonian An-26P, modified MiG-23ML, geometry, fuel rates, tactics and allocation rules
+are fictional `sam3d` values. No actual Soviet conversion is claimed.

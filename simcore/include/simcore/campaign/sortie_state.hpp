@@ -9,7 +9,17 @@ enum class SortiePhase {
     Ready, TaxiOut, Takeoff, Climb, Hold, Form, Patrol, Intercept, Support,
     Return, Stack, Final, Emergency, Rollout, TaxiIn, Repair, Refuel, Rearm, Lift, Ferry, Descend, Unload, Lost
 };
+// Preserve the serialized phase numbers. Task and connection are independent of runway phase.
+enum class AirOrder { Reserve, Patrol, Scramble, Support, Inspect, Tanker, Disperse };
+enum class LinkStage { None, Transit, Orbit, Join, Contact, Breakaway };
 struct Sortie {
+    AirOrder order = AirOrder::Reserve;
+    LinkStage link = LinkStage::None;
+    int mate = -1, received_kg = 0, leg = 0;
+    double link_s = 0., orbit_clear_s = 0., assigned_h = -1.;
+    bool kit = false;
+    Vec3 orbit;
+    std::string reason;
     std::string base, field; // permanent tail prefix and current dispatch/recovery field
     int bay = 0;
     int fleet = -1; // immutable campaign roster index, independent of destination
@@ -21,6 +31,6 @@ struct Sortie {
     Vec3 position, velocity, task, entry;
     bool emergency = false;
     std::string Tail() const { return base + "-" + std::to_string(slot + 1); }
-    std::string Flight() const { return Tail() + "/" + std::to_string(launches); }
+    std::string Flight() const { return Tail() + "/" + std::to_string(launches) + (leg ? "." + std::to_string(leg) : ""); }
 };
 }  // namespace simcore::campaign
