@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "simcore/console_data.hpp"
+#include "simcore/crew_data.hpp"
 #include "simcore/json.hpp"
 
 namespace simcore {

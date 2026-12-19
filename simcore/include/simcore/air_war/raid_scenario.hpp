@@ -224,6 +224,7 @@ struct ScenarioFormat {
 
 // One scenario target, and the flight and aircraft it is.
 struct RaidAircraft {
+    SortieFuel fuel;
     std::string target_id;
     int flight = -1;
     int index = 0;
@@ -871,6 +872,12 @@ public:
                     }
                 }
                 RaidAircraft ra;
+                if (!th.stores.empty()) {
+                    ra.fuel.Start(*a);
+                    ra.fuel.offload_kg = fl.tanker_kg;
+                    for (std::size_t leg = 0; leg + 1 < fl.route.size() && fl.route[leg + 1].t_h <= cl.t_h.front(); ++leg)
+                        ra.fuel.Leg(fl, leg);
+                }
                 ra.target_id = tid;
                 ra.flight = cl.flight;
                 ra.index = k;
@@ -1247,14 +1254,23 @@ public:
                 const ObjectState& os = c.Truth()[oi];
                 if (ob.kind != ObjectKind::Airfield || os.function <= 0.05) continue;
                 if (!d.legacy_runways && !Accepts(os.function,os.overrun,RunwayClass::Light)) continue;
+                if (c.Supply().Rear().On() && c.Supply().Rear().Ready(oi) < 2) continue;
                 const Vec3 b = to_scen(os.pos);
                 json::Value r = Obj();
                 Put(r, "id", Str(ob.id));
                 Put(r, "base", Str(ob.id));
                 Put(r, "base_east_m", Num(std::round(b.x)));
                 Put(r, "base_north_m", Num(std::round(b.y)));
-                Put(r, "type", Str("mig21mf"));
-                Put(r, "name", Str("MiG-21"));
+                std::string fit = "mig21mf";
+                if (c.Supply().Rear().On()) {
+                    for (const auto& plane : c.Supply().Rear().Fleet()) {
+                        if (plane.field != oi || !plane.interceptor || plane.duty != Airframe::Duty::Ready) continue;
+                        fit = plane.type;
+                        break;
+                    }
+                }
+                Put(r, "type", Str(fit));
+                Put(r, "name", Str(fit == "mig23ml" ? "MiG-23" : "MiG-21"));
                 Put(r, "function", Num(std::round(os.function * 100.0) / 100.0));
                 Put(r, "area_east_m", Num(0.0));
                 Put(r, "area_north_m", Num(0.0));

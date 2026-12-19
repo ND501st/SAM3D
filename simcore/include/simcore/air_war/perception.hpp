@@ -586,6 +586,12 @@ public:
         return nullptr;
     }
     const std::vector<GroundObject>& Grounds() const { return ground_; }
+    // Diagnostic cross-reference only. Never substitute this identity for the pilot's estimate.
+    const GroundObject* ReviewGround(const Sighting& sight) const {
+        if (sight.kind != SightKind::GroundObject) return nullptr;
+        for (const auto& g : ground_) if ((kGroundBit | g.id) == sight.debug_truth_key) return &g;
+        return nullptr;
+    }
 
     // ---- the observers
     // A cue to look toward `bearing_rad` (a call, a receiver, a briefing) until `until_s`.

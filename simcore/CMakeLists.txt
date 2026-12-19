@@ -139,6 +139,8 @@ add_executable(simcore_tests
   tests/test_redeploy.cpp
   tests/test_picture_lost.cpp
   tests/test_logistics.cpp
+  tests/test_review.cpp
+  tests/test_sustainment.cpp
   tests/test_weapons.cpp
   tests/test_air_combat.cpp
   tests/test_air_fight.cpp
@@ -261,6 +263,12 @@ simcore_configure_target(crew_balance)
 # Each war's campaign headless over seeds: what came of the battery's mission (roadmap 16.5).
 add_executable(mission_balance examples/mission_balance.cpp)
 simcore_configure_target(mission_balance)
+
+# Campaign diagnostics only. The player has no access to the combined stock and aircraft returns.
+add_executable(supply_balance examples/supply_balance.cpp)
+simcore_configure_target(supply_balance)
+add_executable(review_export examples/review_export.cpp)
+simcore_configure_target(review_export)
 
 # Electromagnetic layer MVP: radar, ESM, triangulation, jamming, C2 on a synthetic battlefield.
 # Prints the timeline and the eleven MVP checks; also run as a test.

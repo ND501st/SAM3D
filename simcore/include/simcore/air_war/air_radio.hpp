@@ -514,6 +514,10 @@ public:
         if (FindPost(p.id) != nullptr) return true;
         return AddPost(p, error);
     }
+    const Vec3* ReviewPost(const std::string& id) const {
+        const auto* p = FindPost(id);
+        return p ? &p->def.at : nullptr;
+    }
     bool HasPost(const std::string& id) const { return FindPost(id) != nullptr; }
     // The frequency of a post's net (0: no such speaking post).
     double PostFreqHz(const std::string& id) const {

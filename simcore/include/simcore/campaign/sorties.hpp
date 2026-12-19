@@ -11,18 +11,26 @@
 namespace simcore::campaign {
 class FlightLine {
     using P = SortiePhase;
+    using Event = airwar::LineEvent;
+    using Duty = airwar::Airframe::Duty;
+    double next_dispatch_s_ = 0.;
+    bool inventory_ = false;
     struct Field {
         std::size_t object;
         Vec3 centre, axis, right;
         double end, stand;
         std::string type;
         bool support;
+        int capacity = 8;
+        bool rotary_only = false;
         Vec3 At(double x, double y = 0.) const { return centre + axis*x + right*y; }
     };
     struct Runtime {
         Field field;
         bool queued = false, joined = false;
         std::size_t shots = 0;
+        bool engage = true, external = false, launch = false;
+        std::string regiment;
     };
     std::vector<Field> fields_;
     std::vector<Runtime> runtime_;
@@ -36,24 +44,26 @@ class FlightLine {
         rt.field.support = role;
     }
     static double Stand(const Field& f, int bay) {
+        // Bays alternate left and right from the centre of the paved line.
         return f.stand*(bay%2 ? 1. : -1.)*(1.+2.*(bay/2));
     }
     static bool Open(const airwar::AirCampaign& war, const Field& f, const std::string& type) {
         const auto& o = war.Truth()[f.object];
-        return airwar::Accepts(o.function,o.overrun,airwar::RunwayFor(type));
+        return (!f.rotary_only || airwar::RunwayFor(type)==airwar::RunwayClass::Rotary) &&
+               airwar::Accepts(o.function,o.overrun,airwar::RunwayFor(type));
     }
     // Reserve a free stand at the closest compatible base. A divert changes
     // the turnaround location, never the tail number, aircraft type or task.
-    bool Divert(Sortie& s, Runtime& rt, const airwar::AirCampaign& war) {
+    bool Divert(Sortie& s, Runtime& rt, airwar::AirCampaign& war) {
         const Field* best = nullptr;
         double distance = 1e30;
         int bay = -1;
         for (const auto& field : fields_) {
-            if (!Open(war,field,rt.field.type)) continue;
+            if (!Open(war,field,rt.field.type) || (!inventory_ && field.rotary_only)) continue;
             const double d = Range(s.position,field.centre);
             if (d >= distance) continue;
             const auto& name = war.Data().theatre.objects[field.object].id;
-            for (int k=0; k<8; ++k) {
+            for (int k=0; k<field.capacity; ++k) {
                 bool vacant = true;
                 for (const auto& other : planes_) {
                     if (other.field == name && other.bay == k && other.phase != P::Lost) vacant = false;
@@ -66,6 +76,7 @@ class FlightLine {
             }
         }
         if (!best) return false;
+        if (inventory_ && !war.LineAction(s.fleet,Event::Divert,static_cast<int>(best->object))) return false;
         Assign(rt,*best);
         s.field = war.Data().theatre.objects[best->object].id;
         s.bay = bay;
@@ -105,13 +116,14 @@ class FlightLine {
         const auto& truth = war.Truth();
         const double t = s.elapsed += dt;
         const Vec3 prev = s.position;
-        const bool returning = s.field == s.base;
+        const auto& station = truth[home.object].id;
+        const bool returning = s.field == station;
         if (s.phase == P::Ready) {
             if (truth[home.object].overrun) return;
             const Field* choice = nullptr;
             for (const auto& f : fields_) {
                 const auto& a = truth[f.object];
-                if (a.function >= 1. || !airwar::Accepts(a.function,a.overrun,airwar::RunwayClass::Rotary)) continue;
+                if (f.object == home.object || a.function >= 1. || !airwar::Accepts(a.function,a.overrun,airwar::RunwayClass::Rotary)) continue;
                 if (!choice || truth[choice->object].function > a.function) choice = &f;
             }
             if (!choice) return;
@@ -122,12 +134,12 @@ class FlightLine {
             return;
         }
         if (s.phase == P::Refuel) {
-            if (!truth[home.object].overrun) s.fuel = std::min(1.,s.fuel+dt/600.);
+            if (!inventory_ && !truth[home.object].overrun) s.fuel = std::min(1.,s.fuel+dt/600.);
             if (t >= 3600. && s.fuel >= 1.) Begin(s,P::Ready);
         } else if (s.phase == P::Unload) {
             if (t >= 120.) {
-                s.field = s.base;
-                s.task = home.centre;
+                s.field = station;
+                s.task = home.At(Stand(home,s.bay),225.);
                 Begin(s,P::Lift);
             }
         } else {
@@ -135,7 +147,7 @@ class FlightLine {
             if (s.fuel <= 0.) { Begin(s,P::Lost); return; }
             const int idx = war.Data().theatre.IndexOf(s.field);
             if (idx < 0 || truth[static_cast<std::size_t>(idx)].overrun) {
-                if (!returning) { s.field = s.base; s.task = home.centre; Begin(s,P::Ferry); }
+                if (!returning) { s.field = station; s.task = home.At(Stand(home,s.bay),225.); Begin(s,P::Ferry); }
                 else s.velocity = {};
                 return;
             }
@@ -170,7 +182,7 @@ class FlightLine {
         t.max_turn_rate_rad_s = DegToRad(10.);
         t.start = s.position;
         t.appear_at_s = r.Time();
-        const Vec3 offset = f.right*(s.slot*220.) - f.axis*(s.slot*180.);
+        const Vec3 offset = f.right*(int(s.wing)*220.) - f.axis*(int(s.wing)*180.);
         const auto wp = [&](Vec3 v) {
             t.waypoints.push_back(GroundPointInFrame(r.GetWorld().Frame(),v.x,v.y,f.support ? 1600. : 3000.));
         };
@@ -216,7 +228,7 @@ class FlightLine {
         s.position = a->position;
         s.velocity = a->velocity;
         const auto* fight = r.AirFight();
-        if (fight && !rt.joined) rt.joined = r.JoinPatrol(id,s.base,rt.field.centre,rt.field.support);
+        if (fight && !rt.joined) rt.joined = r.JoinPatrol(id,rt.regiment.empty()?s.base:rt.regiment,rt.field.centre,rt.field.support);
         bool home = false;
         if (fight && rt.joined) {
             using M = airwar::AirFightSession::Mode;
@@ -244,22 +256,215 @@ class FlightLine {
             Begin(s,P::Return);
         }
     }
+    const Field* FindField(std::size_t object) const {
+        for (const auto& f : fields_) if (object == f.object) return &f;
+        return nullptr;
+    }
+    // Only the inventory campaign has reserve aircraft. Keep one pair per
+    // fighter regiment and a single CAS section. Least-used available tails
+    // relieve the returning section. Disabled fields cannot monopolise a task.
+    void Roster(const airwar::AirCampaign& war, bool support) {
+        const auto& rear = war.Supply().Rear();
+        std::map<std::string,int> active;
+        std::map<std::string,std::size_t> choice;
+        bool inspect = false;
+        for (const auto& f : fields_) {
+            const auto& o = war.Truth()[f.object];
+            if (!f.rotary_only && !o.overrun && o.function < 1.) inspect = true;
+        }
+        for (std::size_t i=0;i<planes_.size();++i) {
+            auto& rt = runtime_[i];
+            rt.launch = false;
+            const auto& s = planes_[i];
+            const auto& ac = rear.Fleet()[static_cast<std::size_t>(s.fleet)];
+            const bool heli = ac.type == "mi8";
+            if (!rt.engage && !heli) continue;
+            if (ac.local && (heli || (s.phase >= P::TaxiOut && s.phase <= P::Support))) ++active[ac.regiment];
+            if (s.phase != P::Ready || !rear.Dispatchable(war.Data(),ac,war.Truth()) ||
+                (rt.field.support && !support) || (heli && !inspect)) continue;
+            const auto it = choice.find(ac.regiment);
+            if (it == choice.end() || planes_[it->second].launches > s.launches) choice[ac.regiment] = i;
+        }
+        for (const auto& item : choice) {
+            auto& rt = runtime_[item.second];
+            const int n = active[item.first];
+            if (n >= (rt.engage ? 2 : 1)) continue;
+            rt.launch = true;
+            planes_[item.second].wing = n != 0;
+        }
+    }
+    // Other campaign tasks retain their existing dispatch, loads and timing.
+    // Project the recorded trip into the observer, including ferry destinations.
+    bool Mirror(ScenarioRunner& r, const airwar::AirCampaign& war, Sortie& s, Runtime& rt, double now) {
+        const auto& ac = war.Supply().Rear().Fleet()[static_cast<std::size_t>(s.fleet)];
+        if (ac.duty == Duty::Lost) {
+            if (Flying(s.phase) && rt.queued) r.RecoverFlight(s.Flight());
+            Begin(s,P::Lost);
+            return true;
+        }
+        if (ac.local) return false;
+        if (ac.field != rt.field.object) {
+            const auto* dest = FindField(ac.field);
+            if (!dest) return true;
+            Assign(rt,*dest);
+            s.field = war.Truth()[ac.field].id;
+            for (int bay=0;bay<dest->capacity;++bay) {
+                bool held = false;
+                for (const auto& t : planes_) if (&t != &s && t.field == s.field && t.bay == bay && t.phase != P::Lost) held = true;
+                if (!held) { s.bay = bay; break; }
+            }
+            rt.external = true;
+        }
+        s.fuel = double(ac.fuel_kg)/ac.tank_kg;
+        s.stores = ac.armed ? 1. : 0.;
+        if (!ac.Flying() && !rt.external && ac.duty == Duty::Ready && s.phase == P::Ready) return !rt.launch;
+        const auto& dest = rt.field;
+        const Vec3 stand = dest.At(Stand(dest,s.bay),225.);
+        rt.external = ac.duty != Duty::Ready;
+        if (!ac.Flying()) {
+            s.position = Ground(r,stand);
+            s.velocity = {};
+            s.phase = rt.external ? P::Refuel : P::Ready;
+            s.elapsed = 0.;
+            return true;
+        }
+        const auto* origin = FindField(ac.origin);
+        if (!origin) return true;
+        const double duration = std::max(1.,(ac.until_h-ac.departed_h)*3600.);
+        const double t = std::clamp((now-ac.departed_h)*3600.,0.,duration);
+        const double u = t/duration;
+        const auto& frame = r.GetWorld().Frame();
+        Vec3 middle = (origin->centre+dest.centre)*.5;
+        if (ac.duty == Duty::Support) middle = frame.GeodeticToEnu(LocalFrame(war.Data().theatre.origin).EnuToGeodetic(war.Truth()[ac.receiver].pos));
+        if (ac.duty == Duty::Intercept) middle = frame.GeodeticToEnu(LocalFrame(war.Data().theatre.origin).EnuToGeodetic(ac.objective));
+        // Sample the paid campaign trip, including its runway legs. The campaign
+        // owns the departure and arrival clocks even after a mid-flight reload.
+        const double x0 = Stand(*origin,s.bay%origin->capacity);
+        const double x1 = Stand(dest,s.bay);
+        const auto pose = [&](double v,P& phase) {
+            const double height = ac.Rotary() ? 130. : 1600.;
+            const auto lane = [&](Vec3 p,Vec3 q,double frac,double z) {
+                return Ground(r,p+(q-p)*frac,z);
+            };
+            if (ac.Rotary()) {
+                const auto pad = origin->At(x0,225.);
+                if (v < .06) { phase=P::Lift; return Ground(r,pad,height*v/.06); }
+                if (v >= .94) { phase=P::Descend; return Ground(r,stand,height*(1.-v)/.06); }
+                phase=P::Ferry;
+                return v < .5 ? lane(pad,middle,(v-.06)/.44,height) : lane(middle,stand,(v-.5)/.44,height);
+            }
+            if (v < .09) {
+                phase=P::TaxiOut;
+                return Ground(r,Taxi(*origin,x0,v/.09*(225.+origin->end+x0)/10.,false));
+            }
+            if (v < .13) {
+                phase=P::Takeoff;
+                const double roll=(v-.09)/.04;
+                return Ground(r,origin->At(origin->end*(2.*roll*roll-1.)));
+            }
+            const auto climb = origin->At(origin->end+6500.);
+            const auto gate = dest.At(-dest.end-10000.);
+            if (v < .2) {
+                phase=P::Climb;
+                const double frac=(v-.13)/.07;
+                return lane(origin->At(origin->end),climb,frac,height*frac);
+            }
+            if (v < .75) {
+                phase=P::Ferry;
+                return v < .475 ? lane(climb,middle,(v-.2)/.275,height) : lane(middle,gate,(v-.475)/.275,height);
+            }
+            if (!Open(war,dest,ac.type)) {
+                phase=P::Stack;
+                return Ground(r,Circle(dest,gate,(now-ac.departed_h-.75*duration/3600.)*30.,2800.),height);
+            }
+            if (v < .87) {
+                phase=P::Final;
+                const double frac=(v-.75)/.12;
+                return lane(gate,dest.At(-dest.end),frac,height*(1.-frac));
+            }
+            if (v < .91) {
+                phase=P::Rollout;
+                const double roll=(.91-v)/.04;
+                return Ground(r,dest.At(dest.end*(1.-2.*roll*roll)));
+            }
+            phase=P::TaxiIn;
+            return Ground(r,Taxi(dest,x1,(v-.91)/.09*(225.+dest.end-x1)/10.,true));
+        };
+        const Vec3 prev = s.position;
+        const double delta_s = t-s.elapsed;
+        s.position = pose(u,s.phase);
+        s.velocity = delta_s>0. && delta_s<5. ? (s.position-prev)/delta_s : Vec3{};
+        if (s.velocity.HorizontalLength()>.1) s.heading = std::atan2(s.velocity.x,s.velocity.y);
+        if (u >= 1. && s.phase != P::Stack) { s.phase=P::Refuel; s.velocity={}; }
+        s.elapsed = t;
+        return true;
+    }
+    void Account(airwar::AirCampaign& war, Sortie& s, P before) {
+        const auto& ac = war.Supply().Rear().Fleet()[static_cast<std::size_t>(s.fleet)];
+        if (before == P::Ready && s.phase != P::Ready) {
+            if (!war.LineAction(s.fleet,Event::Reserve)) {
+                --s.launches;
+                s.field = war.Truth()[ac.field].id;
+                Begin(s,P::Ready);
+                return;
+            }
+
+        }
+        if (!ac.local) return;
+        if (before != s.phase && (s.phase == P::Takeoff || (s.phase == P::Lift && before == P::Ready)))
+            war.LineAction(s.fleet,Event::Depart);
+        if (ac.Flying()) {
+            const int used = ac.fuel_kg-static_cast<int>(std::round(s.fuel*ac.tank_kg));
+            if (used > 0 && (used >= ac.tank_kg/20 || s.phase != before)) war.LineAction(s.fleet,Event::Burn,used);
+            if (s.stores < 1. && ac.armed) war.LineAction(s.fleet,Event::Expend);
+            if (s.phase == P::Rollout || s.phase == P::Refuel) war.LineAction(s.fleet,Event::Land);
+        }
+        if (s.phase == P::Lost) war.LineAction(s.fleet,s.fuel<=0. ? Event::Exhaust : Event::Destroy);
+        if (s.phase == P::Ready && !war.LineAction(s.fleet,Event::Release)) {
+            s.fuel = double(ac.fuel_kg)/ac.tank_kg;
+            Begin(s,ac.fuel_kg < ac.tank_kg ? P::Refuel : P::Rearm);
+        }
+    }
+    bool Service(airwar::AirCampaign& war,Sortie& s,double dt) {
+        const auto& rear = war.Supply().Rear();
+        const auto& ac = rear.Fleet()[static_cast<std::size_t>(s.fleet)];
+        if (!rear.CanUse(ac.field,ac,war.Truth())) return false;
+        if (!ac.inspected) {
+            if (!war.LineAction(s.fleet,Event::Inspect)) return false;
+
+        }
+        if (s.phase == P::Refuel) {
+            const int amount = std::min(ac.tank_kg-ac.fuel_kg,rear.Node(ac.field).stock[airwar::JetKg]);
+            if (amount <= 0 && ac.fuel_kg < ac.tank_kg) return false;
+            const double goal = std::min(1.,s.fuel+dt/(ac.Rotary()?600.:480.));
+            const int kg = std::min(amount,static_cast<int>(goal*ac.tank_kg)-ac.fuel_kg);
+            if (kg > 0 && (kg >= ac.tank_kg/40 || kg == amount)) {
+                if (!war.LineAction(s.fleet,Event::Fill,kg)) return false;
+            }
+            s.fuel = std::min(goal,double(ac.fuel_kg+rear.Node(ac.field).stock[airwar::JetKg])/ac.tank_kg);
+        }
+        if (s.phase == P::Rearm && ac.NeedsLoad() && !ac.armed && !war.LineAction(s.fleet,Event::Arm)) return false;
+        return true;
+    }
 public:
     Vec3 ServiceTruck(std::size_t i, const ScenarioRunner& r) const {
         const auto& s = planes_[i];
         const auto& f = runtime_[i].field;
         const double travel = std::max(0.,1.-s.elapsed/12.);
-        const Vec3 p = f.type == "mi8" ? f.At(18.,-45.*travel) : f.At(Stand(f,s.bay)+16.,225.-45.*travel);
+        const Vec3 p = f.At(Stand(f,s.bay)+12.,225.-45.*travel);
         return GroundPointInFrame(r.GetWorld().Frame(),p.x,p.y,r.GetWorld().GetTerrain().HeightAt(p.x,p.y));
     }
     const std::vector<Sortie>& Passes() const { return passes_; }
     const std::vector<Sortie>& Planes() const { return planes_; }
     const std::string& Model(std::size_t i) const { return runtime_[i].field.type; }
+    bool Managed(std::size_t i) const { return !runtime_[i].external; }
     bool DrawPose(std::size_t i, const ScenarioRunner& r) const {
         const auto& s = planes_[i];
         return s.phase != P::Lost && (!Flying(s.phase) || !r.TargetAircraft(s.Flight()));
     }
     void Start(ScenarioRunner& r, const airwar::AirCampaign& war, const std::vector<Sortie>& saved) {
+        inventory_ = war.Supply().Rear().On() && !war.Supply().Rear().Fleet().empty();
+        next_dispatch_s_ = 0.;
         fields_.clear();
         runtime_.clear();
         planes_.clear();
@@ -268,7 +473,7 @@ public:
         for (const auto& site : r.Def().map->Def().sites) {
             if (site.kind != "airfield") continue;
             const bool support = site.id == "soltvar_airbase";
-            if (!support && site.id != "kecel_airbase" && site.id != "tiszavar_airbase" && site.id != "bory_airbase") continue;
+            if (!inventory_ && !support && site.id != "kecel_airbase" && site.id != "tiszavar_airbase" && site.id != "bory_airbase") continue;
             const auto it = std::find_if(objects.begin(), objects.end(), [&](const auto& o){ return o.id == site.id; });
             if (it == objects.end()) continue;
             Field f{};
@@ -280,18 +485,60 @@ public:
             f.right = {f.axis.y,-f.axis.x,0.};
             f.end = .45*site.runway_length_m;
             f.stand = .4*site.runway_length_m/std::max(1,site.count-1);
+            if (inventory_) {
+                f.capacity = war.Supply().Rear().Stands(war.Data(),f.object);
+                if (f.capacity <= 0) continue;
+                f.rotary_only = site.id == "dombas_heliport";
+                f.stand = f.end / (f.capacity+1.);
+            }
             fields_.push_back(f);
+            if (inventory_) continue;
             for (int slot = 0; slot < 2; ++slot) {
                 Sortie s;
                 s.base = site.id;
                 s.slot = s.bay = slot;
+                s.wing = slot != 0;
                 s.field = site.id;
                 s.position = Ground(r,f.At(slot ? f.stand : -f.stand,225.));
                 s.heading = site.heading_rad-kPi/2.;
                 for (const auto& old : saved) if (old.base == s.base && old.slot == slot) s = old;
                 planes_.push_back(s);
-                runtime_.push_back({f});
+                runtime_.emplace_back();
+                runtime_.back().field = f;
             }
+        }
+        if (inventory_) {
+            std::map<std::size_t,int> serial, parked;
+            const auto& roster = war.Supply().Rear().Fleet();
+            for (std::size_t k=0; k<roster.size(); ++k) {
+                const auto& ac = roster[k];
+                const auto* host = FindField(ac.field);
+                if (!host) continue;
+                Sortie s;
+                s.fleet = static_cast<int>(k);
+                s.base = objects[ac.home].id;
+                s.slot = serial[ac.home]++;
+                s.field = objects[ac.field].id;
+                if (ac.duty != Duty::Lost) s.bay = parked[ac.field]++;
+                s.position = Ground(r,host->At(Stand(*host,s.bay),225.));
+                s.heading = std::atan2(-host->right.x,-host->right.y);
+                s.fuel = double(ac.fuel_kg)/ac.tank_kg;
+                s.stores = ac.armed ? 1. : 0.;
+                for (const auto& old : saved) {
+                    if (old.fleet == s.fleet && old.base == s.base && old.slot == s.slot) { s = old; break; }
+                }
+                if (ac.duty == Duty::Lost) s.phase = P::Lost;
+                Runtime rt;
+                rt.field = *host;
+                rt.field.type = ac.type;
+                rt.field.support = ac.regiment == "fb_regiment";
+                rt.regiment = ac.regiment;
+                rt.engage = ac.interceptor || rt.field.support;
+                planes_.push_back(s);
+                runtime_.push_back(rt);
+            }
+            if (!planes_.empty()) r.UseFlightLine();
+            return;
         }
         for (std::size_t i=0; i<planes_.size(); ++i) {
             for (const auto& f : fields_) if (planes_[i].field == objects[f.object].id) Assign(runtime_[i],f);
@@ -310,22 +557,45 @@ public:
             s.position = Ground(r,f.centre);
             for (const auto& old : saved) if (old.base == s.base) s = old;
             planes_.push_back(s);
-            runtime_.push_back({f});
+            runtime_.emplace_back();
+            runtime_.back().field = f;
         }
         if (!planes_.empty()) r.UseFlightLine();
     }
-    void Step(ScenarioRunner& r, const airwar::AirCampaign& war, double dt, const Vec3* support) {
+    void Step(ScenarioRunner& r, airwar::AirCampaign& war, double dt, const Vec3* support, double now_h = -1.) {
+        if (inventory_ && r.Time() >= next_dispatch_s_) {
+            Roster(war,support != nullptr);
+            next_dispatch_s_ = r.Time()+2.;
+        }
         passes_.clear();
         for (std::size_t i = 0; i < planes_.size(); ++i) {
             auto& s = planes_[i];
             if (s.phase == P::Lost) continue;
             auto& rt = runtime_[i];
+            if (inventory_ && Mirror(r,war,s,rt,now_h >= 0. ? now_h : war.Now())) continue;
             const Field& f = rt.field;
+            const P before = s.phase;
+            if (inventory_ && (s.phase == P::Refuel || s.phase == P::Rearm || s.phase == P::Repair) &&
+                !Service(war,s,dt)) continue;
             if (f.type == "mi8") {
                 Shuttle(r,war,s,f,dt);
+                if (inventory_) Account(war,s,before);
                 continue;
             }
-            const auto& mate = planes_[i^1u];
+            const Sortie* partner = nullptr;
+            if (inventory_) {
+                if (s.phase == P::Ready || s.phase == P::Hold) {
+                    for (std::size_t j=0;j<planes_.size();++j) {
+                        const auto& candidate = planes_[j];
+                        if (i != j && runtime_[j].regiment == rt.regiment && !runtime_[j].external &&
+                            candidate.phase >= P::TaxiOut && candidate.phase <= P::Support) {
+                            partner = &candidate;
+                            break;
+                        }
+                    }
+                }
+            } else partner = &planes_[i^1u];
+            const auto& mate = partner ? *partner : s;
             const bool open = Open(war,f,f.type);
             if (!open && (s.phase == P::Stack || s.phase == P::Return || s.phase == P::Final || s.phase == P::Emergency)) {
                 if (Divert(s,rt,war)) continue;
@@ -335,7 +605,7 @@ public:
             bool clear = true, inbound = false;
             for (const auto& other : planes_) {
                 if (&s == &other || other.field != s.field || other.base == "dombas_heliport") continue;
-                if (Busy(other.phase) && !other.rejected) clear = false;
+                if (Busy(other.phase)) clear = false;
                 if (other.phase == P::Stack || other.phase == P::Return) inbound = true;
                 if (other.phase == P::Stack && other.emergency && !s.emergency) clear = false;
             }
@@ -347,20 +617,21 @@ public:
             if (s.phase >= P::Takeoff && s.phase <= P::Emergency) {
                 s.fuel = std::max(0.,s.fuel-dt/4200.);
                 if (s.fuel < .12) s.emergency = true;
-                if (s.fuel == 0.) { if (rt.queued) r.RecoverFlight(s.Flight()); Begin(s,P::Lost); continue; }
+                if (s.fuel == 0.) { if (rt.queued) r.RecoverFlight(s.Flight()); Begin(s,P::Lost); if (inventory_) Account(war,s,before); continue; }
             }
             if (Flying(s.phase)) {
                 Fly(r,s,rt);
+                if (inventory_) Account(war,s,before);
                 if (std::hypot(s.velocity.x,s.velocity.y) > .1) s.heading = std::atan2(s.velocity.x,s.velocity.y);
                 continue;
             }
             switch (s.phase) {
                 case P::Ready:
                     if (!open || !clear || inbound || (f.support && !support)) break;
-                    if (s.slot && mate.field == s.field && mate.phase == P::Ready && mate.launches <= s.launches) break;
-                    if (mate.phase != P::Lost && mate.field == s.field && s.launches > mate.launches) break;
+                    if (!inventory_ && s.slot && mate.field == s.field && mate.phase == P::Ready && mate.launches <= s.launches) break;
+                    if (!inventory_ && mate.phase != P::Lost && mate.field == s.field && s.launches > mate.launches) break;
                     s.task = f.support ? *support : (f.centre + r.Def().unit_position)*.5;
-                    if (s.slot && mate.launches > s.launches) s.task = mate.task;
+                    if (s.wing && partner) s.task = mate.task;
                     ++s.launches;
                     Begin(s,P::TaxiOut);
                     break;
@@ -398,12 +669,12 @@ public:
                 case P::Hold: {
                     const double turn = t/120.;
                     s.position = Circle(f,join,turn,3400.);
-                    if ((mate.phase == P::Hold || mate.phase == P::Form || mate.phase == P::Lost || t > 360.) &&
-                        (s.slot == 0 || mate.phase != P::Hold || t > 360.)) Begin(s,P::Form);
+                    if ((partner && (mate.phase == P::Hold || mate.phase == P::Form || mate.phase == P::Lost) &&
+                        (!s.wing || mate.phase != P::Hold)) || t > 360.) Begin(s,P::Form);
                     break;
                 }
                 case P::Form: {
-                    const Vec3 point = join+f.axis*6000.+f.right*(s.slot*220.)-f.axis*(s.slot*180.);
+                    const Vec3 point = join+f.axis*6000.+f.right*(int(s.wing)*220.)-f.axis*(int(s.wing)*180.);
                     s.position = s.entry+(point-s.entry)*std::min(1.,t/60.);
                     if (t >= 60.) {
                         Begin(s,f.support ? P::Support : P::Patrol);
@@ -442,7 +713,7 @@ public:
                     if (open && t >= 900.) { s.emergency = false; Begin(s,P::Refuel); }
                     break;
                 case P::Refuel:
-                    if (open) s.fuel = std::min(1.,s.fuel+dt/480.);
+                    if (!inventory_ && open) s.fuel = std::min(1.,s.fuel+dt/480.);
                     if (s.fuel >= 1.) Begin(s,P::Rearm);
                     break;
                 case P::Rearm:
@@ -451,6 +722,7 @@ public:
                     break;
                 default: break;
             }
+            if (inventory_) Account(war,s,before);
             s.velocity = (s.position-prev)/dt;
             if (std::hypot(s.velocity.x,s.velocity.y) > .1) s.heading = std::atan2(s.velocity.x,s.velocity.y);
         }

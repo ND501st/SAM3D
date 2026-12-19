@@ -488,7 +488,8 @@ void ASimScenarioDirector::Tick(float DeltaSeconds)
 						PC->SetViewTarget(Camera);
 					}
 				}
-				if (LastSortieStage != Stage && Tail.elapsed > 2.)
+				const bool bServing = Tail.phase == simcore::campaign::SortiePhase::Refuel || Tail.phase == simcore::campaign::SortiePhase::Rearm;
+				if (LastSortieStage != Stage && Tail.elapsed > (bServing ? 15. : 2.))
 				{
 					LastSortieStage = Stage;
 					UE_LOG(LogSAM3D,Log,TEXT("SortieCheck phase=%d id=%d model=%s gear=%.2f fuel=%.3f"),Stage,Id,*Pose->Model,Pose->GearExtension,Tail.fuel);
@@ -496,9 +497,16 @@ void ASimScenarioDirector::Tick(float DeltaSeconds)
 						FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Sortie_%02d.png"),Stage),false,false);
 				}
 			}
-			if (Tail.launches >= 2 || Session->Runner().Time() > 5300.)
+			const auto& Roster = Session->Sorties().Planes();
+			const bool bReleased = Tail.launches > 0 && Tail.phase == simcore::campaign::SortiePhase::Ready;
+			if (bReleased || Tail.launches >= 2 || Session->Runner().Time() > 5300.)
 			{
-				UE_LOG(LogSAM3D,Log,TEXT("SortieCheck launches=%d"),Tail.launches);
+				int32 Relief = 0;
+				for (const auto& Other : Roster)
+					if (Other.base == Tail.base && Other.slot > 1 && Other.launches > 0) ++Relief;
+				UE_LOG(LogSAM3D,Log,TEXT("SortieCheck launches=%d ready=%d roster=%d relief=%d balanced=%d"),
+					Tail.launches, bReleased ? 1 : 0, static_cast<int32>(Roster.size()), Relief,
+					Session->Campaign()->Supply().Rear().Balanced() ? 1 : 0);
 				FGenericPlatformMisc::RequestExit(false);
 			}
 		}

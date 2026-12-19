@@ -1,0 +1,271 @@
+// Offline campaign review. Preserve the existing campaign save and clock contract.
+#include <algorithm>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <vector>
+#include "simcore/review.hpp"
+#include "simcore/air_war/save.hpp"
+#include "test_framework.hpp"
+
+namespace {
+using namespace simcore;
+using namespace simcore::airwar;
+const std::string data = SIMCORE_DATA_DIR;
+const std::string theatre = "air_war/theatre_pannonia_supply.json";
+const std::string kReviewFaction = "air_war/faction_nato.json";
+
+SC_TEST("review: campaign member positions use the phase table and preserve identity through damage") {
+    Flight f;
+    f.count = 4;
+    f.route.resize(2);
+    f.route.front().agl_m = 1200;
+    f.route.back().agl_m = 2400;
+    f.route.back().pos = {10000,0,0};
+    f.route.back().t_h = 1;
+    f.slot_table["transit"] = {{}, {400,600,100}, {-400,600,0}, {0,1200,0}};
+    const auto member = f.MemberAt(0.5, 2);
+    SC_EXPECT_NEAR(member.x,4400.0,1e-6);
+    SC_EXPECT_NEAR(member.y,-400.0,1e-6);
+    SC_EXPECT_NEAR(member.z,1900.0,1e-6);
+    SC_EXPECT(f.RecordAircraft(false) == 1);
+    SC_EXPECT(f.RecordAircraft(true) == 2);
+    SC_EXPECT(f.RecordAircraft(true,true) == 1);
+    SC_EXPECT(f.damaged == 0 && f.members[0] == 2 && f.members[1] == 2 && f.members[2] == 0);
+}
+
+SC_TEST("review: repair records belong to survivors of the named flight") {
+    PackageOutcome outcome;
+    Flight a, b;
+    SC_EXPECT(outcome.DamageAircraft(a, 3) == 1);
+    SC_EXPECT(outcome.DamageAircraft(b, 6) == 1);
+    SC_EXPECT(outcome.LoseAircraft(a, 3, true) == 1);
+    SC_EXPECT(outcome.damaged == 1 && outcome.damaged_list.size() == 1);
+    SC_EXPECT(outcome.damaged_list.front().flight == 6 && outcome.damaged_list.front().slot == 1);
+    SC_EXPECT(a.damaged == 0 && b.damaged == 1);
+}
+
+SC_TEST("review: every theatre target with a profile has equipment or persistent damage sections") {
+    AirWarData d;
+    std::string error;
+    SC_EXPECT(LoadAirWarData(data, theatre, kReviewFaction, d, &error));
+    auto game = std::make_unique<AirCampaign>();
+    SC_EXPECT(game->Init(d, 6, &error));
+    for (std::size_t i = 0; i < d.theatre.objects.size(); ++i) {
+        const auto& def = d.theatre.objects[i];
+        if (def.decoy) continue;
+        auto equipment = game->Truth()[i].equipment;
+        SC_EXPECT(!equipment.parts.empty());
+        if (!equipment.Segmented()) continue;
+        const int total = d.TargetOf(def).aim_points;
+        SC_EXPECT(equipment.Working() == total);
+        equipment.SyncSections(0.0);
+        SC_EXPECT(equipment.Working() == 0);
+        equipment.Restore(1.0);
+        SC_EXPECT(equipment.Working() == total);
+    }
+}
+
+SC_TEST("review: radar companies lose individual vehicles and restore redundant channels") {
+    command::OobUnit unit;
+    unit.equipment = {{"p14",1},{"p18",1},{"prv11",1},{"diesel_generator",2},{"ural_truck",3}};
+    FireUnit company;
+    company.Muster(unit, "bor", "", -1);
+    SC_EXPECT(company.Working() == 8);
+    SC_EXPECT_NEAR(company.Disable(0), 0.875, 1e-9);
+    SC_EXPECT(company.Disable(0) == 0.0 && company.Working() == 6);
+    company.Restore(0.2);
+    SC_EXPECT(company.Working() == 7);
+    company.Restore(1.0);
+    SC_EXPECT(company.Disable(3) > 0.0);
+    SC_EXPECT(company.Disable(3) == 0.0 && company.Working() == 6);
+}
+
+SC_TEST("review: pending weapons survive flight exit and stop at the impact boundary") {
+    PackageRun run;
+    Package p;
+    const double duration = FlightHours({}, {3500,0,0}, StoreSpeed("shturm"));
+    SC_EXPECT_NEAR(duration * 3600.0, 10.0, 1e-9);
+    run.impacts.push_back({duration,0,1,{}});
+    SC_EXPECT(!run.Done(p) && run.Next(p) == duration);
+    ResolveContext c;
+    Resolver().StepTo(p, c, run, duration - 1e-6);
+    SC_EXPECT(!run.Done(p));
+}
+
+SC_TEST("review: campaign launchers share one stock and depend on their fire control") {
+    command::OobUnit unit;
+    unit.equipment = {{"s75_launcher", 6}, {"s75_radar", 1}, {"p18", 1}, {"diesel_generator", 1}, {"s75_transloader", 2}};
+    FireUnit fire;
+    int count = 6;
+    fire.Muster(unit, "site", "s75m2", count);
+    SC_EXPECT(fire.parts.size() == 11 && fire.Loaded() == 6);
+    SC_EXPECT(fire.Fire(2, count) == 2 && fire.Loaded() == 4 && count == 4);
+    SC_EXPECT(fire.salvo.size() == 2 && fire.salvo[0] != fire.salvo[1]);
+    fire.RadarHit();
+    SC_EXPECT(!fire.Ready(count) && fire.Fire(1, count) == 0 && count == 4);
+    fire.Restore(0.4);
+    SC_EXPECT(fire.Ready(count) && fire.Fire(8, count) == 4 && !fire.Ready(count));
+    count = 3;
+    fire.Reconcile(count);
+    SC_EXPECT(fire.Loaded() == count && fire.Ready(count));
+    unit.equipment = {{"osa_9a33", 4}};
+    count = 24;
+    fire.Muster(unit, "battery", "osa", count);
+    fire.RadarHit();
+    SC_EXPECT(fire.Fire(2, count) == 2 && fire.Loaded() == 22 && fire.parts[0].loaded == 6);
+    SC_EXPECT(fire.Available(count) == 16);
+    SC_EXPECT(fire.Fire(20, count) == 16 && count == 6 && !fire.Ready(count));
+    fire.Reconcile(++count);
+    SC_EXPECT(fire.Available(count) == 1 && fire.Fire(2, count) == 1 && count == 6);
+    fire.Restore(1.0);
+    SC_EXPECT(fire.Available(count) == 6);
+}
+
+SC_TEST("review: runway denial, mixed hits, capture and legacy parking losses") {
+    AirWarData d;
+    std::string error;
+    SC_EXPECT(LoadAirWarData(data, theatre, kReviewFaction, d, &error));
+    const int site = d.theatre.IndexOf("dombas_heliport");
+    SC_EXPECT(site >= 0);
+    if (site < 0) return;
+    const auto i = static_cast<std::size_t>(site);
+    const auto lost = [&](double runway, double total, bool capture) {
+        auto game = std::make_unique<AirCampaign>();
+        SC_EXPECT(game->Init(d, 6, &error));
+        auto truth = game->Truth();
+        auto rear = game->Supply().Rear();
+        const auto stock = rear.Node(i).stock;
+        rear.RunwayHit(d, i, runway);
+        truth[i].function = 1.0 - total;
+        truth[i].overrun = capture;
+        rear.Damage(d, truth);
+        if (runway == total && !capture && d.tuning.Get("logistics.parking_mode") == 1.0)
+            SC_EXPECT(stock == rear.Node(i).stock);
+        SC_EXPECT(rear.Node(i).runway_drop == 0.0);
+        SC_EXPECT(rear.Balanced());
+        return std::count_if(rear.Fleet().begin(), rear.Fleet().end(), [](const Airframe& f) {
+            return f.duty == Airframe::Duty::Lost;
+        });
+    };
+    SC_EXPECT(lost(0.75, 0.75, false) == 0);
+    SC_EXPECT(lost(0.25, 0.75, false) == lost(0.0, 0.5, false));
+    SC_EXPECT(lost(1.0, 1.0, true) == 64);
+    d.tuning.values["logistics.parking_mode"] = 0.0;
+    SC_EXPECT(lost(0.75, 0.75, false) > 0);
+}
+
+SC_TEST("review: observation preserves campaign replay and every emitted row parses") {
+    AirWarData d;
+    std::string error;
+    SC_EXPECT(LoadAirWarData(data, theatre, kReviewFaction, d, &error));
+    const auto file = std::filesystem::path("test-campaign-review.samlog");
+    auto run = [&](bool capture) {
+        auto game = std::make_unique<AirCampaign>();
+        SC_EXPECT(game->Init(d, 6, &error));
+        if (capture) game->Observe(std::make_shared<review::Recorder>(file));
+        while (game->Advance(14.0)) game->SkipPlayerMission();
+        return SaveCampaignJson(*game, theatre, kReviewFaction);
+    };
+    const auto save = run(true);
+    SC_EXPECT(save == run(false));
+    auto replay = std::make_unique<AirCampaign>();
+    SC_EXPECT(LoadCampaignJson(save, data, *replay, &error));
+    SC_EXPECT(replay->Data().tuning.Get("logistics.parking_mode") == 1.0);
+    SC_EXPECT_NEAR(replay->Now(), 14.0, 1e-6);
+    std::ifstream in(file);
+    std::string line;
+    bool header = false, end = false, signal = false, field = false;
+    int equipment = 0;
+    bool staff = false, collection = false, defence = false, warning = false, radius = false;
+    while (std::getline(in, line)) {
+        json::Value row;
+        SC_EXPECT(json::Parse(line, row));
+        if (line.find("[\"n\",\"s75_capital_nw/") == 0) ++equipment;
+        header |= line.find("[\"m\",1,") == 0;
+        end |= line.find("[\"end\",50400000]") == 0;
+        signal |= line.find("\"elint\"") != std::string::npos;
+        field |= line.find("\"dombas_heliport\"") != std::string::npos;
+        staff |= line.find("[\"k\",0,\"enemy\",") == 0 && line.find("\"Prior\"") != std::string::npos;
+        warning |= line.find("\"Warning net\"") != std::string::npos && line.find("\"Raid report\"") != std::string::npos;
+        collection |= line.find("[\"q\",") == 0;
+        defence |= line.find("[\"i\",") == 0;
+        radius |= line.find("[\"n\",\"osa_21\",") == 0 && line.find(",\"osa\",10000]") != std::string::npos;
+    }
+    SC_EXPECT(header && end && signal && field && equipment == 11);
+    SC_EXPECT(staff && warning && collection && defence && radius);
+    in.close();
+    std::filesystem::remove(file);
+}
+SC_TEST("review: coverage is clipped to the visible portion of a flight") {
+    const Vec3 p0{-2000.0, 0.0, 0.0}, p1{2000.0, 0.0, 0.0};
+    double entry = -1.0, leave = -1.0;
+    SC_EXPECT_NEAR(ChordInCircle2d(p0, p1, {}, 1000.0, &entry, &leave), 2000.0, 1e-9);
+    SC_EXPECT_NEAR(entry, 0.25, 1e-9);
+    SC_EXPECT_NEAR(leave, 0.75, 1e-9);
+    RouteGround ground;
+    std::vector<std::pair<double, double>> spans;
+    const auto distance = ground.Seen("site", {}, 1000.0, p0, p1, 100.0, 100.0, false, nullptr, &spans);
+    SC_EXPECT_NEAR(distance, 2000.0, 1e-9);
+    SC_EXPECT(spans.size() == 1);
+    if (spans.empty()) return;
+    SC_EXPECT_NEAR(spans.front().first, entry, 1e-9);
+    SC_EXPECT_NEAR(spans.front().second, leave, 1e-9);
+    ground.Seen("site", {0.0, 2000.0, 0.0}, 1000.0, p0, p1, 100.0, 100.0, false, nullptr, &spans);
+    SC_EXPECT(spans.size() == 1);
+}
+SC_TEST("review: a TV-only Osa track uses the command board with both radars silent") {
+    auto def = std::make_unique<ScenarioDef>();
+    auto console = std::make_unique<ConsoleData>();
+    std::string error;
+    const auto file = std::filesystem::path("test-optical-review.samlog");
+    const bool loaded = LoadScenarioFile(data + "/scenarios/osa_emcon_tv.json", data, *def, *console, &error);
+    SC_EXPECT(loaded);
+    if (!loaded) return;
+    auto runner = std::make_unique<ScenarioRunner>(std::move(*def), std::move(*console));
+    review::Recorder log(file);
+    log.SceneStep(*runner, "Station", 0.0, true);
+    int samples = 0;
+    while (!runner->Finished() && runner->Time() < 500.0) {
+        runner->Step(0.05);
+        log.SceneStep(*runner, "Station");
+        if (runner->Engagement().Method() == TrackMethod::Tv) ++samples;
+    }
+    log.Close();
+    SC_EXPECT(samples > 0);
+    std::ifstream in(file);
+    std::string line;
+    bool acquired = false, ended = false, destroyed = false, credited = false, ranges = false;
+    while (std::getline(in, line)) {
+        ranges |= line.find("[\"n\",\"Station/post\",") == 0 &&
+                  line.find(",\"osa_ak\",10300,[[50,27000],[5000,40000]]") != std::string::npos;
+        if (line.find("[\"l\",") == 0 && acquired) ended = true;
+        if (line.find("[\"s\",") == 0 && line.find("\"Station/a/1\"") != std::string::npos &&
+            line.find("\"Destroyed\"") != std::string::npos) destroyed = true;
+        if (line.find("\"kills\",\"Station/a/1\"") != std::string::npos &&
+            line.find("Missile 1") != std::string::npos) credited = true;
+        if (line.find("[\"k\",") != 0) continue;
+        if (line.find("\"optic\"") != std::string::npos &&
+            line.find("range from command board") != std::string::npos) acquired = true;
+        SC_EXPECT(line.find("\"search\"") == std::string::npos);
+        SC_EXPECT(line.find("\"echo\"") == std::string::npos);
+        SC_EXPECT(line.find("\"track\"") == std::string::npos);
+    }
+    SC_EXPECT(acquired && ended && destroyed && credited && ranges);
+    in.close();
+    std::filesystem::remove(file);
+}
+
+SC_TEST("review: a gun sight uses the layer's range and angular errors") {
+    PassErrors errors;
+    errors.range_share = -0.2;
+    errors.across_rad = 0.01;
+    errors.up_rad = 0.02;
+    const Vec3 p = GunMeasurement({0.0, 0.0, 2.0}, {0.0, 1000.0, 2.0}, errors);
+    SC_EXPECT_NEAR(p.x, 10.0, 1e-9);
+    SC_EXPECT_NEAR(p.y, 800.0, 1e-9);
+    SC_EXPECT_NEAR(p.z, 22.0, 1e-9);
+}
+}  // namespace

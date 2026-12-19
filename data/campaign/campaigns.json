@@ -3,7 +3,7 @@
   "notes": "The game's campaign (track O, O1; docs/campaign/12_ORDERS_MAPS_AND_THE_CAMPAIGN.md section 9): one enemy, chosen at the start, and battery 21's war against it as one long battery mission with the enemy's air war on its clock (simcore/campaign/campaign_save.hpp). Saved at the regiment's evening briefing; Continue comes back there. Game values throughout: the war's length, its seed and U2's reach are SAM3D's.",
   "source": "SAM3D: the campaign's frame (the owner's track O plan, approved 25 Nov 2026)",
   "confidence": "estimate",
-  "theatre": "air_war/theatre_pannonia_nation.json",
+  "theatre": "air_war/theatre_pannonia_supply.json",
   "tasking": "campaign/tasking.json",
   "fronts": true,
   "days": 14,

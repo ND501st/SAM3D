@@ -8,6 +8,8 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "SimWorldSubsystem.generated.h"
 
+namespace simcore { namespace review { class Recorder; } }
+
 class ACesium3DTileset;
 class USimKnowledgeComponent;
 class USimCrewSeatComponent;
@@ -2036,6 +2038,10 @@ private:
 	FString CampaignSavedLabel;
 	/** After each step of the session: the director's wakes (they end a wait) and the session's seam (written as the save). */
 	void AfterCampaignStep();
+	// Host-side diagnostics. No recording or access from the player's UI by default.
+	std::shared_ptr<simcore::review::Recorder> ReviewRecorder;
+	void BeginReview();
+	void SampleReview(bool bFinal = false);
 	/** Drops the scenario (its runner or its link). */
 	void ClearScenario();
 	/** The crew's bodies and voices for the runner the player is in (presentation data: a scenario runs without them). */

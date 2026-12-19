@@ -1,0 +1,229 @@
+"""Validate a completed .samlog and summarise Pannonian aircraft losses independently of the viewer."""
+import argparse
+import collections
+import contextlib
+import csv
+import json
+from pathlib import Path
+
+
+SENSOR_COLUMNS = ('recording', 'observer_side', 'observer_id', 'observer_name', 'track', 'sensor',
+                  'source', 'objective_subject_id', 'objective_subject_name', 'start_ms', 'first_identified_ms',
+                  'last_observed_ms', 'end_ms', 'end_reason', 'samples', 'last_east_m', 'last_north_m',
+                  'last_up_m', 'last_bearing_deg', 'last_detail')
+
+
+def write_sensors(rows, path, names, intervals, end):
+    for start, last, identified, count, stop, reason in sorted(intervals, key=lambda row: row[0][1]):
+        observer, subject = start[18], start[4]
+        rows.writerow([path.name, start[2], observer, names.get(observer, observer), start[3], start[19],
+                       start[8], subject, names.get(subject, ''), start[1], identified, last[9],
+                       end if stop is None else stop, reason, count, *last[11:14],
+                       (last[20] / 1000) % 360 if len(last) == 21 else None, last[16]])
+
+
+def audit(path, rows=None, sensors=None, aircraft=None, damage=None):
+    members, terminal = {}, {}
+    positions = {}
+    layers = {}
+    definitions = set()
+    active = {}
+    intelligence = collections.Counter()
+    names, open_sensors, intervals = {}, {}, []
+
+    def close_sensor(key, t, reason):
+        if key in open_sensors:
+            intervals.append((*open_sensors.pop(key), t, reason))
+    observers = set()
+    killed = set()
+    hits = {}
+    final = {}
+    causes, fields, counts = (collections.Counter() for _ in range(3))
+    with path.open('rb') as stream:
+        header = json.loads(next(stream))
+        if header[:2] != ['m', 1]:
+            raise ValueError(f'{path} has no review v1 header')
+        end = None
+        for n, line in enumerate(stream, start=2):
+            value = json.loads(line)
+            key = value[0]
+            if end is not None:
+                raise ValueError(f'{path} has records after the footer')
+            if key == 'end':
+                end = value[1]
+            elif key == 'n':
+                if value[1] in definitions:
+                    raise ValueError(f'line {n} repeats a definition')
+                definitions.add(value[1])
+                names[value[1]] = value[4]
+                layers[value[1]] = value[2]
+                if value[2] == 'air' and value[5] == 'member':
+                    members[value[1]] = value[6]
+            elif key == 's':
+                if value[2] not in definitions or len(value) != 11:
+                    raise ValueError(f'line {n} has an invalid track')
+                if value[2] in members:
+                    key = value[2]
+                    # A waypoint and adjudication can share one millisecond.
+                    # Match the viewer's last state at that time, including terminal losses.
+                    positions[key, value[1]] = value
+                    if value[6] == 'Lost':
+                        if key in terminal:
+                            raise ValueError(f'{key} was lost twice')
+                        terminal[key] = value[1]
+
+                if value[2].startswith('tail/'):
+                    final[value[2]] = value[6]
+            elif key == 'e':
+                if len(value) not in (11, 12, 13):
+                    raise ValueError(f'line {n} has an invalid event')
+                if len(value) == 13:
+                    path_data = value[12]
+                    if (value[11] is not None or value[2] != 'missiles' or
+                            not path_data or len(path_data) not in {'pass': (8,), 'launch': (9, 14), 'end': (14,)}.get(path_data[0], ()) or
+                            (len(path_data) == 9 and (not isinstance(path_data[8], int) or path_data[8] < value[1])) or
+                            not all(isinstance(v, (float, int)) for v in path_data[1:7])):
+                        raise ValueError(f'line {n} has an invalid weapon path')
+                if len(value) == 12:
+                    src, dst, listener, duration = value[11]
+                    if any(len(ep) != 4 for ep in [src, dst, listener]) or duration < 0:
+                        raise ValueError(f'line {n} has invalid endpoints')
+                category = value[2]
+                if category == 'damage':
+                    if value[4].startswith('Hit · '):
+                        hits[value[3]] = value
+                        if value[5].endswith(' → 0%'):
+                            category = 'impacts'
+                    elif value[4].startswith('Damage · '):
+                        category = 'condition'
+                    elif value[4].startswith('Strike · '):
+                        category = 'reports'
+                counts[category] += 1
+                if damage and category == 'damage':
+                    subject = value[3]
+                    if value[5].startswith('Flight member '):
+                        subject += '/member/' + value[5].splitlines()[0].split()[-1]
+                    damage.writerow([path.name, value[1], subject, names.get(subject, ''), layers.get(subject, ''),
+                                     value[6], value[4], value[5]])
+                if value[2] != 'kills':
+                    continue
+                if rows:
+                    hit = hits.pop(value[3], None)
+                    when = value[1]
+                    if (value[10] == 'asset' and hit and hit[6] and hit[6] == value[6] and hit[1] < when
+                            and hit[5].endswith(' → 0%') and hit[5] in value[5]):
+                        when = hit[1]
+                    unit = value[3]
+                    if value[5].startswith('Flight member '):
+                        unit += '/member/' + value[5].splitlines()[0].split()[-1]
+                    rows.writerow([path.name, when / 1000, unit, value[4], value[10], value[6], value[5]])
+                if value[3].startswith('tail/'):
+                    if value[3] in killed:
+                        raise ValueError(f'line {n} counts an aircraft twice')
+                    killed.add(value[3])
+                    causes[value[10]] += 1
+                    if 'parking' in value[10]:
+                        fields[value[6]] += 1
+            elif key == 'k':
+                if (len(value) not in (19, 20, 21) or value[2] not in ('own', 'enemy') or value[6] not in ('own', 'enemy', 'scene')
+                        or value[17] not in ('local', 'staff', 'desk') or value[1] < value[9]
+                        or not (all(v is None for v in value[11:14]) or all(isinstance(v, int) for v in value[11:14]))):
+                    raise ValueError(f'line {n} has an invalid awareness report')
+                if len(value) >= 20:
+                    sensor = value[19]
+                    if (sensor not in ('search', 'echo', 'track', 'optic', 'eye') or value[17] != 'local'
+                            or not value[18] or (len(value) == 21) != (value[11] is None)
+                            or len(value) == 21 and (not isinstance(value[20], int) or abs(value[20]) > 360000)):
+                        raise ValueError(f'line {n} has invalid sensor metadata')
+                    intelligence[sensor + '_samples'] += 1
+                owner = (value[2], value[17], value[18])
+                if active.get(value[3], owner) != owner:
+                    raise ValueError(f'line {n} changes a contact owner')
+                if sensors:
+                    serial = value[3]
+                    entry = open_sensors.get(serial)
+                    if entry and (len(value) == 19 or entry[0][19] != value[19] or entry[0][4] != value[4]):
+                        close_sensor(serial, value[1], 'plot updated')
+                    if len(value) >= 20:
+                        first, _, identified, count = open_sensors.get(serial, (value, value, None, 0))
+                        if identified is None and value[10] == 'Identified':
+                            identified = value[1]
+                        open_sensors[serial] = (first, value, identified, count + 1)
+                active[value[3]] = owner
+                intelligence[f'{value[2]}_{value[17]}'] += 1
+                if value[18]:
+                    observers.add(value[18])
+            elif key == 'l':
+                if len(value) != 3 or value[2] not in active:
+                    raise ValueError(f'line {n} drops a missing contact')
+                active.pop(value[2])
+                close_sensor(value[2], value[1], 'contact ended')
+                intelligence['dropped'] += 1
+            elif key == 'i':
+                if len(value) != 11 or value[1] > value[2]:
+                    raise ValueError(f'line {n} has invalid coverage')
+                observers.add(value[4])
+                intelligence['coverage_segments'] += 1
+            elif key in ('v', 'b', 'q', 'd'):
+                if len(value) != dict(v=6, b=5, q=7, d=6)[key]:
+                    raise ValueError(f'line {n} has malformed {key} data')
+                if key == 'q':
+                    intelligence['observations'] += 1
+            elif key not in ('f', 'r', 't'):
+                raise ValueError(f'line {n} has unknown type {key}')
+    for (unit, t), sample in sorted(positions.items(), key=lambda item: (item[0][1], item[0][0])):
+        if unit in terminal and (t > terminal[unit] or (t == terminal[unit] and sample[6] != 'Lost')):
+            raise ValueError(f'{unit} has position after loss')
+        if aircraft:
+            aircraft.writerow([path.name, t, members[unit], unit, names[unit], *sample[3:7], sample[8]])
+    if end is None:
+        raise ValueError('Unfinished recording. The viewer can recover it to the last complete step.')
+    if sensors:
+        for serial in list(open_sensors):
+            close_sensor(serial, None, 'open at recording end')
+        write_sensors(sensors, path, names, intervals, end)
+    # A resumed session may begin with a fleet that already has casualties.
+    lost = {k for k, status in final.items() if status == 'Lost'}
+    if not killed <= lost or (header[6] == 0 and killed != lost):
+        raise ValueError('Loss ledger and final fleet disagree')
+    return dict(recording=path.name, elapsed_h=(end - header[6]) / 3600000, events=counts,
+                tracked_aircraft=len(members), member_positions=len(positions), member_losses=len(terminal),
+                aircraft_lost=len(killed), causes=causes, parked_by_field=fields,
+                awareness=intelligence, reporting_observers=len(observers))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('logs', nargs='+', type=Path)
+    parser.add_argument('--csv', type=Path, help='Optional output for every loss, including infrastructure')
+    parser.add_argument('--sensors', type=Path, help='Optional objective CSV of local sensor contact intervals')
+    parser.add_argument('--aircraft', type=Path, help='Individual campaign flight tracks and positions (objective)')
+    parser.add_argument('--damage', type=Path, help='Non-terminal damage events, separate from losses')
+    args = parser.parse_args()
+    reserved = {p.resolve() for p in args.logs}
+    for output in (args.csv, args.sensors, args.aircraft, args.damage):
+        if not output:
+            continue
+        if output.suffix.lower() != '.csv' or output.resolve() in reserved:
+            parser.error('Choose separate .csv outputs')
+        reserved.add(output.resolve())
+    with contextlib.ExitStack() as files:
+        def writer(path, header):
+            if path is None:
+                return None
+            stream = files.enter_context(path.open('w', newline='', encoding='utf-8-sig'))
+            rows = csv.writer(stream)
+            rows.writerow(header)
+            return rows
+
+        losses = writer(args.csv, ['recording', 'elapsed_s', 'unit', 'description', 'cause', 'related', 'evidence'])
+        contacts = writer(args.sensors, SENSOR_COLUMNS)
+        damage = writer(args.damage, ['recording', 'elapsed_ms', 'subject', 'name', 'layer', 'source', 'event', 'evidence'])
+        aircraft = writer(args.aircraft, ['recording', 'elapsed_ms', 'flight_id', 'aircraft_id', 'name',
+                                          'east_m', 'north_m', 'agl_m', 'state', 'detail'])
+        for path in args.logs:
+            print(json.dumps(audit(path, losses, contacts, aircraft, damage), ensure_ascii=False))
+
+
+if __name__ == '__main__':
+    main()

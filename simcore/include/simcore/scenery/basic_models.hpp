@@ -314,7 +314,37 @@ inline std::vector<Part> Expand(const std::string& arch, const Params& a, const 
         const double cab_l = std::min(2.4, 0.3 * L);
         const double bed_h = std::min(H, 2.9);
         o.push_back(P(Shape::Box, Vec3{cab_l, W, 1.6}, Vec3{0.5 * L - cab_l * 0.5, 0.0, 1.0 + 0.8}, c));
-        if (a.body == "tank") {
+        if (a.body == "workshop" || a.body == "paving" || a.body == "flight_load") {
+            // Common chassis with three different bodies for the airfield crews.
+            const double bed = L - cab_l - .25, x = -cab_l*.5;
+            o.push_back(P(Shape::Box,{bed,W,.24},{x,0.,1.12},c));
+            o.push_back(P(Shape::Box,{.06,W-.22,.54},{.5*L,0.,2.17},"#304045"));
+            o.push_back(P(Shape::Box,{.1,W,.22},{.5*L,0.,1.1},dark));
+            for (double side : {-1.,1.}) {
+                o.push_back(P(Shape::Box,{1.25,.05,.54},{L*.5-.82,side*W*.5,2.17},"#304045"));
+                o.push_back(P(Shape::Box,{.08,.21,.16},{L*.5,side*.91,1.35},"#e3dbc3"));
+                o.push_back(P(Shape::Box,{bed,.08,.32},{x,side*(W-.08)*.5,1.4},c));
+            }
+            if (a.body == "workshop") {
+                o.push_back(P(Shape::Box,{bed-.1,W-.16,1.55},{x,0.,2.015},c2));
+                for (int j=-1;j<=1;++j)
+                    o.push_back(P(Shape::Box,{.65,W-.12,.32},{x+j*1.25,0.,2.39},"#273336"));
+                o.push_back(P(Shape::Box,{bed-.1,W-.1,.09},{x,0.,2.82},c));
+            } else if (a.body == "paving") {
+                for (int j=0;j<6;++j)
+                    o.push_back(P(Shape::Box,{bed-.35,W-.34,.14},{x,0.,1.32+j*.16},"#999484"));
+                for (double dx : {-1.35,1.35})
+                    o.push_back(P(Shape::Box,{.1,W-.28,1.},{x+dx,0.,1.74},dark));
+            } else {
+                for (int j=-1;j<=1;++j) {
+                    o.push_back(P(Shape::Box,{bed-.3,.64,.68},{x,.7*j,1.61},"#897550"));
+                    for (double dx : {-1.3,1.3})
+                        o.push_back(P(Shape::Box,{.09,.67,.72},{x+dx,.7*j,1.61},dark));
+                }
+                o.push_back(P(Shape::Cylinder,{.26,.26,1.56},{x+bed*.42,-.88,2.04},c));
+                o.push_back(P(Shape::Box,{3.1,.21,.26},{x+.49,-.88,2.83},c));
+            }
+        } else if (a.body == "tank") {
             o.push_back(P(Shape::Cylinder, Vec3{W * 0.9, 1.6, L - cab_l - 0.4}, Vec3{-cab_l * 0.5, 0.0, 1.0 + 0.8}, c, 'x'));
         } else if (a.missiles > 0) {
             // A missile transporter: a low bed and the missiles lying on it side by side (diameter_m: a missile's).

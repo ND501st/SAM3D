@@ -78,6 +78,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -439,6 +440,8 @@ struct GroundEnv {
     const std::vector<airwar::ObjectState>* truth = nullptr;  // parallel to theatre->objects
     const airwar::IntelPicture* intel = nullptr;  // the enemy's picture of our side (its troops entries: its air's sightings); null none
     int player_sector = -1;  // the line's sector the player's battery is in (F3.6: U1 there and either side); -1 none, all at U0
+    // Optional diagnostic tap after the staff accepts a report. The final frame may contain several deliveries.
+    std::function<void(double, bool, std::size_t)> review{};
 };
 
 // A theatre troops object tied to one of our formations (F3.7, docs/fronts/03_GROUND_WAR.md section 6): its owner in our
@@ -2711,7 +2714,10 @@ private:
                 b.posture = static_cast<Posture>(e.posture);
                 b.source = static_cast<PictureSource>(e.src);
                 b.out = e.flag != 0;
-                if (pictures_[e.axis].Merge(static_cast<std::size_t>(e.who), b) && e.axis == 1) crisis_dirty_ = true;
+                if (pictures_[e.axis].Merge(static_cast<std::size_t>(e.who), b)) {
+                    if (e.axis == 1) crisis_dirty_ = true;
+                    if (env.review) env.review(h0, e.axis == 0, static_cast<std::size_t>(e.who));
+                }
                 break;
             }
             case EventKind::AxisReport: {

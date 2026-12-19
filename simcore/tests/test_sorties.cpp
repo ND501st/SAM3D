@@ -18,7 +18,13 @@ SC_TEST("Campaign duty pairs depart, fly, land, service and launch again") {
         return;
     }
     const auto& line = session.Sorties();
-    SC_EXPECT(line.Planes().size() == 9);
+    const auto& rear = session.Campaign()->Supply().Rear();
+    SC_EXPECT(line.Planes().size() == rear.Fleet().size() && line.Planes().size() == 254);
+    SC_EXPECT(rear.Balanced());
+    std::set<std::string> names;
+    for (const auto& s : line.Planes()) SC_EXPECT(names.insert(s.Tail()).second);
+    const auto parts = rear.Account().used[airwar::Parts];
+    const auto fuel = rear.Account().used[airwar::JetKg];
     if (line.Planes().empty()) return;
     std::set<P> seen;
     int changes = 0;
@@ -34,14 +40,18 @@ SC_TEST("Campaign duty pairs depart, fly, land, service and launch again") {
             const auto* ac = session.Runner().TargetAircraft(a.Flight());
             if (line.DrawPose(static_cast<std::size_t>(&a-line.Planes().data()),session.Runner()) == (ac != nullptr)) ++changes;
         }
-        if (lead.launches >= 2) break;
+        if (lead.phase == P::Ready && lead.launches > 0) break;
     }
     SC_EXPECT(changes == 0);
     for (auto p : {P::TaxiOut,P::Takeoff,P::Climb,P::Hold,P::Form,P::Patrol,P::Return,P::Final,P::Rollout,P::TaxiIn,P::Refuel,P::Rearm})
         SC_EXPECT(seen.count(p) == 1);
-    SC_EXPECT(line.Planes().front().launches >= 2);
-    for (const auto& tail : line.Planes())
-        std::printf("    %s launches %d, stores %.2f\n",tail.base.c_str(),tail.launches,tail.stores);
+    SC_EXPECT(line.Planes().front().phase == P::Ready && !rear.Fleet().front().local);
+    SC_EXPECT(line.Planes().front().fuel==1. && rear.Fleet().front().fuel_kg==rear.Fleet().front().tank_kg);
+    SC_EXPECT(rear.Account().used[airwar::Parts] > parts && rear.Account().used[airwar::JetKg] > fuel);
+    SC_EXPECT(rear.Balanced());
+    bool relief = false;
+    for (const auto& tail : line.Planes()) if (tail.base=="kecel_airbase" && tail.slot>=2 && tail.launches) relief = true;
+    SC_EXPECT(relief);
     int passes = 0;
     for (const auto& action : session.Campaign()->Actions())
         if (action.kind == airwar::CampaignAction::Kind::SupportPass) ++passes;
@@ -57,6 +67,14 @@ SC_TEST("Campaign duty pairs depart, fly, land, service and launch again") {
     airwar::AirCampaign replay;
     SC_EXPECT(airwar::LoadCampaignJson(seam.air_war,data,replay,&error));
     SC_EXPECT(replay.Actions().size() == session.Campaign()->Actions().size());
+    const auto& again = replay.Supply().Rear();
+    SC_EXPECT(again.Balanced() && rear.Account().used == again.Account().used);
+    SC_EXPECT(again.Fleet().size() == rear.Fleet().size());
+    for (std::size_t i=0; i<again.Fleet().size(); ++i) {
+        const auto& l=rear.Fleet()[i];
+        const auto& v=again.Fleet()[i];
+        SC_EXPECT(l.field==v.field && l.duty==v.duty && l.fuel_kg==v.fuel_kg && l.armed==v.armed && l.local==v.local);
+    }
     // Simulate a report received during a quiet opening. The Su-22s stay on
     // their shared task, while a helicopter can still land at a closed airfield.
     ScenarioDef support_def;
@@ -68,19 +86,19 @@ SC_TEST("Campaign duty pairs depart, fly, land, service and launch again") {
     state[static_cast<std::size_t>(theatre.IndexOf("kecel_airbase"))].function=0.;
     state[static_cast<std::size_t>(theatre.IndexOf("soltvar_airbase"))].function=1.;
     campaign::FlightLine dispatch;
-    dispatch.Start(support_runner,replay,{});
+    dispatch.Start(support_runner,replay,loaded.battery.sorties);
     const Vec3 request = support_runner.Def().unit_position;
     bool landed = false, served = false;
     for (int j=0; j<20000 && !(landed && served); ++j) {
         support_runner.Step(.1);
         dispatch.Step(support_runner,replay,.1,&request);
-        if (dispatch.Planes().back().phase==P::Unload) landed=true;
+        for (const auto& tail:dispatch.Planes()) if (tail.phase==P::Unload) landed=true;
         for (const auto& pass : dispatch.Passes()) {
-            served = pass.base=="soltvar_airbase" && pass.stores==0.;
+            served = pass.stores==0.;
             replay.SupportPass(request,pass.Flight());
         }
     }
-    SC_EXPECT(landed && served);
+    SC_EXPECT(landed && served && replay.Supply().Rear().Balanced());
     const auto with_pass=airwar::SaveCampaignJson(replay,session.TheatreFile(),session.FactionFile());
     airwar::AirCampaign after_pass;
     SC_EXPECT(airwar::LoadCampaignJson(with_pass,data,after_pass,&error));
@@ -232,4 +250,110 @@ SC_TEST("Persistent aircraft divert, hold on closure, and join a live raid witho
     SC_EXPECT(r.OwnScrambles().empty());
     SC_EXPECT(r.AirFight() && r.AirFight()->VectorsHeard()>0);
     if (r.AirFight()) std::printf("    dynamic air fight, %zu aircraft, %d vectors\n",r.AirFight()->FighterCount(),r.AirFight()->VectorsSent());
+}
+
+SC_TEST("Flight line bookings exclude scrambles and cannot overdraw service stocks") {
+    using namespace simcore::airwar;
+    AirWarData d;
+    std::string error;
+    SC_EXPECT(LoadAirWarData(SIMCORE_DATA_DIR,"air_war/theatre_pannonia_supply.json","air_war/faction_nato.json",d,&error));
+    auto game = std::make_unique<AirCampaign>();
+    SC_EXPECT(game->Init(d,13));
+    auto truth = game->Truth();
+    RearServices rear;
+    rear.Init(d,truth);
+    const auto field = static_cast<std::size_t>(d.theatre.IndexOf("kecel_airbase"));
+    const auto dst = static_cast<std::size_t>(d.theatre.IndexOf("javor_airbase"));
+    const auto offer = rear.Offer(d,truth,truth[field].pos);
+    SC_EXPECT(!offer.aircraft.empty());
+    if (offer.aircraft.empty()) return;
+    const auto k = offer.aircraft.front();
+    const auto apply = [&](LineEvent ev,int value=0) { return rear.ApplyLine(d,truth,k,ev,value,1.); };
+    SC_EXPECT(apply(LineEvent::Reserve));
+    SC_EXPECT(!apply(LineEvent::Reserve));
+    for (auto id:rear.Offer(d,truth,truth[field].pos).aircraft) SC_EXPECT(id!=k);
+    SC_EXPECT(apply(LineEvent::Depart) && apply(LineEvent::Burn,900));
+    SC_EXPECT(apply(LineEvent::Expend) && !apply(LineEvent::Expend));
+    truth[dst].function=.3;
+    SC_EXPECT(!apply(LineEvent::Divert,static_cast<int>(dst)));
+    truth[dst].function=.7;
+    SC_EXPECT(apply(LineEvent::Divert,static_cast<int>(dst)));
+    SC_EXPECT(apply(LineEvent::Land) && !apply(LineEvent::Release));
+    const auto before=rear.Node(dst).stock;
+    SC_EXPECT(apply(LineEvent::Inspect));
+    SC_EXPECT(!apply(LineEvent::Inspect));
+    SC_EXPECT(apply(LineEvent::Fill,900) && !apply(LineEvent::Fill,1));
+    SC_EXPECT(apply(LineEvent::Arm) && !apply(LineEvent::Arm));
+    SC_EXPECT(apply(LineEvent::Release) && !apply(LineEvent::Release));
+    SC_EXPECT(rear.Node(dst).stock[JetKg]==before[JetKg]-900);
+    SC_EXPECT(rear.Node(dst).stock[AirLoads]==before[AirLoads]-1);
+    SC_EXPECT(rear.Node(dst).stock[Parts]==before[Parts]-1);
+    SC_EXPECT(rear.Balanced());
+    // Starved aircraft cannot release and an unpaid issue cannot create stores.
+    SC_EXPECT(apply(LineEvent::Reserve) && apply(LineEvent::Depart));
+    SC_EXPECT(apply(LineEvent::Burn,150) && apply(LineEvent::Expend) && apply(LineEvent::Land));
+    SC_EXPECT(rear.Issue(dst,JetKg,rear.Node(dst).stock[JetKg],truth));
+    SC_EXPECT(rear.Issue(dst,AirLoads,rear.Node(dst).stock[AirLoads],truth));
+    SC_EXPECT(rear.Issue(dst,Parts,rear.Node(dst).stock[Parts],truth));
+    SC_EXPECT(!apply(LineEvent::Inspect) && !apply(LineEvent::Fill,150) && !apply(LineEvent::Arm));
+    SC_EXPECT(!apply(LineEvent::Release) && rear.Balanced());
+    SC_EXPECT(apply(LineEvent::Destroy) && !apply(LineEvent::Reserve));
+    SC_EXPECT(rear.Balanced());
+}
+
+SC_TEST("Runway material loads wait for a route and remain in transit until unloaded") {
+    using namespace simcore::airwar;
+    AirWarData d;
+    std::string error;
+    SC_EXPECT(LoadAirWarData(SIMCORE_DATA_DIR,"air_war/theatre_pannonia_supply.json","air_war/faction_nato.json",d,&error));
+    auto game = std::make_unique<AirCampaign>();
+    SC_EXPECT(game->Init(d,13));
+    auto truth=game->Truth();
+    RearServices rear;
+    rear.Init(d,truth);
+    RebuildWorks works;
+    std::vector<RebuildNews> news;
+    const auto field=static_cast<std::size_t>(d.theatre.IndexOf("kecel_airbase"));
+    truth[field].function=.75;
+    bool route=false;
+    const auto step=[&](double h) {
+        works.Step(h,.01,d.theatre.objects,truth,d.tuning,news,true,true,&rear,[&](UnitMove& m) {
+            if (!route) return false;
+            m.on_roads=true;
+            m.AddPoint(m.from+Vec3{1000.,2000.,0.});
+            return true;
+        });
+        SC_EXPECT(rear.Balanced());
+    };
+    step(0.);
+    SC_EXPECT(rear.WorksLoad()==0 && news.empty());
+    route=true;
+    step(2.);
+    SC_EXPECT(!news.empty() && rear.WorksLoad()==3);
+    if (news.empty()) return;
+    SC_EXPECT(rear.Account().used[DieselL]==250 && rear.Account().used[Stores]==0);
+    const auto sent=works.Teams().front();
+    SC_EXPECT(sent.haul.path.size()==3 && sent.start_h>2.);
+    auto resumed = works;
+    auto stocks = rear;
+    truth[field].function=.25;
+    step(2.01);
+    SC_EXPECT(rear.Account().lost[Stores]==3 && rear.WorksLoad()==8);
+    auto copy = truth;
+    std::vector<RebuildNews> notices;
+    resumed.Step(2.01,.01,d.theatre.objects,copy,d.tuning,notices,true,true,&stocks,[](UnitMove& m) {
+        m.on_roads=true;
+        m.AddPoint(m.from+Vec3{1000.,2000.,0.});
+        return true;
+    });
+    SC_EXPECT(stocks.Balanced() && stocks.Account().lost == rear.Account().lost && stocks.WorksLoad()==rear.WorksLoad());
+    SC_EXPECT_NEAR(resumed.Teams().front().done_h,works.Teams().front().done_h,1e-9);
+    const auto next=works.Teams().front();
+    SC_EXPECT_NEAR(next.done_h-next.start_h,36.,1e-6);
+    step(next.start_h);
+    SC_EXPECT(rear.WorksLoad()==0 && rear.Account().used[Stores]==8 && rear.Account().delivered[Stores]==8);
+    step(next.done_h-1.);
+    SC_EXPECT(truth[field].function==.25);
+    step(next.done_h);
+    SC_EXPECT(truth[field].function==1.);
 }

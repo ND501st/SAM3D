@@ -552,6 +552,7 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
     Put(root, "reach_mode", Num(c.Data().tuning.Get("reach.mode")));
     Put(root, "roles_mode", Num(c.Data().tuning.Get("roles.mode")));
     Put(root, "analysts_mode", Num(c.Data().tuning.Get("analysts.mode")));
+    Put(root, "parking_mode", Num(c.Data().tuning.Get("logistics.parking_mode")));
     Put(root, "rebuild_mode", Num(c.Data().tuning.Get("rebuild.mode")));
     Put(root, "clock", Str(c.Clock()));
     json::Value actions = Arr();
@@ -627,6 +628,18 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
                 Put(x, "targets", Num(a.outcome.reported_targets));
                 Put(x, "arms", Num(a.outcome.reported_arms));
                 break;
+            case CampaignAction::Kind::Flight:
+                Put(x,"kind",Str("flight_line"));
+                Put(x,"airframe",Num(a.flight));
+                Put(x,"operation",Num(a.package_id));
+                Put(x,"quantity",Num(a.quantity));
+                break;
+            case CampaignAction::Kind::Issue:
+                Put(x, "kind", Str("issue"));
+                Put(x, "depot", Str(a.what));
+                Put(x, "goods", Str(a.by));
+                Put(x, "quantity", Num(a.quantity));
+                break;
             case CampaignAction::Kind::OwnPost:
                 Put(x, "kind", Str("own_post"));
                 Put(x, "post", Str(a.what));
@@ -666,7 +679,8 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
 
 // Load a campaign from save text: its data from data_dir, started from its seed, its actions replayed.
 inline bool LoadCampaignJson(const std::string& text, const std::string& data_dir, AirCampaign& out, std::string* error = nullptr,
-                             std::string* theatre_file = nullptr, std::string* faction_file = nullptr) {
+                             std::string* theatre_file = nullptr, std::string* faction_file = nullptr,
+                             const std::shared_ptr<ReviewObserver>& review = {}) {
     json::Value root;
     std::string perr;
     if (!json::Parse(text, root, &perr)) {
@@ -716,6 +730,7 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
     const double roles_mode = r.Number(root, "roles_mode", 0.0);
     // And our analysts' lines on the war's aim and the double taps (13.1, 18.3).
     const double analysts_mode = r.Number(root, "analysts_mode", 0.0);
+    const double parking_mode = r.Number(root, "parking_mode", 0.0);
     const double rebuild_mode = r.Number(root, "rebuild_mode", 0.0);  // 13.5
     const std::string theatre = r.String(root, "theatre_file");
     const std::string faction = r.String(root, "faction_file");
@@ -771,6 +786,16 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
                 a.outcome.reported_missiles = r.Int(x, "missiles", 0);
                 a.outcome.reported_targets = r.Int(x, "targets", 0);
                 a.outcome.reported_arms = r.Int(x, "arms", 0);
+            } else if (kind == "flight_line") {
+                a.kind = CampaignAction::Kind::Flight;
+                a.flight = r.Int(x,"airframe",-1);
+                a.package_id = r.Int(x,"operation",-1);
+                a.quantity = r.Int(x,"quantity",-1);
+            } else if (kind == "issue") {
+                a.kind = CampaignAction::Kind::Issue;
+                a.what = r.String(x, "depot");
+                a.by = r.String(x, "goods");
+                a.quantity = r.Int(x, "quantity", 0);
             } else if (kind == "own_post") {
                 a.kind = CampaignAction::Kind::OwnPost;
                 a.what = r.String(x, "post");
@@ -850,10 +875,12 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
     data.tuning.values["reach.mode"] = reach_mode;
     data.tuning.values["roles.mode"] = roles_mode;
     data.tuning.values["analysts.mode"] = analysts_mode;
+    data.tuning.values["logistics.parking_mode"] = parking_mode;
     data.tuning.values["rebuild.mode"] = rebuild_mode;
     AirCampaign c;
 
     if (!c.Init(data, seed, error)) return false;
+    if (review) c.Observe(review);
     if (!c.Replay(actions, error)) return false;
     out = c;
     if (theatre_file != nullptr) *theatre_file = theatre;

@@ -25,6 +25,22 @@ struct FSimSceneryWindow
 		if (!Sim || !Sim->IsScenarioRunning()) return FVector::ZeroVector;
 		FVector Centre = Sim->GetUnitLocation();
 #if WITH_DEV_AUTOMATION_TESTS
+		// The single-sortie camera test can run with a small scenery budget.
+		// Keep the departure field loaded during the patrol and the return.
+		if (Enabled() && FApp::IsUnattended() && FParse::Param(FCommandLine::Get(), TEXT("SimSortieCheck")))
+		{
+			static TWeakObjectPtr<UWorld> CaptureWorld;
+			static FVector Ramp = FVector::ZeroVector;
+			if (CaptureWorld.Get() != World)
+			{
+				if (const FSimEntityState* Lead = Sim->FindEntityStateCached(99000))
+				{
+					Ramp = Lead->Location;
+					CaptureWorld = World;
+				}
+			}
+			if (CaptureWorld.Get() == World) return Ramp;
+		}
 		// Exercise streaming with the observer open without changing campaign positions.
 		static const bool bCheck = FApp::IsUnattended() &&
 			FParse::Param(FCommandLine::Get(), TEXT("SimSceneryReloadCheck"));

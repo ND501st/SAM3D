@@ -333,10 +333,14 @@ private:
         // once the post has sent it (ReportsIn). Without a post nothing is due: our side takes the truth.
         o.report_due = r.CombatReportDue(pl.package_id, pl.in_s);
         if (heard_source_) o.heard = heard_source_(pl.in_s, r.Time());  // what our intercept posts logged (B9)
-        c_->CompleteLiveMission(pl.package_id, o, HourOf(r.Time()));
         pl.out_s = r.Time();
         pl.lost = o.Lost();
         pl.outcome = o;
+        // The detailed battery owns its launchers, reload vehicles and siding. Its rounds were
+        // already issued locally. Keep the full debrief and neighbours' separate expenditures,
+        // but never order another campaign shipment for the same launches at each package exit.
+        if (r.Def().has_supply && r.depot_issue && c_->Supply().Rear().On()) o.missiles_spent = 0;
+        c_->CompleteLiveMission(pl.package_id, std::move(o), HourOf(r.Time()));
         return true;
     }
 
@@ -449,7 +453,8 @@ private:
         const std::string tag = "package " + std::to_string(p.id) + ": ";
         for (const VoiceJammer& v : jammers) notes_.push_back(tag + v.name + " on the battery net: " + v.why);
         for (const VoiceJammer& v : jammers) {
-            for (const JammingDef& j : VoiceJammingDefs(c_->Data(), p, {v}, h0_)) r.AddNetJamming(j, tag + v.name);
+            const auto source = MoveFrame(theatre, session, v.at);
+            for (const JammingDef& j : VoiceJammingDefs(c_->Data(), p, {v}, h0_)) r.AddNetJamming(j, tag + v.name, &source);
         }
     }
 

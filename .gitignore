@@ -33,6 +33,9 @@ Thumbs.db
 build/
 out/
 cmake-build-*/
+# Local campaign review telemetry contains both sides of the war.
+*.samlog
+*.samlog.gz
 CMakeUserPresets.json
 
 # ---------- Python ----------

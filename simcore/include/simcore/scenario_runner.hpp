@@ -38,6 +38,7 @@
 #include <set>
 #include <unordered_map>
 #include <string>
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -459,6 +460,7 @@ public:
     const ConsoleData& Console() const { return console_; }
     World& GetWorld() { return world_; }
     const World& GetWorld() const { return world_; }
+    const std::vector<SimEvent>& StepEvents() const { return step_events_; }
 
     // Missiles in flight, for display (empty without the engagement model).
     std::vector<EngagementModel::MissileView> MissilesInFlight() {
@@ -2617,7 +2619,8 @@ public:
         if (!h.Busy()) return;
         const auto* post=FieldRoads();
         if (!post) return;
-        if (h.leg==FieldHaul::Leg::Issue && post->DepotDown(h.depot)) {
+        if (h.leg==FieldHaul::Leg::Issue && (post->DepotDown(h.depot) ||
+            (h.issue_s <= dt && post->depot_issue && !post->depot_issue(h.depot, "stores", 1)))) {
             if (h.issue_s>dt) { h.issue_s-=dt; return; }
             h.Return();
             f.journey={};
@@ -4199,7 +4202,8 @@ private:
                 a->alive = false;
             }
         }
-        for (const SimEvent& e : world_.DrainEvents()) {
+        step_events_ = world_.DrainEvents();
+        for (const SimEvent& e : step_events_) {
             if (e.type == EventType::AircraftDestroyed) Event(TargetIdOf(e.aircraft_id), "destroyed");
         }
         for (std::size_t i = 0; i < def_.targets.size(); ++i) {
@@ -12694,6 +12698,8 @@ public:
     // The war's damage to the battery's fuel depots (roadmap 13.4, the session's supply.fuel_depots): destroyed in the
     // truth from now (an ATZ there finds nothing to fill), or issuing again. False for a place not one of them, or no
     // change.
+    // Called at physical issue, never during the commander's preview.
+    std::function<bool(const std::string&, const std::string&, int)> depot_issue;
     bool SetDepotDown(const std::string& depot, bool down) {
         if (std::find(def_.fuel_depots.begin(), def_.fuel_depots.end(), depot) == def_.fuel_depots.end()) return false;
         if (down == (depots_down_.count(depot) > 0)) return false;
@@ -13065,9 +13071,16 @@ public:
     }
     // The enemy's jamming of a net on its own times (a package's jammers, air_war/comms_jamming.hpp): `by` names it in the
     // log. False if the session has no such net.
-    bool AddNetJamming(const JammingDef& j, const std::string& by) {
+    struct NetJammerRecord {
+        JammingDef schedule;
+        std::string source;
+        Vec3 position;
+    };
+    const std::vector<NetJammerRecord>& NetJammers() const { return net_jammers_; }
+    bool AddNetJamming(const JammingDef& j, const std::string& by, const Vec3* position = nullptr) {
         if (!nets_ || j.nets.empty() || def_.radio_data.Find(j.nets.front()) == nullptr) return false;
         nets_->AddJamming(j);
+        if (position) net_jammers_.push_back({j, by, *position});
         char span[64];
         std::snprintf(span, sizeof(span), " from %.0f s to %.0f s", j.from_s, j.to_s);
         Event(j.nets.front() + " net", by + ": " + (j.strong ? "strong " : "weak ") + (j.spot ? "spot" : "barrage") + " jamming" + span);
@@ -14546,6 +14559,8 @@ private:
     std::vector<double> percep_contrail_next_s_;
     airwar::RwrSetDisplay default_rwr_set_;  // for a receiver the data gives no display (measured bearing, named, a launch shown)
     World world_;
+    std::vector<SimEvent> step_events_;
+    std::vector<NetJammerRecord> net_jammers_;
     AcmiWriter acmi_;
     std::mt19937 rng_;
     bool engagement_on_;
@@ -15305,6 +15320,9 @@ private:
             *had = m;
         } else {
             nav_->AddMover(m, kAtzMobility);
+        }
+        if (depot_issue) {
+            run->issue_litres = [issue = depot_issue, depot = atz_depot_](int litres) { return issue(depot, "diesel_l", litres); };
         }
         atz_run_ = std::move(run);
         atz_home_ = home;
@@ -19473,6 +19491,22 @@ public:
     // The guns' rounds and shells fired, the rounds that struck, the shells burst (aaa.hpp), and how often an aircraft's
     // damage rose to each level short of destroyed ("light", "moderate", "heavy": damage.hpp), so many times.
     int DefenceRoundsFired() const { return nb_rounds_fired_; }
+    // Replay only. Return the layer's present estimate during a simulated gun pass, with the same
+    // errors used by AimGun. The coarse kill-chance model has no such sight picture.
+    bool ReviewGunPass(std::size_t j, std::string& target, Vec3& measured) const {
+        if (j >= nb_defence_.size() || j >= def_.neighbours.size() || !def_.waves || !def_.waves->has_damage) return false;
+        const auto& pass = nb_defence_[j];
+        if (!pass.passing || time_ >= pass.pass_end_s || pass.pass_target >= def_.targets.size()) return false;
+        const auto& nb = def_.neighbours[j];
+        const auto* gun = def_.waves->aaa.Gun(nb.system);
+        const auto* fc = gun ? def_.waves->aaa.Control(gun->fire_control) : nullptr;
+        const auto& id = def_.targets[pass.pass_target].id;
+        if (!fc || !TargetAlive(id)) return false;
+        const auto muzzle = GroundEnu(nb.position.x, nb.position.y) + Vec3{0.0, 0.0, kGunMuzzleUpM};
+        measured = GunMeasurement(muzzle, TargetPosition(id), Corrected(pass.errors, *fc, time_ - pass.pass_start_s));
+        target = id;
+        return true;
+    }
     int DefenceRoundHits() const { return nb_round_hits_; }
     int DefenceShellBursts() const { return nb_shell_bursts_; }
     int DefenceDamaged(const std::string& level) const {

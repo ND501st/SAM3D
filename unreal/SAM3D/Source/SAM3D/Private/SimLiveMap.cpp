@@ -271,9 +271,12 @@ void FSimLiveMap::Collect(USimWorldSubsystem& Sim)
 				TEXT("Emergency"),TEXT("Rollout"),TEXT("Taxi in"),TEXT("Repair"),TEXT("Refuel"),TEXT("Rearm"),TEXT("Lift"),TEXT("Ferry"),TEXT("Descend"),TEXT("Unload"),TEXT("Lost")
 			};
 			static_assert(UE_ARRAY_COUNT(Phases)==1+static_cast<int32>(simcore::campaign::SortiePhase::Lost));
-			for (const auto& Tail : Session->Sorties().Planes())
+			const auto& Tails = Session->Sorties().Planes();
+			const std::size_t First = E.bFlightLine && E.Id>=99000 ? static_cast<std::size_t>(E.Id-99000) : 0;
+			for (std::size_t J=First; J<Tails.size(); ++J)
 			{
-				if (E.Name!=TextOf(Tail.Tail()) && E.Name!=TextOf(Tail.Flight())) continue;
+				const auto& Tail = Tails[J];
+				if (!E.bFlightLine && E.Name!=TextOf(Tail.Flight())) continue;
 				Key=TEXT("tail/")+TextOf(Tail.Tail());
 				Detail=FString::Printf(TEXT("%s | %.0f%% fuel | %.0f%% stores"),Phases[static_cast<int32>(Tail.phase)],100.*Tail.fuel,100.*Tail.stores);
 				break;
@@ -339,15 +342,24 @@ void FSimLiveMap::Collect(USimWorldSubsystem& Sim)
 				{
 					const auto P=MoveFrame(Theatre,Local,St.pos);
 					FString Status=St.function>=1. ? TEXT("Open") : St.function>=.5 ? TEXT("Light jets / heli") : TEXT("Helicopters only");
+					if (Obj.id=="dombas_heliport") Status=TEXT("Heliport");
+					if (War->Supply().Rear().On())
+					{
+						const auto& Rear = War->Supply().Rear();
+						const auto& Stock = Rear.Node(I).stock;
+						Status += FString::Printf(TEXT(" | %d kg fuel, %d loads, %d parts"),
+							Stock[simcore::airwar::JetKg], Stock[simcore::airwar::AirLoads], Stock[simcore::airwar::Parts]);
+					}
 					if (St.function<1.)
 					{
 						FString Work=TEXT("awaiting supply");
 						for (const auto& Team : War->Rebuilding().Teams())
 						{
 							if (Team.site!=static_cast<int32>(I)) continue;
-							const bool bRoad=War->Now()<Team.start_h;
-							Work=FString::Printf(TEXT("%s %.1fh"),bRoad ? TEXT("delivery") : TEXT("repair"),
-								FMath::Max(0.,(bRoad ? Team.start_h : Team.done_h)-War->Now()));
+							const double ClockH=Session->CampaignHourAtStart()+Runner.Time()/3600.;
+							Work=ClockH<Team.start_h ?
+								FString::Printf(TEXT("delivery %d lots %.1fh"),Team.cargo,Team.start_h-ClockH) :
+								FString::Printf(TEXT("repair %.1fh"),FMath::Max(0.,Team.done_h-ClockH));
 						}
 						Status+=TEXT(" | ")+Work;
 					}

@@ -6,6 +6,8 @@
 #include "SAM3D.h"
 #include "GameFramework/Actor.h"
 #include "Misc/CommandLine.h"
+#include "DrawDebugHelpers.h"
+#include "HAL/IConsoleManager.h"
 
 #include "SimBasicModels.h"
 #include "SimMapAssets.h"
@@ -2300,8 +2302,30 @@ void FSimFxWorld::PlayBurst(FSimFxBurst& B, ESimFxTier Tier)
 
 // ------------------------------------------------------------------ missiles
 
+#if ENABLE_DRAW_DEBUG
+static TAutoConsoleVariable<int32> CVarSimReviewPaths(
+	TEXT("sam.ReviewPaths"), FParse::Param(FCommandLine::Get(), TEXT("SimReviewPaths")) ? 1 : 0,
+	TEXT("Draw recent missile paths in the 3D scene for review (0 off, 1 on)."), ECVF_Cheat);
+#endif
+
 void FSimFxWorld::DrawMissile(FSimFxMissile& M, const FVector& Pos, const FVector& Fwd, double SinceLaunch)
 {
+#if ENABLE_DRAW_DEBUG
+	// Use the displayed positions, including coast after burnout. Never steer from a debug trace.
+	if (Sim != nullptr && CVarSimReviewPaths.GetValueOnGameThread() != 0)
+	{
+		if (M.ReviewPoint.IsSet() && !M.ReviewPoint.GetValue().Equals(Pos, 1.0))
+		{
+			const FColor Colour = M.bLowSmoke ? FColor(255, 140, 88) : M.bAam ? FColor(183, 175, 252) : FColor(137, 215, 246);
+			DrawDebugLine(Sim->GetWorld(), M.ReviewPoint.GetValue(), Pos, Colour, false, 12.0f, 0, 1.25f);
+		}
+		M.ReviewPoint = Pos;
+	}
+	else
+	{
+		M.ReviewPoint.Reset();
+	}
+#endif
 	static const FSimFxMunition NoMunition;
 	const FSimFxMunition& Mun = M.Mun != nullptr ? *M.Mun : NoMunition;
 	const FSimFxTuning::FMissile& T = Tune.Missile;
@@ -2751,7 +2775,9 @@ void FSimFxWorld::UpdateBombs()
 			Temp.LastTrailPos = B.LastTrailPos;
 			Temp.bHaveTrail = B.bHaveTrail;
 			Temp.bShowMesh = true;
+			Temp.ReviewPoint = B.ReviewPoint;
 			DrawMissile(Temp, PosU, FwdU, Now - B.ReleaseT);
+			B.ReviewPoint = Temp.ReviewPoint;
 			B.Ribbon = Temp.Ribbon;
 			B.LastTrailPos = Temp.LastTrailPos;
 			B.bHaveTrail = Temp.bHaveTrail;

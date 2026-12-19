@@ -1,11 +1,35 @@
 # SAM3D — Handoff for the next AI model
 
-[Friendly campaign sorties and airfield repair](campaign/15_FRIENDLY_SORTIES.md) describes the duty flights, F10 tracking, diversions, depot deliveries and checkpoint format. Preserve the legacy replay prefix. Before combining with rear services, give each physical tail a single inventory owner and account for each material delivery once.
+[Friendly campaign sorties and airfield repair](campaign/15_FRIENDLY_SORTIES.md) describes the duty flights, F10 tracking, diversions, depot deliveries and checkpoint format. Preserve the legacy replay prefix. The supply campaign uses the rear-services roster, replayed flight-line bookings and in-transit engineer cargo. Keep the fleet and cargo in the balance exactly once. Test with test_sorties, test_sustainment and test_rebuild.
 
 [Aircraft jamming](research/AIRCRAFT_JAMMING.md) now uses the assigned emitter and
 the receiver at each encounter. A campaign replay retains its original decisions up to
 the old checkpoint. Keep `legacy_jamming_actions` on the next save. Use the new
 aircraft jamming tests and both faction recordings when changing receiver estimates.
+
+[Campaign review](campaign/14_REVIEW.md) covers the external viewer, capture switches and
+checks. The offline viewer supports reverse playback, copied view codes, equipment,
+aircraft activity and missile trajectories. Rebuild the HTML after editing viewer sources.
+New logs are needed for individual launcher histories and the added weapon events.
+Run both parking variants again after resolver changes. Keep measured tracks, reconstructed
+timed paths and instantaneous campaign engagements distinct.
+Launch the new Unreal build with `-SimReview` for a local file. Preserve the
+`parking_mode` replay switch when merging. The recording contains objective truth and must stay
+out of the player's and NPCs' information paths. The viewer also projects staff, army, post,
+regiment and individual observer perspectives from recorded beliefs. Preserve the difference
+between collection time and delivery time. The [sensor paths](campaign/14_REVIEW.md#reading-sensor-lines)
+use each observer’s own measurements. See the [two replay examples](campaign/14_REVIEW.md#two-examples-in-the-supplied-recordings).
+The seed comparison and remaining logistics
+work are in [campaign logistics](campaign/13_LOGISTICS.md#review-and-runway-damage-18-december-2026).
+
+[Campaign supply and airfields](campaign/13_LOGISTICS.md) covers the new-game theatre and the
+tests for its rear services. Continue uses the theatre stored in each save. Keep physical withdrawals
+on the replay log. The game catalogue, country map, air war and battery session must move together.
+When combining construction or crew changes, preserve the stock checks on loading at a depot,
+the siding handover and the session's depot callback. The new places require a separate scenery pass.
+The strict header check, focused release tests and four headless fourteen-day runs have been exercised.
+Use `supply_balance` to compare with the [seed 6 returns](campaign/13_LOGISTICS.md#first-full-length-runs).
+High losses in the two larger wars warrant a balance review before changing the opening holdings.
 
 [Campaign positions and watch](crew/CAMPAIGN_WORKS.md) links O3, O5, O7 and the field detail.
 The first Rebels halt includes a surveyed farm northwest of 21. Try the commander for the
@@ -315,7 +339,7 @@ Gotchas seen so far:
   error 127). Fix: finish the update in the launcher with the editor closed, then rebuild.
 - `unreal/SAM3D/Config/DefaultEngine.ini` has uncommitted editor additions (an Android File Server block and
   shader formats). Commit only your own lines (stage a constructed blob), never that block.
-- Git Bash heredocs mangle `\n` and `\\` inside Python strings; write scripts to files instead.
+- Git Bash heredocs mangle `\n` and `\` inside Python strings; write scripts to files instead.
 
 ## 4. Repo map
 

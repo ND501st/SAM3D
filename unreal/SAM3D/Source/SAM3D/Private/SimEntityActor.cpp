@@ -262,6 +262,8 @@ void ASimEntityActor::FollowWreck(const USimWorldSubsystem& Sim)
 // Generic retractable gear for the flight-line stand-ins. Dimensions are visual game values.
 void ASimEntityActor::DrawFlightGear(double Extension)
 {
+	if (FMath::IsNearlyEqual(DrawnExtension, Extension, .0001)) return;
+	DrawnExtension = Extension;
 	if (FlightGear.IsEmpty())
 	{
 		if (Extension <= 0.) return;
@@ -285,12 +287,28 @@ void ASimEntityActor::DrawFlightGear(double Extension)
 		if (Extension <= .01) continue;
 		const bool bFront = I < 3;
 		const bool bLeg = I%3 == 0;
-		const double X = bFront ? 385. : -110.;
-		const double Y = bFront ? 0. : (I < 6 ? -148. : 148.)*Extension;
-		const double Diameter = bFront ? 52. : 72.;
-		const double Drop = (180.-Diameter*.5)*Extension;
-		Part->SetRelativeLocation(FVector(X,Y,bLeg ? -.5*Drop : -Drop));
-		if (bLeg) Part->SetRelativeScale3D(FVector(.11,.11,Drop*.01));
+		// Game rig dimensions in cm. Main struts hinge inside the fuselage
+		// and rotate out to the axle, so they never pierce the upper wing.
+		struct FStance { double Nose, Main, HalfTrack, NoseTyre, MainTyre; };
+		const FStance Fit = BasicModel.StartsWith(TEXT("mig23")) ? FStance{460.,-115.,182.,55.,84.} :
+			BasicModel.StartsWith(TEXT("su22")) ? FStance{430.,-130.,188.,56.,83.} :
+			BasicModel == TEXT("l39") ? FStance{298.,-85.,116.,42.,58.} :
+			BasicModel == TEXT("an26") ? FStance{585.,-165.,320.,65.,95.} :
+			BasicModel == TEXT("an2") ? FStance{-445.,112.,160.,38.,77.} :
+			FStance{385.,-110.,148.,52.,72.};
+		const double X = bFront ? Fit.Nose : Fit.Main;
+		const double Side = I<6 ? -1. : 1.;
+		const double Diameter = bFront ? Fit.NoseTyre : Fit.MainTyre;
+		const FVector Hinge(X,bFront ? 0. : Side*36.,-27.);
+		const FVector Extended(X,bFront ? 0. : Side*Fit.HalfTrack,Diameter*.5-180.);
+		const FVector Stowed(X+(bFront ? -85. : 82.),Hinge.Y,-16.);
+		const FVector Axle = FMath::Lerp(Stowed,Extended,Extension);
+		Part->SetRelativeLocation(bLeg ? .5*(Hinge+Axle) : Axle);
+		if (bLeg)
+		{
+			Part->SetRelativeRotation(FRotationMatrix::MakeFromZ(Hinge-Axle).Rotator());
+			Part->SetRelativeScale3D(FVector(.12,.12,(Hinge-Axle).Size()*.01));
+		}
 		else
 		{
 			const double D = Diameter*(I%3==1 ? .01 : .005);

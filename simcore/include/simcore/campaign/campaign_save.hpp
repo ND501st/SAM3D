@@ -527,6 +527,7 @@ inline std::string CampaignSaveJson(const CampaignSave& s) {
     for (const auto& tail : b.sorties) {
         auto v = Obj();
         Put(v,"field",Str(tail.field)); Put(v,"bay",Num(tail.bay)); Put(v,"rejected",Num(tail.rejected ? 1 : 0));
+        Put(v,"fleet",Num(tail.fleet)); Put(v,"wing",Num(tail.wing?1:0));
         Put(v,"base",Str(tail.base)); Put(v,"slot",Num(tail.slot)); Put(v,"launches",Num(tail.launches));
         Put(v,"phase",Num(static_cast<int>(tail.phase))); Put(v,"elapsed",Num(tail.elapsed));
         Put(v,"fuel",Num(tail.fuel)); Put(v,"stores",Num(tail.stores)); Put(v,"heading",Num(tail.heading));
@@ -710,9 +711,11 @@ inline bool LoadCampaignSaveJson(const std::string& text, CampaignSave& out, std
         Sortie s;
         s.base = Str(v,"base");
         s.field = Str(v,"field");
-        s.bay = static_cast<int>(std::clamp(Num(v,"bay"),0.,7.));
+        s.bay = static_cast<int>(std::clamp(Num(v,"bay"),0.,4095.));
+        if (v.Find("fleet")) s.fleet = static_cast<int>(std::clamp(Num(v,"fleet"),-1.,65535.));
+        s.wing = Num(v,"wing") != 0.;
         s.rejected = Num(v,"rejected") != 0.;
-        s.slot = static_cast<int>(std::clamp(Num(v,"slot"),0.,1.));
+        s.slot = static_cast<int>(std::clamp(Num(v,"slot"),0.,4095.));
         s.launches = static_cast<int>(std::clamp(Num(v,"launches"),0.,1000000.));
         s.phase = static_cast<SortiePhase>(static_cast<int>(std::clamp(Num(v,"phase"),0.,static_cast<double>(SortiePhase::Lost))));
         s.elapsed = std::max(0.,Num(v,"elapsed"));

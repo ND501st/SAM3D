@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pannonia · Campaign review</title>
+<style>/*STYLE*/</style>
+<header>
+  <svg width="35" height="35" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+    <circle cx="18" cy="18" r="14"/><circle cx="18" cy="18" r="9" stroke-dasharray="32 9 7 9"/>
+    <path d="M18 0V7M18 29V36M0 18H7M29 18H36M18 18L30 7"/><circle cx="18" cy="18" r="2" fill="currentColor"/>
+  </svg>
+  <strong>PANNONIA</strong><span class="subtitle">Campaign review</span>
+  <select id="runs" aria-label="Recording"></select>
+  <span id="meta"></span>
+  <div class="stretch"></div>
+  <button id="perspective" hidden aria-haspopup="dialog" title="Whose picture to show"><span>◉</span> <b id="povName">Objective truth</b> ▾</button>
+  <button id="open">＋ Open recording</button>
+  <input id="file" type="file" multiple hidden accept=".samlog,.jsonl,.gz">
+  <button id="help" aria-label="Help">?</button>
+</header>
+<main>
+  <section id="workspace">
+    <canvas id="map" tabindex="0" aria-label="Review map, drag to pan, scroll to zoom"></canvas>
+    <div id="views">
+      <button data-view="all">All</button><button data-view="air">Air &amp; air defence</button>
+      <button data-view="logistics">Logistics</button><button data-view="ground">Ground</button>
+      <button data-view="signals">ELINT / SIGINT</button><label><input type="checkbox" id="mix">Mix</label>
+    </div>
+    <div id="mode" hidden><span id="basis"></span>
+      <label id="fieldOption"><input type="checkbox" id="field">Local contacts</label>
+      <button id="trackEye" hidden title="Keep observer centred">Follow</button>
+      <button id="truth" title="Return to objective truth">×</button>
+    </div>
+    <div id="flash" hidden></div>
+    <div id="early" hidden>Earlier orders · Unit positions begin with the recording</div>
+    <div id="sensorKey" hidden></div>
+    <div id="key"><span>● Pannonia</span><span>◆ Opponent</span><span>■ Freight</span><span>× Loss</span></div>
+    <div class="buttons" id="tools">
+      <button id="pin" hidden></button>
+      <button id="layers">☷　Layers</button><button id="panel" title="Toggle inspector">◨</button>
+    </div>
+    <div id="filters" hidden></div>
+    <div id="zoom" class="buttons">
+      <button id="plus" title="Zoom in">＋</button><button id="minus" title="Zoom out">−</button>
+      <button id="fit" title="Fit map (F)">⌖</button>
+    </div>
+    <div id="scale"></div><div id="pointer"></div>
+    <div id="tip" hidden></div>
+    <div id="intro"><h1>Open a recording</h1><p>Drop a .samlog here to explore the campaign.</p></div>
+  </section>
+  <aside id="sidebar">
+    <nav><button data-tab="events">Events</button><button data-tab="damage">Damage</button><button data-tab="losses">Losses</button><button data-tab="inspect">Inspect</button></nav>
+    <div id="query"><input type="search" id="search" placeholder="Search events, orders, units…" aria-label="Search">
+    <select id="scope" aria-label="Filter results"></select></div>
+    <div id="summary"></div>
+    <div id="rows"></div>
+  </aside>
+</main>
+<footer>
+  <div class="transport">
+    <button id="prev" title="Previous matching event (←)">❮</button>
+    <button id="reverse" class="playback" title="Play in reverse (R)" aria-label="Play in reverse">
+      <svg viewBox="0 0 20 16" aria-hidden="true"><path d="M10 1 1 8l9 7zm9 0-9 7 9 7z"/></svg>
+    </button>
+    <button id="play" class="playback current" title="Play forward (Space)" aria-label="Play forward">
+      <svg viewBox="0 0 20 16" aria-hidden="true"><path d="M5 1v14l12-7z"/></svg>
+    </button>
+    <button id="next" title="Next matching event (→)">❯</button>
+    <button id="clock" title="Jump to time (G)" aria-haspopup="dialog">D01　04:00:00</button>
+    <select id="speed" aria-label="Playback speed"></select>
+    <button id="copyView" title="Pause and copy view code (C)" aria-label="Copy view code">
+      <svg width="15" height="16" viewBox="0 0 15 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="5" y="5" width="9" height="10" rx="1.5"/><path d="M10 3V2Q10 1 9 1H2Q1 1 1 2V10Q1 11 2 11H3"/></svg>
+      <span>Copy view</span>
+    </button>
+    <button id="restoreView" title="Paste a view code" aria-label="Restore view code">↶</button>
+    <div class="stretch"></div>
+    <span id="readout"></span><span class="subtitle">Window</span>
+    <select id="window" aria-label="Timeline window"></select>
+    <button id="back" title="Back half a window">‹</button><button id="ahead" title="Forward half a window">›</button>
+  </div>
+  <canvas id="time" aria-label="Timeline, drag to seek"></canvas>
+</footer>
+<div id="feedback" role="status" hidden></div>
+<dialog id="viewCode">
+  <button id="closeCode" style="float:right">Close</button>
+  <h2>Review code</h2>
+  <p id="codeNote">Paste a code to return to the same moment and selection.</p>
+  <textarea id="codeText" spellcheck="false" aria-label="View code"></textarea>
+  <button id="applyCode">Restore view</button>
+</dialog>
+<dialog id="goTime" aria-labelledby="jumpTitle">
+  <button id="closeTime" style="float:right" aria-label="Close time entry">×</button>
+  <h2 id="jumpTitle">Jump to time</h2>
+  <form id="timeForm">
+    <label for="timeInput" id="timeHint"></label>
+    <input id="timeInput" spellcheck="false" autocomplete="off" required>
+    <button type="submit">Go</button>
+    <p id="timeBounds" aria-live="polite"></p>
+  </form>
+</dialog>
+<dialog id="chooseView" aria-labelledby="viewTitle">
+  <button id="closeView" style="float:right" aria-label="Close view chooser">×</button>
+  <h2 id="viewTitle">Awareness</h2>
+  <div id="sides"></div>
+  <p id="viewHint">Choose an observer to see the contacts and reports available to that unit.</p>
+  <div id="findObserver">
+    <input id="observerQuery" type="search" aria-label="Find an observer" placeholder="Find a unit, crew or commander…">
+    <select id="observerType" aria-label="Filter observers"></select>
+  </div>
+  <div id="observers"></div>
+</dialog>
+<dialog id="guide">
+  <button id="dismiss" style="float:right">Close</button><h2>Reading a replay</h2>
+  <p>Open or drop a .samlog recording. Everything stays on this computer. Switch recordings in the top bar.</p>
+  <p>Drag the map to pan. Scroll to zoom. Select a symbol for its state, history and links. At close range parked aircraft fan out schematically. Use Inspect to find a unit or a store by name.</p>
+  <p>Choose a view or enable Mix to combine topics. Shift-click also combines them. Layers controls individual symbols, sides and event types. Click a signals notification to read both the original traffic and the intercept report where available. Purple dashed paths end at listeners. Gold paths show jamming. These are event locations, not continuous coverage.</p>
+  <p>Open <b>Objective truth</b> to switch to a staff picture or find an observer. You can also select a symbol and choose <b>View from here</b>. The clock and camera stay in place. The × in the map caption returns to objective truth. Earlier recordings may have no awareness data.</p>
+  <p>Staff pictures show reports available by the cursor. <b>Local contacts</b> adds individual sensors and field reports. An outline marks a recent contact change. Dimmer plots are older estimates. Select one to read the source, time and uncertainty. Choose <b>Contact changes</b> in Events for the full list. A lost contact can still be inspected from that list.</p>
+  <p>Thin lines show search plots, tracking radar echoes, radar locks, optical tracks and visual sightings. Hover to read the source. Select an asset to emphasise its lines. Open <b>Layers → Sensor lines</b> to isolate a method or hide the lines. A short stroke without an endpoint gives a bearing only. The small ring marks the reported point, which can differ from the actual position. Older fixes fade. A gun pass shows the crew’s aim while firing.</p>
+  <p>Ground reports may cover only a sector. A regiment can share reports with its formation. A vehicle with no recorded observations sees only its own state. A standalone mission has local observers and no national staff.</p>
+  <p>Select an air defence for its equipment, nominal search (blue dashes) and engagement (amber) circles. Equipment around a site is schematic. <b>Fit ranges</b> shows the full extent. Select an aircraft to see opposing ranges as it crosses them. A circle alone cannot establish detection. The inspector lists recorded contacts, ground sightings, reports and defensive actions. Change these overlays in Layers.</p>
+  <p>Missile paths show the portions flown by the cursor. Solid paths use recorded positions. Short dashes mark estimates between timed endpoints. Longer dashes show a campaign engagement with no simulated flight time. Click a path for its source and time. Use <b>Fit path</b> or <b>Replay at 1×</b> for a timed flight. Choose individual types under <b>Layers → Missile paths</b>.</p>
+  <p>Click <b>Pin</b> in Inspect to retain an asset while selecting another. <b>Copy view</b> or C pauses and copies a code for this recording. Paste it here or use ↶ to return. Imported files need to be open. A code contains the displayed asset names and filter text.</p>
+  <p>Click the clock or press G to enter an exact time. Click the timeline to seek or scroll over it to narrow the window. Choose reverse (R) or forward to play at the selected speed. Space pauses or resumes in the same direction. Use arrows for matching events, [ and ] to step, F to fit and Esc to clear a selection.</p>
+  <p>The event list includes the whole recording. Later entries are dimmed. Amber marks damage. Red marks losses. Damage and Losses have separate ledgers. The loss breakdown covers the entire filtered interval from start to finish. Map state and unit details follow the cursor.</p>
+  <p>Campaign ground and depot changes resolve in steps. Moving flights and cargo on unchanged routes interpolate between samples. Assigned legs indicate planned positions. The campaign represents formations and flights in groups. Local scenes include individual simulated vehicles and weapons. Local kills may describe the same combat as a campaign entry.</p>
+  <p>A strike and a parking loss within an hour do not establish who killed that aircraft. Missing coordinates mean the simulation supplied no location.</p>
+</dialog>
+<script>const geo=/*MAP*/null, library=/*LOGS*/[];</script>
+<script>/*APP*/</script>
+</html>

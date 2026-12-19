@@ -1139,6 +1139,18 @@ public:
     // range the crew make of it by the formula of the thousandth (0 when they can't: no span known, too small to judge).
     double TvSpanMils() const { return tv_span_mils_; }
     double TvRangeEstimateM() const { return tv_range_estimate_m_; }
+    // What supplies the indication on the range wheel during the present track. Null for angles alone.
+    const char* TrackedRangeSource(const ConsoleData& console) const {
+        switch (RangeFrom(console)) {
+            case RangeSource::Radar: return "tracking radar";
+            case RangeSource::RangeOnly: return "radar range only";
+            case RangeSource::Search: return "search radar";
+            case RangeSource::Board: return "command board";
+            case RangeSource::TvSize: return "TV size estimate";
+            case RangeSource::None: return nullptr;
+        }
+        return nullptr;
+    }
     // The range the zone is judged by comes from the TV picture: no radar range, nothing on the search scope or the board.
     bool RangeFromTvSize(const ConsoleData& console) const { return RangeFrom(console) == RangeSource::TvSize; }
     // A target that has answered the IFF as a friend at some time (the crew remembers it).

@@ -92,6 +92,9 @@ struct AbstractFightSetup {
     const std::vector<ObjectState>* fields = nullptr;
     Vec3 sector;  // representative receiver for ground control in this abstract fight
     double fight_h = 0.0;
+    int available = -1;
+    std::string regiment;
+    std::string fit;
     double friendly_fighters = 0.0;  // the front's fighter threat, 0..1
     double awacs = 0.0;              // the share of the day the enemy's AWACS is up, 0 where it controls no fighters
     bool night = false;
@@ -99,6 +102,7 @@ struct AbstractFightSetup {
 };
 
 struct AbstractFightResult {
+    int dispatched = 0;
     bool attempted = false;  // our fighters were sent
     bool found = false;      // ... and found the package
     bool met_cover = false;  // its fighters met ours first
@@ -108,7 +112,9 @@ struct AbstractFightResult {
     struct Loss {
         int flight = -1;
         std::string by;  // our regiment
+        std::string cause;
     };
+    std::vector<std::string> our_loss_causes;  // debrief in ours_lost order
     std::vector<Loss> enemy_lost;        // one per aircraft
     std::vector<std::string> ours_lost;  // one per our fighter: its regiment
     std::vector<int> jettisoned;         // strike flights that threw their stores off
@@ -117,6 +123,8 @@ struct AbstractFightResult {
     int jettison_drawn = 0;              // of them, those that drew a jettison, aborted or not (the balance tool's count)
     int dragged = 0;                     // S3: radar rounds from beyond sight a fighter dragged
     int extended = 0;                    // S3: slashers who extended after their pass and did not come back
+    struct Dispense { int flight; bool flares; std::string against; };
+    std::vector<Dispense> responses;  // one per answered shot, no individual cartridge model at this scale
     int dispensed = 0;                   // S3: shots at strikers answered with flares or chaff
     std::vector<std::string> notes;
 };
@@ -186,7 +194,7 @@ public:
         // Only the resolver has actual runway states. The enemy planner still works
         // from its belief. Regimental bases follow oob_pannonia.json.
         const auto available = [&](const OurRegimentDef& regiment, const std::string& type) {
-            if (!s.fields || d_->legacy_runways) return true;
+            if (s.available >= 0 || !s.fields || d_->legacy_runways) return true;
             const char* base = regiment.id == "fighter_rgt_1" ? "kecel_airbase" :
                                regiment.id == "fighter_rgt_2" ? "bory_airbase" : "tiszavar_airbase";
             const int index = d_->theatre.IndexOf(base);
@@ -210,15 +218,17 @@ public:
         double det = s.night ? f_->a0_detect_night : f_->a0_detect_day;
         if (s.poor_weather) det *= f_->a0_detect_poor;
         if (p.profile == Profile::Low) det *= f_->a0_detect_low;
-        out.attempted = r.Chance(std::clamp(s.friendly_fighters * (ready/nominal) * f_->a0_intercept, 0.0, 1.0));
-        if (!out.attempted) return out;
+        out.attempted = r.Chance(std::clamp(s.friendly_fighters * (s.available<0 ? ready/nominal : 1.) * f_->a0_intercept, 0.0, 1.0));
+        if (!out.attempted || (s.available >= 0 && s.available < 2)) return out;
+        if (s.available > 0) out.dispatched = 2;
         out.found = r.Chance(std::clamp(det, 0.0, 1.0));
         if (!out.found) {
             out.notes.push_back("our fighters were sent and did not find it");
             return out;
         }
         // Our group: one regiment's pair or four.
-        const int n = r.Chance(0.5) ? 4 : 2;
+        const int n = r.Chance(0.5) && (s.available < 0 || s.available >= 4) ? 4 : 2;
+        out.dispatched = n;
         const OurRegimentDef& rg = ac_->ours.regiments[static_cast<std::size_t>(r.Weighted(rw))];
         std::vector<double> tw;
         for (const auto& ty : rg.types) tw.push_back(available(rg,ty.first) ? ty.second : 0.);
@@ -227,6 +237,10 @@ public:
             Fighter x;
             x.type = rg.types[static_cast<std::size_t>(r.Weighted(tw))].first;
             x.regiment = rg.id;
+            if (s.available > 0) {
+                x.type = s.fit;
+                x.regiment = s.regiment;
+            }
             Arm(x, true);
             ours.push_back(x);
         }
@@ -301,10 +315,10 @@ public:
                                            (theirs_->roe == "controller" && r.Chance(f_->a0_surprise_gci)));
                 Fight(ours, them, ours_cleared, them_cleared, surprise ? 1 : (them_first ? -1 : 0), false, seed, shooter_key, r, out);
                 for (const Fighter& x : them) {
-                    if (!x.alive && x.down) out.enemy_lost.push_back({x.flight, x.killed_by});
+                    if (!x.alive && x.down) out.enemy_lost.push_back({x.flight, x.killed_by, x.cause});
                 }
                 for (const Fighter& x : ours) {
-                    if (!x.alive && x.down && !x.counted) out.ours_lost.push_back(x.regiment);
+                    if (!x.alive && x.down && !x.counted) { out.ours_lost.push_back(x.regiment); out.our_loss_causes.push_back(x.cause); }
                 }
                 for (Fighter& x : ours) x.counted = x.counted || x.down;
                 out.notes.push_back(std::string("our fighters met its ") + FlightRoleName(role) + " " + fl.callsign);
@@ -336,10 +350,10 @@ public:
         const bool aware = r.Chance(seen);
         Fight(ours, strikers, ours_cleared, false, surprise || !aware ? 1 : 0, true, seed, shooter_key, r, out);
         for (const Fighter& x : strikers) {
-            if (!x.alive && x.down) out.enemy_lost.push_back({x.flight, x.killed_by});
+            if (!x.alive && x.down) out.enemy_lost.push_back({x.flight, x.killed_by, x.cause});
         }
         for (const Fighter& x : ours) {
-            if (!x.alive && x.down && !x.counted) out.ours_lost.push_back(x.regiment);
+            if (!x.alive && x.down && !x.counted) { out.ours_lost.push_back(x.regiment); out.our_loss_causes.push_back(x.cause); }
         }
         // The strikers' answer, flight by flight (04_REACTIONS.md section 8): those shot at or that saw the attack.
         if (theirs_ != nullptr) {
@@ -434,7 +448,7 @@ private:
         bool striker = false;
         bool low = false;
         bool shot_at = false;
-        std::string killed_by;
+        std::string killed_by, last_weapon, cause;
         std::vector<std::pair<const AamDef*, int>> aams;
         const AirGunDef* gun = nullptr;
     };
@@ -481,6 +495,7 @@ private:
                 gp.window_s = r.Uniform(1.0, 3.0) * (rear ? 1.5 : 1.0);
                 gp.target_g = t.striker && !rear ? 2.0 : f_->break_g;
                 if (gp.range_m > s.gun->effective_m) continue;  // he judges it too far and closes
+                s.last_weapon = s.gun->id;
                 kill = ResolveGunPass(*s.gun, c, gp, pl, seed, shooter, shot).kill;
                 return true;
             }
@@ -525,12 +540,15 @@ private:
                     const Loadout lo = d_->reactions.LoadoutOf(t.type, d_->theatre.year);
                     if (IsInfrared(m.first->guidance) && lo.flares > 0) {
                         k.countermeasures = d_->reactions.flare_decoy;
+                        out.responses.push_back({t.flight, true, m.first->id});
                         ++out.dispensed;
                     } else if (IsSemiActive(m.first->guidance) && lo.chaff > 0) {
                         k.countermeasures = 1.0 - d_->reactions.chaff_factor;
+                        out.responses.push_back({t.flight, false, m.first->id});
                         ++out.dispensed;
                     }
                 }
+                s.last_weapon = m.first->id;
                 kill = ResolveShot(*m.first, c, g, k, pl, seed, shooter, shot).kill;
                 return true;
             }
@@ -581,6 +599,7 @@ private:
                     b[h.second].alive = false;
                     b[h.second].down = true;
                     b[h.second].killed_by = a[h.first].regiment;
+                    b[h.second].cause = a[h.first].type + " · " + a[h.first].last_weapon;
                 }
             };
             const bool them_fire = td != nullptr && (!vs_strikers || round > 1 || initiative <= 0);

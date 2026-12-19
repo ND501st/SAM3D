@@ -12,6 +12,8 @@ enum class SortiePhase {
 struct Sortie {
     std::string base, field; // permanent tail prefix and current dispatch/recovery field
     int bay = 0;
+    int fleet = -1; // immutable campaign roster index, independent of destination
+    bool wing = false;
     bool rejected = false;
     int slot = 0, launches = 0;
     SortiePhase phase = SortiePhase::Ready;

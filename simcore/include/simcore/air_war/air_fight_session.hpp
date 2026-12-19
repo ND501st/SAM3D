@@ -291,6 +291,13 @@ public:
         int thinks = 0, thinks_far = 0, senses = 0, drags = 0, extends = 0, setups = 0, dispenses = 0, out_of_energy = 0, notched = 0;
     };
     const Counts& Tally() const { return counts_; }
+    // Read only the contacts held by each pilot. The correlation index is for offline review alone.
+    template<class Visit>
+    void ReviewContacts(Visit visit) const {
+        for (const auto& f : fighters_) if (!f.gone) for (const auto& c : f.contacts)
+            visit(f.ours, f.def->target, c.truth, c.believed, c.t_s, c.hostile, c.friendly, c.what,
+                  c.radar_fix, f.radar_state == 2 && f.radar_locked == c.truth && c.truth >= 0);
+    }
     // Was a fighter ever in this mode (tests): did he drag, extend, set up an attack, keep station.
     bool EverWas(const std::string& target, Mode m) const {
         const Fighter* f = Find(target);
@@ -306,6 +313,7 @@ private:
         bool hostile = false;    // identified hostile by the doctrine's rules
         bool friendly = false;   // recognised as one of ours
         std::string what = "aircraft";
+        bool radar_fix = false;  // provenance of the most recent fix, independent of identification
     };
     struct Fighter {
         const AirFightFighterDef* def = nullptr;
@@ -1025,6 +1033,7 @@ private:
                 if (d.Length() > r) continue;
                 Contact c;
                 c.truth = o.target;
+                c.radar_fix = true;
                 const std::uint64_t n = ++sense_count_;
                 c.believed = a->position + Vec3{0.01 * d.Length() * N(f.key, n, 31), 0.01 * d.Length() * N(f.key, n, 32), 0.0};
                 c.vel = a->velocity;

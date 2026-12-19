@@ -14,6 +14,8 @@ DECLARE_STATS_GROUP(TEXT("SAM3DFx"), STATGROUP_SAM3DFx, STATCAT_Advanced);
 DECLARE_CYCLE_STAT(TEXT("Entity snapshot"), STAT_SimFxEntitySnapshot, STATGROUP_SAM3DFx);
 
 #include "Misc/FileHelper.h"
+#include "HAL/FileManager.h"
+#include "SimReview.h"
 
 #include <algorithm>
 
@@ -312,6 +314,7 @@ void USimWorldSubsystem::Tick(float DeltaTime)
 			{
 				const bool bWasWaiting = bCampaignWaiting;
 				Session->Step(ScenarioStepSeconds);  // the campaign: the runner with the enemy's air war on its clock
+				if (ReviewRecorder) SampleReview();
 				AfterCampaignStep();
 				if (bWasWaiting && !bCampaignWaiting)
 				{
@@ -323,6 +326,7 @@ void USimWorldSubsystem::Tick(float DeltaTime)
 			{
 				Runner->Step(ScenarioStepSeconds);
 			}
+			if (ReviewRecorder && !Session) SampleReview();
 			Accumulator -= ScenarioStepSeconds;
 			++Steps;
 		}
@@ -344,6 +348,7 @@ void USimWorldSubsystem::Tick(float DeltaTime)
 			RunDemoFireControl();
 		}
 		SimWorld->Step(FixedStepSeconds);
+		if (ReviewRecorder) SampleReview();
 		Accumulator -= FixedStepSeconds;
 		++Steps;
 	}
@@ -418,6 +423,7 @@ void USimWorldSubsystem::StartDemoScenario()
 
 	bDemoActive = true;
 	bDemoLaunched = false;
+	BeginReview();
 	UE_LOG(LogSAM3D, Log, TEXT("Demo scenario started: target id %d"), DemoTargetId);
 }
 
@@ -465,8 +471,41 @@ FString USimWorldSubsystem::ResolveDataDirectory() const
 	return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT(".."), TEXT(".."), TEXT("data")));
 }
 
+void USimWorldSubsystem::BeginReview()
+{
+	if (!FParse::Param(FCommandLine::Get(), TEXT("SimReview")) && GetLaunchOption(TEXT("SimReview")) != TEXT("1")) return;
+	ReviewRecorder = OpenSimReview("Unreal");
+	if (!ReviewRecorder) return;
+	if (Session && Session->MutableCampaign()) Session->MutableCampaign()->Observe(ReviewRecorder);
+	SampleReview();
+}
+
+void USimWorldSubsystem::SampleReview(bool bFinal)
+{
+	if (!ReviewRecorder) return;
+	if (Session)
+	{
+		ReviewRecorder->SessionStep(*Session, bFinal);
+		if (bFinal && Session->Campaign()) ReviewRecorder->Frame(*Session->Campaign(), true);
+	}
+	else if (Link)
+	{
+		ReviewRecorder->SceneStep(Link->Post(), "Post", 0.0, bFinal);
+		ReviewRecorder->SceneStep(Link->Osa(), "Osa " + Link->Callsign(), 0.0, bFinal);
+	}
+	else if (Runner) ReviewRecorder->SceneStep(*Runner, "Station", 0.0, bFinal);
+	else if (SimWorld) ReviewRecorder->WorldStep(*SimWorld);
+	if (bFinal || !ReviewRecorder->Good())
+	{
+		ReviewRecorder->Close();
+		if (!ReviewRecorder->Good()) UE_LOG(LogSAM3D, Warning, TEXT("Review recording stopped on a write error"));
+		ReviewRecorder.reset();
+	}
+}
+
 void USimWorldSubsystem::ClearScenario()
 {
+	SampleReview(true);
 	HelpMemoState = simcore::HelpMemo();
 	Tutorial.Reset();
 	TutorialUiState = simcore::TutorialUi();
@@ -581,6 +620,7 @@ bool USimWorldSubsystem::LoadScenario(const FString& ScenarioFile, FString& OutE
 	DebriefEntriesSent = 0;
 	bHasServerSky = false;  // a client takes the server's sky again with its next console (roadmap S8)
 	ResetEntityCache();
+	BeginReview();
 	UE_LOG(LogSAM3D, Log, TEXT("Scenario loaded: %s (%s)%s"), *ToF(Runner->Def().name), *Path,
 		Link ? *FString::Printf(TEXT(", a battery link: the player in %s"), Runner == &Link->Post() ? TEXT("the PU-12M") : TEXT("the Osa")) : TEXT(""));
 	{
@@ -718,6 +758,7 @@ bool USimWorldSubsystem::StartCampaign(const FString& How, const FString& Seat, 
 	const FString SavedSeat = ToF(Header.seat);
 	const bool bOsaSeat = SavedSeat.StartsWith(TEXT("osa:")) && Session->Osa() != nullptr;
 	Runner = bOsaSeat ? Session->Osa() : &Session->Runner();
+	BeginReview();
 	CampaignHeader = Header;
 	CampaignSeat = Header.seat.empty() ? ToF(Runner->Cmdr()) : SavedSeat;
 	CampaignSeat.RemoveFromStart(TEXT("osa:"));
@@ -2978,7 +3019,8 @@ void USimWorldSubsystem::BuildEntityList(const simcore::World& InWorld, TArray<F
 			S.bFlightLine = true;
 			const auto Stage = Tail.phase;
 			using SortieStage = simcore::campaign::SortiePhase;
-			if (S.Model != TEXT("mi8") && (Stage <= SortieStage::Takeoff || Stage >= SortieStage::Rollout)) S.GearExtension = 1.;
+			const bool bRotary = simcore::airwar::RunwayFor(Line.Model(I)) == simcore::airwar::RunwayClass::Rotary;
+			if (!bRotary && (Stage <= SortieStage::Takeoff || (Stage >= SortieStage::Rollout && Stage <= SortieStage::Rearm))) S.GearExtension = 1.;
 			else if (Stage == SortieStage::Climb) S.GearExtension = FMath::Clamp(1.-Tail.elapsed/6.,0.,1.);
 			else if (Stage == SortieStage::Final || Stage == SortieStage::Emergency) S.GearExtension = FMath::Clamp(Tail.elapsed/6.,0.,1.);
 			S.bFriendly = true;
@@ -2986,16 +3028,37 @@ void USimWorldSubsystem::BuildEntityList(const simcore::World& InWorld, TArray<F
 			if (Tail.phase == simcore::campaign::SortiePhase::Hold || Tail.phase == simcore::campaign::SortiePhase::Stack)
 				S.Rotation.Roll = 35.;
 			using Phase = simcore::campaign::SortiePhase;
-			if (Tail.phase == Phase::Refuel || Tail.phase == Phase::Rearm || Tail.phase == Phase::Repair)
+			if (Line.Managed(I) && (Tail.phase == Phase::Refuel || Tail.phase == Phase::Rearm || Tail.phase == Phase::Repair))
 			{
 				const bool bFuel = Tail.phase == Phase::Refuel;
-				const FString Name = ToF(Tail.Tail()) + (bFuel ? TEXT(" tanker") : TEXT(" service"));
+				const bool bRepair = Tail.phase == Phase::Repair;
+				const FString Name = ToF(Tail.Tail()) + (bFuel ? TEXT(" tanker") : bRepair ? TEXT(" workshop") : TEXT(" loader"));
 				const int32 Id = GroundIdentities.FindOrAdd(Name, GroundIdBase + GroundIdentities.Num());
 				FSimEntityState Truck = MakeState(Id, Name, false, true, Line.ServiceTruck(I,*Runner), {});
 				Truck.Rotation = FRotator(0., S.Rotation.Yaw, 0.);
+				Truck.SimTimeSeconds = GetSimTimeSeconds();
 				Truck.bIsGround = Truck.bFriendly = true;
 				Truck.Kind = bFuel ? TEXT("fuel") : TEXT("maintenance");
-				Truck.Model = bFuel ? TEXT("atz_38") : TEXT("ural_truck");
+				Truck.Model = bFuel ? TEXT("atz_38") : bRepair ? TEXT("air_workshop") : TEXT("air_flight_load");
+				Out.Add(Truck);
+			}
+		}
+		if (const auto* War = Session->Campaign())
+		{
+			const auto& Teams = War->Rebuilding().Teams();
+			for (std::size_t I=0; I<Teams.size(); ++I)
+			{
+				simcore::Vec3 At;
+				double Heading = 0.;
+				if (!Session->EngineerTruck(I, At, Heading)) continue;
+				const FString Name = FString::Printf(TEXT("Engineer transport %d"),static_cast<int32>(I+1));
+				const int32 Id = GroundIdentities.FindOrAdd(Name,GroundIdBase+GroundIdentities.Num());
+				auto Truck = MakeState(Id,Name,false,true,At,{});
+				Truck.bIsGround = Truck.bFriendly = true;
+				Truck.Kind = TEXT("engineers");
+				Truck.Model = TEXT("air_paving");
+				Truck.SimTimeSeconds = GetSimTimeSeconds();
+				Truck.Rotation.Yaw = HeadingToYawDeg(Truck.Location,Heading);
 				Out.Add(Truck);
 			}
 		}

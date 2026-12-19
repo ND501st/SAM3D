@@ -319,12 +319,14 @@ public:
     // How much of a-b a site sees within its ring at heights above the ground from agl_a to agl_b (masked by the ground
     // when the map has one and `masked`), and the longest stretch seen in one piece.
     double Seen(const std::string& key, const Vec3& site, double ring_m, const Vec3& a, const Vec3& b, double agl_a, double agl_b,
-                bool masked, double* longest = nullptr) const {
+                bool masked, double* longest = nullptr, std::vector<std::pair<double, double>>* spans = nullptr) const {
         if (longest != nullptr) *longest = 0.0;
         const double len = Dist2d(a, b);
         if (len <= 0.0 || SegmentDistance2d(site, a, b) >= ring_m) return 0.0;
         if (!masked || !country_) {
-            const double c = ChordInCircle2d(a, b, site, ring_m);
+            double first = 0.0, last = 0.0;
+            const double c = ChordInCircle2d(a, b, site, ring_m, &first, &last);
+            if (spans && c > 0.0) spans->emplace_back(first, last);
             if (longest != nullptr) *longest = c;
             return c;
         }
@@ -347,6 +349,12 @@ public:
             const Vec3 p = a + (b - a) * t;
             const double agl = agl_a + (agl_b - agl_a) * t;
             if (agl >= v.NeedAt(p)) {
+                if (spans) {
+                    const double lo = t0 + (t1 - t0) * i / n;
+                    const double hi = t0 + (t1 - t0) * (i + 1) / n;
+                    if (run == 0.0) spans->emplace_back(lo, hi);
+                    else spans->back().second = hi;
+                }
                 seen += ds;
                 run += ds;
                 best = std::max(best, run);

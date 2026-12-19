@@ -3147,12 +3147,19 @@ private:
         } else if (s.kind == "airfield") {
             const double len = s.runway_length_m, w = s.runway_width_m;
             const int shelters = s.count > 0 ? s.count : 10;
+            // Dispersal line, parallel to the taxiway. The heliport uses pads only.
+            SiteBox(s, MapPart::Pad, 0., 210., .9*len, 66., .25, 0., .2);
+            if (s.id == "dombas_heliport") {
+                SiteBox(s, MapPart::Hangar, 0., 305., 80., 50., 14.);
+                SiteBox(s, MapPart::Tower, 90., 300., 8., 8., 18.);
+                return;
+            }
             SiteBox(s, MapPart::Runway, 0.0, 0.0, len, w, 0.3, 0.0, 0.2);
-            SiteBox(s, MapPart::Runway, 0.0, 180.0, 0.9 * len, 20.0, 0.25, 0.0, 0.2);  // the parallel taxiway
+            // The parallel taxiway is part of the dispersal pad.
             for (double f : {-0.45, 0.0, 0.45}) SiteBox(s, MapPart::Runway, f * len, 90.0, 20.0, 180.0, 0.25, 0.0, 0.2);
             for (int i = 0; i < shelters; ++i) {
                 const double fwd = (i - 0.5 * (shelters - 1)) * (0.8 * len / std::max(shelters - 1, 1));
-                SiteBox(s, MapPart::Runway, fwd, 215.0, 20.0, 50.0, 0.25, 0.0, 0.2);
+
                 SiteBox(s, MapPart::Shelter, fwd, 255.0, 26.0, 24.0, 8.0, kPi / 2);
             }
             SiteBox(s, MapPart::Pad, 0.0, 330.0, 320.0, 140.0, 0.25, 0.0, 0.2);  // the apron

@@ -23,6 +23,7 @@
 
 #include "simcore/air_war/data.hpp"
 #include "simcore/air_war/front_line.hpp"
+#include "simcore/air_war/rear_services.hpp"
 #include "simcore/air_war/state.hpp"
 #include "simcore/air_war/types.hpp"
 #include "simcore/country_map.hpp"
@@ -92,9 +93,13 @@ public:
     // The lines' ways at the start, and their columns spread round their rounds so they don't all leave at once.
     void Init(const AirWarData& d, std::vector<ObjectState>& truth) {
         const std::vector<SupplyLineDef>& lines = d.theatre.supply_lines;
+        rear_.Init(d, truth);
+        destinations_.clear();
+        for (const auto& l : lines) destinations_.push_back(d.theatre.IndexOf(l.to));
         paths_.assign(lines.size(), SupplyPath());
         end_.clear();
         routed_end_.clear();
+        has_end_.clear();
         from_.assign(lines.size(), -1);
         for (std::size_t li = 0; li < lines.size(); ++li) from_[li] = d.theatre.IndexOf(lines[li].from);
         last_function_.assign(truth.size(), 1.0);
@@ -114,7 +119,7 @@ public:
         }
         for (const SupplyLineDef& l : lines) {
             const int to = d.theatre.IndexOf(l.to);
-            if (to >= 0 && l.column != ObjectKind::Column && std::find(served_.begin(), served_.end(), to) == served_.end()) served_.push_back(to);
+            if (to >= 0 && d.theatre.objects[static_cast<std::size_t>(to)].kind == ObjectKind::Troops && l.column != ObjectKind::Column && std::find(served_.begin(), served_.end(), to) == served_.end()) served_.push_back(to);
         }
         cut_ = CutNow(d, truth);
         for (std::size_t li = 0; li < lines.size(); ++li) paths_[li] = Route(d, li, cut_);
@@ -134,7 +139,15 @@ public:
 
     // One step of dt hours: the bridges, the columns' rounds, the troops' stocks. `dark`: night or twilight. What the
     // lines' people would report goes to `events` (a line cut, sent round, open again; a column destroyed).
-    void Step(const AirWarData& d, std::vector<ObjectState>& truth, double dt, bool dark, std::vector<std::string>* events) {
+    void Step(const AirWarData& d, std::vector<ObjectState>& truth, double dt, bool dark, std::vector<std::string>* events, const LineOfContact* front = nullptr) {
+        if (rear_.On()) {
+            rear_.Damage(d, truth);
+            for (std::size_t li = 0; li < destinations_.size(); ++li) {
+                const auto j = static_cast<std::size_t>(destinations_[li]);
+                if (d.theatre.objects[j].defence.missiles > 0 && !paths_[li].pts.empty() &&
+                    Dist2d(paths_[li].pts.back(), truth[j].pos) > 50.0) MoveEnd(d, destinations_[li], truth[j].pos, truth);
+            }
+        }
         const std::vector<SupplyLineDef>& lines = d.theatre.supply_lines;
         const TuningTable& tune = d.tuning;
         const std::set<std::string> cut = CutNow(d, truth);
@@ -173,10 +186,16 @@ public:
             last_function_[i] = st.function;
             const bool may_move = !path.cut && !DepotLost(static_cast<std::size_t>(o.supply_line), truth) && (!l.night_only || dark);
             const double step_m = may_move ? l.speed_mps * 3600.0 * dt : 0.0;
+            const std::string prior = rear_.On() ? rear_.Node(i).hold : "";
+            if (rear_.On()) {
+                rear_.Hold(i, may_move ? "" : path.cut ? "Route cut" : DepotLost(static_cast<std::size_t>(o.supply_line), truth)
+                           ? "Depot unavailable" : "Waiting for darkness");
+            }
             switch (st.leg) {
                 case 0:
                     st.wait_h += dt;
-                    if (st.wait_h >= l.load_h && may_move) {
+                    if (st.wait_h >= l.load_h && may_move &&
+                        (!rear_.On() || rear_.Load(d, truth, i, static_cast<std::size_t>(o.supply_line), path.Length()))) {
                         st.leg = 1;
                         st.wait_h = 0.0;
                     }
@@ -185,7 +204,12 @@ public:
                     st.along_m += step_m;
                     if (st.along_m >= path.Length()) {
                         st.along_m = path.Length();
-                        Arrive(d, truth, l, st.function);
+                        if (rear_.On()) {
+                            if (!may_move || !rear_.Unload(truth, i, static_cast<std::size_t>(o.supply_line))) break;
+                            ledger_.delivered += l.delivery * st.function;
+                        } else {
+                            Arrive(d, truth, l, st.function);
+                        }
                         st.leg = 2;
                         st.wait_h = 0.0;
                     }
@@ -207,7 +231,13 @@ public:
                     break;
                 default: break;
             }
+            if (events && rear_.On() && !rear_.Node(i).hold.empty() && rear_.Node(i).hold != prior)
+                events->push_back(o.name + " held · " + rear_.Node(i).hold);
             st.pos = path.At(st.along_m);
+        }
+        if (rear_.On()) {
+            rear_.Work(d, truth, dt, front, events);
+            return;
         }
         // The troops' stocks: used up in the field; out of them, the formation fights at a fraction.
         const double use = tune.Get("logistics.consumption_per_day") * dt / 24.0;
@@ -265,7 +295,7 @@ public:
         const std::vector<SupplyLineDef>& lines = d.theatre.supply_lines;
         int routed = 0;
         for (std::size_t li = 0; li < lines.size(); ++li) {
-            if (d.theatre.IndexOf(lines[li].to) != object) continue;
+            if (destinations_[li] != object) continue;
             if (end_.size() != lines.size()) {
                 end_.assign(lines.size(), Vec3{});
                 routed_end_.assign(lines.size(), Vec3{});
@@ -314,6 +344,8 @@ public:
 
     const SupplyPath& Path(std::size_t li) const { return paths_[li]; }
     std::size_t Lines() const { return paths_.size(); }
+    RearServices& Rear() { return rear_; }
+    const RearServices& Rear() const { return rear_; }
     const SupplyLedger& Ledger() const { return ledger_; }
     // The troops the convoys and trains feed (theatre object indices).
     const std::vector<int>& Served() const { return served_; }
@@ -350,7 +382,36 @@ private:
         for (const std::string& v : l.via) way.push_back(d.theatre.Find(v)->pos);
         way.push_back(EndOf(d, li));
         SupplyPath p;
-        if (d.country) {
+        if (l.net == "river") {
+            // Country river geometry, with short berth approaches. No straight fallback across a divide.
+            p.cut = true;
+            if (d.country) for (const auto& river : d.country->Def().ground.rivers) {
+                const auto berth = [&](const Vec3& at) {
+                    std::size_t result = river.points.size();
+                    double best = 2000.0;
+                    for (std::size_t k = 0; k < river.points.size(); ++k) {
+                        const auto& x = river.points[k];
+                        const double gap = std::hypot(x.east_m - at.x, x.north_m - at.y);
+                        if (gap < best) { best = gap; result = k; }
+                    }
+                    return result;
+                };
+                const auto begin = berth(way.front()), end = berth(way.back());
+                if (begin == river.points.size() || end == river.points.size()) continue;
+                p.pts.push_back(way.front());
+                for (auto k = begin;;) {
+                    const auto& x = river.points[k];
+                    p.pts.push_back(Vec3{x.east_m, x.north_m, 0.0});
+                    if (k == end) break;
+                    if (begin < end) ++k;
+                    else --k;
+                }
+                p.pts.push_back(way.back());
+                p.cut = false;
+                break;
+            }
+            if (p.cut) p.pts = way;
+        } else if (d.country) {
             // The network's shortest way leg by leg, the last stretches at each end on local roads.
             const CountryNetwork& net = d.country->Network(l.net == "rail" ? CountryNet::Rail : CountryNet::Road);
             const double snap = d.tuning.Get("logistics.snap_m");
@@ -446,6 +507,8 @@ private:
     std::vector<int> served_;
     std::set<std::string> cut_;
     SupplyLedger ledger_;
+    RearServices rear_;
+    std::vector<int> destinations_;
 };
 
 }  // namespace airwar
