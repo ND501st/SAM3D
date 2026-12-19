@@ -266,12 +266,13 @@ struct Weaponeering {
 };
 
 inline Weaponeering Weaponeer(const AirWarData& d, const AircraftType& a, TargetClass c, int aim_points, Profile profile, DayPart part,
-                              Weather weather, double airmanship, double risk) {
+                              Weather weather, double airmanship, double risk, bool salvo = false) {
     Weaponeering best;
     const TuningTable& tune = d.tuning;
     for (const auto& load : a.loads) {
         const WeaponDef* w = d.Weapon(load.first);
-        if (w == nullptr) continue;
+        if (w == nullptr || (d.legacy_rockets && a.id == "a10a" && w->id == "hydra70")) continue;
+        if (salvo && (w->kind != "rockets" || !w->pass.present || w->pass.rounds < 4)) continue;
         for (int di = 0; di < kDeliveries; ++di) {
             const Delivery dl = static_cast<Delivery>(di);
             if (!CanDeliver(*w, dl, a, profile, part, weather, d.theatre.year)) continue;
@@ -292,6 +293,23 @@ inline Weaponeering Weaponeer(const AirWarData& d, const AircraftType& a, Target
         }
     }
     return best;
+}
+
+// One support brief per package, stable while comparing routes. Fractions are game
+// variety settings, not measured usage rates. An armour column retains its normal load.
+inline bool SalvoBrief(const AirWarData& d, MissionKind mission, ObjectKind target, const AircraftType& a,
+                       Profile profile, DayPart part, Weather weather, int serial) {
+    if (d.legacy_rockets || profile != Profile::Low || part == DayPart::Night || weather == Weather::Poor) return false;
+    const bool support = mission == MissionKind::Cas || mission == MissionKind::HeloRaid;
+    const bool search = mission == MissionKind::ArmedRecce && target == ObjectKind::Convoy;
+    const bool light = (mission == MissionKind::Harassment || mission == MissionKind::Strike) &&
+                       (d.faction.id == "neutral" || d.faction.id == "rebels");
+    if (!support && !search && !light) return false;
+    const TargetClass cls = d.weapons.targets[static_cast<int>(target)].target_class;
+    if (target != ObjectKind::Troops && cls != TargetClass::Soft && cls != TargetClass::Light) return false;
+    const int weight = d.faction.id == "warsaw_pact" ? 70 : d.faction.id == "nato" ? (a.helicopter ? 45 : 35) :
+                       d.faction.id == "neutral" ? 60 : 55;
+    return (static_cast<unsigned>(serial) * 37u + 11u) % 100u < static_cast<unsigned>(weight);
 }
 
 // A target in the battlefield interdiction area learned during the war waits for the corps' nomination cycle: it is
@@ -395,10 +413,15 @@ public:
 
         // 2-4. Mission kinds in the order the staff fills them (a light air arm's nuisance raids before its strikes: the
         // same few aircraft fly both).
-        const MissionKind order[] = {MissionKind::Missile, MissionKind::Dead,       MissionKind::Hunter,
+        MissionKind order[] = {MissionKind::Missile, MissionKind::Dead,       MissionKind::Hunter,
                                      MissionKind::Deception, MissionKind::Harassment, MissionKind::Strike,
                                      MissionKind::Recce,   MissionKind::Cas,        MissionKind::ArmedRecce,
                                      MissionKind::HeloRaid, MissionKind::Bda};
+        // Give budgeted support requests a turn before strike flights can use all slots.
+        // Alternate the first claim, retaining the existing quotas and approval checks.
+        if (!d.legacy_rockets && cycle > 0 && static_cast<int>(std::floor(c.now_h / cycle)) % 2 == 0) {
+            std::rotate(order + 5, order + 7, order + 10);
+        }
         const int max_packages = static_cast<int>(f.doctrine.max_packages_per_cycle * phase.tempo * ClampTo(tempo, 0.3, 1.2) + 0.5);
         for (MissionKind mk : order) {
             const int k = static_cast<int>(mk);
@@ -942,7 +965,11 @@ private:
         const bool attacks = main_role == FlightRole::Strike || main_role == FlightRole::Dead || main_role == FlightRole::Helicopter;
         if (attacks && !ma.loads.empty() && !d.weapons.weapons.empty()) {
             const TargetProfileDef tp = d.weapons.targets[static_cast<int>(e.kind)];
-            wpn = Weaponeer(d, ma, tp.target_class, tp.aim_points, o.profile, o.part, w, 0.5, f.doctrine.delivery_risk);
+            if (SalvoBrief(d, mk, e.kind, ma, o.profile, o.part, w, *c_->next_id)) {
+                wpn = Weaponeer(d, ma, tp.target_class, tp.aim_points, o.profile, o.part, w, 0.5, f.doctrine.delivery_risk, true);
+                if (wpn.weapon) why.push_back("Area support: rocket salvo (" + wpn.weapon->id + ")");
+            }
+            if (!wpn.weapon) wpn = Weaponeer(d, ma, tp.target_class, tp.aim_points, o.profile, o.part, w, 0.5, f.doctrine.delivery_risk);
             if (wpn.weapon == nullptr) return false;
         }
         const bool radar_photo = main_role == FlightRole::Recce && o.profile == Profile::High &&
@@ -1631,6 +1658,17 @@ private:
                                      (0.5 + hard));
                     const double we = WeaponsEffect(p, *e);
                     if (we >= 0.0) effect = we;
+                    // A request for area support values a useful pass over a group,
+                    // not just the fraction of all armoured aim points destroyed.
+                    // Keep the actual damage calculation and the commander's veto separate.
+                    const Flight& lead = p.flights.front();
+                    const WeaponDef* load = d.Weapon(lead.weapon);
+                    if (ma && load && load->kind == "rockets" && load->pass.present &&
+                        SalvoBrief(d, mk, e->kind, *ma, prof, part, c_->WeatherAt(o.tot_h), *c_->next_id)) {
+                        const double useful = load->pass.per_pass[static_cast<int>(TargetClass::Light)];
+                        const double coverage = ExpectedShare(useful, main_n * p.load_factor, 1);
+                        effect = std::max(effect, coverage);
+                    }
                 }
                 if (!d.legacy_recce && ma && (mk == MissionKind::Recce || mk == MissionKind::Bda)) {
                     const Flight& lead = p.flights.front();

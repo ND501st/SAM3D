@@ -226,6 +226,7 @@ public:
         data_ = data;
         data_.legacy_package_jamming = data_.legacy_jamming_actions > 0;
         data_.legacy_recce = data_.legacy_recce_actions > 0;
+        data_.legacy_rockets = data_.legacy_rockets_actions > 0;
         ground_.reset();
         rebuild_.Reset();
 
@@ -666,6 +667,7 @@ public:
             // Preserve the draws that led to an old checkpoint. New play uses the current model.
             data_.legacy_package_jamming = i < data_.legacy_jamming_actions;
             data_.legacy_recce = i < data_.legacy_recce_actions;
+            data_.legacy_rockets = i < data_.legacy_rockets_actions;
             const CampaignAction& a = actions[i];
             posture_ = a.posture;
             switch (a.kind) {
@@ -720,6 +722,7 @@ public:
         }
         data_.legacy_package_jamming = false;
         data_.legacy_recce = false;
+        data_.legacy_rockets = false;
         return true;
     }
 

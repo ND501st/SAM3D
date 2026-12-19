@@ -1,5 +1,7 @@
 # SAM3D — Handoff for the next AI model
 
+[Rocket support](research/ROCKET_SUPPORT.md) covers the NPC brief, release counts, historical analogies and checks. Preserve legacy_rockets_actions for old campaign journals.
+
 [Aircraft jamming](research/AIRCRAFT_JAMMING.md) now uses the assigned emitter and
 the receiver at each encounter. A campaign replay retains its original decisions up to
 the old checkpoint. Keep `legacy_jamming_actions` on the next save. Use the new

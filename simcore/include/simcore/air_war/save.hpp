@@ -544,6 +544,7 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
     Put(root, "light_mode", Num(c.Data().tuning.Get("light.mode")));
     Put(root, "radio_mode", Num(c.Data().tuning.Get("radio.mode")));
     Put(root, "legacy_recce_actions", Num(static_cast<double>(c.Data().legacy_recce_actions)));
+    Put(root, "legacy_rockets_actions", Num(static_cast<double>(c.Data().legacy_rockets_actions)));
     Put(root, "legacy_jamming_actions", Num(static_cast<double>(c.Data().legacy_jamming_actions)));
     Put(root, "air_fight_mode", Num(c.Data().tuning.Get("air_fight.mode")));
     Put(root, "learning_mode", Num(c.Data().tuning.Get("learning.mode")));
@@ -832,6 +833,12 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
         return false;
     }
     data.legacy_recce_actions = static_cast<std::size_t>(old_recce);
+    const double old_rockets = r.Number(root, "legacy_rockets_actions", static_cast<double>(actions.size()));
+    if (old_rockets < old_recce || old_rockets > static_cast<double>(actions.size()) || old_rockets != std::floor(old_rockets)) {
+        if (error != nullptr) *error = "invalid legacy_rockets_actions";
+        return false;
+    }
+    data.legacy_rockets_actions = static_cast<std::size_t>(old_rockets);
     data.tuning.values["air_fight.mode"] = air_fight_mode;
     data.tuning.values["learning.mode"] = learning_mode;
     data.tuning.values["weather.mode"] = weather_mode;
