@@ -283,6 +283,11 @@ void FSimLiveMap::Collect(USimWorldSubsystem& Sim)
 				Detail=FString::Printf(TEXT("%s%s | %.0f%% fuel | %.0f%% stores"),Tail.kit?TEXT("An-26P "):TEXT(""),Phase,100.*Tail.fuel,100.*Tail.stores);
 				if (Tail.received_kg) Detail+=FString::Printf(TEXT(" | +%d kg"),Tail.received_kg);
 				if (Tail.phase!=simcore::campaign::SortiePhase::Ready && !Tail.reason.empty()) Detail+=TEXT(" | ")+TextOf(Tail.reason);
+				if (Tail.phase==simcore::campaign::SortiePhase::Ferry && Tail.route.leg!=simcore::campaign::RemoteLeg::None)
+				{
+					if (Tail.crew.called && Tail.crew.report_s>0.) Detail+=TEXT(" | Warning sent");
+					if (Tail.crew.released) Detail+=TEXT(" | Weapons used");
+				}
 				break;
 			}
 		}

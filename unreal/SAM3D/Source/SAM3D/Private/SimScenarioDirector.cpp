@@ -523,9 +523,9 @@ void ASimScenarioDirector::Tick(float DeltaSeconds)
 					LastSortieStage = Stage;
 					if (bRemote)
 					{
-						UE_LOG(LogSAM3D,Log,TEXT("RemoteCheck stage=%d tail=%d bank=%.2f speed=%.1f cargo=%d balanced=%d"),
+						UE_LOG(LogSAM3D,Log,TEXT("RemoteCheck stage=%d tail=%d bank=%.2f speed=%.1f cargo=%d balanced=%d decision=%s"),
 							Stage, RemoteTailIndex, Pose->Rotation.Roll, Tail.velocity.HorizontalLength(),
-							Session->Campaign()->Supply().Rear().Fleet()[Tail.fleet].cargo, Session->Campaign()->Supply().Rear().Balanced() ? 1 : 0);
+							Session->Campaign()->Supply().Rear().Fleet()[Tail.fleet].cargo, Session->Campaign()->Supply().Rear().Balanced() ? 1 : 0, UTF8_TO_TCHAR(Tail.reason.c_str()));
 					}
 					else if (Selected!=0)
 					{

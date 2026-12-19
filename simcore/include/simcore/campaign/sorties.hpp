@@ -6,6 +6,7 @@
 #include <vector>
 #include "simcore/air_war/campaign.hpp"
 #include "simcore/campaign/air_staff.hpp"
+#include "simcore/campaign/remote_crew.hpp"
 #include "simcore/scenario_runner.hpp"
 
 namespace simcore::campaign {
@@ -278,7 +279,7 @@ class FlightLine {
         rt.queued = r.AddTargets({t},"flight line");
         if (!rt.queued) Begin(s,P::Return);
     }
-    static void SupportPass(ScenarioRunner& r, Sortie& s, const Aircraft& a) {
+    static void SupportPass(ScenarioRunner& r, Sortie& s, const Aircraft& a, bool rockets=false) {
         s.stores = 0.;
         if (!r.FxOn()) return;
         fx::Event ev;
@@ -291,8 +292,8 @@ class FlightLine {
         ev.source = s.Flight();
         ev.world_id = a.id;
         ev.number = 1;
-        ev.weapon = "fab250";
-        ev.delivery = "level";
+        ev.weapon = rockets ? "s5" : "fab250";
+        ev.delivery = rockets ? "rockets" : "level";
         r.Fx().Push(ev);
         ev.kind = fx::EventKind::WeaponImpact;
         ev.t_s = ev.end_t_s;
@@ -614,7 +615,11 @@ class FlightLine {
         const auto& ac=war.Supply().Rear().Fleet()[static_cast<std::size_t>(s.fleet)];
         const Field* src=FindField(ac.origin);
         const Field* dst=FindField(ac.field);
-        if (!src || !dst || (!ac.guided && !war.LineAction(s.fleet,Event::Guide))) return false;
+        const bool fresh=now-ac.departed_h < .5*(ac.until_h-ac.departed_h);
+        if (!src || !dst || (!ac.guided && !war.LineAction(s.fleet,Event::Guide,fresh ? 1 : 0))) return false;
+        s.crew={};
+        rt.joined=false;
+        rt.shots=0;
         const auto& frame=r.GetWorld().Frame();
         const auto project=[&](Vec3 point) {
             return frame.GeodeticToEnu(LocalFrame(war.Data().theatre.origin).EnuToGeodetic(point));
@@ -673,7 +678,151 @@ class FlightLine {
             if (!held) { s.bay=bay; break; }
         }
     }
-    void RemoteFlight(ScenarioRunner& r, airwar::AirCampaign& war, Sortie& s, Runtime& rt, double dt) {
+    static CrewBrief Brief(const ScenarioRunner& r, const airwar::AirCampaign& war,
+                           const airwar::Airframe& ac, const Sortie& s) {
+        return BriefCrew(ac.type,ac.regiment,ac.duty==Duty::Ferry,ac.interceptor,
+                         war.Data().faction.id=="rebels",s.slot,r.Def().seed);
+    }
+    // Short radio warning within the detachment. The recipient must be listening
+    // and the caller must have had a working net at the time of the sighting.
+    bool HeardWarning(const Sortie& s, const Runtime& rt, Vec3& point) const {
+        for (std::size_t j=0;j<planes_.size();++j) {
+            const auto& caller=planes_[j];
+            if (&caller==&s || caller.phase!=P::Ferry || !caller.crew.called || caller.crew.report_s<=0. ||
+                caller.crew.report_s>8. || caller.phase==P::Lost || runtime_[j].regiment!=rt.regiment ||
+                Range(s.position,caller.crew.hazard)>26000.) continue;
+            point=caller.crew.hazard;
+            return true;
+        }
+        return false;
+    }
+    static bool SeeMark(const ScenarioRunner& r, const Sortie& s, Vec3 mark) {
+        const auto& w=r.GetWorld();
+        const auto& terrain=w.GetTerrain();
+        const double alt=terrain.HeightAt(mark.x,mark.y)+2.;
+        const auto point=Ground(r,mark);
+        return (s.position-point).Length()<=r.Def().optics.visibility_m &&
+            HasLineOfSight(terrain,s.position,w.Frame().AltitudeOf(s.position),point,alt,100.);
+    }
+    // One movement controller. The fighter brain supplies vectors through its
+    // usual delayed controller, identification, weapons and pursuit-limit logic.
+    bool FighterOrder(ScenarioRunner& r, airwar::AirCampaign& war, Sortie& s, Runtime& rt,
+                      const airwar::Airframe& ac, double dt) {
+        using Fight=airwar::AirFightSession;
+        if (!rt.joined || !r.AirFight()) return false;
+        const auto& fight=*r.AirFight();
+        const auto& shots=fight.Shots();
+        while (rt.shots<shots.size()) {
+            if (shots[rt.shots++].shooter!=rt.track) continue;
+            if (ac.armed) war.LineAction(s.fleet,Event::Expend);
+            s.crew.released=true;
+            s.stores=std::max(0.,s.stores-.25);
+        }
+        const auto mode=fight.ModeOf(rt.track);
+        if (ac.duty==Duty::Ferry) {
+            if (s.crew.released) {
+                s.reason="Transfer · self-defence";
+            }
+            return false;
+        }
+        if (s.route.leg!=RemoteLeg::Outbound) return false;
+        if (s.emergency || mode==Fight::Mode::Home || s.stores<=0.) {
+            s.reason=mode==Fight::Mode::Home ? "Recalled · "+fight.WhyHome(rt.track) : "Interceptor returning";
+            s.route.leg=RemoteLeg::Recover;
+            s.crew.intent=CrewIntent::Withdraw;
+            Direct(s);
+            return false;
+        }
+        const auto* vector=r.LineVector(rt.track);
+        if (!vector || mode==Fight::Mode::Patrol) return false;
+        s.crew.intent=CrewIntent::Vector;
+        s.reason=std::string("Interceptor · ")+Fight::ModeName(mode);
+        const double agl=std::clamp(r.GetWorld().Frame().AltitudeOf(vector->point)-
+            r.GetWorld().GetTerrain().HeightAt(vector->point.x,vector->point.y),350.,7500.);
+        Steer(r,s,vector->point,vector->speed_mps>0. ? vector->speed_mps : Cruise(ac),agl,false,dt);
+        Direct(s);
+        return true;
+    }
+    // Return true when a crew command owns this step. Only a confirmed support
+    // request can replace the rendezvous with an aim point. A friendly assembly
+    // area, stray tracer or anonymous plot is never an attack authorization.
+    bool CrewStep(ScenarioRunner& r, airwar::AirCampaign& war, Sortie& s, Runtime& rt,
+                  const Vec3* request, double dt, Vec3& goal) {
+        const auto& ac=war.Supply().Rear().Fleet()[static_cast<std::size_t>(s.fleet)];
+        const CrewBrief b=Brief(r,war,ac,s);
+        auto& c=s.crew;
+        const bool outbound=s.route.leg==RemoteLeg::Outbound;
+        if (ac.interceptor && FighterOrder(r,war,s,rt,ac,dt)) return true;
+        if (outbound && s.route.leg==RemoteLeg::Recover) return true;
+        // A previously resolved intercept has no second issue of missiles.
+        if (outbound && ac.interceptor && !ac.armed && !rt.joined) {
+            s.reason="Intercept complete";
+            s.route.leg=RemoteLeg::Recover;
+            Direct(s);
+            return true;
+        }
+        const bool radio=!rt.track.empty() && r.LineRadio(rt.track);
+        RemotePicture p;
+        p.emergency=s.emergency || (outbound && b.strike && !ac.armed);
+        if (radio) {
+            p.warning=staff_.NearestReport(s.task,b.warning_m,p.hazard) || HeardWarning(s,rt,p.hazard);
+            if (b.strike && request && Range(*request,s.task)<(ac.Rotary()?45000.:85000.) &&
+                !staff_.Danger(*request,b.warning_m)) {
+                p.aim=*request;
+                p.clearance=true;
+            }
+        }
+        p.immediate=!rt.track.empty() && CrewWarning(r.PilotPicture(rt.track),r.Time(),s.position,p.hazard);
+        if (p.immediate && c.memory_s<=0. && radio) { c.called=true; c.report_s=12.; }
+        if (outbound && p.clearance) goal=p.aim;
+        const bool nearby=Range(s.position,goal)<(ac.Rotary()?2200.:5200.);
+        const bool observation=b.role==CrewRole::Scout || b.role==CrewRole::Liaison;
+        if (outbound && nearby && (observation || (b.strike && p.clearance))) p.visible=SeeMark(r,s,goal);
+        const auto before=c.intent;
+        const auto intent=CrewDecision(c,b,p,outbound,nearby,dt);
+        if (before!=intent) Direct(s);
+        if (c.report_s<=0.) c.called=false;
+        if (intent==CrewIntent::Withdraw && outbound) {
+            s.reason=s.emergency ? "Emergency recovery" :
+                observation && c.work_s>=b.check_s ? (radio ? "Observation reported" : "Returning with observations") : b.strike ? "Support withheld" : "Mission recalled";
+            s.route.leg=RemoteLeg::Recover;
+            Direct(s);
+            return true;
+        }
+        if (intent==CrewIntent::Evade || intent==CrewIntent::Wait || intent==CrewIntent::Check ||
+            intent==CrewIntent::Observe) {
+            const bool avoid=intent==CrewIntent::Evade || intent==CrewIntent::Wait;
+            Vec3 away=s.position-c.hazard;
+            away.z=0.;
+            Vec3 dir{std::cos(s.heading),-std::sin(s.heading),0.};
+            if (avoid && away.Length()>1.) dir=away.Normalized();
+            const auto fix=s.position+dir*(ac.Rotary()?2200.:9500.);
+            s.reason=intent==CrewIntent::Evade ? "Break · crew warning" :
+                     intent==CrewIntent::Wait ? "Stand off · await clear route" :
+                     intent==CrewIntent::Check ? (observation ? "Seeking visual contact" : "Verify support request") :
+                     b.role==CrewRole::Scout ? "Reconnaissance run" : "Liaison check";
+            Steer(r,s,fix,Cruise(ac)*(avoid ? 1. : .8),ac.Rotary()?140.:1300.,ac.Rotary(),dt);
+            return true;
+        }
+        if (intent!=CrewIntent::Commit) {
+            if (ac.duty==Duty::Ferry && c.released) c.intent=CrewIntent::Defend;
+            return false;
+        }
+        s.reason=b.role==CrewRole::Gunship ? "Gunship · cleared" :
+                 b.role==CrewRole::Trainer ? "Light support · cleared" : "Strike · cleared";
+        if (!p.visible || Range(s.position,goal)>(ac.Rotary()?700.:1200.)) return false;
+        const auto* aircraft=r.TargetAircraft(rt.track);
+        if (!aircraft || !aircraft->alive || !war.LineAction(s.fleet,Event::Expend)) return false;
+        c.released=true;
+        s.task=c.aim;
+        SupportPass(r,s,*aircraft,b.role!=CrewRole::Strike);
+        passes_.push_back(s);
+        s.reason="Support pass complete";
+        s.route.leg=RemoteLeg::Recover;
+        Direct(s);
+        return true;
+    }
+    void RemoteFlight(ScenarioRunner& r, airwar::AirCampaign& war, Sortie& s, Runtime& rt, double dt, const Vec3* request) {
         const auto& ac=war.Supply().Rear().Fleet()[static_cast<std::size_t>(s.fleet)];
         const auto& f=rt.field;
         const bool rotary=ac.Rotary();
@@ -707,6 +856,7 @@ class FlightLine {
         };
         if (s.phase==P::Ready) {
             if (war.Truth()[f.object].overrun) { war.LineAction(s.fleet,Event::DirectHit); Begin(s,P::Lost); return; }
+            if (ac.duty==Duty::Support && ac.type=="l39" && !Brief(r,war,ac,s).strike) { park(); return; }
             if (!open || (staff_.Danger(f.centre) && t>180.)) { park(); return; }
             if (staff_.Danger(f.centre) || !clear()) { s.reason="Waiting for departure"; return; }
             s.reason=ac.cargo ? "Supply lift" : ac.duty==Duty::Ferry ? "Relocating" : "Mission departure";
@@ -733,7 +883,10 @@ class FlightLine {
         }
         if (!departing && s.phase!=P::Rollout && s.phase!=P::TaxiIn) {
             const bool low=s.route.prepaid_s+s.fuel*(ac.interceptor ? 4200. : 8000.)<Range(s.position,f.centre)/Cruise(ac)+300.;
-            if (!open || (!s.emergency && staff_.Danger(f.centre))) {
+            // An outbound interceptor is answering the report. Let the
+            // controller decide the intercept, then reassess danger on return.
+            const bool responding=ac.duty==Duty::Intercept && s.route.leg==RemoteLeg::Outbound && ac.armed;
+            if (!open || (!responding && !s.emergency && staff_.Danger(f.centre))) {
                 if (Divert(s,rt,war,open)) {
                     s.reason="Diverting to "+s.field;
                     s.route.leg=RemoteLeg::Recover;
@@ -790,16 +943,19 @@ class FlightLine {
             case P::Stack: {
                 const bool outbound=s.route.leg==RemoteLeg::Outbound;
                 const bool approach=s.phase==P::Stack;
-                const auto goal=outbound ? s.task : rotary ? f.At(x,225.) : f.At(-f.end-(approach ? 10000. : 18000.));
+                auto goal=outbound ? s.task : rotary ? f.At(x,225.) : f.At(-f.end-(approach ? 10000. : 18000.));
                 const bool blocked=outbound && ac.duty==Duty::Support &&
-                    (war.Truth()[ac.receiver].overrun || war.Truth()[ac.receiver].function<=.3 || staff_.Danger(goal));
+                    (war.Truth()[ac.receiver].overrun || war.Truth()[ac.receiver].function<=.3);
                 if (outbound && (blocked || s.emergency)) {
                     s.reason=blocked ? "Support withdrawn" : "Emergency recovery";
                     s.route.leg=RemoteLeg::Recover;
                     Direct(s);
                     return;
                 }
-                if (!Review(s,goal,dt)) {
+                if (!approach && CrewStep(r,war,s,rt,request,dt,goal)) return;
+                // Transport exclusion circles would bar the fighter from
+                // reaching its assigned contact before its first vector.
+                if (!(outbound && ac.duty==Duty::Intercept) && !Review(s,goal,dt)) {
                     if (outbound) {
                         s.reason="Route withdrawn";
                         s.route.leg=RemoteLeg::Recover;
@@ -814,7 +970,7 @@ class FlightLine {
                     }
                 }
                 if (s.route.bypass) s.reason="Avoid reported traffic";
-                else if (outbound) s.reason=ac.cargo ? "Supply lift" : ac.duty==Duty::Intercept ? "Duty intercept" : "Sector support";
+                else if (outbound && s.crew.intent==CrewIntent::Proceed) s.reason=ac.cargo ? "Supply lift" : ac.duty==Duty::Intercept ? "Duty intercept" : "Sector support";
                 else if (s.emergency) s.reason="Emergency recovery";
                 else if (s.reason=="Avoid reported traffic") s.reason="Resuming recovery";
                 const auto fix=s.route.bypass ? s.route.waypoint : goal;
@@ -824,7 +980,7 @@ class FlightLine {
                 Direct(s);
                 if (outbound) {
                     if (ac.cargo) war.LineAction(s.fleet,Event::Deliver);
-                    s.reason=ac.cargo ? "Cargo returning" : "Task complete";
+                    s.reason=ac.cargo ? "Cargo returning" : Brief(r,war,ac,s).strike ? "Support withheld" : "Task complete";
                     s.route.leg=RemoteLeg::Recover;
                 } else if (!rotary && !approach) {
                     Begin(s,P::Stack);
@@ -868,7 +1024,7 @@ class FlightLine {
         s.velocity=(s.position-prev)/dt;
         if (s.velocity.HorizontalLength()>.1) s.heading=std::atan2(s.velocity.x,s.velocity.y);
     }
-    bool Mirror(ScenarioRunner& r, airwar::AirCampaign& war, Sortie& s, Runtime& rt, double now, double dt) {
+    bool Mirror(ScenarioRunner& r, airwar::AirCampaign& war, Sortie& s, Runtime& rt, double now, double dt, const Vec3* request) {
         const auto& ac=war.Supply().Rear().Fleet()[static_cast<std::size_t>(s.fleet)];
         if (ac.duty==Duty::Lost) {
             if (Flying(s.phase) && rt.queued) r.RecoverFlight(s.Flight());
@@ -879,7 +1035,7 @@ class FlightLine {
         if (ac.Flying()) {
             rt.external=true;
             if (s.route.leg==RemoteLeg::None && !AcceptTrip(r,war,s,rt,now)) return true;
-            RemoteFlight(r,war,s,rt,dt);
+            RemoteFlight(r,war,s,rt,dt,request);
             return true;
         }
         if (!rt.external && ac.field==rt.field.object && ac.duty==Duty::Ready && s.phase==P::Ready) return !rt.launch;
@@ -900,20 +1056,46 @@ class FlightLine {
         const bool visible=ac.Flying() && !Flying(s.phase) && s.phase!=P::Lost &&
             ((s.phase>=P::Climb && s.phase<=P::Emergency) || s.phase==P::Lift || s.phase==P::Descend || s.phase==P::Ferry);
         if (!visible) {
-            if (!rt.track.empty()) { r.RecoverFlight(rt.track); rt.track.clear(); }
+            if (!rt.track.empty()) {
+                r.RecoverFlight(rt.track);
+                rt.track.clear();
+                if (!ac.local) rt.joined=false;
+            }
             return;
         }
+        const bool fighter=ac.guided && ac.interceptor && (ac.duty==Duty::Ferry || ac.duty==Duty::Intercept);
+        const bool eligible=fighter && ac.armed && (ac.duty==Duty::Ferry || s.route.leg!=RemoteLeg::Recover);
         if (rt.track.empty()) {
             const auto id=s.Tail()+"/movement-"+std::to_string(r.Def().targets.size());
-            if (!r.AddLineTrack(id,ac.type,s.position,ac.Rotary())) return;
+            if (!r.AddLineTrack(id,ac.type,s.position,ac.Rotary(),
+                                ac.guided ? Brief(r,war,ac,s).skill : -1.,Cruise(ac))) return;
             rt.track=id;
         }
-        if (!r.SyncLineTrack(rt.track,s.position,s.velocity)) {
+        if (!r.SyncLineTrack(rt.track,s.position,s.velocity,eligible)) {
             war.LineAction(s.fleet,Event::DirectHit);
             Begin(s,P::Lost);
             r.RecoverFlight(rt.track);
             rt.track.clear();
-        } else if (const auto* hit=r.TargetDamage(rt.track)) {
+            return;
+        }
+        if (eligible && !rt.joined && s.phase==P::Ferry && r.AirFight() && !r.AirFight()->IsOurs(rt.track)) {
+            rt.joined=r.JoinPatrol(rt.track,rt.regiment,rt.field.centre,ac.duty==Duty::Ferry);
+            rt.shots=r.AirFight()->Shots().size();
+        }
+        if (fighter && rt.joined && (s.phase!=P::Ferry ||
+            (s.route.leg==RemoteLeg::Recover && ac.duty==Duty::Intercept))) r.RecallLinePilot(rt.track);
+        Vec3 hazard;
+        if (ac.local && s.phase==P::Ferry && (s.kit || s.order==AirOrder::Inspect ||
+            s.link==LinkStage::Join || s.link==LinkStage::Contact) &&
+            CrewWarning(r.PilotPicture(rt.track),r.Time(),s.position,hazard)) {
+            if (s.order==AirOrder::Inspect) {
+                s.field=war.Truth()[rt.field.object].id;
+                s.task=rt.field.At(Stand(rt.field,s.bay),225.);
+                Direct(s);
+            } else Disconnect(s);
+            s.reason="Crew warning · break off";
+        }
+        if (const auto* hit=r.TargetDamage(rt.track)) {
             if (hit->fire || hit->abort || hit->fuel_leak) {
                 s.emergency=true;
                 if (ac.local && !ac.Rotary() && s.link==LinkStage::None && s.phase<=P::Form) Begin(s,P::Return);
@@ -1127,12 +1309,13 @@ public:
             auto& s = planes_[i];
             if (s.phase == P::Lost) continue;
             auto& rt = runtime_[i];
-            if (inventory_ && Mirror(r,war,s,rt,now_h >= 0. ? now_h : war.Now(),dt)) continue;
+            if (inventory_ && Mirror(r,war,s,rt,now_h >= 0. ? now_h : war.Now(),dt,support)) continue;
             const Field& f = rt.field;
             const P before = s.phase;
             if (inventory_ && (s.phase == P::Refuel || s.phase == P::Rearm || s.phase == P::Repair) &&
                 !Service(war,s,dt)) continue;
             if (inventory_ && s.phase==P::Ready && rt.launch) {
+                s.crew={};
                 s.order=rt.pending;
                 s.reason=rt.why;
                 s.task=rt.point;

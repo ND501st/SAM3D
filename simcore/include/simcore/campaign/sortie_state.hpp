@@ -21,7 +21,16 @@ struct SupportRoute {
     Vec3 waypoint;
     bool bypass = false;
 };
+// All times are durations, so a resumed runner may start at a different epoch.
+enum class CrewIntent { Proceed, Check, Evade, Wait, Commit, Observe, Withdraw, Vector, Defend };
+struct RemoteCrew {
+    CrewIntent intent = CrewIntent::Proceed;
+    Vec3 hazard, aim;
+    double memory_s = 0., wait_s = 0., confirm_s = 0., report_s = 0., work_s = 0.;
+    bool called = false, released = false;
+};
 struct Sortie {
+    RemoteCrew crew;
     SupportRoute route;
     double bank_rad = 0.;
     AirOrder order = AirOrder::Reserve;

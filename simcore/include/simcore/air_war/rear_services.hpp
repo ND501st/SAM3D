@@ -35,6 +35,7 @@ enum class LineEvent { Reserve, Depart, Burn, Expend, Divert, Land, Inspect, Fil
 
 struct Airframe {
     Vec3 objective;
+    bool support_load = false; // only a provisional background support debit can be reclaimed
     bool guided = false; // airborne assignment now stepped by the continuous session
     bool local = false, inspected = false, tanker = false;
     // Fictional Pannonian conversion programme. Only this regiment has receiver kits.
@@ -128,6 +129,13 @@ public:
         // now owns arrival, so crossing until_h cannot unload or renew this aircraft.
         if (action == LineEvent::Guide) {
             if (f.local || f.guided || !f.Flying()) return false;
+            // New live assignments take physical custody of the precharged load.
+            // Legacy Guide actions (zero) and resolved interceptions keep their original debit.
+            if (value==1 && f.duty==Duty::Support && f.support_load && !f.armed && book_.used[AirLoads]>0) {
+                --book_.used[AirLoads];
+                f.armed=true;
+            }
+            f.support_load=false;
             f.guided = true;
             return true;
         }
@@ -151,7 +159,7 @@ public:
             f.until_h = at_h + 1.;
             return true;
         }
-        const bool movement = f.guided && (action == LineEvent::Burn || action == LineEvent::Divert || action == LineEvent::Exhaust);
+        const bool movement = f.guided && (action == LineEvent::Burn || action == LineEvent::Expend || action == LineEvent::Divert || action == LineEvent::Exhaust);
         if (action != LineEvent::Reserve && !f.local && !movement) return false;
         auto& stock = nodes_[f.field].stock;
         const bool service = f.duty == Duty::Service && CanUse(f.field,f,truth);
@@ -769,6 +777,7 @@ private:
             const double flight_s = 2.0 * distance / speed + 600.0;
             const int burn = static_cast<int>(std::ceil(f.tank_kg * std::min(0.85, flight_s / 8000.0)));
             MoveGoods(f.fuel_kg, book_.used[JetKg], burn);
+            f.support_load=f.armed;
             if (f.armed) { ++book_.used[AirLoads]; f.armed = false; }
             f.origin = f.field;
             f.departed_h = hour_;

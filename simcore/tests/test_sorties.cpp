@@ -599,6 +599,42 @@ SC_TEST("Reported contacts launch a persistent alert section through the duty of
     std::printf("   GCI plot %.1fs, first alert %.1fs, %d aircraft\n",plot,order,count);
     SC_EXPECT(plot>=0. && order>=plot && count==2);
     SC_EXPECT(runner->OwnScrambles().empty() && duty->Supply().Rear().Balanced());
+    // A background scramble may have paid for combat already. Only the
+    // unspent member can join the active controller and receive a recall.
+    auto& rear=const_cast<RearServices&>(duty->Supply().Rear());
+    const auto& fleet=rear.Fleet();
+    std::vector<std::size_t> pair;
+    for (std::size_t k=0;k<fleet.size() && pair.size()<2;++k)
+        if (fleet[k].interceptor && rear.Dispatchable(d,fleet[k],duty->Truth()) && fleet[k].armed) pair.push_back(k);
+    if (pair.size()!=2 || !runner->AirFight()) { SC_EXPECT(false); return; }
+    for (auto k:pair) {
+        ScrambleOffer offer;
+        offer.aircraft={k};
+        offer.distance_m=60000.;
+        offer.objective=duty->Truth()[fleet[k].field].pos+Vec3{60000.,0.,0.};
+        rear.Fly(offer,1,0,k==pair.back(),0.);
+    }
+    const auto& active=line.Planes()[pair.front()];
+    const auto& spent=line.Planes()[pair.back()];
+    const auto tick=[&]() {
+        runner->Step(.1);
+        line.Step(*runner,*duty,.1,nullptr,.25*fleet[pair.front()].until_h);
+    };
+    for (int j=0;j<10;++j) tick();
+    SC_EXPECT(spent.route.leg==RemoteLeg::Recover && !fleet[pair.back()].armed);
+    std::string pilot;
+    int tracks=0;
+    for (const auto& target:runner->Def().targets) {
+        if (target.id.find(active.Tail()+"/movement-")==0) { ++tracks; pilot=target.id; }
+        if (target.id.find(spent.Tail()+"/movement-")==0) SC_EXPECT(runner->AirFight()->RegimentOf(target.id).empty());
+    }
+    std::printf("   %s tracks=%d pilot=%s active=%s spent=%s\n",active.Tail().c_str(),tracks,
+                runner->AirFight()->RegimentOf(pilot).c_str(),active.reason.c_str(),spent.reason.c_str());
+    SC_EXPECT(tracks==1 && runner->AirFight()->RegimentOf(pilot)==fleet[pair.front()].regiment);
+    SC_EXPECT(active.route.leg==RemoteLeg::Outbound);
+    runner->RecallLinePilot(pilot);
+    for (int j=0;j<140 && active.route.leg==RemoteLeg::Outbound;++j) tick();
+    SC_EXPECT(active.route.leg==RemoteLeg::Recover && rear.Balanced());
 }
 
 SC_TEST("Remote support uses recent reports to choose a stable detour and returns to a clear route") {
@@ -749,4 +785,134 @@ SC_TEST("Remote supply dispatcher in a continuous daylight campaign replays guid
         const auto& x=rear.Fleet()[i]; const auto& y=after.Fleet()[i];
         SC_EXPECT(x.guided==y.guided && x.cargo==y.cargo && x.fuel_kg==y.fuel_kg);
     }
+}
+
+SC_TEST("Remote crew decisions separate airframes, assignments, warning age and fire authority") {
+    using namespace campaign;
+    using namespace airwar;
+    using I=CrewIntent;
+    const auto lift=BriefCrew("an26","lift",false,false,false,1,42);
+    const auto utility=BriefCrew("an2","lift",false,false,false,2,42);
+    const auto gunship=BriefCrew("mi24d","rotary",false,false,false,3,42);
+    const auto scout=BriefCrew("su22m3","recce_squadron",false,false,false,4,42);
+    const auto strike=BriefCrew("su22m3","fb_regiment",false,false,false,5,42);
+    SC_EXPECT(!scout.strike && strike.strike && gunship.strike && gunship.check_s!=strike.check_s);
+    SC_EXPECT(!BriefCrew("mi24d","rotary",true,false,false,3,42).strike);
+    SC_EXPECT(BriefCrew("mig23ml","fighter",true,true,false,3,42).role==CrewRole::Ferry);
+    SC_EXPECT(BriefCrew("mig23ml","fighter",false,true,false,3,42).role==CrewRole::Interceptor);
+    SC_EXPECT(!BriefCrew("l39","training_regiment",false,false,false,2,42).strike);
+    SC_EXPECT(BriefCrew("l39","training_regiment",false,false,true,2,42).strike);
+    SC_EXPECT(!BriefCrew("l39","training_regiment",false,false,true,12,42).strike);
+    Sighting seen;
+    seen.time_s=1.;
+    seen.confidence=.8;
+    seen.by=SightBy::Eye;
+    seen.kind=SightKind::Aircraft;
+    Vec3 hazard;
+    SC_EXPECT(!CrewWarning({seen},2.,{},hazard));
+    seen.kind=SightKind::Tracer;
+    SC_EXPECT(CrewWarning({seen},2.,{},hazard));
+    SC_EXPECT(!CrewWarning({seen},6.,{},hazard));
+    seen.by=SightBy::Rwr;
+    seen.rwr=RwrState::Search;
+    SC_EXPECT(!CrewWarning({seen},2.,{},hazard));
+    seen.rwr=RwrState::Launch;
+    SC_EXPECT(CrewWarning({seen},2.,{},hazard));
+    RemoteCrew heavy, light, recon, crew;
+    RemotePicture p;
+    p.warning=true;
+    SC_EXPECT(CrewDecision(heavy,lift,p,true,true,45.)==I::Wait);
+    SC_EXPECT(CrewDecision(light,utility,p,true,true,45.)==I::Withdraw);
+    p.warning=false;
+    SC_EXPECT(CrewDecision(heavy,lift,p,true,false,1.)==I::Proceed);
+    p.clearance=true;
+    SC_EXPECT(CrewDecision(crew,gunship,p,true,true,10.)==I::Check);
+    p.visible=true;
+    SC_EXPECT(CrewDecision(recon,scout,p,true,true,1.)==I::Observe);
+    SC_EXPECT(CrewDecision(recon,scout,p,true,true,9.)==I::Withdraw);
+    SC_EXPECT(CrewDecision(crew,gunship,p,true,true,1.)==I::Commit);
+    p.clearance=false;
+    SC_EXPECT(CrewDecision(crew,gunship,p,true,true,1.)==I::Check && !crew.confirm_s);
+    p.clearance=true;
+    p.immediate=true;
+    SC_EXPECT(CrewDecision(crew,gunship,p,true,true,1.)==I::Evade);
+    p.immediate=false;
+    SC_EXPECT(CrewDecision(crew,gunship,p,true,true,1.)==I::Evade);
+    crew.released=true;
+    SC_EXPECT(CrewDecision(crew,gunship,p,true,true,1.)==I::Withdraw);
+    p.emergency=true;
+    SC_EXPECT(CrewDecision(heavy,lift,p,true,false,1.)==I::Withdraw);
+}
+
+SC_TEST("Remote crew flies one confirmed support pass and preserves the spent load") {
+    using namespace campaign;
+    using namespace airwar;
+    const std::string data=SIMCORE_DATA_DIR;
+    std::string e;
+    AirWarData d;
+    SC_EXPECT(LoadAirWarData(data,"air_war/theatre_pannonia_supply.json","air_war/faction_nato.json",d,&e));
+    auto war=std::make_unique<AirCampaign>();
+    SC_EXPECT(war->Init(d,6));
+    ScenarioDef scenario;
+    ConsoleData console;
+    SC_EXPECT(LoadScenarioFile(data+"/scenarios/pu12m_mission_cover.json",data,scenario,console,&e));
+    auto runner=std::make_unique<ScenarioRunner>(std::move(scenario),std::move(console));
+    auto& lines=const_cast<SupplyNetwork&>(war->Supply());
+    auto& truth=const_cast<std::vector<ObjectState>&>(war->Truth());
+    for (std::size_t k=0;k<truth.size();++k)
+        if (d.theatre.objects[k].kind==ObjectKind::Troops) truth[k].function=.65;
+    for (int h=0;h<6;++h) lines.Step(d,truth,1.,true,nullptr,&war->FrontLine());
+    const auto& rear=lines.Rear();
+    const auto& fleet=rear.Fleet();
+    std::size_t i=0;
+    while (i<fleet.size() && !(fleet[i].regiment=="fb_regiment" && fleet[i].support_load)) ++i;
+    if (i==fleet.size()) { SC_EXPECT(false); return; }
+    const auto& jet=fleet[i];
+    const auto used=rear.Account().used[AirLoads];
+    FlightLine line;
+    line.Start(*runner,*war,{});
+    const double now=jet.departed_h;
+    line.Step(*runner,*war,.1,nullptr,now);
+    SC_EXPECT(jet.guided && jet.armed && rear.Balanced());
+    SC_EXPECT(!war->LineAction(static_cast<int>(i),LineEvent::Guide,1));
+    const auto taken=rear.Account().used[AirLoads];
+    SC_EXPECT(taken<used);
+    auto saved=line.Planes();
+    auto& s=saved[i];
+    s.phase=SortiePhase::Ferry;
+    s.route.leg=RemoteLeg::Outbound;
+    s.route.prepaid_s=4000.;
+    s.position=GroundPointInFrame(runner->GetWorld().Frame(),2000.,1000.,1800.);
+    s.heading=0.;
+    s.velocity={0.,215.,0.};
+    s.task=s.position+Vec3{0.,2000.,0.};
+    const Vec3 request=s.task+Vec3{0.,1500.,0.};
+    line.Start(*runner,*war,saved);
+    int passes=0;
+    for (int j=0;j<350;++j) {
+        runner->Step(.1);
+        line.Step(*runner,*war,.1,j<10 ? nullptr : &request,now);
+        for (const auto& pass:line.Passes()) if (pass.fleet==s.fleet) {
+            ++passes;
+            SC_EXPECT(j>=10 && (pass.task-request).Length()<.01 && pass.crew.released);
+        }
+    }
+    const auto& flown=line.Planes()[i];
+    std::printf("   %s passes=%d confirm=%.1f reason=%s\n",flown.Tail().c_str(),passes,flown.crew.confirm_s,flown.reason.c_str());
+    SC_EXPECT(passes==1 && !jet.armed && flown.route.leg==RemoteLeg::Recover);
+    SC_EXPECT(!war->LineAction(s.fleet,LineEvent::Expend));
+    SC_EXPECT(rear.Account().used[AirLoads]==taken+1 && rear.Balanced());
+    CampaignSave save,back;
+    save.mission="support";
+    save.adversary="nato";
+    save.air_war="{}";
+    save.battery.sorties=line.Planes();
+    save.battery.sorties[i].crew.memory_s=3.5;
+    save.battery.sorties[i].crew.called=true;
+    save.battery.sorties[i].crew.report_s=7.;
+    SC_EXPECT(LoadCampaignSaveJson(CampaignSaveJson(save),back,&e));
+    if (back.battery.sorties.size()!=fleet.size()) { SC_EXPECT(false); return; }
+    const auto& crew=back.battery.sorties[i].crew;
+    SC_EXPECT(crew.released && crew.called && crew.memory_s==3.5 && crew.report_s==7.);
+    SC_EXPECT((crew.aim-request).Length()<.01);
 }

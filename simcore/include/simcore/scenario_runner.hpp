@@ -6900,6 +6900,7 @@ public:
         f.regiment = base;
         f.controller = "our_gci";
         f.role = support ? "strike" : "intercept";
+        f.skill = def_.targets[i].pilot_skill;
         f.has_home = true;
         f.home = home;
         OurHot(f);
@@ -6930,9 +6931,24 @@ public:
         own_air_->pair_targets.push_back({i});
         return true;
     }
-    // Local flight-line legs share the world's damage, identification and sensor
-    // paths. They have no second pilot, steering authority or extra load of weapons.
-    bool AddLineTrack(const std::string& id, const std::string& model, Vec3 position, bool rotary) {
+    // The flight line integrates movement even when the air fight supplies a vector.
+    // Use the same live target for sensing, steering, shooting, damage and recovery.
+    const PilotOverride* LineVector(const std::string& id) const {
+        const auto i=TargetIndexOf(id);
+        if (i>=targets_.size() || !targets_[i].line_driven || !flights_) return nullptr;
+        const auto* order=flights_->OverrideOf(static_cast<int>(i));
+        return order && order->until_s>time_ ? order : nullptr;
+    }
+    bool LineRadio(const std::string& id) const {
+        const auto i=TargetIndexOf(id);
+        const auto* slot=flights_ && i<targets_.size() ? flights_->SlotOf(static_cast<int>(i)) : nullptr;
+        return slot && slot->hears && !targets_[i].gone;
+    }
+    void RecallLinePilot(const std::string& id) {
+        if (air_fight_) air_fight_->Recall(id,"flight line recovery");
+    }
+    bool AddLineTrack(const std::string& id, const std::string& model, Vec3 position, bool rotary,
+                      double skill=-1., double speed_mps=1.) {
         ScenarioTarget t;
         t.id=t.name=id;
         t.model=model;
@@ -6940,13 +6956,16 @@ public:
         t.friendly=t.iff_table=true;
         t.start=position;
         t.waypoints.push_back(position+Vec3{0.,100000.,0.});
-        t.speed_mps=1.;
+        t.speed_mps=std::max(1.,speed_mps);
+        t.pilot_skill=skill;
+        if (model=="an26" || model=="mi8" || model=="mi24d") t.seats=2;
+        if (model=="mig23ml") t.rwr="pact_spo10_class_rwr";
         t.appear_at_s=time_;
         if (!AddTargets({t},"flight movement")) return false;
         targets_.back().line_driven=true;
         return true;
     }
-    bool SyncLineTrack(const std::string& id, Vec3 at, Vec3 velocity) {
+    bool SyncLineTrack(const std::string& id, Vec3 at, Vec3 velocity, bool reserve_pilot=false) {
         const auto i=TargetIndexOf(id);
         if (i>=targets_.size() || !targets_[i].line_driven || targets_[i].gone) return false;
         auto& state=targets_[i];
@@ -6957,7 +6976,7 @@ public:
         a->velocity=velocity;
         a->speed_mps=velocity.Length();
         if (own_air_) own_air_->ours_controlled.insert(id);
-        if (air_fight_ && !air_fight_->IsOurs(id)) {
+        if (air_fight_ && !reserve_pilot && !air_fight_->IsOurs(id)) {
             airwar::AirFightFighterDef fd;
             fd.target=id;
             fd.type=def_.targets[i].model;

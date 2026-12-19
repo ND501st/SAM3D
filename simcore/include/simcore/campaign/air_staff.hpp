@@ -73,6 +73,17 @@ public:
         }
         return route.bypass;
     }
+    bool NearestReport(Vec3 at, double within_m, Vec3& point) const {
+        bool found=false;
+        for (const auto& group : groups_) {
+            const double distance=(group-at).HorizontalLength();
+            if (distance>=within_m) continue;
+            within_m=distance;
+            point=group;
+            found=true;
+        }
+        return found;
+    }
     int Groups() const { return static_cast<int>(groups_.size()); }
     bool Alert(const command::OwnAirDef& rules, Vec3 base, double now_s, double taxi_s, int committed, bool night, Vec3& point) const {
         const auto& d = rules.duty;

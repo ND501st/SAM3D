@@ -536,6 +536,13 @@ inline std::string CampaignSaveJson(const CampaignSave& s) {
             auto a = Obj(); Put(a,"x",Num(p.x)); Put(a,"y",Num(p.y)); Put(a,"z",Num(p.z)); Put(v,key,a);
         };
         point("orbit",tail.orbit);
+        const auto& crew=tail.crew;
+        Put(v,"intent",Num(static_cast<int>(crew.intent)));
+        point("hazard",crew.hazard); point("crew_aim",crew.aim);
+        Put(v,"memory_s",Num(crew.memory_s)); Put(v,"wait_s",Num(crew.wait_s));
+        Put(v,"confirm_s",Num(crew.confirm_s)); Put(v,"report_s",Num(crew.report_s));
+        Put(v,"work_s",Num(crew.work_s));
+        Put(v,"called",Num(crew.called ? 1 : 0)); Put(v,"released",Num(crew.released ? 1 : 0));
         Put(v,"bank_rad",Num(tail.bank_rad));
         Put(v,"remote_leg",Num(static_cast<int>(tail.route.leg)));
         Put(v,"prepaid_s",Num(tail.route.prepaid_s)); Put(v,"review_s",Num(tail.route.review_s));
@@ -736,6 +743,13 @@ inline bool LoadCampaignSaveJson(const std::string& text, CampaignSave& out, std
             const auto* a = v.Find(key);
             return a ? Vec3{Num(*a,"x"),Num(*a,"y"),Num(*a,"z")} : Vec3{};
         };
+        auto& crew=s.crew;
+        crew.intent=static_cast<CrewIntent>(static_cast<int>(std::clamp(Num(v,"intent"),0.,static_cast<double>(CrewIntent::Defend))));
+        crew.hazard=point("hazard"); crew.aim=point("crew_aim");
+        crew.memory_s=std::max(0.,Num(v,"memory_s")); crew.wait_s=std::max(0.,Num(v,"wait_s"));
+        crew.confirm_s=std::max(0.,Num(v,"confirm_s")); crew.report_s=std::max(0.,Num(v,"report_s"));
+        crew.work_s=std::max(0.,Num(v,"work_s"));
+        crew.called=Num(v,"called")!=0.; crew.released=Num(v,"released")!=0.;
         s.bank_rad = std::clamp(Num(v,"bank_rad"),-1.,1.);
         s.route.leg = static_cast<RemoteLeg>(static_cast<int>(std::clamp(Num(v,"remote_leg"),0.,3.)));
         s.route.prepaid_s = std::max(0.,Num(v,"prepaid_s"));
