@@ -1170,3 +1170,5 @@ links and scope for the Warsaw Pact statute, Tucholski on the Polish railways, F
 Željava and Säve, NASA Glenn
 and USAF tanker history. New sites, networks, storage, dispatch and fuel-model numbers are estimates
 under `sam3d`. The network inherits the theatre's earlier `fm100_2_3` transport estimates.
+
+[Aircraft reconnaissance](research/AIRCRAFT_RECCE.md) documents photo, radar, infrared and downlink evidence. All numerical envelopes, timing, equipment allocation and planning preferences are game estimates.

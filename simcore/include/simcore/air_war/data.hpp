@@ -3326,6 +3326,8 @@ struct AirWarData {
     FactionDef faction;
     em::EmLibrary air_ew;  // the same jammer definitions used when a raid is played
     std::size_t legacy_jamming_actions = 0;  // prefix recorded before per-receiver interference
+    std::size_t legacy_recce_actions = 0;
+    bool legacy_recce = false;
     bool legacy_package_jamming = false;     // active only while replaying that prefix
     std::vector<QuirkDef> quirks;
     TuningTable tuning;

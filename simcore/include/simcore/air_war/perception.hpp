@@ -1092,12 +1092,15 @@ private:
         const Vec3 d = pos - v.ob->pos;
         const double range_m = d.Length();
         if (range_m > d_.ground.max_range_m || range_m < 1.0) return;
-        // By night only what shows: a flash.
+        // The fitted imaging aid can search only its own field. Cloud, masking, contrast
+        // and the pass draw below still apply, including when the object emits no light.
+        const bool thermal = kind == SightKind::GroundObject && v.ob->aid_night && range_m <= v.ob->aid_ground_m &&
+                             InAidField(v, d / range_m, v.ob->aid_ground_deg);
         double cap = 1e18;
         bool lit = false;
         if (v.night) {
-            if (!shows_at_night) return;
-            lit = true;
+            if (!shows_at_night && !thermal) return;
+            lit = shows_at_night;
             if (night_range_m > 0.0) cap = night_range_m;
         }
         if (range_m > cap) return;
@@ -1147,7 +1150,7 @@ private:
         if (st.unmask_m < 0.0) st.unmask_m = range_m;
         // R*: the unmask range and the visibility, and what the eye could see of an object of this size and contrast.
         const double factor = EyeFactor(d_.eye, cued, v.skill, v.ob->stress);
-        const double contrast_pct = lit ? 100.0 : DayContrast(v, 20.0 + 20.0 * static_cast<double>(static_cast<int>(gc)));
+        const double contrast_pct = lit ? 100.0 : thermal && v.night ? 30.0 : DayContrast(v, 20.0 + 20.0 * static_cast<double>(static_cast<int>(gc)));
         const double cloud = CloudT(v, pos, alt);
         const double eye_r = EyeRangeM(d_.eye, factor, contrast_pct, area_m2, v.env->visibility_m, cloud, false);
         const double rstar = std::min(std::min(st.unmask_m, v.env->visibility_m), eye_r);
