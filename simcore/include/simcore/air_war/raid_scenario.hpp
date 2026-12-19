@@ -234,6 +234,9 @@ struct RaidAircraft {
     bool has_release = false;  // it releases its load in the session (its release point inside the scenario's circle)
     // Its load is fragged to a target: its flight's route has a release, in the session or beyond the scenario's circle
     // (opportunity_session.hpp: owed to that target until released, opportunity.mode 3; 06_OPPORTUNITY.md section 3.4).
+    bool image_link = false;
+    bool radar_photo = false;
+    bool oblique_photo = false;
     bool primary = false;
     Vec3 release_enu;  // where it releases its weapons (scenario ENU)
     Vec3 aim_enu;      // where they are aimed
@@ -296,6 +299,7 @@ struct RaidManifest {
     double jam = 0.0;          // upper bound for a neighbour, legacy saves keep the flat modifier
     double airmanship = 0.5;   // PackageAirmanship
     bool night = false;
+    bool cloudy = false;
     bool poor_weather = false;
     // Targets of opportunity (roadmap B6, opportunity.hpp): the package's mission, how far the battery stands past the
     // faction's front (where its own troops are not), whether its free hunt is open there now (c2.free_hunt, by the
@@ -875,6 +879,9 @@ public:
                 ra.flight = cl.flight;
                 ra.index = k;
                 ra.role = fl.role;
+                ra.oblique_photo = fl.oblique_photo;
+                ra.image_link = fl.image_link;
+                ra.radar_photo = fl.radar_photo;
                 ra.aircraft = a->id;
                 ra.helicopter = a->helicopter;
                 ra.drone = a->drone;
@@ -1043,6 +1050,7 @@ public:
         m.jam = (!d.legacy_package_jamming || p.Has(FlightRole::Jammer)) ? tune.Get("attrition.jamming") : 0.0;
         m.airmanship = PackageAirmanship(p, c.Staff());
         m.night = p.part == DayPart::Night;
+        m.cloudy = c.WeatherNow() == Weather::Cloudy;
         m.poor_weather = c.WeatherNow() == Weather::Poor;
         m.mission = p.kind;
         // From the line of contact (the ground war moves it, F3.3; at zero offsets the front's line to the bit).

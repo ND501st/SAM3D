@@ -669,3 +669,7 @@ The [BMP and Marder comparison notes](scenery/PORTRAITS.md) cover the eleven vie
 New [exterior studies](scenery/PORTRAITS.md) for nine entries use the twenty-one image cameras in `tools/traces/line_views.json`. See `out/Fleet/Portraits/index.html` for the full image comparisons and engine pairs. Thirteen shared studies and eight surface-only entries remain outside this individual series.
 
 See the [latest exterior review](scenery/CRESTS.md) for nine upper contour refinements, thirteen individual vehicle bodies and eight covered scenery studies. Open out/Fleet/Crests/index.html to compare the immediate previous version against the new version in Blender and Unreal.
+
+## Reconnaissance profiles
+
+See [aircraft reconnaissance](research/AIRCRAFT_RECCE.md). The planner compares close and oblique passes. The campaign and mission bridge share exposure rules. Keep legacy_recce_actions separate from the jamming boundary when combining save changes. Rebuild the viewer exporter before recording new campaigns.

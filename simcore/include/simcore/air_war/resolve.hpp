@@ -696,7 +696,7 @@ private:
             }
             if (fl.role == FlightRole::Recce) {
                 const bool hold = tune.Get("intel.recce_home") >= 1.0 && oi < run.photos.size();
-                Photograph(fl, *a, p.part, hold ? run.photos[oi] : out.recce_seen);
+                Photograph(fl, *a, p.part, fl.image_link ? out.image_reports : hold ? run.photos[oi] : out.recce_seen);
             }
             fl.released = true;
         }
@@ -739,7 +739,7 @@ private:
         const WeaponDef* planned = fl.weapon.empty() ? nullptr : d.Weapon(fl.weapon);
         const bool rockets = planned != nullptr && planned->kind == "rockets" && planned->pass.present && fl.released;
         const double reach = tune.Get("logistics.search_m");
-        const double find = ColumnFindChance(p.part, c.weather, a.night, tune) * tune.Get("opportunity.a0_find_scale") * a.opportunity_ease;
+        const double find = GroundSearchChance(d, a, fl.role, p.part, c.weather) * tune.Get("opportunity.a0_find_scale") * a.opportunity_ease;
         const FrontDef* front = d.theatre.FrontFor(d.faction.front);
         const std::uint64_t pkey = static_cast<std::uint64_t>(p.id) * 64u + oi;
         for (std::size_t i = 0; i < d.theatre.objects.size(); ++i) {
@@ -853,7 +853,7 @@ private:
     bool FindColumn(Package& p, Flight& fl, std::size_t fi, const AircraftType& a, PackageOutcome& out, double t_h) {
         const AirWarData& d = *c_->data;
         const double reach = d.tuning.Get("logistics.search_m");
-        const double find = ColumnFindChance(p.part, c_->weather, a.night, d.tuning);
+        const double find = GroundSearchChance(d, a, fl.role, p.part, c_->weather);
         std::vector<std::pair<double, std::size_t>> on_road;
         for (std::size_t i = 0; i < d.theatre.objects.size(); ++i) {
             const ObjectState& st = (*c_->truth)[i];
@@ -1063,18 +1063,16 @@ private:
 
     void Photograph(const Flight& fl, const AircraftType& a, DayPart part, std::vector<std::string>& seen) {
         const AirWarData& d = *c_->data;
-        const double corridor = d.tuning.Get("intel.recce_corridor_m");
-        const double dark = RecceNightFactor(part == DayPart::Night, a, d.tuning);
+        const auto camera = MissionCamera(d, a, fl.radar_photo);
+        const double light = ImageLight(d, a, fl.oblique_photo, fl.radar_photo, part, c_->weather);
         for (std::size_t i = 0; i < d.theatre.objects.size(); ++i) {
             const TheatreObject& o = d.theatre.objects[i];
             const ObjectState& st = (*c_->truth)[i];
-            double best = 1e18;
-            for (std::size_t s = 0; s + 1 < fl.route.size(); ++s) best = std::min(best, SegmentDistance2d(st.pos, fl.route[s].pos, fl.route[s + 1].pos));
-            if (best > corridor) continue;
-            double pd = a.recce_quality * (1.0 - best / corridor * 0.5);
+            const double score = RoutePhotoScore(camera, fl, st.pos, part == DayPart::Night, c_->weather, d.legacy_recce);
+            if (score < 0.0) continue;
+            double pd = a.recce_quality * score;
             if (o.player && c_->posture->nets) pd *= 0.6;
-            if (c_->weather == Weather::Poor) pd *= 0.4;
-            pd *= dark*st.SeenShare();
+            pd *= light * st.SeenShare();
             if (R().Chance(pd)) seen.push_back(o.id);
         }
     }
