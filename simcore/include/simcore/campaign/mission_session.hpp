@@ -654,6 +654,28 @@ public:
         return true;
     }
 
+    // Resolve a layout member by model and ordinal in the campaign manifest.
+    // The runner owns deployed locations and the player battery.
+    bool SiteMemberDrive(const std::string& site,const std::string& model,int ordinal,Vec3& at,double& heading) const {
+        if (!campaign_ || !runner_) return false;
+        const int idx=campaign_->Data().theatre.IndexOf(site);
+        if (idx<0 || idx==campaign_->PlayerIndex()) return false;
+        const auto index=static_cast<std::size_t>(idx);
+        const double h=h0_+runner_->Time()/3600.;
+        const auto* trip=campaign_->RoadTrip(index,h);
+        if (!trip || h<trip->depart_h || h>=trip->arrive_h) return false;
+        const auto& parts=campaign_->Truth()[index].equipment.parts;
+        for (std::size_t k=0;k<parts.size();++k) {
+            if (parts[k].model!=model || ordinal--!=0) continue;
+            const auto point=[&](double t){return FromTheatre(trip->MemberAt(t,k,parts.size()));};
+            at=point(h);
+            const auto delta=point(h+1./3600.)-point(h-1./3600.);
+            if (delta.HorizontalLength()>.01) heading=RadToDeg(std::atan2(delta.x,delta.y));
+            return true;
+        }
+        return false;
+    }
+
     bool EngineerTruck(std::size_t team, Vec3& at, double& heading) const {
         if (!campaign_ || !runner_ || team >= campaign_->Rebuilding().Teams().size()) return false;
         const auto& job = campaign_->Rebuilding().Teams()[team];

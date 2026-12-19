@@ -89,7 +89,7 @@ struct Flight {
         }
         return MemberPoint(route.size()-1, slot);
     }
-    int RecordAircraft(bool destroyed, bool damaged_first = false) {
+    int RecordAircraft(bool destroyed, bool damaged_first = false,int selected=0) {
         if (count <= 0) return 0;
         if (members.empty()) {
             members.resize(static_cast<std::size_t>(count));
@@ -98,7 +98,7 @@ struct Flight {
         }
         for (int pass = 0; pass < (destroyed ? 2 : 1); ++pass) {
             const int wanted = damaged_first ? 1 - pass : pass;
-            for (std::size_t i = 0; i < members.size(); ++i) if (members[i] == wanted) {
+            for (std::size_t i = 0; i < members.size(); ++i) if ((!selected || selected==static_cast<int>(i+1)) && members[i] == wanted) {
                 if (wanted == 1) --damaged;
                 members[i] = destroyed ? 2 : 1;
                 if (!destroyed) ++damaged;
@@ -325,8 +325,8 @@ struct PackageOutcome {
         }
         return slot;
     }
-    int LoseAircraft(Flight& flight, int fi, bool damaged_first = false) {
-        const int slot = flight.RecordAircraft(true, damaged_first);
+    int LoseAircraft(Flight& flight, int fi, bool damaged_first = false,int member=0) {
+        const int slot = flight.RecordAircraft(true, damaged_first,member);
         for (auto it = damaged_list.begin(); slot && it != damaged_list.end(); ++it) {
             if (it->flight == fi && it->slot == slot) {
                 damaged_list.erase(it);

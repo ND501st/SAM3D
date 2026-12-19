@@ -1351,6 +1351,8 @@ private:
         rc.review = review_.get();
         if (supply_.Rear().On()) rc.rear = &supply_.Rear();
         if (data_.continuous_duty && rc.rear) {
+            rc.position=[this](std::size_t tail){return flights_.Position(tail);};
+            rc.remaining=[this](std::size_t tail){return flights_.Remaining(tail);};
             rc.patrol=[this](const Vec3& at,int id){return flights_.Offer(supply_.Rear(),at,id);};
             rc.engage=[this](const ScrambleOffer& offer,const AbstractFightResult& fight,double h){
                 flights_.Engage(supply_.Rear(),offer,fight,h,review_.get());
@@ -2085,6 +2087,18 @@ private:
                 const double due = a.run.Next(packages_[static_cast<std::size_t>(a.package)]);
                 if (due < when || (!first && due == when)) { first = &a; when = due; }
             }
+            if (data_.continuous_duty && data_.recurrent_air && data_.reactive_flights && data_.field_perception &&
+                data_.sector_reports && supply_.Rear().On() && !airborne_.empty() && flights_.NextScan()<=when) {
+                const double scan=flights_.NextScan();
+                flights_.Terrain(RouteGroundPtr());
+                FlyUntil(scan);
+                auto context=Context();
+                for (auto& group:airborne_) {
+                    context.weather=group.weather;
+                    flights_.React(packages_[static_cast<std::size_t>(group.package)],group.run,context,scan);
+                }
+                continue;
+            }
             if (!first) break;
             FlyUntil(when);
             ResolveContext rc = Context();
@@ -2634,6 +2648,7 @@ private:
             return false;
         }
         ground_on_ = true;
+        ground_war_.ScheduledRelief(data_.routine_relief && data_.ground_vehicles);
         if (data_.ground_vehicles) ground_war_.StartVehicles(front_line_,data_.dispersed_fleets);
         // The air war follows the units (F3.7): the tied troops at their homes and whole, what the enemy can overrun (ours
         // at home), NATO's FSCL as first drawn.

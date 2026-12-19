@@ -59,6 +59,27 @@ function indexWeapons(raw){
     p.mode=p.points?'Sampled flight':pass?'Campaign engagement':'Reconstructed flight';
     Object.assign(p,{weapon,label:weapon||family,event:e,source:e[3],target:e[6],from:point,to:aim,start:t,
       stop:p.points?p.stop:pass?t:Math.max(t,end)});
+    // Strategic fights resolve at a tick. Reconstruct travel backwards from
+    // that timestamp using the logged mean speed and the actual shooter track.
+    // This changes no event, casualty or knowledge time.
+    if(pass&&family==='AAM'){
+      const speed=Number(e[5].match(/Mean speed ([\d.]+)/)?.[1]);
+      const source=raw.objects.get(p.source);
+      p.resolution=t;
+      p.outcome=e[4].endsWith(' · lethal')?'lethal':'no kill';
+      if(speed>0&&source){
+        let launch=t, origin=point, valid=true;
+        for(let i=0;i<12;i++){
+          launch=t-Math.round(Math.hypot(...aim.map((x,k)=>x-origin[k]))*1000/speed);
+          const a=sample(source,launch);
+          if(!a||a[3]==null||inactive(a)||isDead(a)){valid=false;break}
+          origin=a.slice(3,6);
+        }
+        if(valid&&launch<t&&t-launch<180000){
+          p.from=origin;p.start=launch;p.mode='Estimated path · resolved at campaign tick';
+        }
+      }
+    }
     pathLink(e,p);
     if(!pass)addTo(open,k,p);
   }
@@ -174,7 +195,8 @@ function weaponDetails(box,o,e){
   let p=e?.path||o?.path;
   if(!p&&o){
     const shots=recording.byWeapon.get(o.id);
-    p=shots?.findLast(q=>q.start<=now&&q.stop>=now-(log.scene?25000:300000)&&pathVisible(q));
+    p=shots?.find(q=>q.resolution===now&&q.outcome==='lethal'&&q.target===o.id&&pathVisible(q))||
+      shots?.findLast(q=>q.start<=now&&q.stop>=now-(log.scene?25000:300000)&&pathVisible(q));
   }
   if(!p||!pathVisible(p))return;
   const row=el('div',box,null,'observed weapon');
@@ -182,11 +204,18 @@ function weaponDetails(box,o,e){
   const source=log.objects.get(p.source)?.name;
   const target=(!p.event&&p.finish?.[1]>now)?'':log.objects.get(p.target)?.name;
   if(source||target)el('small',row,[source,target].filter(Boolean).join(' → '));
+  if(p.family==='AAM'&&p.resolution!=null){
+    el('small',row,'Resolved '+clock(p.resolution,false,true)+' · '+p.outcome);
+    for(const [label,id] of [['Shooter',p.source],['Target',p.target]]){
+      if(id&&log.objects.has(id))button(row,label,()=>{pinAsset(id===p.source?p.target:p.source);inspect(id,null,false);frameWeapon(p);seek(now,true)});
+    }
+  }
   if(p.points)el('small',row,p.points.length+' recorded positions');
   const run=p.stop>p.start;
   if(run)el('div',row,clock(p.start,false,true)+'  –  '+clock(p.stop,false,true)+
     (p.finish&&p.finish[1]<=now?'  ·  '+p.outcome:''));
-  if(!p.points)el('small',row,run?'Estimated between recorded endpoints.':'Simultaneous endpoints. Flight time unavailable.');
+  if(p.resolution!=null&&run)el('small',row,'Launch time estimated from speed and recorded positions.');
+  else if(!p.points)el('small',row,run?'Estimated between recorded endpoints.':'Simultaneous endpoints. Flight time unavailable.');
   if(run&&now<p.stop)button(row,'Whole path',()=>inspectWeapon(p));
   button(row,'Fit path',()=>{frameWeapon(p);current=null;seek(now)});
   if(run)button(row,'Replay at 1×',()=>{

@@ -43,6 +43,7 @@ struct PackageRun;
 struct ReviewObserver {
     virtual ~ReviewObserver() = default;
     virtual void SupportDecision(double,const std::string&,const std::string&,double,bool,const Vec3&) {}
+    virtual void AirDecision(double,const std::string&,const Vec3&,const std::string&,const std::string&) {}
     virtual void VehicleChanged(const groundwar::GroundWar&,const std::string&,double) {}
     virtual void SupportImpact(double,const std::string&,const std::string&,const Vec3&,bool) {}
     virtual void VisualContact(double,const command::VisualReport&,bool) {}
@@ -74,6 +75,8 @@ struct ResolveContext {
     ReviewObserver* review = nullptr;
     RearServices* rear = nullptr;
     std::function<ScrambleOffer(const Vec3&,int)> patrol;
+    std::function<FightLoad(std::size_t)> remaining;
+    std::function<Vec3(std::size_t)> position;
     std::function<void(const ScrambleOffer&,const AbstractFightResult&,double)> engage;
     const AirWarData* data = nullptr;
     std::vector<ObjectState>* truth = nullptr;  // parallel to data->theatre.objects
@@ -251,9 +254,12 @@ struct PackageRun {
     double nerve = 0.5;
     int package_size = 1;
     bool begun = false;
-    // The air battle (roadmap B8, air_fight.hpp): fought once, when the first strike flight reaches its fighter leg; the
-    // strike flights it sent home and those that threw their stores off.
-    bool fought = false;
+    // The old leg gate is retained only for replay. New runs retain encounter state.
+    bool fought = false; // historical replay only
+    FightStores stores;
+    std::map<std::size_t,double> warned_until, next_turn;
+    double next_fight_h=-1.;
+    unsigned encounters=0;
     std::vector<bool> fight_home;
     std::vector<bool> fight_jettisoned;
 
@@ -446,6 +452,12 @@ public:
     }
 
     // Walk every leg that ends by `t_h`, in the order of time (a tie: the flights' order over the target).
+    void Encounter(Package& p,ResolveContext& c,PackageRun& run,double h,const Vec3& at) {
+        if (h<run.next_fight_h || !c.patrol || c.patrol(at,p.id).aircraft.empty()) return;
+        c_=&c;run_=&run;
+        run.next_fight_h=h+90./3600.;
+        AirBattle(p,h,at);
+    }
     void StepTo(Package& p, ResolveContext& c, PackageRun& run, double t_h) {
         c_ = &c;
         run_ = &run;
@@ -622,10 +634,31 @@ private:
         }
         std::vector<int> alive(p.flights.size(), 0);
         for (std::size_t fi = 0; fi < p.flights.size(); ++fi) alive[fi] = std::max(0, p.flights[fi].count - p.flights[fi].lost);
-        Rng fork = R().Fork(0xB8F16B47ull ^ static_cast<std::uint64_t>(p.id));
+        const bool recurrent=d.recurrent_air && d.reactive_flights && d.sector_reports && d.field_perception && c.patrol;
+        if (recurrent) {
+            setup.remaining=&run.stores;
+            if (c.position) for (auto tail:offer.aircraft) setup.tails.emplace_back("tail/"+std::to_string(tail+1),c.position(tail));
+            if (c.remaining) for (auto tail:offer.aircraft) setup.friendly.push_back(c.remaining(tail));
+            setup.warned.resize(alive.size());
+            for (std::size_t fi=0;fi<alive.size();++fi) {
+                const auto& fl=p.flights[fi];
+                if (run.FlightDone(p,fi) || fl.aborted || run.fight_home[fi] || fl.route.empty() ||
+                    t_h<fl.route.front().t_h || t_h>fl.route.back().t_h ||
+                    Dist2d(PackageRun::PlaceOf(fl,t_h),where)>30000.) alive[fi]=0;
+                setup.warned[fi]=run.warned_until.count(fi) && run.warned_until.at(fi)>=t_h;
+            }
+        }
+        const auto sequence=recurrent?++run.encounters:0u;
+        Rng fork = R().Fork(0xB8F16B47ull ^ static_cast<std::uint64_t>(p.id) ^ (static_cast<std::uint64_t>(sequence)<<32));
         const std::uint64_t seed = fork.Next();
         const AbstractFightResult res = fight.Resolve(p, alive, setup, seed);
         if (c.rear) {
+            if (recurrent && !res.casualties.empty()) {
+                const auto before=offer.aircraft;
+                offer.aircraft.clear();
+                for (auto i:res.casualties) offer.aircraft.push_back(before[static_cast<std::size_t>(i)]);
+                for (auto tail:before) if (std::find(offer.aircraft.begin(),offer.aircraft.end(),tail)==offer.aircraft.end()) offer.aircraft.push_back(tail);
+            }
             if (c.engage) c.engage(offer,res,t_h);
             else c.rear->Fly(offer, res.dispatched, static_cast<int>(res.ours_lost.size()), res.found, t_h);
             if (c.review) c.review->Intercept(p, *c.rear, offer, res, where, t_h);
@@ -644,7 +677,7 @@ private:
             lr.where = PackageRun::PlaceOf(fl, t_h);
             lr.officer = fl.officer >= 0 && fl.lost == 0;
             lr.captured = more.Chance(0.5);
-            lr.slot = out.LoseAircraft(fl, lr.flight);
+            lr.slot = out.LoseAircraft(fl, lr.flight,false,l.slot);
             lr.when_h = t_h;
             lr.where = fl.MemberAt(t_h, lr.slot);
             out.losses.push_back(lr);
@@ -660,6 +693,7 @@ private:
             out.aborted_flights.push_back(fi);
         }
         for (const int fi : res.jettisoned) {
+            if (run.fight_jettisoned[static_cast<std::size_t>(fi)]) continue;
             run.fight_jettisoned[static_cast<std::size_t>(fi)] = true;
             out.jettisoned_flights.push_back(fi);
         }
@@ -868,7 +902,7 @@ private:
         // Legacy runs use a fixed leg. Continuous patrols retain the package
         // opportunity until a responding pair is in range at a main leg.
         const bool reactive=c.patrol && c.data->reactive_flights && c.data->field_perception && c.data->sector_reports;
-        if (front != nullptr && main && alive>0 && !run.fought &&
+        if (!(reactive && c.data->recurrent_air) && front != nullptr && main && alive>0 && !run.fought &&
             (reactive ? !c.patrol(r1.pos,p.id).aircraft.empty() : static_cast<int>(si)==fighter_leg)) {
             run.fought = true;
             AirBattle(p, r1.t_h, r1.pos);

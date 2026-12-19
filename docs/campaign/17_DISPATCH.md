@@ -18,7 +18,15 @@ Named equipment from the order of battle has stable IDs. UnitMove computes indiv
 
 New reactive campaigns use an elongated patrol with tangent turns. The campaign aligns patrols with the sector and the live waypoint generator uses the inbound direction. Old saves lacking reactive_flights retain the previous route. The strategic model checks individual friendly tails on its 30-second clock. It considers forward aspect, weather, light, doctrine skill, vertical separation and the type and service-year sensor table. A local cue changes the observing pilot's task without automatically publishing a sector report. Loss of contact can return a patrol to station. Close visual contact can interrupt a support pass. The existing ground-control path remains separate.
 
-A package can now meet a responding pair on different main route legs. The strategic resolver still adjudicates at most one battle per package. This leaves short encounters between samples, independent opponent reactions and repeated engagements unresolved. Live AirFightSession retains its own sensing and weapons simulation. Future work includes matching the two clocks, terrain occlusion, contrails and ground effects, individual crew perks, cooperative tactics and formal transfers. Check replay parity with and without a recorder.
+Fresh campaigns enable recurrent_air. Older saves without that flag keep their legacy resolution. Strategic scans interleave with route steps. The opponent assesses at flight level and Pannonia at tail level. The picture includes visual and radar cues, masking, contrails and available reports. A responding pair can meet the same package again after 90 seconds. Survivors carry their remaining stores. Tests in test_air_fight cover a distant escort and exhausted stores.
+
+A strategic encounter still resolves in a single tick. Range checks use participating aircraft positions in three dimensions. AAM records identify the shooter and target and store both positions at resolution. The review estimates flight time backwards using mean speed and draws an interpolated path. It cannot recover the launch time, guidance history or a missing historical shooter. Legacy package attribution is a lead for inspection only. Live AirFightSession has its own simulation.
+
+## Reading a recording
+
+The inspector shows millisecond timestamps and distinguishes sampled positions from interpolation. Coordinates retain six decimal places in the recording. This precision describes the model, not independent telemetry. Strategic ground frames can be an hour apart. Named travelling components use the ten-second estimates described above, including corresponding route offsets in the Unreal director. Fresh campaigns also allow routine regimental relief based on command and unit condition. The review records changes of intent and encounters. Internal evaluations between events are not a decision transcript.
+
+Use audit.py on both samlogs and ground.cjs on the combined review with the original Dispatch NATO recording included. Check the air layer, shooter and target navigation, rewind, repeated encounters and equipment separation. Remaining limits include contacts between scans, paired response requirements, abstract missile timing, independent pilot tactics, crew perks and formal transfers.
 
 ## Evidence and estimates
 

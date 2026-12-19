@@ -159,6 +159,71 @@ SC_TEST("air fight B8: the abstract fight is the same for the same seed, and its
     SC_EXPECT(found > 50 && found < 110);
 }
 
+SC_TEST("air fight: mapped aircraft cannot shoot across the theatre or lose one tail twice") {
+    const auto d=LoadWar("nato");
+    Package p;
+    p.id=14;
+    p.flights={MakeFlight(FlightRole::Sweep,"f15c",2,Profile::Medium),
+               MakeFlight(FlightRole::Strike,"f16a",2,Profile::Medium)};
+    for(auto& f:p.flights) f.route={{{0.,0.,0.},4000.,0.,"entry"},{{0.,0.,0.},4000.,1.,"exit"}};
+    const AbstractAirFight fight(d);
+    auto setup=Day(1.);
+    setup.on_station=true;
+    setup.fit="mig21mf";setup.available=2;setup.regiment="fighter_rgt_1";
+    setup.warned={true,true};
+    int shots=0;
+    for (double distance:{108000.,2000.}) for (unsigned seed=1;seed<=200;++seed) {
+        FightStores stores;
+        setup.remaining=&stores;
+        setup.tails={{"tail/5",{distance,0.,4000.}},{"tail/6",{distance,300.,4000.}}};
+        const auto result=fight.Resolve(p,{2,2},setup,seed);
+        SC_EXPECT(result.ours_lost.size()==result.casualties.size());
+        SC_EXPECT(std::set<int>(result.casualties.begin(),result.casualties.end()).size()==result.casualties.size());
+        SC_EXPECT(static_cast<int>(result.rounds.size())==result.shots);
+        if (distance>100000.) SC_EXPECT(result.shots==0);
+        shots+=result.shots;
+        std::set<std::string> down;
+        for (const auto& shot:result.rounds) {
+            SC_EXPECT(!shot.shooter.empty() && !shot.target.empty());
+            if (shot.lethal) SC_EXPECT(down.insert(shot.target).second);
+        }
+        SC_EXPECT(down.size()==result.ours_lost.size()+result.enemy_lost.size());
+    }
+    SC_EXPECT(shots>0);
+}
+
+SC_TEST("air fight: repeat contacts do not refill either side") {
+    const auto d=LoadWar("nato");
+    Package p;
+    p.flights={MakeFlight(FlightRole::Sweep,"f15c",2,Profile::Medium)};
+    const AbstractAirFight fight(d);
+    auto setup=Day(1.);
+    setup.on_station=true;
+    setup.fit="mig21mf";
+    setup.available=2;
+    setup.regiment="fighter_rgt_1";
+    setup.warned={true};
+    FightStores stores;
+    setup.remaining=&stores;
+    const auto empty=[&](const std::string& type,bool ours) {
+        FightLoad load;
+        load.missiles.resize(d.air_combat.LoadOutFor(type,d.theatre.year,ours).aams.size());
+        return load;
+    };
+    setup.friendly.assign(2,empty(setup.fit,true));
+    stores[0].assign(2,empty("f15c",false));
+    int contacts=0;
+    for (unsigned seed=1;seed<=30;++seed) {
+        const auto result=fight.Resolve(p,{2},setup,seed);
+        if (!result.found) continue;
+        ++contacts;
+        SC_EXPECT(result.shots==0 && result.enemy_lost.empty() && result.ours_lost.empty());
+        SC_EXPECT(result.survivors.size()==2 && stores[0].size()==2);
+        setup.friendly=result.survivors;
+    }
+    SC_EXPECT(contacts>1);
+}
+
 SC_TEST("air fight B8: exchange ratios by the period: NATO's F-15s far ahead of our MiG-21s, the Pact's MiG-23MLs ahead but less") {
     const AirWarData nato = LoadWar("nato");
     const AirWarData wp = LoadWar("warsaw_pact");

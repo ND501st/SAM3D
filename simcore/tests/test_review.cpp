@@ -330,6 +330,7 @@ SC_TEST("Continuous friendly duty uses the same roster with and without recordin
     }
     auto copy=std::make_unique<AirCampaign>();
     SC_EXPECT(LoadCampaignJson(saved,data,*copy,&error));
+    SC_EXPECT(copy->Data().recurrent_air && copy->Data().routine_relief);
     SC_EXPECT(copy->Data().continuous_duty && copy->Data().sector_reports && copy->Data().field_perception && copy->Data().visual_errors);
     for (auto* game:{campaign.get(),copy.get()}) {
         while (game->Advance(8.)) game->SkipPlayerMission();

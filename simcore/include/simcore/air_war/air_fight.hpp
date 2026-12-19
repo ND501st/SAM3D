@@ -88,7 +88,17 @@ inline std::vector<double> SpreadFighterCover(double front, const std::vector<do
 }
 
 // What the fight knows of the package's day.
+// Surviving members carry their remaining load into later contacts.
+struct FightLoad {
+    std::vector<int> missiles;
+    double gun_s=0.;
+};
+using FightStores=std::map<int,std::vector<FightLoad>>;
 struct AbstractFightSetup {
+    FightStores* remaining=nullptr;
+    std::vector<FightLoad> friendly;
+    std::vector<std::pair<std::string,Vec3>> tails;
+    std::vector<bool> warned;
     const std::vector<ObjectState>* fields = nullptr;
     Vec3 sector;  // representative receiver for ground control in this abstract fight
     double fight_h = 0.0;
@@ -103,6 +113,15 @@ struct AbstractFightSetup {
 };
 
 struct AbstractFightResult {
+    struct Shot {
+        std::string shooter,target,weapon;
+        Vec3 from,to;
+        double mean_mps;
+        bool lethal=false;
+    };
+    std::vector<Shot> rounds;
+    std::vector<int> casualties;
+    std::vector<FightLoad> survivors;
     int dispatched = 0;
     bool attempted = false;  // our fighters were sent
     bool found = false;      // ... and found the package
@@ -114,6 +133,7 @@ struct AbstractFightResult {
         int flight = -1;
         std::string by;  // our regiment
         std::string cause;
+        int slot=0;
     };
     std::vector<std::string> our_loss_causes;  // debrief in ours_lost order
     std::vector<Loss> enemy_lost;        // one per aircraft
@@ -242,9 +262,24 @@ public:
                 x.type = s.fit;
                 x.regiment = s.regiment;
             }
+            x.slot=i;
+            if (static_cast<std::size_t>(i)<s.tails.size()) {
+                x.id=s.tails[i].first;
+                x.position=s.tails[i].second;
+            }
             Arm(x, true);
+            if (s.remaining) {
+                x.gun_s=x.gun?x.gun->firing_s:0.;
+                if (static_cast<std::size_t>(i)<s.friendly.size()) ApplyLoad(x,s.friendly[static_cast<std::size_t>(i)]);
+            }
             ours.push_back(x);
         }
+        const auto remember=[&](){
+            if (!s.remaining) return;
+            out.survivors.clear();
+            for (const auto& x:ours) if (!x.down) out.survivors.push_back(LoadOf(x));
+        };
+        remember();
         // Our GCI jammed: a green pilot who loses his controller does as his doctrine says (goes home), and the surprise
         // is gone.
         // There is no individual GCI site in this fight. Estimate loss of the search picture
@@ -295,7 +330,7 @@ public:
             for (std::size_t fi = 0; fi < p.flights.size(); ++fi) {
                 const Flight& fl = p.flights[fi];
                 if (fl.role != role || fi >= alive.size() || alive[fi] <= 0 || !Armed(fl.aircraft, false)) continue;
-                if (!r.Chance(MeetChance(role, s))) continue;
+                if (s.remaining ? (fi>=s.warned.size() || !s.warned[fi]) : !r.Chance(MeetChance(role, s))) continue;
                 out.met_cover = true;
                 std::vector<Fighter> them;
                 for (int k = 0; k < alive[fi]; ++k) {
@@ -303,6 +338,8 @@ public:
                     x.type = fl.aircraft;
                     x.flight = static_cast<int>(fi);
                     Arm(x, false);
+                    Locate(x,p,s,k);
+                    Restore(x,s,k);
                     them.push_back(x);
                 }
                 // A leader who commits himself needs the odds (NATO 0.5); a controller commits his.
@@ -310,16 +347,18 @@ public:
                     out.notes.push_back(std::string(FlightRoleName(role)) + " " + fl.callsign + " did not commit");
                     continue;
                 }
-                const bool them_first = r.Chance(seen) && !surprise;
+                const bool them_first = s.remaining ? s.warned[fi] : r.Chance(seen) && !surprise;
                 const bool them_cleared = theirs_ != nullptr &&
                                           (theirs_->roe == "cleared_bvr" || (theirs_->roe == "vid" && r.Chance(s.awacs)) ||
                                            (theirs_->roe == "controller" && r.Chance(f_->a0_surprise_gci)));
                 Fight(ours, them, ours_cleared, them_cleared, surprise ? 1 : (them_first ? -1 : 0), false, seed, shooter_key, r, out);
+                remember();
+                Store(them,s);
                 for (const Fighter& x : them) {
-                    if (!x.alive && x.down) out.enemy_lost.push_back({x.flight, x.killed_by, x.cause});
+                    if (!x.alive && x.down) out.enemy_lost.push_back({x.flight, x.killed_by, x.cause,x.slot});
                 }
                 for (const Fighter& x : ours) {
-                    if (!x.alive && x.down && !x.counted) { out.ours_lost.push_back(x.regiment); out.our_loss_causes.push_back(x.cause); }
+                    if (!x.alive && x.down && !x.counted) { out.ours_lost.push_back(x.regiment); out.casualties.push_back(x.slot);out.our_loss_causes.push_back(x.cause); }
                 }
                 for (Fighter& x : ours) x.counted = x.counted || x.down;
                 out.notes.push_back(std::string("our fighters met its ") + FlightRoleName(role) + " " + fl.callsign);
@@ -341,6 +380,8 @@ public:
                 x.flight = static_cast<int>(fi);
                 x.striker = true;
                 Arm(x, false);
+                Locate(x,p,s,k);
+                Restore(x,s,k);
                 const AircraftType* a = d_->faction.Aircraft(fl.aircraft);
                 x.low = fl.profile == Profile::Low || (a != nullptr && a->helicopter);
                 strikers.push_back(x);
@@ -348,19 +389,23 @@ public:
         }
         if (strikers.empty()) return out;
         out.reached = true;
-        const bool aware = r.Chance(seen);
+        const bool aware = s.remaining ? std::any_of(strikers.begin(),strikers.end(),[&](const Fighter& x){
+            return s.warned[static_cast<std::size_t>(x.flight)];
+        }) : r.Chance(seen);
         Fight(ours, strikers, ours_cleared, false, surprise || !aware ? 1 : 0, true, seed, shooter_key, r, out);
+        remember();
+        Store(strikers,s);
         for (const Fighter& x : strikers) {
-            if (!x.alive && x.down) out.enemy_lost.push_back({x.flight, x.killed_by, x.cause});
+            if (!x.alive && x.down) out.enemy_lost.push_back({x.flight, x.killed_by, x.cause,x.slot});
         }
         for (const Fighter& x : ours) {
-            if (!x.alive && x.down && !x.counted) { out.ours_lost.push_back(x.regiment); out.our_loss_causes.push_back(x.cause); }
+            if (!x.alive && x.down && !x.counted) { out.ours_lost.push_back(x.regiment); out.casualties.push_back(x.slot);out.our_loss_causes.push_back(x.cause); }
         }
         // The strikers' answer, flight by flight (04_REACTIONS.md section 8): those shot at or that saw the attack.
         if (theirs_ != nullptr) {
             for (std::size_t fi = 0; fi < p.flights.size(); ++fi) {
                 if (!IsMain(p.flights[fi].role) || fi >= alive.size() || alive[fi] <= 0) continue;
-                bool attacked = aware;
+                bool attacked = s.remaining ? s.warned[fi] : aware;
                 int left = 0;
                 for (const Fighter& x : strikers) {
                     if (x.flight != static_cast<int>(fi)) continue;
@@ -452,7 +497,53 @@ private:
         std::string killed_by, last_weapon, cause;
         std::vector<std::pair<const AamDef*, int>> aams;
         const AirGunDef* gun = nullptr;
+        double gun_s=-1.;
+        int slot=0;
+        std::string id;
+        Vec3 position{};
+        double missile_speed=0.;
+        std::size_t last_round=0;
     };
+    static void Locate(Fighter& x,const Package& p,const AbstractFightSetup& s,int k) {
+        if (s.tails.empty()) return;
+        const auto& fl=p.flights[static_cast<std::size_t>(x.flight)];
+        for (int slot=1;slot<=fl.count;++slot) {
+            if (static_cast<std::size_t>(slot)>fl.members.size()?slot<=fl.lost:fl.members[static_cast<std::size_t>(slot-1)]==2) continue;
+            if (k--!=0) continue;
+            x.slot=slot;
+            x.position=fl.MemberAt(s.fight_h,slot);
+            x.id="raid/"+std::to_string(p.id)+"/"+std::to_string(x.flight+1)+"/member/"+std::to_string(slot);
+            break;
+        }
+    }
+    static void Restore(Fighter& x,const AbstractFightSetup& s,int k) {
+        if (!s.remaining) return;
+        x.gun_s=x.gun?x.gun->firing_s:0.;
+        auto& loads=(*s.remaining)[x.flight];
+        if (loads.empty()) return;
+        if (static_cast<std::size_t>(k)>=loads.size()) {x.aams.clear();x.gun=nullptr;x.gun_s=0.;return;}
+        ApplyLoad(x,loads[static_cast<std::size_t>(k)]);
+    }
+    static FightLoad LoadOf(const Fighter& x) {
+        FightLoad load;
+        load.gun_s=x.gun_s;
+        for (const auto& m:x.aams) load.missiles.push_back(m.second);
+        return load;
+    }
+    static void ApplyLoad(Fighter& x,const FightLoad& prior) {
+        if (prior.gun_s<0.) return;
+        if (prior.missiles.size()!=x.aams.size()) {x.aams.clear();x.gun=nullptr;x.gun_s=0.;return;}
+        for (std::size_t i=0;i<x.aams.size();++i) x.aams[i].second=prior.missiles[i];
+        x.gun_s=prior.gun_s;
+        if (x.gun_s<=0.) x.gun=nullptr;
+    }
+    static void Store(const std::vector<Fighter>& side,const AbstractFightSetup& s) {
+        if (!s.remaining) return;
+        for (const auto& x:side) (*s.remaining)[x.flight].clear();
+        for (const auto& x:side) if (!x.down) {
+            (*s.remaining)[x.flight].push_back(LoadOf(x));
+        }
+    }
 
     bool Armed(const std::string& type, bool allied) const { return !ac_->LoadOutFor(type, d_->theatre.year, allied).Empty(); }
     void Arm(Fighter& x, bool allied) const {
@@ -485,6 +576,8 @@ private:
         Pilot pl;
         pl.skill = doc.skill;
         pl.stress = round == 1 ? 0.3 : 0.5;
+        const bool positioned=!s.id.empty() && !t.id.empty();
+        const double separation=(s.position-t.position).Length();
         const double alt = vs_strikers && t.low ? 1000.0 : 5000.0;
         for (std::size_t wi = 0; wi < doc.shot_order.size(); ++wi) {
             const std::string& w = doc.shot_order[wi];
@@ -493,9 +586,16 @@ private:
                 if (s.gun == nullptr || (round == 1 && !s.aams.empty())) continue;
                 GunPass gp;
                 gp.range_m = f_->a0_gun_m * std::exp(f_->a0_range_sigma * r.Normal());
+                if (positioned) gp.range_m=separation;
                 gp.window_s = r.Uniform(1.0, 3.0) * (rear ? 1.5 : 1.0);
                 gp.target_g = t.striker && !rear ? 2.0 : f_->break_g;
                 if (gp.range_m > s.gun->effective_m) continue;  // he judges it too far and closes
+                if (s.gun_s>=0.) {
+                    if (s.gun_s<=0.) continue;
+                    gp.window_s=std::min(gp.window_s,s.gun_s);
+                    s.gun_s-=gp.window_s;
+                }
+                s.missile_speed=0.;
                 s.last_weapon = s.gun->id;
                 kill = ResolveGunPass(*s.gun, c, gp, pl, seed, shooter, shot).kill;
                 return true;
@@ -517,6 +617,10 @@ private:
                 } else {
                     g.aspect_rad = r.Uniform() * pi;
                 }
+                if (positioned) {
+                    if (separation<m.first->min_m || separation>std::max(m.first->max_head_m,m.first->max_rear_m)) continue;
+                    g.range_m=separation;
+                }
                 g.off_boresight_rad = std::fabs(r.Normal()) * 0.15;
                 g.altitude_m = alt;
                 g.launch_g = bvr ? 1.5 : std::min(7.0, 1.0 - std::log(std::max(1e-9, r.Uniform())));
@@ -530,6 +634,8 @@ private:
                 }
                 const ShotGeometry believed = Believe(g, c, pl, m.first->guidance, seed, shooter, shot);
                 if (!PilotFires(*m.first, c, believed)) continue;
+                s.last_weapon=m.first->id;
+                s.missile_speed=m.first->mean_mps;
                 --m.second;
                 // S3: a fighter drags a radar round from beyond sight; a striker that saw the shot dispenses.
                 if (s3 && bvr && !t.striker && r.Chance(std::clamp(f_->a0_drag * target_skill, 0.0, 1.0))) {
@@ -588,15 +694,20 @@ private:
                     if (!TakeShot(a[i], b[j], doc, round, cleared, rear, b_strikers, seed, key, r, kill, bdoc != nullptr ? bdoc->skill : 0.5, out)) {
                         continue;
                     }
+                    if (!a[i].id.empty() && !b[j].id.empty()) {
+                        a[i].last_round=out.rounds.size();
+                        out.rounds.push_back({a[i].id,b[j].id,a[i].last_weapon,a[i].position,b[j].position,a[i].missile_speed,false});
+                    }
                     ++out.shots;
                     b[j].shot_at = true;
                     if (kill) hits.push_back({i, j});
                 }
                 return hits;
             };
-            const auto apply = [](std::vector<Fighter>& a, std::vector<Fighter>& b, const std::vector<std::pair<std::size_t, std::size_t>>& hits) {
+            const auto apply = [&out](std::vector<Fighter>& a, std::vector<Fighter>& b, const std::vector<std::pair<std::size_t, std::size_t>>& hits) {
                 for (const auto& h : hits) {
                     if (!b[h.second].alive) continue;
+                    if (!a[h.first].id.empty() && !b[h.second].id.empty()) out.rounds[a[h.first].last_round].lethal=true;
                     b[h.second].alive = false;
                     b[h.second].down = true;
                     b[h.second].killed_by = a[h.first].regiment;

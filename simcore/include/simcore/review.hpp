@@ -60,6 +60,7 @@ class Recorder final : public Awareness {
     std::string line_;
     std::size_t calls_ = 0, desk_ = 0;
     std::map<std::string, std::string> systems_, cause_, attacker_, shot_;
+    std::map<std::string,std::string> air_killer_;
     using Endpoint = std::pair<std::string, const Vec3*>;
     static std::string End(const Endpoint& e) {
         return "[" + Quote(e.first) + "," + (e.second ? XYZ(*e.second) : "null,null,null") + "]";
@@ -420,7 +421,8 @@ class Recorder final : public Awareness {
             if (f.loss == Loss::Combat && shot_.count(id)) info += "\nShot down by " + shot_[id];
             if ((f.loss == Loss::Exposed || f.loss == Loss::Covered) && cause_.count(base))
                 info += "\nContributing strikes on field" + cause_[base];
-            if (known) Event(h, "kills", id, label + " lost · " + cause, info, raid.empty() ? base : raid, &position, cause);
+            const auto linked=f.loss==Loss::Combat && air_killer_.count(id)?air_killer_.at(id):raid.empty()?base:raid;
+            if (known) Event(h, "kills", id, label + " lost · " + cause, info, linked, &position, cause);
             old.lost = true;
         } else if (f.Flying()) {
             if (f.duty == Duty::Intercept && !at && old.duty == d) return;
@@ -515,11 +517,13 @@ class Recorder final : public Awareness {
         if (loss.when_h >= 0.0) h = loss.when_h;
         if (j < p.flights.size() && loss.slot > 0)
             Member(p, j, loss.slot, h, loss.where, "Lost", loss.by + (loss.captured ? "\nCrew captured" : ""));
+        const auto member=id+"/member/"+std::to_string(loss.slot);
+        const auto& source=loss.fighter && air_killer_.count(member)?air_killer_.at(member):loss.by;
         Event(h, "kills", id, "Aircraft lost · " + (j < p.flights.size() ? p.flights[j].aircraft : p.name),
               (loss.slot ? "Flight member " + std::to_string(loss.slot) + "\n" : "") +
               (loss.by.empty() ? "Unknown cause" : "Credited to " + loss.by) +
-              (loss.fighter && shot_.count(id) ? " · " + shot_[id] : systems_[loss.by].empty() ? "" : " · " + systems_[loss.by]) + std::string(loss.captured ? "\nCrew captured" : ""),
-              loss.by, &loss.where, loss.own_fire ? "friendly fire" : loss.fighter ? "fighter" : "air defence");
+              (loss.fighter && shot_.count(member) ? " · " + shot_[member] : loss.fighter && shot_.count(id) ? " · " + shot_[id] : systems_[loss.by].empty() ? "" : " · " + systems_[loss.by]) + std::string(loss.captured ? "\nCrew captured" : ""),
+              source, &loss.where, loss.own_fire ? "friendly fire" : loss.fighter ? "fighter" : "air defence");
     }
 
 public:
@@ -629,6 +633,9 @@ public:
         Event(h,"operations",pilot,friendly?"Friendly fire · CAS":"Ground support · CAS",
               "Forward elements · "+target+"\nCohesion reduced · see target history for damage",target,&at);
     }
+    void AirDecision(double h,const std::string& flight,const Vec3& at,const std::string& decision,const std::string& detail) override {
+        Event(h,"sorties",flight,decision,detail,{},&at);
+    }
     void VisualContact(double h,const command::VisualReport& v,bool relayed) override {
         if (closed_) return;
         const auto key=(relayed?"relay/":"eye/")+v.observer+"/"+v.subject;
@@ -684,6 +691,19 @@ public:
         std::size_t lost = 0;
         for (const auto& l : fight.enemy_lost) shot_[Element(p.id, static_cast<std::size_t>(l.flight))] = l.cause;
         if (closed_) return;
+        for (const auto& round:fight.rounds) {
+            if (round.lethal) {
+                air_killer_[round.target]=round.shooter;
+                shot_[round.target]=round.shooter+" · "+round.weapon;
+            }
+            const bool missile=round.mean_mps>0.;
+            const std::string detail="Fired by "+round.shooter+"\nTarget "+round.target+
+                "\nResolution at campaign tick · "+(round.lethal?"lethal":"no kill")+
+                (missile?"\nMean speed "+std::to_string(round.mean_mps):"");
+            Event(h,missile?"missiles":"weapons",round.shooter,round.weapon+(round.lethal?" · lethal":" · no kill"),
+                  detail,round.target,&round.from,missile?"AAM":"gun",
+                  missile?Quote("pass")+","+XYZ(round.from)+","+XYZ(round.to)+","+Quote(round.weapon):"");
+        }
         for (const auto& response : fight.responses) {
             if (response.flight < 0 || static_cast<std::size_t>(response.flight) >= p.flights.size()) continue;
             Event(h, "countermeasures", Element(p.id, static_cast<std::size_t>(response.flight)),

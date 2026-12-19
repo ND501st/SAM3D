@@ -195,6 +195,7 @@ private:
 		FVector2D Offset;
 		int32 View;
 		FString Model;
+		int32 ModelOrdinal = 0;
 	};
 	TArray<FSiteMember> SiteMembers;
 	TArray<FSimViewPlace> SiteViews;

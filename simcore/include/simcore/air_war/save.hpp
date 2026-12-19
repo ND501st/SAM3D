@@ -546,6 +546,8 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
     Put(root, "air_fight_mode", Num(c.Data().tuning.Get("air_fight.mode")));
     Put(root, "learning_mode", Num(c.Data().tuning.Get("learning.mode")));
     Put(root, "weather_mode", Num(c.Data().tuning.Get("weather.mode")));
+    Put(root,"routine_relief",Num(c.Data().routine_relief?1:0));
+    Put(root,"recurrent_air",Num(c.Data().recurrent_air?1:0));
     Put(root, "reactive_flights", Num(c.Data().reactive_flights ? 1 : 0));
     Put(root, "dispersed_fleets", Num(c.Data().dispersed_fleets ? 1 : 0));
     Put(root, "ground_vehicles", Num(c.Data().ground_vehicles ? 1 : 0));
@@ -884,6 +886,8 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
     data.tuning.values["learning.mode"] = learning_mode;
     data.tuning.values["weather.mode"] = weather_mode;
     data.tuning.values["radio.mode"] = radio_mode;
+    data.routine_relief=r.Number(root,"routine_relief",0.)>0.;
+    data.recurrent_air=r.Number(root,"recurrent_air",0.)>0.;
     data.reactive_flights = r.Number(root,"reactive_flights",0.)>0.;
     data.dispersed_fleets = r.Number(root, "dispersed_fleets", 0.) > 0.;
     data.ground_vehicles = r.Number(root, "ground_vehicles", 0.) > 0.;

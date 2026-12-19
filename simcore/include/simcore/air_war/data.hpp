@@ -3337,6 +3337,8 @@ struct AirWarData {
     ReactionTable reactions;  // the pilots' reactions and the countermeasure fits (S3: the strikers' flares and chaff at A0; empty: none)
     CounterC2Def counter_c2;  // our side against the enemy's command in the air (data/command/counter_c2.json, roadmap S2)
     AaaTable aaa;             // how the guns fire by range (data/gameplay/aaa.json): a played raid's guns shown (roadmap S4)
+    bool routine_relief = true;
+    bool recurrent_air = true;
     bool reactive_flights = true;
     bool dispersed_fleets = true;
     bool ground_vehicles = true; // per-hull campaign state

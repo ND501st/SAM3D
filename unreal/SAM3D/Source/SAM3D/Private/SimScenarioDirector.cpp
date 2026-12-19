@@ -719,13 +719,16 @@ void ASimScenarioDirector::DriveSites(USimWorldSubsystem* Sim)
 			SiteViews[M.View].Location = View;
 		}
 		if (!bTrip) continue;
-		const FVector At = Sim->ToUnreal(Runner->GroundEnu(Centre.x + M.Offset.X, Centre.y + M.Offset.Y));
+		simcore::Vec3 Position{Centre.x + M.Offset.X, Centre.y + M.Offset.Y, 0.};
+		double MemberHeading = Heading;
+		Session->SiteMemberDrive(TCHAR_TO_UTF8(*M.Id), TCHAR_TO_UTF8(*M.Model), M.ModelOrdinal, Position, MemberHeading);
+		const FVector At = Sim->ToUnreal(Runner->GroundEnu(Position.x, Position.y));
 		if (NeighbourSiteAt[I].Equals(At, .01)) continue;
 		NeighbourSiteAt[I] = At;
 		FVector Ground, Normal;
 		const bool bGround = Sim->GroundAt(At, Ground, &Normal, Site);
 		NeighbourSiteGrounded[I] = bGround;
-		const FRotator Facing(0., Sim->HeadingToYawDeg(At, Heading), 0.);
+		const FRotator Facing(0., Sim->HeadingToYawDeg(At, MemberHeading), 0.);
 		const FRotator Pose = bGround ? FRotationMatrix::MakeFromXZ(Facing.Vector(), Normal).Rotator() : Facing;
 		Site->SetActorLocationAndRotation(bGround ? Ground : At, Pose);
 	}
@@ -851,6 +854,7 @@ void ASimScenarioDirector::SpawnNeighbourSites(USimWorldSubsystem* Sim)
 		}
 		const FString Group(UTF8_TO_TCHAR(Nb.id.c_str()));
 		int32 Ordinal = 0;
+		TMap<FString,int32> ModelCounts;
 		for (const std::pair<std::string, simcore::Vec3>& V : Layout)
 		{
 			// Each vehicle faces out from the site's centre (an S-75's launchers round its radar).
@@ -859,7 +863,12 @@ void ASimScenarioDirector::SpawnNeighbourSites(USimWorldSubsystem* Sim)
 			const FString Individual = bNumbered ? Group + TEXT("/") + FString::FromInt(++Ordinal) : FString();
 			const int32 Before = SiteMembers.Num();
 			Stand(V.first, Nb.position.x + V.second.x, Nb.position.y + V.second.y, HeadingDeg, Group, Individual);
-			if (SiteMembers.Num() > Before) SiteMembers.Last().Offset = FVector2D(V.second.x, V.second.y);
+			const int32 Slot = ModelCounts.FindOrAdd(UTF8_TO_TCHAR(V.first.c_str()))++;
+			if (SiteMembers.Num() > Before)
+			{
+				SiteMembers.Last().Offset = FVector2D(V.second.x, V.second.y);
+				SiteMembers.Last().ModelOrdinal = Slot;
+			}
 		}
 		FSimViewPlace Place;
 		Place.Name = UTF8_TO_TCHAR(Nb.name.c_str());

@@ -209,6 +209,7 @@ $('ownFlight').onclick=()=>{
     log.changes.filter(e=>e.visualRole===role):log.events.filter(e=>dutyRole(e)===role);
   const e=flights.find(e=>e[1]>now)||flights[0];
   if(!e)return;
+  if(e[3].startsWith('raid/')){disabled.delete('enemy');disabled.delete('air')}
   disabled.delete('own');disabled.delete('fleet');
   if(views.size)views.add('air');
   if(e[2]==='sightings'||e[2]==='operations'){
@@ -227,6 +228,10 @@ $('ownFlight').onclick=()=>{
   paintViews();filterPanel();showEvent(e);
 };
 function dutyRole(e){
+  if(e[2]==='sorties'&&e[3].startsWith('raid/')){
+    if(e[4]==='Air encounter')return 'Air encounters';
+    if(['Monitor','Evade','Investigate','Contact faded'].includes(e[4]))return 'Opponent · '+e[4];
+  }
   if(e[2]==='sightings'){
     if(e[4]==='Misidentification')return 'Misidentifications';
     if(e[4]==='Identification corrected')return 'Corrected IDs';
@@ -673,15 +678,20 @@ function details(){
         }
       }
     }
-    if(o.slot&&!o.shared)el('small',box,positionText(s),'position');
+    if(s[3]!=null&&!knownView()){
+      const next=o.states[upper(o.states,now)];
+      const mode=s[1]===now?'Recorded':s[10]&&next?.[10]?'Interpolated':'Last recorded';
+      el('small',box,positionText(s)+' · '+mode+' '+clock(s[1],false,true),'position');
+    }
     if(o.memberDamage&&!knownView()){
       const last=o.memberDamage[upper(o.memberDamage,now)-1];
       if(last&&last!==e)button(box,'Damage · '+clock(last[1]),()=>showEvent(last));
     }
-    if(s[3]!=null&&(!o.slot||o.shared))el('small',box,coord(s[3],s[4])+'  ·  '+(s[10]&&s[1]<now&&o.states[upper(o.states,now)]?.[10]?'between samples, last ':'')+clock(s[1]));
+    if(s[3]!=null&&knownView())el('small',box,coord(s[3],s[4])+'  ·  '+(s[10]&&s[1]<now&&o.states[upper(o.states,now)]?.[10]?'between samples, last ':'')+clock(s[1]));
   }else if(o?.states.length)el('div',box,'No position at this time.','detail');
   if(e){
-    el('h4',box,caption(e[2])+'    '+clock(e[1]));
+    el('h4',box,caption(e[2])+'    '+clock(e[1],false,true));
+    if(!knownView()&&e[7]!=null)el('small',box,positionText(['',0,'',e[7],e[8],e[9]]),'position');
     if(e[11])el('div',box,signalText(e),'detail mint');
     if(!knownView()&&['Misidentifications','Corrected IDs','Uncertain CAS','Friendly fire'].includes(dutyRole(e))){
       el('small',box,'Objective target · '+(log.objects.get(e[6])?.name||e[6]));
@@ -1011,7 +1021,9 @@ function drawMap(){
     if(o.layer==='localAir'&&o.side==='own'&&o.id!==selected&&o.id!==pinned&&
        roster.has(o.name.split('/')[0]))continue;
     const formation=log.objects.get(selected);
-    const expandedFlight=o.slot&&(o.parent===selected||formation?.parent===o.parent&&formation.slot);
+    const engagedMember=o.slot&&!knownView()&&recording.byWeapon.get(o.id)?.some(p=>
+      p.family==='AAM'&&p.start<=now&&p.stop+25000>=now&&pathVisible(p)&&[p.target,p.source].includes(selected));
+    const expandedFlight=o.slot&&(engagedMember||o.parent===selected||formation?.parent===o.parent&&formation.slot);
     const last=o.slot&&o.states.at(-1);
     if(o.slot&&!expandedFlight&&o.id!==pinned&&(!last||!isDead(last)||last[1]>now))continue;
     const s=sample(o);
@@ -1047,10 +1059,10 @@ function drawMap(){
       c.strokeStyle='#91abba47';c.lineWidth=1;c.beginPath();c.moveTo(X(s[3]),Y(s[4]));c.lineTo(x,y);c.stroke();
     }
     const priority=chosen?20:expandedFlight?17:o.id===perspective||o.id===pinned?18:expanded?15:['air','missiles','localAir'].includes(k)?9:k==='fields'?8:k==='formations'?7:k==='fleet'&&!isDead(s)&&!atBase?10:k==='fleet'?6:k==='civil'?0:3;
-    units.push({o,s,x,y,priority,chosen,cluster:k==='freight'&&!chosen?freightGroups.get(cell):null});
+    units.push({o,s,x,y,priority,chosen,engagedMember,cluster:k==='freight'&&!chosen?freightGroups.get(cell):null});
   }
   units.sort((a,b)=>a.priority-b.priority);
-  for(const {o,s,x,y,priority,chosen,cluster} of units){
+  for(const {o,s,x,y,priority,chosen,engagedMember,cluster} of units){
     const k=o.layer,i=upper(o.states,now), prev=o.states[i-2], next=o.states[i];
     const from=prev&&!away(prev)&&prev[3]!=null?prev:s,to=!knownView()&&next&&next[1]<=log.end&&!isDead(s)?next:s;
     const angle=Math.atan2(from[4]-to[4],to[3]-from[3]);
@@ -1080,7 +1092,7 @@ function drawMap(){
     hits.push({x,y,o,s,cluster});
     if(cluster?.count>1)tag(x+7,y-4,'×'+cluster.count,gold,11);
     if(isOn('names')&&(chosen||o.slot&&!isDead(s)||o.id===perspective||o.id===pinned||k==='equipment'||dense&&(!o.id.startsWith('gv/')||zoom>90)||k==='fleet'&&!isDead(s)&&!['Ready','Recovery','Servicing','Refuel','Repair','Rearm'].includes(s[6])||k==='fields'||k==='localAir'||k==='air'&&zoom>1.3||k==='formations'||log.scene)){
-      let label=o.slot&&!chosen&&!isDead(s)?'#'+o.slot:o.name;
+      let label=o.slot&&!engagedMember&&!chosen&&!isDead(s)?'#'+o.slot:o.name;
       if(k==='fleet'&&!isDead(s)&&!['Ready','Servicing'].includes(s[6]))
         label+=' · '+s[6]+(/Assigned leg|Strategic estimate/.test(s[8])||!s[10]&&s[6]==='Intercept'?' (abstract)':'');
       if(o.members)label+=' · '+o.members.filter(id=>{const a=sample(log.objects.get(id));return a&&!isDead(a)}).length;

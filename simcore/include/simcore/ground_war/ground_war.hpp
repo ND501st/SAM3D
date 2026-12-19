@@ -2122,6 +2122,11 @@ private:
     // A formation's commander at U1: each regiment of his first echelon that asked is relieved by the freshest of his
     // second echelon (kFresherBy stronger at least, by his own count), which marches to it on the roads within the sector;
     // with none fresher it holds.
+    bool scheduled_relief_=false;
+    std::map<std::size_t,double> rested_h_;
+public:
+    void ScheduledRelief(bool enabled) { scheduled_relief_=enabled; }
+private:
     void Rotate(int c, double h, const airwar::LineOfContact& line) {
         const int formation = cmdrs_[static_cast<std::size_t>(c)].formation;
         if (formation < 0) return;
@@ -2131,13 +2136,16 @@ private:
         bool placed = false;
         for (int j = 0; j < f.regiment_count; ++j) {
             const std::size_t a = static_cast<std::size_t>(f.first_regiment + j);
-            if (!regs_[a].asked || !regs_[a].first || regs_[a].relieved_by >= 0) continue;
+            const bool routine=scheduled_relief_ && f.unit.side==Side::Ours && f.unit.state==UnitState::InLine &&
+                h-rested_h_[a]>=48.+24.*cmdrs_[static_cast<std::size_t>(c)].traits.rigidity;
+            if ((!regs_[a].asked && !routine) || !regs_[a].first || regs_[a].relieved_by >= 0) continue;
             int best = -1;
-            double best_frac = RegimentFraction(a) + kFresherBy;
+            double best_frac = routine ? std::max(.6,RegimentFraction(a)-.05) : RegimentFraction(a) + kFresherBy;
             for (int m = 0; m < f.regiment_count; ++m) {
                 const std::size_t b = static_cast<std::size_t>(f.first_regiment + m);
                 const Regiment& rb = regs_[b];
                 if (rb.support || rb.first || rb.relief_for >= 0 || rb.relieved_by >= 0) continue;
+                if (routine && h-rested_h_[b]<12.) continue;
                 const double fr = RegimentFraction(b);
                 if (fr > best_frac) {
                     best_frac = fr;
@@ -2181,6 +2189,7 @@ private:
         ra.asked = false;
         ra.crossed = static_cast<std::uint8_t>(ra.crossed & ~(kCrossAsk | kCrossDefenceBreak));
         ++ra.rotations;
+        if (scheduled_relief_) rested_h_[a]=rested_h_[b]=h;
         RegimentPostures(fi);
         RegimentOrder(h, GroundOrder::RegimentRelieved, f.cmdr, fi, AxisOfFormation(fi), static_cast<int>(a), static_cast<int>(b), 0.0);
     }

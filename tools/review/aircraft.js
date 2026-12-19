@@ -168,6 +168,12 @@ function indexAircraft(raw){
     (site.parts??=[]).push(o.id);
   }
   for(const e of raw.events){
+    if(e[4]==='Air encounter'){
+      const group=e[3].split('/').slice(0,2).join('/');
+      (raw.airEncounters??=new Map());
+      if(!raw.airEncounters.has(group))raw.airEncounters.set(group,[]);
+      raw.airEncounters.get(group).push(e);
+    }
     if(e[4]==='Battery orders'){
       const site=raw.objects.get(e[3]);
       if(site)(site.batteryOrders??=[]).push(e);
@@ -434,6 +440,31 @@ function incomingEvidence(plane){
 }
 function aircraftDetails(box,o,s,e){
   if(s)flightPanel(box,o);
+  if(!knownView()&&o?.layer==='fleet'&&s?.[6]==='Lost'&&s[8].includes('Shot down by ')){
+    const kill=log.events.find(x=>x[1]===s[1]&&x[2]==='kills'&&x[3]===o.id);
+    const type=s[8].match(/Shot down by (\S+)/)?.[1];
+    if(kill&&type&&/^raid\/\d+$/.test(kill[6])){
+      const candidates=[...log.objects.values()].filter(a=>a.parent===kill[6]&&a.name.endsWith(' · '+type));
+      for(const a of candidates){
+        const at=sample(a,s[1]);if(!at||at[3]==null||inactive(at))continue;
+        const km=Math.hypot(...at.slice(3,6).map((v,i)=>v-s[i+3]))/1000;
+        const panel=el('div',box,null,'parts');
+        el('small',panel,'Legacy attribution · matching flight, individual shooter and launch unrecorded');
+        button(panel,a.name+' · '+km.toFixed(1)+' km',()=>{
+          pinAsset(o.id);inspect(a.id,null,false);seek(s[1],true);
+          frameWeapon({start:s[1],stop:s[1],from:s.slice(3,6),to:at.slice(3,6)});seek(s[1],true);
+        });
+      }
+    }
+  }
+  if(o?.id.startsWith('raid/')&&!knownView()){
+    const events=log.airEncounters?.get(o.id.split('/').slice(0,2).join('/'));
+    if(events?.length){
+      const panel=el('div',box,null,'parts encounters');
+      el('small',panel,'Package encounters · '+events.length);
+      for(const event of events)button(panel,clock(event[1]),()=>showEvent(event)).title=event[5];
+    }
+  }
   if(o&&s&&s[3]!=null&&!inactive(s)){
     button(box,pinned===o.id?'Unpin':'Pin',()=>{pinAsset(pinned===o.id?'':o.id);seek(now)},'pinAsset').title='Keep this unit for a two-asset comparison';
   }

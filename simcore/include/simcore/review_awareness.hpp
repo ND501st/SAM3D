@@ -31,7 +31,7 @@ inline std::string Quote(const std::string& s) {
 inline std::string N(double v) { return std::to_string(std::llround(v)); }
 inline std::string Pct(double v) { return N(100.0 * v) + "%"; }
 inline std::string Ms(double h) { return N(3600000.0 * h); }
-inline std::string XYZ(const Vec3& p) { return N(p.x) + "," + N(p.y) + "," + N(p.z); }
+inline std::string XYZ(const Vec3& p) { return std::to_string(p.x) + "," + std::to_string(p.y) + "," + std::to_string(p.z); }
 inline std::string Wing(std::size_t k) { return "tail/" + std::to_string(k + 1); }
 inline std::string Raid(int id) { return "raid/" + std::to_string(id); }
 inline std::string Element(int id, std::size_t i) { return Raid(id) + "/" + std::to_string(i + 1); }

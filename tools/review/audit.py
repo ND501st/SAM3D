@@ -47,6 +47,11 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
     hulls = {}
     hull_losses = {}
     equipment_last, marchers = {}, set()
+    encounters, reactions = collections.Counter(), collections.Counter()
+    last_encounter = {}
+    aam_shots=collections.Counter()
+    air_hits=set()
+    air_deaths=set()
     battery_orders, contacts = collections.Counter(), collections.Counter()
     initial_hulls = 0
     hits = {}
@@ -117,6 +122,23 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
             elif key == 'e':
                 if len(value) not in (11, 12, 13):
                     raise ValueError(f'line {n} has an invalid event')
+                if value[2]=='missiles' and value[10]=='AAM' and len(value)==13 and value[12][0]=='pass':
+                    aam_shots[value[12][7]]+=1
+                    if value[4].endswith(' · lethal'):
+                        air_hits.add((value[1],value[3],value[6]))
+                if value[2]=='kills' and value[10]=='air combat' and '/member/' in value[6]:
+                    air_deaths.add((value[1],value[6],value[3]))
+                if value[2]=='weapons' and value[10]=='gun' and value[4].endswith(' · lethal'):
+                    air_hits.add((value[1],value[3],value[6]))
+                if value[2]=='sorties' and value[3].startswith('raid/'):
+                    if value[4]=='Air encounter':
+                        group=value[3].split('/')[1]
+                        if group in last_encounter and value[1]-last_encounter[group]<90000:
+                            raise ValueError(f'line {n} duplicates an active encounter')
+                        last_encounter[group]=value[1]
+                        encounters[group]+=1
+                    elif value[4] in ('Monitor','Evade','Investigate','Contact faded'):
+                        reactions[value[4]]+=1
                 if value[4] == 'Battery orders':
                     battery_orders[value[3]] += 1
                 if value[2] == 'sorties' and value[3].startswith('tail/'):
@@ -205,7 +227,7 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
             elif key == 'k':
                 if (len(value) not in (19, 20, 21) or value[2] not in ('own', 'enemy') or value[6] not in ('own', 'enemy', 'scene')
                         or value[17] not in ('local', 'staff', 'desk') or value[1] < value[9]
-                        or not (all(v is None for v in value[11:14]) or all(isinstance(v, int) for v in value[11:14]))):
+                        or not (all(v is None for v in value[11:14]) or all(isinstance(v, (float, int)) for v in value[11:14]))):
                     raise ValueError(f'line {n} has an invalid awareness report')
                 if len(value) >= 20:
                     sensor = value[19]
@@ -277,7 +299,11 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
             raise ValueError(f'{vehicle} loss time or position disagrees with wreck')
     if header[6] == 0 and hull_losses.keys() != wrecks.keys():
         raise ValueError('Ground vehicle loss ledger and final roster disagree')
-    return dict(battery_orders=battery_orders, flight_reactions=contacts,
+    if not air_deaths <= air_hits:
+        raise ValueError(f'Missing lethal air engagement for {next(iter(air_deaths-air_hits))}')
+    return dict(aam_shots=aam_shots, air_encounters=sum(encounters.values()), repeat_packages=sum(v>1 for v in encounters.values()),
+                most_encounters=max(encounters.values(),default=0), opponent_reactions=reactions,
+                battery_orders=battery_orders, flight_reactions=contacts,
                 moving_equipment=len(marchers), moving_sites=sorted({equipment_last[k][9] for k in marchers}),
                 initial_vehicles=initial_hulls, tracked_vehicles=len(hulls), vehicle_losses=len(hull_losses),
                 recording=path.name, elapsed_h=(end - header[6]) / 3600000, events=counts,

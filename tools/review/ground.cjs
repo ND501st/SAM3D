@@ -34,6 +34,25 @@ const assert=require('node:assert/strict');
     return {vehicle:vehicle.id,t,distinct:distinct.size};
    });
    console.log(march);
+   console.log(await p.evaluate(()=>{
+     if(!log.airEncounters)return 'Legacy recording';
+     const path=recording.paths.find(q=>q.family==='AAM'&&q.start<q.stop&&q.outcome==='lethal');
+     if(library[recording.index][0].startsWith('rounds-')&&!path)throw Error('No lethal AAM');
+     if(path){
+       inspectWeapon(path);seek(Math.round((path.start+path.stop)/2),true);
+       if(!weaponLines.some(hit=>hit.p===path))throw Error('Missing AAM path');
+       seek(path.stop,true);inspect(path.target);
+       if(!$('summary').querySelector('.weapon'))throw Error('Missing AAM inspector');
+     }
+     const group=[...log.airEncounters.values()].find(a=>a.length>=2);
+     if(!group)throw Error('No repeat encounters');
+     showEvent(group[0]);
+     const buttons=$('summary').querySelectorAll('.encounters button');
+     if(buttons.length!==group.length)throw Error('Missing encounter history');
+     buttons[1].click();
+     if(now!==group[1][1])throw Error('Encounter navigation failed');
+     return {first:group[0][5],second:group[1][5],time:now};
+   }));
    const result=await p.evaluate(()=>{
     seek(log.m[6],true);
     inspect('force/mrd_9');
@@ -59,6 +78,20 @@ const assert=require('node:assert/strict');
    console.log(result);
    assert.equal(result.tanks,156);
    assert(result.plotted&&result.dead&&result.rewound&&result.stable);
+  }
+  if(await p.evaluate(()=>fingerprints.includes('2fa5bd06'))){
+    const old=await p.evaluate(async()=>{
+      const i=fingerprints.indexOf('2fa5bd06');
+      await loadRecording(i);
+      seek(26513777,true);inspect('tail/5');
+      const button=[...$('summary').querySelectorAll('button')].find(b=>b.textContent.includes('Raven 62'));
+      if(!button)throw Error('Missing legacy attribution');
+      const label=button.textContent;
+      button.click();
+      return {label,selected,now};
+    });
+    console.log(old);
+    assert.equal(old.selected,'raid/14/3');
   }
   assert.deepEqual(errors,[]);
  }finally{await b.close()}
