@@ -24,7 +24,7 @@ const H=3600000, D=24*H, mint='#68decf', red='#ff857a', gold='#f6c274', blue='#8
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const pad=n=>String(Math.floor(n)).padStart(2,'0');
 const faction={nato:'NATO',warsaw_pact:'Warsaw Pact',rebels:'Rebels',neutral:'Neutral',scenario:'Local action',world:'World'};
-const runNames={'tracked-nato-6':'NATO · 14 days · Individual tracks','tracked-warsaw pact-6':'Warsaw Pact · 14 days · Individual tracks','arm':'Local · ARM drill','unreal-arm':'Unreal · ARM drill','agm':'Local · Air-to-ground','optics':'Local · Osa TV sight','guns':'Local · Gun crews','pu12m battery':'Local · PU-12M and launchers','osa battery fight':'Local · Osa radar','linked':'Linked · PU-12M and Osa 21','unreal':'Unreal · Air battle','unreal-tv':'Unreal · Osa TV sight','import':'Imported save · 14 hours','radio':'Local · Intercepts','scene':'Local · Air battle','ew':'Local · Radar jamming','played':'Headless · Battery 21',
+const runNames={'u4-nato':'NATO · Ground vehicles · 14 days','u4-warsaw pact':'Warsaw Pact · Ground vehicles · 14 days','tracked-nato-6':'NATO · 14 days · Individual tracks','tracked-warsaw pact-6':'Warsaw Pact · 14 days · Individual tracks','arm':'Local · ARM drill','unreal-arm':'Unreal · ARM drill','agm':'Local · Air-to-ground','optics':'Local · Osa TV sight','guns':'Local · Gun crews','pu12m battery':'Local · PU-12M and launchers','osa battery fight':'Local · Osa radar','linked':'Linked · PU-12M and Osa 21','unreal':'Unreal · Air battle','unreal-tv':'Unreal · Osa TV sight','import':'Imported save · 14 hours','radio':'Local · Intercepts','scene':'Local · Air battle','ew':'Local · Radar jamming','played':'Headless · Battery 21',
   'bor':'Warsaw Pact · Bor impact review',
   'new-nato-6':'NATO · Revised','new-warsaw pact-6':'Warsaw Pact · Revised',
   'new-neutral-6':'Neutral · Revised','new-rebels-6':'Rebels · Revised',
@@ -38,7 +38,7 @@ const labels={
   water:'Waterways',pipe:'Pipelines',towns:'Settlements',front:'Front line',routes:'Supply routes',
   fields:'Airfields',fleet:'Pannonian aircraft',air:'Enemy flights',army:'Ground assets',formations:'Formations',
   regiments:'Regiments',freight:'Transport',defence:'Air defence',command:'Command posts',civil:'Infrastructure',
-  depots:'Depots',vehicles:'Local vehicles',localAir:'Local aircraft',missiles:'Missiles',lost:'Destroyed / lost',
+  depots:'Depots',vehicles:'Ground vehicles',localAir:'Local aircraft',missiles:'Missiles',lost:'Destroyed / lost',
   trails:'Trails',names:'Map labels',kills:'Losses',operations:'Manoeuvres',plans:'Plans',orders:'Decisions',
   reports:'Reports',weapons:'Weapon releases',damage:'Damage',repairs:'Repairs',service:'Servicing',sorties:'Sorties',
   radio:'Radio',crew:'Crew',activity:'Event locations',group:'Group symbols'
@@ -402,6 +402,14 @@ async function loadRecording(i){
     span=Math.max(1,log.end-log.m[6]);
     reconcileImpacts(log);indexAircraft(log);indexWeapons(log);
     indexAwareness(log,log.knowledge);delete log.knowledge;
+    log.hulls=new Map();
+    for(const v of log.objects.values())if(v.id.startsWith('gv/')){
+      const parent=log.objects.get(v.parent);
+      for(const id of [v.parent,parent?.parent])if(id){
+        if(!log.hulls.has(id))log.hulls.set(id,[]);
+        log.hulls.get(id).push(v);
+      }
+    }
     followEye=false;
     $('perspective').hidden=!log.aware;
     $('perspective').classList.remove('active');
@@ -489,7 +497,7 @@ $('panel').onclick=()=>{$('sidebar').hidden=!$('sidebar').hidden};
 
 
 // Event and entity indexes are independent. A report can concern a site and a raid.
-const categories=[['all','All losses'],['fleet','Our aircraft'],['enemy','Enemy aircraft'],['missiles','Missiles'],['sites','Ground assets'],['scene','Local kills']];
+const categories=[['all','All losses'],['fleet','Our aircraft'],['enemy','Enemy aircraft'],['missiles','Missiles'],['hulls','Ground vehicles'],['sites','Other ground assets'],['scene','Local kills']];
 function damageGroup(e){
   const layer=log.objects.get(e[3])?.layer;
   if(['air','localAir','fleet'].includes(layer)||e[10]==='aircraft')return 'aircraft';
@@ -501,6 +509,7 @@ const damageScopes=[['all','All damage'],['aircraft','Aircraft'],['units','Groun
   ['infrastructure','Infrastructure'],['transport','Transport']];
 const eventCause=e=>e[2]==='damage'?damageGroup(e):e[10];
 function lossGroup(e){
+  if(e[3].startsWith('gv/'))return 'hulls';
   return e[10]==='scene'?'scene':e[10]==='missile'||log.objects.get(e[3])?.layer==='missiles'?'missiles':e[3].startsWith('tail/')?'fleet':e[3].startsWith('raid/')?'enemy':'sites';
 }
 function setTab(k,scope){
@@ -578,6 +587,9 @@ function inspect(id,event=null,centre=true){
   pause();clearSelection();selected=id;focusEvent=event;
   if(event)now=event[1];
   const obj=log.objects.get(id);
+  if(obj?.id.startsWith('gv/')&&views.size&&!views.has('ground')){
+    views.add('ground');paintViews();
+  }
   if(!knownView()&&!event && obj?.states.length && now<obj.states[0][1])now=Math.min(log.end,obj.states[0][1]);
   const s=sample(obj);
   const x=event?.[7]??s?.[3], y=event?.[8]??s?.[4];
@@ -626,9 +638,9 @@ function details(){
   const losses=!knownView()&&s&&isDead(s)&&recording.casualties.get(selected);
   const e=focusEvent||(o?.loss&&o.loss[1]<=now?o.loss:null)||(losses?losses[upper(losses,now)-1]:null);
   const sensorOwner=recording.observers.get(selected)?.sensor||selected;
-  if(current && !pinned && !o?.parts && !o?.path && !o?.plot && !airAsset(o) && !recording.sensorOwners.has(sensorOwner) && current[3]===upper(recording.bySubject.get(selected)||[],now) &&
+  if(current && (!log.hulls?.has(selected)||current[5]===now) && !pinned && !o?.parts && !o?.path && !o?.plot && !airAsset(o) && !recording.sensorOwners.has(sensorOwner) && current[3]===upper(recording.bySubject.get(selected)||[],now) &&
      current[4]===Math.floor(now/60000) && current[0]===s?.[1] && current[1]===e && current[2]===follow && !s?.[10])return;
-  current=[s?.[1],e,follow,upper(recording.bySubject.get(selected)||[],now),Math.floor(now/60000)];
+  current=[s?.[1],e,follow,upper(recording.bySubject.get(selected)||[],now),Math.floor(now/60000),now];
   const same=box.dataset.id===selected;
   const expanded=same&&box.querySelector('details[open]');
   const top=same?box.scrollTop:0;box.dataset.id=selected;
@@ -708,9 +720,46 @@ function details(){
     if(report){links.add(report[1]);links.add(report[2])}
   }
   for(const id of links)if(id&&id!==selected&&log.objects.has(id))button(box,'↗ '+name(id),()=>inspect(id));
+  if(!knownView()&&o?.id.startsWith('gv/')){
+    const transitions=o.states.filter((v,i)=>i&&v[6]!==o.states[i-1][6]&&
+      !(['March','Deployed'].includes(v[6])&&['March','Deployed'].includes(o.states[i-1][6])));
+    if(transitions.length){
+      el('h4',box,'Condition history');
+      for(const v of transitions)button(box,clock(v[1])+' · '+v[6],()=>{
+        pause();follow=true;seek(v[1],true);
+      },v[1]===now?'active':'');
+    }
+  }
+  if(!knownView()&&log.hulls?.has(selected)){
+    const byType=new Map();
+    let count=0;
+    for(const v of log.hulls.get(selected)){
+      const state=sample(v);
+      if(!state)continue;
+      if(!byType.has(v.kind))byType.set(v.kind,[]);
+      byType.get(v.kind).push([v,state[6]]);
+      count++;
+    }
+    el('h4',box,'Ground vehicles · '+count+' including wrecks');
+    for(const [type,rows] of byType){
+      const totals=new Map();
+      for(const [,status] of rows)totals.set(status,(totals.get(status)||0)+1);
+      const select=el('select',box);
+      select.style.width='100%';
+      select.onpointerdown=pause;
+      select.add(new Option(type+' · '+rows.length,''));
+      for(const [v,status] of rows)select.add(new Option(status+' · '+v.name,v.id));
+      select.onchange=()=>{
+        if(!select.value)return;
+        z=Math.min(8,Math.max(z,fitZoom*110));
+        inspect(select.value);
+      };
+      el('small',box,[...totals].map(([k,n])=>n+' '+k).join(' · '));
+    }
+  }
   if(o?.layer==='fields'||o?.layer==='plans'||o?.layer==='formations'){
     const children=[...log.objects.values()].filter(a=>{
-      if(a.layer==='equipment'||!visible(a))return false;
+      if(a.id.startsWith('gv/')||a.layer==='equipment'||!visible(a))return false;
       const p=sample(a);
       return p&&!inactive(p)&&(a.parent===selected||p[9]===selected);
     });
@@ -956,6 +1005,8 @@ function drawMap(){
     }
   }
   for(const o of log.objects.values()){
+    if(o.id.startsWith('gv/')&&isOn('group')&&zoom<12&&o.id!==selected&&o.id!==pinned&&
+       o.parent!==selected&&log.objects.get(o.parent)?.parent!==selected)continue;
     if(!visible(o)||o.id==='stores')continue;
     if(o.layer==='localAir'&&o.side==='own'&&o.id!==selected&&o.id!==pinned&&
        roster.has(o.name.split('/')[0]))continue;
@@ -1028,7 +1079,7 @@ function drawMap(){
     c.globalAlpha=1;
     hits.push({x,y,o,s,cluster});
     if(cluster?.count>1)tag(x+7,y-4,'×'+cluster.count,gold,11);
-    if(isOn('names')&&(chosen||o.slot&&!isDead(s)||o.id===perspective||o.id===pinned||k==='equipment'||dense||k==='fleet'&&!isDead(s)&&!['Ready','Recovery','Servicing','Refuel','Repair','Rearm'].includes(s[6])||k==='fields'||k==='localAir'||k==='air'&&zoom>1.3||k==='formations'||log.scene)){
+    if(isOn('names')&&(chosen||o.slot&&!isDead(s)||o.id===perspective||o.id===pinned||k==='equipment'||dense&&(!o.id.startsWith('gv/')||zoom>90)||k==='fleet'&&!isDead(s)&&!['Ready','Recovery','Servicing','Refuel','Repair','Rearm'].includes(s[6])||k==='fields'||k==='localAir'||k==='air'&&zoom>1.3||k==='formations'||log.scene)){
       let label=o.slot&&!chosen&&!isDead(s)?'#'+o.slot:o.name;
       if(k==='fleet'&&!isDead(s)&&!['Ready','Servicing'].includes(s[6]))
         label+=' · '+s[6]+(/Assigned leg|Strategic estimate/.test(s[8])||!s[10]&&s[6]==='Intercept'?' (abstract)':'');

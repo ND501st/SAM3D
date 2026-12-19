@@ -22,7 +22,7 @@ def write_sensors(rows, path, names, intervals, end):
                        (last[20] / 1000) % 360 if len(last) == 21 else None, last[16]])
 
 
-def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, voice=None, recognition=None):
+def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, voice=None, recognition=None, vehicles=None):
     members, terminal = {}, {}
     positions = {}
     friendly, moving = {}, set()
@@ -44,6 +44,9 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
             intervals.append((*open_sensors.pop(key), t, reason))
     observers = set()
     killed = set()
+    hulls = {}
+    hull_losses = {}
+    initial_hulls = 0
     hits = {}
     final = {}
     causes, fields, counts = (collections.Counter() for _ in range(3))
@@ -65,11 +68,22 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
                 definitions.add(value[1])
                 names[value[1]] = value[4]
                 layers[value[1]] = value[2]
+                if value[1].startswith('gv/') and value[2] == 'vehicles':
+                    hulls[value[1]] = (value[3], value[5], value[6], None)
                 if value[2] == 'air' and value[5] == 'member':
                     members[value[1]] = value[6]
             elif key == 's':
                 if value[2] not in definitions or len(value) != 11:
                     raise ValueError(f'line {n} has an invalid track')
+                if value[2] in hulls:
+                    side, model, owner, last = hulls[value[2]]
+                    if last and (last[0] > value[1] or last[1] == 'Destroyed'):
+                        raise ValueError(f'line {n} reverses time or updates a wreck {value[2]}')
+                    if last is None and value[1] == header[6]:
+                        initial_hulls += 1
+                    hulls[value[2]] = (side, model, owner, (value[1], value[6], *value[3:6]))
+                    if vehicles is not None:
+                        vehicles.writerow([path.stem, value[1], value[2], side, model, owner, *value[3:9]])
                 if value[2] in members:
                     key = value[2]
                     # A waypoint and adjudication can share one millisecond.
@@ -152,6 +166,10 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
                                      value[6], value[4], value[5]])
                 if value[2] != 'kills':
                     continue
+                if value[3] in hulls:
+                    if value[3] in hull_losses:
+                        raise ValueError(f'line {n} repeats ground vehicle loss {value[3]}')
+                    hull_losses[value[3]] = (value[1], 'Destroyed', *value[7:10])
                 if rows:
                     hit = hits.pop(value[3], None)
                     when = value[1]
@@ -238,7 +256,14 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
     lost = {k for k, status in final.items() if status == 'Lost'}
     if not killed <= lost or (header[6] == 0 and killed != lost):
         raise ValueError('Loss ledger and final fleet disagree')
-    return dict(recording=path.name, elapsed_h=(end - header[6]) / 3600000, events=counts,
+    wrecks = {k: last for k, (_, _, _, last) in hulls.items() if last and last[1] == 'Destroyed'}
+    for vehicle, entry in hull_losses.items():
+        if wrecks.get(vehicle) != entry:
+            raise ValueError(f'{vehicle} loss time or position disagrees with wreck')
+    if header[6] == 0 and hull_losses.keys() != wrecks.keys():
+        raise ValueError('Ground vehicle loss ledger and final roster disagree')
+    return dict(initial_vehicles=initial_hulls, tracked_vehicles=len(hulls), vehicle_losses=len(hull_losses),
+                recording=path.name, elapsed_h=(end - header[6]) / 3600000, events=counts,
                 fastest_fleet_leg_mps=round(fastest,3), last_fleet_launch_ms=last_launch,
                 air_ground_calls=calls, vector_age_seconds=plot_age,
                 moving_pannonian_tails=len(moving), pannonian_dispatches=launches, duty_phases=phases, collapsed_legs=collapsed,
@@ -256,10 +281,11 @@ def main():
     parser.add_argument('--damage', type=Path, help='Non-terminal damage events, separate from losses')
     parser.add_argument('--duty', type=Path, help='Pannonian sortie event log by roster tail')
     parser.add_argument('--voice', type=Path, help='Objective transmissions and intercepted words with separate endpoints')
+    parser.add_argument('--vehicles', type=Path, help='Ground vehicle positions, condition and supply history')
     parser.add_argument('--recognition', type=Path, help='Objective identification errors, uncertain decisions and support effects')
     args = parser.parse_args()
     reserved = {p.resolve() for p in args.logs}
-    for output in (args.csv, args.sensors, args.aircraft, args.damage, args.duty, args.voice, args.recognition):
+    for output in (args.csv, args.sensors, args.aircraft, args.damage, args.duty, args.voice, args.recognition, args.vehicles):
         if not output:
             continue
         if output.suffix.lower() != '.csv' or output.resolve() in reserved:
@@ -286,8 +312,10 @@ def main():
                                     'listener_e','listener_n','listener_z'])
         recognition = writer(args.recognition, ['recording','elapsed_ms','observer','objective_subject','event',
                                                 'details','east_m','north_m','height_m'])
+        vehicles = writer(args.vehicles, ['recording','elapsed_ms','vehicle','side','type','parent',
+                                          'east_m','north_m','height_m','condition','health_per_mille','details'])
         for path in args.logs:
-            print(json.dumps(audit(path, losses, contacts, aircraft, damage, duty, voice, recognition), ensure_ascii=False))
+            print(json.dumps(audit(path, losses, contacts, aircraft, damage, duty, voice, recognition, vehicles), ensure_ascii=False))
 
 
 if __name__ == '__main__':

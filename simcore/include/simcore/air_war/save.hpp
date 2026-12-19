@@ -546,6 +546,7 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
     Put(root, "air_fight_mode", Num(c.Data().tuning.Get("air_fight.mode")));
     Put(root, "learning_mode", Num(c.Data().tuning.Get("learning.mode")));
     Put(root, "weather_mode", Num(c.Data().tuning.Get("weather.mode")));
+    Put(root, "ground_vehicles", Num(c.Data().ground_vehicles ? 1 : 0));
     Put(root, "visual_errors", Num(c.Data().visual_errors ? 1 : 0));
     Put(root, "field_perception", Num(c.Data().field_perception ? 1 : 0));
     Put(root, "sector_reports", Num(c.Data().sector_reports ? 1 : 0));
@@ -613,6 +614,9 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
                 Put(x, "sigma_m", Num(a.sigma_m));
                 Put(x, "observed_h", Num(a.observed_h));
                 break;
+            case CampaignAction::Kind::VehicleHit:
+                Put(x,"kind",Str("vehicle_hit"));Put(x,"id",Str(a.what));Put(x,"by",Str(a.by));
+                Put(x,"east",Num(a.to.x));Put(x,"north",Num(a.to.y));break;
             case CampaignAction::Kind::SupportPass:
                 Put(x,"kind",Str("support_pass"));
                 Put(x,"east",Num(a.to.x));
@@ -775,6 +779,9 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
             } else if (kind == "take") {
                 a.kind = CampaignAction::Kind::Take;
                 a.package_id = r.Int(x, "package_id", -1);
+            } else if (kind == "vehicle_hit") {
+                a.kind=CampaignAction::Kind::VehicleHit;a.what=r.String(x,"id");a.by=r.String(x,"by");
+                a.to={r.Number(x,"east",0.),r.Number(x,"north",0.),0.};
             } else if (kind == "support_pass") {
                 a.kind = CampaignAction::Kind::SupportPass;
                 a.to = {r.Number(x,"east",0.),r.Number(x,"north",0.),0.};
@@ -875,6 +882,7 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
     data.tuning.values["learning.mode"] = learning_mode;
     data.tuning.values["weather.mode"] = weather_mode;
     data.tuning.values["radio.mode"] = radio_mode;
+    data.ground_vehicles = r.Number(root, "ground_vehicles", 0.) > 0.;
     data.visual_errors = r.Number(root, "visual_errors", 0.) > 0.;
     data.field_perception = r.Number(root, "field_perception", 0.) > 0.;
     data.sector_reports = r.Number(root, "sector_reports", 0.) > 0.;

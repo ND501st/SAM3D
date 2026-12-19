@@ -54,10 +54,14 @@ struct Mover {
     double arrived_s = -1.0;
     double halt_until_s = -1.0;
     // Track F, F5.2 (ground_war/session_units.hpp): the ground war's battalions and companies at U2. `enemy`: the enemy's,
-    // drawn as its own and never as ours; `ground_war`: seen and drawn only, not in the session's air battle (the pilots'
-    // picture, their targets of opportunity, the detail levels): U2 adds nothing to the fight.
+    // drawn with its own models. Only individually identified hulls participate in the air battle.
     bool enemy = false;
     bool ground_war = false;
+    bool IsHull() const {return ground_war && id.rfind("gv/",0)==0;}
+    bool AirTarget() const {
+        return IsHull() && !enemy && level!=MoverLevel::M0 && state!=MoverState::BrokenDown &&
+               kind!="wreck" && kind!="workshop";
+    }
     bool lit = true;               // its lights on at night (false: a column under blackout, roadmap C2)
 
     // At a change of route, previous locations at one spacing behind the head, then two, etc.

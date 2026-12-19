@@ -360,6 +360,8 @@ public:
             }
         }
         if (live_) live_->Step(*runner_);
+        if (campaign_) for (const auto& hit:runner_->TakeHullHits())
+            campaign_->VehicleHit(hit.id,hit.by,ToTheatre(hit.at));
         if (campaign_ && !line_.Planes().empty() && dt > 0.) {
             for (const auto& hit : runner_->TakeLineImpacts()) {
                 line_.Impact(*campaign_,hit.first,hit.second);

@@ -446,6 +446,11 @@ void ASimEntityActor::Tick(float DeltaSeconds)
 		}
 		if (State->bIsGround)
 		{
+			if (State->Kind == TEXT("wreck") && !bWreckSeen)
+			{
+				DarkenAsWreck();
+				bWreckSeen = true;
+			}
 			RoadPose.Sample(At, Facing.Yaw, State->SimTimeSeconds, Sim->GetRenderTimeSeconds(), Sim->IsSimPaused() || Sim->IsMirrorOnly());
 			At = GroundBelow(At, *Sim);
 			// Stand service vehicles also sit on the raised apron. Road traffic uses bare ground.

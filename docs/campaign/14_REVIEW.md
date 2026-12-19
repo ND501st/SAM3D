@@ -1,5 +1,12 @@
 # Pannonia campaign review
 
+For [individual ground vehicles](16_GROUND_VEHICLES.md), choose **Ground** and
+inspect a formation or regiment in objective view. Use its vehicle dropdown
+to centre the map and follow a serial. The count includes wrecks. Condition
+history links jump to damage, recovery and destruction. Choose **Ground
+vehicles** in Losses to isolate destroyed vehicles. Export the history with
+the audit tool's `--vehicles vehicles.csv` option. Older logs lack this roster.
+
 The [aircraft jamming model](../research/AIRCRAFT_JAMMING.md) records the contributor
 at the time of the pass. Select the signal to see slant range, total interference relative to
 receiver noise and the estimated loss of detection probability in percentage points.

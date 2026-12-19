@@ -1,17 +1,9 @@
 // simcore/ground_war/session_units.hpp — the ground war in a session: its units at U2 and the front heard and seen from
 // afar (track F, F5.2 built as F8.3; docs/fronts/03_GROUND_WAR.md section 3.3, 05_WHAT_THE_PLAYER_SEES.md section 2).
 //
-// U2. In a session, the regiments at U1 (ground_war.hpp, F3.6) near the battery come down to their battalions and
-// companies, each the session's mover (nav::SessionNav::AddMover) of its main equipment type: deployed in line at its
-// place across its regiment's run of the line, at its echelon's depth behind the line of contact as the war has it now;
-// when the war moves its place, a column on the roads there at the ground war's march speeds (its own marches'), straight
-// across country over a short move. Their places follow the war; U2 adds nothing to the fight: they are not in the
-// session's air battle (the pilots' picture, the targets of opportunity, the detail levels: nav::Mover::ground_war), and
-// the war's strength is never read back from them. What the player's character sees of them is the session's rule for
-// every mover (nav::VisualRangeM by day, dusk and night, the weather's visibility the cap): only those within it are listed
-// for drawing (SessionNav::Visible), so an enemy's battalion out of sight has no marker anywhere. Ours are drawn by our
-// equipment's models, the enemy's by its own (U2Model): never as ours. Out of a session nothing of this is made.
-//
+// Persistent campaigns stream nearby individual hulls into SessionNav. Pilots can see
+// and attack operational hulls. MissionSession returns direct hits to the campaign.
+// Legacy sessions keep presentation-only battalion and company movers.
 // The front from afar. The sector's combat (an axis attacking or counterattacked) is heard as artillery and, at night,
 // seen as the glow of fires (fx::EventKind::DistantFire, FireGlow): presentation only, in the session's fx feed, nothing
 // in the simulation reads them. Each salvo's sound is the burst's peak level (fx/explosions.hpp) less the air's absorption
@@ -149,6 +141,21 @@ inline std::vector<U2Unit> U2Near(const GroundWar& w, const airwar::LineOfContac
     std::vector<U2Unit> out;
     if (!w.Built()) return out;
     const GroundWarData& d = w.Data();
+    if (!w.MotorPool().empty()) {
+        for (const auto& fleet:w.MotorPool()) for (const auto& v:fleet) {
+            if ((v.pos-at).HorizontalLength()>radius_m) continue;
+            U2Unit u;
+            u.id=v.id;u.regiment=v.regiment.empty()?v.owner:v.regiment;u.reg=v.reg;
+            u.side=v.enemy?Side::Enemy:Side::Ours;
+            u.type=v.type;u.model=U2Model(v.type,u.side,d.faction,our_types);
+            u.place=v.pos;u.along={1.,0.,0.};
+            u.kind=v.state==HullState::Lost?"wreck":v.state==HullState::Workshop?"workshop":
+                   v.state==HullState::Disabled?"disabled":v.state==HullState::Damaged?"damaged":
+                   v.holding<0?"transport":"combat_vehicle";
+            out.push_back(u);
+        }
+        return out;
+    }
     const GroundTables& t = d.tables;
     for (Side side : {Side::Ours, Side::Enemy}) {
         const command::OrderOfBattle& oob = side == Side::Ours ? d.ours.oob : d.enemy.oob;
@@ -268,7 +275,7 @@ public:
             if (m == nullptr) {
                 nav::Mover nm;
                 nm.id = u.id;
-                nm.kind = "column";
+                nm.kind = u.id.rfind("gv/",0)==0?u.kind:"column";
                 nm.mobility = column_.id;
                 nm.vehicles = u.vehicles;
                 nm.spacing_m = kSpacingM;
@@ -276,6 +283,10 @@ public:
                 nm.ground_war = true;
                 const double al = std::hypot(u.along.x, u.along.y);
                 Deploy(nm, u.place, al > 1e-9 ? MapPoint{u.along.x / al, u.along.y / al} : MapPoint{1.0, 0.0}, t_s);
+                if (nm.IsHull()) {
+                    nm.route.path.back()={u.place.x,u.place.y};
+                    if (nm.kind=="wreck" || nm.kind=="disabled" || nm.kind=="workshop") nm.state=nav::MoverState::BrokenDown;
+                }
                 nav.AddMover(nm, u.model);
                 held_.push_back({u.id, u.side, u.place, true, u.regiment});
                 ++made_;
@@ -284,6 +295,13 @@ public:
             h->nearby = true;
             if (m->level == nav::MoverLevel::M0) m->level = nav::MoverLevel::M1;  // near again: the session's to see
             m->vehicles = u.vehicles;
+            if (m->IsHull()) {
+                m->kind=u.kind;
+                if (u.kind=="wreck" || u.kind=="disabled" || u.kind=="workshop") {
+                    m->state=nav::MoverState::BrokenDown;continue;
+                }
+                if (m->state==nav::MoverState::BrokenDown) m->state=nav::MoverState::Arrived;
+            }
             if (std::hypot(u.place.x - h->place.x, u.place.y - h->place.y) <= kMoveM) continue;
             h->place = u.place;
             March(*m, nav, u.place, t_s, night);

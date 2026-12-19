@@ -205,30 +205,39 @@ class CampaignFlights {
         return hostile;
     }
     int ObserveGround(double h,ReviewObserver* sink,const groundwar::GroundWar& ground,const LineOfContact& line,
-                      const Flight& flight,std::size_t tail,const Airframe& a,Vec3* aim=nullptr,bool may_fire=false,bool* uncertain=nullptr) {
+                      const Flight& flight,std::size_t tail,const Airframe& a,Vec3* aim=nullptr,bool may_fire=false,bool* uncertain=nullptr,std::string* target_id=nullptr) {
         const auto& forms=ground.Formations();
         const auto pilot=Tail(tail);
         int confirmed=-1;
         double best=1e30, unknown_distance=1e30;
         int unknown=-1;
         Vec3 unknown_at{};
+        std::string unknown_id;
         bool friend_seen=false;
-        const auto consider=[&](int index,const Vec3& point,bool friendly,int sector) {
-            const auto& unit=forms[static_cast<std::size_t>(index)];
-            const bool hostile=Sight(h,sink,pilot,flight.pos,"force/"+unit.unit.id,point,false,false,
-                                     "Forward ground elements",friendly,true);
+        const auto consider=[&](int index,const Vec3& anchor,bool friendly,int sector) {
+            const auto fi=static_cast<std::size_t>(index);
+            const auto& unit=forms[fi];
+            const auto* hull=ground.NearestHull(fi,flight.pos,6500.*visibility_);
+            if (!ground.MotorPool().empty() && !hull) return;
+            const auto& point=hull?hull->pos:anchor;
+            const auto id=hull?hull->id:"force/"+unit.unit.id;
+            const auto label=hull?(hull->holding<0?"Support vehicle":"Combat vehicle"):"Forward ground elements";
+            if (hull && !friendly)
+                Sight(h,sink,id,point,pilot,flight.pos,true,true,a.Rotary()?"Helicopter":"Fixed-wing aircraft");
+            const bool hostile=Sight(h,sink,pilot,flight.pos,id,point,false,false,label,friendly,true);
             const auto distance=(point-flight.pos).Length();
             if (sector!=flight.sector) return;
             if (!hostile) {
                 const auto level=command::VisualLook(distance,false,visibility_);
                 if (level==command::VisualLevel::Identified) friend_seen=true;
                 if (level==command::VisualLevel::Detected && distance<unknown_distance) {
-                    unknown=index;unknown_distance=distance;unknown_at=point;
+                    unknown=index;unknown_distance=distance;unknown_at=point;unknown_id=id;
                 }
                 return;
             }
             if (visual_errors_ && distance>=best) return;
             confirmed=index;best=distance;
+            if (target_id) *target_id=id;
             if (aim) *aim=point;
         };
         for (const auto& axis:ground.Axes()) {
@@ -264,10 +273,11 @@ class CampaignFlights {
                                                                 visibility_,friend_seen);
             const bool engage=Draw("CAS decision/"+pilot)<chance;
             if (uncertain) *uncertain=true;
-            if (sink) sink->SupportDecision(h,pilot,"force/"+forms[static_cast<std::size_t>(unknown)].unit.id,
+            if (sink) sink->SupportDecision(h,pilot,unknown_id,
                                            chance,engage,unknown_at);
             if (engage) {
                 if (aim) *aim=unknown_at;
+                if (target_id) *target_id=unknown_id;
                 return unknown;
             }
         }
@@ -693,7 +703,8 @@ public:
                                 Vec3 aim{};
                                 const bool authorised=(!network_ || !army_.empty()) && pic && Request(*pic,f.sector,h)>0. && a.armed;
                                 bool uncertain=false;
-                                const int seen=perception_ && ground?ObserveGround(h,sink,*ground,line,f,i,a,&aim,authorised,&uncertain):-1;
+                                std::string target_id;
+                                const int seen=perception_ && ground?ObserveGround(h,sink,*ground,line,f,i,a,&aim,authorised,&uncertain,&target_id):-1;
                                 const bool cleared=!perception_ || seen>=0;
                                 const bool fire=cleared && authorised &&
                                     rear.ApplyLine(d,truth,i,LineEvent::Expend,0,h);
@@ -701,8 +712,13 @@ public:
                                     ground->Formations()[static_cast<std::size_t>(seen)].unit.side==groundwar::Side::Ours;
                                 const bool effect=fire && (friendly?ground->FriendlySupportHit(f.sector,seen):
                                                                    ground->CloseSupport(f.sector,seen));
+                                if (fire && target_id.rfind("gv/",0)==0) {
+                                    const auto roll=Draw("CAS impact/"+Tail(i)+"/"+target_id);
+                                    if (roll<.72 && ground->StrikeHull(target_id,h,Tail(i),"CAS · "+a.type,roll/.72) && sink)
+                                        sink->VehicleChanged(*ground,target_id,h);
+                                }
                                 if (visual_errors_ && effect && sink && seen>=0)
-                                    sink->SupportImpact(h,Tail(i),"force/"+ground->Formations()[static_cast<std::size_t>(seen)].unit.id,aim,friendly);
+                                    sink->SupportImpact(h,Tail(i),target_id,aim,friendly);
                                 if (network_ && !f.wing && !army_.empty())
                                     Call(sink,h,Tail(i),f.pos,army_,army_pos_,"Flight lead · support report",
                                          fire?(uncertain?"Stores released · identification uncertain":"Stores released · effect unconfirmed"):!cleared?"Pass cancelled · no visual identification":"Pass cancelled · no current clearance");

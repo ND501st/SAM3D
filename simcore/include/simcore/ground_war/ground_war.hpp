@@ -95,6 +95,7 @@
 #include "simcore/ground_war/ground_data.hpp"
 #include "simcore/ground_war/picture.hpp"
 #include "simcore/ground_war/units.hpp"
+#include "simcore/ground_war/hull.hpp"
 #include "simcore/nav/anchors.hpp"
 #include "simcore/nav/routes.hpp"
 
@@ -760,9 +761,16 @@ public:
         while (now_h_ + 1.0 <= t1 + 1e-9) {
             Hour(now_h_, env, line);
             now_h_ += 1.0;
+            if (!hulls_.empty()) for (std::size_t fi=0;fi<forms_.size();++fi) {
+                const bool fresh=fi>=hulls_.size();
+                if (fresh) { hulls_.emplace_back(); Muster(fi); }
+                Reconcile(fi);DeployFleet(fi,line,fresh);
+            }
         }
         env_ = nullptr;
     }
+
+#include "simcore/ground_war/vehicle_park.inl"
 
     // ---- reading it
 
@@ -1119,7 +1127,7 @@ public:
     }
 
     // A formation's supply (0-1) from its tied objects' stocks (the campaign's: F3.7); the combat reads it in its power.
-    void SetSupply(std::size_t i, double supply) { forms_[i].unit.supply = std::min(1.0, std::max(0.0, supply)); }
+    void SetSupply(std::size_t i, double supply) { forms_[i].unit.supply = std::min(1.0, std::max(0.0, supply))*FleetReadiness(i); }
 
     // NATO's fire support coordination line by the line's sector (F3.7): its depth beyond the base line as the corps last
     // drew it (the readers take off the line of contact's offset there); empty when the enemy draws none. FsclVersion moves

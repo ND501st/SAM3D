@@ -4375,7 +4375,7 @@ private:
             for (const auto& d : def_.prepared.dummies) near_points_.push_back({d.position, v.ground_m});
             if (nav_) {
                 for (const nav::Mover& m : nav_->GetMovers().All()) {
-                    if (m.route.path.empty() || m.ground_war) continue;  // one that arrived stays where the pilots may find it;
+                    if (m.route.path.empty() || (m.ground_war && !m.AirTarget())) continue;  // one that arrived stays where the pilots may find it;
                                                                           // the ground war's U2 adds nothing to the fight
                     const MapPoint at = nav::PointAlong(m.route, m.arc_m);
                     near_points_.push_back({Vec3{at.east_m, at.north_m, 0.0}, v.ground_m});
@@ -5670,15 +5670,20 @@ private:
         }
         if (!nav_) return;
         for (const nav::Mover& m : nav_->GetMovers().All()) {
-            if (m.state == nav::MoverState::Waiting || m.state == nav::MoverState::Arrived || m.route.path.empty()) continue;
-            if (m.ground_war) continue;  // the ground war's U2 is not in the pilots' picture: it adds nothing to the fight
-            const MapPoint at = nav::PointAlong(m.route, m.arc_m);
+            if (m.ground_war && !m.AirTarget()) {
+                const auto known=percep_movers_.find(m.id);
+                if (known!=percep_movers_.end())
+                    if (auto* stale=pf.hub.FindGround(known->second)) stale->exposure=0.;
+                continue;
+            }
+            if (m.state==nav::MoverState::Waiting || (m.state==nav::MoverState::Arrived && !m.IsHull()) || m.route.path.empty()) continue;
+            const MapPoint at=nav::PointAlong(m.route,m.IsHull()?nav::DisplayArc(m):m.arc_m);
             const Vec3 g = GroundEnu(at.east_m, at.north_m);
             const bool column = m.state == nav::MoverState::Moving && (m.kind == "column" || m.kind == "convoy" || m.vehicles > 2);
             const std::string cls = column ? "column_moving" : "vehicles_parked";
             const auto it = percep_movers_.find(m.id);
             if (it != percep_movers_.end()) {
-                if (airwar::GroundObject* o = pf.hub.FindGround(it->second)) o->cls = cls;  // halted, or on the move again
+                if (airwar::GroundObject* o = pf.hub.FindGround(it->second)) {o->cls=cls;if (m.IsHull()) o->exposure=1.;}  // halted, or on the move again
                 pf.hub.MoveGround(it->second, g);
                 continue;
             }
@@ -7187,9 +7192,21 @@ public:
     void EndPass(const std::string& id) {
         if (PassOf(id) != nullptr) flights_->EndOverride(static_cast<int>(TargetIndexOf(id)));
     }
+    struct HullHit {std::string id,by;Vec3 at;};
+    std::vector<HullHit> TakeHullHits() {
+        std::vector<HullHit> result;result.swap(hull_hits_);return result;
+    }
+private:
+    std::vector<HullHit> hull_hits_;
+public:
     bool StrikeMover(const std::string& mover, const std::string& by) {
         nav::Mover* m = nav_ ? nav_->GetMovers().Find(mover) : nullptr;
         if (m == nullptr || m->state == nav::MoverState::BrokenDown) return false;
+        if (m->IsHull()) {
+            const auto at=nav::PointAlong(m->route,nav::DisplayArc(*m));
+            hull_hits_.push_back({mover,by,{at.east_m,at.north_m,0.}});
+            m->kind="wreck";
+        }
         m->state = nav::MoverState::BrokenDown;
         Event(by, "puts " + mover + " out of action on the road");
         return true;

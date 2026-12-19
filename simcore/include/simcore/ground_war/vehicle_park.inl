@@ -1,0 +1,188 @@
+// Included in GroundWar. The aggregate combat tables still compute attrition.
+// Whole vehicles reconcile to each holding, never a second source of losses.
+private:
+    std::vector<std::vector<Hull>> hulls_;
+    std::size_t replacements_=0;
+    void Muster(std::size_t fi) {
+        auto& fleet=hulls_[fi];
+        const auto& f=forms_[fi];
+        const auto& tree=OobOf(f.unit.side);
+        for (const auto& u:tree.units) {
+            if (!InTree(tree,u,f.unit.id,f.unit.side,fi)) continue;
+            for (const auto& item:u.equipment) {
+                Hull v;
+                v.formation=fi;v.type=item.first;v.owner=u.id;v.enemy=f.unit.side==Side::Enemy;
+                for (std::size_t k=0;k<f.holdings.size();++k)
+                    if (data_->tables.weights[f.holdings[k].weight].first==v.type) v.holding=static_cast<int>(k);
+                // Dedicated air defence equipment already belongs to theatre sites.
+                if (v.holding<0 && v.type.find("truck")==std::string::npos && v.type!="uaz469") continue;
+                for (int j=0;j<f.regiment_count;++j) {
+                    const int index=f.first_regiment+j;
+                    const auto& reg=regs_[static_cast<std::size_t>(index)];
+                    if (tree.Under(u.id,reg.id)) {v.reg=index;v.regiment=reg.id;break;}
+                }
+                for (int j=0;j<item.second;++j) {
+                    v.id=std::string(v.enemy?"gv/enemy/":"gv/own/")+u.id+"/"+v.type+"/"+std::to_string(j+1);
+                    v.slot=static_cast<int>(fleet.size());
+                    fleet.push_back(v);
+                }
+            }
+        }
+    }
+    void Reconcile(std::size_t fi) {
+        const auto& f=forms_[fi];
+        auto& fleet=hulls_[fi];
+        for (std::size_t k=0;k<f.holdings.size();++k) {
+            const auto& stock=f.holdings[k];
+            int need=static_cast<int>(std::lround(stock.count));
+            int repair=static_cast<int>(std::lround(stock.repair));
+            int model=-1;
+            for (std::size_t j=0;j<fleet.size();++j) {
+                const auto& v=fleet[j];
+                if (v.holding!=static_cast<int>(k)) continue;
+                model=static_cast<int>(j);
+                if (v.Operational()) --need;
+                else if (v.state==HullState::Workshop && !v.direct) --repair;
+            }
+            if (model<0) continue;
+            for (auto& v:fleet) {
+                if (need<=0) break;
+                if (v.holding!=static_cast<int>(k) || v.direct || v.state!=HullState::Workshop) continue;
+                v.state=HullState::Ready;v.changed=now_h_;v.cause="Returned from overhaul";
+                --need;++repair;
+            }
+            // Whole reinforcements get a new serial. The old wreck stays on the map.
+            while (need>0) {
+                Hull v=fleet[static_cast<std::size_t>(model)];
+                v.id="gv/replacement/"+std::to_string(++replacements_);
+                v.slot=static_cast<int>(fleet.size());v.state=HullState::Ready;v.direct=false;
+                v.changed=now_h_;v.attacker.clear();v.cause="Reinforcement";v.ammo=v.fuel=100.;
+                fleet.push_back(v);--need;
+            }
+            if (need>=0 || fleet.empty()) continue;
+            // Rotate the starting slot so all regiments share aggregate attrition.
+            const auto offset=(static_cast<std::size_t>(now_h_)*71+fi*17+k*13)%fleet.size();
+            for (std::size_t j=0;need<0 && j<fleet.size();++j) {
+                auto& v=fleet[(offset+j)%fleet.size()];
+                if (v.holding!=static_cast<int>(k) || !v.Operational()) continue;
+                v.state=repair>0?HullState::Workshop:HullState::Lost;
+                if (repair>0) --repair;
+                v.moving=false;v.changed=now_h_;v.direct=false;v.attacker.clear();
+                v.cause="Formation attrition · individual cause unknown";++need;
+            }
+        }
+    }
+    void DeployFleet(std::size_t fi,const airwar::LineOfContact& line,bool initial) {
+        const auto& f=forms_[fi];
+        const bool ours=f.unit.side==Side::Ours;
+        const Axis* axis=nullptr;
+        for (const auto& x:axes_) {
+            const auto& members=ours?x.defenders:x.first;
+            if (std::find(members.begin(),members.end(),static_cast<int>(fi))!=members.end() &&
+                !(x.raid && x.status==AxisStatus::Waiting)) {axis=&x;break;}
+        }
+        const bool column=f.unit.state==UnitState::March;
+        for (auto& v:hulls_[fi]) {
+            if (!v.Operational()) continue;
+            Vec3 base=f.pos;
+            Vec3 depth{1.,0.,0.};
+            const int slot=v.slot;
+            if (axis && !line.Empty() && !column && !f.spent) {
+                depth=line.InwardNormal(axis->along_m);
+                base=line.PointAt(axis->along_m)+depth*axis->depth_m;
+                if (!ours) depth=depth*(-1.);
+                base=base+depth*((ours?600.:0.)+(v.holding<0?2800.:0.));
+            } else if (v.reg>=0 && f.level==UnitLevel::U1 && !column) {
+                const auto& r=regs_[static_cast<std::size_t>(v.reg)];
+                if (r.pos.HorizontalLength()>1.) base=r.pos;
+            }
+            const Vec3 along{-depth.y,depth.x,0.};
+            const auto goal=column?base-depth*(35.*slot):
+                base+along*((slot%31-15)*45.+(fi%5)*7.)+depth*((slot/31)*65.+(fi%7)*7.);
+            if (!initial && axis && !column && v.holding>=0 &&
+                (axis->status==AxisStatus::Attacking || axis->status==AxisStatus::Counterattacked))
+                v.ammo=std::max(0.,v.ammo-2.);
+            const double dist=(goal-v.pos).Length();
+            v.moving=!initial && dist>1. && v.fuel>0.;
+            if (initial) v.pos=goal;
+            else if (v.moving) {
+                const double travel=std::min({dist,24000.,v.fuel*3500.});
+                v.pos=v.pos+(goal-v.pos)*(travel/dist);
+                v.fuel=std::max(0.,v.fuel-travel/3500.);
+            }
+        }
+    }
+public:
+    void StartVehicles(const airwar::LineOfContact& line) {
+        if (!hulls_.empty()) return;
+        hulls_.resize(forms_.size());
+        for (std::size_t i=0;i<forms_.size();++i) {
+            Muster(i);DeployFleet(i,line,true);Reconcile(i);
+        }
+    }
+    const std::vector<std::vector<Hull>>& MotorPool() const {return hulls_;}
+    const Hull* NearestHull(std::size_t fi,const Vec3& at,double limit) const {
+        if (fi>=hulls_.size()) return nullptr;
+        const Hull* result=nullptr;
+        for (const auto& v:hulls_[fi]) {
+            if (!v.Operational()) continue;
+            const auto d=(v.pos-at).Length();
+            if (d<limit) {limit=d;result=&v;}
+        }
+        return result;
+    }
+    bool StrikeHull(const std::string& id,double h,const std::string& by,const std::string& weapon,double draw,const Vec3* impact=nullptr) {
+        for (auto& fleet:hulls_) for (auto& v:fleet) {
+            if (v.id!=id || !v.Operational()) continue;
+            auto& f=forms_[v.formation];
+            if (impact) v.pos=*impact;
+            v.attacker=by;v.cause=weapon;v.direct=true;v.changed=h;
+            if (draw<.30 && v.state==HullState::Ready) {v.state=HullState::Damaged;return true;}
+            v.state=draw<.65?HullState::Disabled:HullState::Lost;
+            v.moving=false;
+            if (v.holding>=0) {
+                auto& hd=f.holdings[static_cast<std::size_t>(v.holding)];
+                const double before=f.unit.strength;
+                hd.count=std::max(0.,hd.count-1.);
+                if (hd.tank) ++f.tanks_lost;
+                f.unit.strength=Strength(f);
+                f.lost_air+=std::max(0.,before-f.unit.strength);
+                ++strength_version_;
+                if (!f.spent) WakeAfterReaction(f.cmdr,h,0xA1B0000ull+v.formation);
+            }
+            return true;
+        }
+        return false;
+    }
+    double FleetReadiness(std::size_t fi) const {
+        if (fi>=hulls_.size()) return 1.;
+        double total=0.,ready=0.;
+        for (const auto& v:hulls_[fi]) {
+            // A disabled weighted combat vehicle is already absent from strength.
+            if (!v.Operational() && v.holding>=0) continue;
+            ++total;
+            if (v.Operational() && v.fuel>0. && v.ammo>0.) ready+=v.state==HullState::Damaged?.65:1.;
+        }
+        return total>0.?ready/total:1.;
+    }
+    template<class Issue>
+    void ServiceVehicles(double h,Issue issue) {
+        for (auto& fleet:hulls_) for (auto& v:fleet) {
+            auto& f=forms_[v.formation];
+            if (f.spent || f.unit.supply<.25 || v.state==HullState::Lost) continue;
+            if (v.Operational() && v.fuel<30. && issue(v,airwar::DieselL)) v.fuel=100.;
+            if (v.Operational() && v.ammo<30. && issue(v,airwar::Stores)) v.ammo=100.;
+            if (!v.direct || h-v.changed<4.) continue;
+            if (v.state==HullState::Disabled) {
+                v.state=HullState::Workshop;v.changed=h;v.cause="Recovery";continue;
+            }
+            if (v.state==HullState::Workshop && h-v.changed<12.) continue;
+            if (!issue(v,airwar::Parts)) continue;
+            if (v.state==HullState::Workshop && v.holding>=0) {
+                auto& hd=f.holdings[static_cast<std::size_t>(v.holding)];
+                hd.count+=1.;if (hd.tank) ++f.tanks_returned;
+                f.unit.strength=Strength(f);++strength_version_;
+            }
+            v.state=HullState::Ready;v.changed=h;v.cause="Repaired";v.direct=false;v.attacker.clear();
+        }
+    }

@@ -1,0 +1,31 @@
+// A hull keeps its identity across strategic, local and review representations.
+// Amounts without physical stock units are percentages. Timing and spacing
+// below are gameplay estimates.
+#pragma once
+#include <string>
+#include <vector>
+#include "simcore/ground_war/units.hpp"
+#include "simcore/air_war/freight_def.hpp"
+
+namespace simcore::groundwar {
+enum class HullState { Ready, Damaged, Disabled, Workshop, Lost };
+struct Hull {
+    std::string id, owner, regiment, type, cause, attacker;
+    std::size_t formation=0;
+    int holding=-1, slot=0, reg=-1;
+    Vec3 pos{};
+    HullState state=HullState::Ready;
+    double changed=0., fuel=100., ammo=100.;
+    bool enemy=false, moving=false, direct=false;
+    bool Operational() const {return state==HullState::Ready || state==HullState::Damaged;}
+    const char* Status() const {
+        switch (state) {
+        case HullState::Lost:return "Destroyed";
+        case HullState::Workshop:return "Repair";
+        case HullState::Disabled:return "Immobilised";
+        case HullState::Damaged:return "Damaged";
+        default:return moving?"March":"Deployed";
+        }
+    }
+};
+} // namespace simcore::groundwar

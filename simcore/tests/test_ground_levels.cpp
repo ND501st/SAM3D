@@ -709,7 +709,7 @@ SC_TEST("ground levels (F5.2): a played mission with the fronts has the war's un
     }
 }
 
-SC_TEST("ground levels (F5.2, track O): against the rebels the 7th Division's tank regiment, held at Kesmark as its reserve, stands near the battery as its battalions") {
+SC_TEST("ground levels (F5.2, track O): against the rebels the 7th Division's tank regiment, held at Kesmark as its reserve, stands near the battery as individual tanks") {
     campaign::CampaignsData cd;
     std::string e;
     SC_EXPECT(campaign::LoadCampaignsData(kData, "campaign/campaigns.json", cd, &e));
@@ -724,14 +724,26 @@ SC_TEST("ground levels (F5.2, track O): against the rebels the 7th Division's ta
     SC_EXPECT(nav != nullptr);
     if (nav == nullptr) return;
     int tanks = 0, ours = 0;
+    std::string victim;
     for (const nav::Mover& m : nav->GetMovers().All()) {
         if (!m.ground_war) continue;
         ours += m.enemy ? 0 : 1;
-        if (m.id.find("tr_73/t55/") == 0) {
+        if (m.id.find("gv/own/tr_73/t55/") == 0) {
+            SC_EXPECT(m.vehicles==1);
+            if (m.AirTarget()) victim=m.id;
             ++tanks;
             SC_EXPECT(!m.enemy);
         }
     }
-    std::printf("    %zu U2 units near the battery, %d of ours, %d of them tr_73's tank battalions\n", s.GroundUnits().Near(), ours, tanks);
+    std::printf("    %zu U2 units near the battery, %d of ours, %d of them tr_73's tanks\n", s.GroundUnits().Near(), ours, tanks);
     SC_EXPECT(tanks >= 2 && s.GroundUnits().Near() >= static_cast<std::size_t>(tanks));
+    SC_EXPECT(!victim.empty());
+    if (victim.empty()) return;
+    SC_EXPECT(s.Runner().StrikeMover(victim,"test pilot"));
+    SC_EXPECT(!s.Runner().StrikeMover(victim,"test pilot"));
+    s.Step(.5);
+    int lost=0;
+    for (const auto& fleet:s.Campaign()->Ground()->MotorPool()) for (const auto& v:fleet)
+        if (v.id==victim && v.state==groundwar::HullState::Lost && v.attacker=="test pilot") ++lost;
+    SC_EXPECT(lost==1);
 }

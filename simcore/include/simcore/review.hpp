@@ -281,6 +281,35 @@ class Recorder final : public Awareness {
         if (part.capacity) info += "\nReady " + N(part.loaded) + "/" + N(part.capacity) + " · fired " + N(part.fired);
         State(h, part.id, st.pos, state, part.disabled ? 0.0 : 1.0, info, st.id);
     }
+    double vehicle_hour_=-1.;
+    std::map<std::string,groundwar::HullState> vehicle_state_;
+    void Vehicle(const groundwar::Hull& v,const std::string& parent,double h) {
+        using H=groundwar::HullState;
+        const auto prior=vehicle_state_.find(v.id);
+        const bool first=prior==vehicle_state_.end();
+        if (!first && prior->second==H::Lost) return;
+        if (first) Name(v.id,"vehicles",v.enemy?"enemy":"own",v.type+" · "+v.id.substr(v.id.rfind('/')+1)+" · "+v.owner,v.type,parent);
+        const bool changed=first || prior->second!=v.state;
+        const auto time=changed && !first?std::max(start_h_,v.changed):h;
+        const auto info=v.owner+" · "+v.type+"\nFuel "+N(v.fuel)+"% · Ammunition "+N(v.ammo)+"%"+(v.cause.empty()?"":"\n"+v.cause);
+        const double hp=v.state==H::Lost?0.:v.state==H::Ready?1.:v.state==H::Damaged?.65:.25;
+        State(time,v.id,v.pos,v.Status(),hp,info,parent,v.moving);
+        if (changed && (!first || v.changed>=start_h_) && v.state!=H::Ready) {
+            const bool lost=v.state==H::Lost;
+            const bool service=v.state==H::Workshop;
+            Event(time,lost?"kills":service?"service":"damage",v.id,std::string(v.Status())+" · "+v.type,
+                  info,v.attacker,&v.pos,lost?"ground vehicle":"");
+        } else if (changed && !first) Event(time,"service",v.id,"Returned to service",info,parent,&v.pos);
+        vehicle_state_[v.id]=v.state;
+    }
+    void VehicleChanged(const groundwar::GroundWar& g,const std::string& id,double h) override {
+        if (closed_) return;
+        for (const auto& fleet:g.MotorPool()) for (const auto& v:fleet) if (v.id==id) {
+            const auto& owner=g.Formations()[v.formation].unit.id;
+            Vehicle(v,v.regiment.empty()?"force/"+owner:"reg/"+owner+"/"+v.regiment,h);
+            return;
+        }
+    }
     void Ground(const War& game, double h) {
         const auto& front = game.FrontLine();
         std::string line;
@@ -296,6 +325,13 @@ class Recorder final : public Awareness {
         const auto* g = game.Ground();
         if (!g) return;
         const auto& forms = g->Formations();
+        if (vehicle_hour_!=g->Now()) {
+            vehicle_hour_=g->Now();
+            for (const auto& fleet:g->MotorPool()) for (const auto& v:fleet) {
+                const auto& owner=forms[v.formation].unit.id;
+                Vehicle(v,v.regiment.empty()?"force/"+owner:"reg/"+owner+"/"+v.regiment,h);
+            }
+        }
         const auto record = [&](const std::string& id, const std::string& label, const std::string& type,
                                 const std::string& parent, const Vec3& p, const groundwar::Formation& f,
                                 groundwar::UnitState state, groundwar::Posture posture, double strength,
@@ -555,7 +591,7 @@ public:
     void SupportImpact(double h,const std::string& pilot,const std::string& target,const Vec3& at,bool friendly) override {
         if (closed_) return;
         Event(h,"operations",pilot,friendly?"Friendly fire · CAS":"Ground support · CAS",
-              "Forward elements · "+target+"\nCohesion reduced · no individual loss inferred",target,&at);
+              "Forward elements · "+target+"\nCohesion reduced · see target history for damage",target,&at);
     }
     void VisualContact(double h,const command::VisualReport& v,bool relayed) override {
         if (closed_) return;
@@ -565,7 +601,7 @@ public:
             Event(h,"sightings",v.observer,v.error?"Misidentification":"Identification corrected",
                   "Reported · "+v.label+"\nActual · "+v.actual+"\nError probability "+N(100.*v.risk)+"%",
                   v.subject,&v.estimate);
-        ContactAt(h,key,v.enemy?"enemy":"own",v.subject,v.aircraft?"air":"formations",side?"own":"enemy",
+        ContactAt(h,key,v.enemy?"enemy":"own",v.subject,v.aircraft?"air":v.subject.rfind("gv/",0)==0?"vehicles":"formations",side?"own":"enemy",
             v.label,v.observer,v.observed,relayed?"Visual report":v.identified?"Identified":"Detected",
             &v.estimate,v.identified?250.:1000.,v.identified?(v.risk>0.?1.-v.risk:.8):.45,
             (relayed?"Relayed by radio · ":"Visual · ")+v.label,relayed?"staff":"local",

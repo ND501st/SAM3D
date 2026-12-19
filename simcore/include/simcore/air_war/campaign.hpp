@@ -115,7 +115,7 @@ struct CampaignAction {
     // defence control point): `what` the object, `by` "road" (closed and on the road: at no place) or "there" (open at `to`).
     // BatteryReport: the battery's combat report of a played package, reached the regiment after the package came back
     // (roadmap 18.1): `package_id`, the report's numbers in `outcome`'s reported_*.
-    enum class Kind { Advance, Relocate, Skip, Complete, Transmit, Take, Report, PostAttack, UnitMove, FighterCover, OwnPost, BatteryReport, Issue, SupportPass, Flight };
+    enum class Kind { Advance, Relocate, Skip, Complete, Transmit, Take, Report, PostAttack, UnitMove, FighterCover, OwnPost, BatteryReport, Issue, SupportPass, Flight, VehicleHit };
     Kind kind = Kind::Advance;
     BatteryPosture posture;  // the battery's posture when it was done
     double until_h = 0.0;    // Advance
@@ -502,12 +502,36 @@ public:
         return c2_;
     }
     // Packages in the air now (the abstract ones, stepped in time).
+    bool VehicleHit(const std::string& id,const std::string& by,const Vec3& point) {
+        if (!ground_on_ || !data_.ground_vehicles) return false;
+        if (!ground_war_.StrikeHull(id,now_h_,by,"Local aircraft attack",1.,&point)) return false;
+        if (review_) review_->VehicleChanged(ground_war_,id,now_h_);
+        auto& a=Record(CampaignAction::Kind::VehicleHit);
+        a.what=id;a.by=by;a.to=point;
+        return true;
+    }
     void SupportPass(const Vec3& point, const std::string& flight) {
         if (!ground_on_) return;
         auto& a = Record(CampaignAction::Kind::SupportPass);
         a.to = point;
         a.by = flight;
-        ground_war_.CloseSupport(front_line_.SectorOf(point));
+        const auto sector=front_line_.SectorOf(point);
+        if (ground_war_.MotorPool().empty()) ground_war_.CloseSupport(sector);
+        else {
+            const groundwar::Hull* nearest=nullptr;
+            double distance=200.;
+            for (std::size_t i=0;i<ground_war_.MotorPool().size();++i) {
+                const auto* v=ground_war_.NearestHull(i,point,distance);
+                if (v) {nearest=v;distance=(v->pos-point).Length();}
+            }
+            if (nearest) {
+                const auto fi=static_cast<int>(nearest->formation);
+                if (nearest->enemy) ground_war_.CloseSupport(sector,fi);
+                else ground_war_.FriendlySupportHit(sector,fi);
+                ground_war_.StrikeHull(nearest->id,now_h_,flight,"Local support pass",.75);
+                if (review_) review_->VehicleChanged(ground_war_,nearest->id,now_h_);
+            }
+        }
         Log("own_intel",flight,"Close support pass completed.",true);
     }
     int AirborneCount() const { return static_cast<int>(airborne_.size()); }
@@ -711,6 +735,7 @@ public:
                 case CampaignAction::Kind::Report:
                     NoteReport(a.package_id, a.flight, a.what, a.to, a.sigma_m, a.observed_h, a.from);
                     break;
+                case CampaignAction::Kind::VehicleHit: VehicleHit(a.what,a.by,a.to); break;
                 case CampaignAction::Kind::SupportPass: SupportPass(a.to,a.by); break;
                 case CampaignAction::Kind::PostAttack: StrikePost(a.what, a.by); break;
                 case CampaignAction::Kind::BatteryReport:
@@ -2589,6 +2614,7 @@ private:
             return false;
         }
         ground_on_ = true;
+        if (data_.ground_vehicles) ground_war_.StartVehicles(front_line_);
         // The air war follows the units (F3.7): the tied troops at their homes and whole, what the enemy can overrun (ours
         // at home), NATO's FSCL as first drawn.
         const std::vector<groundwar::TroopsTie>& ties = ground_war_.Ties();
@@ -3257,7 +3283,25 @@ private:
         if (review_) env.review = [this](double h, bool ours, std::size_t index) {
             review_->GroundReport(*this, h, ours, index);
         };
+        const auto previous=ground_war_.Now();
         ground_war_.Step(t1, env, front_line_);
+        if (data_.ground_vehicles && ground_war_.Now()>previous) {
+            auto& rear=supply_.Rear();
+            ground_war_.ServiceVehicles(ground_war_.Now(),[&](const groundwar::Hull& v,int good) {
+                // The opposing side uses the ground war's aggregate supply.
+                if (v.enemy || !rear.On()) return true;
+                const int amount=good!=DieselL?1:static_cast<int>(std::ceil((100.-v.fuel)*4.));
+                std::size_t best=truth_.size();
+                double distance=40000.;
+                for (std::size_t j=0;j<truth_.size();++j) {
+                    const auto& node=rear.Node(j);
+                    if (node.def<0 || node.stock[good]<amount || truth_[j].overrun || truth_[j].function<.3) continue;
+                    const double range=Dist2d(truth_[j].pos,v.pos);
+                    if (range<distance) {distance=range;best=j;}
+                }
+                return best<truth_.size() && rear.Issue(best,good,amount,truth_);
+            });
+        }
         if (ground_war_.Log().empty()) return;
         if (!ground_war_.Profiling()) {
             JournalGround();

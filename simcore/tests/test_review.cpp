@@ -345,6 +345,60 @@ SC_TEST("Continuous friendly duty uses the same roster with and without recordin
     input.close();
     std::filesystem::remove(file);
 }
+SC_TEST("ground vehicles: divisional inventory, local identity, supplies, repair and terminal loss") {
+    using namespace groundwar;
+    AirWarData d;
+    std::string error;
+    SC_EXPECT(LoadAirWarData(data,theatre,kReviewFaction,d,&error));
+    d.tuning.values["ground.mode"]=1.;
+    auto war=std::make_unique<AirCampaign>();
+    SC_EXPECT(war->Init(d,6,&error));
+    SC_EXPECT(war->Ground()!=nullptr);
+    if (!war->Ground()) return;
+    auto g=std::make_unique<GroundWar>(*war->Ground());
+    std::map<std::string,int> counts;
+    std::set<std::string> ids;
+    std::size_t enemy=0;
+    const Hull* tank=nullptr;
+    for (const auto& fleet:g->MotorPool()) for (const auto& v:fleet) {
+        SC_EXPECT(ids.insert(v.id).second);
+        enemy+=v.enemy?1:0;
+        if (g->Formations()[v.formation].unit.id!="mrd_9") continue;
+        ++counts[v.type];
+        if (v.type=="t55" && v.Operational()) tank=&v;
+    }
+    SC_EXPECT(enemy>0 && tank!=nullptr);
+    SC_EXPECT(counts["t55"]==156 && counts["bmp1"]==93 && counts["btr60"]==93);
+    SC_EXPECT(counts["ural_truck"]==116);
+    if (!tank) return;
+    const auto nearby=U2Near(*g,war->FrontLine(),tank->pos,300.,OurTypes(g->Data()));
+    SC_EXPECT(std::count_if(nearby.begin(),nearby.end(),[&](const U2Unit& u){
+        return u.id==tank->id && u.vehicles==1 && (u.place-tank->pos).Length()<.001;
+    })==1);
+    const auto fi=tank->formation;
+    const auto before=g->Formations()[fi].unit.strength;
+    SC_EXPECT(g->StrikeHull(tank->id,0.,"aircraft","test",.1));
+    SC_EXPECT(tank->state==HullState::Damaged && g->FleetReadiness(fi)<1.);
+    SC_EXPECT(g->StrikeHull(tank->id,1.,"aircraft","test",.5));
+    SC_EXPECT(!tank->Operational() && g->Formations()[fi].unit.strength<before);
+    g->ServiceVehicles(6.,[](const Hull&,int){return false;});
+    g->ServiceVehicles(20.,[](const Hull&,int){return false;});
+    SC_EXPECT(tank->state==HullState::Workshop);
+    g->ServiceVehicles(21.,[](const Hull&,int good){return good==Parts;});
+    SC_EXPECT(tank->Operational() && std::abs(g->Formations()[fi].unit.strength-before)<1e-6);
+    SC_EXPECT(war->VehicleHit(tank->id,"test",tank->pos));
+    SC_EXPECT(!war->VehicleHit(tank->id,"test",tank->pos));
+    const auto saved=SaveCampaignJson(*war,theatre,kReviewFaction);
+    auto restored=std::make_unique<AirCampaign>();
+    SC_EXPECT(LoadCampaignJson(saved,data,*restored,&error));
+    if (restored->Ground() && !restored->Ground()->MotorPool().empty()) {
+        const auto& vehicles=restored->Ground()->MotorPool()[fi];
+        SC_EXPECT(std::any_of(vehicles.begin(),vehicles.end(),[&](const Hull& v){
+            return v.id==tank->id && v.state==HullState::Lost && v.attacker=="test";
+        }));
+    } else SC_EXPECT(false);
+}
+
 SC_TEST("review: recognition errors persist until a clearer look or a fresh encounter") {
     using command::RecognitionRisk;
     using command::VisualLevel;
