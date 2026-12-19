@@ -1,5 +1,5 @@
 // Offline balance runs. The opponent and the crew never receive this view of the war.
-// supply_balance [data directory] [rebels|neutral|warsaw_pact|nato] [days 1..14] [seed] [recording.samlog] [--legacy-parking]
+// supply_balance [data directory] [rebels|neutral|warsaw_pact|nato] [days 1..14] [seed] [recording.samlog] [--legacy-parking] [--coarse-review]
 #include <charconv>
 #include <cstdio>
 #include <cstring>
@@ -53,6 +53,8 @@ bool Report(const AirCampaign& war) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    const bool coarse = argc > 1 && !std::strcmp(argv[argc-1],"--coarse-review");
+    if (coarse) --argc;
     const bool legacy = argc > 1 && !std::strcmp(argv[argc - 1], "--legacy-parking");
     if (legacy) --argc;
     using namespace simcore::airwar;
@@ -98,6 +100,7 @@ int main(int argc, char** argv) {
         if (std::filesystem::path(argv[5]).extension() != ".samlog") return 2;
         review = std::make_shared<simcore::review::Recorder>(argv[5], legacy ? "Legacy parking" : "Campaign");
         if (!review->Good()) { std::fprintf(stderr, "Cannot open recording\n"); return 1; }
+        review->RecordAirMotion(!coarse);
         war->Observe(review);
     }
     std::puts("hour,good,opening,produced,on_hand,freight,aircraft_stores,issued,lost,delivered,field_sites,cut_routes,"

@@ -523,18 +523,45 @@ The two campaign runners answer different questions.
 
 ### Strategic simulation and replay
 
-CampaignFlights advances every 30 seconds up to each air event. Review
-samples at most a minute apart and at phase changes. Both the flight
-controller and the package resolver draw on the same rear services fleet.
-The recorder is an observer. Loading reconstructs flights by replaying the
-seed and actions with the recorded mode.
+Continuous strategic campaigns advance aircraft motion, individual local
+observations, firing decisions and airborne rounds every two seconds. Command
+planning, the sector board and voice circuits retain their 30-second clock.
+The flight controller and package resolver draw on the same rear services fleet.
+Loading reconstructs flights by replaying the seed and actions. For comparisons
+across builds keep the original .samlog, since a changed decision can alter the
+rest of a seed replay.
+
+Each moving tail and raid member has a separate motion stream. The optional
+row `["a",ms,id,east,north,agl,yaw]` uses metres and clockwise screen radians
+from east. The inspector converts this track angle to degrees clockwise from
+north. Straight segments of constant velocity and heading can omit redundant
+samples for up to ten seconds. The map interpolates between them. The angle
+describes travel over the map and does not encode pitch or bank. An aircraft's
+status still comes from its state rows. A leg that reports an earlier SAM hit
+discards buffered motion past that loss. For a timing control, append
+`--coarse-review` to supply_balance to omit the motion rows only.
+
+Select a tail or expand a flight to inspect its members. The flight marker is
+the assigned route reference. Members can depart their slots during pursuit
+or a defensive break. Use the flight filter to find **Hold fire**, **Reacquire**,
+**Switch target** and **Defensive break**. The inspector links to the latest
+decision for twenty seconds. **Air encounter** groups bursts by opposing pair
+for counting. The grouping has no effect on firing eligibility.
+
+A missile launch and its end share a round ID. Intermediate motion uses the
+same ID. **Replay at 1×** follows the round from launch. The shooter and target
+buttons pin the other aircraft. The strategic model uses estimated mean speed,
+two-second arrival resolution and the existing probabilistic weapon model.
+A terminal position on a miss indicates where the model resolved the attempt.
+A lost target ends the round. Gun bursts use a separate weapon event.
+Historical single-tick encounters retain their estimated path labels.
 
 Sector shares, time of day, alert rules, open runways, fleet readiness,
 fuel and stores determine the available patrols. The warning simulation
 uses functioning radar sites and current positions with estimated range
-gates. A patrol can redirect or an alert pair can launch. A package air
-battle uses a nearby airborne pair and the existing abstract air combat
-resolver. The tactical runner retains its own sensors and weapon simulation.
+gates. A patrol can redirect or an alert pair can launch. Each airborne aircraft evaluates its own contacts against its remaining
+weapons and the faction's engagement rules. The tactical runner retains its
+own sensors and weapon simulation.
 
 CAS uses recent friendly and opposing formation reports in the same sector.
 A pass must still have a valid request on arrival. Expenditure comes from

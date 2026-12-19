@@ -503,6 +503,7 @@ class Recorder final : public Awareness {
         if (slot < 1 || flight.role == airwar::FlightRole::Missile) return;
         const auto parent = Element(p.id, fi);
         const auto id = parent + "/member/" + std::to_string(slot);
+        if (status=="Lost") FlushMotion(id,h);
         Name(id, "air", "enemy", flight.callsign + "-" + std::to_string(slot) + " · " + flight.aircraft, "member", parent);
         State(h, id, at, status, status == "Lost" ? 0.0 : 1.0, note, parent, true);
     }
@@ -538,6 +539,9 @@ public:
     bool Good() const { return out_.good(); }
     void Close() {
         if (closed_) return;
+        for (const auto& track:legMotion_) for (const auto& row:track.second)
+            if (row.first<=end_) Row(row.second);
+        legMotion_.clear();
         if (begun_) Row("\"end\"," + Ms(end_));
         out_.flush();
         closed_ = true;
@@ -632,6 +636,67 @@ public:
         if (closed_) return;
         Event(h,"operations",pilot,friendly?"Friendly fire · CAS":"Ground support · CAS",
               "Forward elements · "+target+"\nCohesion reduced · see target history for damage",target,&at);
+    }
+    // Independent of state changes. Keep turn points and at least one
+    // anchor per ten seconds even on a perfectly linear segment.
+    struct Motion { double h=-1.; Vec3 pos,velocity; double anchor=-1.,angle=0.; };
+    std::map<std::string,Motion> motion_;
+    // A leg can report a SAM casualty between its endpoints. Commit the
+    // member's motion only through that instant, even on the final leg.
+    std::map<std::string,std::vector<std::pair<double,std::string>>> legMotion_;
+    void FlushMotion(const std::string& key,double until) {
+        auto it=legMotion_.find(key);
+        if (it==legMotion_.end()) return;
+        for (const auto& row:it->second) if (row.first<=until) Row(row.second);
+        legMotion_.erase(it);
+    }
+    bool precise_air_=true;
+    void RecordAirMotion(bool enabled) {precise_air_=enabled;}
+    void AirMotion(double h,const std::string& key,const Vec3& pos,const Vec3& nose) override {
+        if (!precise_air_ || closed_) return;
+        auto& old=motion_[key];
+        const double dt=(h-old.h)*3600.;
+        const auto velocity=dt>0.?(pos-old.pos)/dt:Vec3{};
+        const double angle=std::atan2(-nose.y,nose.x);
+        if (old.h>=0. && dt<2.001 && (velocity-old.velocity).LengthSquared()<1.e-10 &&
+            h-old.anchor<9.99/3600. && std::abs(angle-old.angle)<1.e-6 && key.rfind("aam/",0)!=0) {
+            old.h=h;old.pos=pos;
+            return;
+        }
+        const auto emit=[&](double at,const Vec3& point,double yaw) {
+            auto row="\"a\","+Ms(at)+","+Quote(key)+","+std::to_string(point.x)+","+std::to_string(point.y)+","+
+                std::to_string(point.z)+","+std::to_string(yaw);
+            if (key.rfind("raid/",0)==0) legMotion_[key].emplace_back(at,std::move(row));
+            else Row(row);
+        };
+        if (old.h>old.anchor) emit(old.h,old.pos,old.angle);
+        emit(h,pos,angle);
+        old={h,pos,velocity,h,angle};
+    }
+    void AirRound(double h,unsigned number,const std::string& source,const std::string& target,
+                  const std::string& weapon,const Vec3& from,const Vec3& to,double speed,const std::string& outcome) override {
+        const bool launch=outcome.empty();
+        if (outcome=="lethal") {
+            air_killer_[target]=source;
+            shot_[target]=source+" · "+weapon;
+        }
+        const auto id="aam/"+std::to_string(number);
+        const std::string detail="Fired by "+source+"\nTarget "+target+"\nRound "+std::to_string(number);
+        const auto path=speed>0.?Quote(launch?"launch":"end")+","+XYZ(from)+","+XYZ(to)+","+Quote(weapon)+","+
+            Ms(launch?h+(to-from).Length()/speed/3600.:h)+","+Quote(id)+","+Quote(source)+","+
+            std::to_string(number)+","+Quote(outcome):"";
+        Event(h,speed>0.?"missiles":"weapons",source,weapon+" · "+(launch?"fired":outcome),detail,target,
+              launch?&from:&to,speed>0.?"AAM":"gun",path);
+    }
+    void AirCasualty(const Package& p,const airwar::LossRecord& loss) override {
+        Down(p,loss,loss.when_h);
+        const auto fi=static_cast<std::size_t>(loss.flight);
+        const auto& f=p.flights[fi];
+        if (f.count==f.lost && last_.count(Element(p.id,fi)))
+            State(loss.when_h,Element(p.id,fi),loss.where,"Lost",0.,"No survivors",Raid(p.id),true);
+    }
+    void AirBreak(double h,const std::string& id,const Vec3& pos,const std::string& weapon,bool infrared) override {
+        Event(h,"countermeasures",id,infrared?"Flares":"Chaff","Responding to "+weapon,{},&pos,infrared?"flares":"chaff");
     }
     void AirDecision(double h,const std::string& flight,const Vec3& at,const std::string& decision,const std::string& detail) override {
         Event(h,"sorties",flight,decision,detail,{},&at);
@@ -797,6 +862,7 @@ public:
             const auto k = static_cast<std::size_t>(slot - 1);
             const int condition = k < f.members.size() ? f.members[k] : 0;
             if (condition == 2) continue;
+            FlushMotion(id+"/member/"+std::to_string(slot),h);
             const char* status = f.aborted ? "Aborted" : run.FlightDone(p, fi) ? "Exited" : condition == 1 ? "Damaged" : "Airborne";
             Member(p, fi, slot, h, f.MemberPoint(point+1, slot), status, condition == 1 ? "Damaged" : "");
         }

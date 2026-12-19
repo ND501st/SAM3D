@@ -24,7 +24,7 @@ const H=3600000, D=24*H, mint='#68decf', red='#ff857a', gold='#f6c274', blue='#8
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const pad=n=>String(Math.floor(n)).padStart(2,'0');
 const faction={nato:'NATO',warsaw_pact:'Warsaw Pact',rebels:'Rebels',neutral:'Neutral',scenario:'Local action',world:'World'};
-const runNames={'relay-nato':'NATO · Flight network · 24 h','relay-warsaw pact':'Warsaw Pact · Flight network · 24 h','u4-nato':'NATO · Ground vehicles · 14 days','u4-warsaw pact':'Warsaw Pact · Ground vehicles · 14 days','tracked-nato-6':'NATO · 14 days · Individual tracks','tracked-warsaw pact-6':'Warsaw Pact · 14 days · Individual tracks','arm':'Local · ARM drill','unreal-arm':'Unreal · ARM drill','agm':'Local · Air-to-ground','optics':'Local · Osa TV sight','guns':'Local · Gun crews','pu12m battery':'Local · PU-12M and launchers','osa battery fight':'Local · Osa radar','linked':'Linked · PU-12M and Osa 21','unreal':'Unreal · Air battle','unreal-tv':'Unreal · Osa TV sight','import':'Imported save · 14 hours','radio':'Local · Intercepts','scene':'Local · Air battle','ew':'Local · Radar jamming','played':'Headless · Battery 21',
+const runNames={'merge-nato':'NATO · Individual engagements · 24 h','merge-warsaw pact':'Warsaw Pact · Individual engagements · 24 h','relay-nato':'NATO · Flight network · 24 h','relay-warsaw pact':'Warsaw Pact · Flight network · 24 h','u4-nato':'NATO · Ground vehicles · 14 days','u4-warsaw pact':'Warsaw Pact · Ground vehicles · 14 days','tracked-nato-6':'NATO · 14 days · Individual tracks','tracked-warsaw pact-6':'Warsaw Pact · 14 days · Individual tracks','arm':'Local · ARM drill','unreal-arm':'Unreal · ARM drill','agm':'Local · Air-to-ground','optics':'Local · Osa TV sight','guns':'Local · Gun crews','pu12m battery':'Local · PU-12M and launchers','osa battery fight':'Local · Osa radar','linked':'Linked · PU-12M and Osa 21','unreal':'Unreal · Air battle','unreal-tv':'Unreal · Osa TV sight','import':'Imported save · 14 hours','radio':'Local · Intercepts','scene':'Local · Air battle','ew':'Local · Radar jamming','played':'Headless · Battery 21',
   'bor':'Warsaw Pact · Bor impact review',
   'new-nato-6':'NATO · Revised','new-warsaw pact-6':'Warsaw Pact · Revised',
   'new-neutral-6':'Neutral · Revised','new-rebels-6':'Rebels · Revised',
@@ -52,7 +52,7 @@ function upper(rows,t){
 }
 async function parseLog(stream,ticket){
   const objects=new Map(), events=[], front=[], routes=new Map(), tracks=new Map();
-  const knowledge=[];
+  const knowledge=[], motion=new Map();
   let m, heartbeat, end, row=0, start=0;
   const read=(line,tail=false)=>{
     if(!line)return;
@@ -64,6 +64,7 @@ async function parseLog(stream,ticket){
     switch(a[0]){
       case 'm':m=a;start=m[6];break;
       case 'n':objects.set(t,{id:t,layer:id,side:a[3],name:a[4],kind:a[5],parent:a[6],ranges:a.length>7?a.slice(7):null,states:[]});break;
+      case 'a':addTo(motion,id,a);break;
       case 's':if(!tracks.has(id))tracks.set(id,[]);tracks.get(id).push(a);break;
       case 'e':events.push(a);break;
       case 'f':front.push(a);break;
@@ -96,13 +97,18 @@ async function parseLog(stream,ticket){
     if(!objects.has(id))throw Error('Missing track definition for '+id);
     objects.get(id).states=rows.sort(byTime);
   }
+  for(const [id,rows] of motion){
+    rows.sort(byTime);
+    const o=objects.get(id);
+    if(o)o.motion=rows;
+  }
   for(const list of routes.values())list.sort(byTime);
   // The campaign journal may include mobilisation orders issued before first deployment.
   // Keep their own timestamps, without backfilling positions from the first observed frame.
   for(const event of events)start=Math.min(start,event[1]);
   const scene=!front.length && !objects.has('stores');
   return {fingerprint:hex32(~crc),m,start,end:finish,partial:end==null,scene,objects,knowledge,events:events.filter(a=>a[1]>=start&&a[1]<=finish).sort(byTime),
-          front:front.sort(byTime),routes};
+          front:front.sort(byTime),routes,motion};
 }
 let log, now=0, span=0, left=0, selected='', focusEvent=null, tab='events', cause='', matches=[], items=[];
 let previousView=null;
@@ -228,6 +234,7 @@ $('ownFlight').onclick=()=>{
   paintViews();filterPanel();showEvent(e);
 };
 function dutyRole(e){
+  if(e[2]==='sorties'&&['Acquire','Switch target','Reacquire','Hold fire','Defensive break'].includes(e[4]))return e[4];
   if(e[2]==='sorties'&&e[3].startsWith('raid/')){
     if(e[4]==='Air encounter')return 'Air encounters';
     if(['Monitor','Evade','Investigate','Defend','Contact faded'].includes(e[4]))return 'Opponent · '+e[4];
@@ -339,6 +346,21 @@ function freightPosition(a,b,t){
 function sample(o,t=now){
   if(!o)return;
   const n=upper(o.states,t), s=o.states[n-1], b=o.states[n];
+  // Motion is objective telemetry. Never substitute it for an observer's plot.
+  if(s&&o.motion&&!knownView()&&airborne(o,s)){
+    const j=upper(o.motion,t), a=o.motion[j-1], next=o.motion[j];
+    if(a&&a[1]>=s[1]-2000&&t-a[1]<=10000){
+      const p=s.slice();
+      const end=next&&next[1]-a[1]<=10001&&(!b||next[1]<=b[1])?next:b;
+      const f=end&&end[1]>a[1]&&end[1]-a[1]<=10001?(t-a[1])/(end[1]-a[1]):0;
+      for(let k=3;k<=5;k++)p[k]=a[k]+(f?f*(end[k]-a[k]):0);
+      const delta=end===next&&next?next[6]-a[6]:0;
+      p.motionTime=a[1];
+      p.motionEnd=end;
+      p.yaw=a[6]+f*Math.atan2(Math.sin(delta),Math.cos(delta));
+      return p;
+    }
+  }
   if(s&&o.role==='section'&&log.objects.get(o.parent)?.layer==='freight'){
     const at=sample(log.objects.get(o.parent),t);
     if(at)return [...s.slice(0,3),...at.slice(3,6),...s.slice(6)];
@@ -450,6 +472,16 @@ async function loadRecording(i){
     const duty=patrol||ownFlightEvents().find(e=>e[4].startsWith('Intercept · '));
     if(duty){
       views.add('air');paintViews();showEvent(duty);
+    }
+    // Open the engagement comparison recordings at a live firing window.
+    if(library[i]?.[0].startsWith('merge-')){
+      const shots=log.paths.filter(p=>p.family==='AAM'&&p.finish);
+      const shot=shots.find(p=>p.source==='tail/2'&&p.target.startsWith('raid/2/2/'))||shots.find(p=>p.outcome==='lethal');
+      if(shot){
+        views.add('air');paintViews();
+        inspectWeapon(shot);pinAsset(shot.target);seek(shot.start,true);
+        span=60000;$('window').value=String(span);centreTime();seek(shot.start,true);
+      }
     }
     if(armDemo){
       inspectWeapon(armDemo);seek(Math.round(armDemo.start+.8*(armDemo.stop-armDemo.start)));
@@ -662,6 +694,16 @@ function details(){
   el('h2',box,o?.name||e?.[4]||selected);
   if(o)el('small',box,[caption(o.side),caption(o.layer),o.kind===o.layer?'':o.kind].filter(Boolean).join('  /  '));
   if(s){
+    if(Number.isFinite(s.yaw)){
+      const heading=(Math.round(90+s.yaw*180/Math.PI)+360)%360;
+      el('small',box,'Track '+String(heading).padStart(3,'0')+'°');
+      const history=recording.airDecisions?.get(o.id);
+      const recent=history?.[upper(history||[],now)-1];
+      if(recent&&now-recent[1]<=20000){
+        const text=recent[5].replace(/^(raid[\d/]+member\/\d+|tail\/\d+)/,id=>name(id)).replaceAll('_',' ');
+        button(box,recent[4]+' · '+text,()=>showEvent(recent)).title=clock(recent[1],false,true);
+      }
+    }
     const finished=!knownView()&&o.path?.finish&&o.path.stop<=now;
     const state=finished?'Flight ended · '+o.path.outcome.replaceAll('_',' '):s[6];
     const info=equipmentReadout(o,s);
@@ -682,9 +724,10 @@ function details(){
     }
     if(s[3]!=null&&!knownView()){
       const next=o.states[upper(o.states,now)];
-      const mode=s[1]===now?'Recorded':s[10]&&next?.[10]?'Interpolated':'Last recorded';
+      const measured=s.motionTime??s[1];
+      const mode=measured===now?'Recorded':s.motionEnd||s[10]&&next?.[10]?'Interpolated':'Last recorded';
       const vertical=altitudeLeg(o,s);
-      el('small',box,positionText(s)+(vertical?' · '+vertical:'')+' · '+mode+' '+clock(s[1],false,true),'position');
+      el('small',box,positionText(s)+(vertical?' · '+vertical:'')+' · '+mode+' '+clock(measured,false,true),'position');
     }
     if(o.memberDamage&&!knownView()){
       const last=o.memberDamage[upper(o.memberDamage,now)-1];
@@ -1068,12 +1111,15 @@ function drawMap(){
   for(const {o,s,x,y,priority,chosen,engagedMember,cluster} of units){
     const k=o.layer,i=upper(o.states,now), prev=o.states[i-2], next=o.states[i];
     const from=prev&&!away(prev)&&prev[3]!=null?prev:s,to=!knownView()&&next&&next[1]<=log.end&&!isDead(s)?next:s;
-    const angle=Math.atan2(from[4]-to[4],to[3]-from[3]);
+    const angle=s.yaw??Math.atan2(from[4]-to[4],to[3]-from[3]);
     if(isOn('trails')&&k!=='freight'&&!(k==='missiles'&&o.path&&!knownView())&&(chosen||s[10]&&!isDead(s))){
       const age=log.scene?60000:chosen?12*H:H;
       c.strokeStyle=color(o)+(chosen?'dc':'7f');c.lineWidth=chosen?2:1.2;c.beginPath();
-      for(let j=Math.max(0,i-800);j<i;j++){
-        const p=o.states[j];
+      const trail=o.motion&&!knownView()&&airborne(o,s)?o.motion:o.states;
+      const stop=trail===o.states?i:upper(trail,now);
+      for(let j=Math.max(0,stop-800);j<stop;j++){
+        const p=trail[j];
+        if(trail!==o.states&&j&&p[1]-trail[j-1][1]>11000)c.moveTo(X(p[3]),Y(p[4]));
         if(away(p)||p[3]==null){c.beginPath();continue}
         if(p[1]>=now-age)c.lineTo(X(p[3]),Y(p[4]));
       }

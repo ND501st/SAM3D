@@ -12,6 +12,48 @@ const assert=require('node:assert/strict');
   for(let i=0;i<2;i++){
    if(i)await p.selectOption('#runs',String(i));
    await p.waitForFunction(i=>$('intro').hidden&&log.index===i,i,{timeout:120000});
+   if(await p.evaluate(()=>library[recording.index][0].startsWith('merge-'))){
+    console.log(await p.evaluate(()=>{
+      const shots=recording.paths.filter(q=>q.family==='AAM');
+      if(!shots.some(q=>q.source.startsWith('tail/'))||!shots.some(q=>q.source.includes('/member/')))
+        throw Error('Missing return fire');
+      if(shots.some(q=>!q.finish||q.start>=q.stop||!q.points))throw Error('Unmatched round');
+      if(![...log.airEncounters.values()].some(group=>group.some((e,j)=>j&&e[1]-group[j-1][1]<90000)))
+        throw Error('Missing independent encounters');
+      for(const q of shots){
+        const origin=sample(log.objects.get(q.source),q.start);
+        if(!Number.isFinite(origin?.yaw)||Math.hypot(...q.from.map((v,k)=>v-origin[k+3]))>1)
+          throw Error('Launch mismatch '+q.source+' '+q.start+' '+origin?.yaw);
+        if(q.outcome==='lethal'){
+          const target=sample(log.objects.get(q.target),q.stop);
+          if(!target||!isDead(target)||Math.hypot(...q.to.map((v,k)=>v-target[k+3]))>1)
+            throw Error('Loss mismatch '+q.target+' '+q.stop);
+        }
+      }
+      const path=shots.find(q=>q.outcome==='lethal'&&q.points.length);
+      inspectWeapon(path);seek((path.start+path.stop)/2,true);
+      if(!weaponLines.some(hit=>hit.p===path))throw Error('Missing AAM path');
+      for(const id of [path.source,path.target]){
+        const o=log.objects.get(id),s=sample(o,path.start);
+        if(!Number.isFinite(s?.yaw)||!o.motion)throw Error('Missing heading '+id);
+        const expected=id===path.source?path.from:path.to;
+        const t=id===path.source?path.start:path.stop;
+        if(Math.hypot(...expected.map((x,k)=>x-sample(o,t)[k+3]))>1)throw Error('Endpoint mismatch '+id);
+      }
+      seek(path.stop,true);inspect(path.target);
+      if(!isDead(sample(log.objects.get(path.target)))||!$('summary').querySelector('.weapon')?.textContent.includes('Recorded air engagement'))
+        throw Error('Missing terminal event');
+      seek(path.start,true);
+      if(isDead(sample(log.objects.get(path.target))))throw Error('Loss backdated');
+      inspect(path.source);
+      if(!$('summary').textContent.includes('Track '))throw Error('No heading in inspector');
+      changeView('own');
+      if(weaponLines.length)throw Error('Path leaked into observer view');
+      changeView('');
+      return {shots:shots.length,source:path.source,target:path.target,start:path.start,stop:path.stop};
+    }));
+    continue;
+   }
    if(await p.evaluate(()=>library[recording.index][0].startsWith('relay-'))){
     console.log(await p.evaluate(()=>{
       const calls=recording.events.filter(isAirCall);

@@ -48,8 +48,10 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
     hull_losses = {}
     equipment_last, marchers = {}, set()
     encounters, reactions = collections.Counter(), collections.Counter()
-    last_encounter = {}
     aam_shots=collections.Counter()
+    air_launches={}
+    samples={}
+    motion_times={}
     air_hits=set()
     air_deaths=set()
     battery_orders, contacts = collections.Counter(), collections.Counter()
@@ -79,6 +81,16 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
                     hulls[value[1]] = (value[3], value[5], value[6], None)
                 if value[2] == 'air' and value[5] == 'member':
                     members[value[1]] = value[6]
+            elif key == 'a':
+                if len(value)!=7 or not all(isinstance(x,(float,int)) for x in value[3:]) or value[1]<=samples.get(value[2],-1):
+                    raise ValueError(f'line {n} has invalid air motion')
+                samples[value[2]]=value[1]
+                if value[2].startswith('aam/'):
+                    shot=air_launches.get(value[2])
+                    if not shot or shot[0]>=value[1]:
+                        raise ValueError(f'line {n} has an unlaunched missile sample')
+                else:
+                    motion_times[value[2]]=value[1]
             elif key == 's':
                 if value[2] not in definitions or len(value) != 11:
                     raise ValueError(f'line {n} has an invalid track')
@@ -122,6 +134,22 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
             elif key == 'e':
                 if len(value) not in (11, 12, 13):
                     raise ValueError(f'line {n} has an invalid event')
+                if value[2]=='missiles' and value[10]=='AAM' and len(value)==13 and value[12][0]!='pass':
+                    data=value[12]
+                    if data[0]=='launch':
+                        if data[9] in air_launches or data[9] in samples:
+                            raise ValueError(f'line {n} repeats an air weapon ID')
+                        air_launches[data[9]]=(value[1],value[3],value[6],data[7])
+                        aam_shots[data[7]]+=1
+                        member_id=value[3] if value[3].startswith('raid/') else value[6]
+                        if '/member/' not in member_id:
+                            raise ValueError(f'line {n} has no firing or targeted member')
+                    else:
+                        shot=air_launches.pop(data[9],None)
+                        if not shot or shot[0]>=value[1] or shot[1:]!=(value[3],value[6],data[7]):
+                            raise ValueError(f'line {n} has an unmatched air weapon')
+                        if data[12]=='lethal':
+                            air_hits.add((value[1],value[3],value[6]))
                 if value[2]=='missiles' and value[10]=='AAM' and len(value)==13 and value[12][0]=='pass':
                     aam_shots[value[12][7]]+=1
                     if value[4].endswith(' · lethal'):
@@ -133,9 +161,6 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
                 if value[2]=='sorties' and value[3].startswith('raid/'):
                     if value[4]=='Air encounter':
                         group=value[3].split('/')[1]
-                        if group in last_encounter and value[1]-last_encounter[group]<90000:
-                            raise ValueError(f'line {n} duplicates an active encounter')
-                        last_encounter[group]=value[1]
                         encounters[group]+=1
                     elif value[4] in ('Monitor','Evade','Investigate','Defend','Contact faded'):
                         reactions[value[4]]+=1
@@ -148,7 +173,7 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
                 if len(value) == 13:
                     path_data = value[12]
                     if (value[11] is not None or value[2] != 'missiles' or
-                            not path_data or len(path_data) not in {'pass': (8,), 'launch': (9, 14), 'end': (14,)}.get(path_data[0], ()) or
+                            not path_data or len(path_data) not in {'pass': (8,), 'launch': (9, 13, 14), 'end': (13, 14)}.get(path_data[0], ()) or
                             (len(path_data) == 9 and (not isinstance(path_data[8], int) or path_data[8] < value[1])) or
                             not all(isinstance(v, (float, int)) for v in path_data[1:7])):
                         raise ValueError(f'line {n} has an invalid weapon path')
@@ -278,6 +303,9 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
                     intelligence['observations'] += 1
             elif key not in ('f', 'r', 't'):
                 raise ValueError(f'line {n} has unknown type {key}')
+    for unit, last in motion_times.items():
+        if unit not in definitions or (unit in terminal and last>terminal[unit]):
+            raise ValueError(f'{unit} has undefined or post-loss air motion')
     for (unit, t), sample in sorted(positions.items(), key=lambda item: (item[0][1], item[0][0])):
         if unit in terminal and (t > terminal[unit] or (t == terminal[unit] and sample[6] != 'Lost')):
             raise ValueError(f'{unit} has position after loss')
@@ -301,7 +329,7 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
         raise ValueError('Ground vehicle loss ledger and final roster disagree')
     if not air_deaths <= air_hits:
         raise ValueError(f'Missing lethal air engagement for {next(iter(air_deaths-air_hits))}')
-    return dict(aam_shots=aam_shots, air_encounters=sum(encounters.values()), repeat_packages=sum(v>1 for v in encounters.values()),
+    return dict(motion_tracks=len(samples),pending_aams=len(air_launches),aam_shots=aam_shots, air_encounters=sum(encounters.values()), repeat_packages=sum(v>1 for v in encounters.values()),
                 most_encounters=max(encounters.values(),default=0), opponent_reactions=reactions,
                 battery_orders=battery_orders, flight_reactions=contacts,
                 moving_equipment=len(marchers), moving_sites=sorted({equipment_last[k][9] for k in marchers}),

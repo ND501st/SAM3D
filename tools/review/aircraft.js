@@ -85,7 +85,7 @@ function flightPanel(box,o){
   const shared=list[0]?.shared;
   el('small',panel,'Flight · '+flightStatus(parent));
   if(shared)el('small',panel,'Legacy recording · reconstructed roster, shared flight positions');
-  else if(o.slot)el('small',panel,'Formation track · '+(isDead(sample(o))||inactive(sample(o))?'last position':sample(o)[1]===now?'recorded point':'between recorded points'));
+  else if(o.slot)el('small',panel,'Formation track · '+(isDead(sample(o))||inactive(sample(o))?'last position':(sample(o).motionTime??sample(o)[1])===now?'recorded point':'between recorded points'));
   for(const member of list){
     const s=sample(member);
     if(!s)continue;
@@ -110,8 +110,8 @@ function flightPanel(box,o){
 // Slope of the current recorded leg, independent of playback speed and direction.
 function altitudeLeg(o,s){
   if(!airAsset(o)||!s?.[10]||isDead(s)||inactive(s)||knownView())return '';
-  const b=o.states[upper(o.states,now)];
-  if(!b?.[10]||b[1]<=now||b[1]>log.end||isDead(b))return '';
+  const b=s.motionEnd??o.states[upper(o.states,now)];
+  if(!b||(b[0]!=='a'&&!b[10])||b[1]<=now||b[1]>log.end||isDead(b))return '';
   const rate=(b[5]-s[5])*1000/(b[1]-now);
   return Math.abs(rate)<.05?'Level':(rate>0?'↑ ':'↓ ')+Math.abs(rate).toFixed(1)+' m/s';
 }
@@ -176,6 +176,8 @@ function indexAircraft(raw){
     (site.parts??=[]).push(o.id);
   }
   for(const e of raw.events){
+    if((e[2]==='sorties'&&['Acquire','Switch target','Hold fire','Reacquire','Defensive break','Contact faded'].includes(e[4]))||
+       e[10]==='AAM'||e[10]==='gun')addTo(raw.airDecisions??=new Map(),e[3],e);
     if(e[4]==='Air encounter'){
       const group=e[3].split('/').slice(0,2).join('/');
       (raw.airEncounters??=new Map());

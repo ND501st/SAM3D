@@ -43,6 +43,11 @@ struct PackageRun;
 struct ReviewObserver {
     virtual ~ReviewObserver() = default;
     virtual void SupportDecision(double,const std::string&,const std::string&,double,bool,const Vec3&) {}
+    virtual void AirMotion(double,const std::string&,const Vec3&,const Vec3&) {}
+    virtual void AirRound(double,unsigned,const std::string&,const std::string&,const std::string&,
+                          const Vec3&,const Vec3&,double,const std::string&) {}
+    virtual void AirCasualty(const Package&,const LossRecord&) {}
+    virtual void AirBreak(double,const std::string&,const Vec3&,const std::string&,bool) {}
     virtual void AirDecision(double,const std::string&,const Vec3&,const std::string&,const std::string&) {}
     virtual void VehicleChanged(const groundwar::GroundWar&,const std::string&,double) {}
     virtual void SupportImpact(double,const std::string&,const std::string&,const Vec3&,bool) {}
@@ -258,12 +263,9 @@ struct PackageRun {
     double nerve = 0.5;
     int package_size = 1;
     bool begun = false;
-    // The old leg gate is retained only for replay. New runs retain encounter state.
-    bool fought = false; // historical replay only
     FightStores stores;
     std::map<std::size_t,double> warned_until, next_turn;
     std::map<std::size_t,std::string> priority_contact,air_choice;
-    double next_fight_h=-1.;
     unsigned encounters=0;
     std::vector<bool> fight_home;
     std::vector<bool> fight_jettisoned;
@@ -465,12 +467,6 @@ public:
     }
 
     // Walk every leg that ends by `t_h`, in the order of time (a tie: the flights' order over the target).
-    void Encounter(Package& p,ResolveContext& c,PackageRun& run,double h,const Vec3& at,const ScrambleOffer* attacked=nullptr,int initiator=-1) {
-        if (h<run.next_fight_h || (!attacked && (!c.patrol || c.patrol(at,p.id).aircraft.empty()))) return;
-        c_=&c;run_=&run;
-        run.next_fight_h=h+90./3600.;
-        AirBattle(p,h,at,attacked,initiator);
-    }
     void StepTo(Package& p, ResolveContext& c, PackageRun& run, double t_h) {
         c_ = &c;
         run_ = &run;
@@ -916,12 +912,11 @@ private:
                 }
             }
         }
-        // Legacy runs use a fixed leg. Continuous patrols retain the package
-        // opportunity until a responding pair is in range at a main leg.
+        // Legacy abstract flights still use their planned crossing. No flight
+        // consumes an opportunity from another member of its package.
         const bool reactive=c.patrol && c.data->reactive_flights && c.data->field_perception && c.data->sector_reports;
-        if (!(reactive && c.data->recurrent_air) && front != nullptr && main && alive>0 && !run.fought &&
+        if (!(reactive && c.data->recurrent_air) && front != nullptr && main && alive>0 &&
             (reactive ? !c.patrol(r1.pos,p.id).aircraft.empty() : static_cast<int>(si)==fighter_leg)) {
-            run.fought = true;
             AirBattle(p, r1.t_h, r1.pos);
             alive = fl.count - fl.lost;
         }

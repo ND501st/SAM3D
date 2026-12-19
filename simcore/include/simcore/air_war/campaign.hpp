@@ -2089,15 +2089,16 @@ private:
                 if (due < when || (!first && due == when)) { first = &a; when = due; }
             }
             if (data_.continuous_duty && data_.recurrent_air && data_.reactive_flights && data_.field_perception &&
-                data_.sector_reports && supply_.Rear().On() && !airborne_.empty() && flights_.NextScan()<=when) {
+                data_.sector_reports && supply_.Rear().On() && (!airborne_.empty() || flights_.RoundsInFlight()) && flights_.NextScan()<=when+1.e-11) {
                 const double scan=flights_.NextScan();
                 flights_.Terrain(RouteGroundPtr());
                 FlyUntil(scan);
                 auto context=Context();
-                for (auto& group:airborne_) {
+                if (flights_.CommandScan()) for (auto& group:airborne_) {
                     context.weather=group.weather;
                     flights_.React(packages_[static_cast<std::size_t>(group.package)],group.run,context,scan);
                 }
+                flights_.Engagements(airborne_,packages_,context,scan);
                 continue;
             }
             if (!first) break;

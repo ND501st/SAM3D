@@ -421,8 +421,35 @@ SC_TEST("Continuous friendly duty uses the same roster with and without recordin
     }
     campaign.reset();
     bool patrol=false,recovery=false,vector=false,pass=false,received=false,ack=false,held=false,intercepted=false;
+    // These are individual combat events, separate from the command board.
+    std::set<std::string> launched,finished;
+    std::map<std::string,std::set<std::string>> shooters;
+    bool member_motion=false,tail_motion=false,held_weapon=false;
     std::ifstream input(file);
     for (std::string row;std::getline(input,row);) {
+        if (row.rfind("[\"a\",",0)==0) {
+            member_motion|=row.find("/member/")!=std::string::npos;
+            tail_motion|=row.find("tail/")!=std::string::npos;
+        }
+        if (row.find("\"Hold fire\"")!=std::string::npos) held_weapon=true;
+        if (row.find("\"AAM\",null,")!=std::string::npos) {
+            const auto id=row.find("\"aam/");
+            SC_EXPECT(id!=std::string::npos);
+            if (id==std::string::npos) continue;
+            const auto key=row.substr(id,row.find('"',id+1)-id);
+            if (row.find("[\"launch\",")!=std::string::npos) {
+                SC_EXPECT(launched.insert(key).second);
+                const auto fired=row.find("Fired by ");
+                const auto raid=row.find("raid/");
+                if (fired!=std::string::npos && raid!=std::string::npos) {
+                    const auto time=row.substr(5,row.find(',',5)-5);
+                    const auto package=row.substr(raid,row.find('/',raid+5)-raid);
+                    shooters[time+package].insert(row.substr(fired,row.find("\\n",fired)-fired));
+                }
+            } else {
+                SC_EXPECT(launched.count(key)==1 && finished.insert(key).second);
+            }
+        }
         if (row.find("tail/")==std::string::npos) continue;
         if (row.find("\"radio\"")!=std::string::npos && row.find(" · vector\"")!=std::string::npos) {
             received=true;
@@ -439,6 +466,8 @@ SC_TEST("Continuous friendly duty uses the same roster with and without recordin
         patrol|=row.find("\"CAP\"")!=std::string::npos;
         recovery|=row.find("\"Recovery\"")!=std::string::npos;
     }
+    SC_EXPECT(member_motion && tail_motion && held_weapon && !finished.empty());
+    SC_EXPECT(std::any_of(shooters.begin(),shooters.end(),[](const auto& item){return item.second.size()>1;}));
     SC_EXPECT(patrol && recovery && vector && (pass || held) && received && ack && intercepted);
     input.close();
     std::filesystem::remove(file);

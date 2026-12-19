@@ -44,6 +44,10 @@ function indexWeapons(raw){
       const p=candidates.length===1?candidates[0]:!candidates.length&&actual.length===1?actual[0]:null;
       if(!p)continue;
       pathLink(e,p);p.finish=e;p.outcome=outcome;
+      if(family==='AAM'){
+        p.points=raw.motion.get(channel)||[];
+        p.mode='Recorded air engagement';p.resolution=t;
+      }
       if(family==='ARM'&&p.points){p.target=e[6];p.weapon=weapon}
       if(outcome!=='early'){
         p.to=aim;
@@ -205,16 +209,16 @@ function weaponDetails(box,o,e){
   const target=(!p.event&&p.finish?.[1]>now)?'':log.objects.get(p.target)?.name;
   if(source||target)el('small',row,[source,target].filter(Boolean).join(' → '));
   if(p.family==='AAM'&&p.resolution!=null){
-    el('small',row,'Resolved '+clock(p.resolution,false,true)+' · '+p.outcome);
+    if(!p.finish)el('small',row,'Resolved '+clock(p.resolution,false,true)+' · '+p.outcome);
     for(const [label,id] of [['Shooter',p.source],['Target',p.target]]){
       if(id&&log.objects.has(id))button(row,label,()=>{pinAsset(id===p.source?p.target:p.source);inspect(id,null,false);frameWeapon(p);seek(now,true)});
     }
   }
-  if(p.points)el('small',row,p.points.length+' recorded positions');
+  if(p.points)el('small',row,(p.points.length+(p.family==='AAM'?2:0))+' recorded positions');
   const run=p.stop>p.start;
   if(run)el('div',row,clock(p.start,false,true)+'  –  '+clock(p.stop,false,true)+
     (p.finish&&p.finish[1]<=now?'  ·  '+p.outcome:''));
-  if(p.resolution!=null&&run)el('small',row,'Launch time estimated from speed and recorded positions.');
+  if(p.resolution!=null&&run&&!p.finish)el('small',row,'Launch time estimated from speed and recorded positions.');
   else if(!p.points)el('small',row,run?'Estimated between recorded endpoints.':'Simultaneous endpoints. Flight time unavailable.');
   if(run&&now<p.stop)button(row,'Whole path',()=>inspectWeapon(p));
   button(row,'Fit path',()=>{frameWeapon(p);current=null;seek(now)});
