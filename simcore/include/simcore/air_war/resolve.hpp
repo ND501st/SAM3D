@@ -19,6 +19,7 @@
 #include <functional>
 #include <vector>
 
+#include "simcore/command/sector_board.hpp"
 #include "simcore/air_war/air_fight.hpp"
 #include "simcore/air_war/data.hpp"
 #include "simcore/air_war/front_line.hpp"
@@ -40,6 +41,9 @@ struct PackageRun;
 // Optional synchronous observations of committed steps. No game state or random draws flow back.
 struct ReviewObserver {
     virtual ~ReviewObserver() = default;
+    virtual void AirGroundCall(const command::AirGroundMessage&) {}
+    virtual void SectorContact(double,const command::SectorReport&,const std::string&,const std::string&) {}
+    virtual void ExpireContacts(double) {}
     virtual void DutyPoint(std::size_t, const Airframe&, double, const Vec3&, const std::string&, const std::string&, bool) {}
     virtual void Frame(const AirCampaign& game, bool force) = 0;
     virtual void Staff(const AirCampaign&, double, const std::vector<IntelReport>&) {}

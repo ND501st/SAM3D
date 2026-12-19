@@ -538,6 +538,32 @@ public:
                (effect.jn > effect.strongest_jn ? " · strongest source shown" : ""),
                {f.callsign, &at}, {site.id, &site.pos});
     }
+    std::map<std::string,double> air_expiry_;
+    void AirGroundCall(const command::AirGroundMessage& m) override {
+        if (closed_) return;
+        Signal(m.time,"radio",m.from,m.to,m.title,m.text,{m.from,&m.origin},{m.to,&m.destination});
+    }
+    void SectorContact(double h,const command::SectorReport& report,const std::string& viewer,
+                       const std::string& stage) override {
+        if (closed_) return;
+        const auto target=Raid(report.raid);
+        const auto key="sector/"+viewer+"/"+target;
+        const bool local=stage=="Radar plot", staff=viewer.empty();
+        const auto src=local?report.source:stage=="Vector received"?report.controller:report.source;
+        const auto age=std::max(0.,3600.*(h-report.observed));
+        ContactAt(h,key,"own",target,"air","enemy","Air group "+std::to_string(report.raid),src,
+                  report.observed,stage,&report.pos,report.sigma,.8,
+                  stage+" · "+src+"\nPlot age at receipt "+N(age)+" s · "+N(report.sigma)+" m position error",
+                  local?"local":staff?"staff":"desk",viewer,local?"search":"");
+        air_expiry_[key]=h+(local?60.:staff?90.:120.)/3600.;
+    }
+    void ExpireContacts(double h) override {
+        for (auto it=air_expiry_.begin();it!=air_expiry_.end();) {
+            if (it->second>h+1e-10) {++it;continue;}
+            Lose(h,it->first);
+            it=air_expiry_.erase(it);
+        }
+    }
     void DutyPoint(std::size_t i,const Plane& a,double h,const Vec3& pos,const std::string& phase,
                    const std::string& role,bool change) override {
         if (closed_ || i>=wings_.size() || wings_[i].lost || a.field>=names_.size()) return;

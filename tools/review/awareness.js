@@ -263,6 +263,13 @@ function projection(id){
       objects.set(o.id,clone);
     }
   }
+  // Only copy the addressed message. Objective signal endpoints include precise positions.
+  if(obs&&side==='own')for(const e of r.events){
+    if(e[2]!=='radio'||(e[3]!==id&&e[6]!==id)||!dutyRole(e))continue;
+    const inbound=e[6]===id, peer=inbound?e[3]:e[6];
+    view.publicEvents.push(['e',e[1],'radio',id,(inbound?'Received · ':'Sent · ')+e[4],
+      (inbound?'From ':'To ')+peer+'\n'+e[5],'',null,null,null,'']);
+  }
   if(!obs&&side==='own'){
     view.routes=r.routes;
     view.publicEvents.push(...r.briefs);

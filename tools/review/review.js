@@ -113,6 +113,20 @@ const name=id=>log.objects.get(id)?.name||id;
 // Older campaigns stamped the kill at the next snapshot. Move only a matching
 // terminal hit with the same attacker and no intervening state change.
 function reconcileImpacts(raw){
+  // Match the controller, observation time and complete transmitted plot.
+  // No nearest-event fallback: a different return may be only seconds away.
+  const reports=new Map();
+  for(const e of raw.events){
+    if(e[2]!=='radio')continue;
+    const role=dutyRole(e);
+    if(role!=='Radar reports'&&role!=='Ground control')continue;
+    const m=/^(Group .+) · (?:received after|plot) (\d+) s(?: old)?$/.exec(e[5]);
+    if(!m)continue;
+    const post=role==='Radar reports'?e[6]:e[3];
+    const key=JSON.stringify([post,e[1]-Number(m[2])*1000,m[1]]);
+    if(role==='Radar reports')reports.set(key,e);
+    else e.radarReport=reports.get(key);
+  }
   const hits=new Map();
   for(const e of raw.events){
     const id=e[3];
@@ -196,9 +210,20 @@ $('ownFlight').onclick=()=>{
   if(!e)return;
   disabled.delete('own');disabled.delete('fleet');
   if(views.size)views.add('air');
+  if(e[2]==='radio'){
+    disabled.delete('radio');
+    if(views.size)views.add('signals');
+  }
   paintViews();filterPanel();showEvent(e);
 };
 function dutyRole(e){
+  if(e[2]==='radio'){
+    if(/^(Automated plot|Manual board) · report$/.test(e[4]))return 'Radar reports';
+    if(/^(Voice|Command link) · vector$/.test(e[4]))return 'Ground control';
+    if(e[4].startsWith('Flight lead · '))return 'Flight reports';
+    if(e[4].startsWith('Air liaison · '))return 'Air liaison';
+    return '';
+  }
   if(e[2]!=='sorties'||!e[3].startsWith('tail/'))return '';
   const [order,phase]=e[4].split(' · ');
   if(['Scramble','Vector','Intercept','CAS pass','Refuel','Delivery','Divert'].includes(phase))return phase;
@@ -625,6 +650,10 @@ function details(){
   if(e){
     el('h4',box,caption(e[2])+'    '+clock(e[1]));
     if(e[11])el('div',box,signalText(e),'detail mint');
+    if(!knownView()&&e.radarReport){
+      const r=e.radarReport;
+      button(box,'Radar report · '+clock(r[1])+' · '+(log.objects.get(r[3])?.name||r[3]),()=>showEvent(r));
+    }
     el('div',box,(o?e[4]:'')+(e[5]!==s?.[8]?'\n'+e[5]:''),'detail');
     if(e[2]==='kills'){
       if(e[10]==='scene'&&!knownView())lastSensorFix(box,e);

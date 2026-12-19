@@ -287,7 +287,7 @@ SC_TEST("Continuous friendly duty uses the same roster with and without recordin
     const auto saved=SaveCampaignJson(*campaign,theatre,kReviewFaction);
     auto copy=std::make_unique<AirCampaign>();
     SC_EXPECT(LoadCampaignJson(saved,data,*copy,&error));
-    SC_EXPECT(copy->Data().continuous_duty);
+    SC_EXPECT(copy->Data().continuous_duty && copy->Data().sector_reports);
     for (auto* game:{campaign.get(),copy.get()}) {
         while (game->Advance(8.)) game->SkipPlayerMission();
         SC_EXPECT(game->Supply().Rear().Balanced());
@@ -302,17 +302,51 @@ SC_TEST("Continuous friendly duty uses the same roster with and without recordin
         SC_EXPECT(a.duty==b.duty && a.fuel_kg==b.fuel_kg && a.field==b.field && a.armed==b.armed);
     }
     campaign.reset();
-    bool patrol=false,recovery=false,vector=false,pass=false;
+    bool patrol=false,recovery=false,vector=false,pass=false,received=false,ack=false;
     std::ifstream input(file);
     for (std::string row;std::getline(input,row);) {
         if (row.find("tail/")==std::string::npos) continue;
+        if (row.find(" · vector\"")!=std::string::npos) {
+            received=true;
+            SC_EXPECT(row.find(" m AGL")!=std::string::npos && row.find("height 0 m")==std::string::npos);
+        }
+        ack|=row.find("Flight lead · readback")!=std::string::npos;
         vector|=row.find("CAP · Vector")!=std::string::npos;
         pass|=row.find("CAS · CAS pass")!=std::string::npos;
         patrol|=row.find("\"CAP\"")!=std::string::npos;
         recovery|=row.find("\"Recovery\"")!=std::string::npos;
     }
-    SC_EXPECT(patrol && recovery && vector && pass);
+    SC_EXPECT(patrol && recovery && vector && pass && received && ack);
     input.close();
     std::filesystem::remove(file);
+}
+SC_TEST("review: sector reporting separates radar, command and pilot times and rejects stale reports") {
+    command::SectorBoard net;
+    command::SectorReport plot{};
+    plot.controller="primary"; plot.raid=7; plot.observed=1.; plot.due=1.+10./3600.;
+    int count=0;
+    bool up=true;
+    auto step=[&](int seconds) {
+        net.Step(1.+seconds/3600.,[&](std::size_t){return up;},
+                 [&](const command::SectorReport&){++count;});
+    };
+    net.Send(plot);
+    step(0);
+    SC_EXPECT(net.Entries().empty() && net.Guidance().empty());
+    step(30);
+    SC_EXPECT(count==1 && net.Entries().size()==1 && net.Guidance().empty());
+    step(60);
+    SC_EXPECT(net.Guidance().at(7).observed==1.);
+    plot.observed=.99; plot.due=1.+180./3600.; plot.manual=true;
+    net.Send(plot);
+    step(120);
+    SC_EXPECT(net.Entries().empty() && net.Guidance().empty());
+    step(180);
+    SC_EXPECT(count==1 && net.Entries().empty());
+    plot.observed=1.05; plot.due=1.1;
+    net.Send(plot);
+    up=false;step(361);
+    up=true;step(391);
+    SC_EXPECT(count==1 && net.Entries().empty() && net.Guidance().empty());
 }
 }  // namespace

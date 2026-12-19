@@ -28,6 +28,8 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None):
     friendly, moving = {}, set()
     launches = collections.Counter()
     phases = collections.Counter()
+    calls = collections.Counter()
+    plot_age = collections.Counter()
     collapsed = 0
     fastest = 0.0
     last_launch = None
@@ -104,6 +106,9 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None):
                     if any(len(ep) != 4 for ep in [src, dst, listener]) or duration < 0:
                         raise ValueError(f'line {n} has invalid endpoints')
                 category = value[2]
+                if category == 'radio' and value[4].startswith(('Automated plot · ', 'Manual board · ',
+                        'Voice · vector', 'Command link · vector', 'Air liaison · ', 'Flight lead · ')):
+                    calls[value[4]] += 1
                 if category == 'sorties' and value[3].startswith('tail/'):
                     parts = value[4].split(' · ')
                     if len(parts)>1:
@@ -160,6 +165,8 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None):
                             or len(value) == 21 and (not isinstance(value[20], int) or abs(value[20]) > 360000)):
                         raise ValueError(f'line {n} has invalid sensor metadata')
                     intelligence[sensor + '_samples'] += 1
+                if value[10] == 'Vector received':
+                    plot_age[(value[1] - value[9]) / 1000] += 1
                 owner = (value[2], value[17], value[18])
                 if active.get(value[3], owner) != owner:
                     raise ValueError(f'line {n} changes a contact owner')
@@ -212,6 +219,7 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None):
         raise ValueError('Loss ledger and final fleet disagree')
     return dict(recording=path.name, elapsed_h=(end - header[6]) / 3600000, events=counts,
                 fastest_fleet_leg_mps=round(fastest,3), last_fleet_launch_ms=last_launch,
+                air_ground_calls=calls, vector_age_seconds=plot_age,
                 moving_pannonian_tails=len(moving), pannonian_dispatches=launches, duty_phases=phases, collapsed_legs=collapsed,
                 tracked_aircraft=len(members), member_positions=len(positions), member_losses=len(terminal),
                 aircraft_lost=len(killed), causes=causes, parked_by_field=fields,

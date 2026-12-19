@@ -1,5 +1,5 @@
 // node tools/review/fleet.cjs viewer.html
-// Fixture order: two continuous campaigns, two live sessions and two legacy strategic campaigns.
+// Fixture order: two signals campaigns, two continuous campaigns, two live sessions and two legacy strategic campaigns.
 const {chromium}=require('playwright');
 const {pathToFileURL}=require('node:url');
 const assert=require('node:assert/strict');
@@ -10,12 +10,24 @@ const assert=require('node:assert/strict');
  const errors=[];
  p.on('pageerror',e=>errors.push(e.message));
  await p.goto(pathToFileURL(process.argv[2]).href);
- for(let i=0;i<6;i++){
+ for(let i=0;i<8;i++){
  if(i)await p.selectOption('#runs',String(i));
  await p.waitForFunction(i=>$('intro').hidden&&log.index===i,i);
- if(i<4)assert(await p.evaluate(()=>selected.startsWith('tail/')&&follow&&sample(log.objects.get(selected))[6]==='CAP'));
- if(i>=4)assert(await p.evaluate(()=>follow&&sample(log.objects.get(selected))[6]==='Intercept'));
+ if(i<6)assert(await p.evaluate(()=>selected.startsWith('tail/')&&follow&&sample(log.objects.get(selected))[6]==='CAP'));
+ if(i>=6)assert(await p.evaluate(()=>follow&&sample(log.objects.get(selected))[6]==='Intercept'));
  if(i<2){
+   await p.selectOption('#ownRole','Ground control');
+   await p.click('#ownFlight');
+   assert(await p.evaluate(()=>{
+     const e=focusEvent;
+     if(!e.radarReport||e.radarReport[1]>=e[1]||dutyRole(e)!=='Ground control'||!e[6].startsWith('tail/'))return false;
+     const pilot=projection(e[6]);
+     return pilot.publicEvents.some(m=>m[1]===e[1]&&m[4]==='Received · '+e[4]&&!m[11]&&m[7]===null)&&
+       pilot.tracks.some(t=>t.states.some(s=>s[1]===e[1]&&s[11][10]==='Vector received'&&s[11][9]<e[1]))&&
+       !projection('enemy').publicEvents.some(m=>m[2]==='radio'&&m[5].includes(e[5]));
+   }));
+ }
+ if(i<4){
    for(const role of ['CAS','CAS pass','Vector','Intercept']){
      await p.selectOption('#ownRole',role);
      await p.click('#ownFlight');
@@ -40,8 +52,8 @@ const assert=require('node:assert/strict');
  });
  console.log(result);assert(result[0].startsWith('tail/'));assert(result[2]);
  }
- await p.selectOption('#runs','6');
- await p.waitForFunction(()=>$('intro').hidden&&log.index===6,null,{timeout:60000});
+ await p.selectOption('#runs','8');
+ await p.waitForFunction(()=>$('intro').hidden&&log.index===8,null,{timeout:60000});
  const release=await p.evaluate(()=>{
    const strike=log.events.find(e=>e[2]==='missiles'&&e[4].includes('fab250')&&e[5]==='soltvar_airbase-1/1'&&e[1]===62505600);
    if(!strike)return null;

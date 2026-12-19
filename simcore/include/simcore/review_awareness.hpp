@@ -182,8 +182,10 @@ protected:
         const auto id = Raid(raid.package);
         const auto label = (raid.aircraft ? std::to_string(raid.aircraft) + " aircraft" : std::string("Missile raid")) +
                            " via " + raid.entry;
+        // An aborted package can close before its planned time over target.
+        // Its historical report cannot be observed later than receipt.
         ContactAt(h, "warning/" + id, "own", id, raid.aircraft ? "air" : "missiles", "enemy", label, "Warning net",
-                  raid.h, "Raid report", &raid.target_pos, -1, -1,
+                  std::min(raid.h, h), "Raid report", &raid.target_pos, -1, -1,
                   "Raid towards " + raid.target + "\nReported down " + std::to_string(raid.lost) + " · historical raid", "staff");
     }
     void Coverage(const Package& p, std::size_t fi, const airwar::TheatreObject& site, const airwar::RoutePoint& a,

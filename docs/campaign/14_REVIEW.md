@@ -543,3 +543,41 @@ does not resolve each friendly cockpit, radar pulse or weapon flight.
 The review audit reports distinct moving tails, launches by role, phase
 counts and collapsed scheduled legs. Use --duty pannonian-sorties.csv for
 a separate event ledger keyed by recording and tail.
+
+## Sector reports and flight calls
+
+In a new continuous campaign, choose **Ground control** in the Pannonian
+flight menu and jump to a call. The inspector shows the group number,
+reported grid in theatre kilometres, height above ground and age of the
+plot. **Radar report** jumps back to the matching station and command post.
+The link requires the same post, observation time and reported plot. Use
+**Flight reports** for acknowledgements and contact or support reports.
+**Air liaison** finds support requests from the ground. Signals and Radio
+control their visibility.
+
+Compare the same moment from the station, sector post and pilot viewpoints.
+A station sees its own estimate first. The command post and staff acquire
+it at delivery. A fighter receives a vector on a subsequent campaign tick.
+A personal radio log contains the messages addressed to or sent by that
+observer, without the map coordinates of the other endpoint. Both members
+of a directed pair receive the plot. The leader handles calls, with routine
+repeats limited to one per two minutes per group. A report of stores
+released is not confirmation of damage.
+
+The design follows the GCI and command-link discussion in
+[Our fighters](../air_battle/08_OUR_FIGHTERS.md) and the source notes in
+[own_air.json](../../data/command/own_air.json). The model uses a representative
+warning radar per raid, with interference, horizontal error and a finite
+number of controller channels. It uses the configured automated delay
+rounded up to a 30-second tick, then another tick to guide the pair.
+A degraded post or alternate uses the manual delay (180–360 seconds).
+The manual figures are a historical comparator. The specific channel count,
+radio timing, expiry intervals and MiG-23ML link availability are game
+assumptions. Older saves keep their original reporting model.
+
+The strategic review records exchanges at delivery. The short signal line
+is a display cue. Radio propagation, voice intelligibility and interception
+of these particular calls are not simulated. The live mission retains its
+own faster radar and control loop. The audit reports transmitted messages
+by title in air_ground_calls and a histogram of plot ages per receiving
+aircraft in vector_age_seconds.

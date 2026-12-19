@@ -15,14 +15,45 @@ class CampaignFlights {
         Vec3 pos, goal;
         double started = 0., since = 0., emitted = -1., fraction = 0.;
         int raid = -1;
-        double last_plot = -1.;
+        double last_plot = -1., last_observed = -1.;
         int sector = -1;
         bool wing = false;
         std::string last;
     };
     using Duty = Airframe::Duty;
     std::map<std::size_t,Flight> active_;
-    struct Plot { Vec3 pos; std::string source; };
+    using Plot=command::SectorReport;
+    command::SectorBoard board_;
+    std::map<int,double> next_call_,next_jam_;
+    bool network_=false;
+    int channels_=0;
+    std::string army_;
+    Vec3 army_pos_;
+    static std::string Tail(std::size_t i) {return "tail/"+std::to_string(i+1);}
+    static bool Working(const ObjectState& st) {
+        return !st.overrun && !st.march && st.function>=.3 && st.equipment.Operational();
+    }
+    static std::string Track(const Plot& p) {
+        return "Group "+std::to_string(p.raid)+" · grid "+std::to_string(std::lround(p.pos.x/1000.))+
+            " E "+std::to_string(std::lround(p.pos.y/1000.))+" N · height "+
+            std::to_string(std::lround(p.pos.z/10.)*10)+" m AGL";
+    }
+    static void Call(ReviewObserver* sink,double h,const std::string& from,const Vec3& origin,
+                     const std::string& to,const Vec3& destination,const std::string& title,const std::string& text) {
+        if (sink) sink->AirGroundCall({h,from,to,title,text,origin,destination});
+    }
+    void Link(double h,std::size_t i,const Airframe& a,const Flight& f,const Plot& r,bool first,ReviewObserver* sink) {
+        if (!network_ || !sink) return;
+        const bool link=a.type=="mig23ml" && !r.manual;
+        const auto tail=Tail(i);
+        sink->SectorContact(h,r,tail,"Vector received");
+        if (f.wing || (!first && h<next_call_[r.raid])) return;
+        next_call_[r.raid]=h+120./3600.;
+        Call(sink,h,r.controller,r.post,tail,f.pos,link?"Command link · vector":"Voice · vector",
+             Track(r)+" · plot "+std::to_string(std::lround((h-r.observed)*3600.))+" s old");
+        if (first) Call(sink,h,tail,f.pos,r.controller,r.post,"Flight lead · readback",
+                        "Group "+std::to_string(r.raid)+" · vector received");
+    }
     std::map<int,Plot> plots_;
     int tick_ = 0;
     double next_pair_ = 0., next_close_ = 0.;
@@ -90,6 +121,8 @@ class CampaignFlights {
                 }
             }
         }
+        std::set<double> busy;
+        for (const auto& item:active_) if (item.second.raid>=0 && item.second.phase!=Phase::Home) busy.insert(item.second.started);
         for (const auto& report:plots_) {
             double nearest=125000., start=-1.;
             for (const auto& item:active_) {
@@ -100,11 +133,15 @@ class CampaignFlights {
                 if (f.raid<0 && distance<nearest) {nearest=distance;start=f.started;}
             }
             if (start<0.) continue;
+            if (network_ && !busy.count(start) && static_cast<int>(busy.size())>=channels_) continue;
+            busy.insert(start);
             for (auto& item:active_) {
                 auto& f=item.second;
                 if (f.task!=Task::Patrol || f.started!=start || f.phase==Phase::Home || f.phase==Phase::Combat) continue;
                 const bool first=f.raid<0;
-                f.raid=report.first;f.last_plot=h;
+                if (network_ && !first && report.second.observed<=f.last_observed) continue;
+                f.raid=report.first;f.last_plot=h;f.last_observed=report.second.observed;
+                Link(h,item.first,rear.fleet_[item.first],f,report.second,first,sink);
                 f.goal=report.second.pos;
                 f.goal.z=std::clamp(f.goal.z,900.,5500.);
                 if (f.wing) f.goal.y+=350.;
@@ -161,6 +198,11 @@ class CampaignFlights {
                 f.task=task; f.goal=goal; f.pos=truth[a.field].pos; f.started=f.since=h;
                 f.sector=sector; f.wing=i!=best.front();
                 if (f.wing) f.goal.y+=350.;
+                if (network_ && task==Task::Close && !f.wing) {
+                    Call(sink,h,army_,army_pos_,Tail(i),f.pos,"Air liaison · support request",
+                         "Ground contact in sector "+std::to_string(sector+1)+" · check before release");
+                    Call(sink,h,Tail(i),f.pos,army_,army_pos_,"Flight lead · readback","Support assigned · pair departing");
+                }
                 Emit(sink,i,a,f,h,"Takeoff",task==Task::Close?"Forward report":pair?"Sector cover":"Patrol refuelling");
             }
             return !best.empty();
@@ -178,7 +220,7 @@ class CampaignFlights {
                 if (need>urgent) {urgent=need;request=sector;}
             }
         }
-        if (request>=0 && h>=next_close_) {
+        if (request>=0 && h>=next_close_ && (!network_ || !army_.empty())) {
             Vec3 mark=SectorPoint(line,pic,static_cast<std::size_t>(request));
             mark.z=700.;
             if (launch(Task::Close,request,mark)) {
@@ -200,6 +242,8 @@ class CampaignFlights {
                 for (auto& item:active_) if (item.second.started==h && item.second.task==Task::Patrol) {
                     auto& f=item.second;
                     f.raid=report.first; f.last_plot=h;f.goal.z=std::clamp(f.goal.z,900.,5500.);
+                    f.last_observed=report.second.observed;
+                    Link(h,item.first,rear.fleet_[item.first],f,report.second,true,sink);
                     Emit(sink,item.first,rear.fleet_[item.first],f,h,"Scramble",report.second.source+" → raid/"+std::to_string(f.raid));
                 }
                 next_pair_=h+1./6.;return;
@@ -216,8 +260,20 @@ class CampaignFlights {
 public:
     template<class Airborne>
     void Picture(double h,const std::vector<Airborne>& airborne,const std::vector<Package>& packages,
-                 const AirWarData& d,const std::vector<ObjectState>& truth) {
+                 const AirWarData& d,const std::vector<ObjectState>& truth,ReviewObserver* sink,unsigned seed) {
         plots_.clear();
+        network_=d.sector_reports;
+        channels_=d.own_air.gci.channels;
+        const auto available=[&](std::size_t j){return j<truth.size() && Working(truth[j]);};
+        const auto find=[&](const char* id){return static_cast<std::size_t>(d.theatre.IndexOf(id));};
+        const auto one=find("sector1_cp"),two=find("sector2_cp");
+        if (network_) {
+            army_.clear();
+            for (const auto* id:{"army_hq","army_cp_alt","javor_reserve"}) {
+                const auto j=find(id);
+                if (available(j)) {army_=id;army_pos_=truth[j].pos;break;}
+            }
+        }
         for (const auto& group:airborne) {
             const auto& p=packages[static_cast<std::size_t>(group.package)];
             if (group.run.fought) continue;
@@ -226,7 +282,9 @@ public:
                 if (fl.role!=FlightRole::Strike && fl.role!=FlightRole::Dead && fl.role!=FlightRole::Helicopter) continue;
                 if (fl.lost>=fl.count || fl.aborted || fl.route.empty() || h<fl.route.front().t_h ||
                     h>fl.route.back().t_h || group.run.FlightDone(p,fi)) continue;
-                const auto at=PackageRun::PlaceOf(fl,h);
+                double agl=0.;
+                auto at=FlightPositionAt(fl,h,&agl);
+                if (network_) at.z=agl;
                 double best=fl.profile==Profile::Low?65000.:180000.;
                 for (std::size_t j=0;j<d.theatre.objects.size();++j) {
                     const auto& obj=d.theatre.objects[j];
@@ -234,11 +292,54 @@ public:
                     const auto& st=truth[j];
                     if (st.overrun || st.march || st.function<.3 || !st.equipment.Operational()) continue;
                     const double distance=Dist2d(at,st.pos);
-                    if (distance<best) {best=distance;plots_[p.id]={at,obj.id};}
+                    if (distance>=best) continue;
+                    best=distance;
+                    auto& plot=plots_[p.id];
+                    plot.pos=at;plot.source=obj.id;plot.sensor=st.pos;plot.station=j;plot.raid=p.id;plot.observed=h;
                 }
-                if (plots_.count(p.id)) break;
+                if (!plots_.count(p.id)) continue;
+                if (!network_) break;
+                auto report=plots_.at(p.id);
+                plots_.erase(p.id);
+                const bool north=one<truth.size() && (two>=truth.size() ||
+                    Dist2d(report.sensor,truth[one].pos)<=Dist2d(report.sensor,truth[two].pos));
+                const auto primary=north?one:two;
+                const auto alternate=find(north?"sector1_cp_alt":"sector2_cp_alt");
+                report.receiver=available(primary)?primary:available(alternate)?alternate:find("javor_cp");
+                if (available(report.receiver)) {
+                    const auto& post=truth[report.receiver];
+                    report.controller=post.id; report.post=post.pos;
+                    report.manual=report.receiver!=primary || post.function<.7;
+                }
+                auto rules=d.own_air.gci;
+                if (const auto* type=d.faction.Aircraft(fl.aircraft)) {
+                    const auto effect=PassInterference(d,p,fi,*type,report.sensor,h);
+                    if (effect.loss>.005) {
+                        if (sink && next_jam_[p.id]<=h) {
+                            sink->Jam(p,truth[report.station],h,effect);
+                            next_jam_[p.id]=h+120./3600.;
+                        }
+                        rules.error_m*=1.+effect.loss;
+                        if (em::Uniform01(em::DrawHash(seed,em::Stream::AirCombat,command::kOwnAirKey+0x406ull,
+                            static_cast<unsigned>(p.id),static_cast<unsigned>(tick_)))<effect.loss) break;
+                    }
+                }
+                report=command::SectorBoard::Measure(rules,seed,tick_,report);
+                if (report.raid<0) continue;
+                if (sink) sink->SectorContact(h,report,report.source,"Radar plot");
+                board_.Send(report);
+                break;
             }
         }
+        if (!network_) return;
+        board_.Step(h,available,[&](const Plot& r){
+            if (!sink) return;
+            sink->SectorContact(h,r,r.controller,"Board update");
+            sink->SectorContact(h,r,"","Warning report");
+            Call(sink,h,r.source,r.sensor,r.controller,r.post,r.manual?"Manual board · report":"Automated plot · report",
+                 Track(r)+" · received after "+std::to_string(std::lround((h-r.observed)*3600.))+" s");
+        });
+        plots_=board_.Guidance();
     }
     ScrambleOffer Offer(const RearServices& rear,const Vec3& at,int raid) const {
         ScrambleOffer best;
@@ -264,6 +365,11 @@ public:
             auto& f=active_.at(i);
             f.phase=Phase::Combat;f.since=h;f.goal=f.pos;
             Emit(sink,i,a,f,h,"Intercept",result.found?"Contact":"Search unsuccessful");
+            if (network_ && !f.wing && plots_.count(f.raid) && static_cast<std::size_t>(n)>=result.ours_lost.size()) {
+                const auto& r=plots_.at(f.raid);
+                Call(sink,h,Tail(i),f.pos,r.controller,r.post,"Flight lead · contact report",
+                     "Group "+std::to_string(f.raid)+(result.found?" · contact made":" · no contact"));
+            }
             if (result.found && a.armed) {a.armed=false;++rear.book_.used[AirLoads];}
             if (static_cast<std::size_t>(n)<result.ours_lost.size()) {
                 a.loss_h=h;rear.Lose(a,Airframe::Loss::Combat);
@@ -279,7 +385,7 @@ public:
         const auto* pic=ground?&ground->Picture(groundwar::Side::Ours):nullptr;
         while (tick_*step<=until*3600.+1e-6) {
             const double h=tick_*step/3600.;
-            Picture(h,airborne,packages,d,truth);
+            Picture(h,airborne,packages,d,truth,sink,seed);
             for (auto it=active_.begin();it!=active_.end();) {
                 const auto i=it->first;
                 auto& a=rear.fleet_[i];
@@ -367,9 +473,12 @@ public:
                             f.phase=Phase::Hold;f.since=h;f.goal=f.pos;
                         } else {
                             if (f.task==Task::Close) {
-                                const bool fire=pic && Request(*pic,f.sector,h)>0. && a.armed &&
+                                const bool fire=(!network_ || !army_.empty()) && pic && Request(*pic,f.sector,h)>0. && a.armed &&
                                     rear.ApplyLine(d,truth,i,LineEvent::Expend,0,h);
                                 const bool effect=fire && ground->CloseSupport(f.sector);
+                                if (network_ && !f.wing && !army_.empty())
+                                    Call(sink,h,Tail(i),f.pos,army_,army_pos_,"Flight lead · support report",
+                                         fire?"Stores released · effect unconfirmed":"Pass cancelled · no current clearance");
                                 Emit(sink,i,a,f,h,fire?"CAS pass":"Recall",effect?"Disruption confirmed":fire?"No effect":"Report expired");
                             } else if (f.task==Task::Lift) {
                                 const bool delivered=rear.ApplyLine(d,truth,i,LineEvent::Deliver,0,h);
@@ -406,6 +515,7 @@ public:
                 Emit(sink,i,a,f,h,"Takeoff","Assigned movement");
             }
             if (tick_%10==0 || (!plots_.empty() && tick_%2==0)) Plan(h,rear,d,truth,line,shares,pic,sink,seed);
+            if (network_ && sink) sink->ExpireContacts(h);
             ++tick_;
         }
     }
