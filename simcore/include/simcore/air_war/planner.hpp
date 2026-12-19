@@ -1107,7 +1107,7 @@ private:
                 fl.squadron = (*c_->squadrons)[static_cast<std::size_t>(sq)].id;
                 fl.aircraft = sa.id;
                 fl.count = n;
-                fl.profile = sa.helicopter ? Profile::Low : (o.profile == Profile::Low ? Profile::Low : Profile::Medium);
+                fl.profile = !d.legacy_recce && sa.id == "mig25bm" ? Profile::Medium : sa.helicopter ? Profile::Low : (o.profile == Profile::Low ? Profile::Low : Profile::Medium);
                 fl.arms = sa.arms * n;
                 if (routed) {
                     const double lead_h = blast_at != nullptr ? rules_.blast_lead_s / 3600.0 : 0.05;
@@ -1261,6 +1261,7 @@ private:
             for (Flight& fl : p.flights) {
                 const AircraftType* fa = f.Aircraft(fl.aircraft);
                 if (fa == nullptr || fa->missile) continue;
+                if (!d.legacy_recce && (fa->id == "mig25rb" || fa->id == "mig25bm")) continue;
                 fl.escapes = RoutePlanner::Escapes(fl.route, RouteThreatsFor(*fa, fl.profile));
             }
         }

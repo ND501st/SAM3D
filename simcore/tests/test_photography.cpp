@@ -122,3 +122,20 @@ SC_TEST("photography: a radar image can arrive before its carrier is lost on the
     std::printf("    %d radar reports, %d survived loss of the carrier\n", sent, lost_after);
     SC_EXPECT(sent > 0 && sent < 120 && lost_after > 0);
 }
+
+SC_TEST("photography: Foxbat collection depends on variant, active flight and slant distance") {
+    Flight f;
+    f.aircraft = "mig25rb";
+    f.count = 1;
+    f.role = FlightRole::Recce;
+    f.route = {{{-100000,0,0},15000,1,"entry",600},{{100000,0,0},15000,2,"exit",600}};
+    SC_EXPECT(RecceIntercept(f,1.5,{},90000));
+    SC_EXPECT(!RecceIntercept(f,1.5,{},14000));
+    SC_EXPECT(!RecceIntercept(f,1.0,{},90000));
+    SC_EXPECT(!RecceIntercept(f,2.1,{100000,0,0},90000));
+    f.lost = 1;
+    SC_EXPECT(!RecceIntercept(f,1.5,{},90000));
+    f.lost = 0;
+    f.aircraft = "mig25bm";
+    SC_EXPECT(!RecceIntercept(f,1.5,{},90000));
+}

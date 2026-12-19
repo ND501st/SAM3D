@@ -16,7 +16,7 @@ geometry, weather, light or concealment. Even a centred pass can fail.
 | Aircraft | Quality | Local corridor | Specialist pass and reporting |
 |---|---:|---:|---|
 | RF-4C | .85 | 12 km | Conventional film or infrared line scan. Clear daylight or twilight allows a KS-127 class pass 30 km to the side at 9.5 km AGL, fading to zero by 40 km slant. At night or in cloud a radar-equipped flight can use a 24 km offset at 6.5 km AGL, 35 km slant limit, and transmit the radar image. |
-| MiG-25RB | .70 | 12 km | Medium or high. A 16 km offset at 15 km AGL, 26 km slant limit, in good light. Photographic interpretation after return. No automatic night camera from the all-weather flight flag. |
+| MiG-25RB | .70 | 12 km | Both the conventional and offset routes use 15 km AGL. A 16 km offset at 15 km AGL, 26 km slant limit, in good light. Photographic interpretation after return. No automatic night camera from the all-weather flight flag. |
 | Su-17M3 | .60 | 9 km | The reconnaissance assignment represents a pod-equipped aircraft. From the game year 1985 the KKR-1/2 TV or infrared report can be relayed to ground. Strike flights do not inherit it. |
 | Saab 105 | .50 | 6 km | Local photography |
 | Galeb | .40 | 5 km | Local photography |
@@ -78,3 +78,26 @@ of pods, equipped airframes or receiving stations.
   sensor selection, weather factors and judgement of report urgency are design choices.
 
 Tests are in simcore/tests/test_photography.cpp, test_perception.cpp and test_air_war.cpp.
+
+
+## Electronic reconnaissance and the two Foxbats
+
+* The [MiG-25RB](https://www.16va.be/3.4_la_reco_part4_eng.html) carries cameras and a
+  Romb-family passive receiver. It can cover a gap beyond the front-based ELINT network
+  when a campaign emission is sampled during a surviving recce flight. The check uses
+  time, interpolated height, horizon and slant distance, independently of the camera.
+  It uses the Pact's reduced coverage budget (90 km) and ordinary reporting delay.
+  This is an abstract network report. There is no instant photographic link, individual
+  frequency matching, or dedicated electronic-only Foxbat variant in the order of battle.
+  A passive receiver does not initiate an extra sortie in unsuitable camera weather.
+* The BM is a separate suppression aircraft. Its game profile uses 12 km AGL on escort
+  and hunter assignments. It no longer copies the strike group's low approach. Both
+  variants skip generic planned dives. The preset BM mission retains 200 m formation
+  spacing. Actual evasive manoeuvres and pre-update orders can still differ.
+* The [RC-135](https://www.af.mil/About-Us/Fact-Sheets/Display/Article/104608/rc-135vw-rivet-joint/)
+  and [Il-20M](https://www.globalsecurity.org/military/world/russia/il-20a.htm) contribute
+  standing signals coverage through available sorties. Full network depths from the front
+  are 250 and 150 km respectively, with 18 and 60 minute reporting delays. Without air
+  support depth falls to 60 percent. Neutral ground coverage is 40 km and rebel ELINT is off.
+  No separate orbit tracks or Il-20M camera and side-looking radar runs are simulated.
+  All heights, collection distances and delays here are scenario estimates.

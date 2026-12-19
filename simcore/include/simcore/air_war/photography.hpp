@@ -3,10 +3,21 @@
 #include <algorithm>
 #include <cmath>
 #include "simcore/air_war/state.hpp"
+#include "simcore/air_war/aircraft_jamming.hpp"
 #include "simcore/air_war/logistics.hpp"
 
 namespace simcore {
 namespace airwar {
+
+// Passive collection during an actual overflight. The faction's existing collection
+// budget is a scenario proxy, not a measured Romb receiver specification.
+inline bool RecceIntercept(const Flight& fl, double h, const Vec3& emitter, double reach_m) {
+    if (fl.aircraft != "mig25rb" || fl.role != FlightRole::Recce || fl.lost >= fl.count ||
+        fl.route.size() < 2 || h < fl.route.front().t_h || h > fl.route.back().t_h) return false;
+    double agl = 0;
+    const Vec3 pos = FlightPositionAt(fl, h, &agl);
+    return agl > 0 && std::hypot(Dist2d(pos, emitter), agl) <= std::min(reach_m, 3570.0 * std::sqrt(agl));
+}
 
 struct PhotoFit {
     double local_m;             // conventional pass, ground distance

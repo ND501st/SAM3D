@@ -3566,7 +3566,19 @@ private:
             reach *= without + (1.0 - without) * support_.elint;
             fine = tune.Get("support.elint_sigma_without") - (tune.Get("support.elint_sigma_without") - 1.0) * support_.elint;
         }
-        if (DistanceToFront(truth_[static_cast<std::size_t>(i)].pos) > reach) return;
+        const Vec3& emitter = truth_[static_cast<std::size_t>(i)].pos;
+        if (DistanceToFront(emitter) > reach) {
+            // Fill a gap in the standing network only. Never issue a second fix for the same burst.
+            if (data_.legacy_recce) return;
+            bool heard = false;
+            for (const auto& active : airborne_) {
+                const Package& pkg = packages_[static_cast<std::size_t>(active.package)];
+                for (const Flight& fl : pkg.flights)
+                    if (RecceIntercept(fl, t, emitter, in.elint_reach_m * tune.Get("support.elint_reach_without"))) heard = true;
+            }
+            if (!heard) return;
+            fine = tune.Get("support.elint_sigma_without");
+        }
         const double sigma = (in.elint_best_m + in.elint_k_m / std::sqrt(std::max(1.0, seconds))) * fine;
         const bool battery = i == player_;
         if (battery && !dummies_.empty() && !posture_.decoy_mode.empty() && posture_.dummies > 0 &&
