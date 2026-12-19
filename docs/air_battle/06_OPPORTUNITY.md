@@ -578,3 +578,37 @@ cluster bombs included.
   (`c2_retasking.md` c2-51).
 - **Sensor dates** (Pave Penny on the A-10, Kaira on the MiG-27K, Klen on the Su-25) are unsourced; until they are, no
   type finds ground targets by sensor in this chain.
+
+## Moving column reports and support requests
+
+In the live session a pilot's sighting carries a classification, observation time and
+estimated location. A wingman with a modelled radio calls his own flight. The report
+has to reach the current leader on that net and finish before he can use it. The call
+carries the position seen at transmission. A dropped call does not grant a sighting.
+If no radio model exists the scenario retains its shared flight picture.
+
+The leader uses the observed interval for identification. Cached time is not extra
+observation. Moving contacts and pending calls expire for decisions after three
+identification intervals. An older wingman message cannot overwrite a newer sighting.
+A moving contact does not merge into a nearby fixed object. The pilot still needs
+mission authority, stores, fuel, time and a favourable risk decision. A flight
+announcing its own pass does not also request a relief flight.
+
+In close support, helicopter support and armed reconnaissance the last planned pass
+stays reserved. A fixed-wing pilot may spend an additional available burst or salvo.
+The live helicopter retains its direct planned rocket release and existing gun logic.
+A flight unable to act can request support when its mission reports to the network,
+including NATO CAS despite the general restriction on routine reports. Other flights
+receive task changes from posts, not a copy of every nearby pilot's picture.
+
+The post applies coverage, message delay, losses, authority, available aircraft and
+the existing alert-pool rules. A help request excludes the caller and depleted or
+suppression flights from the airborne response. The post can task another flight,
+use the alert pool, or retain intelligence. A mobile contact is checked for age again
+when the new order arrives. Nearby repeat reports within a game minute of a dispatch
+update intelligence instead of initiating another response. Two known different
+objects remain distinct. Only the last 64 dispatch requests are retained.
+
+These timings and reservation rules are game assumptions. Abstract campaigns use the
+existing leg-based sighting model. They do not run individual wingman radios. Save
+replay uses legacy_reports_actions to retain the original campaign decisions.

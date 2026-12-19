@@ -452,6 +452,18 @@ public:
     };
     // A flight's leader (or the aircraft numbered `number`) speaks on his flight's net. Returns the call's number, or one of
     // the FlightRadio codes (kSignalled: a flight flying silent keeps routine calls off the air).
+    // Map a session flight id and the current leader's slot to this radio's
+    // flight index. Another flight's frequency is never implicitly monitored.
+    double FlightReceipt(const std::string& id, int call, int number, double now, double reaction) {
+        if (call < 0 || static_cast<std::size_t>(call) >= log_.size() || log_[static_cast<std::size_t>(call)].flight != id) return -1;
+        for (const auto& e : entries_) {
+            if (e.id != id) continue;
+            for (std::size_t i = 0; i < e.members.size(); ++i)
+                if (!e.members[i].gone && e.members[i].number == number)
+                    return Reaches(call, e.fi, static_cast<int>(i), now, reaction);
+        }
+        return -1;
+    }
     int SayAs(const std::string& flight, CallKind kind, const std::string& words, double t, bool has_where = false,
               const Vec3& where = Vec3(), bool has_when = false, double when_s = 0.0, int number = 1) {
         if (!On()) return kNoModel;

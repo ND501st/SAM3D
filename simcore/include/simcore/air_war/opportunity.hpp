@@ -92,6 +92,23 @@ inline const char* OppActName(OppAct a) {
     }
     return "?";
 }
+// A controller working a support mission can receive a column report even
+// when routine en-route reporting is off. The command net still checks coverage.
+inline bool ColumnNet(const AirWarData& d, MissionKind mission) {
+    if (d.faction.opportunity.report_in_flight) return true;
+    if (d.legacy_reports || (mission != MissionKind::Cas && mission != MissionKind::HeloRaid &&
+                             mission != MissionKind::ArmedRecce)) return false;
+    for (const auto& allowed : d.faction.c2.report_missions)
+        if (allowed == "any" || allowed == MissionKindName(mission)) return true;
+    return false;
+}
+
+// Keep the final pass for the assignment. A crew cannot spend a salvo twice.
+inline bool SparePass(MissionKind mission, int remaining, bool owed) {
+    return remaining > 0 && (!owed || (remaining > 1 &&
+        (mission == MissionKind::Cas || mission == MissionKind::ArmedRecce || mission == MissionKind::HeloRaid)));
+}
+
 inline OppAct OppActFromName(const std::string& s) {
     if (s == "report") return OppAct::Report;
     if (s == "recce_pass") return OppAct::ReccePass;

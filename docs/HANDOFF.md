@@ -1,5 +1,7 @@
 # SAM3D — Handoff for the next AI model
 
+[Moving column reports](air_battle/06_OPPORTUNITY.md#moving-column-reports-and-support-requests) cover pilot sightings, wingman calls, spare passes and support requests. Preserve legacy_reports_actions when resaving a campaign.
+
 [Rocket support](research/ROCKET_SUPPORT.md) covers the NPC brief, release counts, historical analogies and checks. Preserve legacy_rockets_actions for old campaign journals.
 
 [Aircraft jamming](research/AIRCRAFT_JAMMING.md) now uses the assigned emitter and

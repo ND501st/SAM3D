@@ -854,3 +854,20 @@ SC_TEST("damage in the air war (S4): a played session's damaged aircraft saved w
     d1.tuning.values["damage.heavy_repair_factor"] = 1.0;
     SC_EXPECT(JournalText(RunDays(d0, 9u, 3.0)) == JournalText(RunDays(d1, 9u, 3.0)));
 }
+
+SC_TEST("column relay: mission reporting and the final reserved pass") {
+    AirWarData d = LoadOpp("nato");
+    SC_EXPECT(ColumnNet(d, MissionKind::Cas));
+    SC_EXPECT(!ColumnNet(d, MissionKind::Strike));
+    d.legacy_reports = true;
+    SC_EXPECT(!ColumnNet(d, MissionKind::Cas));
+    SC_EXPECT(!ColumnNet(LoadOpp("rebels"), MissionKind::Cas));
+    SC_EXPECT(ColumnNet(LoadOpp("warsaw_pact"), MissionKind::Strike));
+    for (MissionKind m : {MissionKind::Cas, MissionKind::HeloRaid, MissionKind::ArmedRecce}) {
+        SC_EXPECT(SparePass(m, 2, true));
+        SC_EXPECT(!SparePass(m, 1, true));
+        SC_EXPECT(SparePass(m, 1, false));
+        SC_EXPECT(!SparePass(m, 0, false));
+    }
+    SC_EXPECT(!SparePass(MissionKind::Strike, 3, true));
+}

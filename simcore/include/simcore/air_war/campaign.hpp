@@ -227,6 +227,7 @@ public:
         data_.legacy_package_jamming = data_.legacy_jamming_actions > 0;
         data_.legacy_recce = data_.legacy_recce_actions > 0;
         data_.legacy_rockets = data_.legacy_rockets_actions > 0;
+        data_.legacy_reports = data_.legacy_reports_actions > 0;
         ground_.reset();
         rebuild_.Reset();
 
@@ -668,6 +669,7 @@ public:
             data_.legacy_package_jamming = i < data_.legacy_jamming_actions;
             data_.legacy_recce = i < data_.legacy_recce_actions;
             data_.legacy_rockets = i < data_.legacy_rockets_actions;
+            data_.legacy_reports = i < data_.legacy_reports_actions;
             const CampaignAction& a = actions[i];
             posture_ = a.posture;
             switch (a.kind) {
@@ -723,6 +725,7 @@ public:
         data_.legacy_package_jamming = false;
         data_.legacy_recce = false;
         data_.legacy_rockets = false;
+        data_.legacy_reports = false;
         return true;
     }
 
@@ -2034,7 +2037,7 @@ private:
         // A launch or a battery seen is a SAM site; a column, a column; parked vehicles, troops (roadmap B6).
         const ObjectKind kind = a.what == "column" ? ObjectKind::Column : a.what == "vehicles" ? ObjectKind::Troops : ObjectKind::SamSite;
         const std::string what = a.what == "battery" ? std::string("launch") : a.what;
-        c2_.Report(*p, a.flight, what, std::string(), kind, true, a.to, a.sigma_m, a.observed_h, a.from, prof, now_h_, cx);
+        c2_.Report(*p, a.flight, what, std::string(), kind, true, a.to, a.sigma_m, a.observed_h, a.from, prof, now_h_, cx, what == "column");
     }
     // The posts' view of the campaign: what they may read and do.
     C2Context C2Ctx() {

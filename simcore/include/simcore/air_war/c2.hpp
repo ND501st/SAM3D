@@ -155,6 +155,7 @@ struct C2Message {
     int flight = -1;
     int pool = -1;
     int decision = -1;      // the decision it belongs to (a request and its silence)
+    bool needs_help = false;  // requesting another flight, distinct from a patrol reporting its own find
     std::string what;       // "launch", "column", "troops"
     std::string object_id;  // the object the report is about, as the enemy keys it ("" : a place only)
     ObjectKind object_kind = ObjectKind::SamSite;
@@ -172,6 +173,15 @@ struct C2Message {
     bool heard = false;     // our listeners heard it (a fact for our side's journal)
     std::string text;
 };
+
+inline bool SameColumnRequest(const C2Message& earlier, const C2Message& next, double now, const TuningTable& tune) {
+    if (earlier.what != "column" || next.what != "column") return false;
+    const double elapsed = now - earlier.arrive_h;
+    if (elapsed < 0 || elapsed > std::min(1.0 / 60.0, tune.Get("c2.second_report_h"))) return false;
+    if (!earlier.object_id.empty() && !next.object_id.empty()) return earlier.object_id == next.object_id;
+    return Dist2d(earlier.where, next.where) <= tune.Get("opportunity.merge_m");
+}
+
 
 struct C2PostState {
     int def = -1;
@@ -305,6 +315,7 @@ public:
         sightings_.clear();
         decided_.clear();
         recent_.clear();
+        column_orders_.clear();
         calls_.clear();
         retasks_.clear();
         reports_.clear();
@@ -570,7 +581,7 @@ public:
         }
         for (const AirEvent& e : run.events) {
             if (e.alive <= 0) continue;
-            if (e.kind != AirEvent::Kind::LaunchSeen && e.kind != AirEvent::Kind::ColumnFound) continue;
+            if (e.kind != AirEvent::Kind::LaunchSeen && e.kind != AirEvent::Kind::ColumnFound && e.kind != AirEvent::Kind::ColumnHelp) continue;
             const std::string key = std::to_string(p.id) + ":" + e.object_id;
             if (!reported_.insert(key).second) continue;  // once per package and object
             const Flight& fl = p.flights[static_cast<std::size_t>(e.flight)];
@@ -585,7 +596,7 @@ public:
             const Vec3 seen = e.where + Vec3{r.Normal(0.0, sigma * 0.7), r.Normal(0.0, sigma * 0.7), 0.0};
             const Vec3 from = PackageRun::PlaceOf(fl, e.t_h);
             Report(p, e.flight, e.kind == AirEvent::Kind::LaunchSeen ? "launch" : "column", o.id, o.decoy ? o.looks_like : o.kind, o.mobile, seen, sigma,
-                   e.t_h, from, fl.profile, std::max(now_h, e.t_h), c);
+                   e.t_h, from, fl.profile, std::max(now_h, e.t_h), c, e.kind == AirEvent::Kind::ColumnHelp);
         }
         run.events.clear();
     }
@@ -593,7 +604,7 @@ public:
     // A flight's report (its leader's, or a played package's pilot's) of what he saw at `seen` at `observed_h`, from his
     // place `from`. False: out of every post's cover, or the mission does not report in flight.
     bool Report(const Package& p, int flight, const std::string& what, const std::string& object_id, ObjectKind kind, bool mobile, const Vec3& seen,
-                double sigma_m, double observed_h, const Vec3& from, Profile profile, double now_h, C2Context& c) {
+                double sigma_m, double observed_h, const Vec3& from, Profile profile, double now_h, C2Context& c, bool help = false) {
         if (!On()) return false;
         const FactionC2& c2 = d_->faction.c2;
         const std::string mission = C2MissionOf(p, *d_, front_);
@@ -630,7 +641,8 @@ public:
         m.sigma_m = sigma_m;
         m.observed_h = observed_h;
         m.mission = what == "launch" ? "dead" : "strike";
-        m.text = what == "launch" ? "a launch seen" : "a column on the road";
+        m.needs_help = help && what == "column" && !d_->legacy_reports;
+        m.text = m.needs_help ? "moving column, request support" : (what == "launch" ? "a launch seen" : "a column on the road");
         m.precedence = 2;
         ++stats_.reports;
         reports_[p.id].push_back(m);
@@ -875,6 +887,7 @@ private:
     std::vector<C2Message> log_;       // every one sent
     std::vector<FacSighting> sightings_;
     std::map<int, bool> decided_;  // a decision already carried out (a request answered, or its silence run out)
+    std::vector<C2Message> column_orders_;  // short history of dispatched support requests
     std::vector<C2Message> recent_;  // reports a methodical officer waits on
     std::set<std::string> reported_;
     std::map<int, std::vector<C2Message>> calls_;
@@ -1218,6 +1231,12 @@ private:
             Send(sc, "scramble", now, Duty(m.decision), c);
             return;
         }
+        if (m.needs_help && (m.kind == C2Kind::Divert || m.kind == C2Kind::Scramble) &&
+            now - m.observed_h > d_->faction.c2.max_report_age_h) {
+            ++stats_.stale;
+            ToIntel(m, c);
+            return;
+        }
         if (m.kind == C2Kind::Divert) {
             auto pr = Airborne(c, m.package_id);
             if (pr.first == nullptr && LiveOn() && IsLive(c, m.package_id)) {  // a session flies it: the order goes there (S2)
@@ -1324,8 +1343,22 @@ private:
             }
         }
         if (m.what == "launch" && Hunt(m, c, now)) return;
-        if (Divert(m, c, now, r)) return;
-        if (ScrambleFor(m, c, now)) return;
+        const bool column = !d_->legacy_reports && m.what == "column";
+        if (column) {
+            for (const auto& previous : column_orders_) {
+                if (SameColumnRequest(previous, m, now, tune)) {
+                    ToIntel(m, c);
+                    return;
+                }
+            }
+        }
+        if (Divert(m, c, now, r) || ScrambleFor(m, c, now)) {
+            if (column) {
+                column_orders_.push_back(m);
+                if (column_orders_.size() > 64) column_orders_.erase(column_orders_.begin());
+            }
+            return;
+        }
         ToIntel(m, c);
     }
 
@@ -1419,6 +1452,12 @@ private:
         for (const auto& k : cand) {
             const Package& p = (*c.packages)[static_cast<std::size_t>(k.second.first)];
             const std::string mission = C2MissionOf(p, *d_, front_);
+            if (m.needs_help) {
+                // A crew asking for help cannot be its own reinforcement.
+                if (p.id == m.package_id && k.second.second == m.flight) continue;
+                const auto& fl = p.flights[static_cast<std::size_t>(k.second.second)];
+                if (fl.role == FlightRole::Dead || fl.weapons <= 0) continue;
+            }
             if (m.what == "troops" && mission != "cas" && mission != "helo_raid") continue;  // close support goes to close support
             const C2AuthorityDef* line = nullptr;
             const int by = Authorizer("divert_airborne", mission, m.where, c.phase, &line);
@@ -1488,6 +1527,12 @@ private:
     MissionKind OnCallKind(const C2Message& m, const AlertPool& pool) const {
         const FactionDef& f = d_->faction;
         if (m.what == "troops") return MissionKind::Cas;
+        if (m.needs_help && f.doctrine.packages[static_cast<int>(MissionKind::Cas)].allowed) {
+            const SquadronDef* sd = f.Squadron(pool.squadron);
+            const AircraftType* a = sd ? f.Aircraft(sd->aircraft) : nullptr;
+            const auto& types = f.doctrine.packages[static_cast<int>(MissionKind::Cas)].aircraft;
+            if (a && std::find(types.begin(), types.end(), a->id) != types.end()) return MissionKind::Cas;
+        }
         if (m.what == "launch") {
             const SquadronDef* sd = f.Squadron(pool.squadron);
             const AircraftType* a = sd != nullptr ? f.Aircraft(sd->aircraft) : nullptr;

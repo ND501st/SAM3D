@@ -147,7 +147,7 @@ inline std::vector<LegPiece> ResolvedPieces(const RoutePoint& r0, const RoutePoi
 // §4.6): a launch its aircraft saw, a loss, a column found, a release, the package turning back. The abstract command
 // posts (c2.hpp) read them as their flights' reports; each is dated when it happened.
 struct AirEvent {
-    enum class Kind { LaunchSeen, Loss, ColumnFound, Release, TurnedBack };
+    enum class Kind { LaunchSeen, Loss, ColumnFound, Release, TurnedBack, ColumnHelp };
     Kind kind = Kind::LaunchSeen;
     double t_h = 0.0;
     int flight = -1;        // index into the package's flights
@@ -737,7 +737,9 @@ private:
             if (w != nullptr && w->kind == "gun" && w->pass.present) gun = w;
         }
         const WeaponDef* planned = fl.weapon.empty() ? nullptr : d.Weapon(fl.weapon);
-        const bool rockets = planned != nullptr && planned->kind == "rockets" && planned->pass.present && fl.released;
+        const bool rocket_load = planned != nullptr && planned->kind == "rockets" && planned->pass.present;
+        const bool rockets = rocket_load && (d.legacy_reports ? fl.released :
+            !fl.released && SparePass(p.kind, fl.weapons, due));
         const double reach = tune.Get("logistics.search_m");
         const double find = GroundSearchChance(d, a, fl.role, p.part, c.weather) * tune.Get("opportunity.a0_find_scale") * a.opportunity_ease;
         const FrontDef* front = d.theatre.FrontFor(d.faction.front);
@@ -788,6 +790,7 @@ private:
             rec.truth = o.id;
             rec.misidentified = dec.misidentified;
             if (dec.act == OppAct::Attack || dec.act == OppAct::GunRun) {
+                if (!d.legacy_reports && rockets && dec.act == OppAct::Attack) --fl.weapons;
                 const double before = st.function;
                 int lost = 0;
                 for (int n = 0; n < alive; ++n) {
@@ -814,8 +817,8 @@ private:
                 rec.claimed = Claim(rec.kills, s.night, OppDraw(c.opportunity_seed, pkey, i + 1u, 53, 0), OppDraw(c.opportunity_seed, pkey, i + 1u, 54, 0), tune);
                 out.notes.push_back(fl.callsign + " found " + o.name + " on its way and attacked it");
             } else if (dec.act == OppAct::Report || dec.act == OppAct::ReccePass) {
-                rec.reported_in_flight = d.faction.opportunity.report_in_flight;
-                if (rec.reported_in_flight) Event(AirEvent::Kind::ColumnFound, rec.t_h, oi, o.id, st.pos, fl.count - fl.lost);
+                rec.reported_in_flight = ColumnNet(d, p.kind);
+                if (rec.reported_in_flight) Event(d.legacy_reports ? AirEvent::Kind::ColumnFound : AirEvent::Kind::ColumnHelp, rec.t_h, oi, o.id, st.pos, fl.count - fl.lost);
             }
             out.opportunities.push_back(rec);
             return;  // one find a leg
