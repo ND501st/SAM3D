@@ -351,7 +351,7 @@ void ASimEntityActor::Tick(float DeltaSeconds)
 		if (State->bFlightLine)
 		{
 			if (IsHidden()) SetActorHiddenInGame(false);
-			DrawFlightGear(State->GearExtension);
+			if (!State->bIsGround) DrawFlightGear(State->GearExtension);
 		}
 		if (bReportedInactive)
 		{
@@ -389,6 +389,8 @@ void ASimEntityActor::Tick(float DeltaSeconds)
 		{
 			RoadPose.Sample(At, Facing.Yaw, State->SimTimeSeconds, Sim->GetRenderTimeSeconds(), Sim->IsSimPaused() || Sim->IsMirrorOnly());
 			At = GroundBelow(At, *Sim);
+			// Stand service vehicles also sit on the raised apron. Road traffic uses bare ground.
+			if (State->bFlightLine) At.Z += 25.;
 			if (GroundNormal.Z > .15) Facing = FRotationMatrix::MakeFromXZ(Facing.Vector(), GroundNormal).Rotator();
 		}
 		SetActorLocationAndRotation(At, Facing);

@@ -3037,7 +3037,7 @@ void USimWorldSubsystem::BuildEntityList(const simcore::World& InWorld, TArray<F
 				FSimEntityState Truck = MakeState(Id, Name, false, true, Line.ServiceTruck(I,*Runner), {});
 				Truck.Rotation = FRotator(0., S.Rotation.Yaw, 0.);
 				Truck.SimTimeSeconds = GetSimTimeSeconds();
-				Truck.bIsGround = Truck.bFriendly = true;
+				Truck.bFlightLine = Truck.bIsGround = Truck.bFriendly = true;
 				Truck.Kind = bFuel ? TEXT("fuel") : TEXT("maintenance");
 				Truck.Model = bFuel ? TEXT("atz_38") : bRepair ? TEXT("air_workshop") : TEXT("air_flight_load");
 				Out.Add(Truck);
