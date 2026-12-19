@@ -41,6 +41,7 @@ struct PackageRun;
 // Optional synchronous observations of committed steps. No game state or random draws flow back.
 struct ReviewObserver {
     virtual ~ReviewObserver() = default;
+    virtual void VisualContact(double,const command::VisualReport&,bool) {}
     virtual void AirGroundCall(const command::AirGroundMessage&) {}
     virtual void SectorContact(double,const command::SectorReport&,const std::string&,const std::string&) {}
     virtual void ExpireContacts(double) {}

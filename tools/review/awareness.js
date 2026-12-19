@@ -171,6 +171,8 @@ function indexAwareness(raw,rows){
         track.changes.push(notice);
         if(r[17]!=='desk'&&r[10]!=='Own return'&&r[10]!=='Prior'){
           const e=announcement(s,title,r[4],true);
+          if(r[19]==='eye'&&!away(s)&&r[16].startsWith('Visual · '))
+            e.visualRole=r[18].startsWith('tail/')?'Pilot sightings':'Ground sightings';
           raw.changes.push(e);
           if(r[4])addTo(raw.bySubject,r[4],e);
         }
@@ -267,8 +269,21 @@ function projection(id){
   if(obs&&side==='own')for(const e of r.events){
     if(e[2]!=='radio'||(e[3]!==id&&e[6]!==id)||!dutyRole(e))continue;
     const inbound=e[6]===id, peer=inbound?e[3]:e[6];
+    if(e[4].startsWith('No copy · ')){
+      // Neither the message nor even its existence reaches the intended listener.
+      if(inbound)continue;
+      view.publicEvents.push(['e',e[1],'radio',id,'Sent · '+e[4].slice(10),'To '+peer+'\n'+e[5],'',null,null,null,'']);
+      continue;
+    }
     view.publicEvents.push(['e',e[1],'radio',id,(inbound?'Received · ':'Sent · ')+e[4],
       (inbound?'From ':'To ')+peer+'\n'+e[5],'',null,null,null,'']);
+  }
+  if(side==='enemy')for(const e of r.events){
+    if(e[2]!=='intercepts'||!e[4].startsWith('Voice intercept · '))continue;
+    const listener=e[11]?.[2]?.[0];
+    if(!listener||obs&&listener!==id)continue;
+    // A receiver gets only the captured words. No speaker, destination or position join.
+    view.publicEvents.push(['e',e[1],'intercepts',listener,'Intercepted voice',e[5],'',null,null,null,'']);
   }
   if(!obs&&side==='own'){
     view.routes=r.routes;
@@ -302,6 +317,15 @@ function projection(id){
       if(army&&a[6]===side&&!children.has(a[4])&&children.size>1)continue;
     }
     const clone={...plot,side:'scene',name:'',kind:'Contact'};
+    // The objective log joins the sighting to its actual target. A silhouette
+    // alone carries no affiliation in a participant's picture.
+    if(plot.states.some(s=>s[11][19]==='eye'&&s[11][16].startsWith('Visual · '))){
+      clone.states=plot.states.map(s=>{
+        if(s[11][10]!=='Detected')return s;
+        const copy=s.slice();copy[11]=s[11].slice();copy[11][6]='scene';
+        return copy;
+      });
+    }
     objects.set(clone.id,clone);view.tracks.push(clone);
     view.changes.push(...plot.changes);
     for(const s of plot.states)if(s.change)view.updates.push(s);
@@ -419,7 +443,10 @@ function plotDetails(box,s){
   if(sensorName(a[19]))swatch(box,a[19],false);
   if(s[12]!==a[9]||away(s))text+='\n'+(away(s)?'Contact lost':a[17]==='local'?'On plot':'Received')+' '+clock(s[12]);
   if(a[15]>=0)text+='\nConfidence '+(a[15]/10).toFixed(1)+'%';
-  if(a[14]>=0)text+=(a[15]>=0?' · ':'\n')+'σ '+a[14].toLocaleString()+' m';
+  if(a[14]>=0){
+    const visual=a[19]==='eye'&&a[16].startsWith('Visual · ')||a[10]==='Visual report';
+    text+=(a[15]>=0?' · ':'\n')+(visual?'Grid ':'σ ')+a[14].toLocaleString()+' m';
+  }
   el('div',box,text,'observed');
 }
 function assetAwareness(box,o,s){

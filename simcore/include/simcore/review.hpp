@@ -541,7 +541,21 @@ public:
     std::map<std::string,double> air_expiry_;
     void AirGroundCall(const command::AirGroundMessage& m) override {
         if (closed_) return;
-        Signal(m.time,"radio",m.from,m.to,m.title,m.text,{m.from,&m.origin},{m.to,&m.destination});
+        Signal(m.time,"radio",m.from,m.to,m.received?m.title:"No copy · "+m.title,m.text,
+               {m.from,&m.origin},{m.to,&m.destination});
+        if (!m.listener.empty())
+            Signal(m.time,"intercepts",m.from,m.to,"Voice intercept · "+m.title,m.fragment,
+                   {m.from,&m.origin},{m.to,&m.destination},{m.listener,&m.receiver});
+    }
+    void VisualContact(double h,const command::VisualReport& v,bool relayed) override {
+        if (closed_) return;
+        const auto key=(relayed?"relay/":"eye/")+v.observer+"/"+v.subject;
+        ContactAt(h,key,v.enemy?"enemy":"own",v.subject,v.aircraft?"air":"formations",v.enemy?"own":"enemy",
+            v.label,v.observer,v.observed,relayed?"Visual report":v.identified?"Identified":"Detected",
+            &v.estimate,v.identified?250.:1000.,v.identified?.8:.45,
+            (relayed?"Relayed by radio · ":"Visual · ")+v.label,relayed?"staff":"local",
+            relayed?"":v.observer,relayed?"":"eye");
+        air_expiry_[key]=h+(relayed?180.:30.)/3600.;
     }
     void SectorContact(double h,const command::SectorReport& report,const std::string& viewer,
                        const std::string& stage) override {

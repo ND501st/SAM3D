@@ -205,19 +205,28 @@ function ownFlightEvents(){
 $('ownFlight').onclick=()=>{
   if(!log||knownView())return;
   const role=$('ownRole').value;
-  const flights=role==='all'?ownFlightEvents():log.events.filter(e=>dutyRole(e)===role);
+  const flights=role==='all'?ownFlightEvents():role.endsWith(' sightings')?
+    log.changes.filter(e=>e.visualRole===role):log.events.filter(e=>dutyRole(e)===role);
   const e=flights.find(e=>e[1]>now)||flights[0];
   if(!e)return;
   disabled.delete('own');disabled.delete('fleet');
   if(views.size)views.add('air');
-  if(e[2]==='radio'){
-    disabled.delete('radio');
+  if(e.visualRole){
+    for(const key of ['sensors','sense/eye','contacts','enemy','formations'])disabled.delete(key);
+    if(views.size)views.add('ground');
+    paintViews();filterPanel();inspect(e[6],e);return;
+  }
+  if(e[2]==='radio'||e[2]==='intercepts'){
+    disabled.delete(e[2]);disabled.delete('signals');
     if(views.size)views.add('signals');
   }
   paintViews();filterPanel();showEvent(e);
 };
 function dutyRole(e){
+  if(e[2]==='intercepts'&&e[4].startsWith('Voice intercept · '))return 'Voice intercepts';
   if(e[2]==='radio'){
+    if(e[4].startsWith('No copy · '))return 'Missed calls';
+    if(e[4]==='Flight lead · visual report')return 'Visual reports';
     if(/^(Automated plot|Manual board) · report$/.test(e[4]))return 'Radar reports';
     if(/^(Voice|Command link) · vector$/.test(e[4]))return 'Ground control';
     if(e[4].startsWith('Flight lead · '))return 'Flight reports';
@@ -226,6 +235,7 @@ function dutyRole(e){
   }
   if(e[2]!=='sorties'||!e[3].startsWith('tail/'))return '';
   const [order,phase]=e[4].split(' · ');
+  if(order==='CAS'&&phase==='Recall'&&e[5].includes('No visual identification'))return 'No visual ID';
   if(['Scramble','Vector','Intercept','CAS pass','Refuel','Delivery','Divert'].includes(phase))return phase;
   if(phase==='Takeoff'||phase==='Lift'||e[5].includes('Strategic estimate'))return order;
   return '';
@@ -235,6 +245,7 @@ function paintViews(){
   if(log&&!knownView()&&dutyRecording!==log){
     dutyRecording=log;
     const roles=new Set(log.events.map(dutyRole).filter(Boolean));
+    for(const e of log.changes)if(e.visualRole)roles.add(e.visualRole);
     options('ownRole',[['all','All flights'],...[...roles].sort().map(k=>[k,k])],'all');
   }
   $('ownControls').hidden=!log||knownView()||!ownFlightEvents().length;

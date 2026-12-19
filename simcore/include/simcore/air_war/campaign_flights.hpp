@@ -38,9 +38,60 @@ class CampaignFlights {
             " E "+std::to_string(std::lround(p.pos.y/1000.))+" N · height "+
             std::to_string(std::lround(p.pos.z/10.)*10)+" m AGL";
     }
-    static void Call(ReviewObserver* sink,double h,const std::string& from,const Vec3& origin,
+    bool perception_=false;
+    unsigned seed_=0;
+    double visibility_=1.;
+    std::vector<std::pair<std::string,Vec3>> listeners_;
+    std::vector<command::VisualReport> pending_sightings_;
+    std::vector<std::pair<std::string,Vec3>> relays_;
+    std::map<std::string,double> next_sighting_;
+    double Draw(const std::string& key) const {
+        return em::Uniform01(em::DrawHash(seed_,em::Stream::AirRadio,em::StringKey(key),
+            static_cast<unsigned>(tick_),0u));
+    }
+    void Transmit(ReviewObserver* sink,command::AirGroundMessage m) const {
+        if (!sink) return;
+        const bool voice=perception_ && m.origin.z+m.destination.z>0. &&
+            (m.title=="Voice · vector" || m.title.find("Flight lead · ")==0);
+        if (voice) {
+            Vec3 tx=m.origin;
+            if (tx.z<=0.) tx.z=25.;
+            for (const auto& station:listeners_) {
+                const auto key=m.from+m.title+station.first;
+                if (!command::VoiceReadable(tx,station.second,Draw(key)) || Draw(key+"/net")>.28) continue;
+                m.listener=station.first;
+                m.receiver=station.second;
+                // Hearing an incomplete call does not disclose its missing words.
+                m.fragment=Draw(key+"/copy")<.35?m.text:"… "+m.text.substr(0,m.text.find(" · "))+" … [broken]";
+                break;
+            }
+        }
+        sink->AirGroundCall(m);
+    }
+    void Call(ReviewObserver* sink,double h,const std::string& from,const Vec3& origin,
                      const std::string& to,const Vec3& destination,const std::string& title,const std::string& text) {
-        if (sink) sink->AirGroundCall({h,from,to,title,text,origin,destination});
+        if (!sink) return;
+        command::AirGroundMessage m{h,from,to,title,text,origin,destination};
+        if (perception_ && origin.z>0. && title.find("Flight lead · ")==0) {
+            Vec3 station=destination;station.z=25.;
+            m.received=command::VoiceReadable(origin,station,Draw(from+title+to));
+        }
+        Transmit(sink,m);
+    }
+    // Ground scrambles go through the field. Once airborne a pair must
+    // actually copy the vector. A missed call leaves its old order in force.
+    bool Copied(double h,std::size_t i,const Airframe& a,const Flight& f,const Plot& r,ReviewObserver* sink) {
+        if (!perception_ || f.pos.z<=0. || (a.type=="mig23ml" && !r.manual)) return true;
+        auto post=r.post;post.z=25.;
+        const auto key=r.controller+"/"+std::to_string(f.started)+"/"+std::to_string(r.raid);
+        if (command::VoiceReadable(post,f.pos,Draw(key))) return true;
+        if (!f.wing && sink && h>=next_call_[r.raid]) {
+            next_call_[r.raid]=h+60./3600.;
+            command::AirGroundMessage m{h,r.controller,Tail(i),"Voice · vector",Track(r),r.post,f.pos};
+            m.received=false;
+            Transmit(sink,m);
+        }
+        return false;
     }
     void Link(double h,std::size_t i,const Airframe& a,const Flight& f,const Plot& r,bool first,ReviewObserver* sink) {
         if (!network_ || !sink) return;
@@ -108,6 +159,63 @@ class CampaignFlights {
         }
         return p;
     }
+    bool Sight(double h,ReviewObserver* sink,const std::string& observer,const Vec3& here,
+               const std::string& target,Vec3 at,bool enemy,bool aircraft,const std::string& type) {
+        const auto level=command::VisualLook((at-here).Length(),aircraft,visibility_);
+        if (level==command::VisualLevel::None) return false;
+        const bool id=level==command::VisualLevel::Identified;
+        if (!sink) return id;
+        const double grid=id?250.:1000.;
+        at.x=std::round(at.x/grid)*grid;at.y=std::round(at.y/grid)*grid;
+        at.z=aircraft?std::max(10.,std::round(at.z/50.)*50.):0.;
+        command::VisualReport v{observer,target,id?type:aircraft?"Aircraft":"Ground movement",at,h,enemy,aircraft,id};
+        sink->VisualContact(h,v,false);
+        if (id && !enemy && !aircraft && !army_.empty() && h>=next_sighting_[observer+"/"+target]) {
+            next_sighting_[observer+"/"+target]=h+120./3600.;
+            auto post=army_pos_;post.z=25.;
+            std::string receiver=army_;
+            for (const auto& relay:relays_) {
+                if (Dist2d(relay.second,here)>=Dist2d(post,here)) continue;
+                post=relay.second;receiver=relay.first;
+            }
+            const std::string title="Flight lead · visual report";
+            Call(sink,h,observer,here,receiver,post,title,type+" · grid "+
+                 std::to_string(std::lround(at.x/1000.))+" E "+std::to_string(std::lround(at.y/1000.))+" N");
+            if (command::VoiceReadable(here,post,Draw(observer+title+receiver))) pending_sightings_.push_back(v);
+        }
+        return id;
+    }
+    int ObserveGround(double h,ReviewObserver* sink,const groundwar::GroundWar& ground,const LineOfContact& line,
+                      const Flight& flight,std::size_t tail,const Airframe& a) {
+        const auto& forms=ground.Formations();
+        const auto pilot=Tail(tail);
+        int confirmed=-1;
+        for (const auto& axis:ground.Axes()) {
+            // GroundWar::EnemyAtLine includes the screen before the offensive.
+            // A dormant raiding axis, in contrast, has no troops at the crossing.
+            if (axis.raid && axis.status==groundwar::AxisStatus::Waiting) continue;
+            const auto point=line.PointAt(axis.along_m)+line.InwardNormal(axis.along_m)*axis.depth_m;
+            if ((point-flight.pos).Length()>9500.*visibility_) continue;
+            for (int index:axis.first) {
+                const auto& unit=forms[static_cast<std::size_t>(index)];
+                if (unit.spent || unit.second || (unit.axis<0 && unit.raid_axis<0)) continue;
+                const auto id="force/"+unit.unit.id;
+                if (Sight(h,sink,pilot,flight.pos,id,point,false,false,"Forward ground elements") &&
+                    axis.sector==flight.sector) confirmed=index;
+                // The formation anchor can be far behind the fighting.
+                // A ground observer's line must start at its recorded position.
+                break;
+            }
+        }
+        for (const auto& unit:forms) {
+            if (unit.spent || unit.unit.side!=groundwar::Side::Enemy ||
+                (unit.pos-flight.pos).Length()>9500.*visibility_) continue;
+            const auto id="force/"+unit.unit.id;
+            Sight(h,sink,id,unit.pos,pilot,flight.pos,true,true,a.Rotary()?"Helicopter":"Fixed-wing aircraft");
+            Sight(h,sink,pilot,flight.pos,id,unit.pos,false,false,"Ground formation");
+        }
+        return confirmed;
+    }
     // Contact updates come from the current warning picture. Never read a
     // future route point or the raid's tasking to steer friendly aircraft.
     void Vector(double h,RearServices& rear,ReviewObserver* sink) {
@@ -140,6 +248,7 @@ class CampaignFlights {
                 if (f.task!=Task::Patrol || f.started!=start || f.phase==Phase::Home || f.phase==Phase::Combat) continue;
                 const bool first=f.raid<0;
                 if (network_ && !first && report.second.observed<=f.last_observed) continue;
+                if (!Copied(h,item.first,rear.fleet_[item.first],f,report.second,sink)) continue;
                 f.raid=report.first;f.last_plot=h;f.last_observed=report.second.observed;
                 Link(h,item.first,rear.fleet_[item.first],f,report.second,first,sink);
                 f.goal=report.second.pos;
@@ -151,7 +260,7 @@ class CampaignFlights {
         }
     }
     void Plan(double h,RearServices& rear,const AirWarData& d,const std::vector<ObjectState>& truth,
-              const LineOfContact& line, const std::vector<double>& shares,const groundwar::GroundPicture* pic,
+              const LineOfContact& line, const std::vector<double>& shares,const groundwar::GroundPicture* pic,const groundwar::GroundWar* ground,
               ReviewObserver* sink, unsigned seed) {
         if (line.Empty() || !line.SectorCount()) return;
         std::map<int,int> occupied;
@@ -222,6 +331,16 @@ class CampaignFlights {
         }
         if (request>=0 && h>=next_close_ && (!network_ || !army_.empty())) {
             Vec3 mark=SectorPoint(line,pic,static_cast<std::size_t>(request));
+            if (perception_ && ground && pic) {
+                double recent=0.;
+                for (std::size_t k=0;k<ground->Axes().size() && k<pic->axes.size();++k) {
+                    const auto& axis=ground->Axes()[k];
+                    const auto& report=pic->axes[k];
+                    if (axis.sector!=request || report.observed_h<=recent || report.observed_h>h || h-report.observed_h>6.) continue;
+                    recent=report.observed_h;
+                    mark=line.PointAt(axis.along_m)+line.InwardNormal(axis.along_m)*report.depth_m;
+                }
+            }
             mark.z=700.;
             if (launch(Task::Close,request,mark)) {
                 covered_[request]=h+2.;next_close_=h+.5;
@@ -269,6 +388,13 @@ public:
         const auto one=find("sector1_cp"),two=find("sector2_cp");
         if (network_) {
             army_.clear();
+            relays_.clear();
+            if (perception_ && sink) for (const auto* id:{"sector1_cp","sector2_cp","sector1_cp_alt","sector2_cp_alt"}) {
+                const auto j=find(id);
+                if (!available(j)) continue;
+                auto antenna=truth[j].pos;antenna.z=25.;
+                relays_.emplace_back(id,antenna);
+            }
             for (const auto* id:{"army_hq","army_cp_alt","javor_reserve"}) {
                 const auto j=find(id);
                 if (available(j)) {army_=id;army_pos_=truth[j].pos;break;}
@@ -276,7 +402,7 @@ public:
         }
         for (const auto& group:airborne) {
             const auto& p=packages[static_cast<std::size_t>(group.package)];
-            if (group.run.fought) continue;
+            if (group.run.fought && !perception_) continue;
             for (const auto fi:group.run.order) {
                 const auto& fl=p.flights[fi];
                 if (fl.role!=FlightRole::Strike && fl.role!=FlightRole::Dead && fl.role!=FlightRole::Helicopter) continue;
@@ -285,6 +411,23 @@ public:
                 double agl=0.;
                 auto at=FlightPositionAt(fl,h,&agl);
                 if (network_) at.z=agl;
+                if (perception_ && sink) {
+                    const auto target="raid/"+std::to_string(p.id)+"/"+std::to_string(fi+1);
+                    const std::string type=fl.role==FlightRole::Helicopter?"Helicopter":"Fixed-wing aircraft";
+                    for (const auto& flying:active_) {
+                        const auto& own=flying.second;
+                        if (own.pos.z>0. && (own.pos-at).Length()<=9500.*visibility_)
+                            Sight(h,sink,Tail(flying.first),own.pos,target,at,false,true,type);
+                    }
+                    for (std::size_t j=0;j<truth.size();++j) {
+                        const auto& site=truth[j];
+                        if ((site.pos-at).Length()>9500.*visibility_ || !Working(site)) continue;
+                        const auto kind=d.theatre.objects[j].kind;
+                        if (kind!=ObjectKind::EwRadar && kind!=ObjectKind::Airfield) continue;
+                        Sight(h,sink,site.id,site.pos,target,at,false,true,type);
+                    }
+                }
+                if (group.run.fought) continue;
                 double best=fl.profile==Profile::Low?65000.:180000.;
                 for (std::size_t j=0;j<d.theatre.objects.size();++j) {
                     const auto& obj=d.theatre.objects[j];
@@ -377,15 +520,31 @@ public:
             }
         }
     }
-    template<class Airborne>
+    template<class Airborne,class Posts,class WeatherAt>
     void Advance(double until,const std::vector<Airborne>& airborne,const std::vector<Package>& packages,RearServices& rear,const AirWarData& d,const std::vector<ObjectState>& truth,
                  const LineOfContact& line,const std::vector<double>& shares,groundwar::GroundWar* ground,
-                 ReviewObserver* sink,unsigned seed) {
+                 ReviewObserver* sink,unsigned seed,const Posts& posts,WeatherAt weather) {
         if (!rear.On()) return;
+        perception_=d.sector_reports && d.field_perception;
+        seed_=seed;
+        listeners_.clear();
+        if (perception_ && sink) for (const auto& p:posts) {
+            if (!p.alive || (p.kind!="fac" && p.kind!="radar_control" && p.kind!="airborne_warning")) continue;
+            auto at=p.at;at.z=p.kind=="airborne_warning"?8000.:20.;
+            listeners_.emplace_back("post/"+p.id,at);
+        }
         const auto* pic=ground?&ground->Picture(groundwar::Side::Ours):nullptr;
         while (tick_*step<=until*3600.+1e-6) {
             const double h=tick_*step/3600.;
+            const auto sky=weather(h);
+            const auto hour=std::fmod(h+d.theatre.start_hour,24.);
+            const bool dark=hour<d.own_air.duty.night_to_h || hour>=d.own_air.duty.night_from_h;
+            visibility_=(sky==Weather::Poor?.23:sky==Weather::Cloudy?.72:1.)*(dark?.17:1.);
             Picture(h,airborne,packages,d,truth,sink,seed);
+            if (perception_ && sink) {
+                for (const auto& v:pending_sightings_) sink->VisualContact(h,v,true);
+                pending_sightings_.clear();
+            }
             for (auto it=active_.begin();it!=active_.end();) {
                 const auto i=it->first;
                 auto& a=rear.fleet_[i];
@@ -473,13 +632,15 @@ public:
                             f.phase=Phase::Hold;f.since=h;f.goal=f.pos;
                         } else {
                             if (f.task==Task::Close) {
-                                const bool fire=(!network_ || !army_.empty()) && pic && Request(*pic,f.sector,h)>0. && a.armed &&
+                                const int seen=perception_ && ground?ObserveGround(h,sink,*ground,line,f,i,a):-1;
+                                const bool cleared=!perception_ || seen>=0;
+                                const bool fire=cleared && (!network_ || !army_.empty()) && pic && Request(*pic,f.sector,h)>0. && a.armed &&
                                     rear.ApplyLine(d,truth,i,LineEvent::Expend,0,h);
-                                const bool effect=fire && ground->CloseSupport(f.sector);
+                                const bool effect=fire && ground->CloseSupport(f.sector,seen);
                                 if (network_ && !f.wing && !army_.empty())
                                     Call(sink,h,Tail(i),f.pos,army_,army_pos_,"Flight lead · support report",
-                                         fire?"Stores released · effect unconfirmed":"Pass cancelled · no current clearance");
-                                Emit(sink,i,a,f,h,fire?"CAS pass":"Recall",effect?"Disruption confirmed":fire?"No effect":"Report expired");
+                                         fire?"Stores released · effect unconfirmed":!cleared?"Pass cancelled · no visual identification":"Pass cancelled · no current clearance");
+                                Emit(sink,i,a,f,h,fire?"CAS pass":"Recall",effect?"Disruption confirmed":fire?"No effect":!cleared?"No visual identification":"Report expired");
                             } else if (f.task==Task::Lift) {
                                 const bool delivered=rear.ApplyLine(d,truth,i,LineEvent::Deliver,0,h);
                                 Emit(sink,i,a,f,h,"Delivery",delivered?"Delivered":"Receiver unavailable");
@@ -495,6 +656,8 @@ public:
                         f.pos.z=std::clamp(target_z,old_z-seconds*25.,old_z+seconds*25.);
                     }
                 }
+                if (perception_ && sink && ground && f.pos.z>0. && !(f.task==Task::Close && f.pos.x==f.goal.x && f.pos.y==f.goal.y))
+                    ObserveGround(h,sink,*ground,line,f,i,a);
                 Emit(sink,i,a,f,h,f.phase==Phase::Home?"Return":f.phase==Phase::Combat?"Intercept":
                     f.raid>=0?"Vector":f.phase==Phase::Hold?Role(f.task):"Outbound");
                 ++it;
@@ -514,7 +677,7 @@ public:
                 if (f.task!=Task::Ferry) f.goal.z=a.Rotary()?250.:700.;
                 Emit(sink,i,a,f,h,"Takeoff","Assigned movement");
             }
-            if (tick_%10==0 || (!plots_.empty() && tick_%2==0)) Plan(h,rear,d,truth,line,shares,pic,sink,seed);
+            if (tick_%10==0 || (!plots_.empty() && tick_%2==0)) Plan(h,rear,d,truth,line,shares,pic,ground,sink,seed);
             if (network_ && sink) sink->ExpireContacts(h);
             ++tick_;
         }

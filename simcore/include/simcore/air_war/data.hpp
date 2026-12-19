@@ -3337,6 +3337,7 @@ struct AirWarData {
     ReactionTable reactions;  // the pilots' reactions and the countermeasure fits (S3: the strikers' flares and chaff at A0; empty: none)
     CounterC2Def counter_c2;  // our side against the enemy's command in the air (data/command/counter_c2.json, roadmap S2)
     AaaTable aaa;             // how the guns fire by range (data/gameplay/aaa.json): a played raid's guns shown (roadmap S4)
+    bool field_perception = true; // visual observations and voice reception
     bool sector_reports = true; // strategic air-ground network, versioned on campaign replay
     bool continuous_duty = false; // true for strategic campaigns without a live MissionSession
     command::OwnAirDef own_air;  // our fighters' rules (data/command/own_air.json, roadmap S1; absent: none of it)

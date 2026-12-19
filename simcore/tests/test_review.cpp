@@ -287,7 +287,7 @@ SC_TEST("Continuous friendly duty uses the same roster with and without recordin
     const auto saved=SaveCampaignJson(*campaign,theatre,kReviewFaction);
     auto copy=std::make_unique<AirCampaign>();
     SC_EXPECT(LoadCampaignJson(saved,data,*copy,&error));
-    SC_EXPECT(copy->Data().continuous_duty && copy->Data().sector_reports);
+    SC_EXPECT(copy->Data().continuous_duty && copy->Data().sector_reports && copy->Data().field_perception);
     for (auto* game:{campaign.get(),copy.get()}) {
         while (game->Advance(8.)) game->SkipPlayerMission();
         SC_EXPECT(game->Supply().Rear().Balanced());
@@ -302,24 +302,42 @@ SC_TEST("Continuous friendly duty uses the same roster with and without recordin
         SC_EXPECT(a.duty==b.duty && a.fuel_kg==b.fuel_kg && a.field==b.field && a.armed==b.armed);
     }
     campaign.reset();
-    bool patrol=false,recovery=false,vector=false,pass=false,received=false,ack=false;
+    bool patrol=false,recovery=false,vector=false,pass=false,received=false,ack=false,held=false,intercepted=false;
     std::ifstream input(file);
     for (std::string row;std::getline(input,row);) {
         if (row.find("tail/")==std::string::npos) continue;
-        if (row.find(" · vector\"")!=std::string::npos) {
+        if (row.find("\"radio\"")!=std::string::npos && row.find(" · vector\"")!=std::string::npos) {
             received=true;
             SC_EXPECT(row.find(" m AGL")!=std::string::npos && row.find("height 0 m")==std::string::npos);
         }
         ack|=row.find("Flight lead · readback")!=std::string::npos;
         vector|=row.find("CAP · Vector")!=std::string::npos;
         pass|=row.find("CAS · CAS pass")!=std::string::npos;
+        if (row.find("CAS · Recall")!=std::string::npos && row.find("No visual identification")!=std::string::npos) {
+            SC_EXPECT(row.find(" · armed")!=std::string::npos);
+            held=true;
+        }
+        intercepted|=row.find("Voice intercept · ")!=std::string::npos;
         patrol|=row.find("\"CAP\"")!=std::string::npos;
         recovery|=row.find("\"Recovery\"")!=std::string::npos;
     }
-    SC_EXPECT(patrol && recovery && vector && pass && received && ack);
+    SC_EXPECT(patrol && recovery && vector && (pass || held) && received && ack && intercepted);
     input.close();
     std::filesystem::remove(file);
 }
+SC_TEST("review: visual detection precedes classification and voice drops beyond the horizon") {
+    using command::VisualLook;
+    using command::VisualLevel;
+    SC_EXPECT(VisualLook(8200.,true,1.)==VisualLevel::Detected);
+    SC_EXPECT(VisualLook(8200.,false,1.)==VisualLevel::None);
+    SC_EXPECT(VisualLook(2000.,false,1.)==VisualLevel::Identified);
+    SC_EXPECT(VisualLook(2000.,false,.23)==VisualLevel::None);
+    SC_EXPECT(VisualLook(700.,false,.17)==VisualLevel::Detected);
+    SC_EXPECT(command::VoiceReadable({0.,0.,25.},{30000.,0.,100.},.5));
+    SC_EXPECT(!command::VoiceReadable({0.,0.,25.},{100000.,0.,100.},.01));
+    SC_EXPECT(command::VoiceReadable({0.,0.,25.},{100000.,0.,3000.},.5));
+}
+
 SC_TEST("review: sector reporting separates radar, command and pilot times and rejects stale reports") {
     command::SectorBoard net;
     command::SectorReport plot{};

@@ -532,7 +532,8 @@ resolver. The tactical runner retains its own sensors and weapon simulation.
 CAS uses recent friendly and opposing formation reports in the same sector.
 A pass must still have a valid request on arrival. Expenditure comes from
 the aircraft and disruption goes through the ground war's CloseSupport.
-This is a sector effect. It awards no individual vehicle kills. The live
+New visual campaigns apply disruption to the sighted formation only.
+This awards no individual vehicle kills. The live
 mission can separately record the weapon and its trajectory. Cargo goes
 to its receiver on arrival or back to the actual recovery field after an
 aborted delivery. Service and rearming draw from that field.
@@ -575,9 +576,57 @@ The manual figures are a historical comparator. The specific channel count,
 radio timing, expiry intervals and MiG-23ML link availability are game
 assumptions. Older saves keep their original reporting model.
 
-The strategic review records exchanges at delivery. The short signal line
-is a display cue. Radio propagation, voice intelligibility and interception
-of these particular calls are not simulated. The live mission retains its
-own faster radar and control loop. The audit reports transmitted messages
+The strategic review records calls on campaign ticks. The short signal
+line is a display cue. The live mission retains its own faster radar and
+control loop. The audit reports transmitted messages
 by title in air_ground_calls and a histogram of plot ages per receiving
 aircraft in vector_age_seconds.
+
+## Visual and voice campaigns
+
+Use **Pilot sightings** or **Ground sightings** in the flight menu.
+The dotted eye line leads to a reported position. A detected silhouette
+has no affiliation in a participant's view. A closer look can establish a
+broad class such as a helicopter. The objective view can also name the
+airframe or formation involved. Losing sight ends the local plot on the
+first missed 30-second sample. A crossing between samples may go unseen.
+
+Aircraft look for ground formations, forward elements and the representative
+aircraft of strike, helicopter and air-defence suppression flights. Airfield
+and warning radar crews look for those flights. Opposing formations can see
+Pannonian aircraft from their recorded ground positions. A formation's
+forward elements may be kilometres away from its map anchor. Their position
+comes from the ground battle's advance along the axis. The pilot navigates by
+the latest reported depth or the sector estimate. Choose **No visual ID** to jump to aborted passes. A support crew which cannot
+identify forward elements at arrival retains its stores. Identification here
+does not mean reading a vehicle serial or determining individual damage.
+
+**Visual reports** shows pilot calls to the nearest available relay or
+army command. Check **Missed calls** for a transmission the addressee
+could not copy. An unsuccessful airborne voice vector leaves the last
+order in effect. Ground dispatch, liaison tasking and command links use
+separate channels. A delivered visual call creates a staff plot one tick
+later. Its last position expires after three minutes. A sighting alone
+does not create a new army order.
+
+**Voice intercepts** shows which simulated receiver overheard a call.
+The listener's view contains only the words copied. It omits the transmitter
+and addressee coordinates. A failed call may still be heard elsewhere.
+An intercept does not automatically identify a transmitter or authorize a
+strike. Use --voice radio.csv for the objective message ledger, including
+both the original words and separate intercepted excerpts. The sensors CSV
+contains the local detection and identification intervals.
+
+These are coarse gameplay assumptions with low confidence. Clear daylight
+detection limits are 9.5 km for aircraft and 6.5 km for ground concentrations.
+Classification requires 48 percent of that slant range. Cloudy, poor and
+night conditions multiply visibility by 0.72, 0.23 and 0.17 respectively.
+The recognition distinction is consistent with the visual recognition
+discussion in [TC 3-01.80](https://rdl.train.army.mil/catalog-ws/view/100.ATSC/9132D7F5-95A6-4723-A29E-B1D4B6F8E3CE-1456490341914/tc3_01x80.pdf#page=15),
+a later comparator. No period equipment performance is inferred from it.
+The voice model follows the abstract campaign radio's effective-earth
+convention. Reception and scanning chances, assumed monitoring by forward
+controllers, radar control and airborne warning posts, and the broken
+text approximation are game estimates. No terrain occlusion, cockpit
+blind spots, voice audio, language interpretation or tactical frequency
+matching is inferred. Old saves preserve the earlier model.

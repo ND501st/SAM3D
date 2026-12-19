@@ -769,10 +769,11 @@ public:
     double Now() const { return now_h_; }
     // One close support pass disrupts the first opposing formation still
     // contesting the reported sector. Game value. No credit for an empty sector.
-    bool CloseSupport(int sector) {
+    bool CloseSupport(int sector, int identified=-1) {
         if (sector < 0) return false;
         for (std::size_t i=0; i<forms_.size(); ++i) {
             auto& f = forms_[i];
+            if (identified>=0 && i!=static_cast<std::size_t>(identified)) continue;
             if (f.unit.side != Side::Enemy || f.spent || f.second || SectorOfFormation(i) != sector) continue;
             constexpr double disruption = .01;
             f.unit.cohesion = std::max(0.,f.unit.cohesion-disruption);

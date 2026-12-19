@@ -1,6 +1,8 @@
 // Strategic warning net. A radar return, a sector board entry and an order
 // delivered to a pilot are separate records. Time is campaign hours.
 #pragma once
+#include <algorithm>
+#include <cmath>
 #include <map>
 #include <string>
 #include <vector>
@@ -22,6 +24,32 @@ struct AirGroundMessage {
     double time;
     std::string from,to,title,text;
     Vec3 origin,destination;
+    std::string listener{}, fragment{};
+    Vec3 receiver{};
+    bool received=true;
+};
+
+// Strategic estimates, not optical equipment specifications. A contact
+// at the limit of visibility cannot be classified by silhouette.
+enum class VisualLevel { None, Detected, Identified };
+inline VisualLevel VisualLook(double slant_m,bool aircraft,double visibility) {
+    const double limit=(aircraft?9500.:6500.)*visibility;
+    if (slant_m>limit || visibility<=0.) return VisualLevel::None;
+    return slant_m<=limit*.48?VisualLevel::Identified:VisualLevel::Detected;
+}
+struct VisualReport {
+    std::string observer,subject,label;
+    Vec3 estimate;
+    double observed;
+    bool enemy,aircraft,identified;
+};
+
+// Same effective-earth convention as the campaign's abstract radio.
+// Readability fades near the horizon. The draw is supplied by the caller.
+inline bool VoiceReadable(Vec3 a,Vec3 b,double draw) {
+    const double reach=4120.*(std::sqrt(std::max(2.,a.z))+std::sqrt(std::max(2.,b.z)));
+    const double fraction=std::hypot(a.x-b.x,a.y-b.y)/reach;
+    return fraction<1. && draw<std::clamp(1.04-.34*fraction*fraction,0.,1.);
 };
 
 class SectorBoard {
