@@ -160,6 +160,8 @@ struct UnitOrder {
 // Our fighters by sector (track F, F4.3; docs/fronts/04_AIR_DEFENCE_STRATEGY.md section 5; data/campaign/ad_strategy.json
 // "fighters"): whose priorities share them, the post where the fighter regiment hears his orders, and the campaign's values.
 struct FighterCoverRules {
+    Traits command_traits;
+    std::string command_name;
     bool present = false;
     std::string post = "fighter_rgt_duty";      // the fighter regiment's duty officer's post
     std::string commander = "sector_commander"; // the commander whose orders it takes (campaign/ad_strategy.hpp's id)
@@ -312,6 +314,17 @@ inline bool LoadFighterCoverBlock(const json::Value& root, FighterCoverRules& ou
     if (!loader.Load(*f, r)) {
         if (error != nullptr) *error = "fighters: " + loader.Message();
         return false;
+    }
+    if (const auto* people=root.Find("commanders")) for (const auto& person:people->items) {
+        const auto* id=person.Find("id");
+        if (!id || id->string!=r.commander) continue;
+        if (const auto* name=person.Find("name")) r.command_name=name->string;
+        detail::AirWarLoader staff;
+        const auto* traits=person.Find("traits");
+        if (traits && !staff.LoadTraits(*traits,"fighters.commander.traits",r.command_traits)) {
+            if (error) *error=staff.Message();
+            return false;
+        }
     }
     out = r;
     return true;

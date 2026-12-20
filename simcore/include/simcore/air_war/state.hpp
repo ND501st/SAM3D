@@ -140,6 +140,7 @@ struct Package {
     // The route planner's (docs/air_battle/01_ROUTES.md, route.mode 1): the main flights' corridor ("S2 via
     // settlement:kovar"), the variant flown (0 covered, 1 other flank, 2 direct), the gate's crossing as planned (before
     // the punctuality error) and its window (NATO), and a request for corridor suppression there (jsead_1982).
+    double exposure_s=0.,longest_s=0.; // staff estimate at routing time
     std::string corridor;
     int variant = 0;
     double gate_h = -1.0;

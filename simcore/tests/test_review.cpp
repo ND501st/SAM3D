@@ -382,6 +382,15 @@ SC_TEST("Continuous friendly duty uses the same roster with and without recordin
     const auto& rear=campaign->Supply().Rear();
     SC_EXPECT(rear.Sorties()>=2 && rear.Balanced());
     const auto saved=SaveCampaignJson(*campaign,theatre,kReviewFaction);
+    std::set<int> windows;
+    bool deliberate=false;
+    for (const auto& p:campaign->Packages()) {
+        windows.insert(static_cast<int>(p.tot_h*2.));
+        for (const auto& text:p.rationale)
+            deliberate|=text.find("staff judgement")!=std::string::npos;
+        SC_EXPECT(p.exposure_s>=0. && p.longest_s>=0.);
+    }
+    SC_EXPECT(deliberate && windows.size()>4);
     SC_EXPECT(campaign->Ground()!=nullptr);
     if (campaign->Ground()) {
         auto battle=std::make_unique<groundwar::GroundWar>(*campaign->Ground());
@@ -404,7 +413,15 @@ SC_TEST("Continuous friendly duty uses the same roster with and without recordin
     }
     auto copy=std::make_unique<AirCampaign>();
     SC_EXPECT(LoadCampaignJson(saved,data,*copy,&error));
+    SC_EXPECT(copy->Data().adaptive_tasking);
     SC_EXPECT(copy->Data().recurrent_air && copy->Data().routine_relief);
+    SC_EXPECT(copy->Packages().size()==campaign->Packages().size());
+    for (std::size_t i=0;i<std::min(copy->Packages().size(),campaign->Packages().size());++i) {
+        const auto& planned=campaign->Packages()[i];
+        const auto& restored=copy->Packages()[i];
+        SC_EXPECT(planned.tot_h==restored.tot_h && planned.tactic==restored.tactic);
+        SC_EXPECT(planned.rationale==restored.rationale && planned.Aircraft()==restored.Aircraft());
+    }
     SC_EXPECT(copy->Data().continuous_duty && copy->Data().sector_reports && copy->Data().field_perception && copy->Data().visual_errors);
     for (auto* game:{campaign.get(),copy.get()}) {
         while (game->Advance(8.)) game->SkipPlayerMission();

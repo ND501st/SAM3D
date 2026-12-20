@@ -24,7 +24,7 @@ const H=3600000, D=24*H, mint='#68decf', red='#ff857a', gold='#f6c274', blue='#8
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const pad=n=>String(Math.floor(n)).padStart(2,'0');
 const faction={nato:'NATO',warsaw_pact:'Warsaw Pact',rebels:'Rebels',neutral:'Neutral',scenario:'Local action',world:'World'};
-const runNames={'rwr-nato':'NATO · Radar warnings · 24 h','rwr-warsaw pact':'Warsaw Pact · Radar warnings · 24 h','merge-nato':'NATO · Individual engagements · 24 h','merge-warsaw pact':'Warsaw Pact · Individual engagements · 24 h','relay-nato':'NATO · Flight network · 24 h','relay-warsaw pact':'Warsaw Pact · Flight network · 24 h','u4-nato':'NATO · Ground vehicles · 14 days','u4-warsaw pact':'Warsaw Pact · Ground vehicles · 14 days','tracked-nato-6':'NATO · 14 days · Individual tracks','tracked-warsaw pact-6':'Warsaw Pact · 14 days · Individual tracks','arm':'Local · ARM drill','unreal-arm':'Unreal · ARM drill','agm':'Local · Air-to-ground','optics':'Local · Osa TV sight','guns':'Local · Gun crews','pu12m battery':'Local · PU-12M and launchers','osa battery fight':'Local · Osa radar','linked':'Linked · PU-12M and Osa 21','unreal':'Unreal · Air battle','unreal-tv':'Unreal · Osa TV sight','import':'Imported save · 14 hours','radio':'Local · Intercepts','scene':'Local · Air battle','ew':'Local · Radar jamming','played':'Headless · Battery 21',
+const runNames={'tasking-neutral':'Noric Republic · Coarse tracks','tasking-rebels':'Rava Front · Coarse tracks','s7-nato':'NATO · Seed 7 · Coarse tracks','s7-warsaw pact':'Warsaw Pact · Seed 7 · Coarse tracks','s9-nato':'NATO · Seed 9 · Coarse tracks','s9-warsaw pact':'Warsaw Pact · Seed 9 · Coarse tracks','tasking-nato':'NATO · Air planning · 24 h','tasking-warsaw pact':'Warsaw Pact · Air planning · 24 h','rwr-nato':'NATO · Radar warnings · 24 h','rwr-warsaw pact':'Warsaw Pact · Radar warnings · 24 h','merge-nato':'NATO · Individual engagements · 24 h','merge-warsaw pact':'Warsaw Pact · Individual engagements · 24 h','relay-nato':'NATO · Flight network · 24 h','relay-warsaw pact':'Warsaw Pact · Flight network · 24 h','u4-nato':'NATO · Ground vehicles · 14 days','u4-warsaw pact':'Warsaw Pact · Ground vehicles · 14 days','tracked-nato-6':'NATO · 14 days · Individual tracks','tracked-warsaw pact-6':'Warsaw Pact · 14 days · Individual tracks','arm':'Local · ARM drill','unreal-arm':'Unreal · ARM drill','agm':'Local · Air-to-ground','optics':'Local · Osa TV sight','guns':'Local · Gun crews','pu12m battery':'Local · PU-12M and launchers','osa battery fight':'Local · Osa radar','linked':'Linked · PU-12M and Osa 21','unreal':'Unreal · Air battle','unreal-tv':'Unreal · Osa TV sight','import':'Imported save · 14 hours','radio':'Local · Intercepts','scene':'Local · Air battle','ew':'Local · Radar jamming','played':'Headless · Battery 21',
   'bor':'Warsaw Pact · Bor impact review',
   'new-nato-6':'NATO · Revised','new-warsaw pact-6':'Warsaw Pact · Revised',
   'new-neutral-6':'Neutral · Revised','new-rebels-6':'Rebels · Revised',
@@ -213,7 +213,7 @@ $('ownFlight').onclick=()=>{
   if(!log||knownView())return;
   const role=$('ownRole').value;
   const flights=role==='all'?ownFlightEvents():role==='MiG-23ML departures'?log.events.filter(migDeparture):role.endsWith(' sightings')||role==='RWR warnings'?
-    log.changes.filter(e=>e.visualRole===role):log.events.filter(e=>dutyRole(e)===role);
+    log.changes.filter(e=>e.visualRole===role):log.events.filter(e=>dutyRole(e)===role||e.assignment===role);
   const e=flights.find(e=>e[1]>now)||flights[0];
   if(!e)return;
   if(e[3].startsWith('raid/')){disabled.delete('enemy');disabled.delete('air')}
@@ -238,6 +238,32 @@ $('ownFlight').onclick=()=>{
   }
   paintViews();filterPanel();showEvent(e);
 };
+// Index by flight departure, not the instant the staff issued the whole order.
+function indexTasking(raw){
+  raw.tasking=new Map();
+  for(const e of raw.events)if(e[2]==='plans')raw.tasking.set(e[3],{order:e,departures:[]});
+  for(const e of raw.events){
+    if(e[2]!=='sorties')continue;
+    if(e[4].startsWith('CAP · Takeoff')){
+      if(e[5].includes('Reported activity'))e.assignment='CAP · Reported activity';
+      if(e[5].includes('Coverage gap'))e.assignment='CAP · Coverage gap';
+      if(e[5].includes('Alert pair'))e.assignment='CAP · Alert pair';
+      continue;
+    }
+    const group=raw.tasking.get(e[6]);
+    if(!group||!e[4].includes(' × '))continue;
+    group.departures.push(e);
+    const role=raw.objects.get(e[3])?.kind;
+    if(role==='decoy')e.assignment='Diversions and decoys';
+    else if(role==='recce')e.assignment='Reconnaissance';
+    else if(['dead','strike'].includes(role)){
+      const order=group.order[5];
+      if(order.includes('Coordinated wave'))e.assignment='Coordinated waves';
+      else if(order.includes('Small detachment'))e.assignment='Small detachments';
+      else if(order.includes('Independent task'))e.assignment='Independent strikes';
+    }
+  }
+}
 const migDeparture=e=>e[2]==='sorties'&&e[3].startsWith('tail/')&&e[4].includes(' · Takeoff · mig23ml');
 function dutyRole(e){
   if(e[2]==='sorties'&&['Acquire','Switch target','Reacquire','Hold fire','Defensive break'].includes(e[4]))return e[4];
@@ -275,6 +301,7 @@ function paintViews(){
   if(log&&!knownView()&&dutyRecording!==log){
     dutyRecording=log;
     const roles=new Set(log.events.map(dutyRole).filter(Boolean));
+    for(const e of log.events)if(e.assignment)roles.add(e.assignment);
     if(log.events.some(migDeparture))roles.add('MiG-23ML departures');
     for(const e of log.changes)if(e.visualRole)roles.add(e.visualRole);
     options('ownRole',[['all','All flights'],...[...roles].sort().map(k=>[k,k])],'all');
@@ -437,6 +464,7 @@ async function loadRecording(i){
     log=recording=next;perspective='';pictureLimit=-1;pinAsset('');rangeHeight='auto';
     span=Math.max(1,log.end-log.m[6]);
     reconcileImpacts(log);indexAircraft(log);indexWeapons(log);
+    indexTasking(log);
     indexAwareness(log,log.knowledge);delete log.knowledge;
     log.hulls=new Map();
     for(const v of log.objects.values())if(v.id.startsWith('gv/')){
@@ -481,6 +509,14 @@ async function loadRecording(i){
       views.add('air');paintViews();showEvent(duty);
     }
     // Open the engagement comparison recordings at a live firing window.
+    if(/^(tasking|s7|s9)-/.test(library[i]?.[0])){
+      const first=log.events.find(e=>e.assignment==='Diversions and decoys'&&log.tasking.get(e[6])?.departures.length>1)
+        ||log.events.find(e=>e.assignment==='Reconnaissance')||log.events.find(e=>e.assignment==='Independent strikes');
+      if(first){
+        views.add('air');paintViews();showEvent(first);
+        z=Math.max(z,.004);$('speed').value='10';seek(first[1],true);
+      }
+    }
     if(library[i]?.[0].startsWith('rwr-')){
       const alerts=log.changes.filter(e=>e.visualRole==='RWR warnings'&&e[3]&&log.objects.get(e[6])?.name.startsWith('mig23ml'));
       const first=alerts.find(e=>e[5].includes(' · Lock · '))||alerts[0];

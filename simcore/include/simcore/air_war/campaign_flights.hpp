@@ -86,6 +86,7 @@ class CampaignFlights {
         double last_plot = -1., last_observed = -1.;
         int sector = -1;
         bool wing = false;
+        double patrol_angle=0.,patrol_scale=1.;
         std::string last;
     };
     FlightVoice voice_;
@@ -178,6 +179,40 @@ class CampaignFlights {
                         "Group "+std::to_string(r.raid)+" · vector received");
     }
     std::map<int,Plot> plots_;
+    Officer duty_;
+    bool adaptive_=false;
+    struct Watch { int sector=-1; double at=0.,quality=0.,height=0.; };
+    std::map<int,Watch> history_;
+    std::map<int,double> last_cover_;
+    std::vector<std::pair<int,Plot>> priorities_;
+    double watch_skill_=0.;
+    void ReviewBoard(double h,const LineOfContact& line,const std::vector<double>& shares) {
+        priorities_.assign(plots_.begin(),plots_.end());
+        if (!adaptive_ || line.Empty()) return;
+        // One vote per group, and only after the board releases it for guidance.
+        // Memory can influence a patrol, never supply a vector or an identification.
+        for (auto it=history_.begin();it!=history_.end();) {
+            if (h-it->second.at>2.) it=history_.erase(it); else ++it;
+        }
+        duty_.stress=std::min(1.,.08+.07*plots_.size());
+        watch_skill_=duty_.Effective(duty_.def.skills.planning);
+        std::map<int,double> scores;
+        for (const auto& item:plots_) {
+            const auto& r=item.second;
+            const auto sector=line.SectorOf(r.pos);
+            const double share=sector>=0 && static_cast<std::size_t>(sector)<shares.size()?shares[static_cast<std::size_t>(sector)]:0.;
+            const double quality=1./(1.+r.sigma/3000.+std::max(0.,h-r.observed)*30.);
+            const auto old=history_.find(item.first);
+            const bool repeated=old!=history_.end() && h-old->second.at<.1;
+            history_[item.first]={sector,r.observed,quality,r.pos.z};
+            auto random=Rng(seed_).Fork(Fnv1a("order/"+std::to_string(item.first)+"/"+std::to_string(tick_/10)));
+            scores[item.first]=quality*(.5+duty_.def.traits.skepticism)+share*(1.+duty_.Quirk("doctrine_weight"))+
+                (repeated?.18:0.)+random.Uniform(0.,.4*(1.-watch_skill_));
+        }
+        std::stable_sort(priorities_.begin(),priorities_.end(),[&](const auto& x,const auto& y){
+            return scores.at(x.first)>scores.at(y.first);
+        });
+    }
     int tick_ = 0;
     std::map<std::string,int> patrol_duty_;
     std::map<std::size_t,int> tail_duty_;
@@ -392,7 +427,7 @@ class CampaignFlights {
         }
         std::set<double> busy;
         for (const auto& item:active_) if (item.second.raid>=0 && item.second.phase!=Phase::Home) busy.insert(item.second.started);
-        for (const auto& report:plots_) {
+        for (const auto& report:priorities_) {
             double nearest=125000., start=-1.;
             for (const auto& item:active_) {
                 const auto& f=item.second;
@@ -438,6 +473,9 @@ class CampaignFlights {
             }
             if (f.task==Task::Tanker) ++tankers;
         }
+        std::string orders;
+        double patrolAngle=0.,patrolScale=1.;
+        auto watch=Rng(seed).Fork(Fnv1a("watch/"+std::to_string(tick_)));
         const auto launch=[&](Task task,int sector,Vec3 goal,bool alert=false) {
             const bool pair=task!=Task::Tanker;
             std::vector<std::size_t> best;
@@ -485,6 +523,7 @@ class CampaignFlights {
                 f.sector=sector; f.wing=i!=best.front();
                 if (f.wing) f.goal.y+=350.;
                 f.station=f.goal;
+                if (task==Task::Patrol) {f.patrol_angle=patrolAngle;f.patrol_scale=patrolScale;}
                 f.direction=f.goal-f.pos;
                 f.direction.z=0.;
                 if (d.reactive_flights && (task==Task::Patrol || d.recurrent_air)) {
@@ -500,18 +539,32 @@ class CampaignFlights {
                     Call(sink,h,Tail(i),f.pos,army_,army_pos_,"Flight lead · readback","Support assigned · pair departing");
                 }
                 f.anchor=f.pos;
-                Emit(sink,i,a,f,h,"Takeoff",task==Task::Close?"Forward report":pair?"Sector cover":"Patrol refuelling");
+                Emit(sink,i,a,f,h,"Takeoff",task==Task::Close?"Forward report":!pair?"Patrol refuelling":orders.empty()?"Sector cover":orders);
             }
             return !best.empty();
         };
         int station=0, request=-1;
-        double high=-1., urgent=0.;
+        double high=-1., urgent=0., pressure=0.,lowShare=0.;
         for (std::size_t k=0;k<line.SectorCount();++k) {
             const int sector=static_cast<int>(k);
             const double weight=k<shares.size()?shares[k]:0.;
             const double rotation=.12*std::cos(2.*3.14159265359*(k/ double(line.SectorCount())-h/6.));
-            const double score=(.2+weight+rotation)/(1.+occupied[sector]*3.);
-            if (score>high) { high=score;station=sector; }
+            double score=(.2+weight+rotation)/(1.+occupied[sector]*3.);
+            double recent=0.,low=0.;
+            if (adaptive_) {
+                for (const auto& entry:history_) {
+                    const auto& w=entry.second;
+                    if (w.sector!=sector) continue;
+                    const double strength=w.quality*std::exp(-2.*std::max(0.,h-w.at));
+                    recent+=strength;
+                    if (w.height<2000.) low+=strength;
+                }
+                const double gap=last_cover_.count(sector)?Clamp01((h-last_cover_.at(sector))/2.):1.;
+                const double variety=duty_.def.traits.creativity+.4*duty_.Quirk("axis_vary");
+                score=(.14+weight*(1.+duty_.Quirk("doctrine_weight"))+.42*gap+
+                       watch_skill_*.45*std::min(1.5,recent)+watch.Uniform(0.,.25*variety))/(1.+occupied[sector]*3.);
+            }
+            if (score>high) { high=score;station=sector;pressure=recent;lowShare=low/std::max(.001,recent); }
             if (pic && h>=covered_[sector]) {
                 const double need=Request(*pic,sector,h)*(1.+weight);
                 if (need>urgent) {urgent=need;request=sector;}
@@ -542,9 +595,10 @@ class CampaignFlights {
         const double hour=std::fmod(h+d.theatre.start_hour,24.);
         const bool night=hour<d.own_air.duty.night_to_h || hour>=d.own_air.duty.night_from_h;
         if (d.own_air.alert_pairs<=0) return;
-        if (patrols<2*d.own_air.gci.channels) for (const auto& report:plots_) {
+        if (patrols<2*d.own_air.gci.channels) for (const auto& report:priorities_) {
             bool tasked=false;
             for (const auto& item:active_) if (item.second.raid==report.first && item.second.phase!=Phase::Home) tasked=true;
+            if (adaptive_) orders="Alert pair · "+report.second.source+" · "+duty_.def.name;
             if (!tasked && launch(Task::Patrol,line.SectorOf(report.second.pos),report.second.pos,true)) {
                 for (auto& item:active_) if (item.second.started==h && item.second.task==Task::Patrol) {
                     auto& f=item.second;
@@ -559,12 +613,43 @@ class CampaignFlights {
         if (h<next_pair_ || patrols>=2*d.own_air.alert_pairs*(night?1:2)) return;
         const auto k=static_cast<std::size_t>(station);
         const auto& sector=line.Sector(k);
+        bool low=(tick_/10)%2==0;
+        double interval=1./6.;
+        if (adaptive_) {
+            const bool responding=pressure>.12;
+            const double heightBias=duty_.Quirk("low_level")-duty_.Quirk("medium_altitude");
+            low=watch.Chance(ClampTo(.5+.3*heightBias+(responding?(lowShare-.5)*watch_skill_:0.),.12,.88));
+            const bool cross=watch.Chance(.12+.35*duty_.def.traits.creativity+.2*duty_.Quirk("axis_vary"));
+            patrolAngle=cross?watch.Uniform(.45,.94):watch.Uniform(-.22,.22);
+            if (watch.Chance(.5)) patrolAngle=-patrolAngle;
+            patrolScale=watch.Uniform(.72,1.18);
+            interval=watch.Uniform(.15,.32)*(responding?.8:1.1);
+            orders=std::string(responding?"Reported activity":"Coverage gap")+" · "+(low?"low":"high")+
+                   (cross?" crossing patrol":" sector patrol")+" · "+duty_.def.name+" · "+duty_.quirks.front().name+
+                   " · judgement "+std::to_string(std::lround(watch_skill_*100.))+"%";
+        }
         auto zone=command::AlertZoneOf(d.own_air,SectorPoint(line,pic,k),
-            -line.InwardNormal(.5*(sector.from_m+sector.to_m)),(tick_/10)%2==0,seed,static_cast<unsigned>(tick_));
+            -line.InwardNormal(.5*(sector.from_m+sector.to_m)),low,seed,static_cast<unsigned>(tick_));
         zone.centre.z=zone.alt_m;
-        if (launch(Task::Patrol,station,zone.centre)) next_pair_=h+1./6.;
+        if (launch(Task::Patrol,station,zone.centre)) {
+            next_pair_=h+interval;
+            last_cover_[station]=h;
+        }
     }
 public:
+    void AssignDuty(const AirWarData& d,unsigned seed,const std::string& commander,const Traits& traits) {
+        // A repeatable duty desk under the sector commander. No access to
+        // the opposing staff roster or their upcoming missions.
+        auto draw=Rng(seed).Fork(Fnv1a("fighter_rgt_duty/"+commander));
+        duty_=Officer{};
+        duty_.def.name=commander.empty()?"Sector duty":commander;
+        duty_.def.traits=traits;
+        duty_.def.skills.planning=Clamp01(.30+.42*traits.methodical+draw.Uniform(-.16,.24));
+        const char* choices[]={"pattern_breaker","by_the_book","low_level_purist","medium_altitude_man"};
+        const auto* perk=d.Quirk(choices[static_cast<int>(draw.Uniform()*4.)]);
+        if (perk) duty_.quirks.push_back(*perk);
+        adaptive_=d.adaptive_tasking && perk;
+    }
     Vec3 Position(std::size_t tail) const {return active_.at(tail).pos;}
     bool Acquired(std::size_t tail,const std::string& subject,double h) const {
         const auto& fix=active_.at(tail).pursuit;
@@ -1185,7 +1270,9 @@ public:
                         static_cast<std::size_t>(f.sector)<line.SectorCount()) {
                         const auto& sector=line.Sector(static_cast<std::size_t>(f.sector));
                         const auto n=line.InwardNormal(.5*(sector.from_m+sector.to_m));
-                        f.pos=f.goal+PatrolTrack(age*speed,{n.y,-n.x,0.},std::clamp(.52*(sector.to_m-sector.from_m),18000.,46000.));
+                        const auto ca=std::cos(f.patrol_angle),sa=std::sin(f.patrol_angle);
+                        const Vec3 axis{ca*n.y+sa*n.x,sa*n.y-ca*n.x,0.};
+                        f.pos=f.goal+PatrolTrack(age*speed,axis,std::clamp(.52*f.patrol_scale*(sector.to_m-sector.from_m),18000.,46000.));
                     } else f.pos=f.goal+Vec3{radius*std::sin(angle),radius*(1.-std::cos(angle)),0.};
                     if (commandTick && f.task==Task::Tanker) {
                         for (const auto& receiver:active_) {
@@ -1282,6 +1369,7 @@ public:
             if (!commandTick) continue;
             if (d.recurrent_air) Picture(h,airborne,packages,d,truth,sink,seed,rear);
             if (reactive_ && d.recurrent_air) Circuits(h,airborne,packages,d,posts,rear,sink,support);
+            ReviewBoard(h,line,shares);
             Vector(h,rear,sink);
             // Take custody of scheduled movements exactly once. Their cruise fuel
             // was already paid by rear services. Delivery waits for physical arrival.

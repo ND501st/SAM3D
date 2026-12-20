@@ -318,6 +318,7 @@ public:
     std::vector<Package> Plan(PlanContext& c) {
         c_ = &c;
         out_.clear();
+        task_={};
         // The route planner's caches and book are this cycle's (route.mode 1).
         legs_.clear();
         routes_.clear();
@@ -344,6 +345,14 @@ public:
 
         // 1. Tempo and apportionment.
         const double cycle = f.doctrine.planning_cycle_h;
+        if (d.adaptive_tasking && Mode()>=1) {
+            const double start=c.now_h+f.doctrine.lead_time_h;
+            // Keep a margin for supporting flights in the opening plan and for gate moves.
+            for (double h=start+.5;h<start+cycle-.08;h+=1./6.) {
+                const auto part=TheatrePartAt(d.theatre,d.theatre.start_hour+h);
+                task_.windows[static_cast<int>(part)].push_back(h);
+            }
+        }
         double available = 0.0;
         for (SquadronState& s : *c.squadrons) {
             const double per_cycle = s.Serviceable(c.now_h, f.doctrine.serviceability) * f.doctrine.sortie_rate_per_day * phase.tempo *
@@ -433,6 +442,7 @@ public:
                 }
             }
         }
+        task_.active=false;
         Interference(*cdr);
         int sorties = 0;
         for (const Package& p : out_) sorties += p.Aircraft();
@@ -525,6 +535,90 @@ private:
     PlanContext* c_ = nullptr;
     const FrontDef* front_ = nullptr;
     std::vector<Package> out_;
+    // One draw per proposal, before enumerating alternatives. A failed route
+    // cannot re-roll the officer or advance another subsystem's RNG.
+    struct Tasking {
+        bool active=false, wave=false, feint=false;
+        double judgement=0., variety=0., size=1., room=0.;
+        double at[4]{}, window_value[4]{}, cover_draw=0.;
+        std::vector<double> windows[4];
+        std::string note;
+    } task_;
+    void Brief(MissionKind kind, const Officer& pln) {
+        auto& t=task_;
+        t.active=c_->data->adaptive_tasking && Mode()>=1;
+        if (!t.active) return;
+        const auto& doc=c_->data->faction.doctrine;
+        const auto& chief=*c_->staff->HolderPtr(StaffRole::Commander);
+        const auto& traits=pln.def.traits;
+        t.judgement=.7*pln.Effective(pln.def.skills.planning)+.3*chief.Effective(chief.def.skills.leadership);
+        const double original=Clamp01(.55*traits.creativity+.25*(1.-traits.rigidity)+.2*t.judgement);
+        const bool photo=kind==MissionKind::Recce || kind==MissionKind::Bda;
+        const bool raid=kind==MissionKind::Strike || kind==MissionKind::Dead;
+        const auto stream=c_->rng->Fork(Fnv1a("brief/"+pln.def.id+"/"+chief.def.id+"/"+std::to_string(*c_->next_id)+"/"+MissionKindName(kind)));
+        auto choice=stream.Fork(1);
+        const double mass=doc.simultaneous_bias*.65+.22*chief.def.traits.rigidity+
+            .18*(pln.Quirk("massing")-pln.Quirk("drip_feed"))-.38*original;
+        t.wave=raid && choice.Chance(ClampTo(mass,.1,.85));
+        // Leave follow-up opportunities after the main effort. A rigid staff
+        // can keep a larger cluster, but cannot label every task a wave.
+        if (t.wave) {
+            int grouped=0;
+            for (const auto& p:out_)
+                if (p.kind==MissionKind::Strike || p.kind==MissionKind::Dead) ++grouped;
+            if (grouped>=2 && choice.Chance(.3+.45*t.judgement)) t.wave=false;
+        }
+        t.feint=raid && choice.Chance(ClampTo(.04+.30*original+.38*pln.Quirk("feint")+
+                                     .16*chief.Quirk("decoys")-.18*pln.stress,.02,.88));
+        t.size=(!t.wave && raid && choice.Chance(.35+.35*original))?.55:1.;
+        t.variety=original;
+        t.cover_draw=stream.Fork(2).Uniform();
+        t.room=choice.Uniform(.65,1.15);
+        t.note=pln.Title()+" · "+(t.wave?"Coordinated wave":photo?"Collection window":
+            kind==MissionKind::Deception?"Diversion":t.size<1.?"Small detachment":"Independent task")+
+            " · staff judgement "+Pct(t.judgement)+" · stress "+Pct(pln.stress);
+        for (int k=0;k<4;++k) {
+            auto random=stream.Fork(10+k);
+            double best=-1.e30;
+            t.at[k]=-1.;
+            for (const double h:t.windows[k]) {
+                const double start=c_->now_h+doc.lead_time_h;
+                const double end=start+doc.planning_cycle_h;
+                double previous=start,next=end;
+                // Officers reserve a place on their own board. Independent
+                // jobs favour gaps, massed efforts share a rendezvous.
+                double crowd=0.,join=0.;
+                for (const auto& other:out_) {
+                    const double delta=std::abs(h-other.tot_h);
+                    if (other.tot_h<=h) previous=std::max(previous,other.tot_h);
+                    else next=std::min(next,other.tot_h);
+                    const bool recon=other.kind==MissionKind::Recce || other.kind==MissionKind::Bda;
+                    crowd+=std::max(0.,1.-delta/(photo && recon?2.0:1.15))*(photo && recon?2.:1.);
+                    if (other.kind==MissionKind::Dead || other.kind==MissionKind::Strike) {
+                        const double advance=kind==MissionKind::Deception?.18:0.;
+                        join=std::max(join,std::max(0.,1.-std::abs(h+advance-other.tot_h)/.38));
+                    }
+                }
+                const double elapsed=(h-c_->now_h-doc.lead_time_h)/doc.planning_cycle_h;
+                const double light=static_cast<DayPart>(k)==DayPart::Day?1.:0.;
+                const double wx=c_->WeatherAt(h)==Weather::Poor?1.:0.;
+                double score=random.Uniform(0.,.4+.4*(1.-t.judgement))-wx*(photo?1.3:.45);
+                if (t.wave) score+=1.7*join-.13*crowd-.75*elapsed;
+                else if (kind==MissionKind::Deception) score+=1.4*join-.35*crowd;
+                else score-=crowd*(.5+t.judgement)*t.room;
+                if (photo) score+=.1*light+(kind==MissionKind::Recce?1.-elapsed:elapsed)*traits.methodical;
+                // Most day-only jobs cannot fill the long gaps. Let an eligible
+                // independent element take the quiet watch, without moving
+                // an entire coordinated effort to a different light window.
+                if (!out_.empty() && !t.wave && kind!=MissionKind::Deception) {
+                    const double room=std::min(h-previous,next-h);
+                    score+=std::min(3.,room)*(.48+.65*t.judgement);
+                }
+                if (score>best) {best=score;t.at[k]=h;t.window_value[k]=ClampTo(score,-3.,3.);}
+            }
+        }
+    }
+
     // The route planner (route.mode 1, docs/air_battle/01_ROUTES.md): its ground, the planner officer's rules (the
     // faction's, bent by his character), and this cycle's caches (a cache never changes what is planned) and gate book.
     std::shared_ptr<RouteGround> own_ground_;
@@ -899,6 +993,10 @@ private:
     };
 
     bool NextTot(DayPart part, double& tot_h) const {
+        if (task_.active) {
+            tot_h=task_.at[static_cast<int>(part)];
+            return tot_h>=0.;
+        }
         const FactionDef& f = c_->data->faction;
         const double start = c_->now_h + f.doctrine.lead_time_h;
         const double end = start + f.doctrine.planning_cycle_h;
@@ -944,7 +1042,7 @@ private:
         }
         // Massed blows or a drip of small raids (doctrine, character).
         double mass = 1.0 + (f.doctrine.simultaneous_bias - 0.5) + 0.5 * pln.Quirk("massing") - 0.4 * pln.Quirk("drip_feed");
-        int main_flights = std::max(1, static_cast<int>(t.main_flights * mass * o.size + 0.5));
+        int main_flights = std::max(1, static_cast<int>(t.main_flights * mass * o.size * (task_.active?task_.size:1.) + 0.5));
         if (mk == MissionKind::Recce || mk == MissionKind::Bda) main_flights = 1;
         const int fsize = t.flight_size;
         const int sq_main = PickSquadron(main_role, fsize, o.profile, o.part, w, reserved, t.aircraft.empty() ? nullptr : &t.aircraft);
@@ -983,7 +1081,19 @@ private:
         if (routed) {
             const std::vector<const EntryPoint*> exits = ExitsFor(entry);
             const bool hide = mk == MissionKind::HeloRaid, loiter = mk == MissionKind::Hunter;
-            const PlannedRoute v0 = RouteFor(ma, o.profile, o.part, entry, exits, e.pos, release_short, wpn.delivery, 0, ip_dist, hide, loiter, {});
+            Vec3 objective=e.pos;
+            if (task_.active && main_role==FlightRole::Recce) {
+                // A camera can see across its swath. Reserve part of that
+                // footprint for error in the reported location.
+                const double margin=std::max(0.,Tune().Get("intel.recce_corridor_m")-e.sigma_m);
+                const auto delta=entry.pos-e.pos;
+                const double offset=std::min(.45*margin,.25*delta.HorizontalLength())*task_.judgement;
+                if (offset>0.) {
+                    objective+=delta*(offset/delta.HorizontalLength());
+                    why.push_back("Photo run · "+Num1(offset/1000.)+" km offset within estimated coverage");
+                }
+            }
+            const PlannedRoute v0 = RouteFor(ma, o.profile, o.part, entry, exits, objective, release_short, wpn.delivery, 0, ip_dist, hide, loiter, {});
             if (!v0.ok) return false;
             if (o.variant == 0) {
                 main_pr = v0;
@@ -994,7 +1104,7 @@ private:
                     avoid = v0.turns;
                     avoid.insert(avoid.end(), v0.home.begin(), v0.home.end());
                 }
-                main_pr = RouteFor(ma, o.profile, o.part, entry, exits, e.pos, release_short, wpn.delivery, o.variant, ip_dist, hide, loiter, avoid);
+                main_pr = RouteFor(ma, o.profile, o.part, entry, exits, objective, release_short, wpn.delivery, o.variant, ip_dist, hide, loiter, avoid);
                 if (!main_pr.ok) return false;
                 // The same way as the covered route is no other option; a flank far dearer is not offered.
                 const auto flown = [](const PlannedRoute& pr) {
@@ -1005,6 +1115,8 @@ private:
                 if (flown(main_pr) == flown(v0) && main_pr.exit == v0.exit) return false;
                 if (o.variant == 1 && main_pr.cost > Tune().Get("route.prune_ratio") * std::max(1.0, v0.cost)) return false;
             }
+            p.exposure_s=main_pr.exposure_s;
+            p.longest_s=main_pr.longest_s;
             p.exit = main_pr.exit;
             p.corridor = main_pr.corridor;
             p.variant = o.variant;
@@ -1111,13 +1223,18 @@ private:
             }
         }
         // Escort against the defender's fighters.
-        if (t.escort_ratio > 0.0 && c_->FriendlyFighters(*front_, p.target_pos) > 0.05) {
-            const int want = static_cast<int>(std::round(p.Main() * t.escort_ratio * c_->FriendlyFighters(*front_, p.target_pos) * 2.0));
+        const double opposition=c_->FriendlyFighters(*front_,p.target_pos);
+        const bool guard=task_.active && main_role==FlightRole::Recce && opposition>.05 &&
+            task_.cover_draw<Clamp01(opposition+.45*task_.judgement+.2*pln.def.traits.methodical);
+        if ((t.escort_ratio > 0.0 || guard) && opposition > 0.05) {
+            const int want = guard?2:static_cast<int>(std::round(p.Main() * t.escort_ratio * opposition * 2.0));
             if (want > 0) {
                 const int n = std::min(want, 4);
                 // How the faction sends them (roadmap B8, air_combat.json's fighter_plan): close escort, a sweep ahead on the
                 // route, a CAP held off the target. Four go as two pairs in the two likeliest roles; fewer go as one.
-                for (const auto& part : FighterParts(n)) {
+                auto parts=FighterParts(n);
+                if (guard) parts={{FlightRole::Escort,n}};
+                for (const auto& part : parts) {
                     const int sq = PickSquadron(FlightRole::Escort, part.second, Profile::Medium, o.part, w, reserved);
                     if (sq < 0) continue;
                     const AircraftType& ea = *TypeOf((*c_->squadrons)[static_cast<std::size_t>(sq)]);
@@ -1125,6 +1242,7 @@ private:
                     Flight fl;
                     fl.callsign = callsign(cs++);
                     fl.role = part.first;
+                    if (guard) why.push_back("Collection flight assigned fighter cover from "+(*c_->squadrons)[static_cast<std::size_t>(sq)].id);
                     fl.squadron = (*c_->squadrons)[static_cast<std::size_t>(sq)].id;
                     fl.aircraft = ea.id;
                     fl.count = part.second;
@@ -1206,12 +1324,14 @@ private:
             }
         }
         // A feint from another entry point (his signature).
-        if (pln.Quirk("feint") > 0.0 && front_->entries.size() > 1 && (mk == MissionKind::Strike || mk == MissionKind::Dead)) {
+        if ((task_.active?task_.feint:pln.Quirk("feint") > 0.0) && front_->entries.size() > 1 && (mk == MissionKind::Strike || mk == MissionKind::Dead)) {
             const int sq = PickSquadron(FlightRole::Strike, 2, Profile::Medium, o.part, w, reserved);
             if (sq >= 0) {
                 const AircraftType& fa = *TypeOf((*c_->squadrons)[static_cast<std::size_t>(sq)]);
                 reserved[static_cast<std::size_t>(sq)] += 2;
-                const std::size_t other = (static_cast<std::size_t>(o.entry) + 1) % front_->entries.size();
+                const std::size_t count=front_->entries.size();
+                const std::size_t skip=task_.active?1+static_cast<std::size_t>(*c_->next_id)%(count-1):1;
+                const std::size_t other = (static_cast<std::size_t>(o.entry) + skip) % count;
                 Flight fl;
                 fl.callsign = callsign(cs++);
                 fl.role = FlightRole::Decoy;
@@ -1231,7 +1351,8 @@ private:
                                          o.tot_h - 0.2, fa, 10000.0, false);
                 }
                 p.flights.push_back(fl);
-                why.push_back("a feint from " + front_->entries[other].id + " first, the planner's signature");
+                why.push_back("a feint from " + front_->entries[other].id +
+                              (task_.active?" first, a separate diversion":" first, the planner's signature"));
             }
         }
         // The Pact's counter-SAM programme (route.mode 1, 01_ROUTES.md §9): every flight, one escape for each believed zone
@@ -1365,6 +1486,15 @@ private:
         std::vector<std::pair<double, FlightRole>> share = {{doc != nullptr ? doc->plan_close : 1.0, FlightRole::Escort},
                                                             {doc != nullptr ? doc->plan_sweep : 0.0, FlightRole::Sweep},
                                                             {doc != nullptr ? doc->plan_cap : 0.0, FlightRole::Cap}};
+        if (task_.active) {
+            auto rng=c_->rng->Fork(Fnv1a("escort/"+std::to_string(*c_->next_id)));
+            for (auto& role:share) {
+                // Weighted sampling without replacement, blended with the
+                // old fixed ranking. A forbidden role retains zero weight.
+                const double draw=-std::log(std::max(1.e-9,rng.Uniform()));
+                role.first/=std::max(.001,1.-task_.variety+task_.variety*draw);
+            }
+        }
         std::stable_sort(share.begin(), share.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
         if (n >= 4 && share[1].first > 0.0) return {{share[0].second, n / 2}, {share[1].second, n - n / 2}};
         return {{share[0].first > 0.0 ? share[0].second : FlightRole::Escort, n}};
@@ -1545,6 +1675,7 @@ private:
         const PackageTemplate& t = f.doctrine.packages[static_cast<int>(mk)];
         Officer& pln = PlannerOfficer();
         const TuningTable& tune = Tune();
+        Brief(mk,pln);
         double best_u = -1e18;
         bool found = false;
         std::vector<std::string> best_why;
@@ -1634,6 +1765,36 @@ private:
                 const double ev = v * live * p_loc * p_deliver * effect * umbrella;
                 double u = tune.Get("utility.value_weight") * ev - tune.Get("utility.loss_cost") * eloss * loss_aversion -
                            tune.Get("utility.sortie_cost") * p.Aircraft();
+                const bool photo=mk==MissionKind::Recce || mk==MissionKind::Bda;
+                // Carry the opportunity cost across day parts too. Otherwise a
+                // crowded dawn can always beat an empty day on a small quirk.
+                if (task_.active) u+=tune.Get("utility.quirk_scale")*task_.window_value[static_cast<int>(part)];
+                if (task_.active && mk!=MissionKind::Deception) {
+                    // Price exposure separately from expected kills. Intelligence
+                    // flights need to get home with their evidence.
+                    const double cost=std::min(2.,std::log1p(p.exposure_s)+p.longest_s/180.);
+                    const double care=task_.judgement*(.45+pln.def.traits.methodical);
+                    u-=tune.Get("utility.value_weight")*cost*care*(photo?.36:.13);
+                    if (photo) {
+                        const double uncertain=Clamp01(e->sigma_m/5000.+std::max(0.,age)/24.);
+                        u+=tune.Get("utility.value_weight")*care*(.25*uncertain-.35*Clamp01(main_loss/main_n));
+                    }
+                    // The sector estimate is a belief from reports, never a
+                    // query of individual patrol tracks or launch readiness.
+                    if (!p.flights.empty()) {
+                        const auto& path=p.flights.front().route;
+                        double burden=0.;
+                        for (std::size_t step=1;step<path.size();++step) {
+                            const auto& from=path[step-1];
+                            const auto& to=path[step];
+                            burden+=std::max(0.,to.t_h-from.t_h)*c_->FriendlyFighters(*front_,(from.pos+to.pos)*.5);
+                        }
+                        u-=tune.Get("utility.value_weight")*care*std::min(1.,burden)*(photo?1.1:.45);
+                    }
+                    for (const auto& prior:out_) if (prior.corridor==p.corridor && !p.corridor.empty() &&
+                        std::abs(prior.tot_h-p.tot_h)<2. && !task_.wave)
+                        u-=tune.Get("utility.quirk_scale")*.35*task_.variety;
+                }
                 // His habits.
                 const double qs = tune.Get("utility.quirk_scale");
                 const char* pref[] = {"pref_night", "pref_dawn", "pref_day", "pref_dusk"};
@@ -1739,6 +1900,11 @@ private:
             }
         }
         if (!found || best_u < MinValue()) return false;
+        if (task_.active) {
+            best_why.push_back(task_.note);
+            best_why.push_back("Route estimate · weighted exposure "+Num1(best_out.exposure_s)+
+                               " s · longest continuous exposure "+Num1(best_out.longest_s)+" s");
+        }
         best_out.rationale = best_why;
         best_out.rationale.insert(best_out.rationale.begin(),
                                   "expects to lose " + Num1(best_out.expected_losses) + " of " + std::to_string(best_out.Aircraft()) +
@@ -1781,6 +1947,7 @@ private:
     // A cruise missile salvo (MissionKind::Missile): one flight of missiles at a fixed target within their range, worth
     // its expected effect (the missiles that get through, their warheads, their accuracy) less the missiles spent.
     bool BestMissilePackage(const std::set<std::string>& used, Package& best_out) {
+        task_.active=false;
         const AircraftType* mt = MissileType();
         if (mt == nullptr) return false;
         const FactionDef& f = c_->data->faction;

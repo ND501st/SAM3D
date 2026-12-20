@@ -2979,6 +2979,8 @@ private:
             return false;
         }
         fighters_on_ = fighter_rules_.present && front_line_.SectorCount() > 0;
+        if (fighters_on_ && data_.adaptive_tasking)
+            flights_.AssignDuty(data_,seed_,fighter_rules_.command_name,fighter_rules_.command_traits);
         return true;
     }
 

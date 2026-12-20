@@ -12,6 +12,26 @@ const assert=require('node:assert/strict');
   for(let i=0;i<2;i++){
    if(i)await p.selectOption('#runs',String(i));
    await p.waitForFunction(i=>$('intro').hidden&&log.index===i,i,{timeout:120000});
+   if(await p.evaluate(()=>library[recording.index][0].startsWith('tasking-'))){
+    console.log(await p.evaluate(()=>{
+      const roles=[...$('ownRole').options].map(o=>o.value);
+      const result={};
+      for(const key of ['Reconnaissance','Diversions and decoys','CAP · Coverage gap','CAP · Reported activity']){
+        if(!roles.includes(key))throw Error('Missing flight choice '+key);
+        $('ownRole').value=key;$('ownFlight').click();
+        result[key]=selected;
+        if(key.startsWith('CAP'))continue;
+        const panel=$('summary').querySelector('.tasking');
+        if(!panel||!panel.querySelector('button'))throw Error('Missing orders '+selected);
+        panel.querySelector('button').click();
+        changeView('own');
+        if($('summary').querySelector('.tasking'))throw Error('Leaked opposing orders');
+        changeView('');
+      }
+      return result;
+    }));
+    continue;
+   }
    if(await p.evaluate(()=>library[recording.index][0].startsWith('rwr-'))){
     console.log(await p.evaluate(()=>{
       const departures=log.events.filter(migDeparture);
@@ -235,6 +255,16 @@ const assert=require('node:assert/strict');
       if(!climb?.includes('↑ 25.0 m/s'))throw Error('Missing altitude trend '+climb);
       return {radar,climb};
     }));
+  }
+  if(await p.evaluate(()=>library[0]?.[0].startsWith('tasking-'))){
+   const extra=await p.evaluate(()=>library.map(([name],i)=>({name,i})).filter(x=>x.i>=2&&/^(s[79]|tasking)-/.test(x.name)));
+   for(const {i,name} of extra){
+    await p.selectOption('#runs',String(i));
+    await p.waitForFunction(i=>$('intro').hidden&&log.index===i,i,{timeout:120000});
+    const shown=await p.evaluate(()=>({selected,order:$('summary').querySelector('.tasking')?.textContent.slice(0,70)}));
+    assert.ok(shown.order,name+' missing briefing');
+    console.log(name,shown);
+   }
   }
   if(await p.evaluate(()=>fingerprints.includes('2fa5bd06'))){
     const old=await p.evaluate(async()=>{

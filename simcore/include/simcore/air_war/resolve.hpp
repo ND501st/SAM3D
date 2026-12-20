@@ -599,7 +599,7 @@ private:
         Flight& fl = p.flights[fi];
         run_->next_leg[fi] = fl.route.empty() ? 0 : fl.route.size() - 1;
         const AircraftType* a = c_->data->faction.Aircraft(fl.aircraft);
-        if (a != nullptr && fl.role == FlightRole::Recce && !fl.released && fl.release_index < 0 && fl.lost < fl.count) Photograph(p, fi, *a, run_->out.recce_seen, fl.route.empty() ? p.tot_h : fl.route.back().t_h);
+        if (a != nullptr && fl.role == FlightRole::Recce && !fl.released && fl.release_index < 0 && fl.lost < fl.count && (!c_->data->adaptive_tasking || !fl.aborted)) Photograph(p, fi, *a, run_->out.recce_seen, fl.route.empty() ? p.tot_h : fl.route.back().t_h);
         // What it photographed at its release point reaches its staff only if it is home (roadmap 16.1).
         if (fi < run_->photos.size() && !run_->photos[fi].empty()) {
             std::vector<std::string>& photos = run_->photos[fi];
@@ -1360,7 +1360,10 @@ private:
             const TheatreObject& o = d.theatre.objects[i];
             const ObjectState& st = (*c_->truth)[i];
             double best = 1e18;
-            for (std::size_t s = 0; s + 1 < fl.route.size(); ++s) best = std::min(best, SegmentDistance2d(st.pos, fl.route[s].pos, fl.route[s + 1].pos));
+            for (std::size_t s = 0; s + 1 < fl.route.size(); ++s) {
+                if (d.adaptive_tasking && fl.route[s+1].t_h>h+1.e-9) break;
+                best = std::min(best, SegmentDistance2d(st.pos, fl.route[s].pos, fl.route[s + 1].pos));
+            }
             if (best > corridor) continue;
             double pd = a.recce_quality * (1.0 - best / corridor * 0.5);
             if (o.player && c_->posture->nets) pd *= 0.6;

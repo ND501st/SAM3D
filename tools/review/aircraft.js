@@ -455,6 +455,22 @@ function incomingEvidence(plane){
 }
 function aircraftDetails(box,o,s,e){
   if(s)flightPanel(box,o);
+  if(!knownView()&&o?.id.startsWith('raid/')&&isOn('log/plans')){
+    const task=recording.tasking?.get(o.id.split('/').slice(0,2).join('/'));
+    if(task&&task.order[1]<=now){
+      const brief=el('div',box,null,'observed tasking');
+      el('small',brief,'Air tasking · '+task.order[4]);
+      const lines=task.order[5].split('\n');
+      el('div',brief,lines[0]);
+      for(const message of lines.slice(1)){
+        if(/staff judgement|Route estimate|feint from|decoys ahead|Photo run|Collection flight/.test(message))el('div',brief,message);
+      }
+      for(const flight of task.departures){
+        const role=recording.objects.get(flight[3])?.kind||'Flight';
+        button(brief,clock(flight[1])+' · '+role+' · '+flight[4],()=>showEvent(flight));
+      }
+    }
+  }
   if(!knownView()&&o?.layer==='fleet'&&s?.[6]==='Lost'&&s[8].includes('Shot down by ')){
     const kill=log.events.find(x=>x[1]===s[1]&&x[2]==='kills'&&x[3]===o.id);
     const type=s[8].match(/Shot down by (\S+)/)?.[1];

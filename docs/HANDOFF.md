@@ -1,5 +1,7 @@
 # SAM3D — Handoff for the next AI model
 
+[Air tasking](campaign/18_AIR_TASKING.md) covers adaptive planning, fighter duty, camera evidence and the comparison recordings. Preserve the adaptive_tasking save switch and keep the objective staff briefing out of pilot views. Compare actual starts with tools/review/tasking.py and run the route and review tests.
+
 [Radar warnings and fighter rotation](campaign/17_DISPATCH.md#fighter-rotation-and-radar-warnings) use dated equipment and pilot-local indications. Keep the objective emitter join out of the pilot picture. Register raid members before recording motion, including flights on an unfinished first leg. Check both seed-6 campaigns with the recording audit and browser tests. Receiver fits and strategic ground locks include estimates.
 
 [Dispatch and patrols](campaign/17_DISPATCH.md) covers the offline command feed, relief watch, track sampling and live CAP route. Keep the headless battery pilot separate from player control. Continuous campaigns resolve air combat for each aircraft every two seconds. The command clock remains thirty seconds. Preserve separate launch, flight and terminal records and the [historical path fallback](campaign/14_REVIEW.md#strategic-simulation-and-replay). Run test_review, test_sorties, audit.py and ground.cjs.

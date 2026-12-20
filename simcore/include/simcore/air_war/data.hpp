@@ -3340,6 +3340,7 @@ struct AirWarData {
     CounterC2Def counter_c2;  // our side against the enemy's command in the air (data/command/counter_c2.json, roadmap S2)
     AaaTable aaa;             // how the guns fire by range (data/gameplay/aaa.json): a played raid's guns shown (roadmap S4)
     bool routine_relief = true;
+    bool adaptive_tasking = true; // new plans use officer-specific time windows and patrol assignments
     bool recurrent_air = true;
     bool reactive_flights = true;
     bool dispersed_fleets = true;
