@@ -13,7 +13,11 @@ private:
         FlightNavigator nav;
         bool withdrawing=false;
         SortieFuel fuel;
-        bool reserve=false;
+        bool reserve=false,winchester=false,hadMissiles=false;
+        bool guarding=false;
+        Vec3 guardGoal{};
+        std::string guardReason;
+        double requestAfter=-1.;
         int serial=0;
         FightLoad ammo;
         bool loaded=false,warned=false;
@@ -326,7 +330,9 @@ private:
             const bool armed=!s.Own() || c.rear->fleet_[s.index].armed;
             for (const auto& m:load.aams) crew.ammo.missiles.push_back(armed?m.second:0);
             crew.ammo.gun_s=load.gun && armed?load.gun->firing_s:0.;
+            crew.hadMissiles=std::any_of(crew.ammo.missiles.begin(),crew.ammo.missiles.end(),[](int n){return n>0;});
             crew.loaded=true;
+            if (crew.hadMissiles) Stores(s,load,h,c.review);
         }
         const auto radars=d.sensors.Of(s.type,SensorKind::Radar,d.theatre.year,s.Own());
         const auto* radar=radars.empty()?nullptr:radars.front();
@@ -500,6 +506,7 @@ private:
             stores[static_cast<std::size_t>(s.slot-1)]=crew.ammo;
         }
         if (c.review) c.review->AirRound(h,r.number,r.source,r.target,r.weapon,r.start,t.pos,r.speed,"");
+        Stores(s,load,h,c.review);
         crew.reason.clear();
         rounds_.push_back(r);
     }
@@ -507,6 +514,7 @@ private:
     std::map<std::string,double> lastExchange_;
 public:
     #include "surface_clock.inl"
+    #include "escort.inl"
 public:
     bool RoundsInFlight() const { return !surface_.empty() || !rounds_.empty() || !panels_.empty(); }
     template<class Airborne>
@@ -576,10 +584,15 @@ public:
                         crew.reserve=true;
                         if (c.review) c.review->AirDecision(h,key,at,"Reserve","End pursuit · recover");
                     }
-                    const bool free=pursuing && slack && !damaged && !fl.aborted && !crew.reserve;
+                    const bool recovering=crew.reserve || crew.winchester;
+                    const bool guard=crew.guarding && !damaged && !fl.aborted && !recovering;
+                    const bool free=(guard || (pursuing && slack)) && !damaged && !fl.aborted && !recovering;
                     Vec3 goal=waypoint;
                     std::string action=fl.aborted?"Recall · return ordered":"Proceed · "+leg.tag;
-                    if (evade || free) {
+                    if (guard && !evade) {
+                        goal=crew.guardGoal;
+                        action="Screen · "+crew.guardReason;
+                    } else if (evade || free) {
                         Vec3 aim=evade?Vec3{-crew.heading.y,crew.heading.x,0.}*(slot%2?1.:-1.):crew.steer;
                         if (evade && crew.warned && Dot(aim,crew.cue)>0.) aim=-aim;
                         goal=at+aim.Normalized()*std::min(8000.,speed*12.);
@@ -588,7 +601,7 @@ public:
                     } else if (error>speed*dt+450. && !fl.aborted) {
                         action=damaged?"Rejoin · damage":pursuing?"Rejoin · scheduled fix due":"Rejoin · regain station";
                     }
-                    if (slot>leadSlot && !evade && !free && !fl.aborted && !crew.reserve) {
+                    if (slot>leadSlot && !evade && !free && !fl.aborted && !recovering) {
                         const auto& leader=crews_.at(lead);
                         const auto drift=leader.pos-fl.MemberAt(h,leadSlot);
                         if (drift.HorizontalLength()>450. && drift.HorizontalLength()<3500. &&
@@ -598,9 +611,9 @@ public:
                             action="Regroup · leader in sight";
                         }
                     }
-                    if (crew.reserve && !evade) {
+                    if (recovering && !evade) {
                         goal=fl.MemberPoint(fl.route.size()-1,slot);
-                        action="Recover · fuel reserve";
+                        action=crew.winchester?"Recover · missiles depleted":"Recover · fuel reserve";
                         fl.withdrawn.insert(slot);
                     }
                     if (crew.nav.Changed(h,action,lead,static_cast<int>(next),goal)) {
@@ -608,12 +621,12 @@ public:
                             c.review->AirDecision(h,key,at,"Succession","Surviving lead · "+lead);
                         std::vector<Vec3> path;
                         if (Dist2d(goal,waypoint)>1.) path.push_back(goal);
-                        if (crew.reserve) path={goal};
+                        if (recovering) path={goal};
                         else for (auto k=next;k<fl.route.size();++k) path.push_back(fl.MemberPoint(k,slot));
                         crew.nav.Order(c.review,h,key,action,lead,static_cast<int>(next),goal,path);
                     }
                     const double demand=Dist2d(at,goal)/(remaining+dt);
-                    const double pace=crew.reserve || evade || free || action.find("Regroup")==0?speed:
+                    const double pace=guard && !evade?std::max(speed,top):recovering || evade || free || action.find("Regroup")==0?speed:
                         std::clamp(demand,.8*speed,(damaged?1.05:1.32)*speed);
                     const auto pos=crew.last<0.?base:FlightNavigator::Step(at,crew.heading,goal,dt*pace,dt);
                     const auto nose=crew.last<0.?dir:pos-crew.pos;
@@ -642,6 +655,7 @@ public:
             AntiRadar(s,c,h);
             if (!s.dead && s.pos.z>=50.) Assess(s,sky,c,h);
         }
+        EscortOrders(sky,c,h);
         for (auto& item:sky) {
             auto& s=item.second;
             if (s.dead) continue;

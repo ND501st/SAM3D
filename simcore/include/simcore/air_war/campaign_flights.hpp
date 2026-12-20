@@ -150,6 +150,8 @@ class CampaignFlights {
         std::string last;
     };
     FlightVoice voice_;
+    std::map<std::string,FlightCue> guard_cues_,relief_orders_;
+    std::map<std::string,double> relief_until_;
     // History belongs to the receiving flight. An undelivered call cannot
     // contribute a velocity estimate, even when another flight copied it.
     std::map<std::string,command::SectorReport> visiting_plots_;
@@ -747,7 +749,7 @@ public:
         const double doctrine=doc?doc->skill:.5;
         for (const auto fi:run.order) {
             auto& fl=p.flights[fi];
-            if (fl.aborted || run.fight_home[fi] || fl.lost>=fl.count || fl.role==FlightRole::Missile ||
+            if (!fl.ActingLead() || fl.aborted || run.fight_home[fi] || fl.lost>=fl.count || fl.role==FlightRole::Missile ||
                 run.FlightDone(p,fi) || fl.route.empty() || h<fl.route.front().t_h || h>=fl.route.back().t_h) continue;
             double agl=0.;
             auto at=FlightPositionAt(fl,h,&agl);at.z=agl;
@@ -879,6 +881,18 @@ public:
                     const auto draw=em::Uniform01(em::DrawHash(seed_,em::Stream::AirCombat,
                         em::StringKey(id+best.subject),static_cast<unsigned>(std::lround(last.observed*3600.)),66u));
                     contact=last.Project(at,h,type->cruise_mps,draw);
+                }
+            }
+            if (investigate && !best.trail) {
+                guard_cues_[id]=best;
+                // A bodyguard flies a member-level screen. Do not move the
+                // package route or start its diversion cooldown at the same time.
+                if (fl.role==FlightRole::Escort && std::any_of(p.flights.begin(),p.flights.end(),[&](const auto& peer) {
+                    return ProtectedRole(peer.role) && peer.ActingLead() && !peer.aborted && !peer.route.empty() &&
+                           peer.route.front().t_h<=h && h<peer.route.back().t_h;
+                })) {
+                    explain("Guard package","Check threat against protected flight");
+                    continue;
                 }
             }
             if (type && (h>=run.next_turn[fi] || (urgent && changed)) && range<(investigate?24000.:9000.) &&

@@ -40,6 +40,13 @@ const {pathToFileURL}=require('node:url');
            if(!order||!recording.vectorOrders.get(order[3])?.includes(order))throw Error('Missing projected vector');
            seek(order[1],true);inspect(order[3],order,false);drawMap();
          }
+         const screen=log.events.find(e=>e[4]==='Screen package' && recording.airStores?.has(e[3]));
+         if(screen){
+           seek(screen[1],true);inspect(screen[3],screen,false);drawMap();
+           const info=$('summary').querySelector('.readiness');
+           if(!info?.textContent.includes('Air weapons')||!info.textContent.includes('Screen package'))
+             throw Error('Missing escort inventory or decision '+screen[3]);
+         }
          changeView(origin);
          if(!log.sensors.length||log.sensors.some(t=>t.observer!==origin))throw Error('Mixed tactical returns');
          changeView('');

@@ -25,7 +25,7 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const pad=n=>String(Math.floor(n)).padStart(2,'0');
 const faction={nato:'NATO',warsaw_pact:'Warsaw Pact',rebels:'Rebels',neutral:'Neutral',scenario:'Local action',world:'World'};
 const runNames={
-  'tactical-nato':'NATO · Continuous air defence · 24 h','tactical-warsaw pact':'Warsaw Pact · Continuous air defence · 24 h',
+  'tactical-nato':'NATO · Fighter escorts · 24 h','tactical-warsaw pact':'Warsaw Pact · Fighter escorts · 24 h',
   'radar-7-nato':'NATO · Radar · Seed 7 · Coarse','radar-7-warsaw pact':'Warsaw Pact · Radar · Seed 7 · Coarse',
   'radar-9-nato':'NATO · Radar · Seed 9 · Coarse','radar-9-warsaw pact':'Warsaw Pact · Radar · Seed 9 · Coarse',
   'radar-nato':'NATO · Radar network · 24 h','radar-warsaw pact':'Warsaw Pact · Radar network · 24 h',
@@ -284,7 +284,7 @@ function indexTasking(raw){
 }
 const migDeparture=e=>e[2]==='sorties'&&e[3].startsWith('tail/')&&e[4].includes(' · Takeoff · mig23ml');
 function dutyRole(e){
-  if(e[2]==='sorties'&&['Acquire','Switch target','Reacquire','Hold fire','Defensive break'].includes(e[4]))return e[4];
+  if(e[2]==='sorties'&&['Acquire','Switch target','Reacquire','Hold fire','Defensive break','Screen package','End screen','Request escort relief','Accept escort relief','Return to base'].includes(e[4]))return e[4];
   if(e[2]==='sorties'&&e[3].startsWith('raid/')){
     if(e[4]==='Air encounter')return 'Air encounters';
     if(['Monitor','Evade','Investigate','Defend','Contact faded'].includes(e[4]))return 'Opponent · '+e[4];

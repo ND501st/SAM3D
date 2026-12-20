@@ -77,6 +77,24 @@ function flightStatus(o){
   const damaged=slots.filter(s=>!isDead(s)&&(s[6]==='Damaged'||s[8]==='Damaged')).length;
   return (slots.length-lost)+' of '+o.members.length+' remaining'+(lost?' · '+lost+' lost':'')+(damaged?' · '+damaged+' damaged':'');
 }
+function airReadiness(box,o,s){
+  if(knownView()||!airborne(o,s)||!isOn('log/sorties'))return;
+  const rows=recording.airStores?.get(o.id);
+  const stores=rows?.[upper(rows,now)-1];
+  if(!stores)return;
+  // A tail can fly several sorties. Do not reuse an earlier sortie's load.
+  if(o.layer==='fleet'){
+    for(let i=upper(o.states,now)-1;i>=0&&o.states[i][1]>stores[1];--i)
+      if(!airborne(o,o.states[i]))return;
+  }
+  const panel=el('div',box,null,'observed readiness');
+  el('small',panel,'Air weapons · '+stores[5].toUpperCase());
+  for(const index of [recording.airOrders,recording.airClearance]){
+    const events=index?.get(o.id),e=events?.[upper(events,now)-1];
+    if(!e||now-e[1]>90000||e[4]==='Contact faded'||e[4]==='End screen')continue;
+    button(panel,clock(e[1])+' · '+e[4]+' · '+e[5],()=>showEvent(e));
+  }
+}
 function flightPanel(box,o){
   const parent=o?.slot?log.objects.get(o.parent):o;
   if(!parent?.members)return;
@@ -95,6 +113,7 @@ function flightPanel(box,o){
     el('span',b,shared?'Aircraft '+member.slot:member.name.split(' · ')[0]);
     el('span',b,label,lost?'casualty':damaged?'wounded':'');
     if(!shared)b.title=positionText(s);
+    if(!o.slot)airReadiness(panel,member,s);
   }
   if(!shared&&list.length>1)button(panel,'Fit formation',()=>{
     const points=list.map(x=>sample(x)).filter(s=>s&&!inactive(s)&&!isDead(s));
@@ -176,7 +195,14 @@ function indexAircraft(raw){
     (site.parts??=[]).push(o.id);
   }
   raw.mountActions=new Map();
+  raw.airStores=new Map();raw.airOrders=new Map();raw.airClearance=new Map();
   for(const e of raw.events){
+    if(e[2]==='sorties'){
+      if(e[4]==='Air weapons remaining')addTo(raw.airStores,e[3],e);
+      if(['Screen package','End screen','Accept escort relief','Request escort relief','Return to base'].includes(e[4]))addTo(raw.airOrders,e[3],e);
+      if(['Hold fire','Reacquire','Contact faded','Air encounter','Defensive break'].includes(e[4]))addTo(raw.airClearance,e[3],e);
+    }
+    if(e[10]==='AAM'&&e[12]?.[0]==='launch')addTo(raw.airClearance,e[3],e);
     const mount=e[10]==='ARM'?e[6]:e[3];
     if(['ARM','SAM','AAA'].includes(e[10])&&raw.objects.get(mount)?.layer==='equipment')addTo(raw.mountActions,mount,e);
     if((e[2]==='sorties'&&['Acquire','Switch target','Hold fire','Reacquire','Defensive break','Contact faded'].includes(e[4]))||
@@ -459,6 +485,7 @@ function incomingEvidence(plane){
 }
 function aircraftDetails(box,o,s,e){
   if(s)flightPanel(box,o);
+  if(s&&airAsset(o)&&!o.members)airReadiness(box,o,s);
   if(!knownView()&&o?.id.startsWith('raid/')&&isOn('log/plans')){
     const task=recording.tasking?.get(o.id.split('/').slice(0,2).join('/'));
     if(task&&task.order[1]<=now){

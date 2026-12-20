@@ -266,6 +266,37 @@ SC_TEST("review: cruise interception has flight time, charged stock and no aircr
     SC_EXPECT(parts[0].fired==0 && parts[1].fired==1 && parts[2].fired==1);
     SC_EXPECT(run.out.missiles_spent==1 && f.lost==0);
 }
+SC_TEST("escort: cross toward the protected pair before pursuing a distant plot") {
+    const Vec3 wolf{-90000.,77000.,5000.},coyote{-100000.,57000.,7600.},plot{-51000.,66000.,4640.};
+    const auto close=ScreenPoint(wolf,plot,{},0.,true);
+    const auto forward=ScreenPoint(wolf,plot,{},0.,false);
+    SC_EXPECT(close.y>coyote.y+15000. && forward.y>coyote.y+12000.);
+    SC_EXPECT(std::abs(Dist2d(close,wolf)-9000.)<.01);
+    SC_EXPECT(std::abs(Dist2d(forward,wolf)-18000.)<.01);
+    SC_EXPECT(close.x>wolf.x && forward.x<plot.x);
+    SC_EXPECT(ScreenPoint(wolf,wolf,{},0.,false).x==wolf.x);
+}
+SC_TEST("escort: direct and controller relief stay separate from hostile tracks") {
+    FlightVoice voice;
+    voice.nodes["escort"]={"package",{0.,0.,5000.},true};
+    voice.nodes["sweep"]={"package",{4000.,0.,5000.},true};
+    voice.nodes["cap"]={"other",{10000.,0.,5000.},true};
+    voice.nodes["post"]={"control",{4000.,0.,100.},true,50000.,false,1};
+    voice.nodes["hostile"]={"package",{2000.,0.,5000.},false};
+    FlightCue call{"recce",{}, {9000.,0.,3000.},0.,-1,false,false,true,false};
+    call.relief=true;
+    voice.Report(0,"escort",call);
+    const auto log=[](const command::AirGroundMessage&,bool){};
+    const auto clear=[](const std::string&){return 0.;};
+    auto failed=voice;
+    failed.Deliver(1,30./3600.,[](const std::string&){return 1.;},log);
+    SC_EXPECT(failed.relief.empty() && failed.copied.empty());
+    voice.Deliver(1,30./3600.,clear,log);
+    SC_EXPECT(voice.copied.empty() && voice.relief.size()==1 && voice.relief.count("sweep"));
+    voice.Deliver(2,60./3600.,clear,log);
+    SC_EXPECT(voice.copied.empty() && voice.relief.size()==1 && voice.relief.count("cap"));
+    if (voice.relief.count("cap")) SC_EXPECT(voice.relief.at("cap").observed==0.);
+}
 SC_TEST("controller: visiting ground and airborne posts deliver uncertain, dated reports") {
     for (bool airborne:{false,true}) {
         FlightVoice voice;

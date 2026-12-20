@@ -15,6 +15,7 @@ struct FlightCue {
     double observed=-1.;
     int raid=-1;
     bool visual=false,identified=false,local=false,trail=false;
+    bool relief=false; // friendly rendezvous, never a target report
     double Age(double h) const { return 3600.*(h-observed); }
     bool Valid(double h) const { return !subject.empty() && Age(h)>=-1.e-5 && Age(h)<=90.0001; }
     std::string Evidence() const {
@@ -33,6 +34,19 @@ struct FlightCue {
         if (b>a || (b==a && cue.subject<subject)) *this=cue;
     }
 };
+
+// Move across the protected aircraft's path first. The inputs are a
+// friendly position and a dated estimate, never an opponent's future route.
+inline Vec3 ScreenPoint(Vec3 friendly,Vec3 plot,Vec3 velocity,double age,bool shortRange) {
+    const double speed=velocity.HorizontalLength();
+    if (speed>450.) velocity=velocity*(450./speed);
+    const auto estimate=plot+velocity*std::clamp(age+15.,0.,45.);
+    const auto delta=estimate-friendly;
+    const auto reach=std::min(shortRange?9000.:18000.,delta.HorizontalLength()*.55);
+    auto point=friendly+delta*(reach/std::max(1.,delta.HorizontalLength()));
+    point.z=std::max(300.,plot.z);
+    return point;
+}
 
 struct VoiceStation {
     std::string net;
@@ -58,20 +72,21 @@ class FlightVoice {
 public:
     using Nodes=std::map<std::string,VoiceStation>;
     Nodes nodes;
-    std::map<std::string,FlightCue> copied;
-    void Report(int tick,const std::string& id,const FlightCue& cue) {
+    std::map<std::string,FlightCue> copied,relief;
+    bool Report(int tick,const std::string& id,const FlightCue& cue) {
         const auto node=nodes.find(id);
-        if (!cue.local || cue.trail || node==nodes.end() || cue.subject.empty()) return;
+        if (!cue.local || cue.trail || node==nodes.end() || cue.subject.empty()) return false;
         const auto key=id+"/"+cue.subject;
-        if (next_[key]>tick) return;
+        if (next_[key]>tick) return false;
         next_[key]=tick+3;
         pending_.push_back({id,{},node->second,cue,tick});
+        return true;
     }
     // One tick to copy a direct call, two via control. A relay cannot
     // rebroadcast a warning as its own sighting or refresh its age.
     template<class Roll,class Log>
     void Deliver(int tick,double h,Roll roll,Log log) {
-        copied.clear();
+        copied.clear();relief.clear();
         for (auto it=next_.begin();it!=next_.end();) {
             if (it->second<=tick) it=next_.erase(it);else ++it;
         }
@@ -86,7 +101,7 @@ public:
             if (post==nodes.end() || (!relayed && post->second.net!=item.origin.net)) continue;
             const auto& origin=post->second;
             const auto circuit=origin.reach>0.?tx:origin.net;
-            const auto title=origin.airborne?"AWACS warning":(relayed || origin.reach>0.)?"Ground control warning":"Flight net";
+            const auto title=item.cue.relief?"Escort relief":origin.airborne?"AWACS warning":(relayed || origin.reach>0.)?"Ground control warning":"Flight net";
             if (++busy[circuit]>origin.capacity) {
                 if (item.cue.Age(h)<60.) later.push_back(item);
                 continue;
@@ -97,6 +112,7 @@ public:
                 auto text=std::string("Aircraft · grid ")+std::to_string(std::lround(p.x/1000.))+" E "+
                     std::to_string(std::lround(p.y/1000.))+" N · "+std::to_string(std::lround(p.z/500.)*500)+
                     " m · age "+std::to_string(std::lround(item.cue.Age(h)))+" s";
+                if (item.cue.relief) text="Cover "+item.cue.subject+" · "+text;
                 if (relayed) text+=" · via "+item.from;
                 command::AirGroundMessage m{h,tx,to,kind,text,origin.point,rx.point};
                 m.received=ok;
@@ -116,7 +132,7 @@ public:
                 cue.source=std::string(title)+" · "+tx;
                 auto& p=cue.point;
                 p={1000.*std::round(p.x/1000.),1000.*std::round(p.y/1000.),500.*std::round(p.z/500.)};
-                copied[to].Consider(cue,rx.point,h,{});
+                (cue.relief?relief:copied)[to].Consider(cue,rx.point,h,{});
             }
             if (relayed || origin.reach>0.) continue;
             // Address the closest available controlling post. Failed
@@ -127,7 +143,7 @@ public:
                 if (rx.reach<=0. || !rx.Covers(origin)) continue;
                 if (best==nodes.end() || (rx.point-origin.point).Length()<(best->second.point-origin.point).Length()) best=it;
             }
-            if (best!=nodes.end() && send(best->first,best->second,"Flight lead · air report"))
+            if (best!=nodes.end() && send(best->first,best->second,item.cue.relief?"Request escort relief":"Flight lead · air report"))
                 later.push_back({item.from,best->first,origin,item.cue,tick});
         }
         pending_=std::move(later);
