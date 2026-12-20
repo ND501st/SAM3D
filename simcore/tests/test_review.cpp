@@ -17,6 +17,37 @@ const std::string data = SIMCORE_DATA_DIR;
 const std::string theatre = "air_war/theatre_pannonia_supply.json";
 const std::string kReviewFaction = "air_war/faction_nato.json";
 
+SC_TEST("review: dated individual track owns waypoint and casualty position") {
+    simcore::airwar::Flight f;
+    f.flown[2]={{1.,{20.,100.,200.}},{2.,{120.,300.,400.}}};
+    SC_EXPECT(f.FlownAt(1.5,2).x==70.);
+    SC_EXPECT(f.FlownAt(1.5,2).z==300.);
+    SC_EXPECT(f.FlownAt(2.1,2).y==300.);
+    SC_EXPECT(f.FlownAt(1.,2).x==20.);
+    f.count=3;f.members={2,0,1};
+    SC_EXPECT(f.ActingLead()==2 && f.FormationFix(1.,{}).x==20.);
+    f.withdrawn.insert(2);
+    SC_EXPECT(f.ActingLead()==3);
+    f.members[2]=2;
+    SC_EXPECT(f.ActingLead()==0);
+}
+SC_TEST("review: navigation revisions retain lead, fix and motion bounds") {
+    FlightNavigator n;
+    const Vec3 from{500.,-1000.,300.},ahead{1.,0.,0.},goal{-10000.,10000.,7000.};
+    const auto moved=FlightNavigator::Step(from,ahead,goal,450.,2.);
+    SC_EXPECT(moved.x>from.x && moved.y>from.y && moved.z==350.);
+    SC_EXPECT((moved-from).HorizontalLength()<=450.00001);
+    SC_EXPECT(n.Changed(0.,"Proceed","1",0,goal));
+    n.Order(nullptr,0.,"tail/1","Proceed","1",0,goal,{goal});
+    SC_EXPECT(!n.Changed(.1,"Proceed","1",0,goal));
+    SC_EXPECT(n.Changed(.1,"Proceed","2",0,goal));
+    SC_EXPECT(n.Changed(.1,"Proceed","1",1,goal));
+    SC_EXPECT(n.Changed(.1,"Divert","1",0,goal));
+    SC_EXPECT(n.Changed(.1,"Proceed","1",0,from));
+    const auto landed=FlightNavigator::Step(from,ahead,{500.,-1000.,0.},100.,2.);
+    SC_EXPECT(landed.z==250. && landed.x==500.);
+}
+
 SC_TEST("review: shared net and controller hops preserve age, affiliation uncertainty and failures") {
     FlightVoice voice;
     const VoiceStation lead{"patrol",{0.,0.,2000.},false};
@@ -334,8 +365,13 @@ SC_TEST("review: a TV-only Osa track uses the command board with both radars sil
     SC_EXPECT(samples > 0);
     std::ifstream in(file);
     std::string line;
+    bool filed=false,steered=false;
     bool acquired = false, ended = false, destroyed = false, credited = false, ranges = false;
     while (std::getline(in, line)) {
+        if (line.find("[\"j\",")==0 && line.find("\"Station/a/1\"")!=std::string::npos) {
+            if (line.find("\"Filed\"")!=std::string::npos) filed=true;
+            else steered=true;
+        }
         ranges |= line.find("[\"n\",\"Station/post\",") == 0 &&
                   line.find(",\"osa_ak\",10300,[[50,27000],[5000,40000]]") != std::string::npos;
         if (line.find("[\"l\",") == 0 && acquired) ended = true;
@@ -350,6 +386,7 @@ SC_TEST("review: a TV-only Osa track uses the command board with both radars sil
         SC_EXPECT(line.find("\"echo\"") == std::string::npos);
         SC_EXPECT(line.find("\"track\"") == std::string::npos);
     }
+    SC_EXPECT(filed && steered);
     SC_EXPECT(acquired && ended && destroyed && credited && ranges);
     in.close();
     std::filesystem::remove(file);

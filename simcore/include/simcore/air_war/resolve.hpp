@@ -44,7 +44,9 @@ struct ReviewObserver {
     virtual ~ReviewObserver() = default;
     virtual void SupportDecision(double,const std::string&,const std::string&,double,bool,const Vec3&) {}
     virtual void RadarWarning(double,const std::string&,bool,const std::string&,const WarningIndication&) {}
+    virtual void Filed(const Package&,double) {}
     virtual void FlightStart(const Package&,std::size_t) {}
+    virtual void Navigation(double,const std::string&,const std::string&,const std::string&,const std::vector<Vec3>&) {}
     virtual void AirMotion(double,const std::string&,const Vec3&,const Vec3&) {}
     virtual void AirRound(double,unsigned,const std::string&,const std::string&,const std::string&,
                           const Vec3&,const Vec3&,double,const std::string&) {}
@@ -586,7 +588,7 @@ private:
             lr.own_fire = true;
             lr.slot = run.out.LoseAircraft(fl, lr.flight, true);
             lr.when_h = fl.route.back().t_h;
-            lr.where = fl.MemberAt(lr.when_h, lr.slot);
+            lr.where = fl.FlownAt(lr.when_h, lr.slot);
             run.out.losses.push_back(lr);
             ++fl.lost;
             Event(AirEvent::Kind::Loss, fl.route.back().t_h, fi, a.belt, lr.where, fl.count - fl.lost);
@@ -694,7 +696,7 @@ private:
             lr.captured = more.Chance(0.5);
             lr.slot = out.LoseAircraft(fl, lr.flight,false,l.slot);
             lr.when_h = t_h;
-            lr.where = fl.MemberAt(t_h, lr.slot);
+            lr.where = fl.FlownAt(t_h, lr.slot);
             out.losses.push_back(lr);
             ++fl.lost;
             Event(AirEvent::Kind::Loss, t_h, static_cast<std::size_t>(l.flight), l.by, lr.where, fl.count - fl.lost);
@@ -895,13 +897,13 @@ private:
                         lr.captured = R().Chance(0.5);
                         lr.slot = out.LoseAircraft(fl, lr.flight);
                         lr.when_h = when_h;
-                        lr.where = fl.MemberAt(when_h, lr.slot);
+                        lr.where = fl.FlownAt(when_h, lr.slot);
                         out.losses.push_back(lr);
                         ++fl.lost;
                         Event(AirEvent::Kind::Loss, when_h, oi, def.id, lr.where, fl.count - fl.lost);
                     } else if (R().Chance(0.5 * k)) {
                         const int slot = out.DamageAircraft(fl, static_cast<int>(oi));
-                        if (slot && c.review) c.review->Wounded(p, oi, slot, when_h, fl.MemberAt(when_h, slot), def.id);
+                        if (slot && c.review) c.review->Wounded(p, oi, slot, when_h, fl.FlownAt(when_h, slot), def.id);
                     }
                 }
                 alive = fl.count - fl.lost;
@@ -933,7 +935,25 @@ private:
         const bool jettisoned = oi < run.fight_jettisoned.size() && run.fight_jettisoned[oi];
         if (static_cast<int>(si + 1) == fl.release_index && alive > 0 && !fl.aborted && !fl.released && !jettisoned) {
             if (main || fl.role == FlightRole::Missile) {
-                Deliver(p, fl, oi, *a, alive, run.airmanship, out, r1.t_h, {r1.pos.x, r1.pos.y, r1.agl_m});
+                // Keep the group clock, but count only aircraft reaching their own release slot.
+                int present=alive;
+                Vec3 release{r1.pos.x,r1.pos.y,r1.agl_m};
+                if (!fl.flown.empty()) {
+                    present=0;
+                    for (int slot=1;slot<=fl.count;++slot) {
+                        if (fl.members.empty()?slot<=fl.lost:fl.members[static_cast<std::size_t>(slot-1)]==2) continue;
+                        const auto at=fl.FlownAt(r1.t_h,slot);
+                        const auto aim=fl.MemberPoint(si+1,slot);
+                        if (fl.withdrawn.count(slot) || !fl.flown.count(slot) || Dist2d(at,aim)>1500. || std::abs(at.z-aim.z)>500.) {
+                            if (c.review) c.review->AirDecision(r1.t_h,"raid/"+std::to_string(p.id)+"/"+
+                                std::to_string(oi+1)+"/member/"+std::to_string(slot),at,"Pass cancelled","Missed assigned release position");
+                            continue;
+                        }
+                        if (!present) release=at;
+                        ++present;
+                    }
+                }
+                if (present) Deliver(p, fl, oi, *a, present, run.airmanship, out, r1.t_h, release);
                 alive = fl.count - fl.lost;
             }
             if (fl.role == FlightRole::Recce) {
@@ -1056,7 +1076,7 @@ private:
                     lr.captured = OppDraw(c.opportunity_seed, pkey, i + 1u, 52, static_cast<std::uint64_t>(n)) < 0.5;
                     lr.slot = out.LoseAircraft(fl, lr.flight);
                     lr.when_h = rec.t_h;
-                    lr.where = fl.MemberAt(rec.t_h, lr.slot);
+                    lr.where = fl.FlownAt(rec.t_h, lr.slot);
                     out.losses.push_back(lr);
                     ++fl.lost;
                 }
@@ -1338,7 +1358,7 @@ private:
                 lr.captured = R().Chance(0.5);
                 lr.slot = out.LoseAircraft(fl, lr.flight);
                 lr.when_h = t_h;
-                lr.where = fl.MemberAt(t_h, lr.slot);
+                lr.where = fl.FlownAt(t_h, lr.slot);
                 out.losses.push_back(lr);
                 ++fl.lost;
                 --alive;
@@ -1360,7 +1380,13 @@ private:
             const TheatreObject& o = d.theatre.objects[i];
             const ObjectState& st = (*c_->truth)[i];
             double best = 1e18;
-            for (std::size_t s = 0; s + 1 < fl.route.size(); ++s) {
+            for (const auto& member:fl.flown) {
+                if (!fl.members.empty() && fl.members[static_cast<std::size_t>(member.first-1)]==2) continue;
+                const auto& path=member.second;
+                for (std::size_t n=1;n<path.size() && path[n].first<=h;++n)
+                    best=std::min(best,SegmentDistance2d(st.pos,path[n-1].second,path[n].second));
+            }
+            if (fl.flown.empty()) for (std::size_t s = 0; s + 1 < fl.route.size(); ++s) {
                 if (d.adaptive_tasking && fl.route[s+1].t_h>h+1.e-9) break;
                 best = std::min(best, SegmentDistance2d(st.pos, fl.route[s].pos, fl.route[s + 1].pos));
             }

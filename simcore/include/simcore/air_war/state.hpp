@@ -89,6 +89,30 @@ struct Flight {
         }
         return MemberPoint(route.size()-1, slot);
     }
+    // Transient samples are rebuilt by campaign replay. Retain them through leg
+    // resolution because a loss can be adjudicated earlier than the latest tick.
+    std::map<int,std::vector<std::pair<double,Vec3>>> flown;
+    std::set<int> withdrawn;
+    Vec3 FlownAt(double h,int slot) const {
+        const auto it=flown.find(slot);
+        if (it==flown.end() || it->second.empty()) return MemberAt(h,slot);
+        const auto& path=it->second;
+        const auto b=std::lower_bound(path.begin(),path.end(),h,[](const auto& pt,double t){return pt.first<t;});
+        if (b==path.begin()) return b->second;
+        if (b==path.end()) return path.back().second;
+        const auto& prior=*(b-1);
+        return prior.second+(b->second-prior.second)*((h-prior.first)/(b->first-prior.first));
+    }
+    int ActingLead() const {
+        for (int slot=1;slot<=count;++slot)
+            if ((members.empty()?slot>lost:members[static_cast<std::size_t>(slot-1)]!=2) && !withdrawn.count(slot))
+                return slot;
+        return 0;
+    }
+    Vec3 FormationFix(double h,Vec3 fallback) const {
+        const int lead=ActingLead();
+        return flown.count(lead)?FlownAt(h,lead):fallback;
+    }
     int RecordAircraft(bool destroyed, bool damaged_first = false,int selected=0) {
         if (count <= 0) return 0;
         if (members.empty()) {

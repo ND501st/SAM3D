@@ -181,3 +181,15 @@ dialog h2{margin-top:0}
 #ownControls{position:absolute;right:0;top:44px;white-space:nowrap}
 #ownControls select{max-width:125px}
 #ownFlight{color:var(--mint)}
+
+#summary [data-nav]{text-align:left}
+#summary [data-nav]:before{content:'';display:inline-block;width:15px;margin-right:6px;vertical-align:middle;border-top:2px solid #85e6ef}
+#summary [data-nav=filedAir]:before{border-top:2px dashed #e5d6fc}
+#summary [data-nav=pastAir]:before{border-top:2px dotted #ffd687}
+#summary [data-nav=nextAir]:before{width:7px;height:7px;border:1px solid #85e6ef}
+#summary [data-nav=briefAir]:before,#summary [data-nav=pilotAir]:before{width:8px;height:8px;border:1px dashed #d4a7ff;border-radius:50%}
+#summary [data-nav=pilotAir]:before{border-color:#ffb379}
+#summary [data-nav][aria-pressed=false]{opacity:.55}
+.navHistory{margin-top:8px;font-size:12px}
+.navHistory summary{cursor:pointer;color:var(--sub)}
+#summary .navHistory button{width:100%;text-align:left;font-variant-numeric:tabular-nums}

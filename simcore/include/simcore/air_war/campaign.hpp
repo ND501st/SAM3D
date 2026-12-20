@@ -1701,6 +1701,7 @@ private:
             planned += p.Aircraft();
             if (ground_on_) CountLabel(p);
             packages_.push_back(p);
+            if (review_) review_->Filed(p,now_h_);
             const int idx = static_cast<int>(packages_.size()) - 1;
             if (TouchesPlayer(p)) player_candidates_.insert(idx);
         }
@@ -2123,6 +2124,7 @@ private:
             p.resolved = true;
             TakeC2(p, o);
             ApplyOutcome(p, o);
+            for (auto& flight:p.flights) flight.flown.clear();
         }
     }
     // What the posts did about a package, into its outcome.
@@ -2206,6 +2208,7 @@ private:
         c.launch = [this](Package& p) {
             if (ground_on_) CountLabel(p);
             packages_.push_back(p);
+            if (review_) review_->Filed(p,now_h_);
             const int idx = static_cast<int>(packages_.size()) - 1;
             if (TouchesPlayer(p)) player_candidates_.insert(idx);
             on_call_.insert(p.id);

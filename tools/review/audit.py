@@ -307,6 +307,9 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
                     raise ValueError(f'line {n} has malformed {key} data')
                 if key == 'q':
                     intelligence['observations'] += 1
+            elif key == 'j':
+                if len(value)!=6 or not value[5] or any(len(pt)!=3 for pt in value[5]):
+                    raise ValueError(f'line {n} has malformed navigation data')
             elif key not in ('f', 'r', 't'):
                 raise ValueError(f'line {n} has unknown type {key}')
     for unit, last in motion_times.items():

@@ -9,7 +9,11 @@ private:
         std::map<std::string,Fix> tracks;
         std::string target,reason;
         double ready=-1.,evading=-1.,started=-1.,last=-1.;
-        Vec3 pos,offset,steer,heading;
+        Vec3 pos,steer,heading;
+        FlightNavigator nav;
+        bool withdrawing=false;
+        SortieFuel fuel;
+        bool reserve=false;
         int serial=0;
         FightLoad ammo;
         bool loaded=false,warned=false;
@@ -414,6 +418,7 @@ private:
         }
         const auto& fix=crew.tracks.at(t.key);
         crew.steer=fix.point+fix.velocity*std::min(5.,geometry.range_m/500.)-s.pos;
+        crew.withdrawing=!loaded;
         if (!loaded) crew.steer=-crew.steer;
         if (selected==-1) {
             explain("Hold fire",t.key+" · "+why);
@@ -509,41 +514,93 @@ public:
             auto& run=group.run;
             for (auto fi:run.order) {
                 auto& fl=p.flights[fi];
-                if (fl.role==FlightRole::Missile || fl.aborted || fl.lost>=fl.count ||
+                if (fl.role==FlightRole::Missile || fl.lost>=fl.count ||
                     run.FlightDone(p,fi) || fl.route.empty() || h<fl.route.front().t_h || h>=fl.route.back().t_h) continue;
                 if (c.review && run.next_leg[fi]==0) c.review->FlightStart(p,fi);
                 auto pl=pilot(false);
-                if (c.staff && fl.officer>=0 && static_cast<std::size_t>(fl.officer)<c.staff->officers.size() && !fl.lost) {
+                if (c.staff && fl.officer>=0 && static_cast<std::size_t>(fl.officer)<c.staff->officers.size() && fl.ActingLead()==1) {
                     const auto& officer=c.staff->officers[static_cast<std::size_t>(fl.officer)];
                     pl.skill=.5*(pl.skill+officer.Effective(officer.def.skills.airmanship));
                 }
                 const auto flight="raid/"+std::to_string(p.id)+"/"+std::to_string(fi+1);
+                int leadSlot=fl.ActingLead();
                 for (int slot=1;slot<=fl.count;++slot) {
                     if (!fl.members.empty()?fl.members[static_cast<std::size_t>(slot-1)]==2:slot<=fl.lost) continue;
                     const auto key=flight+"/member/"+std::to_string(slot);
                     auto& crew=crews_[key];
                     const auto base=fl.MemberAt(h,slot);
                     const auto dir=fl.MemberAt(h+1./3600.,slot)-base;
-                    // Individual manoeuvres depart from the assigned slot,
-                    // then rejoin it smoothly before the next mission waypoint.
-                    const double remaining=(fl.route[run.next_leg[fi]+1].t_h-h)*3600.;
-                    const double limit=std::clamp(remaining*120.,0.,4500.);
-                    const bool evade=h<crew.evading;
-                    const bool turn=crew.steer.LengthSquared()>0. && crew.steer.Length()<22000.;
+                    if (!leadSlot) leadSlot=slot;
+                    const auto lead=fl.withdrawn.count(slot)?key:flight+"/member/"+std::to_string(leadSlot);
+                    const auto next=run.next_leg[fi]+1;
+                    const auto waypoint=fl.MemberPoint(next,slot);
+                    const auto& leg=fl.route[next];
                     const double dt=step/slices;
-                    if (crew.last>=0. && (turn || evade) && crew.offset.HorizontalLength()+600.<limit) {
-                        const Vec3 aim=evade?Vec3{-crew.heading.y,crew.heading.x,0.}*(slot%2?1.:-1.):crew.steer;
-                        const auto heading=Turn(crew.heading,aim,.32);
-                        const auto next=crew.pos+heading*(dt*dir.HorizontalLength());
-                        crew.offset.x=next.x-base.x;
-                        crew.offset.y=next.y-base.y;
-                        crew.offset.z+=std::clamp(aim.z,-25.*dt,25.*dt);
-                    } else {
-                        crew.offset+=(-crew.offset).Normalized()*std::min(crew.offset.Length(),dt*140.);
+                    const double remaining=std::max(dt,(leg.t_h-h)*3600.);
+                    const auto at=crew.last<0.?base:crew.pos;
+                    const auto* aircraft=d.faction.Aircraft(fl.aircraft);
+                    const double top=aircraft?std::max(aircraft->cruise_mps,aircraft->attack_mps):dir.HorizontalLength();
+                    const double speed=std::clamp(dir.HorizontalLength(),1.,std::max(1.,top*1.15));
+                    const double error=Dist2d(at,base);
+                    const bool evade=h<crew.evading;
+                    const bool pursuing=crew.steer.LengthSquared()>0. && crew.steer.Length()<22000.;
+                    const bool slack=remaining>12. && error<std::min(5000.,remaining*speed*.32);
+                    const bool damaged=!fl.members.empty() && fl.members[static_cast<std::size_t>(slot-1)]==1;
+                    if (crew.last<0. && aircraft) {
+                        crew.fuel.Start(*aircraft);
+                        crew.fuel.offload_kg=fl.tanker_kg;
                     }
-                    crew.offset.z=std::clamp(crew.offset.z,-std::min(400.,base.z*.5),400.);
-                    const auto pos=base+crew.offset;
+                    if (aircraft && crew.fuel.Share()<=aircraft->bingo_share && !crew.reserve) {
+                        crew.reserve=true;
+                        if (c.review) c.review->AirDecision(h,key,at,"Reserve","End pursuit · recover");
+                    }
+                    const bool free=pursuing && slack && !damaged && !fl.aborted && !crew.reserve;
+                    Vec3 goal=waypoint;
+                    std::string action=fl.aborted?"Recall · return ordered":"Proceed · "+leg.tag;
+                    if (evade || free) {
+                        Vec3 aim=evade?Vec3{-crew.heading.y,crew.heading.x,0.}*(slot%2?1.:-1.):crew.steer;
+                        if (evade && crew.warned && Dot(aim,crew.cue)>0.) aim=-aim;
+                        goal=at+aim.Normalized()*std::min(8000.,speed*12.);
+                        goal.z=std::max(50.,goal.z);
+                        action=evade?"Evade · warning":crew.withdrawing?"Separate · stores depleted":"Investigate · local contact";
+                    } else if (error>speed*dt+450. && !fl.aborted) {
+                        action=damaged?"Rejoin · damage":pursuing?"Rejoin · scheduled fix due":"Rejoin · regain station";
+                    }
+                    if (slot>leadSlot && !evade && !free && !fl.aborted && !crew.reserve) {
+                        const auto& leader=crews_.at(lead);
+                        const auto drift=leader.pos-fl.MemberAt(h,leadSlot);
+                        if (drift.HorizontalLength()>450. && drift.HorizontalLength()<3500. &&
+                            Dist2d(at,leader.pos)<4500. && remaining>20. && !damaged && visibility_>.25 &&
+                            (!terrain_ || terrain_->LineOfSight(at,at.z,leader.pos,leader.pos.z))) {
+                            goal=base+drift+dir*6.;
+                            action="Regroup · leader in sight";
+                        }
+                    }
+                    if (crew.reserve && !evade) {
+                        goal=fl.MemberPoint(fl.route.size()-1,slot);
+                        action="Recover · fuel reserve";
+                        fl.withdrawn.insert(slot);
+                    }
+                    if (crew.nav.Changed(h,action,lead,static_cast<int>(next),goal)) {
+                        if (c.review && !crew.nav.leader.empty() && crew.nav.leader!=lead)
+                            c.review->AirDecision(h,key,at,"Succession","Surviving lead · "+lead);
+                        std::vector<Vec3> path;
+                        if (Dist2d(goal,waypoint)>1.) path.push_back(goal);
+                        if (crew.reserve) path={goal};
+                        else for (auto k=next;k<fl.route.size();++k) path.push_back(fl.MemberPoint(k,slot));
+                        crew.nav.Order(c.review,h,key,action,lead,static_cast<int>(next),goal,path);
+                    }
+                    const double demand=Dist2d(at,goal)/(remaining+dt);
+                    const double pace=crew.reserve || evade || free || action.find("Regroup")==0?speed:
+                        std::clamp(demand,.8*speed,(damaged?1.05:1.32)*speed);
+                    const auto pos=crew.last<0.?base:FlightNavigator::Step(at,crew.heading,goal,dt*pace,dt);
                     const auto nose=crew.last<0.?dir:pos-crew.pos;
+                    if (crew.last>=0.) {
+                        const double mps=Dist2d(at,pos)/dt;
+                        crew.fuel.Burn(dt,mps,evade || free?4.:1.,crew.fuel.fast_jet && mps>1.35*crew.fuel.cruise_mps);
+                        crew.fuel.Rendezvous();
+                    }
+                    fl.flown[slot].emplace_back(h,pos);
                     crew.pos=pos;crew.last=h;crew.heading=nose;
                     if (c.review) c.review->AirMotion(h,key,pos,nose);
                     sky[key]={key,fl.aircraft,fl.callsign,pos,nose,fi,slot,&p,&run,&crew,pl};
@@ -569,6 +626,7 @@ public:
             if (h<crew.evading || pursuit) {
                 auto aim=h<crew.evading?Vec3{-s.nose.y,s.nose.x,0.}:crew.steer;
                 if (h<crew.evading && crew.warned && Dot(aim,crew.cue)>0.) aim=-aim;
+                f.evading=h<crew.evading || crew.withdrawing;
                 f.dodge=Turn(s.nose,aim,.32);
                 f.dodge.z=std::clamp(aim.z/2000.,-.08,.08);
                 f.dodge_until=h+(step/slices)/3600.;

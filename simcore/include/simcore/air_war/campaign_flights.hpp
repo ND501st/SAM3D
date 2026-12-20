@@ -62,6 +62,40 @@ struct PursuitFix {
     }
 };
 
+// One integrator for the two campaign controllers. Coordinates are ENU, z is AGL.
+// Nominal route times are guidance, never a substitute for the last position.
+struct FlightNavigator {
+    std::string mode,leader;
+    Vec3 destination{};
+    double revised=-1.;
+    int leg=-1;
+    static Vec3 Step(Vec3 at,Vec3 nose,Vec3 goal,double travel,double seconds) {
+        const Vec3 delta=goal-at;
+        const double range=delta.HorizontalLength();
+        if (range>1.e-6 && travel>0.) {
+            double angle=std::atan2(delta.y,delta.x);
+            if (nose.HorizontalLength()>1.e-6 && range>travel) {
+                const double old=std::atan2(nose.y,nose.x);
+                const double limit=.16*seconds;
+                angle=old+std::clamp(std::remainder(angle-old,6.283185307179586),-limit,limit);
+            }
+            at.x+=std::min(range,travel)*std::cos(angle);
+            at.y+=std::min(range,travel)*std::sin(angle);
+        }
+        at.z+=std::clamp(delta.z,-25.*seconds,25.*seconds);
+        return at;
+    }
+    bool Changed(double h,const std::string& action,const std::string& lead,int index,Vec3 goal) const {
+        return mode!=action || leader!=lead || leg!=index ||
+            ((h-revised)*3600.>=10. && (goal-destination).Length()>300.);
+    }
+    void Order(ReviewObserver* sink,double h,const std::string& id,const std::string& action,
+               const std::string& lead,int index,Vec3 goal,const std::vector<Vec3>& path) {
+        mode=action;leader=lead;leg=index;revised=h;destination=goal;
+        if (sink) sink->Navigation(h,id,action,lead,path);
+    }
+};
+
 class CampaignFlights {
     enum class Task { Patrol, Close, Ferry, Lift, Support, Tanker };
     enum class Phase { Out, Hold, Combat, Home };
@@ -69,6 +103,29 @@ class CampaignFlights {
         Task task = Task::Patrol;
         Phase phase = Phase::Out;
         Vec3 pos, goal;
+        FlightNavigator nav;
+        std::string lead;
+        bool evading=false;
+        Vec3 fix{},planned{};
+        bool via=false;
+        std::string feature;
+        void Course(const RouteGround* map,Vec3 dest,double altitude) {
+            planned=dest;via=false;feature.clear();
+            const double distance=Dist2d(pos,dest);
+            if (!map || distance<30000.) return;
+            const int k=map->Nearest((pos+dest)*.5,std::min(4500.,distance*.075));
+            if (k<0) return;
+            const auto& item=map->Features()[static_cast<std::size_t>(k)];
+            fix=item.pos;fix.z=altitude;feature=item.id;via=true;
+        }
+        void File(ReviewObserver* sink,double h,const std::string& id,Vec3 field) const {
+            if (!sink) return;
+            std::vector<Vec3> path{pos};
+            if (via) path.push_back(fix);
+            path.push_back(goal);
+            if (task!=Task::Ferry) path.push_back(field);
+            sink->Navigation(h,id,"Filed",lead.empty()?id:lead,path);
+        }
         PursuitFix pursuit;
         FlightCue best;
         std::string decision;
@@ -520,7 +577,7 @@ class CampaignFlights {
                 if (task==Task::Patrol) {++patrol_duty_[a.type];++tail_duty_[i];}
                 auto& f=active_[i];
                 f.task=task; f.goal=goal; f.pos=truth[a.field].pos; f.started=f.since=h;
-                f.sector=sector; f.wing=i!=best.front();
+                f.sector=sector; f.wing=i!=best.front(); f.lead=Tail(best.front());
                 if (f.wing) f.goal.y+=350.;
                 f.station=f.goal;
                 if (task==Task::Patrol) {f.patrol_angle=patrolAngle;f.patrol_scale=patrolScale;}
@@ -539,6 +596,8 @@ class CampaignFlights {
                     Call(sink,h,Tail(i),f.pos,army_,army_pos_,"Flight lead · readback","Support assigned · pair departing");
                 }
                 f.anchor=f.pos;
+                f.Course(terrain_,f.goal,f.goal.z);
+                f.File(sink,h,Tail(i),truth[a.field].pos);
                 Emit(sink,i,a,f,h,"Takeoff",task==Task::Close?"Forward report":!pair?"Patrol refuelling":orders.empty()?"Sector cover":orders);
             }
             return !best.empty();
@@ -675,9 +734,10 @@ public:
                 run.FlightDone(p,fi) || fl.route.empty() || h<fl.route.front().t_h || h>=fl.route.back().t_h) continue;
             double agl=0.;
             auto at=FlightPositionAt(fl,h,&agl);at.z=agl;
+            at=fl.FormationFix(h,at);agl=at.z;
             const auto id="raid/"+std::to_string(p.id)+"/"+std::to_string(fi+1);
             double skill=doctrine;
-            if (c.staff && fl.officer>=0 && fl.lost==0 && static_cast<std::size_t>(fl.officer)<c.staff->officers.size()) {
+            if (c.staff && fl.officer>=0 && fl.ActingLead()==1 && static_cast<std::size_t>(fl.officer)<c.staff->officers.size()) {
                 const auto& officer=c.staff->officers[static_cast<std::size_t>(fl.officer)];
                 skill=.5*(doctrine+officer.Effective(officer.def.skills.airmanship));
             }
@@ -699,6 +759,7 @@ public:
                     if (point.z<50.) continue;
                     double altitude=0.;
                     auto here=FlightPositionAt(fl,when,&altitude);here.z=altitude;
+                    here=fl.FormationFix(when,here);altitude=here.z;
                     const auto delta=point-here;
                     const double range=delta.Length();
                     if (range>100000.) continue;
@@ -824,6 +885,7 @@ public:
             if (back) {
                 double height=0.;
                 point=FlightPositionAt(*route,when,&height);point.z=height;
+                point=route->FormationFix(when,point);
             }
             const auto delta=point-here;
             const double range=delta.Length();
@@ -917,7 +979,7 @@ public:
                 const auto away=f.pos-cue.point;
                 const double length=away.HorizontalLength();
                 f.dodge=length>1.?Vec3{away.x/length,away.y/length,0.}:Vec3{1.,0.,0.};
-                f.dodge_until=h+30./3600.;
+                f.evading=true;f.dodge_until=h+30./3600.;
                 note("Evade","Separate before resuming task");
             } else note("Monitor","Maintain assigned task");
             return;
@@ -967,6 +1029,7 @@ public:
                     h<fl.route.front().t_h || h>=fl.route.back().t_h || group.run.FlightDone(package,fi)) continue;
                 double z=0.;
                 auto at=FlightPositionAt(fl,h,&z);at.z=z;
+                at=fl.FormationFix(h,at);
                 const auto id="raid/"+std::to_string(package.id);
                 nodes[id+"/"+std::to_string(fi+1)]={id,at,true};
             }
@@ -1040,6 +1103,7 @@ public:
                 double agl=0.;
                 auto at=FlightPositionAt(fl,h,&agl);
                 if (network_) at.z=agl;
+                at=fl.FormationFix(h,at);agl=at.z;
                 if (perception_ && (sink || reactive_)) {
                     const auto target="raid/"+std::to_string(p.id)+"/"+std::to_string(fi+1);
                     const std::string type=fl.role==FlightRole::Helicopter?"Helicopter":"Fixed-wing aircraft";
@@ -1215,6 +1279,15 @@ public:
                 auto& f=it->second;
                 if (!a.Flying()) {it=active_.erase(it);continue;}
                 const Vec3 previous=f.pos;
+                if (f.wing) {
+                    bool present=false;
+                    for (const auto& other:active_) if (other.second.started==f.started &&
+                        Tail(other.first)==f.lead && other.second.phase!=Phase::Home) present=true;
+                    if (!present) {
+                        f.wing=false;f.lead=Tail(i);
+                        Emit(sink,i,a,f,h,"Succession","Leader unavailable · assume command");
+                    }
+                }
                 if (commandTick) {f.previous=recurrent_?f.anchor:previous;f.best={};}
                 const double speed=Speed(a)*(f.raid>=0 && f.phase==Phase::Out?1.25:1.);
                 const double age=(h-f.since)*3600.;
@@ -1235,7 +1308,7 @@ public:
                         it=active_.erase(it);continue;
                     }
                     const double reserve=Flow(a)*(Dist2d(f.pos,truth[a.field].pos)/Speed(a)+300.);
-                    if (f.phase!=Phase::Home && a.fuel_kg<=reserve) home();
+                    if (f.phase!=Phase::Home && a.fuel_kg<=reserve) {home();Emit(sink,i,a,f,h,"Return","Recovery reserve reached");}
                     if (f.phase==Phase::Combat && age>=90.) {
                         if (reactive_ && d.recurrent_air && f.HasStores(a)) {
                             f.phase=Phase::Out;f.goal=f.station;f.since=h;f.raid=-1;f.local_h=-1.;f.pursuit={};f.searching=false;
@@ -1258,22 +1331,39 @@ public:
                         Emit(sink,i,a,f,h,"Divert","Recovery runway closed");
                     }
                 }
-                if (h<=f.dodge_until+1.e-8 && (f.phase!=Phase::Home || recurrent_)) {
-                    f.pos=f.pos+f.dodge*(seconds*speed);
+                const bool dodging=h<=f.dodge_until+1.e-8 && (f.phase!=Phase::Home || recurrent_);
+                const bool orbit=f.phase==Phase::Hold || f.phase==Phase::Combat;
+                const auto field=truth[a.field].pos;
+                const auto assigned=f.phase==Phase::Home?field:f.goal;
+                const auto lead=f.lead.empty()?Tail(i):f.lead;
+                auto order=[&](const std::string& action,Vec3 goal) {
+                    const int phase=static_cast<int>(f.phase);
+                    if (f.nav.Changed(h,action,lead,phase,goal)) {
+                        std::vector<Vec3> path{goal};
+                        if (dodging || (!orbit && f.via)) path.push_back(assigned);
+                        if (f.phase!=Phase::Home && f.task!=Task::Ferry) path.push_back(field);
+                        f.nav.Order(sink,h,Tail(i),action,lead,phase,goal,path);
+                    }
+                };
+                if (dodging) {
+                    order(f.evading?"Separate · defensive break":"Investigate · local contact",previous+f.dodge*(speed*10.));
+                    f.pos=FlightNavigator::Step(previous,f.direction,previous+f.dodge*(seconds*speed*10.),seconds*speed,seconds);
                     f.pos.z=std::max(50.,f.pos.z);
                     f.since=h;
                     if (f.phase==Phase::Hold) f.phase=Phase::Out;
-                } else if (f.phase==Phase::Hold || f.phase==Phase::Combat) {
+                } else if (orbit) {
                     const double radius=f.task==Task::Tanker?6000.:9000.;
-                    const double angle=age*speed/radius;
+                    const double angle=(age+12.)*speed/radius;
                     if (reactive_ && f.phase==Phase::Hold && f.task==Task::Patrol && f.sector>=0 &&
                         static_cast<std::size_t>(f.sector)<line.SectorCount()) {
                         const auto& sector=line.Sector(static_cast<std::size_t>(f.sector));
                         const auto n=line.InwardNormal(.5*(sector.from_m+sector.to_m));
                         const auto ca=std::cos(f.patrol_angle),sa=std::sin(f.patrol_angle);
                         const Vec3 axis{ca*n.y+sa*n.x,sa*n.y-ca*n.x,0.};
-                        f.pos=f.goal+PatrolTrack(age*speed,axis,std::clamp(.52*f.patrol_scale*(sector.to_m-sector.from_m),18000.,46000.));
+                        f.pos=f.goal+PatrolTrack((age+12.)*speed,axis,std::clamp(.52*f.patrol_scale*(sector.to_m-sector.from_m),18000.,46000.));
                     } else f.pos=f.goal+Vec3{radius*std::sin(angle),radius*(1.-std::cos(angle)),0.};
+                    order(f.phase==Phase::Combat?"Engagement · hold":"On station · orbit",f.pos);
+                    f.pos=FlightNavigator::Step(previous,f.direction,f.pos,seconds*speed,seconds);
                     if (commandTick && f.task==Task::Tanker) {
                         for (const auto& receiver:active_) {
                             auto& b=rear.fleet_[receiver.first];
@@ -1288,15 +1378,23 @@ public:
                     if (age>=d.own_air.alert_orbit_s) home();
                 } else {
                     const bool returning=f.phase==Phase::Home;
-                    const Vec3 dest=returning?truth[a.field].pos:f.goal;
+                    if (f.raid>=0 && !returning) f.via=false;
+                    else if (Dist2d(assigned,f.planned)>100.) f.Course(terrain_,assigned,a.Rotary()?250.:std::max(700.,previous.z));
+                    const auto dest=f.via?f.fix:assigned;
+                    order(f.via?(returning?"Recover via ":"Proceed via ")+f.feature:
+                          returning?"Recover · assigned airfield":f.searching?"Search · estimated course":
+                          f.pursuit.Fresh(h)?"Pursue · pilot fix":f.raid>=0?"Intercept · current estimate":
+                          f.wing?"Regroup · assigned station":"Proceed · assignment",dest);
                     const double distance=Dist2d(f.pos,dest);
                     const double cruise=a.Rotary()?250.:f.task==Task::Ferry?2500.:std::max(700.,f.goal.z);
                     const double travel=seconds*speed;
                     const double old_z=f.pos.z;
-                    if (distance<=travel) {
+                    if (distance<=travel && std::abs(dest.z-old_z)<=seconds*25.) {
                         f.pos=dest;
                         if (f.raid>=0 && !returning) f.pos.z=std::clamp(dest.z,old_z-seconds*25.,old_z+seconds*25.);
-                        if (returning || f.task==Task::Ferry) {
+                        if (f.via) {
+                            f.via=false;
+                        } else if (returning || f.task==Task::Ferry) {
                             if (!rear.CanUse(a.field,a,truth)) {
                                 if (!returning) {home();++it;continue;}
                                 a.loss_h=h;rear.Lose(a,Airframe::Loss::NoField);
@@ -1350,8 +1448,8 @@ public:
                             home();
                         }
                     } else {
-                        f.pos=f.pos+(dest-f.pos)*(travel/distance);
-                        const double target_z=std::min(cruise,dest.z+(distance-travel)*.12);
+                        f.pos=FlightNavigator::Step(previous,f.direction,dest,travel,seconds);
+                        const double target_z=distance<=travel?dest.z:std::min(cruise,dest.z+std::max(0.,distance-travel)*.12);
                         f.pos.z=std::clamp(target_z,old_z-seconds*25.,old_z+seconds*25.);
                     }
                 }
@@ -1384,6 +1482,8 @@ public:
                 f.goal=truth[f.task==Task::Ferry?a.field:a.receiver].pos;
                 if (f.task!=Task::Ferry) f.goal.z=a.Rotary()?250.:700.;
                 f.anchor=f.pos;
+                f.Course(terrain_,f.goal,a.Rotary()?250.:f.task==Task::Ferry?2500.:700.);
+                f.File(sink,h,Tail(i),truth[a.field].pos);
                 Emit(sink,i,a,f,h,"Takeoff","Assigned movement");
             }
             if (tick_%10==0 || (!plots_.empty() && tick_%2==0)) Plan(h,rear,d,truth,line,shares,pic,ground,sink,seed);

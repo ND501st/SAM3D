@@ -27,6 +27,19 @@ class Recorder final : public Awareness {
     bool live_line_ = false;
     double next_line_h_ = -1.;
     std::map<int, std::string> line_phase_;
+    struct LiveOrder {
+        Vec3 goal{};
+        double last=-1.;
+        std::string reason;
+        std::size_t leg=0;
+        bool Changed(double h,const Vec3& point,const std::string& text,std::size_t index) {
+            if (last>=0. && leg==index && text==reason &&
+                (h-last<1./3600. || (goal-point).Length()<100.)) return false;
+            last=h;goal=point;reason=text;leg=index;
+            return true;
+        }
+    };
+    std::map<std::string,LiveOrder> live_orders_;
     struct Scene {
         std::size_t calls = 0, heard = 0, enemy = 0;
         std::uint64_t fx_cursor = 0;
@@ -464,10 +477,24 @@ class Recorder final : public Awareness {
         old.duty = d;
         old.field = f.field;
     }
+    std::set<int> filed_packages_;
+    void Filed(const Package& p,double h) override {
+        if (closed_ || !filed_packages_.insert(p.id).second) return;
+        for (std::size_t i=0;i<p.flights.size();++i) {
+            const auto& f=p.flights[i];
+            const auto fid=Element(p.id,i);
+            if (f.role!=airwar::FlightRole::Missile) for (int slot=1;slot<=f.count;++slot) {
+                std::vector<Vec3> path;
+                for (std::size_t j=0;j<f.route.size();++j) path.push_back(f.MemberPoint(j,slot));
+                Navigation(h,fid+"/member/"+std::to_string(slot),"Filed",fid+"/member/1",path);
+            }
+        }
+    }
     void Plans(const War& game, double h) {
         const auto& packages = game.Packages();
         while (plans_ < packages.size()) {
             const auto& p = packages[plans_++];
+            Filed(p,h);
             const auto id = Raid(p.id);
             Name(id, "plans", "enemy", p.name, airwar::MissionKindName(p.kind), p.target_object);
             std::string info = std::string(airwar::MissionKindName(p.kind)) + " · " + p.target_label + "\n" + p.tactic +
@@ -652,6 +679,16 @@ public:
     }
     bool precise_air_=true;
     void RecordAirMotion(bool enabled) {precise_air_=enabled;}
+    void Navigation(double h,const std::string& id,const std::string& action,const std::string& lead,
+                    const std::vector<Vec3>& path) override {
+        if (closed_ || path.empty()) return;
+        std::string points;
+        for (const auto& point:path) {
+            if (!points.empty()) points+=',';
+            points+="["+std::to_string(point.x)+","+std::to_string(point.y)+","+std::to_string(point.z)+"]";
+        }
+        Row("\"j\","+Ms(h)+","+Quote(id)+","+Quote(action)+","+Quote(lead)+",["+points+"]");
+    }
     void AirMotion(double h,const std::string& key,const Vec3& pos,const Vec3& nose) override {
         if (!precise_air_ || closed_) return;
         auto& old=motion_[key];
@@ -855,6 +892,7 @@ public:
     // any of their motion samples or warning reports can reach the log.
     void FlightStart(const Package& p, std::size_t fi) override {
         if (closed_) return;
+        if (!p.flights[fi].route.empty()) Filed(p,p.flights[fi].route.front().t_h);
         const auto id = Element(p.id, fi);
         const auto& f = p.flights[fi];
         if (last_.count(id) || f.route.empty()) return;
@@ -889,7 +927,7 @@ public:
             if (condition == 2) continue;
             FlushMotion(id+"/member/"+std::to_string(slot),h);
             const char* status = f.aborted ? "Aborted" : run.FlightDone(p, fi) ? "Exited" : condition == 1 ? "Damaged" : "Airborne";
-            Member(p, fi, slot, h, f.MemberPoint(point+1, slot), status, condition == 1 ? "Damaged" : "");
+            Member(p, fi, slot, h, f.FlownAt(h, slot), status, condition == 1 ? "Damaged" : "");
         }
         const auto where = pt(b);
         const auto& result = run.out;
@@ -1342,6 +1380,29 @@ public:
             const auto it = std::find_if(defs.begin(), defs.end(), [&](const auto& target) { return target.id == key; });
             const bool weapon = it != defs.end() && it->weapon;
             const char* side = it == defs.end() ? "scene" : it->friendly ? "own" : "enemy";
+            // Preserve tactical pilot demands without writing back into the runner.
+            if (!weapon && !a.line_driven) {
+                const auto aircraft=channel+"/a/"+std::to_string(a.id);
+                auto& prior=live_orders_[aircraft];
+                if (prior.last<0.) {
+                    std::vector<Vec3> plan{project(it==defs.end()?a.position:it->start)};
+                    for (const auto& point:it==defs.end()?a.waypoints:it->waypoints) plan.push_back(project(point));
+                    Navigation(h,aircraft,"Filed","",plan);
+                }
+                const auto& cmd=a.demand;
+                const bool heading=cmd.active && cmd.by_heading;
+                const auto text=heading?"Heading order · 10 s projection":cmd.active?"Pilot steering point":
+                    a.next_waypoint<a.waypoints.size()?"Waypoint navigation":"Continue · 10 s projection";
+                const Vec3 ahead{std::sin(cmd.heading_rad),std::cos(cmd.heading_rad),0.};
+                const auto point=heading?a.position+ahead*(10.*a.velocity.HorizontalLength()):cmd.active?cmd.point:
+                    a.next_waypoint<a.waypoints.size()?a.waypoints[a.next_waypoint]:a.position+a.velocity*10.;
+                if (prior.Changed(h,point,text,a.next_waypoint)) {
+                    std::vector<Vec3> path{project(point)};
+                    for (auto k=a.next_waypoint+(cmd.active?0u:1u);k<a.waypoints.size();++k)
+                        path.push_back(project(a.waypoints[k]));
+                    Navigation(h,aircraft,text,"",path);
+                }
+            }
             const auto* damage = weapon || it == defs.end() ? nullptr : runner.TargetDamage(key);
             const bool damaged = damage && damage->level != DamageLevel::None && damage->level != DamageLevel::Destroyed;
             std::string info = N(a.velocity.Length()) + " m/s · " + a.type + " · " + a.name;
@@ -1476,6 +1537,7 @@ public:
                 }
                 const auto id = Wing(static_cast<std::size_t>(s.fleet));
                 if (s.phase==Phase::Ready) {
+                    live_orders_.erase(id);
                     if (line_phase_.erase(s.fleet) && w.field<places_.size())
                         State(h,id,places_[w.field],"Ready",1.,s.field,s.field);
                     continue;
@@ -1485,6 +1547,22 @@ public:
                 const std::string role = orders[static_cast<int>(s.order)];
                 const std::string detail = s.Flight()+" · "+role+" · "+s.field+"\n"+s.reason+
                     "\nFuel "+Pct(s.fuel)+" · stores "+Pct(s.stores)+" · "+N(s.velocity.Length())+" m/s";
+                auto& order=live_orders_[id];
+                const auto project=[&](Vec3 v){return dst.GeodeticToEnu(src.EnuToGeodetic(v));};
+                const auto home=w.field<places_.size()?places_[w.field]:at;
+                const auto task=project(s.task);
+                if (order.last<0.) Navigation(h,id,"Filed","",{at,task,home});
+                const bool recovery=s.phase==Phase::Return || s.phase==Phase::Stack || s.phase==Phase::Final ||
+                    s.phase==Phase::Emergency || s.route.leg==campaign::RemoteLeg::Recover;
+                const auto goal=s.route.bypass?project(s.route.waypoint):recovery?home:
+                    s.crew.memory_s>0. && s.crew.aim.LengthSquared()>0.?project(s.crew.aim):task;
+                const auto decision=phase+" · "+(s.reason.empty()?role:s.reason);
+                if (order.Changed(h,goal,decision,static_cast<std::size_t>(s.leg))) {
+                    std::vector<Vec3> path{goal};
+                    if (!recovery && s.route.bypass) path.push_back(task);
+                    if ((home-goal).LengthSquared()>1.) path.push_back(home);
+                    Navigation(h,id,decision,"",path);
+                }
                 auto& prior = line_phase_[s.fleet];
                 if (prior!=phase) {
                     const bool service = s.phase==Phase::Repair || s.phase==Phase::Refuel || s.phase==Phase::Rearm;
