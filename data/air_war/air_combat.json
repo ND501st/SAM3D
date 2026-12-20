@@ -1177,6 +1177,8 @@
     },
     {
       "id": "f15c",
+      "sparrow_count": 4,
+      "aim7f_share": 0.5,
       "iff": "mk12",
       "command_link": false,
       "vid_aid_m": 8000,
@@ -1226,10 +1228,12 @@
       ],
       "source": "parsch_dusrm (AIM-7F, AIM-7M, AIM-9L, AIM-9M dates); anderegg_2001 pp. 33, 161 (rifle scopes, 'Eagle Eye'); lambeth_1984",
       "confidence": "low",
-      "notes": "Four of each is a SAM3D load. No AMRAAM: it is a later war's weapon (cbo_1986_amraam: 1989 planned, 1991 in service) and has no guidance class in the data. Mark XII IFF, subject to spoofing (cbo_1986_amraam); visual identification is the rule (doctrine)."
+      "notes": "Four of each is a SAM3D load. From 1985 the scenario chooses one Sparrow generation per aircraft with equal probability. No AMRAAM: it is a later war's weapon (cbo_1986_amraam: 1989 planned, 1991 in service) and has no guidance class in the data. Mark XII IFF, subject to spoofing (cbo_1986_amraam); visual identification is the rule (doctrine)."
     },
     {
       "id": "f16a",
+      "sparrow_count": 2,
+      "aim7f_share": 0.0,
       "iff": "mk12",
       "command_link": false,
       "vid_aid_m": 0,
@@ -1257,7 +1261,7 @@
       ],
       "source": "cbo_1986_amraam ('F-16s cannot carry Sparrows'); parsch_dusrm (AIM-9L, AIM-9M)",
       "confidence": "medium",
-      "notes": "The F-16A carries no radar missile in 1985: it fights with the AIM-9 and its gun. Two rounds is a SAM3D load."
+      "notes": "The baseline F-16A has Sidewinders and a gun. The fictional 1985 campaign adds two AIM-7Ms with assumed radar compatibility as a gameplay exception to cbo_1986_amraam."
     },
     {
       "id": "f4e",
@@ -1282,10 +1286,12 @@
       ],
       "source": "parsch_dusrm (AIM-7F, AIM-9J); checo_1978_linebacker p. 31 (the standard 1972 load: two or four AIM-7E-2 and four AIM-9E/J); airwar_ru (MiG-23M: the F-4E's gun 6-7 s)",
       "confidence": "low",
-      "notes": "TISEO adds identification range (vid_aid_m; anderegg_2001). Whether USAFE's F-4Es had the AIM-9L by 1985 was not found."
+      "notes": "The F-4E keeps four AIM-7Fs in the 1985 scenario. TISEO adds identification range (vid_aid_m; anderegg_2001). Whether USAFE's F-4Es had the AIM-9L by 1985 was not found."
     },
     {
       "id": "f4g",
+      "sparrow_count": 2,
+      "aim7f_share": 0.5,
       "iff": "mk12",
       "command_link": false,
       "vid_aid_m": 0,
@@ -1303,7 +1309,7 @@
       ],
       "source": "parsch_dusrm (AIM-9J); the gun's absence and the load are SAM3D estimates, unverified",
       "confidence": "estimate",
-      "notes": "A Wild Weasel: an AIM-9 for its own defence, no gun (unverified)."
+      "notes": "Wild Weasel with no gun. The 1985 scenario adds two Sparrows of one generation, F or M with equal probability, alongside the Sidewinders."
     },
     {
       "id": "saab105",

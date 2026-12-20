@@ -1409,6 +1409,7 @@ SC_TEST("air fight S3: a save keeps the air fight's mode; a save made before S3 
     std::string e;
     auto data = LoadWar("nato");
     for (auto& fit : data.air_combat.fits) if (fit.id == "mig21mf") fit.alternate_share = 0.72;
+    for (auto& fit : data.air_combat.fits) if (fit.id == "f4g") fit.aim7f_share = 0.31;
     SC_EXPECT(c.Init(data, 7, &e));
     const std::string saved = SaveCampaignJson(c, "air_war/theatre_pannonia.json", "air_war/faction_nato.json");
     SC_EXPECT(saved.find("\"air_fight_mode\"") != std::string::npos);
@@ -1417,11 +1418,20 @@ SC_TEST("air fight S3: a save keeps the air fight's mode; a save made before S3 
     SC_EXPECT_NEAR(back.Data().tuning.Get("air_fight.mode"), 1.0, 1e-12);
     const auto* saved_fit = back.Data().air_combat.Fit("mig21mf");
     SC_EXPECT(saved_fit && saved_fit->alternate_share == 0.72);
+    const auto& combat = back.Data().air_combat;
+    SC_EXPECT(combat.LoadOutFor("f4g", 1985, false, 0.30).Carries("aim7f"));
+    SC_EXPECT(combat.LoadOutFor("f4g", 1985, false, 0.32).Carries("aim7m"));
+    SC_EXPECT(combat.LoadOutFor("f16a", 1985, false, 0.01).Carries("aim7m"));
     AirCampaign old;
     SC_EXPECT(LoadCampaignJson(ReadFile(kData + "/../simcore/tests/fixtures/air_war_save_v1.json"), kData, old, &e));
     SC_EXPECT_NEAR(old.Data().tuning.Get("air_fight.mode"), 0.0, 1e-12);
     const auto* old_fit = old.Data().air_combat.Fit("mig21mf");
     SC_EXPECT(old_fit && old_fit->alternate_share == 0.0);
+    const auto& legacy = old.Data().air_combat;
+    SC_EXPECT(legacy.LoadOutFor("f16a", 1985, false).SemiActive() == 0);
+    SC_EXPECT(legacy.LoadOutFor("f4g", 1985, false).SemiActive() == 0);
+    SC_EXPECT(legacy.LoadOutFor("f4e", 1985, false, 0.99).Carries("aim7f"));
+    SC_EXPECT(legacy.LoadOutFor("f15c", 1985, false, 0.01).Carries("aim7m"));
     if (!e.empty()) std::printf("    %s\n", e.c_str());
 }
 

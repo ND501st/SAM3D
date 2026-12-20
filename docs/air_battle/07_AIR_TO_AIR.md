@@ -51,8 +51,9 @@ year that is safe for 1985 is used only if the research says the item existed by
 | IFF | Mark X and XII; the Mark XII "subject to spoofing"; no agreed Mark XV | no reliable identification beyond visual range | `gao_1985_id`, `cbo_1986_amraam` |
 | E-3A | 18 planned by mid-1985, 12 delivered by late 1984 | warns and vectors fighters by voice | `afmag_1984_nato`, `rippe_1985_airland` (`c2_retasking.md` c2-13) |
 
-Two rules follow. **The F-16A carries no radar missile**: "F-16s cannot carry Sparrows" (`cbo_1986_amraam` ch. 2), so in
-1985 it fights with the AIM-9 and its gun. **A semi-active shooter illuminates to impact**: the Sparrow homes on the
+The historical F-16A baseline follows `cbo_1986_amraam` ch. 2 and uses AIM-9s and a gun. The fictional
+[1985 campaign allocation](../campaign/22_CONTINUOUS_DEFENCE.md#nato-sparrow-allocation) adds two AIM-7Ms to the F-16A.
+**A semi-active shooter illuminates to impact**. The Sparrow homes on the
 launcher's radar, and the AIMVAL trials found fighters "forced to continue to illuminate the target were especially
 vulnerable" (`cbo_1986_amraam` n. 4). No NATO fighter of 1985 had a launch-and-leave missile. The Tornado F3 is not a
 1985 fighter: its Foxhunter radar still fell short of the RAF's requirement in 1987 (`hansard_1987_foxhunter`, snippet).
@@ -95,7 +96,7 @@ the last link in the chain (§3).
 The R-13M's adoption on 3 January 1974 rests on an unfootnoted Wikipedia paragraph (unverified). The R-24 was exported
 with the MiG-23 to the Pact allies, but the source gives no dates (`mis`, unverified for 1985): SAM3D's MiG-23ML carries it,
 with `allies_year` 1981 (a SAM3D estimate, low confidence) until a date is found. The R-13M and R-60 are
-rear-aspect: our MiG-21s must get behind, the enemy's F-16 with the AIM-9L need not (`aam_weapons.md` summary 6). A war
+rear-aspect. The optional RP-22 MiG-21MF can use the R-3R head-on at short range. The F-16 can use its AIM-9L head-on (`aam_weapons.md` summary 6). A war
 with the Pact puts MiG-23s on both sides with different IFF generations (SRO-2M against "Parol"); the sources do not say
 whether one answers the other, so identification there is by ground control and by eye (`aam_weapons.md` aam-our-03).
 
@@ -631,8 +632,8 @@ so it takes no draw from it. The prototype has no air combat, so nothing there c
   gun-armed Saab 105 (`escort` added to its roles).
 - The MiG-23ML as the Pact's 1985 standard: a new type `mig23ml_wp` (SPO-10, its own sensors), the MLD from 1984 with
   the SPO-15L. The regiments are 20 MLs and 10 MLDs.
-- The F-16A's escort value with no radar missile: its fit has AIM-9s and the gun only. In the abstract fight it can
-  fire beyond sight only with a radar missile, so it fights at sight.
+- The F-16A baseline uses AIM-9s and the gun. The 1985 campaign allocation adds AIM-7Ms and retains the ordinary
+  radar and identification checks.
 - The A-50 controls no fighters in 1985 (`AwacsControlsFighters`: the faction's airborne warning post's year). The
   planner's AWACS cut and the abstract fight's E-3A factors apply only where it does.
 - `AircraftType::air_to_air` is retired (the loader and the struct).

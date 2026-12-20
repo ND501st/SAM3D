@@ -343,6 +343,10 @@ SC_TEST("air combat data: the loaders are strict and read what they are given") 
     SC_EXPECT(Rejects("[[\"m1\", 2]], \"gun\": \"g1\" },", "[[\"m9\", 2]], \"gun\": \"g1\" },"));  // a fit's unknown missile
     SC_EXPECT(Rejects("\"gun\": \"g1\" },\n", "\"gun\": \"nope\" },\n"));                // ... and gun
     SC_EXPECT(Rejects("\"from\": 1984", "\"from\": 1970"));                              // eras in rising order
+    SC_EXPECT(Rejects("\"iff\": \"none\"", "\"sparrow_count\": 2"));  // missing Sparrow definition
+    SC_EXPECT(Rejects("\"iff\": \"none\"", "\"aim7f_share\": 0.5"));  // no stations
+    SC_EXPECT(Rejects("\"iff\": \"none\"", "\"sparrow_count\": 5"));
+    SC_EXPECT(Rejects("\"iff\": \"none\"", "\"aim7f_share\": 1.2"));
     SC_EXPECT(Rejects("\"iff\": \"none\"", "\"alternate_fit\": \"missing\""));
     SC_EXPECT(Rejects("\"iff\": \"none\"", "\"alternate_fit\": \"t1a\""));
     SC_EXPECT(Rejects("\"iff\": \"none\"", "\"alternate_share\": 0.4"));
@@ -452,6 +456,56 @@ SC_TEST("MiG-21MF option: one radar and four missiles per tail, stable between s
     SC_EXPECT(ShotOdds(*missile, d.calibration.chain, shot, lost, Pilot()).guides == 0.0);
 }
 
+SC_TEST("MiG-21MF R-3R: short head-on window with radar support, no head-on R-13M") {
+    const auto combat = LoadReal();
+    const auto& chain = combat.calibration.chain;
+    const auto& missile = *combat.Aam("r3r");
+    auto head = RearShot(6000.0);
+    head.aspect_rad = chain_detail::kPi;
+    head.altitude_m = chain.alt_ref_m;
+    SC_EXPECT(PilotFires(missile, chain, head));
+    SC_EXPECT(CheckEnvelope(*combat.Aam("r13m"), chain, head).reason == MissReason::Aspect);
+    SC_EXPECT(ShotOdds(missile, chain, head, ShotConditions(), Pilot()).guides > 0.0);
+    ShotConditions lost;
+    lost.lock_lost_before_impact_s = 0.5;
+    SC_EXPECT(ShotOdds(missile, chain, head, lost, Pilot()).guides == 0.0);
+    head.altitude_m = 0.0;
+    SC_EXPECT(CheckEnvelope(missile, chain, head).reason == MissReason::TooFar);
+    head.altitude_m = chain.alt_ref_m;
+    head.range_m = missile.max_head_m + 1.0;
+    SC_EXPECT(CheckEnvelope(missile, chain, head).reason == MissReason::TooFar);
+    head.range_m = missile.min_m - 1.0;
+    SC_EXPECT(CheckEnvelope(missile, chain, head).reason == MissReason::TooClose);
+}
+
+SC_TEST("NATO Sparrows: one generation per member with the F-16A restricted to M") {
+    const auto combat = LoadReal();
+    for (const std::string type : {"f15c", "f4e", "f4g", "f16a"}) {
+        const bool viper = type == "f16a";
+        const int stations = type == "f15c" || type == "f4e" ? 4 : 2;
+        for (double draw : {0.0, 0.499999, 0.5, 0.999999}) {
+            const auto load = combat.LoadOutFor(type, 1985, false, draw);
+            const bool old = type == "f4e" || (!viper && draw < 0.5);
+            SC_EXPECT(load.Carries("aim7f") == old && load.Carries("aim7m") != old);
+            SC_EXPECT(load.SemiActive() == stations && load.aams.size() == 2);
+            SC_EXPECT(load.Carries(type == "f15c" || viper ? "aim9m" : "aim9j"));
+            SC_EXPECT((load.gun != nullptr) == (type != "f4g"));
+        }
+    }
+    SC_EXPECT(combat.LoadOutFor("rf4c", 1985, false, 0.0).Empty());
+    SC_EXPECT(combat.LoadOutFor("f4g", 1984, false, 0.0).SemiActive() == 0);
+    SC_EXPECT(combat.LoadOutFor("f4e", 1984, false, 0.9).Carries("aim7f"));
+    SC_EXPECT(combat.LoadOutFor("f15c", 1984, false, 0.1).Carries("aim7m"));
+    int fs = 0;
+    for (int i = 1; i <= 128; ++i) {
+        const std::string member = "raid/1/1/member/" + std::to_string(i);
+        const double draw = SparrowDraw(6, member);
+        SC_EXPECT(draw == SparrowDraw(6, member));
+        fs += combat.LoadOutFor("f15c", 1985, false, draw).Carries("aim7f") ? 1 : 0;
+    }
+    SC_EXPECT(fs > 0 && fs < 128);
+}
+
 SC_TEST("air combat gate: a 1985 war offers no weapon, gun or sensor from a later one") {
     const AirCombatDef d = LoadReal();
     // The later war's missiles are in the data with their real years and carried by no 1985 fit.
@@ -490,8 +544,8 @@ SC_TEST("air combat gate: a 1985 war offers no weapon, gun or sensor from a late
     SC_EXPECT(d.LoadOutFor("mig23ml", 1985, true).Carries("r24r"));
     // The MiG-23MLD is a 1984 aircraft; its load follows it.
     SC_EXPECT(d.LoadOutFor("mig23mld", 1983, false).Empty() && d.LoadOutFor("mig23mld", 1985, false).Carries("r24r"));
-    // The F-16A carries no radar missile, in any year the data goes to.
-    for (int year = 1975; year <= 1992; ++year) SC_EXPECT(d.LoadOutFor("f16a", year, false).SemiActive() == 0);
+    // The scenario adds two AIM-7Ms from 1985 and keeps the historical earlier loads.
+    for (int year = 1975; year < 1985; ++year) SC_EXPECT(d.LoadOutFor("f16a", year, false).SemiActive() == 0);
     SC_EXPECT(d.LoadOutFor("f16a", 1985, false).Carries("aim9m") && d.LoadOutFor("f16a", 1985, false).gun != nullptr);
     // The F-15C: the AIM-9M only from its 1983 deliveries.
     SC_EXPECT(d.LoadOutFor("f15c", 1982, false).Carries("aim9l") && !d.LoadOutFor("f15c", 1982, false).Carries("aim9m"));

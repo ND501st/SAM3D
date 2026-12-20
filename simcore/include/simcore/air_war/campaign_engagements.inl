@@ -27,6 +27,7 @@ private:
         std::string guardReason;
         double requestAfter=-1.;
         int serial=0;
+        double sparrow_draw=0.5;
         FightLoad ammo;
         bool loaded=false,warned=false;
         double alarm_ready=-1.;
@@ -326,7 +327,8 @@ private:
         const auto& chain=ac.calibration.chain;
         const auto* doc=ac.Doctrine(s.Own()?"ours":d.faction.id);
         auto& crew=*s.crew;
-        const auto load=ac.LoadOutFor(s.fit,d.theatre.year,s.Own());
+        if (!s.Own() && !crew.loaded) crew.sparrow_draw=SparrowDraw(seed_,s.key);
+        const auto load=ac.LoadOutFor(s.fit,d.theatre.year,s.Own(),crew.sparrow_draw);
         if (!crew.loaded) {
             const bool armed=!s.Own() || c.rear->fleet_[s.index].armed;
             for (const auto& m:load.aams) crew.ammo.missiles.push_back(armed?m.second:0);

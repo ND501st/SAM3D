@@ -116,6 +116,8 @@ struct FitDef {
     std::vector<LoadEra> loads_by_year;  // in rising order of from_year
     std::string alternate_fit;         // optional Pannonian hardware and armament variant
     double alternate_share = 0.0;      // probability per tail, stable across sorties
+    int sparrow_count = 0;             // optional 1985 campaign load, zero keeps the historical era
+    double aim7f_share = 0.0;          // one generation per aircraft, remaining share gets the M
     std::string export_fit;            // the id of the stripped client variant's fit, or none
     std::string source;
     std::string confidence;
@@ -380,7 +382,8 @@ struct AirCombatDef {
 
     // What a type carries in a war of `year`: its latest era at or before it, each missile and the gun checked against
     // the year (a missile not yet in service for this side is not offered). A type with no fit carries nothing.
-    LoadOut LoadOutFor(const std::string& type_id, int year, bool allied) const {
+    // Planning without a member ID uses the M. Actual aircraft pass their stable sortie draw.
+    LoadOut LoadOutFor(const std::string& type_id, int year, bool allied, double sparrow_draw = 0.5) const {
         LoadOut out;
         const FitDef* f = Fit(type_id);
         if (f == nullptr) return out;
@@ -389,7 +392,14 @@ struct AirCombatDef {
             if (e.from_year <= year) era = &e;
         }
         if (era == nullptr) return out;
+        const AamDef* sparrow = nullptr;
+        if (!allied && year >= 1985 && f->sparrow_count > 0) {
+            sparrow = Aam(sparrow_draw < f->aim7f_share ? "aim7f" : "aim7m");
+            if (sparrow && !sparrow->InService(year, allied)) sparrow = nullptr;
+            if (sparrow) out.aams.push_back({sparrow, f->sparrow_count});
+        }
         for (const auto& a : era->aams) {
+            if (sparrow && (a.first == "aim7f" || a.first == "aim7m")) continue;
             const AamDef* m = Aam(a.first);
             if (m != nullptr && m->InService(year, allied)) out.aams.push_back({m, a.second});
         }

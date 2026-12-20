@@ -53,7 +53,7 @@ private:
             if (!AvailableGuard(s) || (role!=FlightRole::Cap && role!=FlightRole::Sweep && role!=FlightRole::Escort)) return;
             wing=s.slot%2==0;
         }
-        const auto load=c.data->air_combat.LoadOutFor(s.fit,c.data->theatre.year,s.Own());
+        const auto load=c.data->air_combat.LoadOutFor(s.fit,c.data->theatre.year,s.Own(),crew.sparrow_draw);
         bool fitted=false,remaining=false;
         for (std::size_t i=0;i<load.aams.size();++i) if (ExtendedReach(*load.aams[i].first)) {
             fitted=true;
@@ -190,7 +190,7 @@ private:
             if (!friendFlight && !relieving) {crew.guarding=false;crew.guardReason.clear();continue;}
             const auto ward=relieving?relief->second.subject:FlightId(*friendFlight);
             const auto centre=relieving?relief->second.point:friendFlight->pos;
-            const auto load=c.data->air_combat.LoadOutFor(s.type,c.data->theatre.year,false);
+            const auto load=c.data->air_combat.LoadOutFor(s.fit,c.data->theatre.year,false,crew.sparrow_draw);
             bool longRange=false;
             for (std::size_t i=0;i<load.aams.size();++i)
                 if (ExtendedReach(*load.aams[i].first) && crew.ammo.missiles[i]>0) longRange=true;

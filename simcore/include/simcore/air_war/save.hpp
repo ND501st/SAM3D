@@ -551,6 +551,15 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
         if (!fit.alternate_fit.empty()) Put(shares, fit.id, Num(fit.alternate_share));
     }
     Put(root, "alternate_fit_shares", std::move(shares));
+    json::Value sparrows = Obj();
+    for (const auto& fit : c.Data().air_combat.fits) {
+        if (fit.sparrow_count == 0) continue;
+        json::Value stores = Obj();
+        Put(stores, "count", Num(fit.sparrow_count));
+        Put(stores, "aim7f_share", Num(fit.aim7f_share));
+        Put(sparrows, fit.id, std::move(stores));
+    }
+    Put(root, "sparrow_loads", std::move(sparrows));
     Put(root, "learning_mode", Num(c.Data().tuning.Get("learning.mode")));
     Put(root, "weather_mode", Num(c.Data().tuning.Get("weather.mode")));
     Put(root,"routine_relief",Num(c.Data().routine_relief?1:0));
@@ -904,6 +913,25 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
             if (error) *error = "invalid alternate fit share for " + fit.id;
             return false;
         }
+    }
+    // A recording made before the Sparrow mix must keep the original era loads.
+    const auto* sparrows = root.Find("sparrow_loads");
+    if (sparrows && !sparrows->Is(json::Type::Object)) {
+        if (error) *error = "sparrow_loads must be an object";
+        return false;
+    }
+    for (auto& fit : data.air_combat.fits) {
+        if (!fit.sparrow_count) continue;
+        const auto* stores = sparrows ? sparrows->Find(fit.id) : nullptr;
+        const double count = stores ? r.Number(*stores, "count", -1.0) : 0.0;
+        const double share = stores ? r.Number(*stores, "aim7f_share", -1.0) : 0.0;
+        if (!r.error.empty() || count < 0.0 || count > 4.0 || count != std::floor(count) ||
+            share < 0.0 || share > 1.0 || (share > 0.0 && (count == 0.0 || fit.aim7f_share == 0.0))) {
+            if (error) *error = "invalid Sparrow load for " + fit.id;
+            return false;
+        }
+        fit.sparrow_count = static_cast<int>(count);
+        fit.aim7f_share = share;
     }
     data.tuning.values["learning.mode"] = learning_mode;
     data.tuning.values["weather.mode"] = weather_mode;

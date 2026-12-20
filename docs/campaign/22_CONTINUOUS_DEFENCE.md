@@ -46,9 +46,23 @@ In objective view, select a flight or aircraft to see its roster, task, elapsed 
 
 Detailed motion rows optionally append remaining fuel and tank capacity in kilograms after yaw. The aircraft card reads the latest recorded value through the cursor. Legacy visiting recordings may show a marked flight estimate from the most recent route leg. A percentage-only live recording uses its recorded percentage. Unavailable loads stay unknown. Missile counts and gun seconds come from air weapon inventory events. Planned per-aircraft strike loads use the flight release event, and anti-radar inventory is reported at flight level.
 
+## NATO Sparrow allocation
+
+From the 1985 scenario onward, choose a single Sparrow generation per sortie member. The package, flight and original member slot identify the aircraft. Standalone fights use the scenario target ID. A separate seeded draw keeps a member's choice stable when the leader is lost or the aircraft meets another flight. A small sample can differ from the specified probabilities.
+
+| Type | Sparrow load | Other air weapons in 1985 |
+|---|---|---|
+| F-15C | Four, 50% AIM-7F or 50% AIM-7M | Four AIM-9Ms and gun |
+| F-4E | Four AIM-7Fs | Four AIM-9Js and gun |
+| F-4G | Two, 50% AIM-7F or 50% AIM-7M | Two AIM-9Js |
+| F-16A | Two AIM-7Ms | Two AIM-9Ms and gun |
+| RF-4C | None | None |
+
+The F-16A radar compatibility and these allocations are scenario choices. The F-4E retains its original load. The other three types use `sparrow_count` and `aim7f_share` in `data/air_war/air_combat.json`. The selected stores replace any existing Sparrow allocation. New saves retain their settings in `sparrow_loads`. Pre-change saves and earlier eras use the historical baseline.
+
 ## Pannonian MiG-21MF equipment
 
-The standard MF carries two R-13Ms, two R-60s (R-60Ms from 1984) and a GSh-23L. The optional `mig21mf_r3r` equipment set exchanges the R-13Ms for two R-3Rs and uses the RP-22 radar. Aircraft identity, flight model, warning receiver and gun remain unchanged. The R-3R uses the short-range semi-active missile model with no inertial grace period. It has its own inventory, shot and munition ID. Its mesh and motor effects use the K-13 as a visual proxy.
+The standard MF carries two R-13Ms, two R-60s (R-60Ms from 1984) and a GSh-23L. The optional `mig21mf_r3r` equipment set exchanges the R-13Ms for two R-3Rs and uses the RP-22 radar. Aircraft identity, flight model, warning receiver and gun remain unchanged. The R-3R uses the short-range semi-active missile model with no inertial grace period. Head-on shots are possible within the game envelope. Maximum head-on range varies from 4 km at ground level to 8 km at reference altitude. The minimum range is 1 km. Radar support, identification, aspect, seeker angle and launch load still apply. It has its own inventory, shot and munition ID. Its mesh and motor effects use the K-13 as a visual proxy.
 
 In `data/air_war/air_combat.json`, set `alternate_share` on `mig21mf` between 0 (standard only) and 1 (all eligible Pannonian tails). The default 0.35 is a probability per aircraft, so the actual fraction varies. The campaign seed and tail ID keep the choice stable across rearming and repeat contacts. Saves record the original shares. Older saves without these shares retain the baseline fleet. Standalone air fights use their scenario seed and target ID. Both fits start in the 1974 game era. The standard lookup remains the baseline for abstract planning. Air weapons still consume the campaign's pooled air loads.
 

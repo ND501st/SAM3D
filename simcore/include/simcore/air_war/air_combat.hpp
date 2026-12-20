@@ -43,6 +43,12 @@ inline std::string AssignedFit(const AirCombatDef& combat, const std::string& ty
     return draw < fit->alternate_share ? variant->id : type;
 }
 
+// The package, flight and original member slot form the campaign ID. A lost
+// leader never renumbers the survivors or changes their remaining stores.
+inline double SparrowDraw(std::uint64_t seed, const std::string& member) {
+    return em::Uniform01(em::DrawHash(seed, em::Stream::AirCombat, em::StringKey(member), 0, 48));
+}
+
 // The shooter: skill 0..1, stress 0..1 (what he heard and saw: the crew's stress model), and whether he changed mode
 // (after hard manoeuvring, or from ground attack to air-to-air) just before the shot.
 struct Pilot {

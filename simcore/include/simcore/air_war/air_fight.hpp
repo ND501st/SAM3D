@@ -350,8 +350,7 @@ public:
                     Fighter x;
                     x.type = fl.aircraft;
                     x.flight = static_cast<int>(fi);
-                    Arm(x, false);
-                    Locate(x,p,s,k);
+                    ArmMember(x,p,s,k,seed);
                     Restore(x,s,k);
                     them.push_back(x);
                 }
@@ -393,8 +392,7 @@ public:
                 x.type = fl.aircraft;
                 x.flight = static_cast<int>(fi);
                 x.striker = true;
-                Arm(x, false);
-                Locate(x,p,s,k);
+                ArmMember(x,p,s,k,seed);
                 Restore(x,s,k);
                 const AircraftType* a = d_->faction.Aircraft(fl.aircraft);
                 x.low = fl.profile == Profile::Low || (a != nullptr && a->helicopter);
@@ -518,17 +516,22 @@ private:
         double missile_speed=0.;
         std::size_t last_round=0;
     };
-    static void Locate(Fighter& x,const Package& p,const AbstractFightSetup& s,int k) {
-        if (s.tails.empty()) return;
-        const auto& fl=p.flights[static_cast<std::size_t>(x.flight)];
-        for (int slot=1;slot<=fl.count;++slot) {
-            if (static_cast<std::size_t>(slot)>fl.members.size()?slot<=fl.lost:fl.members[static_cast<std::size_t>(slot-1)]==2) continue;
-            if (k--!=0) continue;
-            x.slot=slot;
-            x.position=fl.MemberAt(s.fight_h,slot);
-            x.id="raid/"+std::to_string(p.id)+"/"+std::to_string(x.flight+1)+"/member/"+std::to_string(slot);
+    void ArmMember(Fighter& x, const Package& p, const AbstractFightSetup& s, int k, std::uint64_t seed) const {
+        const auto& fl = p.flights[static_cast<std::size_t>(x.flight)];
+        int member = k + 1;
+        for (int slot = 1; slot <= fl.count; ++slot) {
+            if (static_cast<std::size_t>(slot) > fl.members.size() ? slot <= fl.lost : fl.members[static_cast<std::size_t>(slot-1)] == 2) continue;
+            if (k-- != 0) continue;
+            member = slot;
             break;
         }
+        const auto key = "raid/" + std::to_string(p.id) + "/" + std::to_string(x.flight+1) + "/member/" + std::to_string(member);
+        if (!s.tails.empty()) {
+            x.slot = member;
+            x.position = fl.MemberAt(s.fight_h,member);
+            x.id = key;
+        }
+        Arm(x, false, x.type, SparrowDraw(s.remaining || !x.id.empty() ? s.fit_seed : seed, key));
     }
     static void Restore(Fighter& x,const AbstractFightSetup& s,int k) {
         if (!s.remaining) return;
@@ -560,8 +563,8 @@ private:
     }
 
     bool Armed(const std::string& type, bool allied) const { return !ac_->LoadOutFor(type, d_->theatre.year, allied).Empty(); }
-    void Arm(Fighter& x, bool allied, const std::string& fit = {}) const {
-        const LoadOut lo = ac_->LoadOutFor(fit.empty() ? x.type : fit, d_->theatre.year, allied);
+    void Arm(Fighter& x, bool allied, const std::string& fit, double draw = 0.5) const {
+        const LoadOut lo = ac_->LoadOutFor(fit, d_->theatre.year, allied, draw);
         x.aams = lo.aams;
         x.gun = lo.gun;
     }
