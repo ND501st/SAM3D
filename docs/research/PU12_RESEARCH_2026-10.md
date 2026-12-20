@@ -350,8 +350,9 @@ channels for up to 48 h; in 1985 the written record (`simcore/radio_journal.hpp`
    marker is (an IFF key or lamp?).
 8. The NVA's own PU-12 regulations (A 259/1/408-413, A 372/1/412, `rwd_mb3`) and the *Auskunftsbuch der
    Truppenluftabwehr 1985*: to ask the Bundesarchiv (DVW 1-DRUCK) whether it holds them.
-9. Petukhov and Shestov's history (`petukhov_shestov_1998`), pp. 177-178 and 263-265 on the PU-12 and PU-12M, p. 272
-   on the M6: to acquire. No scan found online (21 Dec 2026).
+9. Petukhov and Shestov's history (`petukhov_shestov_1998`), part 1, pp. 177-178 and 263-264 on the PU-12 and PU-12M,
+   pp. 265 and 272 on the M6: to acquire. Both parts are in the Russian State Library and the State Public Historical
+   Library, Moscow, not digitised; online only its preface and chapter 4, neither on the PU-12 (21 Dec 2026).
 10. Where a 1985 PU-12M's heights came from with a 2D radar cabled to it: a height finder's telephone, as the patent
     has for the M6, or only the regiment's telecode and the air-picture net. And which index is right, 9С482М (the
     patent, `armforc_pu12`, `pu12m7_page`) or `rwd_mb3`'s 9S486.
