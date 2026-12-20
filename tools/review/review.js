@@ -398,6 +398,20 @@ function freightPosition(a,b,t){
 function sample(o,t=now){
   if(!o)return;
   const n=upper(o.states,t), s=o.states[n-1], b=o.states[n];
+  // A filed route can diverge kilometres from the aircraft in flight.
+  // Follow the first live recorded member, retaining parent state and identity.
+  if(s&&o.members&&!knownView()&&airborne(o,s)){
+    for(const id of o.members){
+      const member=log.objects.get(id);
+      if(!member?.slot||member.shared)continue;
+      const at=sample(member,t);
+      if(!airborne(member,at))continue;
+      const p=s.slice();
+      for(let k=3;k<=5;k++)p[k]=at[k];
+      p.yaw=at.yaw;p.motionTime=at.motionTime;p.motionEnd=at.motionEnd;p.leadId=id;
+      return p;
+    }
+  }
   // Motion is objective telemetry. Never substitute it for an observer's plot.
   if(s&&o.motion&&!knownView()&&airborne(o,s)){
     const j=upper(o.motion,t), a=o.motion[j-1], next=o.motion[j];
@@ -1310,6 +1324,18 @@ function drawMap(){
       c.fillStyle='#92a8b1';c.fillRect(X(x)-1,Y(y)-1,3,3);
     }
   }
+  // Expand real tracks at tactical scale or when a flight has separated.
+  // Never expand an observer plot into the objective roster.
+  const splitFlights=new Set();
+  if(!knownView())for(const flight of log.objects.values()){
+    if(!flight.members)continue;
+    const pos=sample(flight);
+    if(!pos?.leadId)continue;
+    if(dense||flight.members.some(id=>{
+      const member=log.objects.get(id), at=sample(member);
+      return airborne(member,at)&&Math.hypot(at[3]-pos[3],at[4]-pos[4])*z>20;
+    }))splitFlights.add(flight.id);
+  }
   for(const o of log.objects.values()){
     if(o.id.startsWith('gv/')&&isOn('group')&&zoom<12&&o.id!==selected&&o.id!==pinned&&
        o.parent!==selected&&log.objects.get(o.parent)?.parent!==selected)continue;
@@ -1319,7 +1345,7 @@ function drawMap(){
     const formation=log.objects.get(selected);
     const engagedMember=o.slot&&!knownView()&&recording.byWeapon.get(o.id)?.some(p=>
       p.family==='AAM'&&p.start<=now&&p.stop+25000>=now&&pathVisible(p)&&[p.target,p.source].includes(selected));
-    const expandedFlight=o.slot&&(engagedMember||o.parent===selected||formation?.parent===o.parent&&formation.slot);
+    const expandedFlight=o.slot&&(splitFlights.has(o.parent)||engagedMember||o.parent===selected||formation?.parent===o.parent&&formation.slot);
     const last=o.slot&&o.states.at(-1);
     if(o.slot&&!expandedFlight&&o.id!==pinned&&(!last||!isDead(last)||last[1]>now))continue;
     const s=sample(o);
@@ -1327,7 +1353,7 @@ function drawMap(){
     if(s[6]==='Raid report'&&now-s[1]>H&&o.id!==selected)continue;
     const chosen=o.id===selected;
     if(o.slot&&o.shared&&!chosen&&!isDead(s))continue;
-    if(o.members&&isDead(s)&&!chosen)continue;
+    if(o.members&&(splitFlights.has(o.id)||isDead(s)&&!chosen))continue;
     if(o.members&&!o.members.some(id=>log.objects.get(id)?.shared)&&
        (chosen||formation?.slot&&formation.parent===o.id))continue;
     const part=o.layer==='equipment';
@@ -1365,7 +1391,8 @@ function drawMap(){
     if(isOn('trails')&&!(chosen&&navigationAt(o))&&k!=='freight'&&!(k==='missiles'&&o.path&&!knownView())&&(chosen||s[10]&&!isDead(s))){
       const age=log.scene?60000:chosen?12*H:H;
       c.strokeStyle=color(o)+(chosen?'dc':'7f');c.lineWidth=chosen?2:1.2;c.beginPath();
-      const trail=o.motion&&!knownView()&&airborne(o,s)?o.motion:o.states;
+      const track=s.leadId?log.objects.get(s.leadId):o;
+      const trail=track.motion&&!knownView()&&airborne(o,s)?track.motion:o.states;
       const stop=trail===o.states?i:upper(trail,now);
       for(let j=Math.max(0,stop-800);j<stop;j++){
         const p=trail[j];
@@ -1391,7 +1418,7 @@ function drawMap(){
     hits.push({x,y,o,s,cluster});
     if(cluster?.count>1)tag(x+7,y-4,'×'+cluster.count,gold,11);
     if(isOn('names')&&(chosen||o.slot&&!isDead(s)||o.id===perspective||o.id===pinned||k==='equipment'||dense&&(!o.id.startsWith('gv/')||zoom>90)||k==='fleet'&&!isDead(s)&&!['Ready','Recovery','Servicing','Refuel','Repair','Rearm'].includes(s[6])||k==='fields'||k==='localAir'||k==='air'&&zoom>1.3||k==='formations'||log.scene)){
-      let label=o.slot&&!engagedMember&&!chosen&&!isDead(s)?'#'+o.slot:o.name;
+      let label=o.slot&&!splitFlights.has(o.parent)&&!engagedMember&&!chosen&&!isDead(s)?'#'+o.slot:o.name;
       if(k==='fleet'&&!isDead(s)&&!['Ready','Servicing'].includes(s[6]))
         label+=' · '+s[6]+(/Assigned leg|Strategic estimate/.test(s[8])||!s[10]&&s[6]==='Intercept'?' (abstract)':'');
       if(airAsset(o)&&!knownView()&&s[5]>0&&!isDead(s)&&(chosen||engagedMember||zoom>8)){

@@ -25,6 +25,48 @@ inline Vec3 PatrolTrack(double metres,Vec3 axis,double leg) {
     return axis*(back?-x:x)+side*(back?2.*radius-y:y);
 }
 
+// The front moves. Routine patrols must also fit the fixed national outline.
+// The orbit starts at the middle of one straight leg, not at its centre.
+struct PatrolOrbit {
+    Vec3 axis;
+    double leg=0.;
+    bool Fits(const std::vector<MapPoint>& border,Vec3 gate) const {
+        if (border.size()<3) return true;
+        const bool circle=leg<=0.;
+        const auto centre=gate+(circle?Vec3{0.,9000.,0.}:Vec3{-axis.y,axis.x,0.}*5200.);
+        // Check the spine of the stadium. One kilometre extra covers half
+        // the sample spacing, with 4 km for the wing and joining turns.
+        const double clearance=(circle?9000.:5200.)+5000.;
+        const int steps=std::max(1,static_cast<int>(std::ceil(leg/2000.)));
+        for (int i=0;i<=steps;++i) {
+            const auto at=centre+axis*(leg*(double(i)/steps-.5));
+            if (!mapgeo::InPolygon(border,at.x,at.y) ||
+                mapgeo::DistToLine(border,at.x,at.y,clearance)<clearance ||
+                mapgeo::DistToSegment(at.x,at.y,border.front().east_m,border.front().north_m,
+                                     border.back().east_m,border.back().north_m)<clearance) return false;
+        }
+        return true;
+    }
+    bool Site(const std::vector<MapPoint>& border,Vec3 inward,Vec3& gate) const {
+        if (Fits(border,gate)) return true;
+        // Prefer a small shift inland before trying either neighbouring sector.
+        const Vec3 along{inward.y,-inward.x,0.};
+        for (int i=1;i<=24;++i) {
+            for (int j=0;j<=2*i;++j) {
+                const int lateral=(j+1)/2*(j%2?1:-1);
+                const auto candidate=gate+(inward*double(i-std::abs(lateral))+along*double(lateral))*5000.;
+                if (Fits(border,candidate)) {gate=candidate;return true;}
+            }
+        }
+        return false;
+    }
+};
+inline PatrolOrbit PatrolShape(Vec3 inward,double angle,double scale,double width,bool racetrack) {
+    if (!racetrack) return {};
+    const auto ca=std::cos(angle),sa=std::sin(angle);
+    return {{ca*inward.y+sa*inward.x,sa*inward.y-ca*inward.x,0.},std::clamp(.52*scale*width,18000.,46000.)};
+}
+
 // RP-21 display sector, MiG-21 Online, Funkmessvisier. Other sets
 // retain the generic campaign sector. Aircraft heading is horizontal.
 inline bool InSearchSector(const std::string& type,const Vec3& nose,const Vec3& delta) {
@@ -149,7 +191,7 @@ class CampaignFlights {
         double last_plot = -1., last_observed = -1.;
         int sector = -1;
         bool wing = false;
-        double patrol_angle=0.,patrol_scale=1.;
+        PatrolOrbit orbit;
         std::string last;
     };
     FlightVoice voice_;
@@ -485,8 +527,8 @@ class CampaignFlights {
                 }
                 continue;
             }
-            if (f.raid<0 && f.local_h>=0. && h-f.local_h>60./3600. && f.phase==Phase::Out) {
-                f.local_h=-1.;f.goal=f.station;
+            if (f.raid<0 && f.local_h>=0. && h-f.local_h>60./3600. && (f.phase==Phase::Out || f.phase==Phase::Hold)) {
+                f.local_h=-1.;f.goal=f.station;f.phase=Phase::Out;f.via=false;
                 Emit(sink,entry.first,rear.fleet_[entry.first],f,h,"Resume","Unconfirmed cue expired");
             }
             if (f.raid>=0 && !plots_.count(f.raid) && h-f.last_plot>120./3600.) {
@@ -555,6 +597,21 @@ class CampaignFlights {
         auto watch=Rng(seed).Fork(Fnv1a("watch/"+std::to_string(tick_)));
         const auto launch=[&](Task task,int sector,Vec3 goal,bool alert=false) {
             const bool pair=task!=Task::Tanker;
+            Vec3 stationGate=goal;
+            PatrolOrbit shape;
+            if (task==Task::Patrol && sector>=0 && static_cast<std::size_t>(sector)<line.SectorCount()) {
+                const auto& band=line.Sector(static_cast<std::size_t>(sector));
+                const auto inward=line.InwardNormal(.5*(band.from_m+band.to_m));
+                shape=PatrolShape(inward,patrolAngle,patrolScale,band.to_m-band.from_m,reactive_);
+                // A scramble point expires with its contact. Preserve a separate
+                // home station even when the initial intercept is abroad.
+                if (alert) {
+                    stationGate=SectorPoint(line,pic,static_cast<std::size_t>(sector))+inward*25000.;
+                    stationGate.z=std::clamp(goal.z,1500.,5500.);
+                }
+                if (d.country && !shape.Site(d.country->Def().outline,inward,stationGate)) return false;
+                if (!alert) goal=stationGate;
+            }
             std::vector<std::size_t> best;
             double distance=1e20;
             std::map<std::string,int> roster;
@@ -600,7 +657,10 @@ class CampaignFlights {
                 f.sector=sector; f.wing=i!=best.front(); f.lead=Tail(best.front());
                 if (f.wing) f.goal.y+=350.;
                 f.station=f.goal;
-                if (task==Task::Patrol) {f.patrol_angle=patrolAngle;f.patrol_scale=patrolScale;}
+                if (task==Task::Patrol) {
+                    f.orbit=shape;f.station=stationGate;
+                    if (f.wing) f.station.y+=350.;
+                }
                 f.direction=f.goal-f.pos;
                 f.direction.z=0.;
                 if (d.reactive_flights && (task==Task::Patrol || d.recurrent_air)) {
@@ -1406,13 +1466,8 @@ public:
                 } else if (orbit) {
                     const double radius=f.task==Task::Tanker?6000.:9000.;
                     const double angle=(age+12.)*speed/radius;
-                    if (reactive_ && f.phase==Phase::Hold && f.task==Task::Patrol && f.sector>=0 &&
-                        static_cast<std::size_t>(f.sector)<line.SectorCount()) {
-                        const auto& sector=line.Sector(static_cast<std::size_t>(f.sector));
-                        const auto n=line.InwardNormal(.5*(sector.from_m+sector.to_m));
-                        const auto ca=std::cos(f.patrol_angle),sa=std::sin(f.patrol_angle);
-                        const Vec3 axis{ca*n.y+sa*n.x,sa*n.y-ca*n.x,0.};
-                        f.pos=f.goal+PatrolTrack((age+12.)*speed,axis,std::clamp(.52*f.patrol_scale*(sector.to_m-sector.from_m),18000.,46000.));
+                    if (f.phase==Phase::Hold && f.task==Task::Patrol && f.orbit.leg>0.) {
+                        f.pos=f.station+PatrolTrack((age+12.)*speed,f.orbit.axis,f.orbit.leg);
                     } else f.pos=f.goal+Vec3{radius*std::sin(angle),radius*(1.-std::cos(angle)),0.};
                     order(f.phase==Phase::Combat?"Engagement · hold":"On station · orbit",f.pos);
                     f.pos=FlightNavigator::Step(previous,f.direction,f.pos,seconds*speed,seconds);
@@ -1432,9 +1487,11 @@ public:
                     const bool returning=f.phase==Phase::Home;
                     if (f.raid>=0 && !returning) f.via=false;
                     else if (Dist2d(assigned,f.planned)>100.) f.Course(terrain_,assigned,a.Rotary()?250.:std::max(700.,previous.z));
+                    const bool stationLeg=f.task==Task::Patrol && !returning && Dist2d(assigned,f.station)<=1.;
+                    if (stationLeg && f.via && d.country && !d.country->Inside(f.fix.x,f.fix.y)) f.via=false;
                     const auto dest=f.via?f.fix:assigned;
                     order(f.via?(returning?"Recover via ":"Proceed via ")+f.feature:
-                          returning?"Recover · assigned airfield":f.searching?"Search · estimated course":
+                          returning?"Recover · assigned airfield":stationLeg && f.raid>=0?"Regroup · home patrol":f.searching?"Search · estimated course":
                           f.pursuit.Fresh(h)?"Pursue · pilot fix":f.raid>=0?"Intercept · current estimate":
                           f.wing?"Regroup · assigned station":"Proceed · assignment",dest);
                     const double distance=Dist2d(f.pos,dest);
@@ -1463,7 +1520,13 @@ public:
                             }
                             it=active_.erase(it);continue;
                         }
-                        if (f.task==Task::Patrol || f.task==Task::Tanker) {
+                        if (f.task==Task::Patrol && Dist2d(f.pos,f.station)>1.) {
+                            // Never turn a transient report or intercept into a CAP orbit.
+                            // A fresh vector can still interrupt the flight back.
+                            f.goal=f.station;f.phase=Phase::Out;f.since=h;f.via=false;
+                            f.local_h=-1.;f.searching=false;
+                            if (sink) sink->AirDecision(h,Tail(i),f.pos,"Resume patrol","Intercept point reached · rejoin home station");
+                        } else if (f.task==Task::Patrol || f.task==Task::Tanker) {
                             f.phase=Phase::Hold;f.since=h;f.goal=f.pos;
                         } else {
                             if (f.task==Task::Close) {

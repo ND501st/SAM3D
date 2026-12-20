@@ -53,6 +53,15 @@ const {pathToFileURL}=require('node:url');
            if(!$('summary').querySelector('.readiness')?.textContent.includes(choice[5]))
              throw Error('Missing fighter decision '+choice[3]);
          }
+         if(recording.fingerprint==='998f0820'){
+           seek(7405728,true);inspect('tail/11',null,false);
+           follow=false;cx=-129719.84;cy=48918.43;z=.01878593;fitZoom=.002254;drawMap();
+           const id='raid/19/2', rendered=new Set(hits.map(h=>h.o?.id));
+           if(rendered.has(id)||![1,2].every(n=>rendered.has(id+'/member/'+n)))
+             throw Error('Coyote 21 hidden at tactical zoom');
+           const group=sample(log.objects.get(id));
+           if(Math.abs(group[4]-53359.74)>1)throw Error('Flight marker still on filed route');
+         }
          changeView(origin);
          if(!log.sensors.length||log.sensors.some(t=>t.observer!==origin))throw Error('Mixed tactical returns');
          changeView('');

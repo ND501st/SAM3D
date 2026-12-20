@@ -135,6 +135,24 @@ SC_TEST("review: equipment follows road bends in stable order and disperses at b
     SC_EXPECT_NEAR((m.MemberAt(2.,3,5)-UnitMove::Slot(m.to,3)).Length(),0.,1.e-6);
     SC_EXPECT((m.MemberAt(2.,3,5)-m.MemberAt(2.,2,5)).Length()>10.);
 }
+SC_TEST("review: CAP placement checks the whole orbit against a concave border") {
+    const std::vector<MapPoint> border{{-80000.,-90000.},{80000.,-90000.},{80000.,90000.},
+        {0.,90000.},{0.,10000.},{-80000.,10000.},{-80000.,-90000.}};
+    const Vec3 inward{1.,0.,0.};
+    for (const bool racetrack:{true,false}) {
+        auto shape=PatrolShape(inward,.5,1.,80000.,racetrack);
+        Vec3 gate{-3000.,5000.,4000.};
+        SC_EXPECT(!shape.Fits(border,gate));
+        SC_EXPECT(shape.Site(border,inward,gate));
+        SC_EXPECT(shape.Fits(border,gate) && gate.z==4000.);
+        const auto safe=gate;
+        SC_EXPECT(shape.Site(border,inward,gate) && Dist2d(safe,gate)==0.);
+        if (racetrack) for (double m=0.;m<130000.;m+=250.) {
+            const auto point=gate+PatrolTrack(m,shape.axis,shape.leg);
+            SC_EXPECT(mapgeo::InPolygon(border,point.x,point.y+350.));
+        }
+    }
+}
 SC_TEST("review: CAP racetrack has continuous joins, long straight legs and closes") {
     const Vec3 axis{0.,1.,0.};
     const double lap=2.*(36000.+5200.*3.141592653589793);
