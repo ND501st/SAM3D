@@ -28,6 +28,13 @@ const {pathToFileURL}=require('node:url');
            const id=e[10]==='ARM'?e[6]:e[3];
            if(!recording.mountActions.get(id)?.includes(e))throw Error('Unlinked mount '+id);
          }
+         const rounds=firing.filter(e=>e[12]?.[9]?.startsWith('surface/'));
+         for(const e of rounds)if(!e.path?.finish||!e.path.points)throw Error('Incomplete surface track '+e[12][9]);
+         if(rounds.length){
+           const order=log.events.find(e=>e[4]==='Projected intercept');
+           if(!order||!recording.vectorOrders.get(order[3])?.includes(order))throw Error('Missing projected vector');
+           seek(order[1],true);inspect(order[3],order,false);drawMap();
+         }
          changeView(origin);
          if(!log.sensors.length||log.sensors.some(t=>t.observer!==origin))throw Error('Mixed tactical returns');
          changeView('');

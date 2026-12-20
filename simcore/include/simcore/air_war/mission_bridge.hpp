@@ -376,10 +376,6 @@ public:
                 a.release_enu = aim;
                 a.aim_enu = aim;
             }
-            for (std::size_t j = 0; j < m_.neighbours.size(); ++j) {
-                Pass& ps = passes_[i * m_.neighbours.size() + j];
-                if (ps.inside && !ps.done) ps.rechord = true;
-            }
         }
         return true;
     }
@@ -548,12 +544,12 @@ public:
         Jettisoned(r, flight_released, o);
         o.delivered = delivered_;
         o.hit_nothing = delivered_ && !hit_something_;
+        ReadEmArms(r);
         o.damage = damage_;
         o.radars_killed=killed_sets_;
         o.decoys_hit = decoys_hit_;
         o.destroyed = destroyed_;
         o.missiles_spent = r.Launches();
-        ReadEmArms(r);
         o.arms_fired = arms_fired_ + em_arms_fired_;
         if (emitted_s_ > 0.0) o.AddEmission(m_.own_object, emitted_s_);
         if (launch_seen_) o.fired.push_back(m_.own_object);
@@ -705,23 +701,9 @@ private:
         double release_d = 1e18;  // its distance to its release point over the ground the step before
         double release_fit = std::numeric_limits<double>::quiet_NaN();  // ln(aim ahead / throw) the step before (Releases)
     };
-    // One aircraft's pass through one neighbour's zone: rolled as it enters, the hit (if any) half way through.
     struct Pass {
         std::size_t mount=FireUnit::none;
-        bool inside = false;
-        bool done = false;
-        bool hit = false;
-        double flown_m = 0.0;
-        double hit_at_m = 0.0;
-        bool rechord = false;  // its flight was rerouted inside the zone: the rest of its chord on its new track
-        // The presentation (fx): a missile neighbour's round is shown launched so that its flight ends where the pass is
-        // decided (half way through the zone), however long the pass.
-        bool sam = false;
-        bool sam_launched = false;
-        bool sam_ended = false;
-        double sam_launch_at_m = 0.0;  // flown this far into the zone when it leaves its site
-        double sam_end_at_m = 0.0;     // ... and when it bursts
-        double sam_flight_s = 0.0;
+        double arrival=-1.,next=0.;
     };
     struct NeighbourState {
         int missiles = -1;
@@ -869,75 +851,64 @@ private:
         }
     }
 
+    std::map<std::string,double> channel_ready_;
     void Neighbours(ScenarioRunner& r) {
         ReadNeighbourKills(r);
-        for (std::size_t i = 0; i < m_.aircraft.size(); ++i) {
-            const RaidAircraft& a = m_.aircraft[i];
-            const AircraftState& s = state_[i];
-            if (!s.seen) continue;
-            if (!r.TargetAlive(a.target_id)) {
-                // Gone (shot down by another, or past its last waypoint) with a neighbour's round on its way: the feed
-                // shows that round flying on past where it was and destroying itself.
-                for (std::size_t j = 0; j < m_.neighbours.size(); ++j) {
-                    Pass& ps = passes_[i * m_.neighbours.size() + j];
-                    if (!ps.sam_launched || ps.sam_ended) continue;
-                    ps.sam_ended = true;
-                    FxSamEnd(r, i, j, false);
+        const auto now=r.Time();
+        for (std::size_t j=0;j<m_.neighbours.size();++j) {
+            const auto& nb=m_.neighbours[j];
+            if (r.NeighbourFights(nb.id)) continue;
+            auto& group=r.BindBattery(nb.id,nb.enu,nb.equipment);
+            auto& gear=group.equipment;
+            auto& ns=neighbours_[j];
+            const auto& ad=nb.defence;
+            const bool gun=ad.missiles<0;
+            for (std::size_t i=0;i<m_.aircraft.size();++i) {
+                const auto& a=m_.aircraft[i];
+                auto& ps=passes_[i*m_.neighbours.size()+j];
+                if (!state_[i].seen) continue;
+                if (!r.TargetAlive(a.target_id)) {
+                    if (ps.arrival>=0. && !gun) FxSamEnd(r,i,j,false);
+                    ps.arrival=-1.;continue;
                 }
-                continue;
-            }
-            const Vec3 step = s.last_pos - s.prev_pos;
-            const double step_m = std::hypot(step.x, step.y);
-            for (std::size_t j = 0; j < m_.neighbours.size() && r.TargetAlive(a.target_id); ++j) {
-                const RaidNeighbour& nb = m_.neighbours[j];
-                Pass& ps = passes_[i * m_.neighbours.size() + j];
-                if (ps.done || r.NeighbourFights(nb.id)) continue;
-                auto& group=r.BindBattery(nb.id,nb.enu,nb.equipment);
+                const auto& pos=state_[i].last_pos;
                 const auto* plane=d_->faction.Aircraft(a.aircraft);
-                const bool seen=!nb.defence.radar || r.ScanBattery(group,a.target_id,s.last_pos,plane?plane->rcs_m2:3.,nb.defence.radius_m);
-                if (!ps.inside && !seen) continue;
-                const bool inside = Dist2d(s.last_pos, nb.enu) < nb.defence.radius_m;
-                if (inside && !ps.inside) {
-                    ps.inside = true;
-                    Engage(r, i, j, step, step_m);
-                } else if (ps.inside) {
-                    ps.flown_m += step_m;
-                    if (ps.rechord && inside && step_m > 1.0) {  // rerouted: the hit half way through what it has left
-                        ps.rechord = false;
-                        const Vec3 d = nb.enu - s.last_pos;
-                        const double along = (d.x * step.x + d.y * step.y) / step_m;
-                        const double cross2 = std::max(0.0, d.x * d.x + d.y * d.y - along * along);
-                        const double left = std::max(0.0, along + std::sqrt(std::max(0.0, nb.defence.radius_m * nb.defence.radius_m - cross2)));
-                        if (ps.hit) ps.hit_at_m = ps.flown_m + 0.5 * left;
-                        if (ps.sam) {
-                            ps.sam_end_at_m = ps.hit_at_m > 0.0 ? ps.hit_at_m : ps.flown_m + 0.5 * left;
-                            ps.sam_launch_at_m = std::max(ps.flown_m, ps.sam_launch_at_m);
-                        }
-                    }
-                }
-                if (!ps.inside || ps.done) continue;
-                FxPass(r, i, j, inside);  // the feed: its missile leaving the site, and bursting where the pass is decided
-                // The hit, half way through the zone, or as it leaves if it turned away sooner.
-                if (ps.hit && (ps.flown_m >= ps.hit_at_m || !inside)) {
-                    ps.done = true;
-                    // An IR missile (no radar, rounds: a Strela's or a MANPADS') taken by its flares, out in time (B4).
-                    const std::uint64_t shot = (static_cast<std::uint64_t>(j) << 32) ^ (0x5EED0000ull + static_cast<std::uint64_t>(i));
-                    if (!nb.defence.radar && nb.defence.missiles >= 0 && r.FlaresDecoy(a.target_id, shot)) {
-                        notes_.push_back(a.target_id + "'s flares decoy the missile from " + nb.name);
-                        continue;
-                    }
-                    // With damage states (roadmap R1, B4) its kill is drawn into destroyed or heavily damaged: a damaged
-                    // one flies on and may crash later (its credit read from the log in Finish).
-                    const bool down = r.DamageStates() ? r.MissileDamage(a.target_id, true, 0.0, nb.name) : r.DestroyTarget(a.target_id, nb.name);
-                    if (!down && r.DamageStates() && r.TargetAlive(a.target_id)) notes_.push_back(a.target_id + " damaged by " + nb.name);
-                    if (down) {
-                        kill_by_[i] = nb.id;
-                        notes_.push_back(a.target_id + " shot down by " + nb.name);
-                        r.RegimentTellsDestroyed(a.target_id, nb.name, kRegimentTellsS);
-                    }
+                const bool seen=!ad.radar || r.ScanBattery(group,a.target_id,pos,plane?plane->rcs_m2:3.,ad.radius_m);
+                if (ps.arrival>=0.) {
+                    if (now<ps.arrival) continue;
+                    const auto rx=gear.Director(ps.mount);
+                    const auto fix=group.picture.find({rx,a.target_id});
+                    const bool held=!ad.radar || !gear.Detailed() || (gear.Operational() &&
+                        fix!=group.picture.end() && now-fix->second.time<=12.);
+                    const auto shot=static_cast<std::uint64_t>(ps.arrival*1000.)+j*1000003ull+i;
+                    ps.arrival=-1.;
+                    const auto chance=ad.lethality*nb.function*(gun?.35:.85)*(1.-Clamp01(a.evasion))*
+                        (ad.radar?1.-NeighbourInterference(r,i,nb):1.);
+                    const bool hit=held && rng_.Chance(Clamp01(chance)) &&
+                        (ad.radar || gun || !r.FlaresDecoy(a.target_id,shot));
+                    if (!gun) FxSamEnd(r,i,j,hit);
+                    if (!hit) continue;
+                    const bool down=r.DamageStates()?r.MissileDamage(a.target_id,true,0.,nb.name):r.DestroyTarget(a.target_id,nb.name);
+                    if (down) {kill_by_[i]=nb.id;r.RegimentTellsDestroyed(a.target_id,nb.name,kRegimentTellsS);}
                     continue;
                 }
-                if (!inside) ps.done = true;
+                if (now<ps.next || !seen || nb.function<=.05 || !gear.Ready(ns.missiles) ||
+                    (ad.max_target_mps>0. && a.speed_mps>ad.max_target_mps) ||
+                    (a.profile==Profile::Low?!ad.low_cover:!ad.medium_cover)) continue;
+                const auto mount=gear.NextMount();
+                const auto rx=gear.Director(mount);
+                const auto channel=group.Id(nb.id,rx==FireUnit::none?mount:rx);
+                const double distance=(pos-group.At(mount)).Length();
+                if (distance>ad.radius_m || now<channel_ready_[channel]) continue;
+                ps.mount=mount;
+                const double duration=gun?1.5:std::max(.1,distance/700.);
+                ps.arrival=now+duration;
+                ps.next=channel_ready_[channel]=now+std::max(duration,gun?6.:16.);
+                if (ad.radar) {ns.emitted_s+=duration;group.emissions[channel]+=duration;}
+                ns.fired=true;
+                Spend(ns,gear,1);
+                if (gun) FxGunPass(r,i,j,duration);
+                else FxSamLaunch(r,i,j,duration);
             }
         }
     }
@@ -969,94 +940,6 @@ private:
         return m_.jam * std::max(search.Result(type->rcs_m2).loss, track.Result(type->rcs_m2).loss);
     }
 
-    void Engage(ScenarioRunner& r, std::size_t i, std::size_t j, const Vec3& step, double step_m) {
-        const TuningTable& tune = d_->tuning;
-        const RaidAircraft& a = m_.aircraft[i];
-        const RaidNeighbour& nb = m_.neighbours[j];
-        NeighbourState& ns = neighbours_[j];
-        Pass& ps = passes_[i * m_.neighbours.size() + j];
-        if (nb.function <= 0.05 || ns.missiles == 0) return;
-        if (nb.defence.max_target_mps > 0.0 && a.speed_mps > nb.defence.max_target_mps) return;  // too fast for it
-        // The chord it will fly through the zone on its present heading.
-        const double radius = nb.defence.radius_m;
-        double chord = radius;
-        if (step_m > 1.0) {
-            const Vec3 d = state_[i].last_pos - nb.enu;
-            const double along = (d.x * step.x + d.y * step.y) / step_m;
-            const double cross2 = std::max(0.0, d.x * d.x + d.y * d.y - along * along);
-            chord = 2.0 * std::sqrt(std::max(0.0, radius * radius - cross2));
-        }
-        // The route planner's routes turn inside a zone (route.mode 1): the pass is what is left of its planned route
-        // inside the zone from here, to where the route leaves it.
-        if (tune.Get("route.mode") >= 1.0) {
-            const int wid = r.TargetWorldId(a.target_id);
-            const Aircraft* ac = wid >= 0 ? r.GetWorld().FindAircraft(wid) : nullptr;
-            if (ac != nullptr && ac->next_waypoint < ac->waypoints.size()) {
-                double planned = 0.0;
-                Vec3 from = state_[i].last_pos;
-                for (std::size_t k = ac->next_waypoint; k < ac->waypoints.size(); ++k) {
-                    const Vec3& to = ac->waypoints[k];
-                    planned += ChordInCircle2d(from, to, nb.enu, radius);
-                    if (planned > 0.0 && Dist2d(to, nb.enu) >= radius) break;
-                    from = to;
-                }
-                if (planned > 0.0) chord = std::min(planned, 2.0 * radius);
-            }
-        }
-
-        const bool radar = nb.defence.radar;
-        auto& group=r.BindBattery(nb.id,nb.enu,nb.equipment);
-        auto& gear=group.equipment;
-        if (!gear.Ready(ns.missiles)) return;
-        ps.mount=gear.NextMount();
-        const auto rx=gear.Director(ps.mount);
-        if (radar) {
-            const double duration=chord/250.+30.;
-            ns.emitted_s+=duration;
-            group.emissions[group.Id(nb.id,rx)]+=duration;
-        }
-        ns.fired = true;
-        if (a.drone) {
-            // A decoy draws fire: the defence wastes rounds on it and shows itself.
-            const int before = ns.spent;
-            Spend(ns,gear,1 + rng_.Index(2));
-            const bool shot = rng_.Chance(0.6);
-            FxDecoyFire(r, i, j, ns.spent - before, chord, shot);
-            if (shot) r.DestroyTarget(a.target_id, nb.name);  // drones are meant to be lost: never a loss
-            ps.done = true;
-            return;
-        }
-        // Its fire channels: how many of this flight it can take on in their pass.
-        std::size_t e = 0;
-        while (e < ns.engaged.size() && ns.engaged[e].first != a.flight) ++e;
-        if (e == ns.engaged.size()) ns.engaged.push_back({a.flight, 0});
-        int& engaged = ns.engaged[e].second;
-        if (EngagedAircraft(nb.defence.channels, nb.function, engaged + 1) <= engaged) return;
-        ++engaged;
-        double env = nb.function;
-        if (!radar && m_.night) env *= tune.Get("attrition.night");
-        if (!radar && m_.poor_weather) env *= tune.Get("attrition.poor_weather");
-        const double k = PassKillChance(nb.defence.lethality, chord, radius, a.profile, a.helicopter, nb.defence.low_cover,
-                                        nb.defence.medium_cover, radar, radar ? m_.sead_supp : 0.0, radar ? NeighbourInterference(r, i, nb) : 0.0, env,
-                                        Clamp01(a.evasion + 0.3 * (m_.airmanship - 0.5)), tune);
-        if (k <= 0.0) return;
-        Spend(ns,gear,1);
-        if (rng_.Chance(k)) {
-            ps.hit = true;
-            ps.hit_at_m = 0.5 * chord;
-        }
-        // The feed: guns fire through the pass; a missile is shown leaving its site in time to burst half way through.
-        const double speed = FxSpeed(r, a);
-        if (nb.defence.missiles < 0) {
-            FxGunPass(r, i, j, chord / speed);
-        } else {
-            ps.sam = true;
-            ps.sam_end_at_m = 0.5 * chord;
-            ps.sam_flight_s = std::min(ps.sam_end_at_m / speed, kFxSamFlightS);
-            ps.sam_launch_at_m = std::max(0.0, ps.sam_end_at_m - ps.sam_flight_s * speed);
-        }
-    }
-
     static void Spend(NeighbourState& ns,FireUnit& gear,int n) {
         const int before=ns.missiles;
         gear.BatteryVolley(n,ns.missiles);
@@ -1070,6 +953,44 @@ private:
         const std::vector<EmSensorLink::ArmResult>& res = r.ArmResults();
         for (; em_arms_read_ < res.size(); ++em_arms_read_) {
             const EmSensorLink::ArmResult& a = res[em_arms_read_];
+            if (a.hit && a.hit_what.compare(0,7,"Site b:")==0) {
+                const auto vehicle=a.hit_what.substr(7);
+                if (std::find(destroyed_.begin(),destroyed_.end(),vehicle)==destroyed_.end()) {
+                    destroyed_.push_back(vehicle);
+                    AddDamage(m_.own_object,.2);
+                }
+                continue;
+            }
+            if (a.hit && a.hit_what.compare(0,7,"Site n:")==0) {
+                const auto call=a.hit_what.substr(7);
+                for (auto& nb:m_.neighbours) {
+                    auto& gear=nb.equipment;
+                    std::size_t slot=0;
+                    for (std::size_t k=0;k<gear.parts.size();++k) {
+                        const auto& part=gear.parts[k];
+                        if (part.role!="telar" || call!=nb.id+"/"+std::to_string(++slot) || part.disabled) continue;
+                        const double loss=nb.function/std::max(1,static_cast<int>(gear.Working()));
+                        killed_sets_.push_back(part.id);
+                        gear.Hit(k);
+                        AddDamage(nb.id,loss);
+                        nb.function-=loss;
+                        break;
+                    }
+                }
+                continue;
+            }
+            if (a.hit && a.hit_what.compare(0,11,"Site mount:")==0) {
+                const auto id=a.hit_what.substr(11);
+                if (std::find(killed_sets_.begin(),killed_sets_.end(),id)!=killed_sets_.end()) continue;
+                killed_sets_.push_back(id);
+                const auto parent=id.substr(0,id.find('/'));
+                for (auto& nb:m_.neighbours) if (nb.id==parent) {
+                    const auto& eq=r.LiveBatteries().at(parent).equipment;
+                    const double loss=eq.Operational()?nb.function/(eq.Working()+1.):nb.function;
+                    AddDamage(parent,loss);nb.function-=loss;
+                }
+                continue;
+            }
             if (a.hit && a.hit_what == "unit") {
                 radar_killed_ = true;
                 unit_destroyed_ = true;
@@ -1716,37 +1637,6 @@ private:
     }
     // As the pass goes on: the round leaves its site when the aircraft is far enough in, and bursts at the hit (the
     // hit itself is the bridge's: Neighbours), or where a hit would have been for a miss, or as the aircraft leaves.
-    void FxPass(ScenarioRunner& r, std::size_t i, std::size_t j, bool inside) {
-        if (!r.FxOn()) return;
-        Pass& ps = passes_[i * m_.neighbours.size() + j];
-        if (!ps.sam || ps.sam_ended) return;
-        if (!ps.sam_launched && (ps.flown_m >= ps.sam_launch_at_m - 1e-9 || !inside)) {
-            ps.sam_launched = true;
-            FxSamLaunch(r, i, j, inside ? ps.sam_flight_s : 0.0);
-        }
-        if (!ps.sam_launched) return;
-        const double end_m = ps.hit ? ps.hit_at_m : ps.sam_end_at_m;
-        if (ps.flown_m >= end_m - 1e-9 || !inside) {
-            ps.sam_ended = true;
-            FxSamEnd(r, i, j, ps.hit);
-        }
-    }
-    // A decoy draws fire: the guns' pass, or `missiles` rounds launched and bursting at once (the first on it if it goes down).
-    void FxDecoyFire(ScenarioRunner& r, std::size_t i, std::size_t j, int missiles, double chord, bool down) {
-        if (!r.FxOn()) return;
-        const RaidNeighbour& nb = m_.neighbours[j];
-        if (nb.defence.missiles < 0) {
-            FxGunPass(r, i, j, chord / FxSpeed(r, m_.aircraft[i]));
-            return;
-        }
-        for (int k = 0; k < missiles; ++k) {
-            auto& ps=passes_[i*m_.neighbours.size()+j];
-            const auto& shots=r.LiveBatteries().at(nb.id).equipment.salvo;
-            if (static_cast<std::size_t>(k)<shots.size()) ps.mount=shots[static_cast<std::size_t>(k)];
-            FxSamLaunch(r, i, j, 0.0);
-            FxSamEnd(r, i, j, down && k == 0);
-        }
-    }
 };
 
 }  // namespace airwar

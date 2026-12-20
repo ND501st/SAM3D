@@ -1,10 +1,42 @@
 #include "Engine/Engine.h"
+#include "Misc/FileHelper.h"
+#include "simcore/scenario_runner.hpp"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 #include "SimAirCampaignSubsystem.h"
 #include "SimWorldSubsystem.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSimClockArmTest, "SAM3D.AirWar.EmitterDrill",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSimClockArmTest::RunTest(const FString&)
+{
+    const FString Root = USimAirCampaignSubsystem::DataDirectory();
+    FString Json;
+    if (!TestTrue(TEXT("ARM drill file"), FFileHelper::LoadFileToString(Json, *(Root / TEXT("scenarios/osa_arm_drill.json"))))) return false;
+    simcore::ScenarioDef Scenario;
+    simcore::ConsoleData Console;
+    std::string Problem;
+    if (!simcore::LoadScenario(TCHAR_TO_UTF8(*Json), TCHAR_TO_UTF8(*Root), Scenario, Console, &Problem))
+    {
+        AddError(UTF8_TO_TCHAR(Problem.c_str()));
+        return false;
+    }
+    Scenario.seed = 6;
+    auto Drill = std::make_unique<simcore::ScenarioRunner>(std::move(Scenario), std::move(Console));
+    Drill->RunToEnd(.1, 1200.);
+    AddInfo(FString::Printf(TEXT("ARM drill launched %d, resolved %d"), Drill->ArmsFired(), static_cast<int32>(Drill->ArmResults().size())));
+    TestTrue(TEXT("Native seeker completed a flight"), !Drill->ArmResults().empty());
+    for (const auto& Hit : Drill->ArmResults())
+    {
+        TestTrue(TEXT("Finite burst position"), FMath::IsFinite(Hit.burst_point.Length()));
+        TestTrue(TEXT("Attributed hit"), !Hit.hit || !Hit.hit_what.empty());
+    }
+    return true;
+}
+
 
 // The air war (docs/air_war/, roadmap A10): a campaign's raid reaches Unreal as a scenario file the world subsystem plays
 // like any mission, and the level options name the raid and the seat.

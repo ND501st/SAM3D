@@ -223,6 +223,25 @@ SC_TEST("review: pending weapons survive flight exit and stop at the impact boun
     SC_EXPECT(!run.Done(p));
 }
 
+SC_TEST("controller: project only fresh observations, retain the reported point") {
+    command::SectorReport first,latest;
+    first.raid=latest.raid=1;
+    latest.pos={6000.,0.,0.};latest.observed=30./3600.;
+    latest.UpdateMotion(first);
+    SC_EXPECT(latest.Project({},40./3600.,300.,0.).x>latest.pos.x);
+    SC_EXPECT(latest.Project({},40./3600.,300.,1.).x==6000.);
+    SC_EXPECT(latest.Project({},200./3600.,300.,0.).x==6000.);
+    SC_EXPECT(first.Project({},0.,300.,0.).x==0.);
+    SC_EXPECT(latest.pos.x==6000.);
+    SC_EXPECT(std::abs(latest.Project({},40./3600.,300.,0.).x-24000.)<.01);
+    SC_EXPECT(std::abs(latest.Project({20000.,0.,0.},40./3600.,200.,0.).x-14000.)<.01);
+    SC_EXPECT(latest.Project({},40./3600.,150.,0.).x==6000.);
+    command::SectorReport different;
+    different.raid=1;different.subject="other";different.observed=60./3600.;
+    different.UpdateMotion(latest);
+    SC_EXPECT(different.confidence==0.);
+}
+
 SC_TEST("battery: director, dispersed mounts, disabled receiver and gun section") {
     FireUnit eq;
     for (const auto& name:{"s75m2","s125m1","kub"}) {

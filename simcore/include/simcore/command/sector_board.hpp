@@ -21,6 +21,38 @@ struct SectorReport {
     std::string subject{},height_source{};
     double sweep_s=0.;
     bool friendly=false;
+    Vec3 estimated_velocity{};
+    double confidence=0.;
+    void UpdateMotion(const SectorReport& old) {
+        const double dt=(observed-old.observed)*3600.;
+        if (dt<9.999 || dt>120.001 || raid!=old.raid || subject!=old.subject) return;
+        auto delta=pos-old.pos;delta.z=0.;
+        const double speed=delta.Length()/dt;
+        if (speed<25. || speed>500.) return;
+        const double error=std::hypot(sigma,old.sigma);
+        const auto v=delta*(1./dt);
+        const bool stable=old.confidence>0. && (v-old.estimated_velocity).Length()<130.;
+        const double trust=delta.Length()/(delta.Length()+error+1.);
+        confidence=std::clamp(trust*(manual?.85:1.)*(stable?1.2:old.confidence>0.?.45:.85),0.,.98);
+        estimated_velocity=stable?old.estimated_velocity*.55+v*.45:v;
+    }
+    Vec3 Project(const Vec3& fighter,double h,double speed,double draw) const {
+        const double age=(h-observed)*3600.;
+        if (age<0. || age>=150. || speed<=0. || draw>=confidence*(1.-age/180.)) return pos;
+        const auto current=pos+estimated_velocity*age;
+        // Solve horizontal arrival times directly. Iterating flight time oscillates
+        // on reciprocal courses, particularly when both aircraft are equally fast.
+        auto offset=current-fighter;
+        offset.z=0.;
+        const double range2=offset.LengthSquared();
+        if (range2<1.) return current;
+        const double along=Dot(offset,estimated_velocity);
+        const double disc=along*along+(speed*speed-estimated_velocity.LengthSquared())*range2;
+        if (disc<0.) return pos;
+        const double divisor=std::sqrt(disc)-along;
+        if (divisor<=0.) return pos;
+        return current+estimated_velocity*std::min(240.-age,range2/divisor);
+    }
 };
 
 struct AirGroundMessage {
@@ -88,6 +120,7 @@ class SectorBoard {
     std::vector<SectorReport> pending_;
     std::map<int,SectorReport> board_, guidance_;
     std::map<int,double> latest_;
+    std::map<std::pair<int,std::string>,SectorReport> fixes_;
 public:
     // Independent sensor errors precede the command network.
     // Independent keyed errors preserve replay and leave combat draws untouched.
@@ -122,11 +155,15 @@ public:
         // An older manual return cannot overwrite a newer automated report.
         for (auto it=pending_.begin();it!=pending_.end();) {
             if (it->due>h+1e-10) {++it;continue;}
-            const auto r=*it;
+            auto r=*it;
             it=pending_.erase(it);
             const auto old=latest_.find(r.raid);
             if (!available(r.receiver) || h-r.due>90./3600. ||
                 (old!=latest_.end() && old->second>=r.observed)) continue;
+            const auto key=std::make_pair(r.raid,r.subject);
+            const auto prior=fixes_.find(key);
+            if (prior!=fixes_.end()) r.UpdateMotion(prior->second);
+            if (prior==fixes_.end() || (r.observed-prior->second.observed)*3600.>=9.999) fixes_[key]=r;
             latest_[r.raid]=r.observed;
             board_[r.raid]=r;
             received(r);

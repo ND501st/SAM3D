@@ -48,6 +48,8 @@ struct ReviewObserver {
     virtual void FlightStart(const Package&,std::size_t) {}
     virtual void Navigation(double,const std::string&,const std::string&,const std::string&,const std::vector<Vec3>&) {}
     virtual void AirMotion(double,const std::string&,const Vec3&,const Vec3&) {}
+    virtual void SurfaceRound(double,unsigned,const ObjectState&,std::size_t,const std::string&,const std::string&,
+                              const Vec3&,const Vec3&,const std::string&,const std::string&) {}
     virtual void AirRound(double,unsigned,const std::string&,const std::string&,const std::string&,
                           const Vec3&,const Vec3&,double,const std::string&) {}
     virtual void AirCasualty(const Package&,const LossRecord&) {}
@@ -85,6 +87,7 @@ struct ReviewObserver {
 };
 
 struct ResolveContext {
+    bool continuous_surface=false;
     ReviewObserver* review = nullptr;
     RearServices* rear = nullptr;
     std::function<std::vector<std::size_t>(const ObjectState&,int,std::size_t,double)> channels;
@@ -774,6 +777,7 @@ private:
             for (std::size_t oj = 0; oj < d.theatre.objects.size(); ++oj) {
                 const TheatreObject& def = d.theatre.objects[oj];
                 ObjectState& st = (*c.truth)[oj];
+                if (c.continuous_surface && !a->missile) continue;
                 if (!def.defence.present || st.function <= 0.05 || def.decoy || st.march != 0) continue;  // a unit on a move fires nothing (F4.2)
                 if (!c.skip_defence.empty() && def.id == c.skip_defence) continue;
                 if (!st.equipment.Ready(st.missiles) || (c.rear && def.defence.missiles > 0 && st.supply <= 0.0)) continue;

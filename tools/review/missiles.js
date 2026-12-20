@@ -44,9 +44,9 @@ function indexWeapons(raw){
       const p=candidates.length===1?candidates[0]:!candidates.length&&actual.length===1?actual[0]:null;
       if(!p)continue;
       pathLink(e,p);p.finish=e;p.outcome=outcome;
-      if(family==='AAM'){
+      if(family==='AAM'||family==='SAM'&&channel?.startsWith('surface/')){
         p.points=raw.motion.get(channel)||[];
-        p.mode='Recorded air engagement';p.resolution=t;
+        p.mode=family==='SAM'?'Recorded surface engagement':'Recorded air engagement';p.resolution=t;
       }
       if(family==='ARM'&&p.points){p.target=e[6];p.weapon=weapon}
       if(outcome!=='early'){

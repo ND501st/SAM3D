@@ -581,10 +581,7 @@ SC_TEST("fx (bridge): loads still falling land in the running session at their o
     std::printf("    %d loads landed in the session, the last at %.1f s\n", landed, last_impact);
 }
 
-// A decoy draws fire (MissionBridge::Engage, FxDecoyFire): a gun site's pass at each drone; a missile site's one or two
-// rounds launched and bursting at once, the first on it if it goes down (its wreck named for the site), the others
-// destroying themselves; every round it spent shown, and no drone a loss.
-SC_TEST("fx (bridge): decoy drones draw the neighbours' fire: a gun pass at each, a missile site's rounds launched and ended at once") {
+SC_TEST("fx (bridge): decoy drones draw repeated bursts and timed surface rounds") {
     Raid raid;
     BuildDecoyRaid(raid);
     if (!raid.ok) return;
@@ -614,14 +611,13 @@ SC_TEST("fx (bridge): decoy drones draw the neighbours' fire: a gun pass at each
             SC_EXPECT(g.source == "test_zu23" && g.weapon == "zu23" && g.end_t_s > g.t_s);
             SC_EXPECT(std::abs(g.number - static_cast<int>(std::lround(2000.0 / 60.0 * (g.end_t_s - g.t_s)))) <= 1);
         }
-        SC_EXPECT(passes == 1);
+        SC_EXPECT(passes >= 1);
         std::string down_by;
         for (const fx::Event& dn : OfKind(feed, fx::EventKind::AircraftDown)) {
             if (dn.target == a.target_id) down_by = dn.source;
         }
+        // A surviving drone may draw another round after the channel becomes free.
         gun_downs += down_by == "ZU-23 on the way in" ? 1 : 0;
-        // The S-125's rounds at it: none at a drone the guns brought down, else one or two, all at one moment, each
-        // launched with no flight and ended at once, the first a hit exactly when the S-125 brought it down.
         std::vector<const fx::Event*> launches, ends;
         for (const fx::Event& s : feed) {
             if (s.source != "test_s125" || s.target != a.target_id) continue;
@@ -633,18 +629,22 @@ SC_TEST("fx (bridge): decoy drones draw the neighbours' fire: a gun pass at each
             SC_EXPECT(launches.empty());
             continue;
         }
-        SC_EXPECT(launches.size() == 1 || launches.size() == 2);
+        SC_EXPECT(!launches.empty());
         if (launches.empty()) continue;
         ++salvoes;
         rounds += static_cast<int>(launches.size());
         const bool shot = down_by == "S-125 at the post";
         sam_downs += shot ? 1 : 0;
         for (std::size_t k = 0; k < launches.size() && k < ends.size(); ++k) {
-            SC_EXPECT(launches[k]->t_s == launches[0]->t_s && launches[k]->end_t_s == launches[k]->t_s);
-            SC_EXPECT(ends[k]->t_s == launches[0]->t_s && ends[k]->seq > launches[k]->seq);
-            SC_EXPECT(ends[k]->end == ((shot && k == 0) ? fx::BurstEnd::Hit : fx::BurstEnd::SelfDestruct));
+            const auto& start=*launches[k];
+            const auto& end=*ends[k];
+            SC_EXPECT(start.end_t_s > start.t_s);
+            SC_EXPECT(end.seq > start.seq && end.t_s >= start.end_t_s - 1e-6 && end.t_s <= start.end_t_s + .101);
+            if (k) SC_EXPECT(start.t_s >= launches[k-1]->t_s + 16. - 1e-6);
+            SC_EXPECT(end.end == ((shot && k+1 == launches.size()) ? fx::BurstEnd::Hit : fx::BurstEnd::SelfDestruct));
         }
     }
+    SC_EXPECT(guns.size()>4 && rounds>salvoes);
     // Every round the S-125 spent is in the feed; no drone is a loss.
     int spent = 0;
     for (const auto& m : o.missiles_by) spent += m.first == "test_s125" ? m.second : 0;

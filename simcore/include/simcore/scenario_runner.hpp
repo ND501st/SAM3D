@@ -4953,6 +4953,7 @@ private:
             group.centre=nb.position;
             auto& gear=group.equipment;
             gear.Reconcile(st.missiles);
+            if (!gear.Ready(st.missiles)) continue;
             const auto mount=st.passing?group.firing:gear.NextMount();
             const auto at=group.At(mount);
             const auto site=GroundEnu(at.x,at.y);
@@ -4987,7 +4988,7 @@ private:
                     near_a = a;
                     near_i = i;
                 }
-                if (st.engaged.count(i) == 0 && dist < fresh_d && !Targeted(j, i)) {
+                if (dist < fresh_d && !Targeted(j, i)) {
                     fresh_d = dist;
                     fresh_a = a;
                     fresh_i = i;
@@ -5709,6 +5710,18 @@ private:
         };
         sync(battery_fire_.get(), "b:");
         sync(neighbour_fire_.get(), "n:");
+        for (const auto& item:live_batteries_) {
+            const auto& b=item.second;
+            for (const auto& tx:b.radiated) {
+                const auto k=tx.first;
+                if (k>=b.equipment.parts.size()) continue;
+                const auto& part=b.equipment.parts[k];
+                const auto at=b.At(k);
+                const auto* spec=part.role=="search"?em_link_->SearchEmitterDef():em_link_->TrackEmitterDef();
+                if (spec) em_link_->SetForeignEmitter("mount:"+part.id,GroundEnu(at.x,at.y),*spec,
+                    tx.second>=time_ && !part.disabled && b.equipment.Operational());
+            }
+        }
         if (post_em_ && post_em_->Ok()) {
             if (const em::EmitterDef* d = post_em_->SearchEmitterDef()) em_link_->SetForeignEmitter("post_radar", def_.post_radar.position, *d, !PostRadarOff());
         }
@@ -7386,6 +7399,18 @@ private:
         arm_carriers_.resize(def_.targets.size());
         for (const EmSensorLink::ArmResult& r : em_link_->TakeArmResults()) {
             arm_results_.push_back(r);
+            if (r.hit && r.hit_what.compare(0,11,"Site mount:")==0) {
+                const auto id=r.hit_what.substr(11);
+                auto it=live_batteries_.find(id.substr(0,id.find('/')));
+                if (it!=live_batteries_.end()) {
+                    auto& eq=it->second.equipment;
+                    for (std::size_t k=0;k<eq.parts.size();++k) if (eq.parts[k].id==id) eq.Hit(k);
+                }
+            }
+            if (r.hit && r.hit_what.compare(0,7,"Site n:")==0 && neighbour_fire_)
+                neighbour_fire_->Withdraw(r.hit_what.substr(7));
+            if (r.hit && r.hit_what.compare(0,7,"Site b:")==0 && battery_fire_)
+                StrikeBatteryVehicle(r.hit_what.substr(7),r.carrier,r.weapon);
             if (fx_on_) {
                 fx::Event burst;  // the feed: where it burst (the EM ARM itself is drawn as an entity while it flies)
                 burst.kind = fx::EventKind::ArmBurst;
@@ -7394,6 +7419,8 @@ private:
                 burst.position = burst.aim = r.burst_point;
                 burst.end = r.hit ? fx::BurstEnd::Hit : fx::BurstEnd::Ground;
                 burst.source = r.carrier;
+                if (r.hit_what.compare(0,11,"Site mount:")==0) burst.target=r.hit_what.substr(11);
+                else if (r.hit_what.compare(0,5,"Site ")==0 && r.hit_what.size()>7) burst.target=r.hit_what.substr(7);
                 burst.weapon = r.weapon;
                 fx_.Push(burst);
             }
@@ -7428,11 +7455,15 @@ private:
             if (a == nullptr || !a->alive || w < 0) continue;
             const em::ArmDef& weapon = lib.arms[static_cast<std::size_t>(w)];
             ArmCarrierState& c = arm_carriers_[i];
-            const Vec3 aim = t.arms.has_aim ? t.arms.aim : def_.unit_position;
+            Vec3 aim = t.arms.has_aim ? t.arms.aim : def_.unit_position;
             if (c.fired < t.arms.count) {
                 if (time_ - c.last_s < t.arms.interval_s) continue;
                 EmSensorLink::RwrSignal sig;
-                if (!em_link_->RwrRadarInBand(t.id, weapon.freq_min_hz, weapon.freq_max_hz, AzimuthOf(aim - a->position), kArmBearingTolRad, sig)) continue;
+                if (!em_link_->RwrRadarInBand(t.id, weapon.freq_min_hz, weapon.freq_max_hz, AzimuthOf(aim - a->position), kArmBearingTolRad, sig)) {
+                    if (t.arms.has_aim || live_batteries_.empty() || !em_link_->RwrRadarInBand(t.id,weapon.freq_min_hz,weapon.freq_max_hz,0.,kPi,sig)) continue;
+                    const double range_est=(aim-a->position).HorizontalLength();
+                    aim={a->position.x+range_est*std::sin(sig.bearing_rad),a->position.y+range_est*std::cos(sig.bearing_rad),aim.z};
+                }
                 const double range = (aim - a->position).Length();
                 if (range > t.arms.launch_range_m || range < t.arms.min_range_m) continue;
                 if (em_link_->LaunchArmFrom(t.id, t.arms.weapon, aim, sig) == 0) continue;

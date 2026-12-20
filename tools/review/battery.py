@@ -11,6 +11,27 @@ def check(path):
     names = {}
     shots = []
     counts = Counter()
+    pending = {}
+    for raw in path.open('rb'):
+        if not raw.startswith(b'["e",'):
+            continue
+        event = json.loads(raw)
+        if event[4] in ('Projected intercept', 'Last reported area'):
+            counts[event[4]] += 1
+        if len(event) != 13 or event[10] != 'SAM' or len(event[12]) < 13:
+            continue
+        data = event[12]
+        if not data[9].startswith('surface/'):
+            continue
+        serial = data[9]
+        if data[0] == 'launch':
+            assert serial not in pending and '/member/' in event[6]
+            pending[serial] = event
+        else:
+            launch = pending.pop(serial)
+            assert event[1] > launch[1] and event[3] == launch[3] and event[6] == launch[6]
+            counts[data[12]] += 1
+    counts['pending'] = len(pending)
     for raw in path.open('rb'):
         if raw.startswith(b'["n",'):
             row = json.loads(raw)
@@ -25,7 +46,7 @@ def check(path):
             assert row[8] == row[18] and row[8] in names
             assert row[19] == ('search' if row[10] == 'Local sweep' else 'track')
             counts[row[10]] += 1
-        elif raw.startswith(b'["e",') and any(t in raw for t in (b'SAM round', b'anti-radar missiles', b'Gun burst')):
+        elif raw.startswith(b'["e",') and any(t in raw for t in (b'SAM round', b'anti-radar missile', b'Gun burst')):
             shots.append(json.loads(raw))
         elif raw.startswith(b'["end",'):
             counts['closed'] += 1

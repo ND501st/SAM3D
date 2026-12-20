@@ -731,6 +731,20 @@ public:
         emit(h,pos,angle);
         old={h,pos,velocity,h,angle};
     }
+    void SurfaceRound(double h,unsigned serial,const airwar::ObjectState& site,std::size_t mount,
+                      const std::string& target,const std::string& weapon,const Vec3& start,const Vec3& pos,
+                      const std::string& director,const std::string& result) override {
+        const auto& eq=site.equipment;
+        const auto& id=mount<eq.parts.size()?eq.parts[mount].id:site.id;
+        const bool launch=result.empty(),gun=site.missiles<0;
+        if (launch && mount<eq.parts.size()) Equipment(site,eq.parts[mount],h);
+        const auto detail="Fired by "+id+"\nTarget "+target+"\nFire control "+director+"\nRound "+N(serial);
+        const auto path=Quote(launch?"launch":"end")+","+XYZ(start)+","+XYZ(pos)+","+Quote(weapon)+","+
+            Ms(launch?h+(pos-start).Length()/700./3600.:h)+","+Quote("surface/"+std::to_string(serial))+","+
+            Quote(id)+","+std::to_string(serial)+","+Quote(result);
+        Event(h,gun?"weapons":"missiles",id,launch?(gun?"Gun burst":"1 SAM round"):weapon+" · "+result,
+              detail,target,launch?&start:&pos,gun?"AAA":"SAM",gun?"":path);
+    }
     void AirRound(double h,unsigned number,const std::string& source,const std::string& target,
                   const std::string& weapon,const Vec3& from,const Vec3& to,double speed,const std::string& outcome) override {
         const bool launch=outcome.empty();

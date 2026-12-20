@@ -2115,6 +2115,7 @@ private:
             FlyUntil(when);
             ResolveContext rc = Context();
             rc.weather = first->weather;
+            rc.continuous_surface=static_cast<bool>(rc.channels);
             Resolver().StepTo(packages_[static_cast<std::size_t>(first->package)], rc, first->run, when);
         }
         FlyUntil(ts);

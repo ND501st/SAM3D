@@ -25,7 +25,7 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const pad=n=>String(Math.floor(n)).padStart(2,'0');
 const faction={nato:'NATO',warsaw_pact:'Warsaw Pact',rebels:'Rebels',neutral:'Neutral',scenario:'Local action',world:'World'};
 const runNames={
-  'tactical-nato':'NATO · Battery operations · 24 h','tactical-warsaw pact':'Warsaw Pact · Battery operations · 24 h',
+  'tactical-nato':'NATO · Continuous air defence · 24 h','tactical-warsaw pact':'Warsaw Pact · Continuous air defence · 24 h',
   'radar-7-nato':'NATO · Radar · Seed 7 · Coarse','radar-7-warsaw pact':'Warsaw Pact · Radar · Seed 7 · Coarse',
   'radar-9-nato':'NATO · Radar · Seed 9 · Coarse','radar-9-warsaw pact':'Warsaw Pact · Radar · Seed 9 · Coarse',
   'radar-nato':'NATO · Radar network · 24 h','radar-warsaw pact':'Warsaw Pact · Radar network · 24 h',
@@ -483,6 +483,11 @@ async function loadRecording(i){
     log=recording=next;perspective='';pictureLimit=-1;pinAsset('');rangeHeight='auto';
     span=Math.max(1,log.end-log.m[6]);
     reconcileImpacts(log);indexAircraft(log);indexWeapons(log);
+    log.vectorOrders=new Map();
+    for(const e of log.events)if(e[2]==='sorties'&&['Projected intercept','Last reported area'].includes(e[4])){
+      if(!log.vectorOrders.has(e[3]))log.vectorOrders.set(e[3],[]);
+      log.vectorOrders.get(e[3]).push(e);
+    }
     indexTasking(log);
     indexAwareness(log,log.knowledge);delete log.knowledge;
     // Index changes of intent once. Steering samples remain available on the map.
@@ -1287,6 +1292,18 @@ function drawMap(){
   drawWeaponPaths(c,X,Y,tag);
   drawSensors(c,X,Y,w,h);
   function tag(x,y,label,col,priority=0){tags.push({x,y,label,col,priority})}
+  // A recent instruction, never a hidden target or a future report.
+  if(!knownView()&&isOn('log/sorties')&&tracked?.[3]!=null&&!inactive(tracked)&&visible(log.objects.get(selected))){
+    const orders=recording.vectorOrders?.get(selected);
+    const e=orders?.[upper(orders,now)-1];
+    if(e&&now-e[1]<30000){
+      const x=X(e[7]),y=Y(e[8]),col=e[4]==='Projected intercept'?'#8de3d7':'#dfc998';
+      c.save();c.strokeStyle=col;c.lineWidth=1.3;c.setLineDash([5,5]);
+      c.beginPath();c.moveTo(X(tracked[3]),Y(tracked[4]));c.lineTo(x,y);c.stroke();
+      c.setLineDash([]);c.beginPath();c.arc(x,y,6,0,2*Math.PI);c.stroke();c.restore();
+      if(isOn('names'))tag(x+9,y-9,e[4]+' · '+Math.floor((now-e[1])/1000)+' s ago',col,35);
+    }
+  }
   if(!log.scene&&geo&&isOn('towns')){
     for(const [x,y,label,pop] of geo.towns)if(pop>35000||zoom>2.5){
       tag(X(x)+6,Y(y)-6,label,'#94adb8',pop>90000?2:1);

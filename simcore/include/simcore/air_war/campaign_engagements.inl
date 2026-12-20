@@ -506,7 +506,9 @@ private:
     std::set<std::string> breaks_;
     std::map<std::string,double> lastExchange_;
 public:
-    bool RoundsInFlight() const { return !rounds_.empty() || !panels_.empty(); }
+    #include "surface_clock.inl"
+public:
+    bool RoundsInFlight() const { return !surface_.empty() || !rounds_.empty() || !panels_.empty(); }
     template<class Airborne>
     void Engagements(std::vector<Airborne>& groups,std::vector<Package>& packages,ResolveContext& c,double h) {
         std::map<std::string,Contact> sky;
@@ -623,6 +625,7 @@ public:
             }
         }
         Travel(sky,groups,packages,c,h);
+        Surface(sky,c,h);
         Listen(sky,c,h);
         breaks_.clear();
         for (auto& item:sky) {

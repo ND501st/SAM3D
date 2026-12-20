@@ -226,11 +226,20 @@ class CampaignFlights {
         }
         return false;
     }
+    Vec3 VectorPoint(const Plot& r,const Vec3& from,double h,const Airframe& aircraft) const {
+        const auto draw=em::Uniform01(em::DrawHash(seed_,em::Stream::AirCombat,static_cast<unsigned>(r.raid),
+            static_cast<unsigned>(std::lround(r.observed*3600.)),65u));
+        return r.Project(from,h,Speed(aircraft)*1.25,draw);
+    }
     void Link(double h,std::size_t i,const Airframe& a,const Flight& f,const Plot& r,bool first,ReviewObserver* sink) {
         if (!network_ || !sink) return;
         const bool link=a.type=="mig23ml" && !r.manual;
         const auto tail=Tail(i);
         sink->SectorContact(h,r,tail,"Vector received");
+        const auto goal=VectorPoint(r,f.pos,h,a);
+        sink->AirDecision(h,tail,goal,Dist2d(goal,r.pos)>1.?"Projected intercept":"Last reported area",
+            r.controller+" · report age "+std::to_string(std::lround((h-r.observed)*3600.))+" s · motion confidence "+
+            std::to_string(std::lround(r.confidence*100.))+"% · lead "+std::to_string(std::lround(Dist2d(goal,r.pos)))+" m");
         if (f.wing || (!first && h<next_call_[r.raid])) return;
         next_call_[r.raid]=h+120./3600.;
         Call(sink,h,r.controller,r.post,tail,f.pos,link?"Command link · vector":"Voice · vector",
@@ -493,7 +502,7 @@ class CampaignFlights {
                 const auto& f=item.second;
                 if (f.task!=Task::Patrol || (f.phase!=Phase::Hold && f.phase!=Phase::Out)) continue;
                 if (f.raid==report.first) {start=f.started;break;}
-                const double distance=Dist2d(f.pos,report.second.pos);
+                const double distance=Dist2d(f.pos,VectorPoint(report.second,f.pos,h,rear.fleet_[item.first]));
                 if (f.raid<0 && distance<nearest) {nearest=distance;start=f.started;}
             }
             if (start<0.) continue;
@@ -508,7 +517,7 @@ class CampaignFlights {
                 if (!Copied(h,item.first,rear.fleet_[item.first],f,report.second,sink)) continue;
                 f.raid=report.first;f.last_plot=h;f.last_observed=report.second.observed;
                 Link(h,item.first,rear.fleet_[item.first],f,report.second,first,sink);
-                f.goal=report.second.pos;
+                f.goal=VectorPoint(report.second,f.pos,h,rear.fleet_[item.first]);
                 f.goal.z=std::clamp(f.goal.z>0.?f.goal.z:f.pos.z,900.,5500.);
                 if (f.wing) f.goal.y+=350.;
                 f.phase=Phase::Out;
@@ -665,6 +674,7 @@ class CampaignFlights {
             if (!tasked && launch(Task::Patrol,line.SectorOf(report.second.pos),report.second.pos,true)) {
                 for (auto& item:active_) if (item.second.started==h && item.second.task==Task::Patrol) {
                     auto& f=item.second;
+                    f.goal=VectorPoint(report.second,f.pos,h,rear.fleet_[item.first]);
                     f.raid=report.first; f.last_plot=h;f.goal.z=f.goal.z>0.?std::clamp(f.goal.z,900.,5500.):2500.;
                     f.last_observed=report.second.observed;
                     Link(h,item.first,rear.fleet_[item.first],f,report.second,true,sink);
