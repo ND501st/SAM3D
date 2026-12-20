@@ -298,6 +298,32 @@ The recommendations as written:
 Not recommended: modelling the SAU block (nothing public on it) or the mixed missile-artillery batteries (outside the
 Osa regiment).
 
+## A manufacturer's patent on the PU-12 family (`rubin_ru53470`, read 21 Dec 2026)
+
+NPP «Rubin» of Penza patented a "reconnaissance and control module", product 9С932-1, as utility model RU 53470 U1
+(2006). The module is a 2000s post: an MT-LBu, a 1L122-1 radar, Baget computers, R-168 radios and digital data
+terminals. Under the 1985 rule none of it is used. Its two claims are wiring lists. What counts is its account of the
+earlier posts, which cites S. I. Petukhov and I. V. Shestov's history of the Ground Forces' air-defence armament (VPK,
+1998; `petukhov_shestov_1998`). The same paragraphs stand in four more of Rubin's patents (RU 29600 U1, RU 59858 U1,
+RU 90234 U1, RU 92215 U1), which add nothing.
+
+| The patent | SAM3D | Result |
+|---|---|---|
+| The PU-12 (9С482) and PU-12M (9С482М) on the BTR-60PB, with the ASPD-12 and ASPD-U, the R-123, R-111 and R-407 for voice and telecode, an intercom, and navigation that recomputes the displayed targets to the post's place on the move and at the halt | All built | Confirms. The index matches `data/systems/pu12m.json`'s 9S482M; `rwd_mb3`'s 9S486 is the odd one out |
+| The PU-12 and PU-12M's faults: a clumsy vehicle and data channels easily jammed | Telecode jamming fails before voice (`dvornikov_2016`) | Consistent |
+| The PU-12M6 sends no telecode to the units it controls, the 9K35M2 (Strela-10M2) excepted, and controls them by voice, slowly and inaccurately | Each Osa gets its target by voice (`flak11`; `order_assign` in `data/crew/pu12m_crew.json`) | Confirms from a Russian document what SAM3D had from the NVA. If the later M6 could not send telecode to an Osa, the 1985 PU-12M could not either. Now cited on `order_assign` |
+| The M6 handles 6-10 air objects, held down by spotting targets on the tube and taking their coordinates off by hand | 12 semi-automatic tracks (`ru_pu12_text`), 10 processed at once (`armforc_pu12`) | Both recorded in the data's notes. 12 stays the equipment's limit; the crew's take-off time sets how many are really kept |
+| Targets are shared among the units by eye; commands are keyed in | The battery commander's voice orders | Consistent: no automatic allocation in 1985 |
+| Two telecode channels of low capacity | The R-407's telecode net and wire (`simcore/radio_sets.hpp`) | Consistent |
+| Heights are keyed in by hand when the height finder phones them through | A cabled radar's fix takes the target's true altitude, rounded to 0.2 km (`CommandPost::Fix`) | **Gap.** The radars cabled to a PU-12M (P-15, P-18, P-19, P-40) measure no height. The patent says it of the M6; the 1985 post is not likely to have done better. Recorded in `docs/ARCHITECTURE.md` → "Known limitations" |
+
+The module's own equipment is post-1985 and may serve only as flagged hindsight. Its navigation set (1NA1-P) dead-reckons
+on the 1942 grid's zones, ready in 15 min (6 min when oriented again), to ±6 mils in heading, 0.5 % of the distance and
+±20 m in height; SAM3D keeps the period's KP-4 at 1 % (`flak11`). Its standby mode powers only the receiving path
+(voice from the higher post, telecode from the attached radar). Its training modes are a picture simulated on board, or
+several posts in one simulated picture from an outside generator. Its recorder (ISOK) keeps 24 voice and 28 telecode
+channels for up to 48 h; in 1985 the written record (`simcore/radio_journal.hpp`) was that memory.
+
 ## Open questions
 
 1. The ASPD-U panels' controls and their labels (only the ДХ keypad and the ФР block are seen in a photograph).
@@ -324,3 +350,8 @@ Osa regiment).
    marker is (an IFF key or lamp?).
 8. The NVA's own PU-12 regulations (A 259/1/408-413, A 372/1/412, `rwd_mb3`) and the *Auskunftsbuch der
    Truppenluftabwehr 1985*: to ask the Bundesarchiv (DVW 1-DRUCK) whether it holds them.
+9. Petukhov and Shestov's history (`petukhov_shestov_1998`), pp. 177-178 and 263-265 on the PU-12 and PU-12M, p. 272
+   on the M6: to acquire. No scan found online (21 Dec 2026).
+10. Where a 1985 PU-12M's heights came from with a 2D radar cabled to it: a height finder's telephone, as the patent
+    has for the M6, or only the regiment's telecode and the air-picture net. And which index is right, 9С482М (the
+    patent, `armforc_pu12`, `pu12m7_page`) or `rwd_mb3`'s 9S486.

@@ -410,6 +410,8 @@ Two other accounts fill in the form:
 - A Slovak forum member, who says he commanded a PU-12, recalls targets given by voice as target number, azimuth in degrees, range and altitude (as summarised by the researchers) ([buko1, Slovakia VA][valka-buko1]).
 - A Russian compilation has the battery commander give azimuth and range on the battery net. The launchers report lock-on, and the commander names the vehicle or pair that fires ([wrk compilation, Russia RP][wrk]).
 
+A Russian manufacturer's patent confirms the limit from the other side. Even the later PU-12M6 could send telecode to none of the units it controlled except the Strela-10M2 (9K35M2), and its voice control was slow and inaccurate ([Rubin 2006, Russia OD][rubin-ru53470]). The 1985 PU-12M is not likely to have done better for the Osa.
+
 The only target order found in full is a post-Soviet cadet guide's worked example: «Дон, я Терек. Цель 101 уничтожить расход 2», meaning "destroy target 101, expend two" ([cadet guide, Russia TT post-Soviet][studfile-sprav]).
 
 The PVO's non-automated air-situation report, as taught at a Belarusian military department, has five fields ([Dedyaev 2010, Belarus TT post-Soviet][bguir]):
@@ -895,12 +897,14 @@ Until one of them is read, SAM3D should ship the sourced procedure, keep every O
 | Legia Akademicka | *Dowódca drużyny*, part 4 (2017 or later) | Poland, TT post-Soviet | |
 | Wikipedia Р-124, ТА-57, R-123, Igla | Russian and English Wikipedia | Russia and international, RP | the Igla passage is unsourced |
 | armforc | A. K. Lysochenko, «ПУ-12 (9С482)», armforc (2011) | Russia, RP | |
+| Rubin 2006 | NPP «Rubin», utility model RU 53470 U1 «Модуль разведки и управления» (2006), its prior-art section | Russia, OD | registered as `rubin_ru53470`; its PU-12 lines restate Petukhov and Shestov (1998) |
 | pvo.guns.ru | «ЗРК Стрела-10» (2000) | Russia, RP | |
 | Opisy Broni | «BTR-60 PU12» (2020) | Poland, RP | several points hedged by the page itself |
 | zmei | «ЗРК Оса в ВСУ. 1129 ЗРП» (2015) | Ukraine, RP | post-Soviet state of the regiment |
 | fsrbit | «Криптографический фронт» museum catalogue | Russia, RP (archive catalogue) | |
 
 [flak-pu0]: http://www.flak11.de/PU12-0.htm
+[rubin-ru53470]: https://patents.google.com/patent/RU53470U1/ru
 [flak-pu1]: http://www.flak11.de/PU12-1.htm
 [flak-9s482]: http://flak11.de/9S482.htm
 [flak-struktur]: http://www.flak11.de/TLA-struktur.html
