@@ -49,6 +49,8 @@
 #include "simcore/air_war/air_radio.hpp"
 #include "simcore/air_war/perception_feed.hpp"
 #include "simcore/air_war/test_waves.hpp"
+#include "simcore/air_war/fire_unit.hpp"
+#include "simcore/air_war/warning_radar.hpp"
 #include "simcore/fx/air.hpp"
 #include "simcore/console_data.hpp"
 #include "simcore/crew_comms.hpp"
@@ -4775,6 +4777,89 @@ private:
     static constexpr double kNbLaunchGapS = 4.0;
     static constexpr double kNbReloadS = 600.0;
     static constexpr unsigned kDefenceSeed = 0xDEF5u;
+public:
+    struct LiveBattery {
+        struct Return { double time; Vec3 point; bool track; };
+        Vec3 centre;
+        airwar::FireUnit equipment;
+        std::map<std::pair<std::size_t,std::string>,Return> picture;
+        std::map<std::pair<std::size_t,std::string>,double> next;
+        std::map<std::string,double> emissions;
+        std::map<std::size_t,double> radiated;
+        double alert_until=-1.;
+        std::size_t firing=airwar::FireUnit::none;
+        Vec3 At(std::size_t k) const { return equipment.Place(centre,k); }
+        std::string Id(const std::string& fallback,std::size_t k) const {
+            return k<equipment.parts.size()?equipment.parts[k].id:fallback;
+        }
+    };
+    LiveBattery& BindExistingBattery(const std::string& id) { return live_batteries_.at(id); }
+    // A casualty in the middle of a four-vehicle line must not renumber its peers.
+    void SetRoster(const std::string& id,const airwar::FireUnit& eq,bool stocked) {
+        if (!neighbour_fire_ || !eq.Detailed() || std::find(merged_.begin(),merged_.end(),id)!=merged_.end()) return;
+        std::size_t j=0;
+        while (j<def_.neighbours.size() && def_.neighbours[j].id!=id) ++j;
+        if (j==def_.neighbours.size() || !def_.neighbours[j].fights || def_.neighbours[j].launchers<=0) return;
+        std::size_t slot=0;
+        for (const auto& part:eq.parts) {
+            if (part.role!="telar") continue;
+            const auto call=id+"/"+std::to_string(++slot);
+            auto* shooter=neighbour_fire_->Find(call);
+            if (part.disabled) {if (shooter && shooter->deployed) neighbour_fire_->Withdraw(call);continue;}
+            if (!shooter) {
+                auto pos=def_.neighbours[j].position+airwar::UnitMove::Pair(slot-1);
+                pos.z=def_.unit_position.z;
+                neighbour_fire_->AddShooter(call,pos,part.loaded);
+                shooter_neighbour_.push_back(j);
+            } else if (!shooter->deployed || stocked) neighbour_fire_->SetUp(call,part.loaded);
+        }
+    }
+    const auto& LiveBatteries() const { return live_batteries_; }
+    LiveBattery& BindBattery(const std::string& id,const Vec3& centre,const airwar::FireUnit& gear) {
+        auto& b=live_batteries_[id];
+        b.centre=centre;
+        if (b.equipment.parts.empty()) b.equipment=gear;
+        return b;
+    }
+    // Search observations are separate from authorisation to fire. Player console
+    // sensors continue to be stepped by the high fidelity console simulation.
+    bool ScanBattery(LiveBattery& b,const std::string& target,const Vec3& point,double area,double radius) {
+        const auto& eq=b.equipment;
+        if (!eq.Detailed()) return true;
+        if (!eq.Operational()) return false;
+        const auto agl=world_.Frame().AltitudeOf(point)-world_.GetTerrain().HeightAt(point.x,point.y);
+        bool cue=false,ready=false;
+        for (std::size_t k=0;k<eq.parts.size();++k) {
+            const auto& part=eq.parts[k];
+            if (!eq.Watch(k,time_,time_<=b.alert_until)) continue;
+            const auto model=airwar::WarningRadar::Type(part.model);
+            const auto pos=b.At(k);
+            const auto range=(point-pos).Length();
+            if (!model.period || range>model.limit) continue;
+            const auto key=std::make_pair(k,target);
+            auto& due=b.next[key];
+            const bool directed=part.model=="s75_radar" || part.model=="s125_radar";
+            if (directed && !cue) continue;
+            if (time_>=due) {
+                due=time_+model.period;
+                b.radiated[k]=due;
+                const auto draw=em::Uniform01(em::DrawHash(def_.seed,em::Stream::AirCombat,em::StringKey(part.id+"|"+target),
+                                                          static_cast<unsigned>(time_),30u));
+                if (draw<model.Probability(range,agl,std::max(.01,area),0.) &&
+                    SearchAntennaSees(world_.GetTerrain(),world_.Frame(),GroundEnu(pos.x,pos.y),model.mast,point)) {
+                    b.alert_until=time_+30.;
+                    b.picture[key]={time_,point,part.role!="search" && range<=radius};
+                }
+            }
+            const auto hit=b.picture.find(key);
+            if (hit==b.picture.end() || time_-hit->second.time>2.*model.period) continue;
+            if (part.role=="search") cue=true;
+            else if (eq.Director(eq.NextMount())==k) ready=true;
+        }
+        return ready;
+    }
+private:
+    std::map<std::string,LiveBattery> live_batteries_;
     struct NeighbourShot {
         std::size_t neighbour = 0;
         std::size_t target = 0;  // index into def_.targets
@@ -4782,6 +4867,7 @@ private:
         bool hit = false;
         bool missile = false;
         int number = 0;
+        std::size_t mount=airwar::FireUnit::none;
     };
     struct NeighbourDefenceState {
         int missiles = -1;              // ready (-1: guns)
@@ -4839,6 +4925,12 @@ private:
             for (std::size_t j = 0; j < def_.neighbours.size(); ++j) {
                 const airwar::DefenceDef* d = def_.waves->Defence(def_.neighbours[j].system);
                 nb_defence_[j].missiles = d != nullptr ? d->missiles : -1;
+                const auto& nb=def_.neighbours[j];
+                if (d && !nb.fights) {
+                    airwar::FireUnit roster;
+                    roster.Scenario(nb.id,nb.system,d->missiles,d->channels);
+                    BindBattery(nb.id,nb.position,roster);
+                }
             }
         }
         EndNeighbourShots();
@@ -4857,7 +4949,18 @@ private:
                 st.missiles = d->missiles;
                 Event(nb.id, "reloaded");
             }
-            const Vec3 site = GroundEnu(nb.position.x, nb.position.y);
+            auto& group=live_batteries_[nb.id];
+            group.centre=nb.position;
+            auto& gear=group.equipment;
+            gear.Reconcile(st.missiles);
+            const auto mount=st.passing?group.firing:gear.NextMount();
+            const auto at=group.At(mount);
+            const auto site=GroundEnu(at.x,at.y);
+            const auto fire=[&](){
+                group.firing=mount;
+                if (gear.Detailed()) gear.BatteryVolley(1,st.missiles,{mount});
+                else if (st.missiles>0) --st.missiles;
+            };
             const double reach_m = nb.radius_m > 0.0 ? nb.radius_m : d->radius_m;
             // Who is in its reach: the nearest, and the nearest it has not yet engaged. One that has left is free to be
             // engaged again on its next pass.
@@ -4873,10 +4976,12 @@ private:
                 const double dx = a->position.x - site.x, dy = a->position.y - site.y;
 
                 const double dist = std::sqrt(dx * dx + dy * dy);
+                const bool seen=!d->radar || ScanBattery(group,t.id,a->position,3.,reach_m);
                 if (dist >= reach_m) {
                     st.engaged.erase(i);
                     continue;
                 }
+                if (!seen) continue;
                 if (dist < near_d) {
                     near_d = dist;
                     near_a = a;
@@ -4899,6 +5004,7 @@ private:
                     continue;
                 }
                 if (fresh_a != nullptr) st.engaged.insert(i);
+                fire();
                 StartGunPass(j, *gun, site, i, *a, st);
                 continue;
             }
@@ -4909,6 +5015,7 @@ private:
                     st.next_s = time_ + 1.0;  // nothing in reach: look again in a second
                     continue;
                 }
+                fire();
                 const double pass_s = 1.5 + 2.5 * Uniform01(defence_rng_);
                 if (fresh_a != nullptr) {  // a new aircraft in its reach: this pass decides it
                     st.engaged.insert(i);
@@ -4924,7 +5031,7 @@ private:
                     e.end_t_s = time_ + pass_s;
                     e.position = site;
                     e.aim = a->position;
-                    e.source = nb.id;
+                    e.source = group.Id(nb.id,mount);
                     e.target = def_.targets[i].id;
                     e.world_id = a->id;
                     e.number = std::max(1, static_cast<int>(std::lround(rpm / 60.0 * pass_s)));  // a KS-30 fires a round or two
@@ -4942,16 +5049,16 @@ private:
             const double k = NeighbourKillChance(*d, reach_m, site, *fresh_a);
             if (k <= 0.0) continue;  // out of its cover (too fast, too high or too low for it): it lets it pass
             const bool hit = Uniform01(defence_rng_) < k;
-            const Vec3 rails = FxRails(nb.position);
+            const Vec3 rails = FxRails(at);
             const double flight_s = std::min(kNbMissileMaxS, std::max(kNbMissileMinS, (fresh_a->position - rails).Length() / kNbMissileMps));
-            --st.missiles;
+            fire();
             ++st.launches;
             ++nb_launches_;
             st.next_s = time_ + kNbLaunchGapS;
             if (st.missiles == 0) st.reload_s = time_ + kNbReloadS;
-            nb_shots_.push_back({j, fresh_i, time_ + flight_s, hit, true, st.launches});
+            nb_shots_.push_back({j, fresh_i, time_ + flight_s, hit, true, st.launches,mount});
             Event(nb.id, "launches at " + def_.targets[fresh_i].id);
-            PerceiveSiteLaunch(nb.id, st.launches, nb.position, fresh_a->position, flight_s, EyeSamWord(*d));
+            PerceiveSiteLaunch(group.Id(nb.id,mount), st.launches, at, fresh_a->position, flight_s, EyeSamWord(*d));
             if (fx_on_) {
                 fx::Event e;
                 e.kind = fx::EventKind::SamLaunch;
@@ -4960,7 +5067,7 @@ private:
                 e.velocity = FxLaunchVelocity(rails, fresh_a->position);
                 e.aim = fresh_a->position;
                 e.end_t_s = time_ + flight_s;
-                e.source = nb.id;
+                e.source = group.Id(nb.id,mount);
                 e.target = def_.targets[fresh_i].id;
                 e.world_id = fresh_a->id;
                 e.number = st.launches;
@@ -5011,8 +5118,8 @@ private:
                 fx::Event e;
                 e.kind = fx::EventKind::SamEnd;
                 e.t_s = e.end_t_s = time_;
-                e.position = FxRails(nb.position);
-                e.source = nb.id;
+                e.position = FxRails(live_batteries_.at(nb.id).At(s.mount));
+                e.source = live_batteries_.at(nb.id).Id(nb.id,s.mount);
                 e.target = id;
                 e.world_id = a->id;
                 e.number = s.number;
@@ -5056,7 +5163,7 @@ private:
             e.end_t_s = st.pass_end_s;
             e.position = site;
             e.aim = a.position;
-            e.source = nb.id;
+            e.source = live_batteries_.at(nb.id).Id(nb.id,live_batteries_.at(nb.id).firing);
             e.target = def_.targets[i].id;
             e.world_id = a.id;
             e.number = std::max(1, static_cast<int>(std::lround(g.rate_rpm / 60.0 * pass_s)));
@@ -5126,7 +5233,7 @@ private:
                     ev.position = muzzle;
                     ev.velocity = b.dir * g.muzzle_mps;
                     ev.aim = b.position;
-                    ev.source = nb.id;
+                    ev.source = live_batteries_.at(nb.id).Id(nb.id,live_batteries_.at(nb.id).firing);
                     ev.target = def_.targets[i].id;
                     ev.world_id = a->id;
                     ev.weapon = nb.system;
@@ -5189,8 +5296,8 @@ private:
             fx::Event e;
             e.kind = fx::EventKind::SamEnd;
             e.t_s = e.end_t_s = time_;
-            e.position = FxRails(nb.position);
-            e.source = nb.id;
+            e.position = FxRails(live_batteries_.at(nb.id).At(s.mount));
+            e.source = live_batteries_.at(nb.id).Id(nb.id,s.mount);
             e.target = id;
             e.world_id = a->id;
             e.number = s.number;
@@ -19021,9 +19128,7 @@ private:
         std::vector<Vec3> out;
         const int n = std::max(1, std::min(4, nb.launchers));
         for (int k = 0; k < n; ++k) {
-            const double east = k < 2 ? -1500.0 : 1500.0;
-            const double north = k % 2 == 0 ? -100.0 : 100.0;
-            out.push_back(Vec3{nb.position.x + east, nb.position.y + north, def_.unit_position.z});
+            out.push_back(Vec3{nb.position.x,nb.position.y,def_.unit_position.z}+airwar::UnitMove::Pair(k));
         }
         return out;
     }
@@ -19619,7 +19724,9 @@ public:
         const auto* fc = gun ? def_.waves->aaa.Control(gun->fire_control) : nullptr;
         const auto& id = def_.targets[pass.pass_target].id;
         if (!fc || !TargetAlive(id)) return false;
-        const auto muzzle = GroundEnu(nb.position.x, nb.position.y) + Vec3{0.0, 0.0, kGunMuzzleUpM};
+        const auto& group=live_batteries_.at(nb.id);
+        const auto at=group.At(group.firing);
+        const auto muzzle=GroundEnu(at.x,at.y)+Vec3{0.,0.,kGunMuzzleUpM};
         measured = GunMeasurement(muzzle, TargetPosition(id), Corrected(pass.errors, *fc, time_ - pass.pass_start_s));
         target = id;
         return true;
@@ -20498,7 +20605,10 @@ public:
         std::vector<std::pair<std::string, Vec3>> out;
         for (const ScenarioNeighbour& nb : def_.neighbours) {
             if (!NeighbourFights(nb.id) || nb.launchers <= 0) continue;  // none fit (struck, merged into the battery)
-            for (const Vec3& at : NeighbourLauncherPlaces(nb)) out.push_back({nb.id, at});
+            if (neighbour_fire_) {
+                for (const auto& sh:neighbour_fire_->Shooters())
+                    if (sh.deployed && sh.callsign.compare(0,nb.id.size()+1,nb.id+"/")==0) out.push_back({nb.id,sh.position});
+            } else for (const Vec3& at : NeighbourLauncherPlaces(nb)) out.push_back({nb.id, at});
         }
         return out;
     }

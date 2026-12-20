@@ -331,6 +331,18 @@ protected:
                      std::string(tv ? "TV sight" : jam ? "Jammer angle track" : "Radar lock") +
                      (from ? std::string(" · range from ") + from : ""));
         }
+        for (const auto& item:r.LiveBatteries()) {
+            const auto& group=item.second;
+            for (const auto& hit:group.picture) {
+                const auto& part=group.equipment.parts[hit.first.first];
+                if (part.disabled) continue;
+                const auto& fix=hit.second;
+                if (t-fix.time>2.*airwar::WarningRadar::Type(part.model).period || !r.TargetAlive(hit.first.second)) continue;
+                const auto owner=channel+"/launcher/"+part.id;
+                plot(owner,true,aircraft(hit.first.second),hit.first.second,"localAir","Radar return",part.model,
+                     fix.point,fix.time,"Detected",-1,-1,"scene",fix.track?"Local track":"Local sweep",fix.track?"track":"search");
+            }
+        }
         for (std::size_t j = 0; j < r.Neighbours().size(); ++j) {
             Vec3 estimate;
             std::string target;
@@ -339,7 +351,13 @@ protected:
             const auto& table = r.Def().waves->aaa;
             const auto& control = table.Gun(nb.system)->fire_control;
             const bool visual = table.Control(control)->optical;
-            const auto owner = channel + "/gun/" + nb.id;
+            auto owner=channel+"/gun/"+nb.id;
+            const auto live=r.LiveBatteries().find(nb.id);
+            if (live!=r.LiveBatteries().end()) {
+                const auto& b=live->second;
+                const auto director=b.equipment.Director(b.firing);
+                owner=channel+"/launcher/"+b.Id(nb.id,visual?b.firing:director);
+            }
             plot(owner, true, aircraft(target), target, "localAir", "Gun sight",
                  nb.id + (visual ? " · visual aim" : " · radar aim"), estimate, t, "Detected", -1, -1, "scene",
                  nb.system + " · " + control + "\nGun pass · crew estimate during fire", visual ? "eye" : "track");

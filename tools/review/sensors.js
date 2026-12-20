@@ -69,7 +69,7 @@ function drawSensors(c,X,Y,w,h){
       if((k==='estimate'||k==='rwr')&&!focus&&!log.obs)continue;
       if(!isOn('unselected')&&!focus&&!(log.obs&&!selected))continue;
       const p=sample(source);
-      if(!p||p[3]==null||inactive(p)||isDead(p))continue;
+      if(!p||p[3]==null||inactive(p)||isDead(p)||['Disabled','Site inactive','Redeploying'].includes(p[6]))continue;
       const x=X(p[3]), y=Y(p[4]);
       const bearing=s[3]==null;
       if(bearing&&!Number.isFinite(a[20]))continue;

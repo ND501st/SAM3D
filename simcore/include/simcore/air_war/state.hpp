@@ -300,6 +300,7 @@ struct LossRecord {
     int slot = 0;
     double when_h = -1.0;
     bool own_fire = false; // shot down by its own side's ground air defence coming home (S1): `by` is its belt
+    std::string mount{}; // individual weapon, while by stays the theatre unit for intelligence and scoring
 };
 
 // An order a played package's flight was given from outside it (roadmap B1, flights.hpp): retasked, diverted, held.
@@ -562,6 +563,7 @@ struct ObjectState {
     Vec3 works_at;
     double cover = 0., screen = 0.;
     FireUnit equipment;
+    double travelling_until_h=0.; // continuous local road movement
     bool InWorks() const { return march==0 && (cover>0. || screen>0.) && (pos-works_at).HorizontalLength()<=15.; }
     double SeenShare() const { return InWorks() ? 1.-screen : 1.; }
     double LossShare() const { return InWorks() ? 1.-cover : 1.; }

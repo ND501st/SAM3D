@@ -13,7 +13,7 @@ const models={
   kub_transloader:['Transloader','reload'],tzm_9t217:['9T217 transloader','reload'],
   diesel_generator:['Generator','power'],son9_radar:['SON-9 fire control','guidance'],
   son30_radar:['SON-30 fire control','guidance'],s60_gun:['S-60 gun','gun'],
-  ks30_gun:['KS-30 gun','gun'],zsu_23_4:['Shilka','gun']
+  ks30_gun:['KS-30 gun','gun'],zsu_23_4:['Shilka','gun'],zu23:['ZU-23','gun']
 };
 const airAsset=o=>o&&!o.plot&&['localAir','fleet','air'].includes(o.layer);
 const airborne=(o,s)=>airAsset(o)&&s?.[3]!=null&&!inactive(s)&&!isDead(s)&&!['Ready','Servicing','Parked'].includes(s[6]);
@@ -175,7 +175,10 @@ function indexAircraft(raw){
     o.name=model[0]+(['launcher','telar','reload','gun','support','power'].includes(o.role)?' '+o.number:'');
     (site.parts??=[]).push(o.id);
   }
+  raw.mountActions=new Map();
   for(const e of raw.events){
+    const mount=e[10]==='ARM'?e[6]:e[3];
+    if(['ARM','SAM','AAA'].includes(e[10])&&raw.objects.get(mount)?.layer==='equipment')addTo(raw.mountActions,mount,e);
     if((e[2]==='sorties'&&['Acquire','Switch target','Hold fire','Reacquire','Defensive break','Contact faded'].includes(e[4]))||
        e[10]==='AAM'||e[10]==='gun')addTo(raw.airDecisions??=new Map(),e[3],e);
     if(e[4]==='Air encounter'){
@@ -576,6 +579,13 @@ function aircraftDetails(box,o,s,e){
       select.onchange=()=>{if(select.value){pause();follow=true;seek(Number(select.value),true)}};
     }
   }
+  if(o?.layer==='equipment'&&!knownView()&&o.parent&&log.objects.has(o.parent)){
+    const group=log.objects.get(o.parent);
+    button(box,'↖ '+group.name,()=>inspect(group.id,null,true));
+    const action=recording.mountActions?.get(o.id);
+    const item=action?.[upper(action,now)-1];
+    if(item)button(box,(item[6]===o.id?'Incoming ARM':item[4])+' · '+clock(item[1],false,true),()=>{pause();showEvent(item)});
+  }
   if(o?.parts&&isOn('equipment')){
     const panel=el('div',box,null,'parts');
     el('small',panel,(log.objects.get(o.parts[0])?.role==='section'?'Target sections':'Equipment')+' · '+o.parts.length+(log.objects.get(o.parts[0])?.positioned?' · estimated positions':' · schematic'));
@@ -583,7 +593,8 @@ function aircraftDetails(box,o,s,e){
       const part=log.objects.get(id), state=sample(part);
       if(!state||!visible(part))continue;
       const load=state[8].match(/Ready (\d+\/\d+)/)?.[1];
-      const note=state[6]==='Disabled'?' · disabled':state[6]==='Site inactive'?' · inactive':load?' · '+load:'';
+      const bursts=state[8].match(/Bursts fired (\d+)/)?.[1];
+      const note=state[6]==='Disabled'?' · disabled':state[6]==='Site inactive'?' · inactive':load?' · '+load:bursts?' · '+bursts+' bursts':'';
       button(panel,part.name+note+(state[6]==='Redeploying'?' · moving':''),()=>{
         if(part.positioned&&!knownView())z=Math.max(z,Math.min(map.clientWidth,map.clientHeight)/900);
         inspect(id,null,!!part.positioned);

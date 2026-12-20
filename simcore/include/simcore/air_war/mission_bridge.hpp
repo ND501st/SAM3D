@@ -89,6 +89,16 @@ public:
             nb_launches0_.assign(m_.neighbours.size(), 0);
             nb_radar0_.assign(m_.neighbours.size(), 0.0);
             for (std::size_t j = 0; j < m_.neighbours.size(); ++j) {
+                const auto& nb=m_.neighbours[j];
+                if (r.NeighbourFights(nb.id)) r.SetRoster(nb.id,nb.equipment,false);
+                else {
+                    auto& live=r.BindBattery(nb.id,nb.enu,nb.equipment);
+                    live.equipment=nb.equipment;
+                    live.emissions.clear();
+                    live.radiated.clear();
+                    live.picture.clear();
+                    live.next.clear();
+                }
                 nb_launches0_[j] = r.NeighbourLaunches(m_.neighbours[j].id);
                 nb_radar0_[j] = r.NeighbourRadarSeconds(m_.neighbours[j].id);
             }
@@ -186,17 +196,33 @@ public:
                 }
             }
             // Anti-radiation missiles at a radiating radar.
-            if (!a.em_arms && s.arms_left > 0 && radiating && t - s.last_arm_t > 10.0) {
-                const double range = Dist2d(pos, m_.own_enu);
+            if (!a.em_arms && s.arms_left > 0 && t - s.last_arm_t > 10.0) {
+                double range=radiating?Dist2d(pos,m_.own_enu):a.arm_range_m;
+                Arm arm;
+                for (const auto& nb:m_.neighbours) {
+                    const auto it=r.LiveBatteries().find(nb.id);
+                    if (it==r.LiveBatteries().end()) continue;
+                    const auto& b=it->second;
+                    for (const auto& signal:b.radiated) {
+                        if (signal.second<t || b.equipment.parts[signal.first].disabled) continue;
+                        const auto at=b.At(signal.first);
+                        const auto d=Dist2d(pos,at);
+                        if (d>=range) continue;
+                        range=d;
+                        arm.site=nb.id;
+                        arm.receiver=signal.first;
+                        arm.point=r.GroundEnu(at.x,at.y);
+                        arm.source=b.equipment.parts[signal.first].id;
+                    }
+                }
                 if (range < a.arm_range_m) {
                     --s.arms_left;
                     s.last_arm_t = t;
-                    Arm arm;
                     arm.t = t + range / tune.Get("scenario.arm_speed_mps");
                     arm.aircraft = static_cast<int>(i);
                     arm.memory = a.arm_memory;
                     arms_.push_back(arm);
-                    FxArmLaunch(r, a, pos, arm.t);
+                    FxArmLaunch(r,a,pos,arm);
                     ++arms_fired_;
                     Log(r, a.target_id, "fires an anti-radiation missile at the radar (" + std::to_string(static_cast<int>(range / 1000.0 + 0.5)) + " km)");
                 }
@@ -225,6 +251,27 @@ public:
             const bool on = radiating || (arm.memory && t - last_radiating_t_ < tune.Get("scenario.arm_memory_s"));
             const RaidAircraft& carrier = m_.aircraft[static_cast<std::size_t>(arm.aircraft)];
             const std::string who = carrier.target_id;
+            if (!arm.site.empty()) {
+                auto& group=r.BindExistingBattery(arm.site);
+                auto& eq=group.equipment;
+                const auto last=group.radiated.find(arm.receiver);
+                const bool active=last!=group.radiated.end() &&
+                    last->second+(arm.memory?tune.Get("scenario.arm_memory_s"):0.)>=t;
+                const bool hit=active && arm.receiver<eq.parts.size() && eq.parts[arm.receiver].id==arm.source &&
+                    Dist2d(group.At(arm.receiver),arm.point)<5. && rng_.Chance(tune.Get("scenario.arm_pk")) && eq.Hit(arm.receiver);
+                if (hit) {
+                    killed_sets_.push_back(arm.source);
+                    const auto station=std::find_if(m_.neighbours.begin(),m_.neighbours.end(),[&](const auto& nb){return nb.id==arm.site;});
+                    if (station!=m_.neighbours.end()) {
+                        const double loss=eq.Operational()?station->function/(eq.Working()+1.):station->function;
+                        AddDamage(arm.site,loss);
+                        station->function-=loss;
+                    }
+                }
+                FxArmBurst(r,carrier,hit,&arm);
+                Log(r,who,(hit?"ARM hit ":"ARM missed ")+arm.source);
+                continue;
+            }
             if (!on) {
                 radar_silenced_ = true;
                 FxArmBurst(r, carrier, false);  // wide of where the radar was when it went silent
@@ -502,6 +549,7 @@ public:
         o.delivered = delivered_;
         o.hit_nothing = delivered_ && !hit_something_;
         o.damage = damage_;
+        o.radars_killed=killed_sets_;
         o.decoys_hit = decoys_hit_;
         o.destroyed = destroyed_;
         o.missiles_spent = r.Launches();
@@ -525,7 +573,10 @@ public:
             const double emitted = fights ? r.NeighbourRadarSeconds(id) - (based ? nb_radar0_[j] : 0.0) : ns.emitted_s;
             if (fights ? spent == 0 && emitted <= 0.0 : !ns.fired) continue;
             o.fired.push_back(id);
-            if (emitted > 0.0) o.AddEmission(id, emitted);
+            const auto site=r.LiveBatteries().find(id);
+            if (!fights && site!=r.LiveBatteries().end() && !site->second.emissions.empty()) {
+                for (const auto& item:site->second.emissions) o.AddEmission(item.first,item.second);
+            } else if (emitted>0.) o.AddEmission(id,emitted);
             if (spent > 0) o.missiles_by.push_back({id, spent});
         }
         OpportunityRecords(o);
@@ -656,6 +707,7 @@ private:
     };
     // One aircraft's pass through one neighbour's zone: rolled as it enters, the hit (if any) half way through.
     struct Pass {
+        std::size_t mount=FireUnit::none;
         bool inside = false;
         bool done = false;
         bool hit = false;
@@ -686,7 +738,11 @@ private:
         int opp = 0;                 // a dive-bombing pass's (roadmap S4): its pass number, its draws keyed; 0 a release
         OpportunityRun::Fire fire;   // that pass
     };
+    std::vector<std::string> killed_sets_;
     struct Arm {
+        std::string site,source;
+        std::size_t receiver=FireUnit::none;
+        Vec3 point;
         double t = 0.0;
         int aircraft = -1;
         bool memory = false;
@@ -836,6 +892,10 @@ private:
                 const RaidNeighbour& nb = m_.neighbours[j];
                 Pass& ps = passes_[i * m_.neighbours.size() + j];
                 if (ps.done || r.NeighbourFights(nb.id)) continue;
+                auto& group=r.BindBattery(nb.id,nb.enu,nb.equipment);
+                const auto* plane=d_->faction.Aircraft(a.aircraft);
+                const bool seen=!nb.defence.radar || r.ScanBattery(group,a.target_id,s.last_pos,plane?plane->rcs_m2:3.,nb.defence.radius_m);
+                if (!ps.inside && !seen) continue;
                 const bool inside = Dist2d(s.last_pos, nb.enu) < nb.defence.radius_m;
                 if (inside && !ps.inside) {
                     ps.inside = true;
@@ -945,12 +1005,21 @@ private:
         }
 
         const bool radar = nb.defence.radar;
-        if (radar) ns.emitted_s += chord / 250.0 + 30.0;
+        auto& group=r.BindBattery(nb.id,nb.enu,nb.equipment);
+        auto& gear=group.equipment;
+        if (!gear.Ready(ns.missiles)) return;
+        ps.mount=gear.NextMount();
+        const auto rx=gear.Director(ps.mount);
+        if (radar) {
+            const double duration=chord/250.+30.;
+            ns.emitted_s+=duration;
+            group.emissions[group.Id(nb.id,rx)]+=duration;
+        }
         ns.fired = true;
         if (a.drone) {
             // A decoy draws fire: the defence wastes rounds on it and shows itself.
             const int before = ns.spent;
-            Spend(ns, 1 + rng_.Index(2));
+            Spend(ns,gear,1 + rng_.Index(2));
             const bool shot = rng_.Chance(0.6);
             FxDecoyFire(r, i, j, ns.spent - before, chord, shot);
             if (shot) r.DestroyTarget(a.target_id, nb.name);  // drones are meant to be lost: never a loss
@@ -971,7 +1040,7 @@ private:
                                         nb.defence.medium_cover, radar, radar ? m_.sead_supp : 0.0, radar ? NeighbourInterference(r, i, nb) : 0.0, env,
                                         Clamp01(a.evasion + 0.3 * (m_.airmanship - 0.5)), tune);
         if (k <= 0.0) return;
-        Spend(ns, 1);
+        Spend(ns,gear,1);
         if (rng_.Chance(k)) {
             ps.hit = true;
             ps.hit_at_m = 0.5 * chord;
@@ -988,11 +1057,10 @@ private:
         }
     }
 
-    static void Spend(NeighbourState& ns, int n) {
-        if (ns.missiles < 0) return;
-        const int used = std::min(ns.missiles, n);
-        ns.missiles -= used;
-        ns.spent += used;
+    static void Spend(NeighbourState& ns,FireUnit& gear,int n) {
+        const int before=ns.missiles;
+        gear.BatteryVolley(n,ns.missiles);
+        ns.spent+=before-ns.missiles;
     }
 
     // The EM ARMs' ends (the runner logs each itself): on our vehicle, the radar is killed and the vehicle out of
@@ -1394,7 +1462,13 @@ private:
         return std::max(1.0, v > 1.0 ? v : a.speed_mps);
     }
     // A neighbour's site on the ground, and its missile's rails.
-    static Vec3 FxSite(const ScenarioRunner& r, const RaidNeighbour& nb) { return r.GroundEnu(nb.enu.x, nb.enu.y); }
+    Vec3 FxSite(const ScenarioRunner& r,std::size_t i,std::size_t j,std::string* owner=nullptr) const {
+        const auto& nb=m_.neighbours[j];
+        const auto k=passes_[i*m_.neighbours.size()+j].mount;
+        if (owner) *owner=k<nb.equipment.parts.size()?nb.equipment.parts[k].id:nb.id;
+        const auto pos=nb.equipment.Place(nb.enu,k);
+        return r.GroundEnu(pos.x,pos.y);
+    }
     // A point lo..hi m from `at` over the ground, on the ground.
     Vec3 FxWide(const ScenarioRunner& r, const Vec3& at, double lo, double hi) {
         const double ang = FxBetween(0.0, kTwoPi);
@@ -1453,27 +1527,27 @@ private:
         return r.GroundEnu(unit.x, unit.y) + Vec3{0.0, 0.0, kFxRadarUpM};
     }
     // The bridge's ARM model: its launch at our radar, and its burst (on the radar, or wide of it).
-    void FxArmLaunch(ScenarioRunner& r, const RaidAircraft& a, const Vec3& pos, double arrive_t) {
+    void FxArmLaunch(ScenarioRunner& r, const RaidAircraft& a, const Vec3& pos, const Arm& arm) {
         if (!r.FxOn()) return;
         fx::Event e = FxEvent(fx::EventKind::ArmLaunch, r.Time());
         e.position = pos;
         e.velocity = r.TargetVelocity(a.target_id);
-        e.aim = FxRadar(r);
-        e.end_t_s = arrive_t;
+        e.aim=arm.site.empty()?FxRadar(r):arm.point;
+        e.end_t_s=arm.t;
         e.source = a.target_id;
-        e.target = m_.own_object;
+        e.target=arm.site.empty()?m_.own_object:arm.source;
         e.world_id = r.TargetWorldId(a.target_id);
         e.number = 1;
         e.weapon = a.arm_weapon;
         r.Fx().Push(e);
     }
-    void FxArmBurst(ScenarioRunner& r, const RaidAircraft& a, bool hit) {
+    void FxArmBurst(ScenarioRunner& r, const RaidAircraft& a, bool hit,const Arm* arm=nullptr) {
         if (!r.FxOn()) return;
         fx::Event e = FxEvent(fx::EventKind::ArmBurst, r.Time());
-        e.position = e.aim = hit ? FxRadar(r) : FxWide(r, r.UnitPosition(), kFxArmWideMinM, kFxArmWideMaxM);
+        e.position=e.aim=hit?(arm?arm->point:FxRadar(r)):FxWide(r,arm?arm->point:r.UnitPosition(),kFxArmWideMinM,kFxArmWideMaxM);
         e.end = hit ? fx::BurstEnd::Hit : fx::BurstEnd::Ground;
         e.source = a.target_id;
-        e.target = m_.own_object;
+        e.target=arm?arm->source:m_.own_object;
         e.number = 1;
         e.weapon = a.arm_weapon;
         r.Fx().Push(e);
@@ -1528,10 +1602,9 @@ private:
             e.correction_per_s = fc != nullptr ? fc->correction_per_s : 0.0;
             e.spread_mrad = g->dispersion_mrad;
         }
-        e.position = FxSite(r, nb);
+        e.position = FxSite(r,i,j,&e.source);
         e.aim = r.TargetPosition(a.target_id);
         e.end_t_s = r.Time() + std::max(0.0, pass_s);
-        e.source = nb.id;
         e.target = a.target_id;
         e.world_id = r.TargetWorldId(a.target_id);
         e.number = static_cast<int>(std::lround(GunRoundsPerMin(nb.defence.system) / 60.0 * std::max(0.0, pass_s)));
@@ -1566,7 +1639,7 @@ private:
             const FireControlDef* fc = d_->aaa.Control(g->fire_control);
             const Vec3 pos = r.TargetPosition(a.target_id);
             const Vec3 vel = r.TargetVelocity(a.target_id);
-            const Vec3 muzzle = FxSite(r, nb) + Vec3{0.0, 0.0, kGunMuzzleUpM};
+            const Vec3 muzzle = FxSite(r,s.aircraft,s.neighbour) + Vec3{0.0, 0.0, kGunMuzzleUpM};
             while (s.next_group_s <= r.Time() + 1e-9 && s.next_group_s < s.end_s) {
                 const double fired_s = s.next_group_s;
                 s.rounds_due += g->rate_rpm / 60.0 * g->group_s;
@@ -1583,7 +1656,7 @@ private:
                     ev.position = muzzle;
                     ev.velocity = b.dir * g->muzzle_mps;
                     ev.aim = b.position;
-                    ev.source = nb.id;
+                    FxSite(r,s.aircraft,s.neighbour,&ev.source);
                     ev.target = a.target_id;
                     ev.world_id = wid;
                     ev.weapon = nb.defence.system;
@@ -1601,13 +1674,12 @@ private:
         const RaidAircraft& a = m_.aircraft[i];
         const RaidNeighbour& nb = m_.neighbours[j];
         fx::Event e = FxEvent(fx::EventKind::SamLaunch, r.Time());
-        e.position = FxSite(r, nb) + Vec3{0.0, 0.0, kFxRailsM};
+        e.position = FxSite(r,i,j,&e.source) + Vec3{0.0, 0.0, kFxRailsM};
         e.aim = state_[i].last_pos;
         const Vec3 to = e.aim - e.position;
         const double el = Clamp(ElevationOf(to), DegToRad(20.0), DegToRad(60.0));  // a launcher's elevation (sam3d)
         e.velocity = DirectionFromAzEl(AzimuthOf(to), el) * kFxSamLaunchSpeedMps;
         e.end_t_s = r.Time() + std::max(0.0, flight_s);
-        e.source = nb.id;
         e.target = a.target_id;
         e.world_id = r.TargetWorldId(a.target_id);
         e.number = 1;
@@ -1620,9 +1692,8 @@ private:
         const RaidAircraft& a = m_.aircraft[i];
         const RaidNeighbour& nb = m_.neighbours[j];
         fx::Event e = FxEvent(fx::EventKind::SamEnd, r.Time());
-        e.position = FxSite(r, nb) + Vec3{0.0, 0.0, kFxRailsM};
+        e.position = FxSite(r,i,j,&e.source) + Vec3{0.0, 0.0, kFxRailsM};
         const Vec3 at = state_[i].last_pos;
-        e.source = nb.id;
         e.target = a.target_id;
         e.world_id = r.TargetWorldId(a.target_id);
         e.number = 1;
@@ -1669,6 +1740,9 @@ private:
             return;
         }
         for (int k = 0; k < missiles; ++k) {
+            auto& ps=passes_[i*m_.neighbours.size()+j];
+            const auto& shots=r.LiveBatteries().at(nb.id).equipment.salvo;
+            if (static_cast<std::size_t>(k)<shots.size()) ps.mount=shots[static_cast<std::size_t>(k)];
             FxSamLaunch(r, i, j, 0.0);
             FxSamEnd(r, i, j, down && k == 0);
         }

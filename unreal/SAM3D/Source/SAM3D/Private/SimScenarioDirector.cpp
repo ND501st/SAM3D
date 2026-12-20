@@ -850,7 +850,36 @@ void ASimScenarioDirector::SpawnNeighbourSites(USimWorldSubsystem* Sim)
 		}
 		else
 		{
-			Layout = Lib->SiteLayout(Nb.system);
+			// Use the exact manifest that drives weapon origins and road movement.
+			auto FromRoster = [&](const simcore::airwar::FireUnit& Roster)
+			{
+				if (!Roster.Detailed()) return;
+				for (size_t K = 0; K < Roster.parts.size(); ++K)
+					Layout.emplace_back(Roster.parts[K].model, Roster.Place({}, K));
+			};
+			if (Session && Session->Campaign())
+			{
+				const auto& War = *Session->Campaign();
+				const int Index = War.Data().theatre.IndexOf(Nb.id);
+				if (Index >= 0) FromRoster(War.Truth()[static_cast<size_t>(Index)].equipment);
+			}
+			if (Layout.empty())
+			{
+				const auto& Batteries = Runner->LiveBatteries();
+				const auto Found = Batteries.find(Nb.id);
+				if (Found != Batteries.end()) FromRoster(Found->second.equipment);
+				else if (Runner->Def().waves)
+				{
+					const auto* Defence = Runner->Def().waves->Defence(Nb.system);
+					if (Defence)
+					{
+						simcore::airwar::FireUnit Roster;
+						Roster.Scenario(Nb.id, Nb.system, Defence->missiles, Defence->channels);
+						FromRoster(Roster);
+					}
+				}
+			}
+			if (Layout.empty()) Layout = Lib->SiteLayout(Nb.system);
 		}
 		const FString Group(UTF8_TO_TCHAR(Nb.id.c_str()));
 		int32 Ordinal = 0;

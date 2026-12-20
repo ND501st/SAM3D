@@ -111,7 +111,7 @@ function indexAwareness(raw,rows){
   for(const reports of raw.radarReports.values())reports.sort(byTime);
   for(const series of raw.borders.values())series.sort(byTime);
   for(const o of raw.objects.values()){
-    if(o.layer==='equipment'&&o.ranges&&['p14','p18','p15','prv11'].includes(o.kind)){
+    if(o.layer==='equipment'&&o.ranges&&['p14','p18','p15','prv11','s75_radar','s125_radar','kub_radar','osa_9a33','zsu_23_4','son9_radar','son30_radar'].includes(o.kind)){
       raw.observers.set(o.id,{id:o.id,side:o.side,name:o.name+' · '+(raw.objects.get(o.parent)?.name||o.parent),type:'radar',parent:o.parent});
     }
     if(o.side==='scene'||!o.states.length||o.id==='stores'||o.layer==='equipment')continue;

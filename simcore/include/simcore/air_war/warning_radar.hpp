@@ -9,6 +9,14 @@ struct WarningRadar {
     double limit,reference,low,high,area,mast,period,error;
     bool height;
     static WarningRadar Type(std::string_view model) {
+        // Tactical envelopes are scenario estimates. Guidance sets need a cue.
+        if (model=="osa_9a33") return {45000.,32000.,20000.,4000.,3.,4.,4.,450.,false};
+        if (model=="kub_radar") return {75000.,55000.,30000.,6000.,3.,5.,6.,650.,false};
+        if (model=="s75_radar") return {90000.,70000.,35000.,8000.,3.,5.,4.,320.,false};
+        if (model=="s125_radar") return {65000.,45000.,28000.,5000.,3.,5.,4.,260.,false};
+        if (model=="zsu_23_4") return {20000.,14000.,9000.,3000.,3.,3.,4.,210.,false};
+        if (model=="son9_radar") return {50000.,36000.,16000.,5000.,3.,5.,6.,300.,false};
+        if (model=="son30_radar") return {60000.,45000.,18000.,6000.,3.,5.,6.,300.,false};
         if (model=="p14") return {600000.,370000.,70000.,12000.,1.,12.,20.,2200.,false};
         if (model=="p18") return {360000.,180000.,60000.,10000.,3.,6.,10.,1800.,false};
         if (model=="p15") return {160000.,150000.,65000.,6000.,3.,6.,6.,1500.,false};

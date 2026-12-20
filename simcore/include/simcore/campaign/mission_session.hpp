@@ -667,7 +667,7 @@ public:
         const auto& parts=campaign_->Truth()[index].equipment.parts;
         for (std::size_t k=0;k<parts.size();++k) {
             if (parts[k].model!=model || ordinal--!=0) continue;
-            const auto point=[&](double t){return FromTheatre(trip->MemberAt(t,k,parts.size()));};
+            const auto point=[&](double t){return FromTheatre(campaign_->Truth()[index].equipment.Place({},k,trip,t));};
             at=point(h);
             const auto delta=point(h+1./3600.)-point(h-1./3600.);
             if (delta.HorizontalLength()>.01) heading=RadToDeg(std::atan2(delta.x,delta.y));
@@ -2831,6 +2831,7 @@ private:
             const Vec3 now = FromTheatre(st.pos);
             const bool gone = travelling || st.march != 0 || std::hypot(now.x - n.at.x, now.y - n.at.y) > kNeighbourMovedM;
             if (fit == n.launchers && !restock) {
+                if (fit) runner_->SetRoster(n.object,st.equipment,quiet);
                 n.gone = gone;
                 continue;
             }
@@ -2838,6 +2839,7 @@ private:
                                     : fit > n.launchers ? (n.gone && !gone ? "back at its position" : "repaired")
                                                         : "its missiles as the war's stocks have them";
             if (!runner_->SetNeighbourStrength(n.object, fit, restock ? stock : -1, why)) continue;
+            if (fit) runner_->SetRoster(n.object,st.equipment,quiet);
             if (fit != n.launchers) Note(n.name + ": " + std::to_string(fit) + " launchers fit (" + why + ")");
             n.launchers = fit;
             n.gone = gone;
@@ -3185,6 +3187,12 @@ private:
     int NeighbourFit(const OurNeighbour& n, const airwar::ObjectState& st) const {
         const Vec3 now = FromTheatre(st.pos);
         if (st.march != 0 || std::hypot(now.x - n.at.x, now.y - n.at.y) > kNeighbourMovedM) return 0;
+        if (st.overrun || st.function<=.05) return 0;
+        if (st.equipment.Detailed()) {
+            int ready=0;
+            for (const auto& x:st.equipment.parts) if (x.role=="telar" && !x.disabled) ++ready;
+            return std::min(4,ready);
+        }
         return std::max(0, std::min(4, static_cast<int>(std::lround(4.0 * st.function))));
     }
     // The battery's fuel depots (supply.fuel_depots) that are objects of the war's theatre, joined at the start and followed

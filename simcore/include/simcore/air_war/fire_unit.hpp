@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 #include "simcore/command/oob.hpp"
+#include "simcore/air_war/unit_moves.hpp"
 
 namespace simcore {
 namespace airwar {
@@ -66,11 +67,26 @@ struct FireUnit {
             add("osa_9a33", "telar");
             add("tzm_9t217", "reload");
         } else if (system == "strela1") add("strela1_9p31", "launcher");
+        else if (system == "zu23") add("zu23", "gun");
         else if (system == "zsu234") add("zsu_23_4", "gun");
         else if (system == "s60" || system == "ks30") {
             add(system == "s60" ? "son9_radar" : "son30_radar", "guidance");
             add(system + "_gun", "gun");
         }
+    }
+    // Scenario-only batteries have no campaign OOB. Use nominal game complements.
+    void Scenario(const std::string& site,const std::string& system,int rounds,int channels) {
+        command::OobUnit u;
+        const auto n=std::clamp(channels,1,4);
+        if (system=="osa") u.equipment={{"osa_9a33",n}};
+        else if (system=="kub") u.equipment={{"kub_radar",1},{"kub_launcher",4}};
+        else if (system=="s75" || system=="s75m2") u.equipment={{"p18",1},{"s75_radar",1},{"s75_launcher",6}};
+        else if (system=="s125" || system=="s125m1") u.equipment={{"p15",1},{"s125_radar",1},{"s125_launcher",4}};
+        else if (system=="strela1") u.equipment={{"strela1_9p31",n}};
+        else if (system=="zsu234") u.equipment={{"zsu_23_4",n}};
+        else if (system=="zu23") u.equipment={{"zu23",n}};
+        else if (system=="s60" || system=="ks30") u.equipment={{system=="s60"?"son9_radar":"son30_radar",1},{system+"_gun",6}};
+        Muster(u,site,system,rounds);
     }
     // For targets without a vehicle manifest, retain the actual number of aim
     // points from the theatre profile. These are sections, never invented vehicles.
@@ -144,6 +160,90 @@ struct FireUnit {
                 part.loaded += moved;
                 delta -= moved;
             }
+        }
+    }
+    // A command channel and the mount it orders may be different vehicles.
+    static constexpr std::size_t none = static_cast<std::size_t>(-1);
+    bool Detailed() const { return !parts.empty() && !Segmented(); }
+    static bool Radio(const FireEquipment& p) {
+        return p.role=="search" || p.role=="guidance" || p.role=="telar" || p.model=="zsu_23_4";
+    }
+    std::size_t NextMount(std::size_t skip=0) const {
+        for (std::size_t i=0;i<parts.size();++i) {
+            const auto k=(cursor+i)%parts.size();
+            const auto& x=parts[k];
+            if (x.disabled || (x.role!="gun" && x.loaded<=0)) continue;
+            if (!skip--) return k;
+        }
+        return none;
+    }
+    std::size_t Director(std::size_t mount) const {
+        for (std::size_t k=0;k<parts.size();++k)
+            if (parts[k].role=="guidance" && !parts[k].disabled) return k;
+        return mount<parts.size() && Radio(parts[mount])?mount:none;
+    }
+    // The watch rotates within an intact battery. A local hold or controller
+    // report can bring a second receiver up without transmitting from the HQ.
+    bool Watch(std::size_t k,double seconds,bool alerted) const {
+        if (k>=parts.size() || parts[k].disabled || !Radio(parts[k])) return false;
+        const auto& p=parts[k];
+        if (alerted || (p.role!="telar" && p.model!="zsu_23_4")) return true;
+        std::size_t n=0,index=0;
+        for (std::size_t i=0;i<parts.size();++i) {
+            const auto& x=parts[i];
+            if (x.model==p.model && !x.disabled) {if (i==k) index=n;++n;}
+            if (x.role=="command" && x.disabled) return true;
+        }
+        return n && static_cast<std::size_t>(std::max(0.,seconds)/120.)%n==index;
+    }
+    std::size_t Emitter() const {
+        const auto k=Director(NextMount());
+        if (k!=none) return k;
+        for (std::size_t i=0;i<parts.size();++i) if (!parts[i].disabled && Radio(parts[i])) return i;
+        return none;
+    }
+    Vec3 Place(Vec3 centre,std::size_t k,const UnitMove* trip=nullptr,double h=0.) const {
+        if (k>=parts.size()) return centre;
+        auto offset=UnitMove::Slot({},k);
+        const auto& x=parts[k];
+        if (x.role=="telar") {
+            std::size_t n=0;
+            for (std::size_t i=0;i<k;++i) if (parts[i].role=="telar") ++n;
+            offset=UnitMove::Pair(n);
+        } else if (x.model=="kub_launcher" || x.model=="strela1_9p31" || x.model=="zsu_23_4")
+            offset=offset*3.;
+        return trip?trip->MemberAt(h,k,parts.size(),&offset):centre+offset;
+    }
+    bool Hit(std::size_t k) {
+        if (k>=parts.size() || parts[k].disabled || !Radio(parts[k])) return false;
+        parts[k].disabled=true;
+        return true;
+    }
+    void BatteryVolley(int count,int& rounds,const std::vector<std::size_t>& orders={}) {
+        if (!orders.empty()) {
+            salvo.clear();
+            if (!Operational()) return;
+            for (auto k:orders) {
+                if (count<=0 || k>=parts.size() || parts[k].disabled) continue;
+                auto& x=parts[k];
+                if (rounds>=0) {
+                    if (!rounds || !x.loaded) continue;
+                    --rounds;--x.loaded;
+                } else if (x.role!="gun") continue;
+                ++x.fired;--count;
+                salvo.push_back(k);cursor=(k+1)%parts.size();
+            }
+            return;
+        }
+        if (rounds>=0) {Fire(count,rounds);return;}
+        salvo.clear();
+        if (!Operational()) return;
+        while (count-->0) {
+            const auto k=NextMount();
+            if (k==none || std::find(salvo.begin(),salvo.end(),k)!=salvo.end()) break;
+            ++parts[k].fired;
+            salvo.push_back(k);
+            cursor=(k+1)%parts.size();
         }
     }
     void RadarHit() {

@@ -25,6 +25,7 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const pad=n=>String(Math.floor(n)).padStart(2,'0');
 const faction={nato:'NATO',warsaw_pact:'Warsaw Pact',rebels:'Rebels',neutral:'Neutral',scenario:'Local action',world:'World'};
 const runNames={
+  'tactical-nato':'NATO · Battery operations · 24 h','tactical-warsaw pact':'Warsaw Pact · Battery operations · 24 h',
   'radar-7-nato':'NATO · Radar · Seed 7 · Coarse','radar-7-warsaw pact':'Warsaw Pact · Radar · Seed 7 · Coarse',
   'radar-9-nato':'NATO · Radar · Seed 9 · Coarse','radar-9-warsaw pact':'Warsaw Pact · Radar · Seed 9 · Coarse',
   'radar-nato':'NATO · Radar network · 24 h','radar-warsaw pact':'Warsaw Pact · Radar network · 24 h',
@@ -69,7 +70,7 @@ async function parseLog(stream,ticket){
     if(!line)return;
     ++row;
     let a;
-    try{a=JSON.parse(line)}catch(e){if(tail && heartbeat!=null)return;throw Error('Unreadable recording at row '+row)}
+    try{a=JSON.parse(line)}catch(e){if(tail && heartbeat!=null)return;throw Error('Unreadable recording at row '+row+' · '+e.message)}
     if(!Array.isArray(a))throw Error('Expected a .samlog recording.');
     const [,t,id]=a;
     switch(a[0]){
@@ -545,6 +546,24 @@ async function loadRecording(i){
       if(first){
         views.add('air');paintViews();showEvent(first);
         z=Math.max(z,.004);$('speed').value='10';seek(first[1],true);
+      }
+    }
+    if(library[i]?.[0].startsWith('tactical-')){
+      const tracks=[];
+      for(const plot of log.sensors){
+        const receiver=log.objects.get(plot.observer);
+        if(receiver?.layer!=='equipment')continue;
+        const hit=plot.states.find(s=>s[11]?.[19]==='track'&&s[11][7]==='Air return'&&
+          !away(s)&&sample(receiver,s[1])?.[6]==='In position');
+        if(hit)tracks.push({plot,time:hit[1]});
+      }
+      tracks.sort((a,b)=>a.time-b.time);
+      const example=tracks.find(t=>t.plot.observer.includes('/osa_9a33/'))||tracks[0];
+      if(example){
+        const chosen=example.plot;
+        now=example.time;
+        views.add('air');paintViews();frameSensorExample(chosen);
+        span=300000;$('window').value=String(span);centreTime();$('speed').value='5';seek(now,true);
       }
     }
     if(library[i]?.[0].startsWith('radar-')){

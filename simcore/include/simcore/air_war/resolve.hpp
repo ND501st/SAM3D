@@ -74,7 +74,7 @@ struct ReviewObserver {
     virtual void Leg(const Package& p, const PackageRun& run, std::size_t flight, std::size_t point,
                      std::size_t events, std::size_t damage, std::size_t losses, std::size_t missiles, bool released) = 0;
     virtual void Weapons(const Package& p, std::size_t flight, const ObjectState& site, double h, int rounds, bool incoming,
-                         const Vec3& aircraft, const std::string& weapon) = 0;
+                         const Vec3& aircraft, const std::string& weapon,std::size_t receiver=FireUnit::none) = 0;
     virtual void Wounded(const Package&, std::size_t, int, double, const Vec3&, const std::string&) {}
     virtual void AirGround(const Package&, std::size_t, double, int, const Vec3&, const Vec3&) {}
     virtual void Intercept(const Package& p, const RearServices& rear, const ScrambleOffer& offer, const AbstractFightResult& fight, const Vec3& at, double h) = 0;
@@ -87,6 +87,7 @@ struct ReviewObserver {
 struct ResolveContext {
     ReviewObserver* review = nullptr;
     RearServices* rear = nullptr;
+    std::function<std::vector<std::size_t>(const ObjectState&,int,std::size_t,double)> channels;
     std::function<ScrambleOffer(const Vec3&,int)> patrol;
     std::function<FightLoad(std::size_t)> remaining;
     std::function<bool(std::size_t,const std::string&,double)> acquired;
@@ -224,6 +225,7 @@ struct PendingImpact {
     int count;
     Vec3 aim;
     int radar = -1;
+    std::size_t receiver = FireUnit::none;
 };
 
 // Campaign averages in m/s, not a local missile guidance model.
@@ -505,9 +507,10 @@ public:
                 } else {
                     const auto j = static_cast<std::size_t>(hit.radar);
                     auto& st = (*c.truth)[j];
-                    if (st.function <= 0.0 || Dist2d(st.pos, hit.aim) > 1.0) continue;
+                    if (st.function<=0. || st.march || Dist2d(st.equipment.Place(st.pos,hit.receiver),hit.aim)>1.) continue;
+                    if (hit.receiver!=FireUnit::none && (hit.receiver>=st.equipment.parts.size() || st.equipment.parts[hit.receiver].disabled)) continue;
                     const double before = st.function;
-                    FireArms(fl, *a, c.data->theatre.objects[j], st, hit.count, run.out, run.suppressed[j]);
+                    FireArms(fl, *a, c.data->theatre.objects[j], st, hit.count, run.out, run.suppressed[j],hit.receiver);
                     if (st.function <= 0.0) st.wrecked_h = hit.time;
                     st.equipment.SyncSections(st.function);
                     if (c.rear) c.rear->Damage(*c.data, *c.truth, hit.radar, hit.time);
@@ -821,26 +824,53 @@ private:
                 const double when_h = r0.t_h + (piece.a + along * (piece.b - piece.a)) * (r1.t_h - r0.t_h);
                 const bool radar = def.defence.radar;
                 const bool emcon = def.player ? c.posture->fight_silent : false;
+                if (st.travelling_until_h>when_h) continue;
+                auto& eq=st.equipment;
+                std::vector<std::size_t> orders;
+                if (eq.Detailed()) {
+                    if (radar && c.channels && !emcon) orders=c.channels(st,p.id,oi,when_h);
+                    else for (std::size_t n=0;n<eq.parts.size();++n) {
+                        const auto k=eq.NextMount(n);
+                        if (k==FireUnit::none) break;
+                        orders.push_back(k);
+                    }
+                    if (orders.empty() && !(radar && !emcon && arms_left>0 &&
+                        (fl.role==FlightRole::Sead || fl.role==FlightRole::Hunter))) continue;
+                    // A shared missile director requires illumination. Optical mounts can remain silent.
+                    if (!orders.empty() && emcon && radar && st.missiles>=0 && eq.Director(orders.front())!=orders.front()) continue;
+                }
+                const auto rx=orders.empty()?FireUnit::none:eq.Director(orders.front());
+                // Search may be radiating even when the director has no hold.
+                auto emitter=rx;
+                if (radar && !emcon && eq.Detailed() && orders.empty()) {
+                    for (std::size_t k=0;k<eq.parts.size();++k) {
+                        if (eq.parts[k].role=="search" && !eq.parts[k].disabled) {emitter=k;break;}
+                    }
+                    if (emitter==FireUnit::none) continue;
+                }
+                const auto origin=eq.Place(st.pos,emitter);
+                const auto& source=emitter==FireUnit::none?def.id:eq.parts[emitter].id;
                 // A radar defence radiates while it engages (not under EMCON): ELINT hears it; SEAD fires at it.
                 if (radar && !emcon) {
-                    out.AddEmission(def.id, chord / std::max(50.0, a->cruise_mps) + 30.0);
+                    out.AddEmission(source, chord / std::max(50.0, a->cruise_mps) + 30.0);
                     if (arms_left > 0 && (fl.role == FlightRole::Sead || fl.role == FlightRole::Hunter)) {
                         const double dist = arm_dist >= 0.0 ? arm_dist : SegmentDistance2d(st.pos, p0, p1);
-                        if (dist <= a->arm_range_m) {
+                        if ((eq.Detailed()?SegmentDistance2d(origin,p0,p1):dist) <= a->arm_range_m) {
                             const int shots = std::min(arms_left, 2);
                             arms_left -= shots;
                             out.arms_fired += shots;
                             const Vec3 launch{r1.pos.x, r1.pos.y, r1.agl_m};
                             if (legacy_) {
-                                FireArms(fl, *a, def, st, shots, out, run.suppressed[oj]);
+                                FireArms(fl, *a, def, st, shots, out, run.suppressed[oj],emitter);
                             } else {
-                                const double impact = r1.t_h + FlightHours(launch, st.pos, 600.0);
-                                run.impacts.push_back({impact, oi, shots, st.pos, static_cast<int>(oj)});
-                                if (c.review) c.review->Weapons(p, oi, st, r1.t_h, shots, true, launch, a->ArmEm(c.data->theatre.year));
+                                const double impact = r1.t_h + FlightHours(launch, origin, 600.0);
+                                run.impacts.push_back({impact, oi, shots, origin, static_cast<int>(oj),emitter});
+                                if (c.review) c.review->Weapons(p, oi, st, r1.t_h, shots, true, launch, a->ArmEm(c.data->theatre.year),emitter);
                             }
                         }
                     }
                 }
+                if (eq.Detailed() && orders.empty()) continue;
                 // The preceding ARM may have taken out the last loaded fire channel on this very pass.
                 const int available = st.equipment.Available(st.missiles);
                 if (!available || st.function <= 0.05) continue;
@@ -850,8 +880,10 @@ private:
                     if (!run.engaged[oj]) {
                         run.engaged[oj] = true;
                         const int before_shots = st.missiles;
-                        Spend(st, 1 + R().Index(2), out);
-                        if (c.review && st.missiles < before_shots) c.review->Weapons(p, oi, st, when_h, before_shots - st.missiles, false, p0 + (p1 - p0) * along, def.defence.system);
+                        Spend(st, 1 + R().Index(2), out,orders);
+                        if (c.review && (st.missiles<before_shots || !eq.salvo.empty()))
+                            c.review->Weapons(p,oi,st,when_h,st.missiles<0?static_cast<int>(eq.salvo.size()):before_shots-st.missiles,
+                                              false,p0+(p1-p0)*along,def.defence.system,emcon?FireUnit::none:rx);
                         if (radar && run.supp_base > 0.0) run.suppressed[oj] = std::max(run.suppressed[oj], tune.Get("attrition.decoy_exposure"));
                         out.fired.push_back(def.id);
                         if (R().Chance(0.6)) ++fl.lost;  // drones are meant to be lost; not counted as losses
@@ -867,19 +899,24 @@ private:
                 if (st.function < 1.0) env *= st.function;
                 if (!p.own_corridor.empty() && p.own_corridor_found) env *= OwnCorridorHold(p, st.pos, when_h);
                 const auto interference = radar && (!emcon || d.legacy_package_jamming)
-                    ? PassInterference(d, p, oi, *a, st.pos, when_h) : RadarInterference{};
+                    ? PassInterference(d, p, oi, *a, origin, when_h) : RadarInterference{};
                 const double k = PassKillChance(def.defence.lethality, chord, def.defence.radius_m, fl.profile, a->helicopter,
                                                 def.defence.low_cover, def.defence.medium_cover, radar, supp,
                                                 interference.loss * tune.Get("attrition.jamming"), env,
                                                 Clamp01(a->evasion + 0.3 * (run.airmanship - 0.5)), tune, masked);
                 if (k <= 0.0) continue;
                 if (c.review && interference.loss > 0.0 && tune.Get("attrition.jamming") > 0.0)
-                    c.review->Jam(p, st, when_h, interference);
+                    c.review->SensorJam(p,st,source,origin,when_h,interference);
                 run.engaged[oj] = true;
                 int shots = 0;
                 int targets = EngagedAircraft(def.defence.channels, st.function, alive);
-                if (available > 0) targets = std::min({targets, available, 2});  // the campaign's two-round salvo
+                if (!orders.empty()) targets=std::min(targets,static_cast<int>(orders.size()));
+                if (available>0) targets=std::min(targets,available);
+                if (orders.empty()) targets=std::min(targets,2);
+                const bool shared=rx!=FireUnit::none && eq.parts[rx].role=="guidance";
+                if (shared) targets=std::min(targets,1);
                 for (int n = 0; n < targets; ++n) {
+                    const auto& shooter=orders.empty()?def.id:eq.parts[orders[static_cast<std::size_t>(n)]].id;
                     ++shots;
                     if (a->missile) {
                         // A cruise missile shot down: the defence's, never a crew lost.
@@ -892,7 +929,8 @@ private:
                     if (R().Chance(k)) {
                         LossRecord lr;
                         lr.flight = static_cast<int>(oi);
-                        lr.by = def.id;
+                        lr.by=def.id;
+                        lr.mount=shooter;
                         lr.where = p0 + (p1 - p0) * along;
                         lr.officer = fl.officer >= 0 && fl.lost == 0;
                         lr.captured = R().Chance(0.5);
@@ -904,14 +942,19 @@ private:
                         Event(AirEvent::Kind::Loss, when_h, oi, def.id, lr.where, fl.count - fl.lost);
                     } else if (R().Chance(0.5 * k)) {
                         const int slot = out.DamageAircraft(fl, static_cast<int>(oi));
-                        if (slot && c.review) c.review->Wounded(p, oi, slot, when_h, fl.FlownAt(when_h, slot), def.id);
+                        if (slot && c.review) c.review->Wounded(p, oi, slot, when_h, fl.FlownAt(when_h, slot), shooter);
                     }
                 }
                 alive = fl.count - fl.lost;
                 if (shots > 0) {
                     const int before_shots = st.missiles;
-                    Spend(st, std::min(shots, 2), out);
-                    if (c.review && st.missiles < before_shots) c.review->Weapons(p, oi, st, when_h, before_shots - st.missiles, false, p0 + (p1 - p0) * along, def.defence.system);
+                    // Additional mounts support the same engagement, with no extra kill roll.
+                    if (shared && orders.size()>1 && !a->missile && chord>def.defence.radius_m)
+                        shots=st.missiles<0?static_cast<int>(orders.size()):2;
+                    Spend(st,shots,out,orders);
+                    if (c.review && (st.missiles<before_shots || !eq.salvo.empty()))
+                            c.review->Weapons(p,oi,st,when_h,st.missiles<0?static_cast<int>(eq.salvo.size()):before_shots-st.missiles,
+                                              false,p0+(p1-p0)*along,def.defence.system,emcon?FireUnit::none:rx);
                     out.fired.push_back(def.id);
                     if (!a->missile) Event(AirEvent::Kind::LaunchSeen, when_h, oi, def.id, st.pos, alive);
                 }
@@ -1150,13 +1193,14 @@ private:
         return false;
     }
 
-    void Spend(ObjectState& st, int n, PackageOutcome& out) {
-        if (st.missiles < 0) return;
-        out.missiles_spent += st.equipment.Fire(n, st.missiles);
+    void Spend(ObjectState& st,int n,PackageOutcome& out,const std::vector<std::size_t>& orders) {
+        const auto before=st.missiles;
+        st.equipment.BatteryVolley(n,st.missiles,orders);
+        out.missiles_spent+=before-st.missiles;
     }
 
     void FireArms(Flight& fl, const AircraftType& a, const TheatreObject& def, ObjectState& st, int shots,
-                  PackageOutcome& out, double& suppression) {
+                  PackageOutcome& out, double& suppression,std::size_t receiver) {
         const TuningTable& tune = c_->data->tuning;
 
         // The defenders' discipline: the player's battery by his posture, others by an average crew.
@@ -1168,8 +1212,11 @@ private:
             if (R().Chance(pk)) {
                 // One of its fire-control radars is gone; with the last, the battery is out of the fight.
                 const double before = st.function;
-                st.equipment.RadarHit();
-                st.function = std::max(0.0, st.function - 1.0 / std::max(1, def.defence.radars));
+                auto& eq=st.equipment;
+                if (receiver!=FireUnit::none) {
+                    if (!eq.Hit(receiver)) return;
+                    st.function*=static_cast<double>(eq.Working())/(eq.Working()+1.);
+                } else st.function=std::max(0.,st.function-1./std::max(1,def.defence.radars));
                 if (st.function <= 0.05 || !st.equipment.Operational()) st.function = 0.0;
                 out.AddDamage(def.id, before - st.function);
                 out.radars_killed.push_back(def.id);

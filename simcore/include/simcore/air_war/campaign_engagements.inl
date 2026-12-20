@@ -243,9 +243,24 @@ private:
                 const auto& obj=d.theatre.objects[i];
                 const auto& site=(*c.truth)[i];
                 const auto& ad=obj.defence;
-                if (!ad.present || !ad.radar || obj.decoy || !Working(site) || obj.id==c.skip_defence ||
+                if (site.travelling_until_h>h || !ad.present || !ad.radar || obj.decoy || !Working(site) || obj.id==c.skip_defence ||
                     (obj.player && c.posture && c.posture->fight_silent) || !site.equipment.Ready(site.missiles) ||
                     (ad.missiles>0 && site.supply<=0.)) continue;
+                if (site.equipment.Detailed()) {
+                    const auto& eq=site.equipment;
+                    for (std::size_t n=0;n<eq.parts.size();++n) {
+                        const auto& part=eq.parts[n];
+                        if (!OnWatch(site,n,h)) continue;
+                        const auto model=WarningRadar::Type(part.model);
+                        auto at=eq.Place(site.pos,n);at.z=model.mast;
+                        const bool lock=Tracking(part.id,s.key,h) && Dist2d(at,s.pos)<=ad.radius_m;
+                        if (!lock && (part.model=="s75_radar" || part.model=="s125_radar")) continue;
+                        if (Dist2d(at,s.pos)>model.limit) continue;
+                        hear(part.id,part.model,at,lock?RwrState::Lock:RwrState::Search,
+                             ad.system=="osa"?(lock?"osa_ak_ssc":"osa_ak_soc"):"",model.reference);
+                    }
+                    continue;
+                }
                 const auto dist=Dist2d(site.pos,s.pos);
                 if (dist>ad.radius_m || (ad.max_target_mps>0. && type && type->cruise_mps>ad.max_target_mps)) continue;
                 Vec3 at=site.pos;at.z=5.;

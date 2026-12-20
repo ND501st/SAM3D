@@ -1220,7 +1220,7 @@ public:
     template<class Airborne,class Posts,class WeatherAt>
     void Advance(double until,const std::vector<Airborne>& airborne,const std::vector<Package>& packages,RearServices& rear,const AirWarData& d,const std::vector<ObjectState>& truth,
                  const LineOfContact& line,const std::vector<double>& shares,groundwar::GroundWar* ground,
-                 ReviewObserver* sink,unsigned seed,const Posts& posts,WeatherAt weather,double support=0.) {
+                 ReviewObserver* sink,unsigned seed,const Posts& posts,WeatherAt weather,double support=0.,bool silent=false) {
         if (!rear.On() || NextScan()>until+1e-11) return;
         perception_=d.sector_reports && d.field_perception;
         reactive_=perception_ && d.reactive_flights;
@@ -1241,7 +1241,7 @@ public:
             const double h=NextScan();
             const bool commandTick=slice_%slices==0;
             slice_+=recurrent_?1:slices;
-            Sweep(h,dt,airborne,packages,d,truth,sink,seed,rear);
+            Sweep(h,dt,airborne,packages,d,truth,sink,seed,rear,silent);
             if (commandTick) {
                 const auto sky=weather(h);
                 const auto hour=std::fmod(h+d.theatre.start_hour,24.);

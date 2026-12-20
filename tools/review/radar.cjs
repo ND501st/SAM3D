@@ -16,6 +16,23 @@ const {pathToFileURL}=require('node:url');
      console.log(await p.evaluate(()=>{
        pause();
        const run=library[recording.index][0];
+       if(run.startsWith('tactical-')){
+         const station=recording.observers.get(selected);
+         const origin=selected;
+         if(station?.type!=='radar')throw Error('Missing tactical opening '+origin);
+         drawMap();
+         if(!sensorLines.some(l=>l.focus&&l.k==='track'))throw Error('No tactical track at '+origin+' '+now);
+         const firing=log.events.filter(e=>e[10]==='SAM'&&e[4].includes('SAM round'));
+         const arms=log.events.filter(e=>e[10]==='ARM'&&e[4].includes('anti-radar'));
+         for(const e of firing.concat(arms)){
+           const id=e[10]==='ARM'?e[6]:e[3];
+           if(!recording.mountActions.get(id)?.includes(e))throw Error('Unlinked mount '+id);
+         }
+         changeView(origin);
+         if(!log.sensors.length||log.sensors.some(t=>t.observer!==origin))throw Error('Mixed tactical returns');
+         changeView('');
+         return [run,origin,firing.length,arms.length];
+       }
        if(!run.startsWith('radar-'))return run;
        const radar='rc_hradec/p18/1',other='rc_hradec/p14/1',finder='rc_hradec/prv11/1';
        if(!recording.observers.has(radar))throw Error('Missing P-18');

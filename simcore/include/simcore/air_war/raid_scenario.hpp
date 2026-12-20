@@ -273,6 +273,7 @@ struct RaidNeighbour {
     DefenceDef defence;
     double function = 1.0;
     int missiles = -1;  // ready rounds (-1: guns)
+    FireUnit equipment{};
 };
 
 struct RaidManifest {
@@ -1044,6 +1045,7 @@ public:
                 nb.defence = o.defence;
                 nb.function = st.function;
                 nb.missiles = st.missiles;
+                nb.equipment=st.equipment;
                 m.neighbours.push_back(nb);
             }
         }
@@ -1217,7 +1219,10 @@ public:
                 Put(v, "system", Str(nb.defence.system));
                 Put(v, "position", Pos(Vec3{nb.enu.x, nb.enu.y, 0.0}));
                 Put(v, "radius_km", Num(nb.defence.radius_m / 1000.0));
-                const int launchers = static_cast<int>(std::lround(4.0 * nb.function));
+                const int launchers=nb.defence.system=="osa" && nb.equipment.Detailed()?
+                    static_cast<int>(std::count_if(nb.equipment.parts.begin(),nb.equipment.parts.end(),
+                        [](const auto& part){return part.role=="telar" && !part.disabled;})):
+                    static_cast<int>(std::lround(4.0*nb.function));
                 if (nb.defence.system == "osa" && launchers >= 1 && nb.missiles != 0) {
                     Put(v, "fights", Bool(true));
                     Put(v, "launchers", Num(std::min(4, launchers)));

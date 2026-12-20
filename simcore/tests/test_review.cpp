@@ -223,6 +223,40 @@ SC_TEST("review: pending weapons survive flight exit and stop at the impact boun
     SC_EXPECT(!run.Done(p));
 }
 
+SC_TEST("battery: director, dispersed mounts, disabled receiver and gun section") {
+    FireUnit eq;
+    for (const auto& name:{"s75m2","s125m1","kub"}) {
+        eq.Scenario("site",name,6,1);
+        int rounds=6;
+        const auto director=eq.Emitter(),mount=eq.NextMount();
+        SC_EXPECT(director!=mount && eq.parts[director].role=="guidance");
+        SC_EXPECT(!eq.Hit(mount));
+        eq.BatteryVolley(2,rounds);
+        SC_EXPECT(rounds==4 && eq.salvo.size()==2);
+        SC_EXPECT(eq.Hit(director) && !eq.Hit(director) && !eq.Ready(rounds));
+    }
+    eq.Scenario("mobile","osa",24,4);
+    int rounds=24;
+    SC_EXPECT(eq.Watch(0,0.,false) && !eq.Watch(1,0.,false) && eq.Watch(1,120.,false));
+    SC_EXPECT(eq.Watch(3,0.,true));
+    SC_EXPECT(eq.Hit(1) && eq.Operational() && eq.Available(rounds)==18);
+    eq.BatteryVolley(2,rounds,{1,2,3});
+    SC_EXPECT(eq.salvo.size()==2 && eq.salvo[0]==2 && eq.salvo[1]==3 && rounds==22);
+    UnitMove trip;
+    trip.to={5000.,200.,0.};trip.arrive_h=1.;
+    SC_EXPECT((eq.Place({},0)-eq.Place({},2)).Length()==3000.);
+    SC_EXPECT((eq.Place({},2,&trip,1.)-eq.Place(trip.to,2)).Length()<.001);
+    eq.Scenario("gun","zsu234",-1,4);
+    int gun=-1;
+    eq.BatteryVolley(2,gun);
+    SC_EXPECT(eq.salvo.size()==2 && eq.parts[0].fired==1 && gun==-1);
+    SC_EXPECT(eq.Hit(2) && eq.Operational());
+    eq.Scenario("optic","strela1",16,4);
+    SC_EXPECT(eq.Emitter()==FireUnit::none);
+    eq.Scenario("aaa","s60",-1,1);
+    SC_EXPECT(eq.Hit(eq.Emitter()) && !eq.Operational());
+}
+
 SC_TEST("review: campaign launchers share one stock and depend on their fire control") {
     command::OobUnit unit;
     unit.equipment = {{"s75_launcher", 6}, {"s75_radar", 1}, {"p18", 1}, {"diesel_generator", 1}, {"s75_transloader", 2}};

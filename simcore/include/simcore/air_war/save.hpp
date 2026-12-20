@@ -131,6 +131,7 @@ inline json::Value OutcomeJson(const PackageOutcome& o) {
         json::Value x = Obj();
         Put(x, "flight", Num(l.flight));
         Put(x, "by", Str(l.by));
+        if (!l.mount.empty()) Put(x,"mount",Str(l.mount));
         Put(x, "east_m", Num(l.where.x));
         Put(x, "north_m", Num(l.where.y));
         Put(x, "officer", Bool(l.officer));
@@ -379,6 +380,7 @@ public:
                 LossRecord l;
                 l.flight = Int(x, "flight", -1);
                 l.by = String(x, "by");
+                l.mount=String(x,"mount");
                 l.where = Vec3{Number(x, "east_m"), Number(x, "north_m"), 0.0};
                 l.officer = Boolean(x, "officer");
                 l.captured = Boolean(x, "captured");

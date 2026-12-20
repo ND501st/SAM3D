@@ -1,5 +1,7 @@
 # SAM3D — Handoff for the next AI model
 
+[Tactical batteries](campaign/21_BATTERIES.md) covers individual receivers, firing vehicles and live scenario differences.
+
 [Campaign radar network](campaign/20_RADAR.md) covers individual search returns, height cues, sector reporting and the Hradec replay.
 
 [Continuous campaign navigation](campaign/19_NAVIGATION.md) covers per-aircraft motion, changes of orders and replay.

@@ -1,6 +1,20 @@
 // Included by CampaignFlights. Surveillance never asks for a mission role.
 // A plot belongs to one receiver. Only the sector board merges reports.
 private:
+    // Keep time-bounded evidence for the pass resolver, which can run after the scan.
+    struct RadarFix { double h; int raid; std::size_t flight; std::string subject; Vec3 origin; };
+    std::map<std::string,std::vector<RadarFix>> fixes_;
+    std::map<std::string,double> alerted_;
+    bool OnWatch(const ObjectState& site,std::size_t k,double h) const {
+        const auto alert=alerted_.find(site.id);
+        return site.equipment.Watch(k,h*3600.,alert!=alerted_.end() && alert->second>=h);
+    }
+    bool Tracking(const std::string& id,const std::string& subject,double h) const {
+        auto it=fixes_.find(id);
+        if (it==fixes_.end()) return false;
+        for (const auto& f:it->second) if (f.subject==subject && h>=f.h && (h-f.h)*3600.<=12.) return true;
+        return false;
+    }
     std::map<int,Plot> warning_batch_;
     std::map<std::string,double> last_height_;
     std::map<std::string,Plot> height_queue_;
@@ -21,7 +35,7 @@ private:
     template<class Airborne>
     void Sweep(double h,double dt,const std::vector<Airborne>& groups,const std::vector<Package>& packages,
                const AirWarData& d,const std::vector<ObjectState>& truth,ReviewObserver* sink,unsigned seed,
-               const RearServices& rear) {
+               const RearServices& rear,bool silent) {
         std::vector<Mover> movers;
         for (const auto& group:groups) {
             const auto& p=packages[static_cast<std::size_t>(group.package)];
@@ -42,12 +56,16 @@ private:
             if (plane.Flying() && item.second.pos.z>0.)
                 movers.push_back({Tail(item.first),item.second.pos,plane.Lift()?12.:3.,nullptr,0,nullptr});
         }
+        for (auto& pair:fixes_) {
+            auto& list=pair.second;
+            list.erase(std::remove_if(list.begin(),list.end(),[&](const RadarFix& f){return h-f.h>.25;}),list.end());
+        }
         if (movers.empty()) {height_queue_.clear();return;}
         const auto second=static_cast<unsigned>(std::lround(h*3600.));
         for (std::size_t j=0;j<truth.size();++j) {
             const auto& site=truth[j];
             const auto& obj=d.theatre.objects[j];
-            if (site.overrun || site.march || site.function<.3 || obj.decoy || site.equipment.Segmented()) continue;
+            if (site.travelling_until_h>h || site.overrun || site.march || site.function<=.05 || (obj.player && silent) || obj.decoy || site.equipment.Segmented()) continue;
             const auto& parts=site.equipment.parts;
             if (parts.empty()) continue;
             bool needsPower=false,powered=false;
@@ -58,13 +76,23 @@ private:
             std::vector<std::pair<Plot,const Mover*>> hits;
             for (std::size_t k=0;k<parts.size();++k) {
                 const auto& set=parts[k];
-                if (set.disabled || set.role!="search") continue;
+                const bool tactical=set.role!="search";
+                if (set.disabled || !FireUnit::Radio(set)) continue;
+                const bool directed=set.model=="s75_radar" || set.model=="s125_radar";
+                if (tactical && !site.equipment.Operational()) continue;
                 const auto model=WarningRadar::Type(set.model);
                 if (!model.period) continue;
-                const auto origin=UnitMove::Slot(site.pos,k);
+                const auto origin=site.equipment.Place(site.pos,k);
                 const auto phase=em::Uniform01(em::DrawHash(seed,em::Stream::AirCombat,em::StringKey(set.id),0u,29u));
                 for (const auto& m:movers) {
                     const auto delta=m.pos-origin;
+                    if (tactical && delta.Length()>model.limit) continue;
+                    const bool cue=tactical && m.package && plots_.count(m.package->id);
+                    if (tactical && cue && Dist2d(plots_.at(m.package->id).pos,site.pos)<=model.limit)
+                        alerted_[site.id]=h+30./3600.;
+                    if (!OnWatch(site,k,h)) continue;
+                    if (directed && !cue && !std::any_of(hits.begin(),hits.end(),[&](const auto& x){return x.second==&m;})
+                        && !Tracking(site.id,m.id,h)) continue;
                     if (!model.Crossed(h*3600.,dt,std::atan2(delta.x,delta.y),phase)) continue;
                     const auto distance=delta.Length();
                     const auto probability=model.Probability(distance,m.pos.z,m.area,0.);
@@ -96,6 +124,16 @@ private:
                     r=command::SectorBoard::Measure(rules,seed,static_cast<int>(second),r);
                     if (r.raid<0) continue;
                     r.pos.z=0.; // No elevation channel on a two-coordinate set.
+                    if (m.package && (tactical || obj.defence.present)) {
+                        alerted_[site.id]=h+30./3600.;
+                        auto& list=fixes_[tactical?set.id:site.id];
+                        list.push_back({h,m.package->id,m.flight,m.id,origin});
+                    }
+                    if (tactical) {
+                        const bool lock=m.package && distance<=obj.defence.radius_m;
+                        if (sink) sink->SectorContact(h,r,set.id,lock?(cue?"Cued track":"Local track"):"Local sweep");
+                        continue;
+                    }
                     if (sink) sink->SectorContact(h,r,set.id,"Radar plot");
                     if (!r.friendly) hits.emplace_back(r,&m);
                 }
@@ -141,3 +179,24 @@ private:
     }
     std::map<std::string,double> jam_notice_;
 public:
+    std::vector<std::size_t> Channels(const ObjectState& site,int raid,std::size_t fi,double h) const {
+        std::vector<std::size_t> ready;
+        const auto& eq=site.equipment;
+        for (std::size_t i=0;i<eq.parts.size();++i) {
+            const auto k=(eq.cursor+i)%eq.parts.size();
+            const auto& part=eq.parts[k];
+            if (part.disabled || (part.role!="gun" && part.loaded<=0)) continue;
+            const auto rx=eq.Director(k);
+            if (rx==FireUnit::none) continue;
+            const auto it=fixes_.find(eq.parts[rx].id);
+            if (it==fixes_.end()) continue;
+            const auto at=eq.Place(site.pos,rx);
+            for (auto f=it->second.rbegin();f!=it->second.rend();++f) {
+                if ((h-f->h)*3600.>24.) break;
+                if (f->h<=h+1.e-10 && f->raid==raid && f->flight==fi && Dist2d(f->origin,at)<1.) {
+                    ready.push_back(k);break;
+                }
+            }
+        }
+        return ready;
+    }

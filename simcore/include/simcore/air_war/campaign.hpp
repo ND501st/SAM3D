@@ -264,6 +264,11 @@ public:
             const auto org = data_.fire_units.find(o.id);
             if (org != data_.fire_units.end() && !o.decoy)
                 s.equipment.Muster(org->second, o.id, o.defence.system, s.missiles);
+            if (!o.decoy && s.equipment.parts.empty() && o.defence.system=="zu23") {
+                command::OobUnit section;
+                section.equipment.emplace_back("zu23",std::max(1,data_.TargetOf(o).aim_points));
+                s.equipment.Muster(section,o.id,o.defence.system,-1);
+            }
             if (!o.decoy) s.equipment.Sections(o.id, ObjectKindName(o.kind), data_.TargetOf(o).aim_points);
             truth_.push_back(std::move(s));
         }
@@ -1283,7 +1288,7 @@ private:
     void FlyUntil(double h) {
         if (data_.continuous_duty)
             flights_.Advance(h,airborne_,packages_,supply_.Rear(),data_,truth_,front_line_,fighter_shares_,
-                             ground_on_?&ground_war_:nullptr,review_.get(),seed_,C2().Posts(),[this](double t){return WeatherAt(t);},support_.awacs);
+                             ground_on_?&ground_war_:nullptr,review_.get(),seed_,C2().Posts(),[this](double t){return WeatherAt(t);},support_.awacs,posture_.fight_silent || marching_ || !live_.empty());
     }
     std::shared_ptr<ReviewObserver> review_;
     std::vector<JournalEntry> journal_;
@@ -1354,6 +1359,10 @@ private:
             rc.position=[this](std::size_t tail){return flights_.Position(tail);};
             rc.remaining=[this](std::size_t tail){return flights_.Remaining(tail);};
             rc.acquired=[this](std::size_t tail,const std::string& subject,double h){return flights_.Acquired(tail,subject,h);};
+            if (data_.recurrent_air && data_.sector_reports && data_.field_perception && data_.reactive_flights)
+                rc.channels=[this](const ObjectState& site,int raid,std::size_t fi,double h){
+                    return flights_.Channels(site,raid,fi,h);
+                };
             rc.patrol=[this](const Vec3& at,int id){return flights_.Offer(supply_.Rear(),at,id);};
             rc.engage=[this](const ScrambleOffer& offer,const AbstractFightResult& fight,double h){
                 flights_.Engage(supply_.Rear(),offer,fight,h,review_.get());
@@ -2250,6 +2259,14 @@ private:
             truth_[j].screen=plot.Concealment();
         }
         if (!o.truth_applied) {
+            for (const auto& source:o.radars_killed) {
+                const auto slash=source.find('/');
+                if (slash==std::string::npos) continue;
+                const int index=data_.theatre.IndexOf(source.substr(0,slash));
+                if (index<0) continue;
+                auto& eq=truth_[static_cast<std::size_t>(index)].equipment;
+                for (std::size_t k=0;k<eq.parts.size();++k) if (eq.parts[k].id==source) eq.Hit(k);
+            }
             for (const auto& d : o.damage) {
                 const int i = data_.theatre.IndexOf(d.first);
                 if (i < 0) continue;
@@ -2811,6 +2828,7 @@ private:
         const double duration = m.cls >= 0 ? MarchHours(m.cls, m.from, to, now_h_, m) : Dist2d(m.from, to) / 21600.;
         m.AddPoint(m.to);
         m.arrive_h = m.ready_h = now_h_ + duration;
+        truth_[i].travelling_until_h=m.arrive_h;
         local_moves_[i] = std::move(m);
     }
 
@@ -3712,8 +3730,24 @@ private:
     void Elint(const std::string& id, double seconds, double t) {
         const IntelDef& in = data_.faction.intel;
         const TuningTable& tune = data_.tuning;
-        const int i = data_.theatre.IndexOf(id);
+        const int i = data_.theatre.IndexOf(id.substr(0,id.find('/')));
         if (i < 0 || seconds <= 0.0) return;
+        const auto& unit=truth_[static_cast<std::size_t>(i)];
+        const auto& eq=unit.equipment;
+        auto k=eq.Emitter();
+        if (id==unit.id && eq.Detailed()) {
+            for (std::size_t n=0;n<eq.parts.size();++n) {
+                if (!eq.Watch(n,t*3600.,false)) continue;
+                k=n;break;
+            }
+        }
+        if (id!=unit.id) {
+            const auto it=std::find_if(eq.parts.begin(),eq.parts.end(),[&](const auto& x){return x.id==id;});
+            if (it==eq.parts.end()) return;
+            k=static_cast<std::size_t>(it-eq.parts.begin());
+        }
+        if (eq.Detailed() && k==FireUnit::none) return;
+        const auto pos=eq.Place(unit.pos,k);
         // A faction with stand-off ELINT aircraft hears farther and fixes finer while one is on station; without, its
         // ground stations alone (docs/air_war/11_SUPPORT.md).
         double reach = in.elint_reach_m, fine = 1.0;
@@ -3722,7 +3756,7 @@ private:
             reach *= without + (1.0 - without) * support_.elint;
             fine = tune.Get("support.elint_sigma_without") - (tune.Get("support.elint_sigma_without") - 1.0) * support_.elint;
         }
-        if (DistanceToFront(truth_[static_cast<std::size_t>(i)].pos) > reach) return;
+        if (DistanceToFront(pos) > reach) return;
         const double sigma = (in.elint_best_m + in.elint_k_m / std::sqrt(std::max(1.0, seconds))) * fine;
         const bool battery = i == player_;
         if (battery && !dummies_.empty() && !posture_.decoy_mode.empty() && posture_.dummies > 0 &&
@@ -3743,8 +3777,14 @@ private:
                 return;
             }
         }
-        if (review_) review_->Collection(truth_[static_cast<std::size_t>(i)], t, true, sigma);
+        if (review_) {
+            ObjectState site;
+            site.id=k==FireUnit::none?unit.id:eq.parts[k].id;
+            site.pos=pos;
+            review_->Collection(site,t,true,sigma);
+        }
         IntelReport r = ReportAbout(i, IntelSource::Elint, t, t + in.elint_delay_h, sigma);
+        r.pos=r.pos+(pos-unit.pos);
         intel_.Queue(r);
     }
 
@@ -3834,6 +3874,8 @@ private:
                     }
                     double wt = town ? 1.0 : tune.Get("learning.countryside_share");
                     if (player && posture_.nets) wt *= 0.5;
+                    if (!player && truth_[i].equipment.Detailed() && !truth_[i].march &&
+                        t0-truth_[i].last_moved_h>=1.) wt*=.75; // estimated concealment after setup
                     pool.push_back(static_cast<int>(i));
                     weights.push_back(wt);
                 }
@@ -3862,7 +3904,7 @@ private:
         if (in.elint) {
             for (std::size_t i = 0; i < data_.theatre.objects.size(); ++i) {
                 const TheatreObject& o = data_.theatre.objects[i];
-                if (!o.emitter || truth_[i].function <= 0.05 || o.decoy || truth_[i].march != 0) continue;  // packed or on the road: silent (F4.2)
+                if (truth_[i].travelling_until_h>t0 || (i==static_cast<std::size_t>(player_) && (posture_.fight_silent || marching_)) || !o.emitter || truth_[i].function <= 0.05 || o.decoy || truth_[i].march != 0) continue;  // packed or on the road: silent (F4.2)
                 const double share = static_cast<int>(i) == player_ ? posture_.emission : o.emission;
                 if (share <= 0.0) continue;
                 // Bursts: a share of the hour, in a few pieces; the collector catches some.
