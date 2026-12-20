@@ -8,6 +8,7 @@
 namespace simcore::airwar {
 struct WarningLibrary {
     std::map<std::string,em::EmitterDef> transmitters;
+    std::map<std::string,em::ArmDef> arms;
     std::map<std::string,em::EsmDef> receivers;
     std::map<std::string,RwrSetDisplay> displays;
 
@@ -19,12 +20,22 @@ struct WarningLibrary {
             em::EmLibrary lib;
             auto loaded=em::LoadEmLibraryFile(dir+"/em/"+file+".json",lib);
             if (!loaded.ok) {if (error) *error=loaded.error;return false;}
+            for (const auto& weapon:lib.arms) arms.emplace(weapon.id,weapon);
             for (const auto& sensor:lib.esm) receivers.emplace(sensor.id,sensor);
             for (const auto& radar:lib.radars) transmitters.emplace(radar.id,radar.emitter);
         }
         return true;
     }
 };
+
+// The two existing tactical waveforms are stand-ins for combined
+// search/track vehicles. Do not assign either to long-wave surveillance sets.
+inline std::string GroundSignal(const std::string& model,bool tracking) {
+    if (model=="s75_radar" || model=="s125_radar") return tracking?"osa_ak_ssc":"";
+    if (model=="osa_9a33" || model=="kub_radar" || model=="zsu_23_4" ||
+        model=="son9_radar" || model=="son30_radar") return tracking?"osa_ak_ssc":"osa_ak_soc";
+    return {};
+}
 
 struct WarningIndication {
     std::string emitter; // Only the objective recorder and display correlation use this key.

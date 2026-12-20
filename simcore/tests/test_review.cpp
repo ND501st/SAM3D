@@ -223,6 +223,91 @@ SC_TEST("review: pending weapons survive flight exit and stop at the impact boun
     SC_EXPECT(!run.Done(p));
 }
 
+SC_TEST("review: cruise interception has flight time, charged stock and no aircrew casualty") {
+    AirWarData d;
+    d.theatre.objects.resize(1);
+    auto& obj=d.theatre.objects.front();
+    obj.id="test";
+    auto& defence=obj.defence;
+    defence.present=true;defence.radar=false;defence.radius_m=5000.;
+    defence.lethality=2.;defence.missiles=1;
+    d.faction.aircraft.resize(1);
+    auto& missile=d.faction.aircraft.front();
+    missile.id="cruise";missile.missile=true;missile.evasion=0.;
+    std::vector<ObjectState> truth(1);
+    truth[0].id=obj.id;truth[0].missiles=1;truth[0].supply=1.;
+    ResolveContext context;context.data=&d;context.truth=&truth;
+    struct Group { int package=0; PackageRun run; };
+    std::vector<Group> groups(1);
+    auto& run=groups[0].run;
+    run.order={0};run.next_leg={0};run.arms_left={0};
+    std::vector<Package> packages(1);
+    packages[0].flights.resize(1);
+    auto& f=packages[0].flights.front();
+    f.aircraft=missile.id;f.count=1;f.role=FlightRole::Missile;
+    f.route.resize(2);
+    f.route.front().pos={3000.,0.,0.};f.route.front().agl_m=150.;
+    f.route.back().t_h=30./3600.;f.route.back().agl_m=150.;
+    CampaignFlights flights;
+    flights.Engagements(groups,packages,context,0.);
+    SC_EXPECT(f.lost==0 && truth[0].missiles==0 && run.out.missiles_spent==1);
+    for (int t=2;t<=10;t+=2) flights.Engagements(groups,packages,context,t/3600.);
+    SC_EXPECT(f.lost==1 && run.out.missiles_downed.size()==1 && run.out.losses.empty());
+    SC_EXPECT(run.out.missiles_spent==1 && run.out.damaged==0);
+    // A generic AAA site has sections, not individually inventoried guns.
+    f.lost=0;f.members.clear();
+    truth[0].missiles=-1;
+    truth[0].equipment.Sections(obj.id,"aaa",3);
+    truth[0].equipment.parts[0].disabled=true;
+    defence.lethality=0.;
+    CampaignFlights guns;
+    for (int t=0;t<=6;t+=2) guns.Engagements(groups,packages,context,t/3600.);
+    const auto& parts=truth[0].equipment.parts;
+    SC_EXPECT(parts[0].fired==0 && parts[1].fired==1 && parts[2].fired==1);
+    SC_EXPECT(run.out.missiles_spent==1 && f.lost==0);
+}
+SC_TEST("controller: visiting ground and airborne posts deliver uncertain, dated reports") {
+    for (bool airborne:{false,true}) {
+        FlightVoice voice;
+        voice.nodes["post"]={"net",{0.,0.,airborne?8000.:20.},true,50000.,airborne,1};
+        voice.nodes["fighter"]={"raid/1",{5000.,0.,2000.},true};
+        voice.nodes["beyond"]={"raid/2",{90000.,0.,2000.},true};
+        voice.Report(0,"post",{"tail/1",{},{20000.,0.,2200.},0.,-1,false,false,true,false});
+        auto lost=voice;
+        const auto log=[](const command::AirGroundMessage&,bool){};
+        lost.Deliver(1,30./3600.,[](const std::string&){return 1.;},log);
+        SC_EXPECT(lost.copied.empty());
+        voice.Deliver(1,30./3600.,[](const std::string&){return 0.;},log);
+        SC_EXPECT(voice.copied.size()==1 && voice.copied.count("fighter"));
+        if (!voice.copied.count("fighter")) continue;
+        const auto& cue=voice.copied.at("fighter");
+        SC_EXPECT(cue.source.find(airborne?"AWACS warning":"Ground control warning")==0);
+        SC_EXPECT(!cue.identified && !cue.local && cue.observed==0.);
+    }
+}
+SC_TEST("review: strategic ARM seeker follows emissions and cannot damage an absent platform") {
+    WarningLibrary lib;
+    std::string error;
+    SC_EXPECT(lib.Load(data,&error));
+    CampaignSeeker check(123);
+    check.weapon="kh58_class";
+    SC_EXPECT(!check.Start(lib,{14000.,0.,2100.},{},"unknown"));
+    SC_EXPECT(!check.Start(lib,{14000.,0.,2100.},{},GroundSignal("osa_9a33",true)));
+    SC_EXPECT(check.Start(lib,{14000.,0.,2100.},{},GroundSignal("osa_9a33",false)));
+    for (bool live:{false,true}) {
+        CampaignSeeker seeker(123);
+        seeker.weapon="agm88a_class_harm";
+        SC_EXPECT(seeker.Start(lib,{14000.,0.,2100.},{},"osa_ak_ssc"));
+        if (seeker.world.Scene().arms.empty()) continue;
+        auto result=em::ArmOutcome::Flying;
+        for (int tick=1;tick<=180 && result==em::ArmOutcome::Flying;++tick)
+            result=seeker.Advance(live,live,tick/1800.,nullptr);
+        SC_EXPECT(result!=em::ArmOutcome::Flying);
+        const auto& arm=seeker.world.Scene().arms.front();
+        if (live) SC_EXPECT(arm.last_heard_s>0.);
+        else SC_EXPECT(result==em::ArmOutcome::Missed && arm.hit_platform==0);
+    }
+}
 SC_TEST("controller: project only fresh observations, retain the reported point") {
     command::SectorReport first,latest;
     first.raid=latest.raid=1;

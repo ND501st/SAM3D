@@ -1,6 +1,6 @@
 # SAM3D — Handoff for the next AI model
 
-[Continuous air defence and controller vectors](campaign/22_CONTINUOUS_DEFENCE.md) covers projected meeting points, surface rounds and live emitters.
+[Continuous air defence and controller vectors](campaign/22_CONTINUOUS_DEFENCE.md) covers projected vectors on both sides, individual cruise tracks, timed surface rounds and campaign seeker flights.
 
 [Tactical batteries](campaign/21_BATTERIES.md) covers individual receivers, firing vehicles and live scenario differences.
 

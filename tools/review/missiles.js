@@ -44,9 +44,9 @@ function indexWeapons(raw){
       const p=candidates.length===1?candidates[0]:!candidates.length&&actual.length===1?actual[0]:null;
       if(!p)continue;
       pathLink(e,p);p.finish=e;p.outcome=outcome;
-      if(family==='AAM'||family==='SAM'&&channel?.startsWith('surface/')){
+      if(family==='AAM'||family==='SAM'&&channel?.startsWith('surface/')||family==='ARM'&&channel?.startsWith('arm/')){
         p.points=raw.motion.get(channel)||[];
-        p.mode=family==='SAM'?'Recorded surface engagement':'Recorded air engagement';p.resolution=t;
+        p.mode=family==='SAM'?'Recorded surface engagement':family==='ARM'?'Recorded seeker flight':'Recorded air engagement';p.resolution=t;
       }
       if(family==='ARM'&&p.points){p.target=e[6];p.weapon=weapon}
       if(outcome!=='early'){
@@ -214,7 +214,7 @@ function weaponDetails(box,o,e){
       if(id&&log.objects.has(id))button(row,label,()=>{pinAsset(id===p.source?p.target:p.source);inspect(id,null,false);frameWeapon(p);seek(now,true)});
     }
   }
-  if(p.points)el('small',row,(p.points.length+(p.family==='AAM'?2:0))+' recorded positions');
+  if(p.points)el('small',row,(p.points.length+(p.finish&&!p.o?2:0))+' recorded positions');
   const run=p.stop>p.start;
   if(run)el('div',row,clock(p.start,false,true)+'  –  '+clock(p.stop,false,true)+
     (p.finish&&p.finish[1]<=now?'  ·  '+p.outcome:''));

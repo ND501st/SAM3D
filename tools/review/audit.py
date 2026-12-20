@@ -85,7 +85,7 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
                 if len(value)!=7 or not all(isinstance(x,(float,int)) for x in value[3:]) or value[1]<=samples.get(value[2],-1):
                     raise ValueError(f'line {n} has invalid air motion')
                 samples[value[2]]=value[1]
-                if value[2].startswith('surface/'):
+                if value[2].startswith(('surface/','arm/')):
                     continue
                 if value[2].startswith('aam/'):
                     shot=air_launches.get(value[2])

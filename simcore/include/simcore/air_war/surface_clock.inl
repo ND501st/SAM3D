@@ -9,8 +9,56 @@ private:
         bool gun,guided;
     };
     std::vector<SurfaceShot> surface_;
-    unsigned surface_serial_=0;
+    unsigned surface_serial_=0,arm_serial_=0;
     std::map<std::string,double> ready_h_,exposed_h_;
+    // Launch decisions consume a copied receiver indication. The firing
+    // battery need not have a spare missile channel or have selected the carrier.
+    void AntiRadar(Contact& t,ResolveContext& c,double h) {
+        const auto& d=*c.data;
+        if (t.Own() || t.dead || !d.warning_library || t.run->arms_left[t.index]<=0) return;
+        const auto panel=panels_.find(t.key);
+        const auto* plane=d.faction.Aircraft(t.type);
+        if (panel==panels_.end() || !plane || exposed_h_[t.key]>h) return;
+        const auto& lib=*d.warning_library;
+        const auto& weapon=plane->ArmEm(d.theatre.year);
+        const auto spec=lib.arms.find(weapon);
+        if (spec==lib.arms.end()) return;
+        double strongest=-1.e9;
+        std::size_t station=0,rx=FireUnit::none;
+        std::string profile;
+        for (std::size_t j=0;j<c.truth->size();++j) {
+            const auto& st=(*c.truth)[j];
+            const auto& eq=st.equipment;
+            if (!Working(st) || st.id==c.skip_defence || st.march || st.travelling_until_h>h ||
+                !d.theatre.objects[j].defence.radar || !d.theatre.objects[j].defence.present ||
+                (d.theatre.objects[j].player && c.posture && c.posture->fight_silent)) continue;
+            for (std::size_t k=0;k<eq.parts.size();++k) {
+                const auto& part=eq.parts[k];
+                const auto heard=panel->second.find(part.id);
+                if (heard==panel->second.end() || heard->second.until<h || heard->second.power<=strongest ||
+                    !OnWatch(st,k,h) || (eq.Place(st.pos,k)-t.pos).Length()>plane->arm_range_m) continue;
+                const bool lock=heard->second.state>=RwrState::Lock;
+                const auto signal=GroundSignal(part.model,lock);
+                const auto tx=lib.transmitters.find(signal);
+                if (tx==lib.transmitters.end()) continue;
+                const double freq=tx->second.waveform.freq_hz;
+                if (freq<spec->second.freq_min_hz || freq>spec->second.freq_max_hz) continue;
+                station=j;rx=k;profile=signal;strongest=heard->second.power;
+            }
+        }
+        if (rx==FireUnit::none) return;
+        const auto& eq=(*c.truth)[station].equipment;
+        const auto aim=eq.Place((*c.truth)[station].pos,rx);
+        auto seeker=std::make_shared<CampaignSeeker>(seed_^(arm_serial_+1));
+        seeker->source=t.key;seeker->target=eq.parts[rx].id;
+        seeker->weapon=weapon;
+        if (!seeker->Start(lib,t.pos,aim,profile)) return;
+        seeker->serial="arm/"+std::to_string(++arm_serial_);
+        t.run->impacts.push_back({h+2./3600.,t.index,1,aim,static_cast<int>(station),rx,seeker});
+        --t.run->arms_left[t.index];++t.run->out.arms_fired;
+        exposed_h_[t.key]=h+20./3600.;
+        if (c.review) c.review->CampaignArm(h,seeker->serial,t.key,seeker->target,weapon,t.pos,aim,{});
+    }
     void Surface(std::map<std::string,Contact>& sky,ResolveContext& c,double h) {
         const auto& d=*c.data;
         const auto report=[&](const SurfaceShot& shot,const Vec3& at,const std::string& result) {
@@ -42,7 +90,13 @@ private:
                 auto& out=t.run->out;
                 const auto draw=Roll(shot.source+"|"+shot.target+std::to_string(shot.serial),61);
                 result="Miss";
-                if (draw<shot.probability) {
+                if (fl.role==FlightRole::Missile) {
+                    if (draw<shot.probability && fl.RecordAircraft(true,false,t.slot)) {
+                        result="Intercepted";t.dead=true;++fl.lost;
+                        out.missiles_downed.push_back(site.id);
+                        if (c.review) c.review->Cruise(*t.package,t.index,t.slot,h,t.pos,shot.source);
+                    }
+                } else if (draw<shot.probability) {
                     LossRecord loss;
                     loss.flight=static_cast<int>(t.index);
                     loss.slot=out.LoseAircraft(fl,loss.flight,false,t.slot);
@@ -78,14 +132,23 @@ private:
             int busy=0;
             for (const auto& shot:surface_) if (shot.station==j) ++busy;
             for (int lane=busy;lane<limit;++lane) {
-                const auto mount=eq.NextMount();
-                if (eq.Detailed() && mount==FireUnit::none) break;
+                auto mount=eq.NextMount();
+                // Generic gun sites have authored sections but no vehicle roster.
+                // Keep the section's recorded site position and the shared cooldown.
+                const bool sections=gun && eq.Segmented();
+                if (sections) {
+                    for (std::size_t k=0;k<eq.parts.size();++k) {
+                        const auto index=(eq.cursor+k)%eq.parts.size();
+                        if (!eq.parts[index].disabled) {mount=index;break;}
+                    }
+                }
+                if ((eq.Detailed() || sections) && mount==FireUnit::none) break;
                 const auto rx=eq.Director(mount);
-                const auto& shooter=eq.Detailed()?eq.parts[mount].id:st.id;
+                const auto& shooter=mount<eq.parts.size()?eq.parts[mount].id:st.id;
                 const bool radar=ad.radar && !silent;
                 if (silent && ad.radar && rx!=mount && !gun) break;
-                const auto& channel=radar && rx!=FireUnit::none?eq.parts[rx].id:shooter;
-                const auto origin=eq.Place(st.pos,mount);
+                const auto& channel=sections?st.id:radar && rx!=FireUnit::none?eq.parts[rx].id:shooter;
+                const auto origin=sections?st.pos:eq.Place(st.pos,mount);
                 Contact* pick=nullptr;
                 double best=0.;
                 for (auto& row:sky) {
@@ -94,15 +157,6 @@ private:
                     const auto distance=(t.pos-origin).Length();
                     const auto* plane=d.faction.Aircraft(t.type);
                     if (!plane) continue;
-                    auto& arms=t.run->arms_left[t.index];
-                    if (radar && arms>0 && distance<plane->arm_range_m && rx!=FireUnit::none &&
-                        exposed_h_[t.key]<=h && Tracking(channel,t.key,h)) {
-                        const auto aim=eq.Place(st.pos,rx);
-                        t.run->impacts.push_back({h+FlightHours(t.pos,aim,600.),t.index,1,aim,static_cast<int>(j),rx});
-                        --arms;++t.run->out.arms_fired;
-                        exposed_h_[t.key]=h+20./3600.;
-                        if (c.review) c.review->Weapons(*t.package,t.index,st,h,1,true,t.pos,plane->ArmEm(d.theatre.year),rx);
-                    }
                     if (distance>ad.radius_m || ready_h_[channel]>h || ready_h_[shooter]>h ||
                         (ad.max_target_mps>0. && plane->cruise_mps>ad.max_target_mps) ||
                         (t.pos.z<500.?!ad.low_cover:!ad.medium_cover)) continue;
@@ -124,7 +178,10 @@ private:
                 const auto interference=radar?PassInterference(d,*t.package,t.index,*plane,eq.Place(st.pos,rx),h):RadarInterference{};
                 auto& out=t.run->out;
                 const int before=st.missiles;
-                eq.BatteryVolley(1,st.missiles);
+                if (sections) {
+                    ++eq.parts[mount].fired;
+                    eq.cursor=(mount+1)%eq.parts.size();
+                } else eq.BatteryVolley(1,st.missiles);
                 if (!gun && before==st.missiles) break;
                 out.missiles_spent+=before-st.missiles;
                 out.fired.push_back(st.id);

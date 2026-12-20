@@ -328,7 +328,7 @@ class Recorder final : public Awareness {
         std::string info = part.role;
         if (profile.period) info+="\n"+std::string(profile.height?"Cued height finder":part.role=="guidance"?"Fire control":part.role=="search"?"2D search":"Search and track")+" · "+
             N(profile.period)+" s cycle · "+N(profile.mast)+" m antenna";
-        if (part.role=="gun") info+="\nBursts fired "+N(part.fired);
+        if (part.role=="gun" || (part.role=="section" && part.model=="aaa")) info+="\nBursts fired "+N(part.fired);
         if (part.capacity) info += "\nReady " + N(part.loaded) + "/" + N(part.capacity) + " · fired " + N(part.fired);
         Vec3 at=st.pos;
         if (part.role!="section") {
@@ -731,6 +731,23 @@ public:
         emit(h,pos,angle);
         old={h,pos,velocity,h,angle};
     }
+    void CampaignArm(double h,const std::string& serial,const std::string& source,const std::string& target,
+                     const std::string& weapon,const Vec3& from,const Vec3& to,const std::string& result) override {
+        const bool launch=result.empty();
+        const auto path=Quote(launch?"launch":"end")+","+XYZ(from)+","+XYZ(to)+","+Quote(weapon)+","+
+            Ms(launch?h+airwar::FlightHours(from,to,600.):h)+","+Quote(serial)+","+Quote(source)+",1,"+Quote(result);
+        Event(h,"missiles",source,launch?"1 anti-radar missile":weapon+" · "+result,weapon+" · "+target,target,&to,"ARM",path);
+    }
+    void Cruise(const Package& p,std::size_t fi,int slot,double h,const Vec3& pos,const std::string& by) override {
+        const auto parent=Element(p.id,fi);
+        const auto id=parent+"/member/"+std::to_string(slot);
+        const auto& f=p.flights[fi];
+        Name(id,"missiles","enemy",f.aircraft+" · "+std::to_string(slot),"missile",parent);
+        State(h,id,pos,by.empty()?"Airborne":"Destroyed",by.empty()?1.:0.,by,parent,true);
+        if (by.empty()) return;
+        Event(h,"kills",id,"Missile intercepted",p.name,by,&pos,"missile");
+        if (f.lost==f.count) State(h,parent,pos,"Destroyed",0.,by,Raid(p.id),true);
+    }
     void SurfaceRound(double h,unsigned serial,const airwar::ObjectState& site,std::size_t mount,
                       const std::string& target,const std::string& weapon,const Vec3& start,const Vec3& pos,
                       const std::string& director,const std::string& result) override {
@@ -977,6 +994,13 @@ public:
         const auto group = Raid(p.id);
         FlightStart(p,fi);
         const double h = b.t_h;
+        if (f.role==airwar::FlightRole::Missile && run.FlightDone(p,fi)) {
+            for (int slot=1;slot<=f.count;++slot) {
+                const auto child=id+"/member/"+std::to_string(slot);
+                if (pos_.count(child) && (f.members.empty() || f.members[static_cast<std::size_t>(slot-1)]!=2))
+                    State(h,child,pt(b),"Exited",0.,{},id,true);
+            }
+        }
         if (f.role != airwar::FlightRole::Missile) for (int slot = 1; slot <= f.count; ++slot) {
             const auto k = static_cast<std::size_t>(slot - 1);
             const int condition = k < f.members.size() ? f.members[k] : 0;
@@ -1007,6 +1031,7 @@ public:
         std::string info = p.name + "\n" + std::to_string(alive) + " remaining · " + b.tag + "\n" + load;
         if (f.damaged) info += "\nDamage reports in flight " + std::to_string(f.damaged);
         if (fi < run.fuel.size() && run.fuel[fi].capacity_kg > 0.0) info += "\n" + N(run.fuel[fi].left_kg) + " kg fuel";
+        if (f.role==airwar::FlightRole::Missile && !alive && pos_.count(id+"/member/1")) return;
         State(h, id, where, status, double(alive) / std::max(1, f.count), info, group, true);
         if (run.FlightDone(p, fi)) Event(h, "sorties", id, std::string(status) + " · " + f.callsign, info, group, &where);
     }

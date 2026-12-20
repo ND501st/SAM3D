@@ -43,7 +43,7 @@ private:
                 const auto& fl=p.flights[fi];
                 if (fl.route.empty() || group.run.FlightDone(p,fi) || h<fl.route.front().t_h || h>=fl.route.back().t_h) continue;
                 const auto* type=d.faction.Aircraft(fl.aircraft);
-                if (!type || type->missile) continue;
+                if (!type) continue;
                 for (int slot=1;slot<=fl.count;++slot) {
                     if (fl.members.empty()?slot<=fl.lost:fl.members[static_cast<std::size_t>(slot-1)]==2) continue;
                     const auto id="raid/"+std::to_string(p.id)+"/"+std::to_string(fi+1)+"/member/"+std::to_string(slot);
@@ -179,6 +179,15 @@ private:
     }
     std::map<std::string,double> jam_notice_;
 public:
+    bool Emitting(const ObjectState& site,std::size_t k,double h) const {
+        if (!OnWatch(site,k,h) || !site.equipment.Operational()) return false;
+        const auto& part=site.equipment.parts[k];
+        if (part.model!="s75_radar" && part.model!="s125_radar") return true;
+        const auto it=fixes_.find(part.id);
+        if (it!=fixes_.end()) for (const auto& fix:it->second)
+            if (h>=fix.h && (h-fix.h)*3600.<=12.) return true;
+        return false;
+    }
     std::vector<std::size_t> Channels(const ObjectState& site,int raid,std::size_t fi,double h) const {
         std::vector<std::size_t> ready;
         const auto& eq=site.equipment;

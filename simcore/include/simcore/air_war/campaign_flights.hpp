@@ -150,6 +150,9 @@ class CampaignFlights {
         std::string last;
     };
     FlightVoice voice_;
+    // History belongs to the receiving flight. An undelivered call cannot
+    // contribute a velocity estimate, even when another flight copied it.
+    std::map<std::string,command::SectorReport> visiting_plots_;
     bool reactive_=false,recurrent_=false;
     const RouteGround* terrain_=nullptr;
     using Duty = Airframe::Duty;
@@ -811,7 +814,7 @@ public:
             if (!silent && best.Valid(h)) voice_.Report(static_cast<int>(std::lround(h*3600./step)),id,best);
             const auto copied=voice_.copied.find(id);
             if (copied!=voice_.copied.end()) best.Consider(copied->second,at,h,previous);
-            const auto contact=best.point;
+            auto contact=best.point;
             const auto evidence=best.Valid(h)?best.Evidence():std::string{};
             // A recent launch cue is a reason to evade, never an air track.
             if (evidence.empty() && !escort && h>=run.next_turn[fi]) {
@@ -860,6 +863,24 @@ public:
                 run.air_choice[fi]=key;
             };
             const bool investigate=escort && armed;
+            const bool controlled=!best.local && (best.source.find("AWACS warning")==0 ||
+                best.source.find("Ground control warning")==0);
+            if (controlled && type && investigate) {
+                auto& last=visiting_plots_[id+"|"+best.source+"|"+best.subject];
+                if (last.subject.empty() || best.observed>last.observed) {
+                    command::SectorReport fix;
+                    fix.subject=best.subject;fix.pos=best.point;fix.observed=best.observed;
+                    fix.manual=best.source.find("Ground control")==0;
+                    fix.sigma=fix.manual?1500.:1000.;
+                    fix.UpdateMotion(last);
+                    last=fix;
+                }
+                if (best.observed==last.observed) {
+                    const auto draw=em::Uniform01(em::DrawHash(seed_,em::Stream::AirCombat,
+                        em::StringKey(id+best.subject),static_cast<unsigned>(std::lround(last.observed*3600.)),66u));
+                    contact=last.Project(at,h,type->cruise_mps,draw);
+                }
+            }
             if (type && (h>=run.next_turn[fi] || (urgent && changed)) && range<(investigate?24000.:9000.) &&
                 h>fl.route[run.next_leg[fi]].t_h && fl.route[run.next_leg[fi]+1].t_h>h+3./3600.) {
                 const auto delta=contact-at;
@@ -868,6 +889,12 @@ public:
                 const Vec3 offset=investigate && leg>500.?dir*std::min(6500.,leg*.6):Vec3{-dir.y,dir.x,0.}*3500.;
                 const double desired=investigate?contact.z:at.z+(at.z<1000. || contact.z<at.z?700.:-700.);
                 if (RedirectFlight(p,run,fi,at+offset,h,type->cruise_mps,false,desired)) {
+                    if (controlled && investigate && c.review) {
+                        const auto lead=Dist2d(contact,best.point);
+                        c.review->AirDecision(h,id,contact,lead>1.?"Projected intercept":"Last reported area",
+                            evidence+" · "+best.subject+" · report age "+std::to_string(std::lround(best.Age(h)))+
+                            " s · lead "+std::to_string(std::lround(lead))+" m");
+                    }
                     run.next_turn[fi]=h+(urgent?60.:180.)/3600.;
                     explain(investigate?"Investigate":"Evade","Resume assigned route after diversion");
                     continue;
@@ -1064,13 +1091,18 @@ public:
             auto at=post.at;at.z=awacs?8000.:20.;
             nodes[id]={def.net,at,true,def.reach_km*1000.,awacs,std::max(1,static_cast<int>(d.faction.radio.gci_channels_per_post))};
             std::set<std::pair<int,int>> cells;
-            if (awacs) for (const auto& item:active_) {
+            for (const auto& item:active_) {
                 const auto& pos=item.second.pos;
                 if (pos.z<100. || (pos-at).Length()>def.reach_km*1000. ||
+                    (!awacs && (pos-at).Length()>4120.*(std::sqrt(at.z)+std::sqrt(pos.z))) ||
                     Draw(id+Tail(item.first))>(pos.z<500.?.1:.35) ||
                     (terrain_ && !terrain_->LineOfSight(at,at.z,pos,pos.z))) continue;
                 if (!cells.emplace(static_cast<int>(std::round(pos.x/5000.)),static_cast<int>(std::round(pos.y/5000.))).second) continue;
-                voice_.Report(tick_,id,{Tail(item.first),{},pos,h,-1,false,false,true,false});
+                auto measured=pos;
+                const double uncertainty=awacs?1000.:1500.;
+                measured.x+=uncertainty*(2.*Draw("east/"+id+Tail(item.first))-1.);
+                measured.y+=uncertainty*(2.*Draw("north/"+id+Tail(item.first))-1.);
+                voice_.Report(tick_,id,{Tail(item.first),{},measured,h,-1,false,false,true,false});
             }
         }
         voice_.Deliver(tick_,h,[&](const std::string& key){return Draw("copy/"+key);},

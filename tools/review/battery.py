@@ -18,19 +18,20 @@ def check(path):
         event = json.loads(raw)
         if event[4] in ('Projected intercept', 'Last reported area'):
             counts[event[4]] += 1
-        if len(event) != 13 or event[10] != 'SAM' or len(event[12]) < 13:
+        if len(event) != 13 or event[10] not in ('ARM','SAM') or len(event[12]) < 13:
             continue
         data = event[12]
-        if not data[9].startswith('surface/'):
+        if not data[9].startswith(('surface/','arm/')):
             continue
         serial = data[9]
         if data[0] == 'launch':
-            assert serial not in pending and '/member/' in event[6]
+            assert serial not in pending and '/member/' in event[3 if event[10]=='ARM' else 6]
+            assert serial.startswith('arm/') == (event[10]=='ARM')
             pending[serial] = event
         else:
             launch = pending.pop(serial)
             assert event[1] > launch[1] and event[3] == launch[3] and event[6] == launch[6]
-            counts[data[12]] += 1
+            counts[event[10]+' '+data[12]] += 1
     counts['pending'] = len(pending)
     for raw in path.open('rb'):
         if raw.startswith(b'["n",'):

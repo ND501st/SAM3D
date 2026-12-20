@@ -86,7 +86,7 @@ public:
             if (post==nodes.end() || (!relayed && post->second.net!=item.origin.net)) continue;
             const auto& origin=post->second;
             const auto circuit=origin.reach>0.?tx:origin.net;
-            const auto title=origin.airborne?"AWACS warning":relayed?"Ground control warning":"Flight net";
+            const auto title=origin.airborne?"AWACS warning":(relayed || origin.reach>0.)?"Ground control warning":"Flight net";
             if (++busy[circuit]>origin.capacity) {
                 if (item.cue.Age(h)<60.) later.push_back(item);
                 continue;

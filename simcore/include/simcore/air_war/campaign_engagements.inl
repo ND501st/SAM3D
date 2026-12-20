@@ -257,7 +257,7 @@ private:
                         if (!lock && (part.model=="s75_radar" || part.model=="s125_radar")) continue;
                         if (Dist2d(at,s.pos)>model.limit) continue;
                         hear(part.id,part.model,at,lock?RwrState::Lock:RwrState::Search,
-                             ad.system=="osa"?(lock?"osa_ak_ssc":"osa_ak_soc"):"",model.reference);
+                             GroundSignal(part.model,lock),model.reference);
                     }
                     continue;
                 }
@@ -531,7 +531,7 @@ public:
             auto& run=group.run;
             for (auto fi:run.order) {
                 auto& fl=p.flights[fi];
-                if (fl.role==FlightRole::Missile || fl.lost>=fl.count ||
+                if (fl.lost>=fl.count ||
                     run.FlightDone(p,fi) || fl.route.empty() || h<fl.route.front().t_h || h>=fl.route.back().t_h) continue;
                 if (c.review && run.next_leg[fi]==0) c.review->FlightStart(p,fi);
                 auto pl=pilot(false);
@@ -547,6 +547,11 @@ public:
                     auto& crew=crews_[key];
                     const auto base=fl.MemberAt(h,slot);
                     const auto dir=fl.MemberAt(h+1./3600.,slot)-base;
+                    if (fl.role==FlightRole::Missile) {
+                        sky[key]={key,fl.aircraft,fl.callsign,base,dir.Normalized(),fi,slot,&p,&run,nullptr,pl};
+                        if (c.review) c.review->Cruise(p,fi,slot,h,base,{});
+                        continue;
+                    }
                     if (!leadSlot) leadSlot=slot;
                     const auto lead=fl.withdrawn.count(slot)?key:flight+"/member/"+std::to_string(leadSlot);
                     const auto next=run.next_leg[fi]+1;
@@ -626,10 +631,15 @@ public:
         }
         Travel(sky,groups,packages,c,h);
         Surface(sky,c,h);
+        // Cruise tracks have no pilot, radio, onboard search or combat load.
+        for (auto it=sky.begin();it!=sky.end();) {
+            if (!it->second.crew) it=sky.erase(it); else ++it;
+        }
         Listen(sky,c,h);
         breaks_.clear();
         for (auto& item:sky) {
             auto& s=item.second;
+            AntiRadar(s,c,h);
             if (!s.dead && s.pos.z>=50.) Assess(s,sky,c,h);
         }
         for (auto& item:sky) {

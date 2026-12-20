@@ -13,6 +13,7 @@
 #pragma once
 
 #include <algorithm>
+#include "simcore/em/world.hpp"
 #include <cmath>
 #include <cstddef>
 #include <string>
@@ -48,6 +49,9 @@ struct ReviewObserver {
     virtual void FlightStart(const Package&,std::size_t) {}
     virtual void Navigation(double,const std::string&,const std::string&,const std::string&,const std::vector<Vec3>&) {}
     virtual void AirMotion(double,const std::string&,const Vec3&,const Vec3&) {}
+    virtual void CampaignArm(double,const std::string&,const std::string&,const std::string&,const std::string&,
+                             const Vec3&,const Vec3&,const std::string&) {}
+    virtual void Cruise(const Package&,std::size_t,int,double,const Vec3&,const std::string&) {}
     virtual void SurfaceRound(double,unsigned,const ObjectState&,std::size_t,const std::string&,const std::string&,
                               const Vec3&,const Vec3&,const std::string&,const std::string&) {}
     virtual void AirRound(double,unsigned,const std::string&,const std::string&,const std::string&,
@@ -87,6 +91,7 @@ struct ReviewObserver {
 };
 
 struct ResolveContext {
+    std::function<bool(const ObjectState&,std::size_t,double)> emitting;
     bool continuous_surface=false;
     ReviewObserver* review = nullptr;
     RearServices* rear = nullptr;
@@ -222,6 +227,53 @@ struct AirEvent {
 
 // A package in the air (roadmap B5, A0): walked leg by leg in the order of time, so it has a place at every hour and its
 // posts can act while it flies. Resolver::Begin sets it up, Resolver::StepTo walks every leg that ends by then.
+// Isolate a weapon in a local ENU frame centred on its assigned transmitter.
+// Copy on write when a campaign is forked for evaluation.
+struct CampaignSeeker {
+    em::EmWorld world;
+    Vec3 origin,launch;
+    std::string serial,source,target,weapon;
+    int station=0;
+    explicit CampaignSeeker(unsigned seed):world(GeoPoint{},nullptr,seed) {}
+    bool Start(const WarningLibrary& lib,const Vec3& from,const Vec3& to,const std::string& model) {
+        const auto spec=lib.arms.find(weapon);
+        auto radar=lib.transmitters.find(model);
+        if (spec==lib.arms.end() || radar==lib.transmitters.end()) return false;
+        const auto& wave=radar->second.waveform;
+        if (wave.freq_hz<spec->second.freq_min_hz || wave.freq_hz>spec->second.freq_max_hz) return false;
+        origin=to;launch=from;
+        auto& scene=world.Scene();
+        scene.lib.arms.push_back(spec->second);
+        station=world.AddGroundPlatform(target,em::Side::Blue,0.,0.,4.);
+        world.AddEmitter(station,radar->second);
+        auto& tx=scene.emitters.front();
+        tx.radiating=true;
+        tx.pointing_az_rad=AzimuthOf(from-to);
+        tx.pointing_el_rad=ElevationOf(from-to);
+        em::Platform plane;
+        plane.side=em::Side::Red;plane.kind=em::PlatformKind::FixedWing;
+        plane.name=source;plane.position=from-to;
+        const int carrier=world.AddPlatform(plane);
+        return em::LaunchArm(scene,carrier,0,{0.,0.,4.},wave.freq_hz,wave.prf_hz)!=0;
+    }
+    em::ArmOutcome Advance(bool emitting,bool present,double h,ReviewObserver* review) {
+        auto& scene=world.Scene();
+        scene.emitters.front().radiating=emitting && present;
+        scene.FindPlatform(station)->alive=present;
+        const auto& arm=scene.arms.front();
+        for (int i=0;i<20 && arm.outcome==em::ArmOutcome::Flying;++i) {
+            ++scene.tick;scene.time_s+=.1;
+            em::RunArms(scene,.1);
+        }
+        const auto* missile=scene.FindPlatform(arm.platform_id);
+        if (review && arm.outcome==em::ArmOutcome::Flying && missile)
+            review->AirMotion(h,serial,origin+missile->position,missile->velocity.Normalized());
+        if (review && arm.outcome!=em::ArmOutcome::Flying)
+            review->CampaignArm(h,serial,source,target,weapon,launch,origin+arm.burst_point,
+                arm.outcome==em::ArmOutcome::Hit?"Hit":"Miss");
+        return arm.outcome;
+    }
+};
 struct PendingImpact {
     double time;
     std::size_t flight;
@@ -229,6 +281,7 @@ struct PendingImpact {
     Vec3 aim;
     int radar = -1;
     std::size_t receiver = FireUnit::none;
+    std::shared_ptr<CampaignSeeker> seeker{};
 };
 
 // Campaign averages in m/s, not a local missile guidance model.
@@ -496,7 +549,7 @@ public:
             auto next = std::min_element(run.impacts.begin(), run.impacts.end(),
                 [](const auto& x, const auto& y) { return x.time < y.time; });
             if (next != run.impacts.end() && next->time <= t_h && (best < 0 || next->time <= best_t)) {
-                const auto hit = *next;
+                auto hit = *next;
                 run.impacts.erase(next);
                 auto& fl = p.flights[hit.flight];
                 const auto* a = c.data->faction.Aircraft(fl.aircraft);
@@ -510,10 +563,25 @@ public:
                 } else {
                     const auto j = static_cast<std::size_t>(hit.radar);
                     auto& st = (*c.truth)[j];
-                    if (st.function<=0. || st.march || Dist2d(st.equipment.Place(st.pos,hit.receiver),hit.aim)>1.) continue;
+                    if (hit.seeker) {
+                        if (hit.seeker.use_count()>1) hit.seeker=std::make_shared<CampaignSeeker>(*hit.seeker);
+                        const bool present=st.function>.05 && hit.receiver<st.equipment.parts.size() &&
+                            !st.equipment.parts[hit.receiver].disabled && Dist2d(st.equipment.Place(st.pos,hit.receiver),hit.aim)<=1.;
+                        const bool emitting=present && !st.march && st.travelling_until_h<=hit.time &&
+                            !(c.data->theatre.objects[j].player && c.posture && c.posture->fight_silent) &&
+                            (c.emitting?c.emitting(st,hit.receiver,hit.time):st.equipment.Watch(hit.receiver,hit.time*3600.,false));
+                        const auto outcome=hit.seeker->Advance(emitting,present,hit.time,c.review);
+                        if (outcome==em::ArmOutcome::Flying) {
+                            hit.time+=2./3600.;
+                            run.impacts.push_back(std::move(hit));
+                            continue;
+                        }
+                        if (outcome!=em::ArmOutcome::Hit || !present) continue;
+                    }
+                    if (st.function<=0. || (!hit.seeker && st.march) || Dist2d(st.equipment.Place(st.pos,hit.receiver),hit.aim)>1.) continue;
                     if (hit.receiver!=FireUnit::none && (hit.receiver>=st.equipment.parts.size() || st.equipment.parts[hit.receiver].disabled)) continue;
                     const double before = st.function;
-                    FireArms(fl, *a, c.data->theatre.objects[j], st, hit.count, run.out, run.suppressed[j],hit.receiver);
+                    FireArms(fl, *a, c.data->theatre.objects[j], st, hit.count, run.out, run.suppressed[j],hit.receiver,static_cast<bool>(hit.seeker));
                     if (st.function <= 0.0) st.wrecked_h = hit.time;
                     st.equipment.SyncSections(st.function);
                     if (c.rear) c.rear->Damage(*c.data, *c.truth, hit.radar, hit.time);
@@ -777,7 +845,7 @@ private:
             for (std::size_t oj = 0; oj < d.theatre.objects.size(); ++oj) {
                 const TheatreObject& def = d.theatre.objects[oj];
                 ObjectState& st = (*c.truth)[oj];
-                if (c.continuous_surface && !a->missile) continue;
+                if (c.continuous_surface) continue;
                 if (!def.defence.present || st.function <= 0.05 || def.decoy || st.march != 0) continue;  // a unit on a move fires nothing (F4.2)
                 if (!c.skip_defence.empty() && def.id == c.skip_defence) continue;
                 if (!st.equipment.Ready(st.missiles) || (c.rear && def.defence.missiles > 0 && st.supply <= 0.0)) continue;
@@ -1204,16 +1272,16 @@ private:
     }
 
     void FireArms(Flight& fl, const AircraftType& a, const TheatreObject& def, ObjectState& st, int shots,
-                  PackageOutcome& out, double& suppression,std::size_t receiver) {
+                  PackageOutcome& out, double& suppression,std::size_t receiver,bool confirmed=false) {
         const TuningTable& tune = c_->data->tuning;
 
         // The defenders' discipline: the player's battery by his posture, others by an average crew.
         const double discipline = def.player ? c_->posture->emcon_discipline : 0.5;
         for (int s = 0; s < shots; ++s) {
-            const bool switched_off = R().Chance(discipline);
+            const bool switched_off = !confirmed && R().Chance(discipline);
             const double pk = switched_off ? tune.Get(a.arm_memory ? "attrition.arm_kill_memory_off" : "attrition.arm_kill_no_memory_off")
                                            : tune.Get("attrition.arm_kill");
-            if (R().Chance(pk)) {
+            if (confirmed || R().Chance(pk)) {
                 // One of its fire-control radars is gone; with the last, the battery is out of the fight.
                 const double before = st.function;
                 auto& eq=st.equipment;

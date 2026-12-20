@@ -30,6 +30,11 @@ const {pathToFileURL}=require('node:url');
          }
          const rounds=firing.filter(e=>e[12]?.[9]?.startsWith('surface/'));
          for(const e of rounds)if(!e.path?.finish||!e.path.points)throw Error('Incomplete surface track '+e[12][9]);
+         for(const e of arms.filter(e=>e[12]?.[9]?.startsWith('arm/'))){
+           const path=e.path;
+           if(!path?.finish||!path.points?.length||path.stop<=path.start)throw Error('Incomplete seeker path '+e[12][9]);
+           if(weaponShape(path,path.stop).length<3)throw Error('Missing seeker samples');
+         }
          if(rounds.length){
            const order=log.events.find(e=>e[4]==='Projected intercept');
            if(!order||!recording.vectorOrders.get(order[3])?.includes(order))throw Error('Missing projected vector');
