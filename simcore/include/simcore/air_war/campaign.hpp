@@ -1374,6 +1374,7 @@ private:
         rc.rng = &rng_;
         rc.awacs = support_.awacs;
         rc.ground = RouteGroundPtr();
+        rc.fit_seed = seed_;
         rc.opportunity_seed = static_cast<std::uint64_t>(seed_) * 0x9E3779B97F4A7C15ull + 0xB6A0ull;  // roadmap B6's keyed draws
         rc.phase = phase_;
         rc.own_corridors = OwnCorridors();

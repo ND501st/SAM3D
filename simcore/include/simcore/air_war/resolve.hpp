@@ -121,6 +121,7 @@ struct ResolveContext {
     const RouteGround* ground = nullptr;
     // Targets of opportunity at the abstract level (roadmap B6, FindOpportunity): the campaign's seed for their keyed
     // draws (0: none, as before B6) and its phase (the Pact's free hunt).
+    std::uint64_t fit_seed = 0;
     std::uint64_t opportunity_seed = 0;
     int phase = 0;
     // Our fighters' corridors as they are (S1, docs/air_battle/08_OUR_FIGHTERS.md section 9; theatre ENU, hours of the day):
@@ -709,6 +710,7 @@ private:
         const AirWarData& d = *c.data;
         const AbstractAirFight fight(d);
         AbstractFightSetup setup = AbstractAirFight::SetupFor(d, p, c.awacs, c.weather, c.fighters, where);
+        setup.fit_seed = c.fit_seed;
         setup.fight_h = t_h;
         setup.fields = c.truth;
         ScrambleOffer offer;

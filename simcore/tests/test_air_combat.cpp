@@ -343,6 +343,10 @@ SC_TEST("air combat data: the loaders are strict and read what they are given") 
     SC_EXPECT(Rejects("[[\"m1\", 2]], \"gun\": \"g1\" },", "[[\"m9\", 2]], \"gun\": \"g1\" },"));  // a fit's unknown missile
     SC_EXPECT(Rejects("\"gun\": \"g1\" },\n", "\"gun\": \"nope\" },\n"));                // ... and gun
     SC_EXPECT(Rejects("\"from\": 1984", "\"from\": 1970"));                              // eras in rising order
+    SC_EXPECT(Rejects("\"iff\": \"none\"", "\"alternate_fit\": \"missing\""));
+    SC_EXPECT(Rejects("\"iff\": \"none\"", "\"alternate_fit\": \"t1a\""));
+    SC_EXPECT(Rejects("\"iff\": \"none\"", "\"alternate_share\": 0.4"));
+    SC_EXPECT(Rejects("\"iff\": \"none\"", "\"alternate_share\": 1.1"));
     SC_EXPECT(Rejects("\"iff\": \"none\"", "\"iff\": \"mk15\""));                        // an IFF that is not 1985's
     SC_EXPECT(Rejects("\"roe\": \"vid\"", "\"roe\": \"free\""));                         // a rule the layer does not know
     SC_EXPECT(Rejects("\"shot_order\": [\"ir\", \"gun\"]", "\"shot_order\": [\"ir\", \"laser\"]"));
@@ -410,6 +414,43 @@ SC_TEST("air combat data: AirWarData loads both files for every faction, and eve
 }
 
 // ------------------------------------------------------------------------------------------------ the period gate
+
+SC_TEST("MiG-21MF option: one radar and four missiles per tail, stable between sorties") {
+    AirCombatDef d = LoadReal();
+    const SensorsDef sensors = LoadRealSensors();
+    const auto* missile = d.Aam("r3r");
+    SC_EXPECT(missile && missile->guidance == Guidance::Sarh && missile->munition == "r3r");
+    int mixed = 0;
+    for (int i = 1; i <= 64; ++i) {
+        const std::string tail = "tail/" + std::to_string(i);
+        const auto fit = AssignedFit(d, "mig21mf", 1985, true, 6, tail);
+        SC_EXPECT(AssignedFit(d, "mig21mf", 1985, true, 6, tail) == fit);
+        SC_EXPECT(AssignedFit(d, "mig21mf", 1985, false, 6, tail) == "mig21mf");
+        SC_EXPECT(AssignedFit(d, "mig21mf", 1973, true, 6, tail) == "mig21mf");
+        const auto load = d.LoadOutFor(fit, 1985, true);
+        const auto radar = sensors.Of(fit, SensorKind::Radar, 1985, true);
+        const bool option = fit == "mig21mf_r3r";
+        mixed += option ? 1 : 0;
+        SC_EXPECT(radar.size() == 1 && radar.front()->id == (option ? "rp22" : "rp21"));
+        SC_EXPECT(load.aams.size() == 2 && load.aams[0].second == 2 && load.aams[1].second == 2);
+        SC_EXPECT(load.gun && load.gun->id == "gsh23l" && load.Carries("r60m"));
+        SC_EXPECT(load.Carries("r3r") == option && load.Carries("r13m") != option);
+        SC_EXPECT(load.SemiActive() == (option ? 2 : 0));
+    }
+    SC_EXPECT(mixed > 0 && mixed < 64);
+    for (auto& f : d.fits) if (f.id == "mig21mf") {
+        f.alternate_share = 0.0;
+        SC_EXPECT(AssignedFit(d, "mig21mf", 1985, true, 6, "tail/1") == "mig21mf");
+        f.alternate_share = 1.0;
+        const auto fit = AssignedFit(d, "mig21", 1983, true, 6, "tail/1");
+        SC_EXPECT(fit == "mig21mf_r3r" && d.LoadOutFor(fit, 1983, true).Carries("r60"));
+    }
+    ShotConditions lost;
+    lost.lock_lost_before_impact_s = 1.0;
+    const auto shot = RearShot(3000.0);
+    SC_EXPECT(ShotOdds(*missile, d.calibration.chain, shot, ShotConditions(), Pilot()).guides > 0.0);
+    SC_EXPECT(ShotOdds(*missile, d.calibration.chain, shot, lost, Pilot()).guides == 0.0);
+}
 
 SC_TEST("air combat gate: a 1985 war offers no weapon, gun or sensor from a later one") {
     const AirCombatDef d = LoadReal();

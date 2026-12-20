@@ -546,6 +546,11 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
     Put(root, "legacy_runway_actions", Num(static_cast<double>(c.Data().legacy_runway_actions)));
     Put(root, "legacy_jamming_actions", Num(static_cast<double>(c.Data().legacy_jamming_actions)));
     Put(root, "air_fight_mode", Num(c.Data().tuning.Get("air_fight.mode")));
+    json::Value shares = Obj();
+    for (const auto& fit : c.Data().air_combat.fits) {
+        if (!fit.alternate_fit.empty()) Put(shares, fit.id, Num(fit.alternate_share));
+    }
+    Put(root, "alternate_fit_shares", std::move(shares));
     Put(root, "learning_mode", Num(c.Data().tuning.Get("learning.mode")));
     Put(root, "weather_mode", Num(c.Data().tuning.Get("weather.mode")));
     Put(root,"routine_relief",Num(c.Data().routine_relief?1:0));
@@ -886,6 +891,20 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
     data.legacy_runway_actions = static_cast<std::size_t>(old_runways);
     data.legacy_jamming_actions = static_cast<std::size_t>(old_actions);
     data.tuning.values["air_fight.mode"] = air_fight_mode;
+    // Replay the original fleet mix even after tuning changes. Earlier saves had only baseline aircraft.
+    const auto* shares = root.Find("alternate_fit_shares");
+    if (shares && !shares->Is(json::Type::Object)) {
+        if (error) *error = "alternate_fit_shares must be an object";
+        return false;
+    }
+    for (auto& fit : data.air_combat.fits) {
+        if (fit.alternate_fit.empty()) continue;
+        fit.alternate_share = shares ? r.Number(*shares, fit.id.c_str()) : 0.0;
+        if (!r.error.empty() || fit.alternate_share < 0.0 || fit.alternate_share > 1.0) {
+            if (error) *error = "invalid alternate fit share for " + fit.id;
+            return false;
+        }
+    }
     data.tuning.values["learning.mode"] = learning_mode;
     data.tuning.values["weather.mode"] = weather_mode;
     data.tuning.values["radio.mode"] = radio_mode;

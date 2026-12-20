@@ -63,6 +63,11 @@ public:
                 }
                 if (!e.gun.empty() && out.Gun(e.gun) == nullptr) return Fail(p, f.id + " carries an unknown gun '" + e.gun + "'");
             }
+            if (!f.alternate_fit.empty() || f.alternate_share > 0.0) {
+                const auto* variant = out.Fit(f.alternate_fit);
+                if (!variant || !variant->alternate_fit.empty() || variant->loads_by_year.empty())
+                    return Fail(Join(p, "alternate_fit"), "expected a separate fit with loads and no further alternate");
+            }
             if (!f.export_fit.empty() && out.Fit(f.export_fit) == nullptr) return Fail(Join(p, "export_fit"), "no fit '" + f.export_fit + "'");
         }
         const json::Value* doc = OptionalArray(root, "", "doctrine");
@@ -179,9 +184,10 @@ private:
     }
 
     bool Fit(const json::Value& v, const std::string& p, FitDef& f) {
-        if (!Keys(v, p, {"id", "aliases", "iff", "command_link", "vid_aid_m", "loads_by_year", "export_fit", "source", "confidence", "notes"}) ||
+        if (!Keys(v, p, {"id", "aliases", "iff", "command_link", "vid_aid_m", "loads_by_year", "alternate_fit", "alternate_share", "export_fit", "source", "confidence", "notes"}) ||
             !RequireString(v, p, "id", f.id) || !StringList(v, p, "aliases", f.aliases) || !OptionalString(v, p, "iff", f.iff) ||
             !OptionalBool(v, p, "command_link", f.command_link) || !Num(v, p, "vid_aid_m", f.vid_aid_m, 0.0, 50000.0) ||
+            !OptionalString(v, p, "alternate_fit", f.alternate_fit) || !Num(v, p, "alternate_share", f.alternate_share, 0.0, 1.0) ||
             !OptionalString(v, p, "export_fit", f.export_fit) || !Provenance(v, p) || !OptionalString(v, p, "source", f.source) ||
             !OptionalString(v, p, "confidence", f.confidence) || !OptionalString(v, p, "notes", f.notes)) {
             return false;

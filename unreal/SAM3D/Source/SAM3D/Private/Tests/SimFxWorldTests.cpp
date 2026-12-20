@@ -106,7 +106,7 @@ bool FSimFxWorldMunitionMeshesTest::RunTest(const FString& Parameters)
 	}
 	// The air battle's (roadmap B13): every air-to-air missile of data/air_war/air_combat.json and the drop tank a fighter
 	// throws off, with their meshes; its fighters' guns known (no mesh).
-	for (const TCHAR* Id : {TEXT("k13"), TEXT("r13m"), TEXT("r60"), TEXT("r60m"), TEXT("r23r"), TEXT("r23t"), TEXT("r24r"), TEXT("r24t"),
+	for (const TCHAR* Id : {TEXT("k13"), TEXT("r3r"), TEXT("r13m"), TEXT("r60"), TEXT("r60m"), TEXT("r23r"), TEXT("r23t"), TEXT("r24r"), TEXT("r24t"),
 			 TEXT("r73"), TEXT("r27r"), TEXT("r27t"), TEXT("aim9b"), TEXT("aim7e"), TEXT("aim9j"), TEXT("aim9l"), TEXT("aim9m"),
 			 TEXT("aim7f"), TEXT("aim7m"), TEXT("drop_tank")})
 	{

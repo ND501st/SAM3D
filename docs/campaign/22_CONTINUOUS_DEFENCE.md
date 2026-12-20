@@ -46,6 +46,16 @@ In objective view, select a flight or aircraft to see its roster, task, elapsed 
 
 Detailed motion rows optionally append remaining fuel and tank capacity in kilograms after yaw. The aircraft card reads the latest recorded value through the cursor. Legacy visiting recordings may show a marked flight estimate from the most recent route leg. A percentage-only live recording uses its recorded percentage. Unavailable loads stay unknown. Missile counts and gun seconds come from air weapon inventory events. Planned per-aircraft strike loads use the flight release event, and anti-radar inventory is reported at flight level.
 
+## Pannonian MiG-21MF equipment
+
+The standard MF carries two R-13Ms, two R-60s (R-60Ms from 1984) and a GSh-23L. The optional `mig21mf_r3r` equipment set exchanges the R-13Ms for two R-3Rs and uses the RP-22 radar. Aircraft identity, flight model, warning receiver and gun remain unchanged. The R-3R uses the short-range semi-active missile model with no inertial grace period. It has its own inventory, shot and munition ID. Its mesh and motor effects use the K-13 as a visual proxy.
+
+In `data/air_war/air_combat.json`, set `alternate_share` on `mig21mf` between 0 (standard only) and 1 (all eligible Pannonian tails). The default 0.35 is a probability per aircraft, so the actual fraction varies. The campaign seed and tail ID keep the choice stable across rearming and repeat contacts. Saves record the original shares. Older saves without these shares retain the baseline fleet. Standalone air fights use their scenario seed and target ID. Both fits start in the 1974 game era. The standard lookup remains the baseline for abstract planning. Air weapons still consume the campaign's pooled air loads.
+
+Sources disagree on MF radar equipment. [Rothenburg's aviation museum](https://luftfahrtmuseum-rothenburg.de/flugzeuge/mig-21/mig-21-mf/) documents the RP-21MA, while [Eduard's MF overview](https://www.eduard.com/out/media/84177.pdf#page=1) describes an RP-22. [Polot's R-3 history](https://polot.net/en/r-3-r-13m-guided-missile-2020-3936) links the R-3R to the RP-22. The mixed fleet is a fictional Pannonian choice. Radar performance, missile parameters and availability dates are game estimates.
+
+For a playback check, use the 24-hour seed 6 Atoll recordings in objective view. In the NATO run select MiG-21MF 6 and play through D01 05:19:08. Its R-3R count drops from two to one while aircraft 7 still has both. At 05:19:22 aircraft 6 fires an R-60M. The Pact run shows aircraft 53 firing an R-3R at 05:33:00 and the result four seconds later. These are regression examples for this version.
+
 ## Sources and checks
 
 The [1959 Electronic Design account of SAGE](https://www.worldradiohistory.com/Archive-Electronic-Design/1959/Electronic-Design-1959-01-21.pdf#page=8) describes a computed interception point. [MIT Lincoln Laboratory](https://www.ll.mit.edu/about/history/sage-semi-automatic-ground-environment-air-defense-system) describes the wider computer-assisted air defence system. A [declassified assessment of Soviet command arrangements](https://www.cia.gov/readingroom/docs/CIA-RDP80B01500R000100090003-2.pdf#page=3) provides context for fighter and missile coordination. The confidence curve, timing limits and damage probabilities are game parameters.

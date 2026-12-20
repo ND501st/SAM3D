@@ -1407,15 +1407,22 @@ SC_TEST("air fight S3 (A0): the drag, the slash's extension and the strikers' de
 SC_TEST("air fight S3: a save keeps the air fight's mode; a save made before S3 replays B8's abstract fight") {
     AirCampaign c;
     std::string e;
-    SC_EXPECT(c.Init(LoadWar("nato"), 7, &e));
+    auto data = LoadWar("nato");
+    for (auto& fit : data.air_combat.fits) if (fit.id == "mig21mf") fit.alternate_share = 0.72;
+    SC_EXPECT(c.Init(data, 7, &e));
     const std::string saved = SaveCampaignJson(c, "air_war/theatre_pannonia.json", "air_war/faction_nato.json");
     SC_EXPECT(saved.find("\"air_fight_mode\"") != std::string::npos);
     AirCampaign back;
     SC_EXPECT(LoadCampaignJson(saved, kData, back, &e));
     SC_EXPECT_NEAR(back.Data().tuning.Get("air_fight.mode"), 1.0, 1e-12);
+    const auto* saved_fit = back.Data().air_combat.Fit("mig21mf");
+    SC_EXPECT(saved_fit && saved_fit->alternate_share == 0.72);
     AirCampaign old;
     SC_EXPECT(LoadCampaignJson(ReadFile(kData + "/../simcore/tests/fixtures/air_war_save_v1.json"), kData, old, &e));
     SC_EXPECT_NEAR(old.Data().tuning.Get("air_fight.mode"), 0.0, 1e-12);
+    const auto* old_fit = old.Data().air_combat.Fit("mig21mf");
+    SC_EXPECT(old_fit && old_fit->alternate_share == 0.0);
+    if (!e.empty()) std::printf("    %s\n", e.c_str());
 }
 
 SC_TEST("air fight S3: the scenario's air_fight takes its mode and the far fight, loads the radars and vector lines; bad ones are refused") {

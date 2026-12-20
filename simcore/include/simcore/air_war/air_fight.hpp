@@ -95,6 +95,7 @@ struct FightLoad {
 };
 using FightStores=std::map<int,std::vector<FightLoad>>;
 struct AbstractFightSetup {
+    std::uint64_t fit_seed = 0;
     FightStores* remaining=nullptr;
     std::vector<FightLoad> friendly;
     std::vector<std::pair<std::string,Vec3>> tails;
@@ -275,7 +276,10 @@ public:
                 x.id=s.tails[i].first;
                 x.position=s.tails[i].second;
             }
-            Arm(x, true);
+            const auto fit = x.id.empty()
+                ? AssignedFit(*ac_, x.type, d_->theatre.year, true, seed, "slot/" + std::to_string(i))
+                : AssignedFit(*ac_, x.type, d_->theatre.year, true, s.fit_seed, x.id);
+            Arm(x, true, fit);
             if (s.remaining) {
                 x.gun_s=x.gun?x.gun->firing_s:0.;
                 if (static_cast<std::size_t>(i)<s.friendly.size()) ApplyLoad(x,s.friendly[static_cast<std::size_t>(i)]);
@@ -556,8 +560,8 @@ private:
     }
 
     bool Armed(const std::string& type, bool allied) const { return !ac_->LoadOutFor(type, d_->theatre.year, allied).Empty(); }
-    void Arm(Fighter& x, bool allied) const {
-        const LoadOut lo = ac_->LoadOutFor(x.type, d_->theatre.year, allied);
+    void Arm(Fighter& x, bool allied, const std::string& fit = {}) const {
+        const LoadOut lo = ac_->LoadOutFor(fit.empty() ? x.type : fit, d_->theatre.year, allied);
         x.aams = lo.aams;
         x.gun = lo.gun;
     }

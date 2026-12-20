@@ -53,7 +53,7 @@ private:
             if (!AvailableGuard(s) || (role!=FlightRole::Cap && role!=FlightRole::Sweep && role!=FlightRole::Escort)) return;
             wing=s.slot%2==0;
         }
-        const auto load=c.data->air_combat.LoadOutFor(s.type,c.data->theatre.year,s.Own());
+        const auto load=c.data->air_combat.LoadOutFor(s.fit,c.data->theatre.year,s.Own());
         bool fitted=false,remaining=false;
         for (std::size_t i=0;i<load.aams.size();++i) if (ExtendedReach(*load.aams[i].first)) {
             fitted=true;

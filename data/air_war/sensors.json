@@ -45,7 +45,7 @@
       "radar_def": "rp21_placeholder", "library": "em/fighter_radars_1985.json", "rcs_m2": 5.0, "by_hand_m": 20000,
       "source": "placeholder: estimate; the RP-21 and RP-22 were not found in a usable source (aam_weapons.md aam-our-01); the year is the MiG-21MF's series (estimate)", "confidence": "estimate",
       "notes": "To be replaced when a source is found." },
-    { "id": "rp22", "name": "RP-22 radar: PLACEHOLDER", "kind": "radar", "carriers": ["mig21bis"], "in_service_year": 1973, "placeholder": true,
+    { "id": "rp22", "name": "RP-22 radar: PLACEHOLDER", "kind": "radar", "carriers": ["mig21bis", "mig21mf_r3r"], "in_service_year": 1973, "placeholder": true,
       "radar_def": "rp22_placeholder", "library": "em/fighter_radars_1985.json", "rcs_m2": 5.0, "by_hand_m": 25000,
       "source": "placeholder: estimate; no usable source; the year is the MiG-21bis's series (estimate)", "confidence": "estimate",
       "notes": "To be replaced when a source is found." },

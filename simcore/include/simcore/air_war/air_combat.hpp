@@ -31,6 +31,18 @@
 namespace simcore {
 namespace airwar {
 
+// Select radar and weapons together. A keyed draw does not consume combat RNG
+// or change a tail's equipment when it lands, rearms or meets another package.
+inline std::string AssignedFit(const AirCombatDef& combat, const std::string& type, int year, bool ours,
+                               std::uint64_t seed, const std::string& tail) {
+    const auto* fit = ours ? combat.Fit(type) : nullptr;
+    if (!fit || fit->alternate_fit.empty() || tail.empty()) return type;
+    const auto* variant = combat.Fit(fit->alternate_fit);
+    if (!variant || variant->loads_by_year.empty() || year < variant->loads_by_year.front().from_year) return type;
+    const auto draw = em::Uniform01(em::DrawHash(seed, em::Stream::AirCombat, em::StringKey(tail), 0, 47));
+    return draw < fit->alternate_share ? variant->id : type;
+}
+
 // The shooter: skill 0..1, stress 0..1 (what he heard and saw: the crew's stress model), and whether he changed mode
 // (after hard manoeuvring, or from ground attack to air-to-air) just before the shot.
 struct Pilot {

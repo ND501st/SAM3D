@@ -114,6 +114,8 @@ struct FitDef {
     bool command_link = false;         // Lazur or its kind: the ground's commands to the autopilot
     double vid_aid_m = 0.0;            // identification range beyond the eye's (TISEO, rifle scopes); 0: none
     std::vector<LoadEra> loads_by_year;  // in rising order of from_year
+    std::string alternate_fit;         // optional Pannonian hardware and armament variant
+    double alternate_share = 0.0;      // probability per tail, stable across sorties
     std::string export_fit;            // the id of the stripped client variant's fit, or none
     std::string source;
     std::string confidence;

@@ -151,6 +151,7 @@ class CampaignFlights {
         Vec3 pos, goal;
         FlightNavigator nav;
         std::string lead;
+        std::string combat_fit;
         bool evading=false;
         CombatMotion motion;
         std::string manoeuvre;
@@ -633,7 +634,8 @@ class CampaignFlights {
                 // duty across eligible fleets in proportion to surviving strength.
                 double score=leg;
                 if (task==Task::Patrol) {
-                    const auto sets=d.sensors.Of(a.type,SensorKind::Radar,d.theatre.year,true);
+                    const auto fit=AssignedFit(d.air_combat,a.type,d.theatre.year,true,seed_,Tail(i));
+                    const auto sets=d.sensors.Of(fit,SensorKind::Radar,d.theatre.year,true);
                     const double reach=sets.empty()?0.:sets.front()->by_hand_m;
                     const double load=double(patrol_duty_[a.type])/std::max(1,roster[a.type]);
                     score=std::round(leg/100.)*100.+(alert?4000.:190000.)*load-(alert?.12:.45)*reach;
@@ -656,6 +658,7 @@ class CampaignFlights {
                 f.task=task; f.goal=goal; f.pos=truth[a.field].pos; f.started=f.since=h;
                 f.sector=sector; f.wing=i!=best.front(); f.lead=Tail(best.front());
                 if (f.wing) f.goal.y+=350.;
+                f.combat_fit=AssignedFit(d.air_combat,a.type,d.theatre.year,true,seed_,Tail(i));
                 f.station=f.goal;
                 if (task==Task::Patrol) {
                     f.orbit=shape;f.station=stationGate;
@@ -664,7 +667,7 @@ class CampaignFlights {
                 f.direction=f.goal-f.pos;
                 f.direction.z=0.;
                 if (d.reactive_flights && (task==Task::Patrol || d.recurrent_air)) {
-                    const auto sets=d.sensors.Of(a.type,SensorKind::Radar,d.theatre.year,true);
+                    const auto sets=d.sensors.Of(f.combat_fit,SensorKind::Radar,d.theatre.year,true);
                     if (!sets.empty()) {
                         f.radar_range=sets.front()->by_hand_m;
                         f.clutter=sets.front()->clutter_m;
@@ -1028,7 +1031,7 @@ public:
             const bool eye=glimpse>0. && Draw("look/"+key+suffix)<weight*glimpse*(.35+.6*skill)*(forward?1.:focused?.85:.58);
             const double reach=delta.z < -300.? (f.clutter>0.?f.clutter:.5*f.radar_range):f.radar_range;
             const auto observer=crews_.find(Tail(i));
-            const bool hit=(observer==crews_.end() || !observer->second.quiet) && range<reach && InSearchSector(a.type,f.direction,delta) &&
+            const bool hit=(observer==crews_.end() || !observer->second.quiet) && range<reach && InSearchSector(f.combat_fit,f.direction,delta) &&
                 Draw("scan/"+key+suffix)<weight*(.45+.5*skill)*(1.-.6*range/reach);
             if (!eye && !hit) {
                 if (!back && !visual && !radar && point.z>7500. && range<30000.*visibility_ &&
@@ -1592,6 +1595,7 @@ public:
                 if (!a.Flying() || a.local || a.guided || a.departed_h>h || a.duty==Duty::Intercept) continue;
                 if (!rear.ApplyLine(d,truth,i,LineEvent::Guide,1,h)) continue;
                 auto& f=active_[i];
+                f.combat_fit=AssignedFit(d.air_combat,a.type,d.theatre.year,true,seed_,Tail(i));
                 f.task=a.duty==Duty::Ferry?Task::Ferry:a.cargo?Task::Lift:Task::Support;
                 f.started=f.since=h;
                 f.pos=truth[a.origin].pos;

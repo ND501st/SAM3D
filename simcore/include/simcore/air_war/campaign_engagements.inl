@@ -33,7 +33,7 @@ private:
         Vec3 cue;
     };
     struct Contact {
-        std::string key,type,unit;
+        std::string key,type,unit,fit;
         Vec3 pos,nose;
         std::size_t index=0;
         int slot=0;
@@ -110,7 +110,7 @@ private:
                 if (IsSemiActive(missile->guidance)) {
                     auto source=sky.find(r.source);
                     if (source==sky.end() || source->second.dead ||
-                        !InSearchSector(r.type,source->second.nose,t->pos-source->second.pos) ||
+                        !InSearchSector(source->second.fit,source->second.nose,t->pos-source->second.pos) ||
                         (terrain_ && !terrain_->LineOfSight(source->second.pos,source->second.pos.z,t->pos,t->pos.z)))
                         r.unsupported+=step/slices;
                     else r.unsupported=0.;
@@ -183,7 +183,7 @@ private:
         for (const auto& entry:sky) {
             const auto& s=entry.second;
             if (s.dead || s.pos.z<50.) continue;
-            auto sets=d.sensors.Of(s.type,SensorKind::Radar,d.theatre.year,s.Own());
+            auto sets=d.sensors.Of(s.fit,SensorKind::Radar,d.theatre.year,s.Own());
             if (!s.crew->quiet && !sets.empty()) transmit.emplace(s.key,sets.front());
         }
         for (auto& entry:sky) {
@@ -233,7 +233,7 @@ private:
                 if (tx.Own()==s.Own()) continue;
                 const auto& set=*item.second;
                 const auto delta=s.pos-tx.pos;
-                if (!InSearchSector(tx.type,tx.nose,delta)) continue;
+                if (!InSearchSector(tx.fit,tx.nose,delta)) continue;
                 const auto fix=tx.crew->tracks.find(s.key);
                 const bool lock=tx.crew->target==s.key && fix!=tx.crew->tracks.end() &&
                     (h-fix->second.radar)*3600.<=4.001 && delta.Length()<=(set.lock_m>0.?set.lock_m:set.by_hand_m);
@@ -326,7 +326,7 @@ private:
         const auto& chain=ac.calibration.chain;
         const auto* doc=ac.Doctrine(s.Own()?"ours":d.faction.id);
         auto& crew=*s.crew;
-        const auto load=ac.LoadOutFor(s.type,d.theatre.year,s.Own());
+        const auto load=ac.LoadOutFor(s.fit,d.theatre.year,s.Own());
         if (!crew.loaded) {
             const bool armed=!s.Own() || c.rear->fleet_[s.index].armed;
             for (const auto& m:load.aams) crew.ammo.missiles.push_back(armed?m.second:0);
@@ -335,7 +335,7 @@ private:
             crew.loaded=true;
             if (crew.hadMissiles || crew.ammo.gun_s>0.) Stores(s,load,h,c.review);
         }
-        const auto radars=d.sensors.Of(s.type,SensorKind::Radar,d.theatre.year,s.Own());
+        const auto radars=d.sensors.Of(s.fit,SensorKind::Radar,d.theatre.year,s.Own());
         const auto* radar=radars.empty() || crew.quiet?nullptr:radars.front();
         const auto optics=d.sensors.Of(s.type,SensorKind::OpticalAid,d.theatre.year,s.Own());
         const auto ir=d.sensors.Of(s.type,SensorKind::Irst,d.theatre.year,s.Own());
@@ -352,7 +352,7 @@ private:
             const double range=line.Length();
             if (range>std::max(32000.,radar?std::max(radar->cued_m,radar->by_hand_m):0.)) continue;
             const bool focus=t.key==crew.target;
-            const bool forward=InSearchSector(s.type,s.nose,line);
+            const bool forward=InSearchSector(s.fit,s.nose,line);
             const auto key=s.key+"|"+t.key;
             const bool cued=s.Own()?active_.at(s.index).raid==t.package->id:
                 s.run->priority_contact.count(s.index) && s.run->priority_contact.at(s.index)==t.key &&
@@ -535,7 +535,7 @@ public:
             auto& crew=crews_[key];
             if (crew.started!=f.started) {crew={};crew.started=f.started;}
             crew.last=h;
-            sky[key]={key,a.type,a.regiment,f.pos,f.direction,item.first,0,nullptr,nullptr,&crew,pilot(true)};
+            sky[key]={key,a.type,a.regiment,f.combat_fit,f.pos,f.direction,item.first,0,nullptr,nullptr,&crew,pilot(true)};
         }
         for (auto& group:groups) {
             auto& p=packages[static_cast<std::size_t>(group.package)];
@@ -559,7 +559,7 @@ public:
                     const auto base=fl.MemberAt(h,slot);
                     const auto dir=fl.MemberAt(h+1./3600.,slot)-base;
                     if (fl.role==FlightRole::Missile) {
-                        sky[key]={key,fl.aircraft,fl.callsign,base,dir.Normalized(),fi,slot,&p,&run,nullptr,pl};
+                        sky[key]={key,fl.aircraft,fl.callsign,fl.aircraft,base,dir.Normalized(),fi,slot,&p,&run,nullptr,pl};
                         if (c.review) c.review->Cruise(p,fi,slot,h,base,{});
                         continue;
                     }
@@ -648,7 +648,7 @@ public:
                     fl.flown[slot].emplace_back(h,pos);
                     crew.pos=pos;crew.last=h;crew.heading=nose;
                     if (c.review) c.review->AirMotion(h,key,pos,nose,crew.fuel.left_kg,crew.fuel.capacity_kg);
-                    sky[key]={key,fl.aircraft,fl.callsign,pos,nose,fi,slot,&p,&run,&crew,pl};
+                    sky[key]={key,fl.aircraft,fl.callsign,fl.aircraft,pos,nose,fi,slot,&p,&run,&crew,pl};
                 }
             }
         }

@@ -40,6 +40,45 @@
       "notes": "The 1967 view is the adversary's. The seeker's degradation 30-50 deg from the sun and the ground clutter (clutter_below) follow the same page; their numbers are game values. The maximum range is not in the sources read."
     },
     {
+      "id": "r3r",
+      "name": "R-3R (K-13R, AA-2 Atoll)",
+      "guidance": "sarh",
+      "in_service_year": 1967,
+      "max_rear_m": 5000,
+      "low_factor": 0.5,
+      "min_m": 1000,
+      "launch_g": 2.0,
+      "seeker_cone_deg": 10,
+      "target_g": 10,
+      "clutter_below": 0.4,
+      "flare_rejection": 0.0,
+      "reliability": 0.7,
+      "design_pk": 0.4,
+      "lethal_m": 6,
+      "mean_mps": 600,
+      "munition": "r3r",
+      "game_values": [
+        "max_rear_m",
+        "low_factor",
+        "min_m",
+        "launch_g",
+        "seeker_cone_deg",
+        "target_g",
+        "clutter_below",
+        "flare_rejection",
+        "reliability",
+        "design_pk",
+        "lethal_m",
+        "mean_mps",
+        "max_head_m"
+      ],
+      "source": "polot_r3 (R-3R and RP-22). Service gates and performance are game estimates based on the K-13 model.",
+      "confidence": "low",
+      "notes": "Short-range semi-active variant. Requires illumination throughout flight.",
+      "allies_year": 1974,
+      "max_head_m": 8000
+    },
+    {
       "id": "r13m",
       "name": "R-13M (K-13M, AA-2-2 Atoll)",
       "guidance": "ir_rear",
@@ -843,6 +882,8 @@
   "fits": [
     {
       "id": "mig21mf",
+      "alternate_fit": "mig21mf_r3r",
+      "alternate_share": 0.35,
       "aliases": [
         "mig21"
       ],
@@ -882,6 +923,45 @@
       "source": "airwar_ru (MiG-21MF: up to four K-13M, K-13, R-60 or R-60M; GSh-23L); docs/research/air_battle_2026-11/aam_weapons.md aam-our-01",
       "confidence": "low",
       "notes": "Our fighter regiments' MiG-21 (the order of battle's 'mig21'). Two of each at a time is a SAM3D load. The R-60M from 1984 follows its estimated allies_year. RP-21 and RP-22 are placeholders in sensors.json."
+    },
+    {
+      "id": "mig21mf_r3r",
+      "iff": "kremniy2m",
+      "command_link": false,
+      "vid_aid_m": 0,
+      "loads_by_year": [
+        {
+          "from": 1974,
+          "aams": [
+            [
+              "r3r",
+              2
+            ],
+            [
+              "r60",
+              2
+            ]
+          ],
+          "gun": "gsh23l"
+        },
+        {
+          "from": 1984,
+          "aams": [
+            [
+              "r3r",
+              2
+            ],
+            [
+              "r60m",
+              2
+            ]
+          ],
+          "gun": "gsh23l"
+        }
+      ],
+      "source": "eduard_mf, rothenburg_mf (MF radar disagreement), polot_r3 (missile compatibility). Pannonian subfleet and mixed load are scenario choices.",
+      "confidence": "low",
+      "notes": "Rothenburg describes the RP-21MA. The optional Pannonian variant follows the RP-22 fit described by Eduard. The radar pair replaces the R-13M pair. Same airframe, gun and remaining stations."
     },
     {
       "id": "mig21bis",

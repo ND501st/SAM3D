@@ -398,11 +398,12 @@ private:
         }
         f.ours = fd.faction == "ours";
         f.skill = fd.skill >= 0.0 ? fd.skill : f.doc->skill;
-        const LoadOut lo = def_->combat.LoadOutFor(fd.type, def_->year, f.ours);
+        const auto fit = AssignedFit(def_->combat, fd.type, def_->year, f.ours, seed_, fd.target);
+        const LoadOut lo = def_->combat.LoadOutFor(fit, def_->year, f.ours);
         f.aams = lo.aams;
         f.gun = lo.gun;
         f.gun_s = lo.gun != nullptr ? lo.gun->firing_s : 0.0;
-        const std::vector<const SensorDef*> radars = def_->sensors.Of(fd.type, SensorKind::Radar, def_->year, f.ours);
+        const std::vector<const SensorDef*> radars = def_->sensors.Of(fit, SensorKind::Radar, def_->year, f.ours);
         f.radar = radars.empty() ? nullptr : radars.front();
         f.striker = fd.role == "strike" || fd.role == "traffic";
         f.key = 0xF1600000ull + static_cast<std::uint64_t>(fighters_.size());
