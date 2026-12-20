@@ -1,6 +1,7 @@
 // A segment ends at a recorded fix, never the world position of its subject. Even in objective
 // mode the discrepancy between the symbol and this small terminal mark is useful evidence.
 const sensorStyle={
+  rwr:{label:'Radar warning receiver',short:'RWR',dash:[2,4],color:'#ffbe77'},
   search:{label:'Search radar',short:'Search',dash:[10,7],color:'#9ecfeb'},
   echo:{label:'Tracking radar echo',short:'Echo',dash:[6,4,1,4],color:'#b9c6d8'},
   track:{label:'Radar track',short:'Track',dash:[4,2],color:'#93eedc'},
@@ -48,7 +49,7 @@ function drawSensors(c,X,Y,w,h){
   if(isOn('sensors')&&recording.sensors.length){
     const selectedEye=recording.observers.get(selected)?.sensor;
     const candidates=knownView()?log.sensors:recording.sensors;
-    const activePairs=new Map();
+    const activePairs=new Map(), lamps=new Set();
     for(const plot of candidates){
       const s=sample(plot);
       if(!s||away(s))continue;
@@ -61,13 +62,18 @@ function drawSensors(c,X,Y,w,h){
       if(!visible(unit||{layer:plot.layer,side:a[6]}))continue;
       const target=unit?.id||plot.id;
       const focus=!!selected&&(selected===origin||selectedEye===origin||selected===target);
-      if(k==='estimate'&&!focus&&!log.obs)continue;
+      if((k==='estimate'||k==='rwr')&&!focus&&!log.obs)continue;
       if(!isOn('unselected')&&!focus&&!(log.obs&&!selected))continue;
       const p=sample(source);
       if(!p||p[3]==null||inactive(p)||isDead(p))continue;
       const x=X(p[3]), y=Y(p[4]);
       const bearing=s[3]==null;
       if(bearing&&!Number.isFinite(a[20]))continue;
+      if(knownView()&&k==='rwr'&&a[8]==='SPO-10'){
+        const lamp=origin+' '+a[20];
+        if(lamps.has(lamp))continue;
+        lamps.add(lamp);
+      }
       const angle=a[20]*Math.PI/180000;
       const tx=bearing?x+50*Math.sin(angle):X(s[3]),ty=bearing?y-50*Math.cos(angle):Y(s[4]);
       if(Math.max(x,tx)<0||Math.min(x,tx)>w||Math.max(y,ty)<0||Math.min(y,ty)>h)continue;
@@ -91,6 +97,11 @@ function drawSensors(c,X,Y,w,h){
     c.globalAlpha=(focus ? .88 : selected ? .14 : log.obs ? .65 : .43)*(held ? .5 : 1);
     c.strokeStyle=style.color;c.lineWidth=focus?1.35:1;
     c.setLineDash(style.dash);c.beginPath();c.moveTo(x,y);c.lineTo(tx,ty);c.stroke();
+    if(k==='rwr'&&bearing){
+      const angle=Math.atan2(ty-y,tx-x);
+      const width=(catalog.warningArcs[s[11][8]]||10)*Math.PI/180;
+      c.setLineDash([]);c.beginPath();c.arc(x,y,50,angle-width,angle+width);c.stroke();
+    }
     if(!bearing){
       c.setLineDash([]);c.beginPath();c.arc(tx,ty,focus?3:2,0,2*Math.PI);c.stroke();
     }
@@ -137,7 +148,7 @@ function sensorReadout(box,o){
     const s=sample(plot);
     if(!s||away(s))continue;
     const k=s[11][19];
-    if(!sensorName(k))continue;
+    if(!sensorName(k)||k==='rwr')continue;
     totals.set(k,(totals.get(k)||0)+1);
   }
   if(!totals.size)return;
@@ -155,7 +166,7 @@ function lastSensorFix(box,e){
   for(const plot of recording.sensorOwners.get(e[6])||[]){
     for(let i=upper(plot.states,e[1])-1;i>=0;--i){
       const s=plot.states[i],a=s[11];
-      if(away(s)||a[4]!==e[3]||!sensorName(a[19])||a[19]==='estimate')continue;
+      if(away(s)||a[4]!==e[3]||!sensorName(a[19])||a[19]==='estimate'||a[19]==='rwr')continue;
       if(!last||s[1]>last[1])last=s;
       break;
     }

@@ -584,6 +584,7 @@ public:
         json::Value targets = Arr();
         json::Value jammers = Arr();
         std::vector<std::string> libraries;
+        if (fmt.em && fmt.target_rwr && c.Supply().Rear().On()) libraries.push_back("em/pact_1985.json");
         int n_targets = 0;
         double end_s = 0.0;
         // The flights and the package as the session keeps them (flights.hpp, roadmap B1).

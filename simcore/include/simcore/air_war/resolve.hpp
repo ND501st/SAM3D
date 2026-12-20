@@ -43,6 +43,8 @@ struct PackageRun;
 struct ReviewObserver {
     virtual ~ReviewObserver() = default;
     virtual void SupportDecision(double,const std::string&,const std::string&,double,bool,const Vec3&) {}
+    virtual void RadarWarning(double,const std::string&,bool,const std::string&,const WarningIndication&) {}
+    virtual void FlightStart(const Package&,std::size_t) {}
     virtual void AirMotion(double,const std::string&,const Vec3&,const Vec3&) {}
     virtual void AirRound(double,unsigned,const std::string&,const std::string&,const std::string&,
                           const Vec3&,const Vec3&,double,const std::string&) {}

@@ -485,7 +485,40 @@ function aircraftDetails(box,o,s,e){
   }
   if(pinned)comparison(box,o,s);
   if(airAsset(o)&&isOn('sensors')){
-    const incoming=incomingEvidence(o).filter(({a})=>sensorEnabled(a[19]));
+    if(sensorEnabled('rwr')&&isOn('log/contacts')&&s&&!isDead(s)&&!inactive(s)){
+      const warnings=[];
+      for(const plot of (knownView()?log.tracks:recording.byObserver.get(o.id)||[])){
+        if(plot.observer!==o.id||plot.states[0]?.[11][19]!=='rwr')continue;
+        const at=sample(plot);
+        if(!at||away(at))continue;
+        const a=at[11];
+        // A quadrant lamp cannot tell the pilot how many emitters lit it.
+        if(knownView()&&a[8]==='SPO-10'){
+          const i=warnings.findIndex(b=>b[20]===a[20]);
+          if(i>=0){
+            if(a[10]==='Lock')warnings[i]=a;
+            continue;
+          }
+        }
+        warnings.push(a);
+      }
+      if(warnings.length){
+        const row=el('div',box,null,'observed rwr');
+        el('small',row,'RWR · '+warnings[0][8]+' · '+warnings.length);
+        const rank={Guidance:0,Lock:1,Search:2};
+        for(const a of warnings.sort((x,y)=>rank[x[10]]-rank[y[10]])){
+          const sector=a[8]==='SPO-10';
+          const bearing=(Math.round(a[20]/1000)+360)%360;
+          const direction=(sector?'Sector centred on ':'Bearing ')+String(bearing).padStart(3,'0')+'°';
+          const label=a[16].slice(a[8].length+3)+' · '+direction;
+          if(!knownView()&&a[4]&&log.objects.has(a[4])){
+            const b=button(row,label+' → '+name(a[4]),()=>{pinAsset(o.id);inspect(a[4],null,false)});
+            b.title='Inspect emitter in objective truth';
+          }else el('div',row,!knownView()&&!a[4]?label+' · false alarm':label);
+        }
+      }
+    }
+    const incoming=incomingEvidence(o).filter(({a})=>a[19]!=='rwr'&&sensorEnabled(a[19]));
     if(incoming.length){
       const row=el('div',box,null,'observed incoming');
       for(const {plot,a} of incoming.slice(0,4)){

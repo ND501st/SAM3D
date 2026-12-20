@@ -248,6 +248,8 @@ library does not know.
 
 ### 3.2 What it shows the pilot in SAM3D
 
+See [campaign receiver profiles](../campaign/17_DISPATCH.md#fighter-rotation-and-radar-warnings) for the additional ALR-56, ALR-62, APR-38 and Tornado displays. They share the NATO indication categories below, with separately estimated accuracy, persistence and capacity.
+
 `EmSensorLink::WarningOf` (two flags, `em_link.hpp:771`) becomes `RwrPictureOf(target_id)`: the contacts heard in the
 last second, each with what that set can show and nothing more.
 

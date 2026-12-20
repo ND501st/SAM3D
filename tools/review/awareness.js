@@ -34,6 +34,7 @@ function contactChange(s,before){
   if(a[10]==='Raid report')return 'Raid reported';
   if(!before)return a[10]==='Prior'?'Prior assessment':a[10]==='Reported'?'Report received':a[10];
   if(away(before))return 'Reacquired';
+  if(a[19]==='rwr'&&a[10]!==before[6])return 'RWR · '+a[10];
   if(a[19]!==before[11][19])return (sensorName(a[19])||'Sensor contact ended')+' · plot retained';
   if((a[11]==null)!==(before[11][11]==null))return a[11]==null?'Range lost':'Range acquired';
   if(before[11][8]==='contact'&&a[8]==='army_intel')return 'Contact ended · estimate retained';
@@ -171,6 +172,7 @@ function indexAwareness(raw,rows){
         track.changes.push(notice);
         if(r[17]!=='desk'&&r[10]!=='Own return'&&r[10]!=='Prior'){
           const e=announcement(s,title,r[4],true);
+          if(r[19]==='rwr'&&!away(s))e.visualRole='RWR warnings';
           if(r[19]==='eye'&&!away(s)&&r[16].startsWith('Visual · '))
             e.visualRole=r[18].startsWith('tail/')?'Pilot sightings':'Ground sightings';
           raw.changes.push(e);
@@ -187,7 +189,7 @@ function indexAwareness(raw,rows){
         raw.sensors.push(track);addTo(raw.sensorOwners,track.observer,track);
       }
       const target=track.states[0][11][4];
-      if(target&&track.scope!=='desk')addTo(raw.assessments,target,track);
+      if(target&&track.scope!=='desk'&&track.states[0][11][19]!=='rwr')addTo(raw.assessments,target,track);
     }else tracks.delete(serial);
   }
   for(const [,t,id,source,x,y,z] of observations){
@@ -281,7 +283,7 @@ function projection(id){
       (inbound?'From ':'To ')+peer+'\n'+e[5],'',null,null,null,'']);
   }
   if(obs?.type==='pilot')for(const e of r.events){
-    if(e[2]!=='sorties'||e[3]!==id||!['Investigate','Evade','Defend','Continue recovery','Monitor','Contact faded'].includes(e[4]))continue;
+    if(e[2]!=='sorties'||e[3]!==id||!['Investigate','Evade','Defend','Continue recovery','Monitor','Contact faded','Defensive break'].includes(e[4]))continue;
     const note=e[5].replace(/(?:raid|tail)\/\d+(?:\/\d+)?/g,'air contact');
     view.publicEvents.push(['e',e[1],'sorties',id,e[4],note,'',null,null,null,'']);
   }
@@ -333,9 +335,15 @@ function projection(id){
         return copy;
       });
     }
+    if(plot.states[0]?.[11][19]==='rwr'){
+      clone.states=plot.states.map(s=>{
+        const copy=s.slice();copy[11]=s[11].slice();copy[11][4]='';copy.change=s.change;
+        return copy;
+      });
+    }
     objects.set(clone.id,clone);view.tracks.push(clone);
     view.changes.push(...plot.changes);
-    for(const s of plot.states)if(s.change)view.updates.push(s);
+    for(const s of clone.states)if(s.change||s[11][19]==='rwr')view.updates.push(s);
   }
   view.sensors=view.tracks.filter(o=>o.scope==='local');
   // Unit state changes and report transitions are the only time boundaries for menus, searches and counts.

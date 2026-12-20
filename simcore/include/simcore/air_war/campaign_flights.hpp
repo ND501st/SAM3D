@@ -179,6 +179,8 @@ class CampaignFlights {
     }
     std::map<int,Plot> plots_;
     int tick_ = 0;
+    std::map<std::string,int> patrol_duty_;
+    std::map<std::size_t,int> tail_duty_;
     double next_pair_ = 0., next_close_ = 0.;
     std::map<int,double> covered_;
     static constexpr double step = 30.;
@@ -436,10 +438,13 @@ class CampaignFlights {
             }
             if (f.task==Task::Tanker) ++tankers;
         }
-        const auto launch=[&](Task task,int sector,Vec3 goal) {
+        const auto launch=[&](Task task,int sector,Vec3 goal,bool alert=false) {
             const bool pair=task!=Task::Tanker;
             std::vector<std::size_t> best;
             double distance=1e20;
+            std::map<std::string,int> roster;
+            if (task==Task::Patrol) for (const auto& a:rear.fleet_)
+                if (a.interceptor && a.duty!=Duty::Lost) ++roster[a.type];
             for (std::size_t i=0;i<rear.fleet_.size();++i) {
                 const auto& a=rear.fleet_[i];
                 if (task==Task::Patrol && !a.interceptor) continue;
@@ -449,13 +454,24 @@ class CampaignFlights {
                 const auto& stock=rear.Node(a.field).stock;
                 if (stock[Parts]<2 || stock[JetKg]<a.tank_kg || (pair && !stock[AirLoads])) continue;
                 const double leg=Dist2d(truth[a.field].pos,goal);
-                if (leg>=distance || (2.*leg/Speed(a)+600.)*Flow(a)>a.fuel_kg*.85) continue;
-                if (!pair) { best={i};distance=leg;continue; }
+                const double required=(2.*leg/Speed(a)+600.)*Flow(a);
+                if (required>a.fuel_kg*.85) continue;
+                if (!pair) { if (leg<distance) {best={i};distance=leg;} continue; }
+                // Alert launches prioritise arrival time. For routine cover, spread
+                // duty across eligible fleets in proportion to surviving strength.
+                double score=leg;
+                if (task==Task::Patrol) {
+                    const auto sets=d.sensors.Of(a.type,SensorKind::Radar,d.theatre.year,true);
+                    const double reach=sets.empty()?0.:sets.front()->by_hand_m;
+                    const double load=double(patrol_duty_[a.type])/std::max(1,roster[a.type]);
+                    score=std::round(leg/100.)*100.+(alert?4000.:190000.)*load-(alert?.12:.45)*reach;
+                }
                 for (std::size_t j=i+1;j<rear.fleet_.size();++j) {
                     const auto& b=rear.fleet_[j];
                     if (b.field!=a.field || b.type!=a.type || b.regiment!=a.regiment || b.available_h>h ||
-                        !b.armed || b.fuel_kg<a.fuel_kg || !rear.Dispatchable(d,b,truth)) continue;
-                    best={i,j};distance=leg;break;
+                        !b.armed || required>b.fuel_kg*.85 || !rear.Dispatchable(d,b,truth)) continue;
+                    const double cost=score+(task==Task::Patrol?(alert?50.:1200.)*(tail_duty_[i]+tail_duty_[j]):0.);
+                    if (cost<distance) {best={i,j};distance=cost;}
                 }
             }
             for (const auto i:best) {
@@ -463,6 +479,7 @@ class CampaignFlights {
                 const auto action=[&](LineEvent e){return rear.ApplyLine(d,truth,i,e,0,h);};
                 if (!pair && !a.tanker && !action(LineEvent::Convert)) continue;
                 if (!action(LineEvent::Reserve) || !action(LineEvent::Depart)) continue;
+                if (task==Task::Patrol) {++patrol_duty_[a.type];++tail_duty_[i];}
                 auto& f=active_[i];
                 f.task=task; f.goal=goal; f.pos=truth[a.field].pos; f.started=f.since=h;
                 f.sector=sector; f.wing=i!=best.front();
@@ -528,7 +545,7 @@ class CampaignFlights {
         if (patrols<2*d.own_air.gci.channels) for (const auto& report:plots_) {
             bool tasked=false;
             for (const auto& item:active_) if (item.second.raid==report.first && item.second.phase!=Phase::Home) tasked=true;
-            if (!tasked && launch(Task::Patrol,line.SectorOf(report.second.pos),report.second.pos)) {
+            if (!tasked && launch(Task::Patrol,line.SectorOf(report.second.pos),report.second.pos,true)) {
                 for (auto& item:active_) if (item.second.started==h && item.second.task==Task::Patrol) {
                     auto& f=item.second;
                     f.raid=report.first; f.last_plot=h;f.goal.z=std::clamp(f.goal.z,900.,5500.);

@@ -20,6 +20,7 @@
 #include "simcore/aaa.hpp"
 #include "simcore/air_radio_def.hpp"
 #include "simcore/air_war/air_combat_types.hpp"
+#include "simcore/air_war/campaign_rwr.hpp"
 #include "simcore/air_war/air_front_def.hpp"
 #include "simcore/air_war/c2_def.hpp"
 #include "simcore/air_war/counter_c2.hpp"
@@ -3333,6 +3334,7 @@ struct AirWarData {
     TuningTable tuning;
     WeaponsDef weapons;  // empty: every type strikes by its strike_power (the model before the weapons)
     AirCombatDef air_combat;  // the air-to-air missiles, guns and fits, the chain's numbers (data/air_war/air_combat.json, track B7)
+    std::shared_ptr<const WarningLibrary> warning_library;
     SensorsDef sensors;       // the airborne sensors by type and year (data/air_war/sensors.json)
     ReactionTable reactions;  // the pilots' reactions and the countermeasure fits (S3: the strikers' flares and chaff at A0; empty: none)
     CounterC2Def counter_c2;  // our side against the enemy's command in the air (data/command/counter_c2.json, roadmap S2)
@@ -3439,6 +3441,9 @@ inline bool LoadAirWarData(const std::string& data_dir, const std::string& theat
     }
     if (!LoadSensorsFile(data_dir + "/air_war/sensors.json", d.sensors, error)) return false;
     if (!FillLookDown(d.sensors, data_dir, error)) return false;
+    auto warnings=std::make_shared<WarningLibrary>();
+    if (!warnings->Load(data_dir,error)) return false;
+    d.warning_library=std::move(warnings);
     // The strikers' flares and chaff in the abstract fight (roadmap S3): the reaction table, where the data has it.
     if (std::ifstream(data_dir + "/gameplay/reactions.json").good() && !LoadReactionTable(data_dir, d.reactions, error)) return false;
     if (!LoadCounterC2File(data_dir + "/command/counter_c2.json", d.counter_c2, error)) return false;

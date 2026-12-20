@@ -484,6 +484,15 @@ struct SensorsDef {
         }
         return nullptr;
     }
+    // Pannonian fleet. Other factions use their dated aircraft definition.
+    std::string FleetReceiver(const std::string& type,int year) const {
+        for (const auto& s:sensors) {
+            if (s.kind!=SensorKind::Rwr || !s.CarriedBy(type) || !s.InService(year,true)) continue;
+            if (s.id=="spo10" || s.id=="spo10_export") return "pact_spo10_class_rwr";
+            if (s.id=="spo15l") return "pact_spo15l_class_rwr";
+        }
+        return {};
+    }
     // The sensors of a kind a type carries in a war of `year`.
     std::vector<const SensorDef*> Of(const std::string& type_id, SensorKind kind, int year, bool allied) const {
         std::vector<const SensorDef*> out;

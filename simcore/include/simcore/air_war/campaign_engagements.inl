@@ -12,7 +12,9 @@ private:
         Vec3 pos,offset,steer,heading;
         int serial=0;
         FightLoad ammo;
-        bool loaded=false;
+        bool loaded=false,warned=false;
+        double alarm_ready=-1.;
+        Vec3 cue;
     };
     struct Contact {
         std::string key,type,unit;
@@ -135,6 +137,163 @@ private:
         }
     }
 
+    // The panel is separate from sighting memory. A bearing never creates an
+    // aircraft track, supplies an identification or enters the sector board.
+    using Panel=std::map<std::string,WarningIndication>;
+    std::map<std::string,Panel> panels_;
+    static const WarningIndication* Urgent(const Panel& panel) {
+        const WarningIndication* best=nullptr;
+        for (const auto& item:panel) {
+            const auto& w=item.second;
+            if (!best || w.state>best->state || (w.state==best->state && w.power>best->power)) best=&w;
+        }
+        return best;
+    }
+    void DropPanel(const std::string& id,ReviewObserver* sink,double h) {
+        const auto it=panels_.find(id);
+        if (it==panels_.end()) return;
+        if (sink) for (const auto& item:it->second) {
+            WarningIndication drop;
+            drop.emitter=item.first;
+            sink->RadarWarning(h,id,false,{},drop);
+        }
+        panels_.erase(it);
+    }
+    void Listen(std::map<std::string,Contact>& sky,ResolveContext& c,double h) {
+        const auto& d=*c.data;
+        if (!d.warning_library) return;
+        const auto& lib=*d.warning_library;
+        for (auto it=panels_.begin();it!=panels_.end();) {
+            const auto key=it++->first;
+            auto s=sky.find(key);
+            if (s==sky.end() || s->second.dead || s->second.pos.z<50.) DropPanel(key,c.review,h);
+        }
+        // Aircraft search scans are emissions even when the echo is too
+        // weak for detection. Locks require a recent local radar return.
+        std::map<std::string,const SensorDef*> transmit;
+        for (const auto& entry:sky) {
+            const auto& s=entry.second;
+            if (s.dead || s.pos.z<50.) continue;
+            auto sets=d.sensors.Of(s.type,SensorKind::Radar,d.theatre.year,s.Own());
+            if (!sets.empty()) transmit.emplace(s.key,sets.front());
+        }
+        for (auto& entry:sky) {
+            auto& s=entry.second;
+            if (s.dead || s.pos.z<50.) continue;
+            auto& pilot=*s.crew;
+            const auto* type=s.Own()?nullptr:d.faction.Aircraft(s.type);
+            const auto fit=s.Own()?d.sensors.FleetReceiver(s.type,d.theatre.year):
+                type?type->RwrEm(d.theatre.year):std::string{};
+            const auto rx=lib.receivers.find(fit);
+            const auto display=lib.displays.find(fit);
+            if (rx==lib.receivers.end() || display==lib.displays.end()) continue;
+            const auto& receiver=rx->second;
+            const auto& face=display->second;
+            const std::string name=face.quadrant?"SPO-10":!face.shows_name?"SPO-15L":
+                fit=="nato_alr46_class_rwr"?"ALR-46/69 class":face.name;
+            const auto heading=std::atan2(s.nose.x,s.nose.y);
+            const auto old=panels_.find(s.key);
+            Panel next;
+            if (old!=panels_.end()) for (const auto& held:old->second)
+                if (held.second.until>h+1.e-10) next.insert(held);
+            const auto hear=[&](const std::string& id,const std::string& label,const Vec3& at,
+                                RwrState mode,const std::string& radar,double nominal) {
+                const auto delta=at-s.pos;
+                const auto found=lib.transmitters.find(radar);
+                double power=-300.;
+                if (found!=lib.transmitters.end()) power=WarningPower(receiver,found->second,delta.Length());
+                else if (nominal>0.) {
+                    // Strategic ground sites without an EM definition only
+                    // supply a relative signal estimate inside their zone.
+                    power=-80.+20.*std::log10(nominal/std::max(1.,delta.Length()));
+                }
+                if (power<receiver.sensitivity_dbw) return;
+                if (terrain_ && !terrain_->LineOfSight(s.pos,s.pos.z,at,at.z)) return;
+                const auto key="rwr/"+s.key+"|"+id;
+                const double chance=(mode==RwrState::Search?.32:.94)*std::clamp((power-receiver.sensitivity_dbw)/10.,.15,1.);
+                if (Roll(key,21)>chance) return;
+                const double noise=chain_detail::NormalOf(seed_,em::StringKey(key),slice_,22);
+                auto hit=ReadWarning(face,id,label,mode,power,std::atan2(delta.x,delta.y),heading,noise,
+                                     h+receiver.contact_timeout_s/3600.);
+                // An intermittent scan does not clear a still-live lock.
+                const auto kept=next.find(id);
+                if (kept==next.end() || kept->second.state<=hit.state) next[id]=hit;
+            };
+            for (const auto& item:transmit) {
+                const auto& tx=sky.at(item.first);
+                if (tx.Own()==s.Own()) continue;
+                const auto& set=*item.second;
+                const auto delta=s.pos-tx.pos;
+                if (!InSearchSector(tx.type,tx.nose,delta)) continue;
+                const auto fix=tx.crew->tracks.find(s.key);
+                const bool lock=tx.crew->target==s.key && fix!=tx.crew->tracks.end() &&
+                    (h-fix->second.radar)*3600.<=4.001 && delta.Length()<=(set.lock_m>0.?set.lock_m:set.by_hand_m);
+                bool guidance=false;
+                for (const auto& r:rounds_) if (r.source==tx.key && r.target==s.key && r.unsupported==0.) {
+                    const auto* m=d.air_combat.Aam(r.weapon);
+                    if (m && IsSemiActive(m->guidance)) guidance=true;
+                }
+                hear(tx.key,set.id,tx.pos,guidance?RwrState::Launch:lock?RwrState::Lock:RwrState::Search,set.radar_def,0.);
+            }
+            if (!s.Own() && c.truth) for (std::size_t i=0;i<d.theatre.objects.size();++i) {
+                const auto& obj=d.theatre.objects[i];
+                const auto& site=(*c.truth)[i];
+                const auto& ad=obj.defence;
+                if (!ad.present || !ad.radar || obj.decoy || !Working(site) || obj.id==c.skip_defence ||
+                    (obj.player && c.posture && c.posture->fight_silent) || !site.equipment.Ready(site.missiles) ||
+                    (ad.missiles>0 && site.supply<=0.)) continue;
+                const auto dist=Dist2d(site.pos,s.pos);
+                if (dist>ad.radius_m || (ad.max_target_mps>0. && type && type->cruise_mps>ad.max_target_mps)) continue;
+                Vec3 at=site.pos;at.z=5.;
+                // The leg resolver exposes a radiating zone, not a timed SAM
+                // guidance channel. Never synthesize a missile-launch light.
+                const bool lock=dist<ad.radius_m*.7;
+                hear(site.id,ad.system,at,lock?RwrState::Lock:RwrState::Search,
+                     ad.system=="osa"?(lock?"osa_ak_ssc":"osa_ak_soc"):"",ad.radius_m);
+            }
+            if (Roll("alarm/"+s.key,23)<face.false_alarms_per_h*step/slices/3600.) {
+                auto alarm=ReadWarning(face,"","Unknown",RwrState::Search,-90.,
+                    2.*chain_detail::kPi*Roll("alarm/"+s.key,24),heading,0.,h+4./3600.);
+                next[""]=alarm;
+            }
+            while (next.size()>static_cast<std::size_t>(face.max_display)) {
+                const auto weakest=std::min_element(next.begin(),next.end(),[](const auto& x,const auto& y){
+                    return x.second.power<y.second.power;
+                });
+                next.erase(weakest);
+            }
+            if (c.review) {
+                if (old!=panels_.end()) for (const auto& item:old->second) if (!next.count(item.first)) {
+                    WarningIndication drop;drop.emitter=item.first;
+                    c.review->RadarWarning(h,s.key,!s.Own(),name,drop);
+                }
+                for (const auto& item:next) {
+                    const auto& w=item.second;
+                    if (old!=panels_.end() && old->second.count(item.first)) {
+                        const auto& before=old->second.at(item.first);
+                        if (before.until==w.until || (before.state==w.state && before.range==w.range &&
+                            std::abs(before.bearing-w.bearing)<.001)) continue;
+                    }
+                    c.review->RadarWarning(h,s.key,!s.Own(),name,w);
+                }
+            }
+            const auto* strongest=Urgent(next);
+            pilot.warned=strongest && strongest->state>=RwrState::Lock;
+            if (strongest) {
+                pilot.cue={std::sin(strongest->bearing),std::cos(strongest->bearing),0.};
+                const auto* prior=old==panels_.end()?nullptr:Urgent(old->second);
+                if (pilot.warned && (!prior || prior->state<strongest->state) &&
+                    h>=pilot.alarm_ready && Roll(s.key,25)<.35+.55*s.pilot.skill) {
+                    pilot.alarm_ready=h+12./3600.;
+                    pilot.evading=h+(strongest->state==RwrState::Launch?8.:4.)/3600.;
+                    if (c.review) c.review->AirDecision(h,s.key,s.pos,"Defensive break",
+                        name+(strongest->state==RwrState::Launch?" · guidance warning":" · lock warning"));
+                }
+            } else pilot.cue={};
+            if (next.empty()) panels_.erase(s.key);
+            else panels_[s.key]=std::move(next);
+        }
+    }
     // Each candidate is judged on the same snapshot. A closer crossing or
     // a viable firing window can displace the original assignment.
     void Assess(Contact& s,std::map<std::string,Contact>& sky,ResolveContext& c,double h) {
@@ -175,7 +334,8 @@ private:
             double reach=radar && forward?(cued?std::max(radar->cued_m,radar->by_hand_m):radar->by_hand_m):0.;
             if (reach>0. && line.z< -300.) reach=radar->clutter_m>0.?radar->clutter_m:.5*reach;
             const double contrast=AirContrast(s.pos,t.pos)*(forward && !optics.empty()?std::max(1.,optics.front()->vid_m/5000.):1.);
-            const double glimpse=AirGlimpse(range,9500.*visibility_*contrast,focus);
+            const bool directed=Dot(crew.cue,line.Normalized())>.7;
+            const double glimpse=AirGlimpse(range,9500.*visibility_*contrast,focus || directed);
             if (!glimpse && range>reach && ir.empty()) continue;
             if (terrain_ && !terrain_->LineOfSight(s.pos,s.pos.z,t.pos,t.pos.z)) continue;
             const bool sweep=range<reach && Roll(key,1)<(.25+.5*s.pilot.skill)*(1.-.65*range/reach);
@@ -276,8 +436,10 @@ private:
             r.weapon=m.id;r.speed=m.mean_mps;
             --crew.ammo.missiles[j];
             crew.ready=h+6./3600.;
-            const bool radarWarning=IsSemiActive(m.guidance) && !d.sensors.Of(t.type,SensorKind::Rwr,d.theatre.year,t.Own()).empty();
-            if (Roll(t.key+s.key,4)<(radarWarning?.8:.15*visibility_)+.4*t.pilot.skill) {
+            const bool radarWarning=IsSemiActive(m.guidance) && t.crew->warned &&
+                Dot(t.crew->cue,(s.pos-t.pos).Normalized())>.65;
+            const double launchSight=visibility_*std::clamp(1.-geometry.range_m/18000.,0.,1.)*(.25+.5*t.pilot.skill);
+            if (Roll(t.key+s.key,4)<(radarWarning?.8:launchSight)) {
                 r.conditions.break_timing=std::clamp(geometry.range_m/(r.speed*6.),.1,1.);
                 r.conditions.target_g=ac.fight.break_g;
                 const bool dispense=!d.sensors.Of(t.type,SensorKind::Countermeasure,d.theatre.year,t.Own()).empty();
@@ -324,7 +486,7 @@ private:
     std::set<std::string> breaks_;
     std::map<std::string,double> lastExchange_;
 public:
-    bool RoundsInFlight() const { return !rounds_.empty(); }
+    bool RoundsInFlight() const { return !rounds_.empty() || !panels_.empty(); }
     template<class Airborne>
     void Engagements(std::vector<Airborne>& groups,std::vector<Package>& packages,ResolveContext& c,double h) {
         std::map<std::string,Contact> sky;
@@ -349,6 +511,7 @@ public:
                 auto& fl=p.flights[fi];
                 if (fl.role==FlightRole::Missile || fl.aborted || fl.lost>=fl.count ||
                     run.FlightDone(p,fi) || fl.route.empty() || h<fl.route.front().t_h || h>=fl.route.back().t_h) continue;
+                if (c.review && run.next_leg[fi]==0) c.review->FlightStart(p,fi);
                 auto pl=pilot(false);
                 if (c.staff && fl.officer>=0 && static_cast<std::size_t>(fl.officer)<c.staff->officers.size() && !fl.lost) {
                     const auto& officer=c.staff->officers[static_cast<std::size_t>(fl.officer)];
@@ -388,6 +551,7 @@ public:
             }
         }
         Travel(sky,groups,packages,c,h);
+        Listen(sky,c,h);
         breaks_.clear();
         for (auto& item:sky) {
             auto& s=item.second;
@@ -404,6 +568,7 @@ public:
             const bool pursuit=f.task==Task::Patrol && crew.steer.LengthSquared()>0. && crew.steer.Length()<22000.;
             if (h<crew.evading || pursuit) {
                 auto aim=h<crew.evading?Vec3{-s.nose.y,s.nose.x,0.}:crew.steer;
+                if (h<crew.evading && crew.warned && Dot(aim,crew.cue)>0.) aim=-aim;
                 f.dodge=Turn(s.nose,aim,.32);
                 f.dodge.z=std::clamp(aim.z/2000.,-.08,.08);
                 f.dodge_until=h+(step/slices)/3600.;

@@ -698,6 +698,19 @@ public:
     void AirBreak(double h,const std::string& id,const Vec3& pos,const std::string& weapon,bool infrared) override {
         Event(h,"countermeasures",id,infrared?"Flares":"Chaff","Responding to "+weapon,{},&pos,infrared?"flares":"chaff");
     }
+    void RadarWarning(double h,const std::string& id,bool enemy,const std::string& set,
+                      const airwar::WarningIndication& w) override {
+        const auto key="rwr/"+id+"|"+w.emitter;
+        if (w.state==airwar::RwrState::None) {
+            if (contacts_.count(key)) Lose(h,key);
+            return;
+        }
+        const auto mode=w.state==airwar::RwrState::Launch?"Guidance":w.state==airwar::RwrState::Lock?"Lock":"Search";
+        const auto direction=std::fmod(360.+w.bearing*57.29577951308232,360.);
+        const auto detail=set+" · "+mode+" · "+w.label+(w.range.empty()?"":" · "+w.range);
+        ContactAt(h,key,enemy?"enemy":"own",w.emitter,"elint","scene","RWR",set,h,mode,nullptr,
+                  0.,.5,detail,"local",id,"rwr",direction);
+    }
     void AirDecision(double h,const std::string& flight,const Vec3& at,const std::string& decision,const std::string& detail) override {
         Event(h,"sorties",flight,decision,detail,{},&at);
     }
@@ -838,27 +851,39 @@ public:
               Ms(h + airwar::FlightHours(release, aim, airwar::StoreSpeed(f.weapon))));
     }
 
+    // A recording can stop mid-leg. Define the flight and all tails before
+    // any of their motion samples or warning reports can reach the log.
+    void FlightStart(const Package& p, std::size_t fi) override {
+        if (closed_) return;
+        const auto id = Element(p.id, fi);
+        const auto& f = p.flights[fi];
+        if (last_.count(id) || f.route.empty()) return;
+        const auto& a = f.route.front();
+        const std::string load = (f.weapon.empty() ? std::string(airwar::FlightRoleName(f.role)) :
+                                  f.weapon + " × " + std::to_string(f.weapons) + " each") +
+                                  (f.arms ? "\nAnti-radar missiles " + std::to_string(f.arms) : "");
+        const auto group = Raid(p.id);
+        Name(id, f.role == airwar::FlightRole::Missile ? "missiles" : "air", "enemy", f.callsign + " · " + f.aircraft, airwar::FlightRoleName(f.role), group);
+        State(a.t_h, id, Vec3{a.pos.x, a.pos.y, a.agl_m}, "Airborne", 1.0, std::to_string(f.count) + " remaining · departure\n" + load, group, true);
+        Event(a.t_h, "sorties", id, f.callsign + " · " + f.aircraft + " × " + std::to_string(f.count), p.name + "\n" + load, group);
+        if (f.role != airwar::FlightRole::Missile) for (int slot = 1; slot <= f.count; ++slot)
+            Member(p, fi, slot, a.t_h, f.MemberPoint(0, slot), "Airborne");
+    }
     void Leg(const Package& p, const airwar::PackageRun& run, std::size_t fi, std::size_t point,
              std::size_t events, std::size_t damage, std::size_t losses, std::size_t missiles, bool released) override {
         if (closed_) return;
         const auto& f = p.flights[fi];
         if (point + 1 >= f.route.size()) return;
         const auto id = Element(p.id, fi);
-        const auto& a = f.route[point];
         const auto& b = f.route[point + 1];
         const auto pt = [](const airwar::RoutePoint& v) { return Vec3{v.pos.x, v.pos.y, v.agl_m}; };
         const std::string load = (f.weapon.empty() ? std::string(airwar::FlightRoleName(f.role)) :
                                   f.weapon + " × " + std::to_string(f.weapons) + " each") +
                                   (f.arms ? "\nAnti-radar missiles " + std::to_string(f.arms) : "");
         const auto group = Raid(p.id);
-        if (!last_.count(id)) {
-            Name(id, f.role == airwar::FlightRole::Missile ? "missiles" : "air", "enemy", f.callsign + " · " + f.aircraft, airwar::FlightRoleName(f.role), group);
-            State(a.t_h, id, pt(a), "Airborne", 1.0, std::to_string(f.count) + " remaining · departure\n" + load, group, true);
-            Event(a.t_h, "sorties", id, f.callsign + " · " + f.aircraft + " × " + std::to_string(f.count), p.name + "\n" + load, group);
-        }
+        FlightStart(p,fi);
         const double h = b.t_h;
         if (f.role != airwar::FlightRole::Missile) for (int slot = 1; slot <= f.count; ++slot) {
-            if (!point) Member(p, fi, slot, a.t_h, f.MemberPoint(point, slot), "Airborne");
             const auto k = static_cast<std::size_t>(slot - 1);
             const int condition = k < f.members.size() ? f.members[k] : 0;
             if (condition == 2) continue;

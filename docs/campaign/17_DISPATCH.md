@@ -44,6 +44,30 @@ The controller model uses faction C2 definitions, active posts, radio compatibil
 
 These circuits and delays are estimates. The campaign does not simulate actual frequencies, individual radios, channel changes or the live session's full electronic warfare propagation. The [US congressional AWACS study](https://www.govinfo.gov/content/pkg/CPRT-95JPRT27576/pdf/CPRT-95JPRT27576.pdf#page=164) describes surveillance, data exchange and control, and the [1984 US defense report](https://history.defense.gov/Portals/70/Documents/annual_reports/1984_DoD_AR.pdf?ver=2014-06-24-151113-310#page=236) describes the E-3A role and equipment. See also the period evidence in the faction radio and C2 entries. The Teaball history below illustrates the distinction between controller warnings and a pilot's own acquisition.
 
+## Fighter rotation and radar warnings
+
+The previous distance rule gave a permanent advantage to nearby fighters and to the first type listed at a shared field. Routine patrol now weighs transit distance, radar reach, departures per surviving aircraft of the type and each candidate's prior duty. A scramble puts more weight on distance. Both aircraft must be dispatchable, armed, in the same regiment at the same field and individually able to make the trip with patrol time and reserve. There is no guaranteed sortie or MiG-23 quota. Select **MiG-23ML departures** in the flight menu to inspect the actual assignments.
+
+In recurrent air combat each pilot checks the fitted receiver every two seconds. The campaign uses the dated faction fit or the Pannonian fleet fit in `sensors.json`. No fit means no indication. The same fleet choice is passed to the tactical flight line. An emitting aircraft must cover the receiver in its search sector. A lock depends on a recent radar fix on this aircraft and a selected target. A supported semi-active missile can indicate guidance. An infrared launch alone emits no radar warning.
+
+The receiver checks band, one-way power, sensitivity and available terrain masking. The opportunity to catch a scan or sustained signal also depends on margin above threshold. The model uses seeded misses, bearing error, false alarms, limited display capacity and timed persistence. A pilot may look toward the indicated sector or take evasive action on a lock or guidance warning. Skill influences reaction, with a cooldown on repeated breaks. A warning supplies neither a firing solution nor a confirmed contact for the controller.
+
+| Receiver model | Indications in Campaign Review |
+| --- | --- |
+| SPO-10 | Four directional sectors, search or lock. No emitter type or distance. |
+| SPO-15L | Estimated bearing with error, search or lock. The current game profile is conservative. |
+| ALR-46/69 class | F-4E, RF-4C, F-16A and A-10A. Signal label, strength band, search, lock or guidance. Bearing error model 10°, eight slots. |
+| AN/ALR-56 | F-15C. Same indication categories, 8°, eight slots. |
+| AN/ALR-62 | F-111F and EF-111A. Same categories, 10°, six slots. |
+| AN/APR-38 | F-4G. Same categories, 5°, twelve slots. |
+| Tornado RHAWR | Generic IDS fit. Same categories, 12°, six slots. |
+
+Bearing errors, display slots and hold times are estimates for play. The NATO profiles share a nominal receiver band and sensitivity where operating figures are uncertain. See [GAO on the F-15 and F-111](https://www.gao.gov/assets/nsiad-87-167.pdf#page=17), [Air Force Magazine, June 1985, on the F-4G](https://www.airandspaceforces.com/app/uploads/1985/06/June1985.pdf#page=77) and the [Tornado receiver history](https://www.forecastinternational.com/archive/disp_old_pdf.cfm?ARC_ID=699#page=2). The EF-111A uses a family estimate. The model covers warning functions, without simulating a complete Wild Weasel targeting suite.
+
+Use **RWR warnings** to jump to the next indication. Select the aircraft for the amber bearing and inspector. Only objective truth links a real warning to its emitter. In pilot view the arc represents direction uncertainty. Its length has no range meaning. A receiver update can refresh a bearing many times during one encounter.
+
+These are receiver classes. The [MiG-23ML equipment list](https://www.rwd-mb3.de/ftechnik/pages/mig23ml.htm) and [MiG-21 family history](https://samolotypolskie.pl/samoloty/1857/126/mikojan-mig-21-sm-m-mf-smt-um2) inform the SPO-10 fit. Standardising the fictional MiG-21MF, MiG-21bis and Su-22M3 fleet on this class is an estimate. The [US FY1984 defence report](https://history.defense.gov/Portals/70/Documents/annual_reports/1984_DoD_AR.pdf?ver=2014-06-24-151113-310#page=236) describes ALR-69 deployment. The [GAO review](https://www.gao.gov/assets/masad-82-23.pdf) discusses warning reliability. Probabilities and display limits are gameplay estimates. Strategic ground defence uses a working radar site's coverage and an estimated inner lock zone, with relative power where an emitter definition is unavailable. This abstraction cannot time an actual SAM guidance signal. It generates no SAM launch indication. The tactical simulation retains its own emitter and receiver processing.
+
 ## Reading a recording
 
 The inspector shows millisecond timestamps and distinguishes sampled positions from interpolation. Coordinates retain six decimal places in the recording. This precision describes the model, not independent telemetry. Strategic ground frames can be an hour apart. Named travelling components use the ten-second estimates described above, including corresponding route offsets in the Unreal director. Fresh campaigns also allow routine regimental relief based on command and unit condition. The review records changes of intent and encounters. Internal evaluations between events are not a decision transcript.

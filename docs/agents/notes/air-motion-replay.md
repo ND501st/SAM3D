@@ -14,4 +14,9 @@ and the target at a lethal endpoint. Check both sides of the impact while
 scrubbing and repeat in a faction view to catch unintended disclosure.
 Use `tools/review/audit.py` for record integrity and `tools/review/ground.cjs`
 for playback. The individual engagement checks expect the first two library
-entries to have the merge- prefix.
+entries to have the merge- prefix. Use the rwr- prefix to exercise receiver
+filters, the two pilots' views and the objective join. Keep a recording that
+ends on the first leg of a raid. Aircraft can emit, move and receive warnings
+before the first waypoint. Their names and departure states must exist even
+if that waypoint never commits. A passive warning has no range and must stay
+out of the list of confirmed sightings and last targeting fixes.

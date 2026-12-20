@@ -256,10 +256,16 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
                     raise ValueError(f'line {n} has an invalid awareness report')
                 if len(value) >= 20:
                     sensor = value[19]
-                    if (sensor not in ('search', 'echo', 'track', 'optic', 'eye') or value[17] != 'local'
+                    if (sensor not in ('search', 'echo', 'track', 'optic', 'eye', 'rwr') or value[17] != 'local'
                             or not value[18] or (len(value) == 21) != (value[11] is None)
                             or len(value) == 21 and (not isinstance(value[20], int) or abs(value[20]) > 360000)):
                         raise ValueError(f'line {n} has invalid sensor metadata')
+                    if sensor == 'rwr':
+                        if len(value)!=21 or value[6]!='scene' or value[10] not in ('Search','Lock','Guidance'):
+                            raise ValueError(f'line {n} leaks a position or has an invalid radar warning')
+                        if value[8].startswith('SPO-') and (value[10]=='Guidance' or not value[16].endswith(' · Radar')):
+                            raise ValueError(f'line {n} exceeds receiver capabilities')
+                        intelligence['rwr_'+value[10]]+=1
                     intelligence[sensor + '_samples'] += 1
                 if value[10] == 'Visual report':
                     intelligence['visual_relays'] += 1

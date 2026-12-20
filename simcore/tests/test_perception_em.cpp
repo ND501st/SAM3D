@@ -18,6 +18,39 @@ namespace {
 
 const std::string kData = SIMCORE_DATA_DIR;
 
+SC_TEST("campaign RWR: dated fleet fits, receiver band and display limits") {
+    AirWarData d;
+    std::string error;
+    SC_EXPECT(LoadAirWarData(kData,"air_war/theatre_pannonia_supply.json","air_war/faction_nato.json",d,&error));
+    if (!d.warning_library) {SC_EXPECT(false);return;}
+    const auto& lib=*d.warning_library;
+    for (const auto* aircraft:{"mig21mf","mig21bis","mig23ml","su22m3"})
+        SC_EXPECT(d.sensors.FleetReceiver(aircraft,1985)=="pact_spo10_class_rwr");
+    SC_EXPECT(d.sensors.FleetReceiver("mig23ml",1970).empty());
+    SC_EXPECT(d.sensors.FleetReceiver("an2",1985).empty());
+    SC_EXPECT(d.faction.Aircraft("f16a")->RwrEm(1985)=="nato_alr46_class_rwr");
+    SC_EXPECT(d.faction.Aircraft("bqm74")->RwrEm(1985).empty());
+    const auto& wild=lib.displays.at(d.faction.Aircraft("f4g")->RwrEm(1985));
+    SC_EXPECT(wild.name=="AN/APR-38" && wild.max_display>8);
+    SC_EXPECT(lib.displays.at(d.faction.Aircraft("f15c")->RwrEm(1985)).name=="AN/ALR-56");
+    SC_EXPECT(lib.displays.at(d.faction.Aircraft("tornado_ids")->RwrEm(1985)).name=="Tornado RHAWR");
+    SC_EXPECT(lib.displays.at(d.faction.Aircraft("f111f")->RwrEm(1985)).name=="AN/ALR-62");
+    for (const auto& pair:lib.displays) SC_EXPECT(lib.receivers.count(pair.first)==1);
+    const auto& spo=lib.displays.at("pact_spo10_class_rwr");
+    const auto& alr=lib.displays.at("nato_alr46_class_rwr");
+    const auto& tx=lib.transmitters.at("apg63_class");
+    auto rx=lib.receivers.at(spo.em_esm);
+    SC_EXPECT(WarningPower(rx,tx,2000.)>rx.sensitivity_dbw);
+    rx.freq_max_hz=1.;
+    SC_EXPECT(WarningPower(rx,tx,100.)<rx.sensitivity_dbw);
+    const auto a=ReadWarning(spo,"debug","Fighter radar",RwrState::Launch,-70.,1.8,.2,.4,1.);
+    SC_EXPECT(a.state==RwrState::Lock && a.label=="Radar" && a.range.empty());
+    SC_EXPECT_NEAR(a.bearing,1.5707963267948966+.2,1.e-6);
+    const auto b=ReadWarning(alr,"debug","Fighter radar",RwrState::Launch,-70.,1.8,.2,.4,1.);
+    SC_EXPECT(b.state==RwrState::Launch && b.label=="Fighter radar" && b.range=="medium");
+    SC_EXPECT(b.bearing!=1.8);
+}
+
 struct RwrBench {
     EmLinkDef def;
     FlatTerrain ground{0.0};

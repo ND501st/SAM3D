@@ -12,6 +12,50 @@ const assert=require('node:assert/strict');
   for(let i=0;i<2;i++){
    if(i)await p.selectOption('#runs',String(i));
    await p.waitForFunction(i=>$('intro').hidden&&log.index===i,i,{timeout:120000});
+   if(await p.evaluate(()=>library[recording.index][0].startsWith('rwr-'))){
+    console.log(await p.evaluate(()=>{
+      const departures=log.events.filter(migDeparture);
+      const ids=new Set(departures.map(e=>e[3]));
+      if(!ids.has(selected)||!$('summary').querySelector('.rwr button'))throw Error('Missing MiG-23 warning '+selected);
+      const id=selected, instant=now;
+      const line=sensorLines.find(l=>l.k==='rwr'&&l.source.id===id);
+      if(!line?.bearing||line.s[3]!=null)throw Error('Expected bearing only');
+      changeView(id);inspect(id);seek(instant,true);
+      const panel=$('summary').querySelector('.rwr');
+      if(!panel?.textContent.includes('SPO-10')||panel.querySelector('button'))throw Error('Missing or unmasked pilot display');
+      if(!sensorLines.some(l=>l.k==='rwr'&&l.bearing&&l.source.id===id))throw Error('Missing pilot sector');
+      const local=log.sensors.filter(p=>p.states[0][11][19]==='rwr');
+      if(!local.length||local.some(p=>p.states.some(s=>s[11][4]||s[3]!=null)))throw Error('Leaked emitter');
+      disabled.add('sense/rwr');seek(instant,true);
+      if(sensorLines.some(l=>l.k==='rwr')||$('summary').querySelector('.rwr'))throw Error('RWR filter');
+      disabled.delete('sense/rwr');
+      changeView('');seek(0,true);inspect(id);
+      if($('summary').querySelector('.rwr'))throw Error('Warning before takeoff');
+      $('ownRole').value='MiG-23ML departures';$('ownFlight').click();
+      if(now!==departures[0][1])throw Error('Departure navigation');
+      $('ownRole').value='RWR warnings';$('ownFlight').click();
+      if(!$('summary').querySelector('.rwr'))throw Error('Warning navigation');
+      const sets=[...new Set(recording.sensors.filter(p=>p.states[0][11][19]==='rwr').map(p=>p.states[0][11][8]))];
+      if(sets.some(key=>!catalog.warningArcs[key]))throw Error('Missing display width');
+      const alarm=recording.sensors.find(p=>p.states[0][11][19]==='rwr'&&!p.states[0][11][4]);
+      if(alarm){
+        const at=alarm.states[0][1];
+        seek(at,true);inspect(alarm.observer);seek(at,true);
+        const label=()=>$('summary').querySelector('.rwr')?.textContent||'';
+        if(!label().includes('false alarm'))throw Error('Unmarked objective false alarm');
+        changeView(alarm.observer);inspect(alarm.observer);seek(at,true);
+        if(!label()||label().includes('false alarm'))throw Error('Pilot knew alarm was false');
+        changeView('');
+      }
+      const other=recording.sensors.find(p=>p.states[0][11][19]==='rwr'&&p.observer.startsWith('raid/')&&p.states[0][11][4]);
+      if(!other)throw Error('Missing opposing receiver');
+      seek(other.states[0][1],true);changeView(other.observer);inspect(other.observer);seek(now,true);
+      if(!$('summary').querySelector('.rwr')||$('summary').querySelector('.rwr button'))throw Error('Opponent warning');
+      changeView('');
+      return {id,instant,departures:departures.length,tails:ids.size,sets};
+    }));
+    continue;
+   }
    if(await p.evaluate(()=>library[recording.index][0].startsWith('merge-'))){
     console.log(await p.evaluate(()=>{
       const shots=recording.paths.filter(q=>q.family==='AAM');

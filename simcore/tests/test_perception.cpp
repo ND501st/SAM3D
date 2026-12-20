@@ -596,7 +596,7 @@ SC_TEST("perception: the data file loads, every group is read, and it agrees wit
     SC_EXPECT_NEAR(d.ground.pmax[0][0], 0.25, 1e-9);
     SC_EXPECT_NEAR(d.ground.pmax[2][2], 1.00, 1e-9);
     SC_EXPECT(d.Class("osa_battery_silent") != nullptr && d.Class("launch_sign") != nullptr);
-    SC_EXPECT(d.rwr_sets.size() == 3);
+    SC_EXPECT(d.rwr_sets.size() == 7);
     const RwrSetDisplay* spo10 = d.RwrSet("pact_spo10_class_rwr");
     SC_EXPECT(spo10 != nullptr && spo10->quadrant && !spo10->launch_indication && !spo10->shows_name);
     // A broken file is refused with its path.

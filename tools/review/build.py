@@ -59,7 +59,12 @@ def range_catalog():
             if site in sites and unit.get('equipment'):
                 roster[site] = unit['equipment']
     guided = [w['id'] for w in data('air_war/weapons.json')['weapons'] if w['kind'] in ('missile', 'atgm')]
-    return dict(sites=sites, scenarios=scenarios, nominal=nominal, radars=radars, roster=roster, guided=guided,
+    receiver_names = {'pact_spo10_class_rwr': 'SPO-10', 'pact_spo15l_class_rwr': 'SPO-15L',
+                      'nato_alr46_class_rwr': 'ALR-46/69 class'}
+    warning_arcs = {receiver_names.get(item['em_esm'], item['name']):
+                    45 if item['bearing'] == 'quadrant' else item.get('bearing_sigma_deg', 10)
+                    for item in data('air_war/sensors.json')['rwr_sets']}
+    return dict(warningArcs=warning_arcs, sites=sites, scenarios=scenarios, nominal=nominal, radars=radars, roster=roster, guided=guided,
                 osa=[osa['system_id'], osa['zone']['max_range_m'], osa['search']['detection_m']])
 
 

@@ -28,6 +28,7 @@ class FlightLine {
         Vec3 At(double x, double y = 0.) const { return centre + axis*x + right*y; }
     };
     struct Runtime {
+        std::string receiver;
         Field field;
         double orbit_s=2400.;
         bool racetrack=true;
@@ -257,6 +258,7 @@ class FlightLine {
         t.name = t.id;
         t.type = "Air+FixedWing";
         t.model = f.type;
+        t.rwr=rt.receiver;
         t.target_class = f.support ? "strike" : "fighter";
         t.friendly = t.iff_table = true;
         t.rcs_m2 = 3.;
@@ -1076,7 +1078,7 @@ class FlightLine {
         if (rt.track.empty()) {
             const auto id=s.Tail()+"/movement-"+std::to_string(r.Def().targets.size());
             if (!r.AddLineTrack(id,ac.type,s.position,ac.Rotary(),
-                                ac.guided ? Brief(r,war,ac,s).skill : -1.,Cruise(ac))) return;
+                                ac.guided ? Brief(r,war,ac,s).skill : -1.,Cruise(ac),rt.receiver)) return;
             rt.track=id;
         }
         if (!r.SyncLineTrack(rt.track,s.position,s.velocity,eligible)) {
@@ -1238,6 +1240,7 @@ public:
                 runtime_.emplace_back();
                 runtime_.back().field = f;
                 runtime_.back().racetrack=war.Data().reactive_flights;
+                runtime_.back().receiver=war.Data().sensors.FleetReceiver(f.type,war.Data().theatre.year);
             }
         }
         if (inventory_) {
@@ -1275,6 +1278,7 @@ public:
                 rt.regiment = ac.regiment;
                 rt.orbit_s=war.Data().own_air.alert_orbit_s;
                 rt.racetrack=war.Data().reactive_flights;
+                rt.receiver=war.Data().sensors.FleetReceiver(ac.type,war.Data().theatre.year);
                 rt.engage = ac.interceptor || rt.field.support;
                 planes_.push_back(s);
                 runtime_.push_back(rt);
@@ -1306,6 +1310,7 @@ public:
             runtime_.emplace_back();
             runtime_.back().field = f;
             runtime_.back().racetrack=war.Data().reactive_flights;
+            runtime_.back().receiver=war.Data().sensors.FleetReceiver(f.type,war.Data().theatre.year);
         }
         for (std::size_t i=0;i<planes_.size();++i) sequence_.push_back(i);
         if (!planes_.empty()) r.UseFlightLine();

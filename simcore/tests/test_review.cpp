@@ -425,11 +425,17 @@ SC_TEST("Continuous friendly duty uses the same roster with and without recordin
     std::set<std::string> launched,finished;
     std::map<std::string,std::set<std::string>> shooters;
     bool member_motion=false,tail_motion=false,held_weapon=false;
+    bool warning_ours=false,warning_enemy=false;
     std::ifstream input(file);
     for (std::string row;std::getline(input,row);) {
         if (row.rfind("[\"a\",",0)==0) {
             member_motion|=row.find("/member/")!=std::string::npos;
             tail_motion|=row.find("tail/")!=std::string::npos;
+        }
+        if (row.find(",\"rwr\",")!=std::string::npos) {
+            warning_ours|=row.find("\"SPO-10\"")!=std::string::npos;
+            warning_enemy|=row.find("\"ALR-46/69 class\"")!=std::string::npos;
+            SC_EXPECT(row.find("null,null,null")!=std::string::npos);
         }
         if (row.find("\"Hold fire\"")!=std::string::npos) held_weapon=true;
         if (row.find("\"AAM\",null,")!=std::string::npos) {
@@ -466,6 +472,7 @@ SC_TEST("Continuous friendly duty uses the same roster with and without recordin
         patrol|=row.find("\"CAP\"")!=std::string::npos;
         recovery|=row.find("\"Recovery\"")!=std::string::npos;
     }
+    SC_EXPECT(warning_ours && warning_enemy);
     SC_EXPECT(member_motion && tail_motion && held_weapon && !finished.empty());
     SC_EXPECT(std::any_of(shooters.begin(),shooters.end(),[](const auto& item){return item.second.size()>1;}));
     SC_EXPECT(patrol && recovery && vector && (pass || held) && received && ack && intercepted);

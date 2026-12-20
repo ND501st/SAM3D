@@ -6953,7 +6953,7 @@ public:
         if (air_fight_) air_fight_->Recall(id,"flight line recovery");
     }
     bool AddLineTrack(const std::string& id, const std::string& model, Vec3 position, bool rotary,
-                      double skill=-1., double speed_mps=1.) {
+                      double skill=-1., double speed_mps=1., const std::string& receiver={}) {
         ScenarioTarget t;
         t.id=t.name=id;
         t.model=model;
@@ -6964,7 +6964,7 @@ public:
         t.speed_mps=std::max(1.,speed_mps);
         t.pilot_skill=skill;
         if (model=="an26" || model=="mi8" || model=="mi24d") t.seats=2;
-        if (model=="mig23ml") t.rwr="pact_spo10_class_rwr";
+        t.rwr=receiver;
         t.appear_at_s=time_;
         if (!AddTargets({t},"flight movement")) return false;
         targets_.back().line_driven=true;
