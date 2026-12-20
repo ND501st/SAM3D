@@ -82,8 +82,10 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
                 if value[2] == 'air' and value[5] == 'member':
                     members[value[1]] = value[6]
             elif key == 'a':
-                if len(value)!=7 or not all(isinstance(x,(float,int)) for x in value[3:]) or value[1]<=samples.get(value[2],-1):
+                if len(value) not in (7,9) or not all(isinstance(x,(float,int)) for x in value[3:]) or value[1]<=samples.get(value[2],-1):
                     raise ValueError(f'line {n} has invalid air motion')
+                if len(value)==9 and not (value[8]>0 and 0<=value[7]<=value[8]):
+                    raise ValueError(f'line {n} has invalid aircraft fuel')
                 samples[value[2]]=value[1]
                 if value[2].startswith(('surface/','arm/')):
                     continue

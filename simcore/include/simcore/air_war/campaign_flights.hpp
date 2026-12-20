@@ -1572,7 +1572,7 @@ public:
                     f.pos.z=std::clamp(f.pos.z,previous.z-25.*seconds,previous.z+25.*seconds);
                 if ((f.pos-previous).HorizontalLength()>1.) f.direction=f.pos-previous;
                 if (commandTick) f.anchor=f.pos;
-                if (recurrent_ && sink) sink->AirMotion(h,Tail(i),f.pos,f.direction);
+                if (recurrent_ && sink) sink->AirMotion(h,Tail(i),f.pos,f.direction,a.fuel_kg,a.tank_kg);
                 if (commandTick && perception_ && (sink || visual_errors_) && ground && f.pos.z>0. && !(f.task==Task::Close && f.pos.x==f.goal.x && f.pos.y==f.goal.y))
                     ObserveGround(h,sink,*ground,line,f,i,a);
                 Emit(sink,i,a,f,h,f.phase==Phase::Home?"Return":f.phase==Phase::Combat?"Intercept":

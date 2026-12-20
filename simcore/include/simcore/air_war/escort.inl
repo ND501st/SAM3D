@@ -15,7 +15,7 @@ private:
             if (!line.empty()) line+=" · ";
             line+=load.aams[i].first->id+" × "+std::to_string(s.crew->ammo.missiles[i]);
         }
-        if (load.gun) line+=" · gun "+std::to_string(std::lround(s.crew->ammo.gun_s))+" s";
+        if (load.gun) line+=std::string(line.empty()?"gun ":" · gun ")+std::to_string(std::lround(s.crew->ammo.gun_s))+" s";
         sink->AirDecision(h,s.key,s.pos,"Air weapons remaining",line);
     }
     static bool Missiles(const Crew& crew) {

@@ -64,7 +64,12 @@ def range_catalog():
     warning_arcs = {receiver_names.get(item['em_esm'], item['name']):
                     45 if item['bearing'] == 'quadrant' else item.get('bearing_sigma_deg', 10)
                     for item in data('air_war/sensors.json')['rwr_sets']}
-    return dict(warningArcs=warning_arcs, sites=sites, scenarios=scenarios, nominal=nominal, radars=radars, roster=roster, guided=guided,
+    # Legacy recordings only. New motion rows include the simulated tank size.
+    tanks = {a['id']: 1000 if a.get('helicopter') else 8500 if a.get('radius_km', 0) > 1000 else 3500
+             for side in ('nato', 'warsaw_pact', 'neutral', 'rebels')
+             for a in data('air_war/faction_' + side + '.json')['aircraft']
+             if not a.get('missile') and not a.get('drone')}
+    return dict(tanks=tanks, warningArcs=warning_arcs, sites=sites, scenarios=scenarios, nominal=nominal, radars=radars, roster=roster, guided=guided,
                 osa=[osa['system_id'], osa['zone']['max_range_m'], osa['search']['detection_m']])
 
 

@@ -53,6 +53,31 @@ const {pathToFileURL}=require('node:url');
            if(!$('summary').querySelector('.readiness')?.textContent.includes(choice[5]))
              throw Error('Missing fighter decision '+choice[3]);
          }
+         if(recording.fingerprint==='02f5bf25'){
+           const inspectAt=(id,t)=>{seek(t,true);inspect(id,null,false);drawMap()};
+           const cards=()=>[...$('summary').querySelectorAll('.airCard')];
+           const load=()=>cards()[0].querySelector('.loadChips')?.textContent;
+           inspectAt('raid/19/2',7560000);
+           if(cards().length!==2||!load().includes('AIM-9M ×3'))throw Error('Missing current load');
+           cards().forEach((card,i)=>{
+             const rows=recording.objects.get('raid/19/2/member/'+(i+1)).motion;
+             const row=rows[upper(rows,now)-1];
+             if(+card.querySelector('[role=meter]').getAttribute('aria-valuenow')!==Math.round(100*row[7]/row[8]))
+               throw Error('Wrong aircraft fuel');
+           });
+           $('summary').querySelector('[data-fold=navigation]').open=true;
+           seek(7559999,true);
+           if(!load().includes('AIM-9M ×4')||!$('summary').querySelector('[data-fold=navigation]').open)throw Error('Rewind or fold');
+           seek(7566000,true);
+           if(!cards()[0].textContent.includes('Lost')||cards()[0].querySelector('[role=meter]'))throw Error('Lost aircraft still live');
+           cards()[1].click();
+           if(selected!=='raid/19/2/member/2')throw Error('Aircraft switch');
+           inspectAt('tail/11',9270000);
+           if(cards().length!==2||!load().includes('R-13M')||!$('summary').textContent.includes('Sortie 1'))throw Error('CAP pair');
+           changeView('own');drawMap();
+           if(cards().length)throw Error('Objective cards in awareness view');
+           changeView('');
+         }
          if(recording.fingerprint==='998f0820'){
            seek(7405728,true);inspect('tail/11',null,false);
            follow=false;cx=-129719.84;cy=48918.43;z=.01878593;fitZoom=.002254;drawMap();

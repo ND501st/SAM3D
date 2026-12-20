@@ -706,11 +706,15 @@ SC_TEST("Continuous friendly duty uses the same roster with and without recordin
     // These are individual combat events, separate from the command board.
     std::set<std::string> launched,finished;
     std::map<std::string,std::set<std::string>> shooters;
-    bool member_motion=false,tail_motion=false,held_weapon=false;
+    bool member_motion=false,tail_motion=false,held_weapon=false,member_fuel=false,tail_fuel=false;
     bool warning_ours=false,warning_enemy=false;
     std::ifstream input(file);
     for (std::string row;std::getline(input,row);) {
         if (row.rfind("[\"a\",",0)==0) {
+            if (std::count(row.begin(),row.end(),',')==8) {
+                member_fuel|=row.find("/member/")!=std::string::npos;
+                tail_fuel|=row.find("tail/")!=std::string::npos;
+            }
             member_motion|=row.find("/member/")!=std::string::npos;
             tail_motion|=row.find("tail/")!=std::string::npos;
         }
@@ -755,6 +759,7 @@ SC_TEST("Continuous friendly duty uses the same roster with and without recordin
         recovery|=row.find("\"Recovery\"")!=std::string::npos;
     }
     SC_EXPECT(warning_ours && warning_enemy);
+    SC_EXPECT(member_fuel && tail_fuel);
     SC_EXPECT(member_motion && tail_motion && held_weapon && !finished.empty());
     SC_EXPECT(std::any_of(shooters.begin(),shooters.end(),[](const auto& item){return item.second.size()>1;}));
     SC_EXPECT(patrol && recovery && vector && (pass || held) && received && ack && intercepted);

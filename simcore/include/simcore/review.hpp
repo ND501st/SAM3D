@@ -687,7 +687,7 @@ public:
     }
     // Independent of state changes. Keep turn points and at least one
     // anchor per ten seconds even on a perfectly linear segment.
-    struct Motion { double h=-1.; Vec3 pos,velocity; double anchor=-1.,angle=0.; };
+    struct Motion { double h=-1.; Vec3 pos,velocity; double anchor=-1.,angle=0.,fuel=0.,capacity=0.; };
     std::map<std::string,Motion> motion_;
     // A leg can report a SAM casualty between its endpoints. Commit the
     // member's motion only through that instant, even on the final leg.
@@ -710,7 +710,7 @@ public:
         }
         Row("\"j\","+Ms(h)+","+Quote(id)+","+Quote(action)+","+Quote(lead)+",["+points+"]");
     }
-    void AirMotion(double h,const std::string& key,const Vec3& pos,const Vec3& nose) override {
+    void AirMotion(double h,const std::string& key,const Vec3& pos,const Vec3& nose,double fuel=0.,double capacity=0.) override {
         if (!precise_air_ || closed_) return;
         auto& old=motion_[key];
         const double dt=(h-old.h)*3600.;
@@ -718,18 +718,20 @@ public:
         const double angle=std::atan2(-nose.y,nose.x);
         if (old.h>=0. && dt<2.001 && (velocity-old.velocity).LengthSquared()<1.e-10 &&
             h-old.anchor<9.99/3600. && std::abs(angle-old.angle)<1.e-6 && key.rfind("aam/",0)!=0) {
-            old.h=h;old.pos=pos;
+            old.h=h;old.pos=pos;old.fuel=fuel;old.capacity=capacity;
             return;
         }
-        const auto emit=[&](double at,const Vec3& point,double yaw) {
+        const auto emit=[&](double at,const Vec3& point,double yaw,double kg,double tank) {
             auto row="\"a\","+Ms(at)+","+Quote(key)+","+std::to_string(point.x)+","+std::to_string(point.y)+","+
                 std::to_string(point.z)+","+std::to_string(yaw);
+            // Optional motion suffix, in kg. Retain the fuel of each buffered point.
+            if (tank>0.) row+=","+std::to_string(std::lround(kg))+","+std::to_string(std::lround(tank));
             if (key.rfind("raid/",0)==0) legMotion_[key].emplace_back(at,std::move(row));
             else Row(row);
         };
-        if (old.h>old.anchor) emit(old.h,old.pos,old.angle);
-        emit(h,pos,angle);
-        old={h,pos,velocity,h,angle};
+        if (old.h>old.anchor) emit(old.h,old.pos,old.angle,old.fuel,old.capacity);
+        emit(h,pos,angle,fuel,capacity);
+        old={h,pos,velocity,h,angle,fuel,capacity};
     }
     void CampaignArm(double h,const std::string& serial,const std::string& source,const std::string& target,
                      const std::string& weapon,const Vec3& from,const Vec3& to,const std::string& result) override {

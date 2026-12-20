@@ -173,7 +173,7 @@ dialog h2{margin-top:0}
 .pathKey.Reconstructed:before{border-top-style:dotted}
 .weapon small{display:block}
 
-#summary .flightRoster button:has(span){display:flex;width:100%;justify-content:space-between;gap:6px;padding:5px 7px;margin:3px 0}
+
 .flightRoster .casualty{color:#ffa194}
 .flightRoster .wounded{color:#f7cd85}
 #summary .position{font-variant-numeric:tabular-nums;color:#cbdadf}
@@ -194,3 +194,47 @@ dialog h2{margin-top:0}
 .navHistory summary{cursor:pointer;color:var(--sub)}
 #summary .navHistory button{width:100%;text-align:left;font-variant-numeric:tabular-nums}
 #summary .radarReturns button{display:block;width:100%;text-align:left;font-variant-numeric:tabular-nums}
+/* Aircraft inspector */
+#summary:has(.airTitle){max-height:70%;scrollbar-width:thin;padding:0 13px 12px}
+#summary h2.airTitle{display:flex;align-items:center;gap:9px;font-size:17px;letter-spacing:.4px;margin:8px 0 4px;flex-wrap:wrap}
+#summary .airTitle span{font-size:10px;text-transform:uppercase;letter-spacing:1px;color:#b8bec6}
+.sortieLine,.flightCount,.formationIcons,.tailHead,.fuelLine,.loadChips,.airActions,.loadChips>span{display:flex;align-items:center}
+.sortieLine,.flightCount,.airCard,.activeOrder{font-variant-numeric:tabular-nums}
+.sortieLine{gap:9px;color:#c0c5ca;font-size:12px;margin:0 0 9px;text-transform:capitalize;flex-wrap:wrap}
+.sortieLine .mission{color:var(--mint);font-weight:600}
+.sortieLine .elapsed{margin-left:auto;text-transform:none}
+.sortieLine .elapsed::before{content:"T+ ";color:#909da6}
+.flightCount{gap:6px;font-size:12px;color:#c9cdd1;margin-bottom:6px}
+.formationIcons{flex-wrap:wrap;max-width:32%;color:var(--mint)}
+.formationIcons span{display:flex}
+.flightRoster svg{display:block;width:15px;height:15px;flex-shrink:0}
+.altUnit{margin-left:auto;letter-spacing:.7px;font-size:10px;color:var(--sub);white-space:nowrap}
+#summary button.airCard{display:block;width:100%;margin:0 0 5px;padding:8px 10px;background:#222427;border:1px solid #393d42;text-align:left;border-radius:7px}
+#summary button.airCard:focus-visible{outline:2px solid var(--mint)}
+#summary button.airCard:hover{background:#2b3034;border-color:#777f88}
+#summary button.selectedTail{border-color:#4e8d89;background:#1d302f}
+.tailHead{gap:8px;color:#b7bdc6;flex-wrap:wrap;line-height:16px;font-size:11px}
+.tailHead strong,.tailHead b{color:#f6f7f8;font-size:12px;letter-spacing:.2px}
+.tailHead b{margin-left:auto;font-weight:500}
+.fuelLine{gap:7px;font-size:11px;color:#b8c1ca;margin-top:5px;--level:var(--mint)}
+.fuelLine[data-level=low]{--level:var(--gold)}
+.fuelLine[data-level=critical]{--level:var(--red)}
+.fuelLine strong,.fuelLine svg{color:var(--level)}
+.fuelLine svg{width:12px;height:13px}
+.fuelMeter{height:6px;overflow:hidden;border-radius:2px;flex:1;background:#41464a}
+.fuelMeter span{display:block;height:100%;background:var(--level)}
+.loadChips{flex-wrap:wrap;gap:4px 12px;margin-top:5px}
+.loadChips>span{gap:4px;font-size:11.5px;color:#e2e6eb}
+.loadChips svg{color:#a0b8d3;width:17px;height:15px}
+.loadChips .spent,.loadChips .spent svg{color:#979ca4}
+.airTrack{display:flex;flex-wrap:wrap;gap:3px 12px;margin:8px 0;color:#bcc5cc;font-size:11.5px;font-variant-numeric:tabular-nums}
+.airTrack span:last-child{margin-left:auto}
+.airActions{gap:5px;flex-wrap:wrap;margin:7px 0}
+#summary .airActions button{flex:1;margin:0;padding:5px 3px;white-space:nowrap}
+.activeOrder{font-size:12px;margin:7px 0;color:#91d9ed;line-height:1.4}
+.airFold{border-top:1px solid var(--line);padding:0 0 2px}
+.airFold>summary{cursor:pointer;color:#d4d9df;padding:6px 0;font-size:12px;font-weight:500}
+.airFold>summary:hover{color:var(--mint)}
+.airFold>summary::marker{color:#8b9399}
+.airFold>small,.memberOrders small{display:block;line-height:1.45;margin:3px 0}
+.airFold[open]{padding-bottom:8px}

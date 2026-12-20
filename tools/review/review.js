@@ -25,7 +25,7 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const pad=n=>String(Math.floor(n)).padStart(2,'0');
 const faction={nato:'NATO',warsaw_pact:'Warsaw Pact',rebels:'Rebels',neutral:'Neutral',scenario:'Local action',world:'World'};
 const runNames={
-  'tactical-nato':'NATO · Fighter manoeuvres · 24 h','tactical-warsaw pact':'Warsaw Pact · Fighter manoeuvres · 24 h',
+  'tactical-nato':'NATO · Flight inspector · 24 h','tactical-warsaw pact':'Warsaw Pact · Flight inspector · 24 h',
   'radar-7-nato':'NATO · Radar · Seed 7 · Coarse','radar-7-warsaw pact':'Warsaw Pact · Radar · Seed 7 · Coarse',
   'radar-9-nato':'NATO · Radar · Seed 9 · Coarse','radar-9-warsaw pact':'Warsaw Pact · Radar · Seed 9 · Coarse',
   'radar-nato':'NATO · Radar network · 24 h','radar-warsaw pact':'Warsaw Pact · Radar network · 24 h',
@@ -829,9 +829,10 @@ function details(){
      current[4]===Math.floor(now/60000) && current[0]===s?.[1] && current[1]===e && current[2]===follow && !s?.[10])return;
   current=[s?.[1],e,follow,upper(recording.bySubject.get(selected)||[],now),Math.floor(now/60000),now];
   const same=box.dataset.id===selected;
+  const open=new Set(same?[...box.querySelectorAll('.airFold[open]')].map(x=>x.dataset.fold):[]);
   const navExpanded=same&&box.querySelector('.navHistory[open]');
   const radarExpanded=same&&box.querySelector('.radarReturns[open]');
-  const expanded=same&&box.querySelector('details[open]:not(.navHistory):not(.radarReturns)');
+  const expanded=same&&box.querySelector('details[open]:not(.navHistory):not(.radarReturns):not(.airFold)');
   const top=same?box.scrollTop:0;box.dataset.id=selected;
   box.replaceChildren();
   const b=button(box,'×',()=>{clearSelection();setTab('inspect')});b.style.float='right';
@@ -841,17 +842,25 @@ function details(){
     cx=v.cx;cy=v.cy;z=v.z;span=v.span;left=v.left;now=v.now;$('window').value=String(span);
     setTab(v.tab,v.scope);$('search').value=v.query;cause=v.cause;refresh();
   });
-  el('h2',box,o?.name||e?.[4]||selected);
-  if(o)el('small',box,[caption(o.side),caption(o.layer),o.kind===o.layer?'':o.kind].filter(Boolean).join('  /  '));
+  const showFlight=s&&!knownView()&&airAsset(o)&&o.kind!=='missile';
+  const title=el('h2',box,o?.name||e?.[4]||selected);
+  if(showFlight){
+    title.textContent=airLabel(o.name);
+    title.className='airTitle';
+    el('span',title,caption(o.side));
+  }
+  const actions=showFlight?flightPanel(box,o,s):null;
+  const technical=showFlight?airFold(box,'data','Telemetry & condition',open):box;
+  if(o)el('small',technical,[caption(o.side),caption(o.layer),o.kind===o.layer?'':o.kind].filter(Boolean).join('  /  '));
   if(s){
     if(Number.isFinite(s.yaw)){
       const heading=(Math.round(90+s.yaw*180/Math.PI)+360)%360;
-      el('small',box,'Track '+String(heading).padStart(3,'0')+'°');
+      el('small',technical,'Track '+String(heading).padStart(3,'0')+'°');
       const history=recording.airDecisions?.get(o.id);
       const recent=history?.[upper(history||[],now)-1];
       if(recent&&now-recent[1]<=20000){
         const text=recent[5].replace(/^(raid[\d/]+member\/\d+|tail\/\d+)/,id=>name(id)).replaceAll('_',' ');
-        button(box,recent[4]+' · '+text,()=>showEvent(recent)).title=clock(recent[1],false,true);
+        button(technical,recent[4]+' · '+text,()=>showEvent(recent)).title=clock(recent[1],false,true);
       }
     }
     const finished=!knownView()&&o.path?.finish&&o.path.stop<=now;
@@ -859,16 +868,16 @@ function details(){
     const info=equipmentReadout(o,s);
     const body=o.members?info.split('\n').filter(line=>!line.includes(' remaining · ')&&!line.startsWith('Damage reports in flight')).join('\n'):info;
     const health=o.plot||o.layer==='missiles'||o.layer==='localAir'||o.members||o.slot||o.layer==='equipment'?'':'   ·   '+Math.round(s[7]/10)+'%';
-    el('div',box,state+health+(s[5]?'  ·  '+Math.round(s[5])+' m':'')+'\n'+body,'detail');
+    el('div',technical,state+(showFlight&&health?'   ·   Condition '+Math.round(s[7]/10)+'%':health)+(s[5]?'  ·  '+Math.round(s[5])+' m':'')+'\n'+body,'detail');
     if(o.layer==='fleet'&&!knownView()&&!isDead(s)){
       const base=log.objects.get(s[9]),field=sample(base);
       if(base?.layer==='fields'&&field){
         const atBase=['Ready','Servicing','Recovery'].includes(s[6]);
-        el('small',box,(atBase?'Station':'Assigned field')+' · '+base.name+' · '+field[6]+' '+Math.round(field[7]/10)+'%');
-        if(atBase&&field[7]===0)el('div',box,'Airfield unavailable. Aircraft condition is tracked separately.','detail');
+        el('small',technical,(atBase?'Station':'Assigned field')+' · '+base.name+' · '+field[6]+' '+Math.round(field[7]/10)+'%');
+        if(atBase&&field[7]===0)el('div',technical,'Airfield unavailable. Aircraft condition is tracked separately.','detail');
         if(atBase){
           const stocks=field[8].split('\n').find(line=>/jet_kg|air_loads|parts/.test(line)&&!line.startsWith('Inbound'));
-          if(stocks)el('small',box,'On hand · '+stocks);
+          if(stocks)el('small',technical,'On hand · '+stocks);
         }
       }
     }
@@ -877,10 +886,10 @@ function details(){
       const measured=s.motionTime??s[1];
       const mode=measured===now?'Recorded':s.motionEnd||s[10]&&next?.[10]?'Interpolated':'Last recorded';
       const vertical=altitudeLeg(o,s);
-      el('small',box,positionText(s)+(vertical?' · '+vertical:'')+' · '+mode+' '+clock(measured,false,true),'position');
+      el('small',technical,positionText(s)+(vertical?' · '+vertical:'')+' · '+mode+' '+clock(measured,false,true),'position');
     }
     if(!knownView()&&airAsset(o)){
-      navigationCard(box,o);
+      navigationCard(showFlight&&navigationAt(o)?airFold(box,'navigation','Route & order history',open):box,o);
       if(navExpanded)box.querySelector('.navHistory')?.setAttribute('open','');
     }
     if(o.memberDamage&&!knownView()){
@@ -915,11 +924,11 @@ function details(){
     }
   }
   weaponDetails(box,o,e);
-  if(s||e?.[2]==='kills')aircraftDetails(box,o,s,e);
+  if(s||e?.[2]==='kills')aircraftDetails(showFlight?airFold(box,'activity','Decisions & mission record',open):box,o,s,e);
   if(s)assetAwareness(box,o,s);
   if(s?.[3]!=null){
-    button(box,follow?'Following':'Follow',()=>{followEye=false;follow=!follow;seek(now)},follow?'active':'');
-    button(box,'Zoom in',()=>{cx=s[3];cy=s[4];z=Math.min(8,Math.max(z*2,fitZoom*10));drawMap()});
+    button(actions||box,follow?'Following':'Follow',()=>{followEye=false;follow=!follow;seek(now)},follow?'active':'');
+    button(actions||box,'Zoom in',()=>{cx=s[3];cy=s[4];z=Math.min(8,Math.max(z*2,fitZoom*10));drawMap()});
     const i=upper(o.states,now);
     if(i>1)button(box,'‹ State',()=>{pause();seek(o.states[i-2][1])});
     if(!knownView()&&i<o.states.length&&o.states[i][1]<=log.end)button(box,'State ›',()=>{pause();seek(o.states[i][1])});
@@ -979,7 +988,7 @@ function details(){
     }
   }
   if(radarExpanded)box.querySelector('.radarReturns')?.setAttribute('open','');
-  if(expanded)box.querySelector('details:not(.navHistory):not(.radarReturns)')?.setAttribute('open','');
+  if(expanded)box.querySelector('details:not(.navHistory):not(.radarReturns):not(.airFold)')?.setAttribute('open','');
   box.scrollTop=top;
 }
 function makeRow(i,before=false){

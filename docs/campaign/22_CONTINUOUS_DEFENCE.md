@@ -40,6 +40,12 @@ Routine CAP uses a fixed national boundary from the country map, separately from
 
 At tactical zoom the objective review expands flights with recorded member tracks. It also expands when members separate on screen. A grouped marker follows the first surviving airborne member. Older recordings with shared positions keep their original grouping.
 
+## Aircraft inspector
+
+In objective view, select a flight or aircraft to see its roster, task, elapsed sortie time and individual aircraft cards. Tail pairs use a shared filed lead and departure timestamp. The first active member supplies a grouped track. GS is horizontal ground speed from consecutive positions. Expand telemetry, routes and decisions for coordinates, turn rates, orders and the original evidence. These controls never substitute objective aircraft data for observer plots.
+
+Detailed motion rows optionally append remaining fuel and tank capacity in kilograms after yaw. The aircraft card reads the latest recorded value through the cursor. Legacy visiting recordings may show a marked flight estimate from the most recent route leg. A percentage-only live recording uses its recorded percentage. Unavailable loads stay unknown. Missile counts and gun seconds come from air weapon inventory events. Planned per-aircraft strike loads use the flight release event, and anti-radar inventory is reported at flight level.
+
 ## Sources and checks
 
 The [1959 Electronic Design account of SAGE](https://www.worldradiohistory.com/Archive-Electronic-Design/1959/Electronic-Design-1959-01-21.pdf#page=8) describes a computed interception point. [MIT Lincoln Laboratory](https://www.ll.mit.edu/about/history/sage-semi-automatic-ground-environment-air-defense-system) describes the wider computer-assisted air defence system. A [declassified assessment of Soviet command arrangements](https://www.cia.gov/readingroom/docs/CIA-RDP80B01500R000100090003-2.pdf#page=3) provides context for fighter and missile coordination. The confidence curve, timing limits and damage probabilities are game parameters.

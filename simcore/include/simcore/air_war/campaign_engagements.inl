@@ -333,7 +333,7 @@ private:
             crew.ammo.gun_s=load.gun && armed?load.gun->firing_s:0.;
             crew.hadMissiles=std::any_of(crew.ammo.missiles.begin(),crew.ammo.missiles.end(),[](int n){return n>0;});
             crew.loaded=true;
-            if (crew.hadMissiles) Stores(s,load,h,c.review);
+            if (crew.hadMissiles || crew.ammo.gun_s>0.) Stores(s,load,h,c.review);
         }
         const auto radars=d.sensors.Of(s.type,SensorKind::Radar,d.theatre.year,s.Own());
         const auto* radar=radars.empty() || crew.quiet?nullptr:radars.front();
@@ -647,7 +647,7 @@ public:
                     }
                     fl.flown[slot].emplace_back(h,pos);
                     crew.pos=pos;crew.last=h;crew.heading=nose;
-                    if (c.review) c.review->AirMotion(h,key,pos,nose);
+                    if (c.review) c.review->AirMotion(h,key,pos,nose,crew.fuel.left_kg,crew.fuel.capacity_kg);
                     sky[key]={key,fl.aircraft,fl.callsign,pos,nose,fi,slot,&p,&run,&crew,pl};
                 }
             }

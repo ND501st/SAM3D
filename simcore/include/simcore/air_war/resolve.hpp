@@ -48,7 +48,7 @@ struct ReviewObserver {
     virtual void Filed(const Package&,double) {}
     virtual void FlightStart(const Package&,std::size_t) {}
     virtual void Navigation(double,const std::string&,const std::string&,const std::string&,const std::vector<Vec3>&) {}
-    virtual void AirMotion(double,const std::string&,const Vec3&,const Vec3&) {}
+    virtual void AirMotion(double,const std::string&,const Vec3&,const Vec3&,double=0.,double=0.) {}
     virtual void CampaignArm(double,const std::string&,const std::string&,const std::string&,const std::string&,
                              const Vec3&,const Vec3&,const std::string&) {}
     virtual void Cruise(const Package&,std::size_t,int,double,const Vec3&,const std::string&) {}
