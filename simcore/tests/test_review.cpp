@@ -266,6 +266,47 @@ SC_TEST("review: cruise interception has flight time, charged stock and no aircr
     SC_EXPECT(parts[0].fired==0 && parts[1].fired==1 && parts[2].fired==1);
     SC_EXPECT(run.out.missiles_spent==1 && f.lost==0);
 }
+SC_TEST("fighter: extended IR reach preserves cover when radar missiles are gone") {
+    AamDef ir;
+    ir.guidance=Guidance::IrAllAspect;
+    ir.max_head_m=15000.;ir.max_rear_m=15000.;
+    SC_EXPECT(ExtendedReach(ir));
+    ir.max_head_m=20000.;ir.max_rear_m=35000.;
+    SC_EXPECT(ExtendedReach(ir));
+    ir.max_head_m=8000.;ir.max_rear_m=18000.;
+    SC_EXPECT(!ExtendedReach(ir));
+    ir.guidance=Guidance::Sarh;
+    ir.max_head_m=25000.;
+    SC_EXPECT(ExtendedReach(ir));
+}
+SC_TEST("fighter: stores influence decisions and warnings cancel surprise") {
+    SC_EXPECT(ChooseApproach(false,false,true,0.,.7,.25)==ApproachChoice::Offset);
+    SC_EXPECT(ChooseApproach(false,true,true,0.,.7,.25)==ApproachChoice::Direct);
+    SC_EXPECT(ChooseApproach(false,false,true,.8,.7,.25)==ApproachChoice::Direct);
+    SC_EXPECT(ChooseApproach(true,false,true,0.,.7,.25)==ApproachChoice::Support);
+    SC_EXPECT(ChooseApproach(true,false,true,.8,.7,.95)==ApproachChoice::Direct);
+    const Vec3 line{12000.,0.,0.};
+    SC_EXPECT(ApproachVector(ApproachChoice::Offset,line,1).y>0.);
+    SC_EXPECT(ApproachVector(ApproachChoice::Offset,line,-1).y<0.);
+    SC_EXPECT(Dot(ApproachVector(ApproachChoice::Support,line,1),line)<0.);
+}
+SC_TEST("fighter: campaign manoeuvres use airframe limits and retain energy") {
+    CombatMotion fighter,transport;
+    fighter.Configure("mig21bis",nullptr);
+    transport.Configure("an26",nullptr);
+    const Vec3 at{0.,0.,4000.},nose{1.,0.,0.},goal{0.,8000.,4000.};
+    const auto first=fighter.Fly(at,nose,goal,2.,240.,false);
+    const auto slow=transport.Fly(at,nose,goal,2.,130.,false);
+    SC_EXPECT(first.x>0. && first.y>slow.y && slow.y>=0.);
+    SC_EXPECT(fighter.plane.load_g>1. && fighter.plane.load_g<=8.51);
+    const double initial=fighter.plane.airspeed_mps;
+    fighter.Fly(first,first-at,goal,2.,240.,false);
+    SC_EXPECT(fighter.plane.airspeed_mps!=initial && fighter.plane.airspeed_mps>0.);
+    AircraftType visiting;
+    visiting.max_turn_deg_s=16.;visiting.max_load_g=6.;visiting.accel_mps2=5.;
+    fighter.Configure("visitor",&visiting);
+    SC_EXPECT(fighter.plane.max_turn_rate_rad_s==DegToRad(16.) && fighter.plane.max_load_g==6.);
+}
 SC_TEST("escort: cross toward the protected pair before pursuing a distant plot") {
     const Vec3 wolf{-90000.,77000.,5000.},coyote{-100000.,57000.,7600.},plot{-51000.,66000.,4640.};
     const auto close=ScreenPoint(wolf,plot,{},0.,true);

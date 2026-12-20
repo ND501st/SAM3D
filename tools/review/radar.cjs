@@ -47,6 +47,12 @@ const {pathToFileURL}=require('node:url');
            if(!info?.textContent.includes('Air weapons')||!info.textContent.includes('Screen package'))
              throw Error('Missing escort inventory or decision '+screen[3]);
          }
+         const choice=log.events.find(e=>e[4]==='Fighter manoeuvre' && recording.airStores?.has(e[3]));
+         if(choice){
+           seek(choice[1],true);inspect(choice[3],choice,false);drawMap();
+           if(!$('summary').querySelector('.readiness')?.textContent.includes(choice[5]))
+             throw Error('Missing fighter decision '+choice[3]);
+         }
          changeView(origin);
          if(!log.sensors.length||log.sensors.some(t=>t.observer!==origin))throw Error('Mixed tactical returns');
          changeView('');

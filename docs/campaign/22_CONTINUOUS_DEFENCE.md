@@ -22,6 +22,18 @@ Fighters on patrol, sweep or escort duty recover after expending their missiles 
 
 Inspect individual aircraft or their flight in objective view with sorties enabled. New recordings show remaining stores and recent decisions. Search for Screen package, Request escort relief, Accept escort relief and Return to base.
 
+## Fighter decisions and motion
+
+The campaign pilot picks a direct approach, offset or stand-off from local fixes and delivered reports. Successive reports can supply an estimated direction. On a single plot the pilot guesses, so a surprise approach can fail. An apparent closing target or a lock warning discourages an offset. The target's private awareness is never an input. Flight members share a seeded preference for splitting, and a receiver on a different flight can take a supporting angle. Each must have a cue. This is opportunistic coordination with no negotiated time-on-target. The pilot reconsiders within 24 seconds, earlier on a new subject, loss of reach, warning or close encounter.
+
+A silent offset suspends onboard radar search and emissions. The pilot can lose track. Radar support for an existing semi-active shot takes precedence. There is no hidden reduction in the other aircraft's receiver sensitivity. The actual sensor, identification and firing rules still apply.
+
+An aircraft that expends its last extended-reach missile may preserve short-range missiles and turn away. For this gameplay decision a forward range of at least 15 km counts, as does a rear-only weapon reaching 20 km. R-23T, R-24T, R-27T and R-73 in the current data retain extended cover. AIM-9L/M have an 8 km forward range and count as close weapons. These are posture thresholds only. The missile envelope is still calculated separately. Total missile depletion triggers recovery for missile-equipped fighters.
+
+For guarded reconnaissance the planner can reserve a second pair from available squadrons on a trailing sweep. Pannonia's duty planner can raise the patrol ceiling by one pair when all patrols are committed under threat. Existing readiness, fuel, launch timing and radio checks apply.
+
+CombatMotion steps the shared Aircraft model in increments up to 0.2 s during tactical turns. Bank, airspeed, load, roll and climb persist during the manoeuvre. Visiting types use faction flight data. The ten Pannonian fleet types have provisional gameplay profiles in combat_motion.hpp. Routine routes and recovery still use strategic navigation. Review reports ground speed and absolute turn rate from consecutive samples, so brief peaks may be smoothed. The decision buttons are historical events.
+
 ## Sources and checks
 
 The [1959 Electronic Design account of SAGE](https://www.worldradiohistory.com/Archive-Electronic-Design/1959/Electronic-Design-1959-01-21.pdf#page=8) describes a computed interception point. [MIT Lincoln Laboratory](https://www.ll.mit.edu/about/history/sage-semi-automatic-ground-environment-air-defense-system) describes the wider computer-assisted air defence system. A [declassified assessment of Soviet command arrangements](https://www.cia.gov/readingroom/docs/CIA-RDP80B01500R000100090003-2.pdf#page=3) provides context for fighter and missile coordination. The confidence curve, timing limits and damage probabilities are game parameters.

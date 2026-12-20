@@ -27,6 +27,95 @@ private:
         return !f.aborted && !f.withdrawn.count(s.slot) &&
             (f.members.empty() || !f.members[static_cast<std::size_t>(s.slot-1)]);
     }
+    bool Guiding(const Contact& s,const ResolveContext& c) const {
+        return std::any_of(rounds_.begin(),rounds_.end(),[&](const Round& r){
+            if (r.source!=s.key) return false;
+            const auto* m=c.data->air_combat.Aam(r.weapon);
+            return m && IsSemiActive(m->guidance);
+        });
+    }
+    // Decisions consume the pilot's fixes and copied reports only. Team members
+    // use complementary roles without inheriting the lead's private picture.
+    void Tactics(Contact& s,ResolveContext& c,double h) {
+        auto& crew=*s.crew;
+        const auto old=crew.tacticName;
+        crew.tacticName.clear();crew.quiet=false;
+        if (!crew.loaded || crew.reserve || !Missiles(crew) || s.pos.z<300. || h<crew.evading || Guiding(s,c)) {
+            crew.tactic=ApproachChoice::Direct;crew.reconsider=-1.;return;
+        }
+        bool wing=false;
+        if (s.Own()) {
+            const auto& f=active_.at(s.index);
+            if (f.task!=Task::Patrol || f.phase==Phase::Home) return;
+            wing=f.wing;
+        } else {
+            const auto role=s.package->flights[s.index].role;
+            if (!AvailableGuard(s) || (role!=FlightRole::Cap && role!=FlightRole::Sweep && role!=FlightRole::Escort)) return;
+            wing=s.slot%2==0;
+        }
+        const auto load=c.data->air_combat.LoadOutFor(s.type,c.data->theatre.year,s.Own());
+        bool fitted=false,remaining=false;
+        for (std::size_t i=0;i<load.aams.size();++i) if (ExtendedReach(*load.aams[i].first)) {
+            fitted=true;
+            if (crew.ammo.missiles[i]) remaining=true;
+        }
+        const bool spent=fitted && !remaining;
+        const auto id=FlightId(s);
+        std::string subject;
+        bool copied=false;
+        Vec3 line,velocity;
+        const auto it=crew.tracks.find(crew.target);
+        if (it!=crew.tracks.end() && (h-it->second.seen)*3600.<=18.) {
+            subject=it->first;velocity=it->second.velocity;
+            line=it->second.point-s.pos+velocity*((h-it->second.seen)*3600.);
+        } else {
+            const auto call=guard_cues_.find(id);
+            if (call==guard_cues_.end() || !call->second.Valid(h) || call->second.Age(h)>45.) return;
+            copied=!call->second.local;
+            const auto& cue=call->second;
+            subject=cue.subject;
+            const auto& last=crew.lastReport;
+            if (last.subject!=subject || last.observed!=cue.observed) {
+                const double seconds=(cue.observed-last.observed)*3600.;
+                crew.reportedVelocity={};
+                if (subject==last.subject && seconds>=4. && seconds<=60.) {
+                    const auto v=(cue.point-last.point)/seconds;
+                    if (v.Length()<500.) crew.reportedVelocity=v;
+                }
+                crew.lastReport=cue;
+            }
+            velocity=crew.reportedVelocity;
+            line=cue.point+velocity*std::min(20.,cue.Age(h))-s.pos;
+        }
+        const double range=line.Length();
+        if (range<5500. || range>35000.) {
+            crew.reconsider=-1.;crew.tactic=ApproachChoice::Direct;return;
+        }
+        if (h>=crew.reconsider || crew.tacticTarget!=subject || crew.spentReach!=spent ||
+            (crew.warned && crew.tactic==ApproachChoice::Offset)) {
+            // A lone report gives no heading. Sometimes the pilot guesses wrong.
+            const double closing=velocity.HorizontalLength()>40.?-Dot(velocity.Normalized(),line.Normalized()):
+                Roll(s.key+subject,37);
+            // Team preference is shared, each pilot still needs their own cue.
+            const auto team=s.Own()?active_.at(s.index).lead:id;
+            const double split=chain_detail::UniformOf(seed_,em::StringKey(team+"|"+subject),0,36);
+            const bool coordinated=split<.25+.45*s.pilot.skill;
+            const double draw=coordinated && !spent?(wing || copied?.12:.98):Roll(s.key+subject,35);
+            crew.tactic=ChooseApproach(spent,crew.warned,wing,closing,s.pilot.skill,draw);
+            crew.tacticTarget=subject;crew.spentReach=spent;crew.reconsider=h+24./3600.;
+            crew.side=coordinated && wing?-1:1;
+        }
+        if (crew.tactic==ApproachChoice::Direct) return;
+        if (crew.tactic==ApproachChoice::Offset && velocity.HorizontalLength()>40. &&
+            -Dot(velocity.Normalized(),line.Normalized())>=.45) {
+            crew.tactic=ApproachChoice::Direct;return;
+        }
+        crew.quiet=crew.tactic==ApproachChoice::Offset && !crew.warned && range>11000.;
+        crew.tacticVector=ApproachVector(crew.tactic,line,crew.side);
+        crew.tacticName=std::string(crew.tactic==ApproachChoice::Support?"Stand off · short-range only":
+            crew.quiet?"Offset · radar silent":"Offset · closing")+" · "+subject;
+        if (old!=crew.tacticName && c.review) c.review->AirDecision(h,s.key,s.pos,"Fighter manoeuvre",crew.tacticName);
+    }
     void EscortOrders(std::map<std::string,Contact>& sky,ResolveContext& c,double h) {
         const auto tell=[&](const Contact& s,const std::string& what,const std::string& why) {
             if (c.review) c.review->AirDecision(h,s.key,s.pos,what,why);
@@ -73,11 +162,7 @@ private:
             const bool dry=crew.hadMissiles && !Missiles(crew);
             if (dry && !crew.winchester) {
                 // Do not break support for the last radar-guided round.
-                const bool guiding=std::any_of(rounds_.begin(),rounds_.end(),[&](const Round& r){
-                    if (r.source!=s.key) return false;
-                    const auto* m=c.data->air_combat.Aam(r.weapon);
-                    return m && IsSemiActive(m->guidance);
-                });
+                const bool guiding=Guiding(s,c);
                 if (!guiding) {
                     crew.winchester=true;
                     crew.guarding=false;
@@ -108,7 +193,7 @@ private:
             const auto load=c.data->air_combat.LoadOutFor(s.type,c.data->theatre.year,false);
             bool longRange=false;
             for (std::size_t i=0;i<load.aams.size();++i)
-                if (IsSemiActive(load.aams[i].first->guidance) && crew.ammo.missiles[i]>0) longRange=true;
+                if (ExtendedReach(*load.aams[i].first) && crew.ammo.missiles[i]>0) longRange=true;
             int threats=0;
             std::string subject;
             Vec3 plot,velocity;
@@ -139,7 +224,7 @@ private:
                     tell(s,"Request escort relief",ward+(dry?" · missiles depleted":crew.reserve?" · fuel reserve":" · outnumbered, short range only"));
                 }
             }
-            const bool close=crew.steer.LengthSquared()>0. && crew.steer.Length()<9000.;
+            const bool close=crew.tacticName.empty() && crew.steer.LengthSquared()>0. && crew.steer.Length()<9000.;
             const bool screen=AvailableGuard(s) && (!subject.empty() || relieving);
             if (screen) {
                 crew.guardGoal=close?s.pos+crew.steer:subject.empty()?centre:ScreenPoint(centre,plot,velocity,age,!longRange);

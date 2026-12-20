@@ -9,9 +9,17 @@ private:
         std::map<std::string,Fix> tracks;
         std::string target,reason;
         double ready=-1.,evading=-1.,started=-1.,last=-1.;
-        Vec3 pos,steer,heading;
+        Vec3 pos,steer,heading,tacticVector;
+        FlightCue lastReport;
+        Vec3 reportedVelocity;
         FlightNavigator nav;
         bool withdrawing=false;
+        CombatMotion motion;
+        ApproachChoice tactic=ApproachChoice::Direct;
+        std::string tacticTarget,tacticName;
+        double reconsider=-1.;
+        bool spentReach=false,quiet=false;
+        int side=1;
         SortieFuel fuel;
         bool reserve=false,winchester=false,hadMissiles=false;
         bool guarding=false;
@@ -57,13 +65,6 @@ private:
     }
     double Roll(const std::string& key,unsigned lane) const {
         return chain_detail::UniformOf(seed_,em::StringKey(key),slice_,lane);
-    }
-    static Vec3 Turn(const Vec3& nose,const Vec3& desired,double limit) {
-        if (nose.HorizontalLength()<1.e-6) return desired.Normalized();
-        const double a=std::atan2(nose.y,nose.x);
-        const double delta=std::remainder(std::atan2(desired.y,desired.x)-a,2.*chain_detail::kPi);
-        const double b=a+std::clamp(delta,-limit,limit);
-        return {std::cos(b),std::sin(b),0.};
     }
     void Kill(Contact& t,const Round& shot,ResolveContext& c,double h) {
         t.dead=true;
@@ -183,7 +184,7 @@ private:
             const auto& s=entry.second;
             if (s.dead || s.pos.z<50.) continue;
             auto sets=d.sensors.Of(s.type,SensorKind::Radar,d.theatre.year,s.Own());
-            if (!sets.empty()) transmit.emplace(s.key,sets.front());
+            if (!s.crew->quiet && !sets.empty()) transmit.emplace(s.key,sets.front());
         }
         for (auto& entry:sky) {
             auto& s=entry.second;
@@ -335,7 +336,7 @@ private:
             if (crew.hadMissiles) Stores(s,load,h,c.review);
         }
         const auto radars=d.sensors.Of(s.type,SensorKind::Radar,d.theatre.year,s.Own());
-        const auto* radar=radars.empty()?nullptr:radars.front();
+        const auto* radar=radars.empty() || crew.quiet?nullptr:radars.front();
         const auto optics=d.sensors.Of(s.type,SensorKind::OpticalAid,d.theatre.year,s.Own());
         const auto ir=d.sensors.Of(s.type,SensorKind::Irst,d.theatre.year,s.Own());
         Contact* best=nullptr;
@@ -382,12 +383,14 @@ private:
             ShotGeometry g;
             g.range_m=range;g.altitude_m=s.pos.z;g.look_down=line.z< -300.;
             g.aspect_rad=AngleTo(t.nose,line);g.off_boresight_rad=AngleTo(s.nose,line);
-            g.launch_g=h<crew.evading?5.:1.5;
+            const auto& flightModel=s.Own()?active_.at(s.index).motion:crew.motion;
+            g.launch_g=flightModel.active?flightModel.plane.load_g:h<crew.evading?5.:1.5;
             int weapon=-1;
             std::string reason;
             if (!loaded) reason="No air weapons remaining";
             else if (h>fix.id+20./3600.) reason="Awaiting positive identification";
             else if (fix.seen!=h) reason="Reacquiring local track";
+            else if (crew.tactic==ApproachChoice::Support && h<crew.reconsider && range>5000.) reason="Preserve remaining short-range missiles";
             else if (h<crew.ready) reason="Weapon recycling";
             else if (h<crew.evading) reason="Defensive turn";
             else {
@@ -573,7 +576,9 @@ public:
                     const double speed=std::clamp(dir.HorizontalLength(),1.,std::max(1.,top*1.15));
                     const double error=Dist2d(at,base);
                     const bool evade=h<crew.evading;
-                    const bool pursuing=crew.steer.LengthSquared()>0. && crew.steer.Length()<22000.;
+                    const bool tactical=!crew.tacticName.empty();
+                    const bool merge=crew.steer.LengthSquared()>0. && crew.steer.Length()<9000.;
+                    const bool pursuing=tactical || (crew.steer.LengthSquared()>0. && crew.steer.Length()<22000.);
                     const bool slack=remaining>12. && error<std::min(5000.,remaining*speed*.32);
                     const bool damaged=!fl.members.empty() && fl.members[static_cast<std::size_t>(slot-1)]==1;
                     if (crew.last<0. && aircraft) {
@@ -586,18 +591,18 @@ public:
                     }
                     const bool recovering=crew.reserve || crew.winchester;
                     const bool guard=crew.guarding && !damaged && !fl.aborted && !recovering;
-                    const bool free=(guard || (pursuing && slack)) && !damaged && !fl.aborted && !recovering;
+                    const bool free=(guard || (pursuing && (slack || tactical || merge))) && !damaged && !fl.aborted && !recovering;
                     Vec3 goal=waypoint;
                     std::string action=fl.aborted?"Recall · return ordered":"Proceed · "+leg.tag;
-                    if (guard && !evade) {
+                    if (guard && !evade && !tactical) {
                         goal=crew.guardGoal;
                         action="Screen · "+crew.guardReason;
                     } else if (evade || free) {
-                        Vec3 aim=evade?Vec3{-crew.heading.y,crew.heading.x,0.}*(slot%2?1.:-1.):crew.steer;
+                        Vec3 aim=evade?Vec3{-crew.heading.y,crew.heading.x,0.}*(slot%2?1.:-1.):tactical?crew.tacticVector:crew.steer;
                         if (evade && crew.warned && Dot(aim,crew.cue)>0.) aim=-aim;
                         goal=at+aim.Normalized()*std::min(8000.,speed*12.);
                         goal.z=std::max(50.,goal.z);
-                        action=evade?"Evade · warning":crew.withdrawing?"Separate · stores depleted":"Investigate · local contact";
+                        action=evade?"Evade · warning":tactical?crew.tacticName:crew.withdrawing?"Separate · stores depleted":"Investigate · local contact";
                     } else if (error>speed*dt+450. && !fl.aborted) {
                         action=damaged?"Rejoin · damage":pursuing?"Rejoin · scheduled fix due":"Rejoin · regain station";
                     }
@@ -628,11 +633,16 @@ public:
                     const double demand=Dist2d(at,goal)/(remaining+dt);
                     const double pace=guard && !evade?std::max(speed,top):recovering || evade || free || action.find("Regroup")==0?speed:
                         std::clamp(demand,.8*speed,(damaged?1.05:1.32)*speed);
-                    const auto pos=crew.last<0.?base:FlightNavigator::Step(at,crew.heading,goal,dt*pace,dt);
+                    const bool manoeuvring=crew.last>=0. && (evade || (free && (merge || tactical)));
+                    if (!manoeuvring) crew.motion.active=false;
+                    else if (!crew.motion.active) crew.motion.Configure(fl.aircraft,aircraft);
+                    const auto pos=crew.last<0.?base:manoeuvring?
+                        crew.motion.Fly(at,crew.heading,goal,dt,aircraft?aircraft->cruise_mps:speed,evade):
+                        FlightNavigator::Step(at,crew.heading,goal,dt*pace,dt);
                     const auto nose=crew.last<0.?dir:pos-crew.pos;
                     if (crew.last>=0.) {
                         const double mps=Dist2d(at,pos)/dt;
-                        crew.fuel.Burn(dt,mps,evade || free?4.:1.,crew.fuel.fast_jet && mps>1.35*crew.fuel.cruise_mps);
+                        crew.fuel.Burn(dt,mps,manoeuvring?crew.motion.plane.load_g:free?4.:1.,crew.fuel.fast_jet && mps>1.35*crew.fuel.cruise_mps);
                         crew.fuel.Rendezvous();
                     }
                     fl.flown[slot].emplace_back(h,pos);
@@ -655,6 +665,7 @@ public:
             AntiRadar(s,c,h);
             if (!s.dead && s.pos.z>=50.) Assess(s,sky,c,h);
         }
+        for (auto& entry:sky) if (!entry.second.dead) Tactics(entry.second,c,h);
         EscortOrders(sky,c,h);
         for (auto& item:sky) {
             auto& s=item.second;
@@ -664,13 +675,14 @@ public:
             if (!s.Own()) continue;
             auto& f=active_.at(s.index);
             if (f.phase==Phase::Home && h>=crew.evading) continue;
-            const bool pursuit=f.task==Task::Patrol && crew.steer.LengthSquared()>0. && crew.steer.Length()<22000.;
+            const bool pursuit=f.task==Task::Patrol && (!crew.tacticName.empty() || (crew.steer.LengthSquared()>0. && crew.steer.Length()<22000.));
             if (h<crew.evading || pursuit) {
-                auto aim=h<crew.evading?Vec3{-s.nose.y,s.nose.x,0.}:crew.steer;
+                auto aim=h<crew.evading?Vec3{-s.nose.y,s.nose.x,0.}:crew.tacticName.empty()?crew.steer:crew.tacticVector;
                 if (h<crew.evading && crew.warned && Dot(aim,crew.cue)>0.) aim=-aim;
                 f.evading=h<crew.evading || crew.withdrawing;
-                f.dodge=Turn(s.nose,aim,.32);
-                f.dodge.z=std::clamp(aim.z/2000.,-.08,.08);
+                f.manoeuvre=f.evading?"":crew.tacticName;
+                f.dodge=aim.Normalized();
+                f.dodge.z=std::clamp(aim.z/2000.,-.32,.32);
                 f.dodge_until=h+(step/slices)/3600.;
             }
         }

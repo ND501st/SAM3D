@@ -89,9 +89,18 @@ function airReadiness(box,o,s){
   }
   const panel=el('div',box,null,'observed readiness');
   el('small',panel,'Air weapons · '+stores[5].toUpperCase());
-  for(const index of [recording.airOrders,recording.airClearance]){
+  if(o.motion?.length){
+    const i=upper(o.motion,now)-1, a=o.motion[i-1], b=o.motion[i];
+    if(a&&b&&now-b[1]<=10000&&b[1]>a[1]&&b[1]-a[1]<=10000){
+      const dt=(b[1]-a[1])/1000, yaw=b[6]-a[6];
+      const speed=Math.hypot(b[3]-a[3],b[4]-a[4])/dt;
+      const turn=Math.abs(Math.atan2(Math.sin(yaw),Math.cos(yaw)))*180/Math.PI/dt;
+      el('small',panel,Math.round(speed*3.6)+' km/h ground · '+turn.toFixed(1)+'°/s turn · '+dt+' s average');
+    }
+  }
+  for(const index of [recording.airManoeuvres,recording.airOrders,recording.airClearance]){
     const events=index?.get(o.id),e=events?.[upper(events,now)-1];
-    if(!e||now-e[1]>90000||e[4]==='Contact faded'||e[4]==='End screen')continue;
+    if(!e||now-e[1]>(index===recording.airManoeuvres?24000:90000)||e[4]==='Contact faded'||e[4]==='End screen')continue;
     button(panel,clock(e[1])+' · '+e[4]+' · '+e[5],()=>showEvent(e));
   }
 }
@@ -195,9 +204,10 @@ function indexAircraft(raw){
     (site.parts??=[]).push(o.id);
   }
   raw.mountActions=new Map();
-  raw.airStores=new Map();raw.airOrders=new Map();raw.airClearance=new Map();
+  raw.airManoeuvres=new Map();raw.airStores=new Map();raw.airOrders=new Map();raw.airClearance=new Map();
   for(const e of raw.events){
     if(e[2]==='sorties'){
+      if(e[4]==='Fighter manoeuvre')addTo(raw.airManoeuvres,e[3],e);
       if(e[4]==='Air weapons remaining')addTo(raw.airStores,e[3],e);
       if(['Screen package','End screen','Accept escort relief','Request escort relief','Return to base'].includes(e[4]))addTo(raw.airOrders,e[3],e);
       if(['Hold fire','Reacquire','Contact faded','Air encounter','Defensive break'].includes(e[4]))addTo(raw.airClearance,e[3],e);

@@ -1234,6 +1234,10 @@ private:
                 // route, a CAP held off the target. Four go as two pairs in the two likeliest roles; fewer go as one.
                 auto parts=FighterParts(n);
                 if (guard) parts={{FlightRole::Escort,n}};
+                // Cover a high-risk collection flight with a second, separately
+                // tasked pair. PickSquadron reserves real airframes and crews.
+                const bool relief=guard && task_.cover_draw<Clamp01(.38+opposition*.55+.18*task_.judgement);
+                if (relief) parts.emplace_back(FlightRole::Sweep,2);
                 for (const auto& part : parts) {
                     const int sq = PickSquadron(FlightRole::Escort, part.second, Profile::Medium, o.part, w, reserved);
                     if (sq < 0) continue;
@@ -1242,13 +1246,13 @@ private:
                     Flight fl;
                     fl.callsign = callsign(cs++);
                     fl.role = part.first;
-                    if (guard) why.push_back("Collection flight assigned fighter cover from "+(*c_->squadrons)[static_cast<std::size_t>(sq)].id);
+                    if (guard) why.push_back(std::string(part.first==FlightRole::Sweep?"Relief pair from ":"Collection flight assigned fighter cover from ")+(*c_->squadrons)[static_cast<std::size_t>(sq)].id);
                     fl.squadron = (*c_->squadrons)[static_cast<std::size_t>(sq)].id;
                     fl.aircraft = ea.id;
                     fl.count = part.second;
                     fl.profile = Profile::Medium;
                     const AirDoctrineDef* doc = d.air_combat.Doctrine(d.faction.id);
-                    const double lead_h = part.first == FlightRole::Sweep && doc != nullptr ? doc->sweep_lead_s / 3600.0 : 0.0;
+                    const double lead_h = relief && part.first==FlightRole::Sweep?-35./3600.:part.first == FlightRole::Sweep && doc != nullptr ? doc->sweep_lead_s / 3600.0 : 0.0;
                     if (part.first == FlightRole::Cap) {
                         fl.route = OrbitRoute(entry, e.pos, ProfileHeight(ea, Profile::Medium), o.tot_h, ea.cruise_mps);
                     } else {
