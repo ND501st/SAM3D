@@ -17,6 +17,137 @@ const std::string data = SIMCORE_DATA_DIR;
 const std::string theatre = "air_war/theatre_pannonia_supply.json";
 const std::string kReviewFaction = "air_war/faction_nato.json";
 
+SC_TEST("pilot warnings: bearings follow heading and external fuel cannot be recreated") {
+    SC_EXPECT(ClockCall(0.,1.,1000.,0.,700.)=="my 3 o'clock high");
+    SC_EXPECT(ClockCall(1.,0.,-500.,866.,-500.)=="my 8 o'clock low");
+    SC_EXPECT(ClockCall(-1.,0.,-1000.,0.,50.)=="my 12 o'clock level");
+    SC_EXPECT(ClockCall(0.,-1.,0.,1000.,0.)=="my 6 o'clock level");
+    double capacity=3500.,fuel=3350.;
+    SC_EXPECT(DropExternalFuel(capacity,fuel,2)==550. && fuel==2800. && capacity==2800.);
+    fuel=300.;
+    SC_EXPECT(DropExternalFuel(capacity,fuel,1)==0. && fuel==300.);
+}
+
+SC_TEST("pilot handoff: only copied status holds vectors, retries and expiry release control") {
+    PilotHandoff status;
+    SC_EXPECT(!status.Due(0.,false) && status.Due(1.,true));
+    status.Sent(1.,"sector",false);
+    SC_EXPECT(!status.Busy(2.) && !status.Due(5.,true) && status.Due(11.,true));
+    status.Sent(11.,"sector",true);
+    SC_EXPECT(status.Busy(12.) && !status.Due(12.,true) && status.Due(71.,true));
+    status.Sent(71.,"sector",true);
+    SC_EXPECT(status.Due(72.,false));
+    status.Sent(72.,"sector",false);
+    SC_EXPECT(status.Busy(101.) && !status.Busy(161.));
+    SC_EXPECT(status.Due(162.,true));
+    status.Sent(162.,"sector",true);
+    SC_EXPECT(status.Due(164.,false));
+    status.Sent(164.,"sector",true);
+    SC_EXPECT(!status.Busy(164.) && !status.Due(300.,false));
+}
+
+SC_TEST("pilot calls: sector relays a dated cue to another flight, never ID or local track") {
+    FlightVoice net;
+    net.nodes["control"]={"control",{1000.,0.,20.},true,80000.,false,1};
+    net.nodes["pair"]={"package",{3000.,0.,3000.},true};
+    net.nodes["escort"]={"package",{4000.,0.,2000.},true};
+    net.nodes["other"]={"sector",{9000.,0.,2000.},false};
+    FlightCue cue{"plot","pair/member/1",{2000.,1000.,3000.},0.};
+    SC_EXPECT(!net.Accept(0,"control",cue,"other"));
+    SC_EXPECT(net.Accept(0,"control",cue,"pair"));
+    SC_EXPECT(!net.Accept(0,"control",cue,"pair"));
+    auto reported=net,missed=net;
+    const auto ok=[](const std::string&){return 0.;};
+    const auto log=[](const command::AirGroundMessage&,bool){};
+    net.Deliver(0,0.,ok,log);
+    SC_EXPECT(net.copied.empty());
+    net.Deliver(1,30./3600.,ok,log);
+    SC_EXPECT(net.copied.size()==1 && net.copied.count("escort"));
+    if (net.copied.count("escort")) {
+        const auto& r=net.copied.at("escort");
+        SC_EXPECT(r.observed==0. && !r.local && !r.identified && !r.visual && r.source.find(cue.source)!=std::string::npos);
+    }
+    reported.StandDown("control","plot",1./3600.);
+    reported.Deliver(1,30./3600.,ok,log);
+    SC_EXPECT(reported.copied.empty());
+    missed.Deliver(1,30./3600.,[](const std::string&){return 1.1;},log);
+    SC_EXPECT(missed.copied.empty());
+}
+
+SC_TEST("pilot calls: a witnessed loss retires one dated contact from its own board") {
+    command::SectorBoard board;
+    command::SectorReport p;
+    p.raid=1;p.controller="sector";p.subject="one";p.source="tail/4";
+    board.Send(p);
+    const auto advance=[&](){board.Step(1./3600.,[](std::size_t){return true;},[](const command::SectorReport&){});};
+    advance();advance();
+    board.StandDown("sector","two",0.);
+    board.StandDown("other","one",0.);
+    SC_EXPECT(board.Guidance().count(1));
+    p.subject="two";p.observed=1./3600.;board.Send(p);
+    board.StandDown("sector","one",0.);
+    SC_EXPECT(board.Entries().empty() && board.Guidance().empty());
+    advance();
+    SC_EXPECT(board.Entries().count(1));
+}
+
+SC_TEST("pilot intent: attention needs a consistent challenger independent of weapon availability") {
+    PilotChoice pick;
+    const PilotBid a{PilotTask::Investigate,"A",.65,false}, b{PilotTask::Investigate,"B",.85,false};
+    const PilotBid other{PilotTask::Investigate,"C",.90,false};
+    pick.Choose({a},.15);
+    pick.Choose({a,b},.15);
+    SC_EXPECT(pick.current.subject=="A" && pick.alternative.subject=="B");
+    pick.Choose({a,other},.15);
+    pick.Choose({a,b},.15);
+    SC_EXPECT(pick.current.subject=="A");
+    pick.Choose({a,b},.15);
+    SC_EXPECT(pick.current.subject=="B");
+    pick.Choose({a},.15);
+    SC_EXPECT(pick.current.subject=="A");
+    pick.Choose({},.15);
+    SC_EXPECT(pick.current.subject.empty());
+}
+
+SC_TEST("pilot intent: monitoring, hysteresis, expiry and rejoin") {
+    PilotIntent mind;
+    PilotInput in;
+    in.bids={{PilotTask::Investigate,"plot",.55,false}};
+    SC_EXPECT(mind.Update(in) && mind.state==PilotState::Cautious && !mind.Controls());
+    in.now=2.;in.bids.front().score=.71;
+    SC_EXPECT(mind.Update(in) && mind.Controls());
+    in.now=4.;in.bids.front().score=.43;
+    SC_EXPECT(!mind.Update(in) && mind.since==2.);
+    in.bids.front().score=.29;
+    for (int i=0;i<2;++i) {in.now+=2.;SC_EXPECT(!mind.Update(in) && mind.Controls());}
+    in.now+=2.;
+    SC_EXPECT(mind.Update(in) && mind.state==PilotState::Rejoin);
+    in.station=true;in.bids.clear();
+    SC_EXPECT(mind.Update(in) && mind.state==PilotState::Mission);
+}
+
+SC_TEST("pilot intent: close engagement and repeated evasive warnings resume only valid commitments") {
+    PilotIntent mind;
+    PilotInput in;
+    in.bids={{PilotTask::Investigate,"local",.85,false}};
+    mind.Update(in);in.close=true;
+    SC_EXPECT(mind.Update(in) && mind.state==PilotState::CloseFight);
+    in.alarm=true;
+    SC_EXPECT(mind.Update(in) && mind.state==PilotState::Evasive && !mind.Controls());
+    SC_EXPECT(!mind.Update(in));
+    in.close=false;in.alarm=false;
+    SC_EXPECT(mind.Update(in) && mind.Controls() && mind.subject=="local");
+    in.bids.push_back({PilotTask::Assist,"lead",.98,true});
+    SC_EXPECT(mind.Update(in) && mind.owner==PilotTask::Assist);
+    in.alarm=true;mind.Update(in);
+    in.bids.clear();in.alarm=false;
+    SC_EXPECT(mind.Update(in) && mind.state==PilotState::Rejoin && mind.subject.empty());
+    in.bids={{PilotTask::Screen,"ward",.89,false}};mind.Update(in);
+    in.alarm=true;in.returning=true;mind.Update(in);
+    in.alarm=false;
+    SC_EXPECT(mind.Update(in) && mind.state==PilotState::Recover && !mind.Controls());
+}
+
 SC_TEST("review: dated individual track owns waypoint and casualty position") {
     simcore::airwar::Flight f;
     f.flown[2]={{1.,{20.,100.,200.}},{2.,{120.,300.,400.}}};
@@ -712,6 +843,7 @@ SC_TEST("Continuous friendly duty uses the same roster with and without recordin
     SC_EXPECT(LoadCampaignJson(saved,data,*copy,&error));
     SC_EXPECT(copy->Data().adaptive_tasking);
     SC_EXPECT(copy->Data().recurrent_air && copy->Data().routine_relief);
+    SC_EXPECT(copy->Data().pilot_mode==2);
     SC_EXPECT(copy->Packages().size()==campaign->Packages().size());
     for (std::size_t i=0;i<std::min(copy->Packages().size(),campaign->Packages().size());++i) {
         const auto& planned=campaign->Packages()[i];

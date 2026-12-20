@@ -1,0 +1,161 @@
+// Included inside CampaignFlights. Radio reports are estimates. Receiving
+// one never sets a pilot's radar, visual ID, or weapon clearance.
+private:
+    bool ControlBusy(const std::string& key,double h) const {
+        const auto it=crews_.find(key);
+        return it!=crews_.end() && it->second.handoff.Busy(h*3600.);
+    }
+    bool SameElement(const Contact& s,const Contact& t) const {
+        if (s.Own()!=t.Own() || s.key==t.key) return false;
+        if (!s.Own()) return s.package==t.package && s.index==t.index;
+        // A fallen pilot can already have been removed from active_.
+        return !s.unit.empty() && s.unit==t.unit && s.crew->started==t.crew->started &&
+            !s.crew->element.empty() && s.crew->element==t.crew->element;
+    }
+    struct PilotNet {
+        std::string post;
+        Vec3 station;
+        std::vector<Contact*> peers;
+    };
+    PilotNet NetFor(const Contact& s,std::map<std::string,Contact>& sky) const {
+        PilotNet net;
+        for (const auto& node:voice_.nodes) {
+            const auto& rx=node.second;
+            if (rx.enemy==s.Own() || rx.reach<=0. || (rx.point-s.pos).Length()>rx.reach) continue;
+            const bool assigned=s.crew->handoff.post==node.first;
+            if (!assigned && !net.post.empty() && (rx.point-s.pos).Length()>=(net.station-s.pos).Length()) continue;
+            net.post=node.first;net.station=rx.point;
+            if (assigned) break;
+        }
+        for (auto& item:sky) {
+            auto& t=item.second;
+            if (!t.dead && t.pos.z>=50. && SameElement(s,t)) net.peers.push_back(&t);
+        }
+        return net;
+    }
+    bool PilotVoice(const Contact& s,ResolveContext& c,double h,const std::string& receiver,
+                    Vec3 point,const std::string& title,const std::string& text,bool reply=false) const {
+        if (receiver.empty()) return false;
+        command::AirGroundMessage m{h,s.key,receiver,title,text,s.pos,point};
+        if (reply) {std::swap(m.from,m.to);std::swap(m.origin,m.destination);}
+        m.received=command::VoiceReadable(s.pos,point,Roll(s.key+receiver+title,75)) &&
+            (!terrain_ || terrain_->LineOfSight(s.pos,s.pos.z,point,point.z));
+        if (s.Own()) Transmit(c.review,m);
+        else if (c.review) c.review->AirGroundCall(m);
+        return m.received;
+    }
+    static std::string RelativeCall(const Contact& s,const Vec3& point) {
+        const auto delta=point-s.pos;
+        return ClockCall(s.nose.x,s.nose.y,delta.x,delta.y,delta.z);
+    }
+    static std::string VoiceGrid(Vec3 p) {
+        return "grid "+std::to_string(std::lround(p.x/1000.))+" E "+
+            std::to_string(std::lround(p.y/1000.))+" N · "+std::to_string(std::lround(p.z/500.)*500)+" m";
+    }
+    std::map<std::string,double> declared_;
+    void PostContact(const Contact& s,ResolveContext& c,double h,const PilotNet& net,
+                     const FlightCue& cue,bool identified) {
+        if (c.review) c.review->AirWarning(h,net.post,cue.subject,cue.point,cue.observed,s.key,!s.Own());
+        voice_.Accept(tick_,net.post,cue,FlightId(s));
+        if (!identified) return;
+        if (s.Own() && network_ && cue.raid>=0) {
+            const int index=c.data->theatre.IndexOf(net.post);
+            if (index>=0) {
+                Plot p;
+                p.raid=cue.raid;p.receiver=static_cast<std::size_t>(index);
+                p.controller=net.post;p.post=net.station;p.sensor=s.pos;
+                p.source=s.key;p.subject=cue.subject;p.observed=cue.observed;
+                p.pos=cue.point;p.height_source="Pilot estimate";p.sigma=1500.;p.manual=true;p.due=h+15./3600.;
+                board_.Send(p);
+            }
+        }
+        const auto key=net.post+"/"+cue.subject;
+        if (declared_.count(key) && declared_.at(key)>h) return;
+        declared_[key]=h+60./3600.;
+        const auto* rules=c.data->air_combat.Doctrine(s.Own()?"ours":c.data->faction.id);
+        const bool controlled=rules && rules->roe=="controller";
+        PilotVoice(s,c,h,net.post,net.station,controlled?"GCI · Hostile":"GCI · Bandit",
+                   VoiceGrid(cue.point)+(controlled?" · hostile on your report":" · maintain visual ID"),true);
+    }
+    void PilotCalls(Contact& s,std::map<std::string,Contact>& sky,ResolveContext& c,double h) {
+        auto& crew=*s.crew;
+        const auto& mind=crew.intent;
+        const double t=h*3600.;
+        const bool busy=mind.committed || mind.state==PilotState::Evasive;
+        const bool status=crew.handoff.Due(t,busy);
+        const bool firing=!crew.launch.empty();
+        const auto& subject=firing?crew.launchTarget:mind.attention.current.subject;
+        const auto it=crew.tracks.find(subject);
+        const bool current=!subject.empty() && it!=crew.tracks.end() && it->second.seen>=0. && (h-it->second.seen)*3600.<=4.01;
+        const bool known=current && (h-it->second.id)*3600.<=20.;
+        const auto key=subject+(known?"/id":"/unknown");
+        const bool report=current && (firing || (t>=crew.nextReport && (key!=crew.announced || t>=crew.nextUpdate)));
+        if (!status && !report) return;
+        const auto net=NetFor(s,sky);
+        const bool nato=!s.Own() && c.data->faction.id=="nato";
+        if (status) {
+            const bool held=crew.handoff.Busy(t);
+            const bool judy=nato && current && subject==mind.subject && mind.owner==PilotTask::Investigate;
+            const std::string title=!busy?"Pilot · Disengaged":held?"Pilot · Status":
+                judy?"Pilot · Judy":"Pilot · Committed";
+            const auto line=std::string(PilotLabel(mind.state))+" · "+TaskLabel(mind.owner);
+            const bool heard=PilotVoice(s,c,h,net.post,net.station,title,line);
+            crew.handoff.Sent(t,net.post,heard);
+            if (heard && (!held || !busy))
+                PilotVoice(s,c,h,net.post,net.station,"GCI · Roger",busy?"Holding vectors · warnings only":
+                    mind.state==PilotState::Recover?"Recovery copied":"Resuming control",true);
+        }
+        if (!report) return;
+        const auto& fix=it->second;
+        const Vec3 point{1000.*std::round(fix.point.x/1000.),1000.*std::round(fix.point.y/1000.),
+                         500.*std::round(fix.point.z/500.)};
+        const FlightCue cue{subject,s.key,point,fix.seen,fix.raid};
+        const std::string kind=nato?(known?"Bandit":"Bogey"):(known?"Enemy aircraft":"Unknown aircraft");
+        const std::string title=firing?"Pilot · "+crew.launch:key==crew.announced?"Pilot · Contact update":"Pilot · "+kind;
+        const auto line=firing?crew.roundDetail:kind+" · "+RelativeCall(s,fix.point)+" · "+VoiceGrid(point)+" · "+fix.source+" · age "+
+            std::to_string(std::lround(cue.Age(h)))+" s · "+PilotLabel(mind.state);
+        if (firing && net.post.empty() && net.peers.empty() && c.review)
+            c.review->AirDecision(h,s.key,s.pos,title,line+" · no receiver");
+        crew.launch.clear();
+        crew.announced=key;crew.nextReport=t+8.;crew.nextUpdate=t+25.;
+        if (PilotVoice(s,c,h,net.post,net.station,title,line)) PostContact(s,c,h,net,cue,known);
+        for (auto* peer:net.peers) {
+            if (!PilotVoice(s,c,h,peer->key,peer->pos,title,line)) continue;
+            peer->crew->inbox.Consider(cue,peer->pos,h,peer->crew->target);
+            if (c.review) c.review->AirWarning(h,peer->key,subject,point,fix.seen,s.key,!s.Own());
+        }
+    }
+    void WitnessLosses(std::map<std::string,Contact>& sky,ResolveContext& c,double h) {
+        for (const auto& lost:sky) {
+            const auto& t=lost.second;
+            if (!t.dead) continue;
+            for (auto& item:sky) {
+                auto& s=item.second;
+                if (s.dead || s.uncrewed || s.pos.z<50.) continue;
+                const bool friendly=SameElement(s,t);
+                const auto fix=s.crew->tracks.find(t.key);
+                if (!friendly && (fix==s.crew->tracks.end() || (h-fix->second.seen)*3600.>5.)) continue;
+                const double chance=AirGlimpse((t.pos-s.pos).Length(),9500.*visibility_*AirContrast(s.pos,t.pos),true);
+                if (Roll(s.key+t.key,76)>=chance*(.4+.6*s.pilot.skill) ||
+                    (terrain_ && !terrain_->LineOfSight(s.pos,s.pos.z,t.pos,t.pos.z))) continue;
+                const auto net=NetFor(s,sky);
+                const bool id=!friendly && (h-fix->second.id)*3600.<=20.;
+                const std::string title=friendly?"Pilot · Friendly down":!id?"Pilot · Aircraft down":
+                    !s.Own() && c.data->faction.id=="nato"?"Pilot · Splash":"Pilot · Enemy down";
+                const auto line=std::string("Observed · ")+(friendly?t.key+" · ":"")+RelativeCall(s,t.pos)+" · "+VoiceGrid(t.pos);
+                const auto dropped=[&](Contact& who) {
+                    if (friendly) return;
+                    who.crew->downContact=t.key;who.crew->dropBefore=h;
+                    if (c.review) c.review->ReportedDown(h,who.key,t.key);
+                };
+                dropped(s);
+                if (PilotVoice(s,c,h,net.post,net.station,title,line) && id) {
+                    if (c.review) c.review->ReportedDown(h,net.post,t.key);
+                    voice_.StandDown(net.post,t.key,h);
+                    board_.StandDown(net.post,t.key,h);
+                }
+                for (auto* peer:net.peers)
+                    if (PilotVoice(s,c,h,peer->key,peer->pos,title,line)) dropped(*peer);
+            }
+        }
+    }

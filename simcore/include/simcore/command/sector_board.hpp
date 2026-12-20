@@ -141,6 +141,19 @@ public:
         report.sigma=service.error_m;
         return report;
     }
+    // A copied visual loss report can retire a specific older track only.
+    // The package and other posts may still have independent contacts.
+    void StandDown(const std::string& post,const std::string& subject,double h) {
+        if (subject.empty()) return;
+        const auto matches=[&](const SectorReport& r) {
+            return r.controller==post && r.subject==subject && r.observed<=h;
+        };
+        pending_.erase(std::remove_if(pending_.begin(),pending_.end(),matches),pending_.end());
+        for (auto* records:{&board_,&guidance_}) for (auto it=records->begin();it!=records->end();) {
+            if (matches(it->second)) it=records->erase(it);
+            else ++it;
+        }
+    }
     void Send(const SectorReport& report) {
         if (report.raid>=0 && !report.controller.empty()) pending_.push_back(report);
     }

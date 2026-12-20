@@ -103,7 +103,7 @@ private:
                     if (loss.slot) {
                         result="Destroyed";t.dead=true;++fl.lost;
                         loss.by=site.id;loss.mount=shot.source;loss.when_h=h;loss.where=t.pos;
-                        loss.captured=Roll(t.key,62)<.5;loss.officer=fl.officer>=0 && t.slot==1;
+                        loss.captured=!t.uncrewed && Roll(t.key,62)<.5;loss.officer=!t.uncrewed && fl.officer>=0 && t.slot==1;
                         out.losses.push_back(loss);
                         t.run->events.push_back({AirEvent::Kind::Loss,h,loss.flight,site.id,t.pos,fl.count-fl.lost});
                         if (c.review) c.review->AirCasualty(*t.package,loss);

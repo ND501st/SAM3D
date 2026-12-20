@@ -805,6 +805,11 @@ public:
     void AirDecision(double h,const std::string& flight,const Vec3& at,const std::string& decision,const std::string& detail) override {
         Event(h,"sorties",flight,decision,detail,{},&at);
     }
+    void ReportedDown(double h,const std::string& observer,const std::string& subject) override {
+        if (closed_) return;
+        const auto key="aircall/"+observer+"/"+subject;
+        if (air_expiry_.erase(key)) Lose(h,key);
+    }
     void AirWarning(double h,const std::string& observer,const std::string& subject,const Vec3& point,
                     double observed,const std::string& source,bool enemy) override {
         if (closed_) return;

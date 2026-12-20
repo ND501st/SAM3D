@@ -61,6 +61,7 @@ struct ReviewObserver {
     virtual void AirDecision(double,const std::string&,const Vec3&,const std::string&,const std::string&) {}
     virtual void VehicleChanged(const groundwar::GroundWar&,const std::string&,double) {}
     virtual void SupportImpact(double,const std::string&,const std::string&,const Vec3&,bool) {}
+    virtual void ReportedDown(double,const std::string&,const std::string&) {}
     virtual void AirWarning(double,const std::string&,const std::string&,const Vec3&,double,const std::string&,bool) {}
     virtual void AirTrail(double,const std::string&,const std::string&,const Vec3&,bool) {}
     virtual void AirSearch(double,const std::string&,const std::string&,const Vec3&,bool) {}
@@ -1103,7 +1104,9 @@ private:
         if (fl.role == FlightRole::Missile || fl.role == FlightRole::Decoy || fl.role == FlightRole::Jammer || fl.role == FlightRole::Awacs ||
             fl.role == FlightRole::Tanker || fl.role == FlightRole::Elint)
             return;
-        const int alive = fl.count - fl.lost;
+        int alive = fl.count - fl.lost;
+        if (d.pilot_mode==2) for (int slot:fl.withdrawn)
+            if (fl.members.empty()?slot>fl.lost:fl.members[static_cast<std::size_t>(slot-1)]!=2) --alive;
         if (alive <= 0) return;
         // A leg through a played raid's circle at its time was the session's (opportunity_session.hpp).
         if (c.played_radius_m > 0.0 && SegmentDistance2d(c.played_centre, r0.pos, r1.pos) < c.played_radius_m && r1.t_h >= c.played_from_h &&

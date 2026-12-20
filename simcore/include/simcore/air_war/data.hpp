@@ -3342,6 +3342,7 @@ struct AirWarData {
     bool routine_relief = true;
     bool adaptive_tasking = true; // new plans use officer-specific time windows and patrol assignments
     bool recurrent_air = true;
+    int pilot_mode = 2; // 0 replays old navigation, 1 evaluates alongside it, 2 controls the aircraft
     bool fighter_coordination = true;  // home vectors and pair support, saved with the revised fighter roster
     bool reactive_flights = true;
     bool dispersed_fleets = true;

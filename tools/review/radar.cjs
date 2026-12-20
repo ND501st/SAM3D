@@ -61,6 +61,56 @@ const {pathToFileURL}=require('node:url');
            if(!$('summary').querySelector('.readiness')?.textContent.includes(choice[5]))
              throw Error('Missing fighter decision '+choice[3]);
          }
+         if(recording.pilotStates?.size){
+           const drones=[...recording.objects.values()].filter(o=>o.slot&&o.name.endsWith(' · bqm74'));
+           for(const drone of drones){
+             if(recording.pilotStates.has(drone.id)||recording.activity.get(drone.id)?.some(e=>isAirCall(e)))
+               throw Error('Uncrewed decoy using a radio '+drone.id);
+           }
+           const call=log.events.find(e=>e[2]==='radio'&&e[4].startsWith('Pilot · ')&&
+             e[3].includes('/member/')&&recording.observers.has(e[6])&&e[6].startsWith('post/'));
+           if(!call)throw Error('No airborne pilot uplink');
+           seek(call[1],true);inspect(call[3],null,false);drawMap();
+           const pilot=recording.objects.get(call[3]);
+           const decision=pilotAt(pilot);
+           const panel=()=>$('summary').querySelector('.pilotState');
+           if(!decision||!panel()?.textContent.includes(call[4]))throw Error('Pilot radio missing '+call[3]);
+           panel().open=true;
+           seek(call[1]-1,true);
+           if(panel()?.textContent.includes(call[4]))throw Error('Pilot call shown before it happened');
+           seek(call[1],true);
+           if(!panel()?.open)throw Error('Pilot fold lost during replay');
+           disabled.add('log/radio');seek(call[1]+1,true);
+           if(panel()?.textContent.includes(call[4]))throw Error('Radio filter ignored');
+           disabled.delete('log/radio');
+           changeView(call[6]);seek(call[1],true);
+           if(pilotAt(pilot)||panel())throw Error('Objective decisions in controller picture');
+           const copy=log.events.find(e=>e[1]===call[1]&&e[4]==='Received · '+call[4]);
+           if(!copy||copy[7]!=null||copy[11])throw Error('Missing controller copy or precise coordinates leaked');
+           const missed=recording.events.find(e=>e[6]===call[6]&&e[4].startsWith('No copy · Pilot · '));
+           if(missed&&log.events.some(e=>e[1]===missed[1]&&e[5].includes(missed[3])&&
+               e[4]==='Received · '+missed[4].slice(10)))throw Error('Unheard report in controller picture');
+           changeView('');
+           const smoke=log.events.find(e=>e[4]==='Pilot · Smoke in the air'&&e[6].includes('/member/'));
+           if(smoke){
+             seek(smoke[1],true);inspect(smoke[6],null,false);drawMap();
+             const bearing=smoke[5].split(' · ')[0];
+             if(!bearing.includes("o'clock")||!activities(log.objects.get(smoke[6])).includes(smoke))
+               throw Error('Missing directional launch call');
+             changeView(smoke[6]);
+             const delivered=log.events.find(e=>e[1]===smoke[1]&&e[4]==='Received · '+smoke[4]&&e[5].includes(bearing));
+             if(!delivered||delivered[7]!=null)throw Error('Missing addressed smoke call or coordinate leak');
+             changeView('');
+           }
+           const drop=log.events.find(e=>e[4]==='Payload jettisoned'&&e[3].includes('/member/'));
+           if(drop){
+             seek(drop[1],true);inspect(drop[3],null,false);
+             const empty=()=>$('summary').querySelector('.selectedTail')?.textContent.includes('Load jettisoned');
+             if(!empty())throw Error('Dropped load still present');
+             seek(drop[1]-1,true);
+             if(empty())throw Error('Future jettison');
+           }
+         }
          if(recording.fingerprint==='02f5bf25'){
            const inspectAt=(id,t)=>{seek(t,true);inspect(id,null,false);drawMap()};
            const cards=()=>[...$('summary').querySelectorAll('.airCard')];

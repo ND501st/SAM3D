@@ -607,6 +607,7 @@ SC_TEST("routes (B2): a save made before B2 replays to the bit with the old shap
     SC_EXPECT(!c.Data().adaptive_tasking);
     std::printf("    replay: journal %zu, fnv %llu, packages %zu\n", c.Journal().size(), static_cast<unsigned long long>(JournalFnv(c)), c.Packages().size());
     SC_EXPECT(c.Journal().size() == 166);
+    SC_EXPECT(c.Data().pilot_mode==0);
     SC_EXPECT(JournalFnv(c) == 1237021880008991889ull);
     SC_EXPECT(c.Packages().size() == 57);
     {

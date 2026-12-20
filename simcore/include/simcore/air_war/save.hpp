@@ -564,6 +564,7 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
     Put(root, "weather_mode", Num(c.Data().tuning.Get("weather.mode")));
     Put(root,"routine_relief",Num(c.Data().routine_relief?1:0));
     Put(root,"adaptive_tasking",Num(c.Data().adaptive_tasking?1:0));
+    Put(root,"pilot_mode",Num(c.Data().pilot_mode));
     Put(root,"fighter_coordination",Num(c.Data().fighter_coordination?1:0));
     Put(root,"recurrent_air",Num(c.Data().recurrent_air?1:0));
     Put(root, "reactive_flights", Num(c.Data().reactive_flights ? 1 : 0));
@@ -944,6 +945,12 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
     data.routine_relief=r.Number(root,"routine_relief",0.)>0.;
     data.adaptive_tasking=r.Number(root,"adaptive_tasking",0.)>0.;
     data.recurrent_air=r.Number(root,"recurrent_air",0.)>0.;
+    const double pilot_mode=r.Number(root,"pilot_mode",0.);
+    if (!r.error.empty() || (pilot_mode!=0. && pilot_mode!=1. && pilot_mode!=2.)) {
+        if (error) *error="Invalid pilot decision mode";
+        return false;
+    }
+    data.pilot_mode=static_cast<int>(pilot_mode);
     data.fighter_coordination=r.Number(root,"fighter_coordination",0.)>0.;
     // Legacy campaigns replay from the original pool and eligible escort types.
     if (!data.fighter_coordination && data.faction.id=="nato") {

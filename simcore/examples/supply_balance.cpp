@@ -1,5 +1,5 @@
 // Offline balance runs. The opponent and the crew never receive this view of the war.
-// supply_balance [data directory] [rebels|neutral|warsaw_pact|nato] [days 1..14] [seed] [recording.samlog] [--legacy-parking] [--coarse-review]
+// supply_balance [data directory] [rebels|neutral|warsaw_pact|nato] [days 1..14] [seed] [recording.samlog] [--legacy-parking] [--coarse-review] [--shadow-pilots|--legacy-pilots]
 #include <charconv>
 #include <cstdio>
 #include <cstring>
@@ -53,6 +53,9 @@ bool Report(const AirCampaign& war) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    const bool shadow_pilots=argc>1 && !std::strcmp(argv[argc-1],"--shadow-pilots");
+    const bool legacy_pilots=argc>1 && !std::strcmp(argv[argc-1],"--legacy-pilots");
+    if (shadow_pilots || legacy_pilots) --argc;
     const bool coarse = argc > 1 && !std::strcmp(argv[argc-1],"--coarse-review");
     if (coarse) --argc;
     const bool legacy = argc > 1 && !std::strcmp(argv[argc - 1], "--legacy-parking");
@@ -72,6 +75,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return 1;
     }
+    if (shadow_pilots || legacy_pilots) d.pilot_mode=shadow_pilots?1:0;
     if (legacy) d.tuning.values["logistics.parking_mode"] = 0.0;
     d.continuous_duty = !legacy;
     d.tuning.values["ground.mode"] = 1.0;

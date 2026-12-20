@@ -3,6 +3,7 @@
 #pragma once
 #include "simcore/air_war/resolve.hpp"
 #include "simcore/air_war/flight_picture.hpp"
+#include "simcore/air_war/pilot_intent.hpp"
 #include <tuple>
 #include "simcore/air_war/combat_motion.hpp"
 #include "simcore/air_war/unit_moves.hpp"
@@ -218,7 +219,7 @@ class CampaignFlights {
         std::string last;
     };
     FlightVoice voice_;
-    std::map<std::string,FlightCue> guard_cues_,relief_orders_;
+    std::map<std::string,FlightCue> pilot_reports_,guard_cues_,relief_orders_;
     std::map<std::string,double> relief_until_;
     // History belongs to the receiving flight. An undelivered call cannot
     // contribute a velocity estimate, even when another flight copied it.
@@ -269,7 +270,7 @@ class CampaignFlights {
     void Transmit(ReviewObserver* sink,command::AirGroundMessage m) const {
         if (!sink) return;
         const bool voice=perception_ && m.origin.z+m.destination.z>0. &&
-            (m.title=="Voice · vector" || m.title.find("Flight net")==0 || m.title=="Ground control warning" || m.title.find("Flight lead · ")==0);
+            (m.title.find("Pilot · ")==0 || m.title.find("GCI · ")==0 || m.title=="Voice · vector" || m.title.find("Flight net")==0 || m.title=="Ground control warning" || m.title.find("Flight lead · ")==0);
         if (voice) {
             Vec3 tx=m.origin;
             if (tx.z<=0.) tx.z=25.;
@@ -600,6 +601,7 @@ class CampaignFlights {
             for (const auto& item:active_) {
                 const auto& f=item.second;
                 if (f.task!=Task::Patrol || (f.phase!=Phase::Hold && f.phase!=Phase::Out)) continue;
+                if (ControlBusy(Tail(item.first),h)) continue;
                 if (f.raid==report.first) {start=f.started;break;}
                 const double distance=Dist2d(f.pos,VectorPoint(report.second,f.pos,h,rear.fleet_[item.first]));
                 if (f.raid<0 && distance<nearest) {nearest=distance;start=f.started;}
@@ -610,6 +612,7 @@ class CampaignFlights {
             for (auto& item:active_) {
                 auto& f=item.second;
                 if (f.task!=Task::Patrol || f.started!=start || f.phase==Phase::Home || f.phase==Phase::Combat) continue;
+                if (ControlBusy(Tail(item.first),h)) continue;
                 const bool first=f.raid<0;
                 if (reactive_ && (h-f.local_h<45./3600. || f.pursuit.Fresh(h))) continue;
                 if (network_ && !first && report.second.observed<=f.last_observed) continue;
@@ -873,6 +876,8 @@ public:
         const double doctrine=doc?doc->skill:.5;
         for (const auto fi:run.order) {
             auto& fl=p.flights[fi];
+            const auto* model=d.faction.Aircraft(fl.aircraft);
+            if (d.pilot_mode==2 && model && model->drone) continue;
             if (!fl.ActingLead() || fl.aborted || run.fight_home[fi] || fl.lost>=fl.count || fl.role==FlightRole::Missile ||
                 run.FlightDone(p,fi) || fl.route.empty() || h<fl.route.front().t_h || h>=fl.route.back().t_h) continue;
             double agl=0.;
@@ -969,6 +974,7 @@ public:
                 continue;
             }
             const bool changed=previous!=best.subject;
+            if (d.pilot_mode) pilot_reports_[id]=best;
             run.priority_contact[fi]=best.subject;
             run.warned_until[fi]=h+60./3600.;
             const auto* type=d.faction.Aircraft(fl.aircraft);
@@ -1021,6 +1027,9 @@ public:
                     continue;
                 }
             }
+            // Information still reaches the flight during a handoff. An
+            // acknowledged busy lead cannot be given a new routine diversion.
+            if (leadPilot!=crews_.end() && leadPilot->second.handoff.Busy(h*3600.)) continue;
             if (type && (h>=run.next_turn[fi] || (urgent && changed)) && range<(investigate?24000.:9000.) &&
                 h>fl.route[run.next_leg[fi]].t_h && fl.route[run.next_leg[fi]+1].t_h>h+3./3600.) {
                 const auto delta=contact-at;
@@ -1173,7 +1182,7 @@ public:
         }
         const bool focused=f.pursuit.Fresh(h) && f.pursuit.subject==cue.subject;
         if (!direct) {
-            if (f.pursuit.Fresh(h) || f.phase==Phase::Combat || range>45000. ||
+            if (ControlBusy(self,h) || f.pursuit.Fresh(h) || f.phase==Phase::Combat || range>45000. ||
                 (f.raid>=0 && f.raid!=cue.raid && h-f.last_plot<60./3600.)) {
                 note("Monitor","Keep current assignment");return;
             }
@@ -1212,6 +1221,8 @@ public:
             const auto& package=packages[static_cast<std::size_t>(group.package)];
             for (auto fi:group.run.order) {
                 const auto& fl=package.flights[fi];
+                const auto* model=d.faction.Aircraft(fl.aircraft);
+                if (d.pilot_mode==2 && model && model->drone) continue;
                 if (fl.aborted || fl.lost>=fl.count || fl.role==FlightRole::Missile || fl.route.empty() ||
                     h<fl.route.front().t_h || h>=fl.route.back().t_h || group.run.FlightDone(package,fi)) continue;
                 double z=0.;
@@ -1344,6 +1355,7 @@ public:
             if (!sink) return;
             sink->SectorContact(h,r,r.controller,"Board update");
             sink->SectorContact(h,r,"","Warning report");
+            if (r.source.find("tail/")==0) return; // pilot call was already recorded
             Call(sink,h,r.source,r.sensor,r.controller,r.post,r.manual?"Manual board · report":"Automated plot · report",
                  Track(r)+" · received after "+std::to_string(std::lround((h-r.observed)*3600.))+" s");
         });

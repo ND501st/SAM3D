@@ -66,6 +66,7 @@ class FlightVoice {
         VoiceStation origin;
         FlightCue cue;
         int sent;
+        std::string pilotFlight{};
     };
     std::vector<Call> pending_;
     std::map<std::string,int> next_;
@@ -81,6 +82,28 @@ public:
         next_[key]=tick+3;
         pending_.push_back({id,{},node->second,cue,tick});
         return true;
+    }
+    // Only a copied first-hand report may enter this controller's queue.
+    // Keep the observing pilot and original fix time through the downlink.
+    bool Accept(int tick,const std::string& post,const FlightCue& report,const std::string& flight) {
+        const auto node=nodes.find(post);
+        if (node==nodes.end() || node->second.reach<=0. || report.source.empty() ||
+            report.local || report.subject.empty() || report.trail || report.identified || report.visual) return false;
+        const auto sender=nodes.find(flight);
+        if (sender==nodes.end() || sender->second.enemy!=node->second.enemy) return false;
+        const auto key=post+"/"+report.subject;
+        if (next_[key]>tick) return false;
+        next_[key]=tick+3;
+        pending_.push_back({report.source,post,sender->second,report,tick,flight});
+        return true;
+    }
+    // A reported loss cancels only older queued warnings for this exact
+    // track at the addressed post. No package-wide or global kill credit.
+    void StandDown(const std::string& post,const std::string& subject,double when) {
+        pending_.erase(std::remove_if(pending_.begin(),pending_.end(),[&](const Call& call) {
+            return (call.via.empty()?call.from:call.via)==post &&
+                call.cue.subject==subject && call.cue.observed<=when && !call.cue.relief;
+        }),pending_.end());
     }
     // One tick to copy a direct call, two via control. A relay cannot
     // rebroadcast a warning as its own sighting or refresh its age.
@@ -124,12 +147,12 @@ public:
                 const auto& rx=entry.second;
                 if (rx.enemy!=origin.enemy || to==tx || to==item.from || rx.reach>0.) continue;
                 if (origin.reach>0.) {
-                    if (!origin.Covers(rx) || (relayed && rx.net==item.origin.net)) continue;
+                    if (!origin.Covers(rx) || (relayed && (item.pilotFlight.empty()?rx.net==item.origin.net:to==item.pilotFlight))) continue;
                 } else if (rx.net!=origin.net || rx.net.empty()) continue;
                 if ((item.cue.point-rx.point).Length()>80000. || !send(to,rx,title)) continue;
                 auto cue=item.cue;
                 cue.local=cue.visual=cue.identified=false;
-                cue.source=std::string(title)+" · "+tx;
+                cue.source=std::string(title)+" · "+tx+(!item.pilotFlight.empty()?" via "+item.from:"");
                 auto& p=cue.point;
                 p={1000.*std::round(p.x/1000.),1000.*std::round(p.y/1000.),500.*std::round(p.z/500.)};
                 (cue.relief?relief:copied)[to].Consider(cue,rx.point,h,{});

@@ -25,7 +25,7 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const pad=n=>String(Math.floor(n)).padStart(2,'0');
 const faction={nato:'NATO',warsaw_pact:'Warsaw Pact',rebels:'Rebels',neutral:'Neutral',scenario:'Local action',world:'World'};
 const runNames={
-  'tactical-nato':'NATO · Flight inspector · 24 h','tactical-warsaw pact':'Warsaw Pact · Flight inspector · 24 h',
+  'tactical-nato':'NATO · Pilot radio · 24 h','tactical-warsaw pact':'Warsaw Pact · Pilot radio · 24 h',
   'radar-7-nato':'NATO · Radar · Seed 7 · Coarse','radar-7-warsaw pact':'Warsaw Pact · Radar · Seed 7 · Coarse',
   'radar-9-nato':'NATO · Radar · Seed 9 · Coarse','radar-9-warsaw pact':'Warsaw Pact · Radar · Seed 9 · Coarse',
   'radar-nato':'NATO · Radar network · 24 h','radar-warsaw pact':'Warsaw Pact · Radar network · 24 h',
@@ -213,6 +213,7 @@ function relevant(e){
   const a=log.objects.get(e[3]), b=log.objects.get(e[6]);
   for(const k of views){
     if(eventLayers[k].includes(e[2]))return true;
+    if(k==='air'&&e[2]==='radio'&&(isAirCall(e)||/^(Sent|Received) · (Pilot|GCI) · /.test(e[4])))return true;
     if(k==='signals'&&e[2]==='contacts'&&/ELINT|RWR|radio intercept/i.test(e[5]))return true;
     if(signals.has(e[2])||k==='signals')continue;
     const layers=mapLayers[k];
@@ -302,6 +303,8 @@ function dutyRole(e){
     if(e[4]==='Flight lead · visual report')return 'Visual reports';
     if(/^(Automated plot|Manual board) · report$/.test(e[4]))return 'Radar reports';
     if(/^(Voice|Command link) · vector$/.test(e[4]))return 'Ground control';
+    if(e[4].startsWith('Pilot · '))return 'Pilot calls';
+    if(e[4].startsWith('GCI · '))return 'Controller replies';
     if(e[4].startsWith('Flight lead · '))return 'Flight reports';
     if(e[4].startsWith('Air liaison · '))return 'Air liaison';
     return '';
@@ -850,6 +853,7 @@ function details(){
     el('span',title,caption(o.side));
   }
   const actions=showFlight?flightPanel(box,o,s):null;
+  if(showFlight)pilotPanel(box,o,s,open);
   const technical=showFlight?airFold(box,'data','Telemetry & condition',open):box;
   if(o)el('small',technical,[caption(o.side),caption(o.layer),o.kind===o.layer?'':o.kind].filter(Boolean).join('  /  '));
   if(s){

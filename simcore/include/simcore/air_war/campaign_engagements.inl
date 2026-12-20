@@ -4,9 +4,25 @@ private:
     struct Fix {
         double seen=-1.,id=-1.,radar=-1.,report=-1.;
         Vec3 point,velocity;
+        const char* source="Local observation";
+        int raid=-1;
     };
     struct Crew {
         std::map<std::string,Fix> tracks;
+        PilotIntent intent;
+        PilotHandoff handoff;
+        FlightCue inbox;
+        Loadout defensive;
+        bool equipped=false,clean=false;
+        double nextDispense=-1.,nextDrop=-1.,smokeUntil=-1.;
+        Vec3 smokeBearing;
+        const Vec3& Danger(double h) const {return h<smokeUntil?smokeBearing:cue;}
+        std::string announced,launch,roundDetail,launchTarget,element;
+        double nextReport=-1.,nextUpdate=-1.,dropBefore=-1.;
+        std::string downContact;
+        Vec3 decisionGoal;
+        std::string decisionAction,clearance,screenWard;
+        bool offsetActive=false,regained=false;
         std::string target,reason;
         double ready=-1.,evading=-1.,started=-1.,last=-1.;
         Vec3 pos,steer,heading,tacticVector;
@@ -23,6 +39,8 @@ private:
         SortieFuel fuel;
         bool reserve=false,winchester=false,hadMissiles=false;
         bool guarding=false;
+        double screenUntil=-1.;
+        std::string screenContact;
         Vec3 guardGoal{};
         std::string guardReason;
         Vec3 coverPoint;
@@ -45,7 +63,7 @@ private:
         PackageRun* run=nullptr;
         Crew* crew=nullptr;
         Pilot pilot;
-        bool dead=false;
+        bool dead=false,uncrewed=false;
         bool Own() const { return !package; }
     };
     struct Round {
@@ -89,8 +107,8 @@ private:
         loss.where=t.pos;
         loss.by=shot.unit;
         loss.when_h=h;
-        loss.officer=flight.officer>=0 && t.slot==1;
-        loss.captured=Roll(t.key,7)<.5;
+        loss.officer=!t.uncrewed && flight.officer>=0 && t.slot==1;
+        loss.captured=!t.uncrewed && Roll(t.key,7)<.5;
         ++flight.lost;
         out.losses.push_back(loss);
         t.run->events.push_back({AirEvent::Kind::Loss,h,loss.flight,loss.by,t.pos,flight.count-flight.lost});
@@ -186,13 +204,13 @@ private:
         std::map<std::string,const SensorDef*> transmit;
         for (const auto& entry:sky) {
             const auto& s=entry.second;
-            if (s.dead || s.pos.z<50.) continue;
+            if (s.dead || s.uncrewed || s.pos.z<50.) continue;
             auto sets=d.sensors.Of(s.fit,SensorKind::Radar,d.theatre.year,s.Own());
             if (!s.crew->quiet && !sets.empty()) transmit.emplace(s.key,sets.front());
         }
         for (auto& entry:sky) {
             auto& s=entry.second;
-            if (s.dead || s.pos.z<50.) continue;
+            if (s.dead || s.uncrewed || s.pos.z<50.) continue;
             auto& pilot=*s.crew;
             const auto* type=s.Own()?nullptr:d.faction.Aircraft(s.type);
             const auto fit=s.Own()?d.sensors.FleetReceiver(s.type,d.theatre.year):
@@ -383,6 +401,8 @@ private:
                 if (visual || (sweep && doc && doc->roe!="vid" && (doc->cooperative_id || cued))) fix.id=h;
                 if (fix.seen>=0. && h>fix.seen) fix.velocity=(t.pos-fix.point)/((h-fix.seen)*3600.);
                 fix.point=t.pos;fix.seen=h;
+                fix.raid=t.Own()?-1:t.package->id;
+                fix.source=eye?"Visual":sweep?"Radar":"IRST";
             }
             if (fix.seen<0. || (h-fix.seen)*3600.>4.01) continue;
             ShotGeometry g;
@@ -428,7 +448,31 @@ private:
             if (crew.reason!=action+detail && c.review) c.review->AirDecision(h,s.key,s.pos,action,detail);
             crew.reason=action+detail;
         };
-        if (!best) {
+        if (d.pilot_mode) ObservePilot(s,h);
+        if (d.pilot_mode==2) {
+            // The contact under investigation is independent of the instantaneous
+            // best legal shot. A short-lived opening never writes the flight goal.
+            const auto& attention=crew.intent.attention.current.subject;
+            if (crew.target!=attention) {
+                if (attention.empty()) explain("Contact faded",crew.target+" · observation expired");
+                else explain(crew.target.empty()?"Acquire":"Switch target",attention);
+                crew.target=attention;
+            }
+            crew.steer={};crew.withdrawing=!loaded;
+            crew.clearance=loaded?"No current firing solution":"Unarmed";
+            if (!attention.empty()) {
+                const auto& tracked=crew.tracks.at(attention);
+                const auto age=(h-tracked.seen)*3600.;
+                const auto distance=Dist2d(tracked.point,s.pos);
+                crew.steer=tracked.point+tracked.velocity*(age+std::min(5.,distance/500.))-s.pos;
+                if (!loaded) crew.steer=-crew.steer;
+                if (age>4.01) {
+                    explain("Reacquire",attention+" · extrapolating last fix");
+                    crew.clearance="Reacquiring";
+                }
+            }
+            if (!best) return;
+        } else if (!best) {
             if (crew.target.empty()) return;
             const auto& fix=crew.tracks.at(crew.target);
             if ((h-fix.seen)*3600.<18.) {
@@ -441,14 +485,16 @@ private:
             return;
         }
         auto& t=*best;
-        if (crew.target!=t.key) {
+        if (d.pilot_mode!=2 && crew.target!=t.key) {
             explain(crew.target.empty()?"Acquire":"Switch target",t.key+" · "+t.type);
             crew.target=t.key;
         }
-        const auto& fix=crew.tracks.at(t.key);
-        crew.steer=fix.point+fix.velocity*std::min(5.,geometry.range_m/500.)-s.pos;
-        crew.withdrawing=!loaded;
-        if (!loaded) crew.steer=-crew.steer;
+        if (d.pilot_mode!=2) {
+            const auto& fix=crew.tracks.at(t.key);
+            crew.steer=fix.point+fix.velocity*std::min(5.,geometry.range_m/500.)-s.pos;
+            crew.withdrawing=!loaded;
+            if (!loaded) crew.steer=-crew.steer;
+        } else crew.clearance=(selected==-1?"Hold · "+why:"Release")+" · "+t.key;
         if (selected==-1) {
             explain("Hold fire",t.key+" · "+why);
             return;
@@ -473,7 +519,7 @@ private:
             const bool radarWarning=IsSemiActive(m.guidance) && t.crew->warned &&
                 Dot(t.crew->cue,(s.pos-t.pos).Normalized())>.65;
             const double launchSight=visibility_*std::clamp(1.-geometry.range_m/18000.,0.,1.)*(.25+.5*t.pilot.skill);
-            if (Roll(t.key+s.key,4)<(radarWarning?.8:launchSight)) {
+            if (d.pilot_mode!=2 && Roll(t.key+s.key,4)<(radarWarning?.8:launchSight)) {
                 r.conditions.break_timing=std::clamp(geometry.range_m/(r.speed*6.),.1,1.);
                 r.conditions.target_g=ac.fight.break_g;
                 const bool dispense=!d.sensors.Of(t.type,SensorKind::Countermeasure,d.theatre.year,t.Own()).empty();
@@ -516,6 +562,13 @@ private:
         if (c.review) c.review->AirRound(h,r.number,r.source,r.target,r.weapon,r.start,t.pos,r.speed,"");
         Stores(s,load,h,c.review);
         crew.reason.clear();
+        if (d.pilot_mode==2 && selected>=0) {
+            const bool nato=!s.Own() && d.faction.id=="nato";
+            const bool semi=IsSemiActive(load.aams[static_cast<std::size_t>(selected)].first->guidance);
+            crew.launch=nato?(semi?"Fox One":"Fox Two"):(semi?"Radar missile away":"Infrared missile away");
+            crew.launchTarget=t.key;
+            crew.roundDetail=r.weapon+" · round "+std::to_string(r.number)+" · "+RelativeCall(s,crew.tracks.at(t.key).point)+" · "+VoiceGrid(crew.tracks.at(t.key).point);
+        }
         rounds_.push_back(r);
     }
     std::set<std::string> breaks_;
@@ -523,6 +576,9 @@ private:
 public:
     #include "surface_clock.inl"
     #include "escort.inl"
+    #include "pilot_orders.inl"
+    #include "pilot_radio.inl"
+    #include "pilot_smoke.inl"
 public:
     bool RoundsInFlight() const { return !surface_.empty() || !rounds_.empty() || !panels_.empty(); }
     template<class Airborne>
@@ -538,7 +594,7 @@ public:
             const auto& a=c.rear->fleet_[item.first];
             const auto key=Tail(item.first);
             auto& crew=crews_[key];
-            if (crew.started!=f.started) {crew={};crew.started=f.started;}
+            if (crew.started!=f.started) {crew={};crew.started=f.started;crew.element=f.lead;}
             crew.last=h;
             sky[key]={key,a.type,a.regiment,f.combat_fit,f.pos,f.direction,item.first,0,nullptr,nullptr,&crew,pilot(true)};
         }
@@ -580,8 +636,9 @@ public:
                     const double top=aircraft?std::max(aircraft->cruise_mps,aircraft->attack_mps):dir.HorizontalLength();
                     const double speed=std::clamp(dir.HorizontalLength(),1.,std::max(1.,top*1.15));
                     const double error=Dist2d(at,base);
-                    const bool evade=h<crew.evading;
-                    const bool tactical=!crew.tacticName.empty();
+                    const bool managed=d.pilot_mode==2;
+                    const bool evade=h<crew.evading || (managed && crew.intent.state==PilotState::Evasive);
+                    const bool tactical=managed?crew.offsetActive:!crew.tacticName.empty();
                     const bool merge=crew.steer.LengthSquared()>0. && crew.steer.Length()<9000.;
                     const bool pursuing=tactical || (crew.steer.LengthSquared()>0. && crew.steer.Length()<22000.);
                     const bool slack=remaining>12. && error<std::min(5000.,remaining*speed*.32);
@@ -594,30 +651,46 @@ public:
                         crew.reserve=true;
                         if (c.review) c.review->AirDecision(h,key,at,"Reserve","End pursuit · recover");
                     }
-                    const bool recovering=crew.reserve || crew.winchester;
+                    const bool recovering=crew.reserve || crew.winchester || crew.clean;
                     const bool guard=crew.guarding && !damaged && !fl.aborted && !recovering;
                     const bool cover=h<crew.coverUntil && !damaged && !fl.aborted && !recovering;
                     const bool fighter=d.fighter_coordination && (fl.role==FlightRole::Sweep || fl.role==FlightRole::Cap ||
                         fl.role==FlightRole::Escort) && Missiles(crew);
-                    const bool free=(cover || guard || (pursuing && (fighter || slack || tactical || merge))) && !damaged && !fl.aborted && !recovering;
+                    crew.regained=error<=std::max(600.,speed*dt);
+                    const bool free=(managed?crew.intent.Controls():cover || guard || (pursuing && (fighter || slack || tactical || merge)))
+                        && !damaged && !fl.aborted && !recovering;
                     Vec3 goal=waypoint;
                     std::string action=fl.aborted?"Recall · return ordered":"Proceed · "+leg.tag;
-                    if (cover && !evade && !merge) {
+                    if (managed && free && !evade) {
+                        goal=crew.decisionGoal;
+                        action=crew.decisionAction;
+                    } else if (!managed && cover && !evade && !merge) {
                         goal=crew.coverPoint;
                         action="Cover wingman · "+crew.coverPeer;
-                    } else if (guard && !evade && (!tactical || (fighter && crew.tactic==ApproachChoice::Support))) {
+                    } else if (!managed && guard && !evade && (!tactical || (fighter && crew.tactic==ApproachChoice::Support))) {
                         goal=crew.guardGoal;
                         action="Screen · "+crew.guardReason;
                     } else if (evade || free) {
                         Vec3 aim=evade?Vec3{-crew.heading.y,crew.heading.x,0.}*(slot%2?1.:-1.):tactical?crew.tacticVector:crew.steer;
-                        if (evade && crew.warned && Dot(aim,crew.cue)>0.) aim=-aim;
+                        if (evade && (crew.warned || h<crew.smokeUntil) && Dot(aim,crew.Danger(h))>0.) aim=-aim;
                         goal=at+aim.Normalized()*std::min(8000.,speed*12.);
                         goal.z=std::max(50.,goal.z);
                         action=evade?"Evade · warning":tactical?crew.tacticName:crew.withdrawing?"Separate · stores depleted":"Investigate · local contact";
                     } else if (error>speed*dt+450. && !fl.aborted) {
-                        action=damaged?"Rejoin · damage":pursuing?"Rejoin · scheduled fix due":"Rejoin · regain station";
+                        action=damaged?"Rejoin · damage":!managed && pursuing?"Rejoin · scheduled fix due":"Rejoin · regain station";
                     }
-                    if (slot>leadSlot && !evade && !free && !fl.aborted && !recovering) {
+                    // While rolling out of a diversion, blend towards the current
+                    // active leg. No old waypoint is pushed back into the route.
+                    const double rejoinAge=h*3600.-crew.intent.handoff;
+                    const bool easing=managed && !evade && !free && !damaged && !recovering && !fl.aborted &&
+                        crew.intent.state==PilotState::Rejoin && rejoinAge>0. && rejoinAge<10. && remaining>12.;
+                    if (easing) {
+                        const auto scale=rejoinAge/10.;
+                        const auto towards=(waypoint-at).Normalized();
+                        const auto blend=crew.heading.Normalized()*(1.-scale)+towards*scale;
+                        if (blend.LengthSquared()>.001) goal=at+blend.Normalized()*std::min(5000.,Dist2d(at,waypoint));
+                    }
+                    if (slot>leadSlot && !evade && !free && !fl.aborted && !recovering && !easing) {
                         const auto& leader=crews_.at(lead);
                         const auto drift=leader.pos-fl.MemberAt(h,leadSlot);
                         if (drift.HorizontalLength()>450. && drift.HorizontalLength()<3500. &&
@@ -629,7 +702,7 @@ public:
                     }
                     if (recovering && !evade) {
                         goal=fl.MemberPoint(fl.route.size()-1,slot);
-                        action=crew.winchester?"Recover · missiles depleted":"Recover · fuel reserve";
+                        action=crew.clean?"Recover · payload jettisoned":crew.winchester?"Recover · missiles depleted":"Recover · fuel reserve";
                         fl.withdrawn.insert(slot);
                     }
                     if (crew.nav.Changed(h,action,lead,static_cast<int>(next),goal)) {
@@ -642,9 +715,10 @@ public:
                         crew.nav.Order(c.review,h,key,action,lead,static_cast<int>(next),goal,path);
                     }
                     const double demand=Dist2d(at,goal)/(remaining+dt);
-                    const double pace=guard && !evade?std::max(speed,top):recovering || evade || free || action.find("Regroup")==0?speed:
+                    const bool screening=managed?free && crew.intent.owner==PilotTask::Screen:guard;
+                    const double pace=screening && !evade?std::max(speed,top):recovering || evade || free || action.find("Regroup")==0?speed:
                         std::clamp(demand,.8*speed,(damaged?1.05:1.32)*speed);
-                    const bool manoeuvring=crew.last>=0. && (evade || cover || (free && (merge || tactical)));
+                    const bool manoeuvring=crew.last>=0. && (evade || (managed?free:cover || (free && (merge || tactical))));
                     if (!manoeuvring) crew.motion.active=false;
                     else if (!crew.motion.active) crew.motion.Configure(fl.aircraft,aircraft);
                     const auto pos=crew.last<0.?base:manoeuvring?
@@ -659,46 +733,58 @@ public:
                     fl.flown[slot].emplace_back(h,pos);
                     crew.pos=pos;crew.last=h;crew.heading=nose;
                     if (c.review) c.review->AirMotion(h,key,pos,nose,crew.fuel.left_kg,crew.fuel.capacity_kg);
-                    sky[key]={key,fl.aircraft,fl.callsign,fl.aircraft,pos,nose,fi,slot,&p,&run,&crew,pl};
+                    // A drone remains a target following its filed flight, without
+                    // generating pilot decisions, observations or radio traffic.
+                    sky[key]={key,fl.aircraft,fl.callsign,fl.aircraft,pos,nose,fi,slot,&p,&run,&crew,pl,
+                              false,d.pilot_mode==2 && aircraft && aircraft->drone};
                 }
             }
         }
         Travel(sky,groups,packages,c,h);
+        const auto lastSurface=surface_serial_;
         Surface(sky,c,h);
         // Cruise tracks have no pilot, radio, onboard search or combat load.
         for (auto it=sky.begin();it!=sky.end();) {
             if (!it->second.crew) it=sky.erase(it); else ++it;
         }
+        if (d.pilot_mode==2) WitnessLosses(sky,c,h);
         Listen(sky,c,h);
         breaks_.clear();
         for (auto& item:sky) {
             auto& s=item.second;
+            if (s.uncrewed) continue;
             AntiRadar(s,c,h);
             if (!s.dead && s.pos.z>=50.) Assess(s,sky,c,h);
         }
-        for (auto& entry:sky) if (!entry.second.dead) Tactics(entry.second,c,h);
+        if (d.pilot_mode==2) LaunchWarnings(sky,c,h,lastSurface);
+        for (auto& entry:sky) if (!entry.second.dead && !entry.second.uncrewed) Tactics(entry.second,c,h);
         EscortOrders(sky,c,h);
         for (auto& item:sky) {
             auto& s=item.second;
-            if (s.dead) continue;
+            if (s.dead || s.uncrewed) continue;
             auto& crew=*s.crew;
-            if (breaks_.count(s.key)) crew.evading=h+8./3600.;
+            if (breaks_.count(s.key)) crew.evading=std::max(crew.evading,h+8./3600.);
+            if (d.pilot_mode) DecidePilot(s,c,h);
             if (!s.Own()) continue;
             auto& f=active_.at(s.index);
             if (f.phase==Phase::Home && h>=crew.evading) continue;
+            const bool managed=d.pilot_mode==2;
             const bool tactical=!crew.tacticName.empty();
-            const bool pursuit=f.task==Task::Patrol && (tactical || (crew.steer.LengthSquared()>0. && crew.steer.Length()<22000.))
+            const bool pursuit=managed?crew.intent.Controls() && InHome(crew.decisionGoal):f.task==Task::Patrol && (tactical || (crew.steer.LengthSquared()>0. && crew.steer.Length()<22000.))
                 && InHome(s.pos) && InHome(s.pos+(tactical?crew.tacticVector:crew.steer));
             if (h<crew.evading || pursuit) {
-                auto aim=h<crew.evading?Vec3{-s.nose.y,s.nose.x,0.}:crew.tacticName.empty()?crew.steer:crew.tacticVector;
-                if (h<crew.evading && crew.warned && Dot(aim,crew.cue)>0.) aim=-aim;
-                f.evading=h<crew.evading || crew.withdrawing;
-                f.manoeuvre=f.evading?"":crew.tacticName;
+                auto aim=h<crew.evading?Vec3{-s.nose.y,s.nose.x,0.}:managed?crew.decisionGoal-s.pos:crew.tacticName.empty()?crew.steer:crew.tacticVector;
+                if (h<crew.evading && (crew.warned || h<crew.smokeUntil) && Dot(aim,crew.Danger(h))>0.) aim=-aim;
+                f.evading=h<crew.evading || (managed?crew.intent.owner==PilotTask::Avoid:crew.withdrawing);
+                f.manoeuvre=f.evading?"":managed?crew.decisionAction:crew.tacticName;
                 f.dodge=aim.Normalized();
                 f.dodge.z=std::clamp(aim.z/2000.,-.32,.32);
                 f.dodge_until=h+(step/slices)/3600.;
             }
         }
+        // All pilots decide against the same snapshot before new calls arrive.
+        if (d.pilot_mode==2) for (auto& item:sky)
+            if (!item.second.dead && !item.second.uncrewed && item.second.pos.z>=50.) PilotCalls(item.second,sky,c,h);
         if (CommandScan()) for (auto it=crews_.begin();it!=crews_.end();) {
             if (h-it->second.last>120./3600.) it=crews_.erase(it);
             else ++it;

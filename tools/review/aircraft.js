@@ -162,11 +162,15 @@ function loadChips(node,o,s,flight,start){
       else if(part)chip('gun',part.replace(/^gun /,'Gun '),part==='gun 0 s');
     }
   }
+  const drops=(recording.airDrops.get(o.id)||[]).filter(e=>e[1]>=start&&e[1]<=now);
+  const dropped=drops.some(e=>e[4]==='Payload jettisoned');
+  if(drops.some(e=>e[4]==='Tanks jettisoned'))chip('fuel','Tanks off',true);
+  if(dropped)chip('bomb','Load jettisoned',true);
   const launch=recording.airDepartures.get(flight.id);
   if(active&&launch&&launch[1]<=now){
     const payload=launch[5].match(/([\w-]+) × (\d+) each/);
     const release=recording.airReleases.get(flight.id);
-    if(payload){
+    if(payload&&!dropped){
       const away=release&&release[1]<=now;
       chip('bomb',payload[1].replaceAll('_',' ').toUpperCase()+(away?' released':' ×'+payload[2]),away);
     }
@@ -198,6 +202,61 @@ function fuelGauge(node,data){
 }
 function airLabel(label){
   return label.replaceAll('_',' ').replace(/\b(mig|f|su|rf|an|mi|a|l|ef|kc|rc|e)(?=\d)/ig,'$1-').toUpperCase();
+}
+// Decisions are objective recorded events. Never infer an intent from geometry
+// or carry an old state across a sortie boundary on a persistent tail.
+function pilotAt(member){
+  if(knownView()||!isOn('log/sorties'))return;
+  const rows=recording.pilotStates?.get(member.id);
+  const e=rows?.[upper(rows,now)-1];
+  if(e&&e[1]>=(sortieRow(member)?.[1]??-Infinity))return e;
+}
+function pilotText(text){
+  return text.replace(/raid\/\d+\/\d+(?:\/member\/\d+)?|tail\/\d+/g,id=>airLabel(name(id)));
+}
+function pilotPanel(box,o,s,open){
+  if(!isOn('log/sorties')||knownView()||!airborne(o,s))return;
+  const member=log.objects.get(s.leadId)||o;
+  const e=pilotAt(member);
+  if(!e)return;
+  const [headline,...lines]=e[5].split('\n');
+  const state=headline.split(' · ')[0];
+  const fold=airFold(box,'pilot',pilotText(headline),open);
+  fold.classList.add('pilotState');fold.dataset.state=state;
+  const summary=fold.querySelector('summary');
+  const seconds=Math.floor((now-e[1])/1000);
+  const age=seconds<60?seconds+'s':Math.floor(seconds/60)+'m '+seconds%60+'s';
+  el('span',summary,age);
+  if(e[4]==='Pilot proposal')el('small',fold,'Observation mode · proposed only');
+  if(member!==o)el('small',fold,'Lead · '+airLabel(member.name));
+  el('div',fold,pilotText(lines.shift()||''));
+  for(const line of lines)el('small',fold,pilotText(line));
+  const history=recording.airClearance.get(member.id)||[],last=history[upper(history,now)-1];
+  if(last&&last[1]>=e[1]&&isOn('log/'+last[2]))
+    button(fold,clock(last[1])+' · '+pilotText(last[4]+(['Hold fire','Defensive break'].includes(last[4])?' · '+last[5]:'')),()=>showEvent(last));
+  const stores=recording.airDrops.get(member.id)||[];
+  for(const item of stores)if(item[1]<=now&&item[1]>=(sortieRow(member)?.[1]??-Infinity))
+    button(fold,clock(item[1])+' · '+item[4]+' · '+item[5],()=>showEvent(item));
+  if(isOn('log/radio')&&isOn('radio')){
+    const calls=recording.activity.get(member.id)||[],start=sortieRow(member)?.[1]??-Infinity;
+    let shown=0;
+    const spoken=new Set();
+    for(let i=upper(calls,now)-1;i>=0&&shown<3&&calls[i][1]>=start;i--){
+      const call=calls[i];
+      if(!isAirCall(call))continue;
+      const incoming=call[6]===member.id;
+      const key=call[1]+'|'+call[3]+'|'+call[4];
+      if(spoken.has(key))continue;
+      spoken.add(key);
+      const peer=incoming?call[3]:call[6];
+      const clockFace=call[5].match(/my [0-9]+ o'clock (?:low|level|high)/)?.[0];
+      const label=call[4]+(incoming?' ← ':' → ')+airLabel(name(peer));
+      const link=button(fold,clock(call[1])+' · '+label+(clockFace?' · '+clockFace:''),()=>showEvent(call));
+      link.title=call[5];
+      shown++;
+    }
+  }
+  button(fold,'Decision at '+clock(e[1]),()=>showEvent(e));
 }
 function flightPanel(box,o,s){
   const parent=o.slot?log.objects.get(o.parent):o;
@@ -256,6 +315,11 @@ function flightPanel(box,o,s){
     el('strong',row,airLabel(m.name.split(' · ')[0])+(own?' #'+m.id.split('/').at(-1):''));
     const status=dead?'Lost'+(at[8].includes('Crew captured')?' · crew captured':''):at[6]==='Exited'&&at[8]==='Damaged'?'Exited damaged':at[6];
     el('span',row,status,dead?'casualty':status.includes('Damaged')?'wounded':'');
+    const state=live&&pilotAt(m);
+    if(state&&m.id!==selected){
+      const label=state[5].split(' · ')[0].split('\n')[0];
+      if(label!=='Mission'&&status==='Airborne')row.children[1].textContent=label;
+    }
     if(live)el('b',row,Math.round(at[5]).toLocaleString('en-US')+' m');
     if(!dead&&!inactive(at)){
       fuelGauge(card,airFuel(m,at,parent));
@@ -373,10 +437,12 @@ function indexAircraft(raw){
     }
   }
   raw.mountActions=new Map();
-  raw.airManoeuvres=new Map();raw.airStores=new Map();raw.airOrders=new Map();raw.airClearance=new Map();
+  raw.airDrops=new Map();raw.pilotStates=new Map();raw.airManoeuvres=new Map();raw.airStores=new Map();raw.airOrders=new Map();raw.airClearance=new Map();
   for(const e of raw.events){
     if(e[2]==='sorties'){
       if(/^raid\/\d+\/\d+$/.test(e[3])&&/ × \d+$/.test(e[4]))raw.airDepartures.set(e[3],e);
+      if(e[4]==='Pilot state'||e[4]==='Pilot proposal')addTo(raw.pilotStates,e[3],e);
+      if(e[4]==='Payload jettisoned'||e[4]==='Tanks jettisoned')addTo(raw.airDrops,e[3],e);
       if(e[4]==='Fighter manoeuvre')addTo(raw.airManoeuvres,e[3],e);
       if(e[4]==='Air weapons remaining')addTo(raw.airStores,e[3],e);
       if(['Screen package','End screen','Accept escort relief','Request escort relief','Return to base'].includes(e[4]))addTo(raw.airOrders,e[3],e);
@@ -584,19 +650,23 @@ function crewEvidence(o,air=false){
   return observations;
 }
 function isAirCall(e){
-  return e[2]==='radio'&&/^(No copy · )?(Flight net|Ground control warning|AWACS warning|Flight lead · air report)$/.test(e[4]);
+  return e[2]==='radio'&&/^(No copy · )?(Flight net|Ground control warning|AWACS warning|Flight lead · air report|(?:Pilot|GCI) · .+)$/.test(e[4]);
 }
 function activities(o){
   // A private aircraft perspective can see its own releases and its outgoing transmissions.
   // A listener, an intercept and a staff delivery are separate records.
   const events=recording.activity.get(o.id)||[];
   return events.slice(0,upper(events,now)).filter(e=>isOn('log/'+e[2])&&
+    (e[2]!=='radio'||isOn('radio'))&&
     !(knownView()&&isAirCall(e)&&e[4].startsWith('No copy · '))&&(!knownView()||
     o.id===perspective&&(e[2]==='countermeasures'||e[2]==='radio'||e[2]==='alerts'&&e[10]==='sent'||
     e[2]==='jamming'&&e[5].includes('Emitter state only'))));
 }
 function activityLabel(e){
-  if(isAirCall(e))return e[4]+' · '+e[3]+' → '+e[6];
+  if(isAirCall(e)){
+    if(knownView())return (e[6]===perspective?'Received · ':'Sent · ')+e[4];
+    return e[4]+' · '+e[3]+' → '+e[6];
+  }
   if(e[2]==='radio')return (e[5].includes('Dropped before')?'Unsent · ':'On air · ')+e[4];
   return e[4];
 }
@@ -873,6 +943,17 @@ function drawAircraftActivity(c,X,Y,tag){
   const events=activities(plane);
   const hold=log.scene?6500:60000;
   const labels=[];
+  // Keep a copied smoke warning readable while both chaff and flares fire.
+  // Preserve the speaker's frame of reference for a wingman's call.
+  let warning;
+  for(let i=events.length-1;i>=0&&events[i][1]>=now-8000;--i){
+    const e=events[i];
+    if(e[2]!=='radio'||e[4]!=='Pilot · Smoke in the air')continue;
+    const who=e[3]===plane.id?'':(knownView()?'Received':airLabel(name(e[3]).split(' · ')[0]))+' · ';
+    warning=e;
+    labels.push(who+'Smoke in the air · '+e[5].split(' · ')[0]);
+    break;
+  }
   for(let i=events.length-1;i>=0&&events[i][1]>=now-hold;--i){
     const e=events[i], age=(now-e[1])/hold;
     if(e[2]==='countermeasures'&&e[7]!=null){
@@ -887,7 +968,13 @@ function drawAircraftActivity(c,X,Y,tag){
       }
       c.globalAlpha=1;
     }
-    if(labels.length<2)labels.push(activityLabel(e));
+    if(warning&&e[3]===warning[3]&&e[1]===warning[1]&&e[4]===warning[4])continue;
+    if(labels.length<2){
+      const direction=e[2]==='radio'&&e[5].match(/my [0-9]+ o'clock (?:low|level|high)/)?.[0];
+      const origin=e[3]===plane.id?'':(knownView()?'Received':airLabel(name(e[3])))+' · ';
+      const label=direction?origin+e[4].replace('Pilot · ','')+' · '+direction:activityLabel(e);
+      if(!labels.includes(label))labels.push(label);
+    }
   }
   if(activeJammers(events).size)labels.unshift('Jammer on');
   if(p[3]!=null&&labels.length)tag(X(p[3])+12,Y(p[4])+18,labels.slice(0,2).join(' · '),gold,25);

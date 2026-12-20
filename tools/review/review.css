@@ -199,6 +199,12 @@ dialog h2{margin-top:0}
 #summary h2.airTitle{display:flex;align-items:center;gap:9px;font-size:17px;letter-spacing:.4px;margin:8px 0 4px;flex-wrap:wrap}
 #summary .airTitle span{font-size:10px;text-transform:uppercase;letter-spacing:1px;color:#b8bec6}
 .sortieLine,.flightCount,.formationIcons,.tailHead,.fuelLine,.loadChips,.airActions,.loadChips>span{display:flex;align-items:center}
+#summary .pilotState{margin:6px 0;border-left:2px solid var(--mint);padding-left:8px}
+#summary .pilotState summary{color:var(--mint);font-size:12px;line-height:1.4;text-transform:none;letter-spacing:0}
+#summary .pilotState summary span{float:right;font-variant-numeric:tabular-nums;margin-left:6px;color:#bdcbd1}
+#summary .pilotState[data-state="Evasive"],#summary .pilotState[data-state="Close fight"]{border-color:#ffa87e}
+#summary .pilotState[data-state="Evasive"] summary,#summary .pilotState[data-state="Close fight"] summary{color:#ffb092}
+#summary .pilotState small{display:block;margin:3px 0}
 .sortieLine,.flightCount,.airCard,.activeOrder{font-variant-numeric:tabular-nums}
 .sortieLine{gap:9px;color:#c0c5ca;font-size:12px;margin:0 0 9px;text-transform:capitalize;flex-wrap:wrap}
 .sortieLine .mission{color:var(--mint);font-weight:600}

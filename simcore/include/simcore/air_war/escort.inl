@@ -39,7 +39,7 @@ private:
     void Tactics(Contact& s,ResolveContext& c,double h) {
         auto& crew=*s.crew;
         const auto old=crew.tacticName;
-        crew.tacticName.clear();crew.quiet=false;
+        crew.offsetActive=false;crew.tacticName.clear();crew.quiet=false;
         if (!crew.loaded || crew.reserve || !Missiles(crew) || s.pos.z<300. || h<crew.evading || Guiding(s,c)) {
             crew.tactic=ApproachChoice::Direct;crew.reconsider=-1.;return;
         }
@@ -111,6 +111,7 @@ private:
             crew.tactic=ApproachChoice::Direct;return;
         }
         crew.quiet=crew.tactic==ApproachChoice::Offset && !crew.warned && range>11000.;
+        crew.offsetActive=true;
         crew.tacticVector=ApproachVector(crew.tactic,line,crew.side);
         crew.tacticName=std::string(crew.tactic==ApproachChoice::Support?"Stand off · short-range only":
             crew.quiet?"Offset · radar silent":"Offset · closing")+" · "+subject;
@@ -164,7 +165,8 @@ private:
             std::map<std::string,const Contact*> choices;
             for (const auto& entry:sky) {
                 const auto& s=entry.second;
-                if (!AvailableGuard(s) || s.crew->guarding || s.crew->evading>h) continue;
+                if (!AvailableGuard(s) || s.crew->guarding || s.crew->evading>h ||
+                    s.crew->handoff.Busy(h*3600.)) continue;
                 const auto role=s.package->flights[s.index].role;
                 if (role!=FlightRole::Cap && role!=FlightRole::Sweep) continue;
                 const auto id=FlightId(s);
@@ -236,6 +238,7 @@ private:
             Vec3 plot,velocity;
             double age=0.,score=1.e9;
             const auto consider=[&](const std::string& key,Vec3 point,Vec3 speed,double seconds) {
+                if (key==crew.downContact && h-seconds/3600.<=crew.dropBefore+1.e-10) return;
                 const double distance=Dist2d(point,centre);
                 if (distance>55000. || Dist2d(s.pos,point)>75000.) return;
                 const double rank=distance+.25*Dist2d(point,s.pos)+seconds*175.-(key==crew.target?2000.:0.);
@@ -252,6 +255,11 @@ private:
                 const auto& cue=report->second;
                 consider(cue.subject,cue.point,{},cue.Age(h));
             }
+            // The addressed wingman's copy is an area cue, not an ID.
+            // It can maintain protection before the next controller scan.
+            const auto& peerCue=crew.inbox;
+            if (peerCue.Valid(h) && peerCue.Age(h)<=45.)
+                consider(peerCue.subject,peerCue.point,{},peerCue.Age(h));
             if (friendFlight && !fl.aborted && h>=crew.requestAfter &&
                 (dry || crew.reserve || (!longRange && threats>fl.count-fl.lost))) {
                 FlightCue call{ward,{},centre,h,-1,false,false,true,false};
@@ -264,6 +272,11 @@ private:
             const bool close=crew.tacticName.empty() && crew.steer.LengthSquared()>0. && crew.steer.Length()<9000.;
             // A sweep can back up a threatened package, without becoming its permanent escort.
             if (sweep && !relieving && !subject.empty() && Dist2d(plot,centre)>35000.) subject.clear();
+            // Allow two slices for a flight call to arrive after a cue fades.
+            // Hold the old cover point without advancing the contact's date.
+            if (c.data->pilot_mode==2 && crew.guarding && !relieving && subject.empty() &&
+                crew.screenWard==ward && !crew.screenContact.empty() && crew.screenContact!=crew.downContact &&
+                h<=crew.screenUntil && AvailableGuard(s)) continue;
             const bool screen=AvailableGuard(s) && (!subject.empty() || relieving);
             if (screen) {
                 crew.guardGoal=close?s.pos+crew.steer:subject.empty()?centre:ScreenPoint(centre,plot,velocity,age,!longRange);
@@ -271,7 +284,8 @@ private:
                 const auto why=ward+" · "+(close?"local intercept "+crew.target:subject.empty()?"relief rendezvous":subject);
                 if (!crew.guarding || crew.guardReason!=why)
                     tell(s,"Screen package",why+(longRange?" · forward cover":" · close cover"));
-                crew.guardReason=why;
+                crew.screenWard=ward;crew.guardReason=why;
+                crew.screenContact=subject;crew.screenUntil=h+4.01/3600.;
             } else if (crew.guarding && !dry) {
                 tell(s,"End screen","No current threat or unavailable");
             }
