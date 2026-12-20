@@ -3,6 +3,9 @@
 #pragma once
 #include "simcore/air_war/resolve.hpp"
 #include "simcore/air_war/flight_picture.hpp"
+#include <tuple>
+#include "simcore/air_war/unit_moves.hpp"
+#include "simcore/air_war/warning_radar.hpp"
 #include "simcore/ground_war/ground_war.hpp"
 
 namespace simcore::airwar {
@@ -153,7 +156,7 @@ class CampaignFlights {
     std::map<std::size_t,Flight> active_;
     using Plot=command::SectorReport;
     command::SectorBoard board_;
-    std::map<int,double> next_call_,next_jam_;
+    std::map<int,double> next_call_;
     bool network_=false;
     int channels_=0;
     std::string army_;
@@ -165,7 +168,7 @@ class CampaignFlights {
     static std::string Track(const Plot& p) {
         return "Group "+std::to_string(p.raid)+" · grid "+std::to_string(std::lround(p.pos.x/1000.))+
             " E "+std::to_string(std::lround(p.pos.y/1000.))+" N · height "+
-            std::to_string(std::lround(p.pos.z/10.)*10)+" m AGL";
+            (p.pos.z>0.?std::to_string(std::lround(p.pos.z/10.)*10)+" m AGL":"unknown");
     }
     bool perception_=false, visual_errors_=false;
     std::map<std::string,command::VisualAssessment> assessments_;
@@ -506,7 +509,7 @@ class CampaignFlights {
                 f.raid=report.first;f.last_plot=h;f.last_observed=report.second.observed;
                 Link(h,item.first,rear.fleet_[item.first],f,report.second,first,sink);
                 f.goal=report.second.pos;
-                f.goal.z=std::clamp(f.goal.z,900.,5500.);
+                f.goal.z=std::clamp(f.goal.z>0.?f.goal.z:f.pos.z,900.,5500.);
                 if (f.wing) f.goal.y+=350.;
                 f.phase=Phase::Out;
                 if (first) Emit(sink,item.first,rear.fleet_[item.first],f,h,"Vector",report.second.source+" → raid/"+std::to_string(f.raid));
@@ -616,7 +619,8 @@ class CampaignFlights {
                     if (w.sector!=sector) continue;
                     const double strength=w.quality*std::exp(-2.*std::max(0.,h-w.at));
                     recent+=strength;
-                    if (w.height<2000.) low+=strength;
+                    if (w.height<=0.) low+=.5*strength;
+                    else if (w.height<2000.) low+=strength;
                 }
                 const double gap=last_cover_.count(sector)?Clamp01((h-last_cover_.at(sector))/2.):1.;
                 const double variety=duty_.def.traits.creativity+.4*duty_.Quirk("axis_vary");
@@ -661,7 +665,7 @@ class CampaignFlights {
             if (!tasked && launch(Task::Patrol,line.SectorOf(report.second.pos),report.second.pos,true)) {
                 for (auto& item:active_) if (item.second.started==h && item.second.task==Task::Patrol) {
                     auto& f=item.second;
-                    f.raid=report.first; f.last_plot=h;f.goal.z=std::clamp(f.goal.z,900.,5500.);
+                    f.raid=report.first; f.last_plot=h;f.goal.z=f.goal.z>0.?std::clamp(f.goal.z,900.,5500.):2500.;
                     f.last_observed=report.second.observed;
                     Link(h,item.first,rear.fleet_[item.first],f,report.second,true,sink);
                     Emit(sink,item.first,rear.fleet_[item.first],f,h,"Scramble",report.second.source+" → raid/"+std::to_string(f.raid));
@@ -1069,6 +1073,7 @@ public:
                 copy.second.source,nodes.at(copy.first).enemy);
         for (auto& item:active_) Decide(item.second,rear.fleet_[item.first],item.first,h,sink);
     }
+    #include "campaign_warning.inl"
     template<class Airborne>
     void Picture(double h,const std::vector<Airborne>& airborne,const std::vector<Package>& packages,
                  const AirWarData& d,const std::vector<ObjectState>& truth,ReviewObserver* sink,unsigned seed,const RearServices& rear) {
@@ -1096,9 +1101,7 @@ public:
             const auto& p=packages[static_cast<std::size_t>(group.package)];
             for (const auto fi:group.run.order) {
                 const auto& fl=p.flights[fi];
-                const bool main=fl.role==FlightRole::Strike || fl.role==FlightRole::Dead || fl.role==FlightRole::Helicopter;
-                if (!main && (!reactive_ || fl.role==FlightRole::Missile)) continue;
-                if (fl.lost>=fl.count || fl.aborted || fl.route.empty() || h<fl.route.front().t_h ||
+                if (fl.lost>=fl.count || fl.role==FlightRole::Missile || fl.route.empty() || h<fl.route.front().t_h ||
                     h>fl.route.back().t_h || group.run.FlightDone(p,fi)) continue;
                 double agl=0.;
                 auto at=FlightPositionAt(fl,h,&agl);
@@ -1125,53 +1128,29 @@ public:
                         Sight(h,sink,site.id,site.pos,target,at,false,true,type);
                     }
                 }
-                if (!main) continue;
-                double best=fl.profile==Profile::Low?65000.:180000.;
-                for (std::size_t j=0;j<d.theatre.objects.size();++j) {
-                    const auto& obj=d.theatre.objects[j];
-                    if (obj.kind!=ObjectKind::EwRadar || obj.decoy) continue;
-                    const auto& st=truth[j];
-                    if (st.overrun || st.march || st.function<.3 || !st.equipment.Operational()) continue;
-                    const double distance=Dist2d(at,st.pos);
-                    if (distance>=best) continue;
-                    best=distance;
-                    auto& plot=plots_[p.id];
-                    plot.pos=at;plot.source=obj.id;plot.sensor=st.pos;plot.station=j;plot.raid=p.id;plot.observed=h;
-                }
-                if (!plots_.count(p.id)) continue;
-                if (!network_) break;
-                auto report=plots_.at(p.id);
-                plots_.erase(p.id);
-                const bool north=one<truth.size() && (two>=truth.size() ||
-                    Dist2d(report.sensor,truth[one].pos)<=Dist2d(report.sensor,truth[two].pos));
-                const auto primary=north?one:two;
-                const auto alternate=find(north?"sector1_cp_alt":"sector2_cp_alt");
-                report.receiver=available(primary)?primary:available(alternate)?alternate:find("javor_cp");
-                if (available(report.receiver)) {
-                    const auto& post=truth[report.receiver];
-                    report.controller=post.id; report.post=post.pos;
-                    report.manual=report.receiver!=primary || post.function<.7;
-                }
-                auto rules=d.own_air.gci;
-                if (const auto* type=d.faction.Aircraft(fl.aircraft)) {
-                    const auto effect=PassInterference(d,p,fi,*type,report.sensor,h);
-                    if (effect.loss>.005) {
-                        if (sink && next_jam_[p.id]<=h) {
-                            sink->Jam(p,truth[report.station],h,effect);
-                            next_jam_[p.id]=h+120./3600.;
-                        }
-                        rules.error_m*=1.+effect.loss;
-                        if (em::Uniform01(em::DrawHash(seed,em::Stream::AirCombat,command::kOwnAirKey+0x406ull,
-                            static_cast<unsigned>(p.id),static_cast<unsigned>(tick_)))<effect.loss) break;
-                    }
-                }
-                report=command::SectorBoard::Measure(rules,seed,tick_,report);
-                if (report.raid<0) continue;
-                if (sink) sink->SectorContact(h,report,report.source,"Radar plot");
-                board_.Send(report);
-                break;
             }
         }
+        for (auto& candidate:warning_batch_) {
+            auto& report=candidate.second;
+            if (!network_) {plots_[candidate.first]=report;continue;}
+            const bool north=one<truth.size() && (two>=truth.size() ||
+                Dist2d(report.sensor,truth[one].pos)<=Dist2d(report.sensor,truth[two].pos));
+            const auto primary=north?one:two;
+            const auto alternate=find(north?"sector1_cp_alt":"sector2_cp_alt");
+            report.receiver=available(primary)?primary:available(alternate)?alternate:find("javor_cp");
+            if (!available(report.receiver)) continue;
+            const auto& post=truth[report.receiver];
+            report.controller=post.id;report.post=post.pos;
+            report.manual=report.receiver!=primary || post.function<.7 || !d.own_air.gci.automated;
+            if (report.manual) {
+                auto rules=d.own_air.gci;rules.automated=false;
+                command::OwnGciPicture link;
+                link.Init(rules,report.sensor,seed,em::StringKey(report.source)^static_cast<unsigned>(tick_));
+                report.due=report.observed+link.AgeS(1)/3600.;
+            }
+            board_.Send(report);
+        }
+        warning_batch_.clear();
         if (!network_) return;
         board_.Step(h,available,[&](const Plot& r){
             if (!sink) return;
@@ -1262,6 +1241,7 @@ public:
             const double h=NextScan();
             const bool commandTick=slice_%slices==0;
             slice_+=recurrent_?1:slices;
+            Sweep(h,dt,airborne,packages,d,truth,sink,seed,rear);
             if (commandTick) {
                 const auto sky=weather(h);
                 const auto hour=std::fmod(h+d.theatre.start_hour,24.);
@@ -1464,6 +1444,7 @@ public:
                     f.raid>=0?(f.searching?"Search":"Vector"):f.phase==Phase::Hold?Role(f.task):"Outbound");
                 ++it;
             }
+            if (sink && !commandTick && slice_%3==0) sink->ExpireContacts(h);
             if (!commandTick) continue;
             if (d.recurrent_air) Picture(h,airborne,packages,d,truth,sink,seed,rear);
             if (reactive_ && d.recurrent_air) Circuits(h,airborne,packages,d,posts,rear,sink,support);

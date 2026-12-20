@@ -2,6 +2,7 @@
 // mode the discrepancy between the symbol and this small terminal mark is useful evidence.
 const sensorStyle={
   rwr:{label:'Radar warning receiver',short:'RWR',dash:[2,4],color:'#ffbe77'},
+  height:{label:'Height finder',short:'Height',dash:[2,3,7,3],color:'#c1afff'},
   search:{label:'Search radar',short:'Search',dash:[10,7],color:'#9ecfeb'},
   echo:{label:'Tracking radar echo',short:'Echo',dash:[6,4,1,4],color:'#b9c6d8'},
   track:{label:'Radar track',short:'Track',dash:[4,2],color:'#93eedc'},
@@ -48,7 +49,7 @@ function drawSensors(c,X,Y,w,h){
   sensorLines=[];
   if(isOn('sensors')&&recording.sensors.length){
     const selectedEye=recording.observers.get(selected)?.sensor;
-    const candidates=knownView()?log.sensors:recording.sensors;
+    const candidates=knownView()?log.sensors:recording.radarMinutes.get(Math.floor(now/60000))||[];
     const activePairs=new Map(), lamps=new Set();
     for(const plot of candidates){
       const s=sample(plot);
@@ -61,7 +62,10 @@ function drawSensors(c,X,Y,w,h){
       const unit=knownView()?plot:log.objects.get(a[4]);
       if(!visible(unit||{layer:plot.layer,side:a[6]}))continue;
       const target=unit?.id||plot.id;
-      const focus=!!selected&&(selected===origin||selectedEye===origin||selected===target);
+      const focus=!!selected&&(selected===origin||selectedEye===origin||selected===target||
+        selected===source.parent||!knownView()&&selected===unit?.parent);
+      if(recording.observers.get(origin)?.type==='radar'&&!focus&&!log.obs&&!isOn('otherRadar'))continue;
+      if(a[7]==='Friendly return'&&!isOn('friendlyRadar'))continue;
       if((k==='estimate'||k==='rwr')&&!focus&&!log.obs)continue;
       if(!isOn('unselected')&&!focus&&!(log.obs&&!selected))continue;
       const p=sample(source);
@@ -140,22 +144,45 @@ function frameSensorExample(plot){
 function sensorReadout(box,o){
   const station=recording.observers.get(o.id)?.sensor||o.id;
   const sources=recording.sensorOwners.get(station);
-  if(!sources)return;
-  const totals=new Map();
+  if(!sources){
+    if(recording.observers.get(station)?.type==='radar')el('small',box,'No current returns');
+    return;
+  }
+  const totals=new Map(),returns=[];
+  if(recording.observers.get(station)?.type==='radar'&&!knownView()){
+    const report=recording.radarReports?.get(station);
+    const entry=report?.[upper(report,now)-1];
+    if(entry)button(box,'Last sector receipt · '+clock(entry[1]),()=>{pause();seek(entry[1],true)}).title=entry[16];
+  }
   for(const ref of sources){
     // Keep only plots actually available to this observer at this time.
     const plot=knownView()?log.objects.get(ref.id):ref;
     const s=sample(plot);
     if(!s||away(s))continue;
     const k=s[11][19];
-    if(!sensorName(k)||k==='rwr')continue;
+    if(!sensorName(k)||k==='rwr'||s[11][7]==='Friendly return'&&!isOn('friendlyRadar'))continue;
     totals.set(k,(totals.get(k)||0)+1);
+    if(recording.observers.get(ref.observer)?.type==='radar')returns.push({s,plot});
   }
-  if(!totals.size)return;
+  if(!totals.size){
+    if(recording.observers.get(station)?.type==='radar')el('small',box,'No current returns');
+    return;
+  }
   const group=el('div',box,null,'observed');
   for(const [k,n] of totals){
     const row=el('div',group);
     swatch(row,k,false);row.append(' × '+n);
+  }
+  if(returns.length){
+    const panel=el('details',group,null,'radarReturns');
+    el('summary',panel,'Latest radar returns · '+returns.length);
+    returns.sort((a,b)=>b.s[1]-a.s[1]);
+    for(const {s,plot} of returns){
+      const a=s[11],target=knownView()?plot.id:a[4],source=log.objects.get(a[18]);
+      const label=knownView()?trackName(s):log.objects.get(target)?.name||trackName(s);
+      const row=button(panel,clock(s[1])+' · '+(source?.name||a[8])+' → '+label,()=>inspect(target,null,false));
+      row.title=s[8];
+    }
   }
 }
 

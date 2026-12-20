@@ -1,0 +1,50 @@
+// node tools/review/radar.cjs <bundled viewer>
+const {chromium}=require('playwright');
+const {pathToFileURL}=require('node:url');
+(async()=>{
+ const b=await chromium.launch({channel:'chrome',headless:true});
+ try{
+   const p=await b.newPage({viewport:{width:1500,height:900}});
+   const errors=[];
+   p.on('pageerror',e=>{errors.push(e.message);console.error(e.stack)});
+   p.on('console',msg=>{if(msg.type()==='error')console.error(msg.text())});
+   await p.goto(pathToFileURL(process.argv[2]).href,{timeout:120000});
+   const n=await p.evaluate(()=>library.length);
+   for(let i=0;i<n;i++){
+     if(i)await p.selectOption('#runs',String(i));
+     await p.waitForFunction(i=>$('intro').hidden&&log.index===i,i,{timeout:120000});
+     console.log(await p.evaluate(()=>{
+       pause();
+       const run=library[recording.index][0];
+       if(!run.startsWith('radar-'))return run;
+       const radar='rc_hradec/p18/1',other='rc_hradec/p14/1',finder='rc_hradec/prv11/1';
+       if(!recording.observers.has(radar))throw Error('Missing P-18');
+       if(run!=='radar-nato')return [run,recording.sensors.length];
+       if(selected!==radar||now!==7729029)throw Error('Wrong start '+selected+' '+now);
+       const returns=()=>sensorLines.filter(l=>l.focus&&l.unit?.id.startsWith('raid/19/1/member/'));
+       for(const id of [radar,other,finder]){
+         inspect(id,null,false);drawMap();
+         if(returns().length!==2)throw Error('Wrong returns '+id+' '+returns().length);
+         if(!$('summary').querySelector('.radarReturns'))throw Error('Missing radar details');
+         const tracks=recording.sensorOwners.get(id);
+         const target=tracks.find(t=>t.states[0][11][4]==='raid/19/1/member/1');
+         const first=target.states[0][1];
+         seek(first-1,true);
+         if(sample(target))throw Error('Future plot');
+         seek(7729029,true);
+         changeView(id);
+         inspect(id,null,false);drawMap();
+         if(!log.sensors.length||log.sensors.some(t=>t.observer!==id))throw Error('Mixed sibling radars');
+         if(log.objects.has('raid/19/1/member/1'))throw Error('Truth leak');
+         changeView('');seek(7729029,true);
+       }
+       changeView('rc_hradec');
+       const sources=new Set(log.sensors.map(t=>t.observer));
+       for(const id of [radar,other,finder])if(!sources.has(id))throw Error('Missing child '+id);
+       changeView('');
+       return [run,'Hradec verified'];
+     }));
+   }
+   if(errors.length)throw Error(errors.join('; '));
+ }finally{await b.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

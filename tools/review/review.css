@@ -193,3 +193,4 @@ dialog h2{margin-top:0}
 .navHistory{margin-top:8px;font-size:12px}
 .navHistory summary{cursor:pointer;color:var(--sub)}
 #summary .navHistory button{width:100%;text-align:left;font-variant-numeric:tabular-nums}
+#summary .radarReturns button{display:block;width:100%;text-align:left;font-variant-numeric:tabular-nums}

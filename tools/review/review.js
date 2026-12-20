@@ -25,6 +25,10 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const pad=n=>String(Math.floor(n)).padStart(2,'0');
 const faction={nato:'NATO',warsaw_pact:'Warsaw Pact',rebels:'Rebels',neutral:'Neutral',scenario:'Local action',world:'World'};
 const runNames={
+  'radar-7-nato':'NATO · Radar · Seed 7 · Coarse','radar-7-warsaw pact':'Warsaw Pact · Radar · Seed 7 · Coarse',
+  'radar-9-nato':'NATO · Radar · Seed 9 · Coarse','radar-9-warsaw pact':'Warsaw Pact · Radar · Seed 9 · Coarse',
+  'radar-nato':'NATO · Radar network · 24 h','radar-warsaw pact':'Warsaw Pact · Radar network · 24 h',
+  'radar-neutral':'Noric Republic · Radar network · 24 h','radar-rebels':'Rava Front · Radar network · 24 h',
   'navigation-7-nato':'NATO · Seed 7 · Coarse tracks','navigation-9-nato':'NATO · Seed 9 · Coarse tracks',
   'navigation-7-warsaw pact':'Warsaw Pact · Seed 7 · Coarse tracks','navigation-9-warsaw pact':'Warsaw Pact · Seed 9 · Coarse tracks',
   'navigation-nato':'NATO · Navigation · 24 h','navigation-warsaw pact':'Warsaw Pact · Navigation · 24 h',
@@ -35,7 +39,7 @@ const runNames={
   'new-neutral-6':'Neutral · Revised','new-rebels-6':'Rebels · Revised',
   'baseline-nato':'NATO · Original','baseline-pact':'Warsaw Pact · Original'};
 const labels={
-  navOrders:'Flight orders',filedAir:'Filed route',intentAir:'Current route',nextAir:'Next fix',pastAir:'Flown track',
+  otherRadar:'All radar links',friendlyRadar:'Friendly radar returns',navOrders:'Flight orders',filedAir:'Filed route',intentAir:'Current route',nextAir:'Next fix',pastAir:'Flown track',
   briefAir:'Planning picture',pilotAir:'Pilot contacts',
   weaponPaths:'Show paths','path/ARM':'Anti-radiation','path/SAM':'Surface-to-air','path/AGM':'Air-to-ground','path/AAM':'Air-to-air','path/Missile':'Other missiles',
   equipment:'Equipment & sections',searchRing:'Search range',fireRing:'Engagement range',autoRings:'Aircraft in range',allRings:'All visible sites',
@@ -444,13 +448,13 @@ function filterPanel(){
     }
   };
   button(box,'Show all',()=>{disabled.clear();views.clear();paintViews();filterPanel();refresh()});
-  button(box,'Reset',()=>{disabled=new Set(['routes','allRings','briefAir','pilotAir']);views.clear();paintViews();filterPanel();refresh()});
+  button(box,'Reset',()=>{disabled=new Set(['routes','allRings','briefAir','pilotAir','otherRadar','friendlyRadar']);views.clear();paintViews();filterPanel();refresh()});
   button(box,'Hide events',()=>{for(const k of matrix)disabled.add('log/'+k);filterPanel();refresh()});
   group('Sides',['own','enemy','scene']);
   group('Map symbols',[...new Set([...log.objects.values()].map(o=>o.layer))].filter(k=>k!=='plans').sort());
   group('Missile paths',['weaponPaths',...Object.keys(pathColour).map(k=>'path/'+k)]);
   group('Air defence ranges',['searchRing','fireRing','autoRings','allRings']);
-  if(recording.sensors.length)group('Sensor lines',['sensors','unselected',...Object.keys(sensorStyle).map(k=>'sense/'+k)]);
+  if(recording.sensors.length)group('Sensor lines',['sensors','unselected','otherRadar','friendlyRadar',...Object.keys(sensorStyle).map(k=>'sense/'+k)]);
   if(recording.navigation.size)group('Selected aircraft',['filedAir','intentAir','nextAir','pastAir','briefAir','pilotAir']);
   group('Display',['airNotes','outlines','signals','notices','lost','activity','trails','names','group','front','routes']);
   if(!log.scene)group('Base map',['terrain','water','towns','roads','rail','pipe']);
@@ -516,7 +520,7 @@ async function loadRecording(i){
     options('speed',[.1,.25,.5,1,2,5,10,30,60,300,900,1800,3600,7200,21600].map(s=>[s,s+'×']),duration>D?1800:duration>300000?5:1);
     matrix=[...new Set(log.events.map(e=>e[2]))].sort();
     if(log.changes.length)matrix.push('contacts');
-    previousView=null;views.clear();paintViews();disabled=new Set(['routes','allRings','briefAir','pilotAir']);selected='';follow=false;focusEvent=null;cause='';
+    previousView=null;views.clear();paintViews();disabled=new Set(['routes','allRings','briefAir','pilotAir','otherRadar','friendlyRadar']);selected='';follow=false;focusEvent=null;cause='';
     const losses=log.events.filter(e=>e[2]==='kills' && e[3].startsWith('tail/'));
     const interference=log.scene&&log.events.find(e=>e[2]==='jamming'&&e[11]?.[1][1]!=null);
     const intercept=log.scene&&log.events.find(e=>e[2]==='intercepts'&&e[11]?.[2][1]!=null);
@@ -541,6 +545,20 @@ async function loadRecording(i){
       if(first){
         views.add('air');paintViews();showEvent(first);
         z=Math.max(z,.004);$('speed').value='10';seek(first[1],true);
+      }
+    }
+    if(library[i]?.[0].startsWith('radar-')){
+      const plots=log.sensors.filter(o=>o.observer.endsWith('/p18/1')&&o.states[0][11][7]==='Air return');
+      const wolf=library[i][0]==='radar-nato'&&plots.find(o=>o.observer==='rc_hradec/p18/1'&&o.states[0][11][4].startsWith('raid/19/1/'));
+      const chosen=wolf||plots[0]||log.sensors.find(o=>o.observer.endsWith('/p14/1'));
+      if(chosen){
+        now=chosen.states[0][1];
+        if(wolf){
+          const last=sample(wolf,7729029);
+          if(last&&!away(last))now=7729029;
+        }
+        views.add('air');paintViews();frameSensorExample(chosen);
+        span=300000;$('window').value=String(span);centreTime();$('speed').value='5';seek(now,true);
       }
     }
     if(library[i]?.[0].startsWith('navigation-')){
@@ -774,7 +792,8 @@ function details(){
   current=[s?.[1],e,follow,upper(recording.bySubject.get(selected)||[],now),Math.floor(now/60000),now];
   const same=box.dataset.id===selected;
   const navExpanded=same&&box.querySelector('.navHistory[open]');
-  const expanded=same&&box.querySelector('details[open]:not(.navHistory)');
+  const radarExpanded=same&&box.querySelector('.radarReturns[open]');
+  const expanded=same&&box.querySelector('details[open]:not(.navHistory):not(.radarReturns)');
   const top=same?box.scrollTop:0;box.dataset.id=selected;
   box.replaceChildren();
   const b=button(box,'×',()=>{clearSelection();setTab('inspect')});b.style.float='right';
@@ -921,7 +940,8 @@ function details(){
       for(const a of children)button(box,(isDead(sample(a))?'× ':'')+a.name,()=>inspect(a.id));
     }
   }
-  if(expanded)box.querySelector('details:not(.navHistory)')?.setAttribute('open','');
+  if(radarExpanded)box.querySelector('.radarReturns')?.setAttribute('open','');
+  if(expanded)box.querySelector('details:not(.navHistory):not(.radarReturns)')?.setAttribute('open','');
   box.scrollTop=top;
 }
 function makeRow(i,before=false){

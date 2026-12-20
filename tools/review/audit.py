@@ -256,7 +256,7 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
                     raise ValueError(f'line {n} has an invalid awareness report')
                 if len(value) >= 20:
                     sensor = value[19]
-                    if (sensor not in ('search', 'echo', 'track', 'optic', 'eye', 'rwr') or value[17] != 'local'
+                    if (sensor not in ('search', 'height', 'echo', 'track', 'optic', 'eye', 'rwr') or value[17] != 'local'
                             or not value[18] or (len(value) == 21) != (value[11] is None)
                             or len(value) == 21 and (not isinstance(value[20], int) or abs(value[20]) > 360000)):
                         raise ValueError(f'line {n} has invalid sensor metadata')

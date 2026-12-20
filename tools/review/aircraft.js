@@ -238,7 +238,7 @@ function rangeProfile(o,s,altitude){
   return {o,s,system,fire:fire||0,search,height,radar,variable:!!searchTable?.length};
 }
 function defenceSite(o){
-  return o?.layer==='equipment'?log.objects.get(o.parent):o;
+  return o?.layer==='equipment'&&!o.ranges?log.objects.get(o.parent):o;
 }
 function inspectingPlane(){
   const o=log.objects.get(selected);
@@ -275,6 +275,7 @@ function rangeSites(ctx){
     const {s}=p;
     const distance=ctx.target?Math.hypot(s[3]-ctx.target[3],s[4]-ctx.target[4]):Infinity;
     if(!manual&&!all){
+      if(o.layer==='equipment'&&o.ranges)return;
       if(!auto||o.side===ctx.plane.side||o.side==='scene'||ctx.plane.side==='scene')return;
       if(['Mobile','Moving','Halted','On the road','Redeploying','Changing position'].includes(s[6]))return;
     }
@@ -332,8 +333,8 @@ function rangeReadout(box,p){
   const row=el('div',box,null,'ranges');
   if(p.o.plot)el('small',row,'Estimated · reported position');
   if(p.search&&isOn('searchRing')){
-    const title=['p18','p15','p19','p40'].includes(p.radar)?p.radar.toUpperCase().replace('P','P-')+' ':'';
-    el('span',row,title+'Search '+km(p.search)+(p.height!=null?' at '+Math.round(p.height)+' m':''),'searchRange');
+    const title=['p14','p18','p15','p19','p40'].includes(p.radar)?p.radar.toUpperCase().replace('P','P-')+' ':'';
+    el('span',row,(p.radar==='prv11'?'Height reference ':title+'Search ')+km(p.search)+(p.height!=null?' at '+Math.round(p.height)+' m':''),'searchRange');
   }
   if(p.fire&&isOn('fireRing'))el('span',row,'Engage '+km(p.fire),'fireRange');
   row.title='Nominal game limits. Terrain, readiness, emissions, aspect, height and jamming can change the outcome.';

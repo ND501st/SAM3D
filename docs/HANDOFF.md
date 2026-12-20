@@ -1,5 +1,7 @@
 # SAM3D — Handoff for the next AI model
 
+[Campaign radar network](campaign/20_RADAR.md) covers individual search returns, height cues, sector reporting and the Hradec replay.
+
 [Continuous campaign navigation](campaign/19_NAVIGATION.md) covers per-aircraft motion, changes of orders and replay.
 
 [Air tasking](campaign/18_AIR_TASKING.md) covers adaptive planning, fighter duty, camera evidence and the comparison recordings. Preserve the adaptive_tasking save switch and keep the objective staff briefing out of pilot views. Compare actual starts with tools/review/tasking.py and run the route and review tests.

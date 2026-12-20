@@ -151,6 +151,15 @@ class Recorder final : public Awareness {
             ranges += "]";
         } else if (!system.empty()) {
             ranges = "," + Quote(system) + "," + N(radius_m);
+            const auto radar=airwar::WarningRadar::Type(system);
+            if (radar.period) {
+                ranges+=",[";
+                for (double z:{25.,100.,500.,1000.,3000.,5000.,10000.,12000.,20000.}) {
+                    if (ranges.back()!='[') ranges+=',';
+                    ranges+="["+N(z)+","+N(radar.Reach(z,3.))+"]";
+                }
+                ranges+="]";
+            }
         }
         Row("\"n\"," + Quote(id) + "," + Quote(layer) + "," + Quote(side) + "," +
             Quote(label) + "," + Quote(type) + "," + Quote(parent) + ranges);
@@ -310,10 +319,14 @@ class Recorder final : public Awareness {
     }
 
     void Equipment(const airwar::ObjectState& st, const airwar::FireEquipment& part, double h,const airwar::UnitMove* trip=nullptr) {
-        Name(part.id, "equipment", "own", part.model + " " + part.id.substr(part.id.rfind('/') + 1), part.model, st.id);
+        const auto profile=airwar::WarningRadar::Type(part.model);
+        Name(part.id, "equipment", "own", part.model + " " + part.id.substr(part.id.rfind('/') + 1), part.model, st.id,
+             profile.period?part.model:"");
         const char* state = st.overrun ? "Overrun" : part.disabled ? "Disabled" : st.function <= 0.0 ? "Site inactive" :
                             trip || st.march ? "Redeploying" : part.capacity && !part.loaded ? "Empty" : "In position";
         std::string info = part.role;
+        if (profile.period) info+="\n"+std::string(profile.height?"Cued height finder":"2D search")+" · "+
+            N(profile.period)+" s cycle · "+N(profile.mast)+" m antenna";
         if (part.capacity) info += "\nReady " + N(part.loaded) + "/" + N(part.capacity) + " · fired " + N(part.fired);
         Vec3 at=st.pos;
         if (part.role!="section") {
@@ -631,6 +644,10 @@ public:
                {target.id, &target.pos}, {}, {radar ? "Enemy ELINT" : "Enemy COMINT", nullptr});
     }
     void Jam(const Package& p, const airwar::ObjectState& site, double h, const airwar::RadarInterference& effect) override {
+        SensorJam(p,site,site.id,site.pos,h,effect);
+    }
+    void SensorJam(const Package& p,const airwar::ObjectState&,const std::string& sensor,const Vec3& origin,
+                   double h,const airwar::RadarInterference& effect) override {
         // Display precision is one percentage point. Never invent an origin for a legacy package bonus.
         if (effect.flight < 0 || effect.loss < 0.005) return;
         const auto j = static_cast<std::size_t>(effect.flight);
@@ -638,12 +655,12 @@ public:
         const auto& f = p.flights[j];
         const auto at = airwar::PackageRun::PlaceOf(f, h);
         const auto kind = f.role == airwar::FlightRole::Jammer ? "Support" : "Self-protection";
-        Signal(h, "jamming", Element(p.id, j), site.id, f.callsign + " → " + site.id,
+        Signal(h, "jamming", Element(p.id, j), sensor, f.callsign + " → " + sensor,
                p.name + " · " + f.aircraft + "\n" + kind + " · " + N(effect.range_m) + " m slant range" +
                "\nEstimated detection loss " + N(effect.loss * 100.0) + " percentage points · " +
                N(10.0 * std::log10(effect.jn)) + " dB J/N" +
                (effect.jn > effect.strongest_jn ? " · strongest source shown" : ""),
-               {f.callsign, &at}, {site.id, &site.pos});
+               {f.callsign, &at}, {sensor, &origin});
     }
     std::map<std::string,double> air_expiry_;
     void AirGroundCall(const command::AirGroundMessage& m) override {
@@ -793,16 +810,25 @@ public:
     void SectorContact(double h,const command::SectorReport& report,const std::string& viewer,
                        const std::string& stage) override {
         if (closed_) return;
-        const auto target=Raid(report.raid);
+        const bool height=stage=="Height fix";
+        const bool local=stage=="Radar plot" || height,staff=viewer.empty();
+        const auto target=local && !report.subject.empty()?report.subject:Raid(report.raid);
         const auto key="sector/"+viewer+"/"+target;
-        const bool local=stage=="Radar plot", staff=viewer.empty();
-        const auto src=local?report.source:stage=="Vector received"?report.controller:report.source;
+        // Keep scan evidence at full cadence. Friendly IFF tracks only refresh at
+        // the command interval to avoid flooding long recordings with own traffic.
+        if (local && report.friendly && air_expiry_.count(key) && air_expiry_[key]>h+30./3600.) return;
+        const auto src=local?viewer:stage=="Vector received"?report.controller:report.source;
         const auto age=std::max(0.,3600.*(h-report.observed));
-        ContactAt(h,key,"own",target,"air","enemy","Air group "+std::to_string(report.raid),src,
-                  report.observed,stage,&report.pos,report.sigma,.8,
-                  stage+" · "+src+"\nPlot age at receipt "+N(age)+" s · "+N(report.sigma)+" m position error",
-                  local?"local":staff?"staff":"desk",viewer,local?"search":"");
-        air_expiry_[key]=h+(local?60.:staff?90.:120.)/3600.;
+        const auto label=report.friendly?std::string("Friendly return"):local?std::string("Air return"):
+            "Air group "+std::to_string(report.raid);
+        const auto detail=report.height_source.empty()?std::string("Height unknown"):
+            "Height "+N(report.pos.z)+" m AGL · "+report.height_source;
+        ContactAt(h,key,"own",target,"air",report.friendly?"own":"enemy",label,src,
+                  height?h:report.observed,stage,&report.pos,report.sigma,.8,
+                  stage+" · "+src+"\n"+detail+(height?" · cue "+report.source:"")+
+                  "\nPlot age at receipt "+N(age)+" s · "+N(report.sigma)+" m position error",
+                  local?"local":staff?"staff":"desk",viewer,height?"height":local?"search":"");
+        air_expiry_[key]=h+(report.friendly?60.:height?30.:local?std::max(20.,2.*report.sweep_s):staff?90.:120.)/3600.;
     }
     void ExpireContacts(double h) override {
         for (auto it=air_expiry_.begin();it!=air_expiry_.end();) {

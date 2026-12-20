@@ -513,7 +513,7 @@ SC_TEST("Continuous friendly duty uses the same roster with and without recordin
         if (row.find("tail/")==std::string::npos) continue;
         if (row.find("\"radio\"")!=std::string::npos && row.find(" · vector\"")!=std::string::npos) {
             received=true;
-            SC_EXPECT(row.find(" m AGL")!=std::string::npos && row.find("height 0 m")==std::string::npos);
+            SC_EXPECT((row.find(" m AGL")!=std::string::npos || row.find("height unknown")!=std::string::npos) && row.find("height 0 m")==std::string::npos);
         }
         ack|=row.find("Flight lead · readback")!=std::string::npos;
         vector|=row.find("CAP · Vector")!=std::string::npos;
@@ -635,6 +635,30 @@ SC_TEST("review: visual detection precedes classification and voice drops beyond
     SC_EXPECT(command::VoiceReadable({0.,0.,25.},{100000.,0.,3000.},.5));
 }
 
+SC_TEST("review: independent warning sets, coverage, sweep phase and height limits") {
+    const auto tall=WarningRadar::Type("p14"), mobile=WarningRadar::Type("p18"), alt=WarningRadar::Type("prv11");
+    SC_EXPECT(!tall.height && !mobile.height && alt.height);
+    SC_EXPECT_NEAR(tall.Reach(12000.,1.),370000.,.001);
+    SC_EXPECT_NEAR(mobile.Reach(500.,3.),60000.,.001);
+    SC_EXPECT(mobile.Probability(45000.,5000.,3.,0.)>.9);
+    SC_EXPECT(mobile.Probability(45000.,5000.,3.,1.)==0.);
+    SC_EXPECT(alt.Probability(45000.,50.,3.,0.)==0.);
+    SC_EXPECT(mobile.Reach(1000.,1.)<mobile.Reach(1000.,5.));
+    int a=0,b=0;
+    for (int t=0;t<60;t+=2) {
+        if (tall.Crossed(t,2.,.3,.25)) ++a;
+        if (mobile.Crossed(t,2.,.3,.25)) ++b;
+    }
+    SC_EXPECT(a==3 && b==6);
+    command::SectorReport r;
+    r.raid=19;r.subject="raid/19/1/member/1";r.pos={45000.,0.,0.};r.source="rc_hradec/p14/1";
+    auto first=command::SectorBoard::Measure({},6,8,r);
+    r.source="rc_hradec/p18/1";
+    auto other=command::SectorBoard::Measure({},6,8,r);
+    SC_EXPECT(first.pos.x!=other.pos.x && first.pos.z==0.);
+    r.source="rc_hradec/p14/1";
+    SC_EXPECT(command::SectorBoard::Measure({},6,8,r).pos.x==first.pos.x);
+}
 SC_TEST("review: sector reporting separates radar, command and pilot times and rejects stale reports") {
     command::SectorBoard net;
     command::SectorReport plot{};

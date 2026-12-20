@@ -60,6 +60,7 @@ struct ReviewObserver {
     virtual void AirSearch(double,const std::string&,const std::string&,const Vec3&,bool) {}
     virtual void VisualContact(double,const command::VisualReport&,bool) {}
     virtual void AirGroundCall(const command::AirGroundMessage&) {}
+    virtual void SensorJam(const Package&,const ObjectState&,const std::string&,const Vec3&,double,const RadarInterference&) {}
     virtual void SectorContact(double,const command::SectorReport&,const std::string&,const std::string&) {}
     virtual void ExpireContacts(double) {}
     virtual void DutyPoint(std::size_t, const Airframe&, double, const Vec3&, const std::string&, const std::string&, bool) {}

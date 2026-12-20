@@ -18,6 +18,9 @@ struct SectorReport {
     std::string controller;
     double observed=0., due=0., sigma=0.;
     bool manual=false;
+    std::string subject{},height_source{};
+    double sweep_s=0.;
+    bool friendly=false;
 };
 
 struct AirGroundMessage {
@@ -86,14 +89,15 @@ class SectorBoard {
     std::map<int,SectorReport> board_, guidance_;
     std::map<int,double> latest_;
 public:
-    // The simulation samples a representative reporting station per group.
+    // Independent sensor errors precede the command network.
     // Independent keyed errors preserve replay and leave combat draws untouched.
     static SectorReport Measure(const GciDef& rules, unsigned seed, int tick, SectorReport report) {
         GciDef service=rules;
         service.automated=rules.automated && !report.manual;
         report.manual=!service.automated;
         OwnGciPicture station;
-        const auto key=static_cast<std::uint64_t>(tick)*1000003ull+static_cast<unsigned>(report.raid);
+        const auto key=(static_cast<std::uint64_t>(tick)*1000003ull+static_cast<unsigned>(report.raid)) ^
+            (report.subject.empty()?0ull:em::StringKey(report.source+"|"+report.subject));
         station.Init(service,report.sensor,seed,key);
         const double t=report.observed*3600.;
         station.Observe(t,{{report.raid,{},report.pos,{},false,false}},{});

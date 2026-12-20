@@ -4,7 +4,7 @@
 let recording, perspective='', pictureLimit=-1, followEye=false;
 const knownView=()=>!!perspective;
 const observerKinds={army:'Army / higher HQ',formation:'Formations',regiment:'Regiments',desk:'Command network',
-  station:'Stations',vehicle:'Vehicles',defence:'Air defences',pilot:'Aircrews',unit:'Other units'};
+  radar:'Individual radars',station:'Stations',vehicle:'Vehicles',defence:'Air defences',pilot:'Aircrews',unit:'Other units'};
 const away=s=>s?.[6]==='Contact lost';
 const sideName=side=>side==='own'?'Pannonia':side==='scene'?'Unclassified':
   (recording.m[2]==='scenario'?'Opponent':faction[recording.m[2]]||'Opponent');
@@ -63,7 +63,7 @@ function indexAwareness(raw,rows){
   const tracks=raw.plots=new Map(), spans=new Map(), observations=[], losses=new Map();
   raw.borders=new Map();raw.briefs=[];raw.observers=new Map();raw.changes=[];raw.bySubject=new Map();
   raw.assessments=new Map();raw.byObserver=new Map();raw.sensors=[];raw.sensorOwners=new Map();
-  raw.casualties=new Map();
+  raw.casualties=new Map();raw.radarMinutes=new Map();raw.radarReports=new Map();
   // Both halves of a linked exercise use the same scenario target ID even when their world
   // indices differ. One casualty may be inspected from either renderer, with one ledger row.
   if(raw.objects.has('Post/post')){
@@ -100,13 +100,20 @@ function indexAwareness(raw,rows){
       raw.observers.set(a[1],{id:a[1],side:a[2],name:a[3],type:a[4],parent:a[5]});
     }else if(a[0]==='d')raw.briefs.push(['e',a[1],a[3],'',a[4],a[5],'',null,null,null,'']);
     else if(a[0]==='b')addTo(raw.borders,a[2],['f',a[1],a[3],a[4]]);
-    else if(a[0]==='k')addTo(tracks,a[3],a);
+    else if(a[0]==='k'){
+      addTo(tracks,a[3],a);
+      if(a[10]==='Board update')addTo(raw.radarReports,a[8],a);
+    }
     else if(a[0]==='l')addTo(tracks,a[2],a);
     else if(a[0]==='q')observations.push(a);
     else if(a[0]==='i')addTo(spans,JSON.stringify([a[3],a[4]]),a);
   }
+  for(const reports of raw.radarReports.values())reports.sort(byTime);
   for(const series of raw.borders.values())series.sort(byTime);
   for(const o of raw.objects.values()){
+    if(o.layer==='equipment'&&o.ranges&&['p14','p18','p15','prv11'].includes(o.kind)){
+      raw.observers.set(o.id,{id:o.id,side:o.side,name:o.name+' · '+(raw.objects.get(o.parent)?.name||o.parent),type:'radar',parent:o.parent});
+    }
     if(o.side==='scene'||!o.states.length||o.id==='stores'||o.layer==='equipment')continue;
     let type={formations:'formation',regiments:'regiment',vehicles:'vehicle',fleet:'pilot',localAir:'pilot',
               air:'pilot',defence:'defence',command:'station'}[o.layer]||'unit';
@@ -187,6 +194,16 @@ function indexAwareness(raw,rows){
       if(track.observer)addTo(raw.byObserver,track.observer,track);
       if(track.states.some(s=>sensorName(s[11][19]))){
         raw.sensors.push(track);addTo(raw.sensorOwners,track.observer,track);
+        const part=raw.observers.get(track.observer);
+        if(part?.type==='radar')addTo(raw.sensorOwners,part.parent,track);
+        let last=-1;
+        for(const fix of track.states){
+          if(away(fix))continue;
+          const from=Math.floor(fix[1]/60000);
+          const to=Math.floor((track.states[upper(track.states,fix[1])]?.[1]??raw.end)/60000);
+          for(let b=Math.max(last+1,from);b<=to;b++)addTo(raw.radarMinutes,b,track);
+          last=to;
+        }
       }
       const target=track.states[0][11][4];
       if(target&&track.scope!=='desk'&&track.states[0][11][19]!=='rwr')addTo(raw.assessments,target,track);
@@ -316,7 +333,8 @@ function projection(id){
   }
   for(const plot of r.plots.values()){
     if(plot.viewer!==side)continue;
-    const ownReport=plot.observer===unit||plot.observer===id;
+    const station=r.observers.get(plot.observer);
+    const ownReport=plot.observer===unit||plot.observer===id||station?.type==='radar'&&station.parent===id;
     if(plot.scope==='desk'&&!ownReport)continue;
     if(plot.scope==='local'&&(obs?!ownReport:!local))continue;
     if(plot.scope==='staff'){
@@ -372,7 +390,7 @@ function syncPicture(){
 function modeCaption(){
   const obs=log.obs;
   if(!obs)return sideName(log.side)+(log.scene?' · local observations':' · staff reports and own operations');
-  const shared={army:'Shared ground staff picture',formation:'Formation reports',regiment:'Formation reports and own state',
+  const shared={radar:'Local returns from this set',army:'Shared ground staff picture',formation:'Formation reports',regiment:'Formation reports and own state',
     desk:'Reports held at this post',station:'Local observations',pilot:'Aircrew picture',defence:'Defence observations'};
   const reports=log.tracks.some(o=>o.states[0][1]<=now);
   const basis=reports?shared[obs.type]||'Unit observations':
@@ -474,7 +492,7 @@ function assetAwareness(box,o,s){
     return;
   }
   const obs=recording.observers.get(o.id);
-  if(obs&&o.id!==perspective&&o.layer!=='equipment'){
+  if(obs&&o.id!==perspective&&(o.layer!=='equipment'||obs.type==='radar')){
     const b=button(box,'◉  View from here',()=>changeView(o.id),'look');
     b.title=obs.name;
   }
