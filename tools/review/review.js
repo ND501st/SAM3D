@@ -1457,6 +1457,7 @@ function drawMap(){
     c.strokeStyle='#fff';c.lineWidth=1;c.strokeRect(X(focusEvent[7])-16,Y(focusEvent[8])-16,32,32);
   }
   c.font='12px "Segoe UI",sans-serif';c.textBaseline='middle';
+  drawSensorBadges(c,w,h,occupied);
   for(const {x,y,label,col,priority} of tags.sort((a,b)=>b.priority-a.priority)){
     if(x>w||y<3||x<0||y>h)continue;
     const len=c.measureText(label).width+7;
@@ -1476,6 +1477,7 @@ $('plus').onclick=()=>scaleAt(map.clientWidth/2,map.clientHeight/2,1.6);
 $('minus').onclick=()=>scaleAt(map.clientWidth/2,map.clientHeight/2,1/1.6);
 $('fit').onclick=fitMap;
 function near(x,y){
+  const badge=nearRadarBadge(x,y);if(badge)return badge;
   let closest=13, pick;
   for(const h of hits){
     const d=Math.hypot(x-h.x,y-h.y);

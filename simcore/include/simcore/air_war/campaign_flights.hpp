@@ -142,6 +142,28 @@ struct FlightNavigator {
     }
 };
 
+// Guidance uses only the controller's dated plot. An inbound contact
+// outside the frontier can cue a rendezvous on our side of the border.
+inline bool HomeVector(const CountryMap* country,const command::SectorReport& report,double h,Vec3& goal) {
+    if (!country) return true;
+    const auto inside=[&](Vec3 p){return country->Inside(p.x,p.y);};
+    const double age=std::clamp((h-report.observed)*3600.,0.,150.);
+    const bool moving=report.confidence>=.5 && report.estimated_velocity.HorizontalLength()>25.;
+    const auto at=moving?report.pos+report.estimated_velocity*age:report.pos;
+    if (inside(at)) {
+        if (!inside(goal)) goal=at;
+        return true;
+    }
+    if (!moving || age>=150.) return false;
+    for (int seconds=15;seconds<=120;seconds+=15) {
+        const auto entry=at+report.estimated_velocity*seconds;
+        if (!inside(entry)) continue;
+        if (!inside(goal)) goal=entry;
+        return true;
+    }
+    return false;
+}
+
 class CampaignFlights {
     enum class Task { Patrol, Close, Ferry, Lift, Support, Tanker };
     enum class Phase { Out, Hold, Combat, Home };
@@ -206,6 +228,17 @@ class CampaignFlights {
     using Duty = Airframe::Duty;
     std::map<std::size_t,Flight> active_;
     using Plot=command::SectorReport;
+    std::shared_ptr<const CountryMap> home_map_;
+    bool InHome(Vec3 point) const {return !home_map_ || home_map_->Inside(point.x,point.y);}
+    bool CanVector(const Plot& report,double h) const {
+        auto goal=report.pos;
+        return HomeVector(home_map_.get(),report,h,goal);
+    }
+    void ShiftWing(Flight& f) const {
+        if (!f.wing) return;
+        auto offset=f.goal;offset.y+=350.;
+        if (InHome(offset)) f.goal=offset;
+    }
     command::SectorBoard board_;
     std::map<int,double> next_call_;
     bool network_=false;
@@ -236,7 +269,7 @@ class CampaignFlights {
     void Transmit(ReviewObserver* sink,command::AirGroundMessage m) const {
         if (!sink) return;
         const bool voice=perception_ && m.origin.z+m.destination.z>0. &&
-            (m.title=="Voice · vector" || m.title=="Flight net" || m.title=="Ground control warning" || m.title.find("Flight lead · ")==0);
+            (m.title=="Voice · vector" || m.title.find("Flight net")==0 || m.title=="Ground control warning" || m.title.find("Flight lead · ")==0);
         if (voice) {
             Vec3 tx=m.origin;
             if (tx.z<=0.) tx.z=25.;
@@ -280,7 +313,9 @@ class CampaignFlights {
     Vec3 VectorPoint(const Plot& r,const Vec3& from,double h,const Airframe& aircraft) const {
         const auto draw=em::Uniform01(em::DrawHash(seed_,em::Stream::AirCombat,static_cast<unsigned>(r.raid),
             static_cast<unsigned>(std::lround(r.observed*3600.)),65u));
-        return r.Project(from,h,Speed(aircraft)*1.25,draw);
+        auto goal=r.Project(from,h,Speed(aircraft)*1.25,draw);
+        HomeVector(home_map_.get(),r,h,goal);
+        return goal;
     }
     void Link(double h,std::size_t i,const Airframe& a,const Flight& f,const Plot& r,bool first,ReviewObserver* sink) {
         if (!network_ || !sink) return;
@@ -307,7 +342,8 @@ class CampaignFlights {
     std::vector<std::pair<int,Plot>> priorities_;
     double watch_skill_=0.;
     void ReviewBoard(double h,const LineOfContact& line,const std::vector<double>& shares) {
-        priorities_.assign(plots_.begin(),plots_.end());
+        priorities_.clear();
+        for (const auto& item:plots_) if (CanVector(item.second,h)) priorities_.push_back(item);
         if (!adaptive_ || line.Empty()) return;
         // One vote per group, and only after the board releases it for guidance.
         // Memory can influence a patrol, never supply a vector or an identification.
@@ -516,12 +552,24 @@ class CampaignFlights {
     void Vector(double h,RearServices& rear,ReviewObserver* sink) {
         for (auto& entry:active_) {
             auto& f=entry.second;
+            if (home_map_ && f.task==Task::Patrol && (f.phase==Phase::Out || f.phase==Phase::Hold)) {
+                const bool local=f.pursuit.Fresh(h);
+                const auto plot=plots_.find(f.raid);
+                const bool outside=local?!InHome(f.pursuit.Predict(h)):
+                    !InHome(f.goal) || (plot!=plots_.end() && !CanVector(plot->second,h));
+                if (outside && (f.raid>=0 || f.local_h>=0.)) {
+                    f.raid=-1;f.local_h=-1.;f.pursuit={};f.searching=false;f.via=false;
+                    f.phase=Phase::Out;f.since=h;f.goal=f.station;
+                    if (!f.evading) f.dodge_until=-1.;
+                    if (sink) sink->AirDecision(h,Tail(entry.first),f.pos,"End intercept","Estimate outside national airspace · resume patrol");
+                }
+            }
             // Keep a dated estimate for the same flight through short fades.
             // The pilot never reads the unseen target position for guidance.
             if (f.raid>=0 && f.pursuit.Fresh(h) && f.HasStores(rear.fleet_[entry.first]) &&
                 (f.phase==Phase::Out || f.phase==Phase::Hold)) {
                 f.phase=Phase::Out;f.goal=f.pursuit.Predict(h);
-                if (f.wing) f.goal.y+=350.;
+                ShiftWing(f);
                 if (h-f.local_h>1.e-7 && !f.searching) {
                     f.searching=true;
                     Emit(sink,entry.first,rear.fleet_[entry.first],f,h,"Search","Contact faded · estimated course · "+f.pursuit.subject);
@@ -570,7 +618,7 @@ class CampaignFlights {
                 Link(h,item.first,rear.fleet_[item.first],f,report.second,first,sink);
                 f.goal=VectorPoint(report.second,f.pos,h,rear.fleet_[item.first]);
                 f.goal.z=std::clamp(f.goal.z>0.?f.goal.z:f.pos.z,900.,5500.);
-                if (f.wing) f.goal.y+=350.;
+                ShiftWing(f);
                 f.phase=Phase::Out;
                 if (first) Emit(sink,item.first,rear.fleet_[item.first],f,h,"Vector",report.second.source+" → raid/"+std::to_string(f.raid));
             }
@@ -657,7 +705,8 @@ class CampaignFlights {
                 auto& f=active_[i];
                 f.task=task; f.goal=goal; f.pos=truth[a.field].pos; f.started=f.since=h;
                 f.sector=sector; f.wing=i!=best.front(); f.lead=Tail(best.front());
-                if (f.wing) f.goal.y+=350.;
+                if (task==Task::Patrol) ShiftWing(f);
+                else if (f.wing) f.goal.y+=350.;
                 f.combat_fit=AssignedFit(d.air_combat,a.type,d.theatre.year,true,seed_,Tail(i));
                 f.station=f.goal;
                 if (task==Task::Patrol) {
@@ -742,7 +791,9 @@ class CampaignFlights {
             bool tasked=false;
             for (const auto& item:active_) if (item.second.raid==report.first && item.second.phase!=Phase::Home) tasked=true;
             if (adaptive_) orders="Alert pair · "+report.second.source+" · "+duty_.def.name;
-            if (!tasked && launch(Task::Patrol,line.SectorOf(report.second.pos),report.second.pos,true)) {
+            auto gate=report.second.pos;
+            if (!HomeVector(home_map_.get(),report.second,h,gate)) continue;
+            if (!tasked && launch(Task::Patrol,line.SectorOf(gate),gate,true)) {
                 for (auto& item:active_) if (item.second.started==h && item.second.task==Task::Patrol) {
                     auto& f=item.second;
                     f.goal=VectorPoint(report.second,f.pos,h,rear.fleet_[item.first]);
@@ -962,7 +1013,7 @@ public:
                 guard_cues_[id]=best;
                 // A bodyguard flies a member-level screen. Do not move the
                 // package route or start its diversion cooldown at the same time.
-                if (fl.role==FlightRole::Escort && std::any_of(p.flights.begin(),p.flights.end(),[&](const auto& peer) {
+                if ((fl.role==FlightRole::Escort || (d.fighter_coordination && fl.role==FlightRole::Sweep)) && std::any_of(p.flights.begin(),p.flights.end(),[&](const auto& peer) {
                     return ProtectedRole(peer.role) && peer.ActingLead() && !peer.aborted && !peer.route.empty() &&
                            peer.route.front().t_h<=h && h<peer.route.back().t_h;
                 })) {
@@ -1055,6 +1106,7 @@ public:
             return;
         }
         if (f.phase==Phase::Home || f.phase==Phase::Combat) return;
+        if (f.task==Task::Patrol && !InHome(at)) return;
         if (!radar && !visual && trail) {
             if (f.task==Task::Patrol && f.raid<0 && h-f.local_h>60./3600.) {
                 f.local_h=h;f.goal={5000.*std::round(at.x/5000.),5000.*std::round(at.y/5000.),f.station.z};
@@ -1076,7 +1128,7 @@ public:
 
         const double grid=identified?250.:1000.;
         f.goal={grid*std::round(at.x/grid),grid*std::round(at.y/grid),std::clamp(250.*std::round(at.z/250.),500.,6500.)};
-        if (f.wing) f.goal.y+=350.;
+        ShiftWing(f);
         f.raid=raid;f.last_plot=f.local_h=h;f.phase=Phase::Out;
         if (first) Emit(sink,i,a,f,h,"Investigate",std::string(identified?"Visual identification":radar?"Onboard radar return":"Visual contact")+" · "+target);
     }
@@ -1115,6 +1167,9 @@ public:
                 note("Evade","Separate before resuming task");
             } else note("Monitor","Maintain assigned task");
             return;
+        }
+        if (!InHome(cue.point)) {
+            note("Monitor","Outside national airspace · no pursuit");return;
         }
         const bool focused=f.pursuit.Fresh(h) && f.pursuit.subject==cue.subject;
         if (!direct) {
@@ -1355,6 +1410,7 @@ public:
                  const LineOfContact& line,const std::vector<double>& shares,groundwar::GroundWar* ground,
                  ReviewObserver* sink,unsigned seed,const Posts& posts,WeatherAt weather,double support=0.,bool silent=false) {
         if (!rear.On() || NextScan()>until+1e-11) return;
+        home_map_=d.fighter_coordination?d.country:nullptr;
         perception_=d.sector_reports && d.field_perception;
         reactive_=perception_ && d.reactive_flights;
         recurrent_=reactive_ && d.recurrent_air;
@@ -1447,7 +1503,8 @@ public:
                 const bool dodging=h<=f.dodge_until+1.e-8 && (f.phase!=Phase::Home || recurrent_);
                 const bool orbit=f.phase==Phase::Hold || f.phase==Phase::Combat;
                 const auto field=truth[a.field].pos;
-                const auto assigned=f.phase==Phase::Home?field:f.goal;
+                const auto assigned=f.phase==Phase::Home?field:
+                    f.task==Task::Patrol && !InHome(f.goal)?f.station:f.goal;
                 const auto lead=f.lead.empty()?Tail(i):f.lead;
                 auto order=[&](const std::string& action,Vec3 goal) {
                     const int phase=static_cast<int>(f.phase);

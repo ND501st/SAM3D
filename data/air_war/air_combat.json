@@ -1232,8 +1232,6 @@
     },
     {
       "id": "f16a",
-      "sparrow_count": 2,
-      "aim7f_share": 0.0,
       "iff": "mk12",
       "command_link": false,
       "vid_aid_m": 0,
@@ -1261,7 +1259,7 @@
       ],
       "source": "cbo_1986_amraam ('F-16s cannot carry Sparrows'); parsch_dusrm (AIM-9L, AIM-9M)",
       "confidence": "medium",
-      "notes": "The baseline F-16A has Sidewinders and a gun. The fictional 1985 campaign adds two AIM-7Ms with assumed radar compatibility as a gameplay exception to cbo_1986_amraam."
+      "notes": "Early F-16A (Block 10/15) with two Sidewinders and the M61A1. No Sparrow capability."
     },
     {
       "id": "f4e",

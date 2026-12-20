@@ -116,6 +116,41 @@ private:
             crew.quiet?"Offset · radar silent":"Offset · closing")+" · "+subject;
         if (old!=crew.tacticName && c.review) c.review->AirDecision(h,s.key,s.pos,"Fighter manoeuvre",crew.tacticName);
     }
+    // Flight members can request help on their own net. A call gives the
+    // receiver a search point only, never a local detection or firing clearance.
+    void PairCover(Contact& helper,const std::map<std::string,Contact>& sky,ResolveContext& c,double h) {
+        auto& crew=*helper.crew;
+        if (!AvailableGuard(helper) || Guiding(helper,c)) {crew.coverUntil=-1.;return;}
+        const auto old=sky.find(crew.coverPeer);
+        if (old==sky.end() || old->second.dead) crew.coverUntil=-1.;
+        if (h<crew.nextCoverCall || h<crew.evading) return;
+        const auto& flight=helper.package->flights[helper.index];
+        for (int slot=1;slot<=flight.count;++slot) {
+            if (slot==helper.slot) continue;
+            const auto it=sky.find(FlightId(helper)+"/member/"+std::to_string(slot));
+            if (it==sky.end() || it->second.dead) continue;
+            const auto& peer=it->second;
+            const auto& other=*peer.crew;
+            const auto fix=other.tracks.find(other.target);
+            const bool fresh=fix!=other.tracks.end() && fix->second.seen>=0. && (h-fix->second.seen)*3600.<=15.;
+            const bool urgent=other.warned || h<other.evading || breaks_.count(peer.key);
+            if (!urgent && !(fresh && (other.winchester || other.reserve ||
+                Dist2d(peer.pos,fix->second.point)<12000.))) continue;
+            if (Dist2d(helper.pos,peer.pos)>45000.) continue;
+            crew.nextCoverCall=h+10./3600.;
+            const bool heard=command::VoiceReadable(peer.pos,helper.pos,Roll(peer.key+helper.key,49));
+            const auto message=fresh?"Close contact · "+other.target:"Defensive · cover my position";
+            command::AirGroundMessage call{h,peer.key,helper.key,"Flight net · request cover",message,peer.pos,helper.pos};
+            call.received=heard;Transmit(c.review,call);
+            if (!heard) return;
+            if ((crew.coverPeer!=peer.key || h>=crew.coverUntil) && c.review)
+                c.review->AirDecision(h,helper.key,helper.pos,"Cover wingman",peer.key+" · "+message);
+            crew.coverPeer=peer.key;crew.coverUntil=h+24./3600.;
+            crew.coverPoint=fresh?ScreenPoint(peer.pos,fix->second.point,fix->second.velocity,(h-fix->second.seen)*3600.,false):peer.pos;
+            crew.quiet=false;
+            return;
+        }
+    }
     void EscortOrders(std::map<std::string,Contact>& sky,ResolveContext& c,double h) {
         const auto tell=[&](const Contact& s,const std::string& what,const std::string& why) {
             if (c.review) c.review->AirDecision(h,s.key,s.pos,what,why);
@@ -178,7 +213,9 @@ private:
             const auto id=FlightId(s);
             const auto relief=relief_orders_.find(id);
             const bool relieving=relief!=relief_orders_.end() && relief->second.Valid(h);
-            if (fl.role!=FlightRole::Escort && !relieving) {crew.guarding=false;continue;}
+            if (c.data->fighter_coordination) PairCover(s,sky,c,h);
+            const bool sweep=c.data->fighter_coordination && fl.role==FlightRole::Sweep;
+            if (fl.role!=FlightRole::Escort && !sweep && !relieving) {crew.guarding=false;continue;}
             const Contact* friendFlight=nullptr;
             if (!relieving) for (const auto& peer:sky) {
                 const auto& other=peer.second;
@@ -225,6 +262,8 @@ private:
                 }
             }
             const bool close=crew.tacticName.empty() && crew.steer.LengthSquared()>0. && crew.steer.Length()<9000.;
+            // A sweep can back up a threatened package, without becoming its permanent escort.
+            if (sweep && !relieving && !subject.empty() && Dist2d(plot,centre)>35000.) subject.clear();
             const bool screen=AvailableGuard(s) && (!subject.empty() || relieving);
             if (screen) {
                 crew.guardGoal=close?s.pos+crew.steer:subject.empty()?centre:ScreenPoint(centre,plot,velocity,age,!longRange);

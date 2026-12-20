@@ -478,17 +478,22 @@ SC_TEST("MiG-21MF R-3R: short head-on window with radar support, no head-on R-13
     SC_EXPECT(CheckEnvelope(missile, chain, head).reason == MissReason::TooClose);
 }
 
-SC_TEST("NATO Sparrows: one generation per member with the F-16A restricted to M") {
+SC_TEST("NATO Sparrows: one generation per member with Sidewinders only on the F-16A") {
     const auto combat = LoadReal();
     for (const std::string type : {"f15c", "f4e", "f4g", "f16a"}) {
         const bool viper = type == "f16a";
         const int stations = type == "f15c" || type == "f4e" ? 4 : 2;
         for (double draw : {0.0, 0.499999, 0.5, 0.999999}) {
             const auto load = combat.LoadOutFor(type, 1985, false, draw);
-            const bool old = type == "f4e" || (!viper && draw < 0.5);
+            if (viper) {
+                SC_EXPECT(load.SemiActive() == 0 && !load.Carries("aim7f") && !load.Carries("aim7m"));
+                SC_EXPECT(load.aams.size() == 1 && load.Carries("aim9m") && load.gun != nullptr);
+                continue;
+            }
+            const bool old = type == "f4e" || draw < 0.5;
             SC_EXPECT(load.Carries("aim7f") == old && load.Carries("aim7m") != old);
             SC_EXPECT(load.SemiActive() == stations && load.aams.size() == 2);
-            SC_EXPECT(load.Carries(type == "f15c" || viper ? "aim9m" : "aim9j"));
+            SC_EXPECT(load.Carries(type == "f15c" ? "aim9m" : "aim9j"));
             SC_EXPECT((load.gun != nullptr) == (type != "f4g"));
         }
     }

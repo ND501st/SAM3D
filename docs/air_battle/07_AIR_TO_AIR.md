@@ -51,8 +51,8 @@ year that is safe for 1985 is used only if the research says the item existed by
 | IFF | Mark X and XII; the Mark XII "subject to spoofing"; no agreed Mark XV | no reliable identification beyond visual range | `gao_1985_id`, `cbo_1986_amraam` |
 | E-3A | 18 planned by mid-1985, 12 delivered by late 1984 | warns and vectors fighters by voice | `afmag_1984_nato`, `rippe_1985_airland` (`c2_retasking.md` c2-13) |
 
-The historical F-16A baseline follows `cbo_1986_amraam` ch. 2 and uses AIM-9s and a gun. The fictional
-[1985 campaign allocation](../campaign/22_CONTINUOUS_DEFENCE.md#nato-sparrow-allocation) adds two AIM-7Ms to the F-16A.
+The early F-16A follows `cbo_1986_amraam` ch. 2 and uses AIM-9s and a gun. See the
+[1985 campaign allocation](../campaign/22_CONTINUOUS_DEFENCE.md#nato-sparrow-allocation) for the Phantom and Eagle loads.
 **A semi-active shooter illuminates to impact**. The Sparrow homes on the
 launcher's radar, and the AIMVAL trials found fighters "forced to continue to illuminate the target were especially
 vulnerable" (`cbo_1986_amraam` n. 4). No NATO fighter of 1985 had a launch-and-leave missile. The Tornado F3 is not a
@@ -120,8 +120,7 @@ controller (`aam_weapons.md` §5, `air_combat.md` §5). They may appear only as 
   Saab 105Ö fly the neutral's 1985 escort and interception, guns only.
 - The Pact's `iap_mig23` squadron flies the MiG-23MLD; add the MiG-23ML as the 1985 standard and keep the MLD in a few
   squadrons (`air_combat.md` §4.6).
-- The F-16A's `escort` role and `air_to_air` 0.75 stand for a radar-missile fighter it was not: it escorts, as a
-  visual-range fighter with AIM-9 and gun.
+- The F-16A flies the `escort` role as a visual-range fighter with Sidewinders and a gun.
 - The A-50's `in_service_year` 1985 lets it control in 1985; the research does not use it for 1985 Pact control
   (`air_combat.md` §5, `factions_cases.md` §5): set 1986 or keep it but give it no fighter control role.
 - `AircraftType::air_to_air` is retired once every fighter has a fit (§6.1).
@@ -632,8 +631,7 @@ so it takes no draw from it. The prototype has no air combat, so nothing there c
   gun-armed Saab 105 (`escort` added to its roles).
 - The MiG-23ML as the Pact's 1985 standard: a new type `mig23ml_wp` (SPO-10, its own sensors), the MLD from 1984 with
   the SPO-15L. The regiments are 20 MLs and 10 MLDs.
-- The F-16A baseline uses AIM-9s and the gun. The 1985 campaign allocation adds AIM-7Ms and retains the ordinary
-  radar and identification checks.
+- The 1985 F-16A uses two AIM-9Ms and the M61A1. Its search radar and identification checks remain available.
 - The A-50 controls no fighters in 1985 (`AwacsControlsFighters`: the faction's airborne warning post's year). The
   planner's AWACS cut and the abstract fight's E-3A factors apply only where it does.
 - `AircraftType::air_to_air` is retired (the loader and the struct).

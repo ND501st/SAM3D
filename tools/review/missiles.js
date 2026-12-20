@@ -87,6 +87,17 @@ function indexWeapons(raw){
     pathLink(e,p);
     if(!pass)addTo(open,k,p);
   }
+  // A recording can end between launch and resolution. Preserve every sample
+  // through the cutoff without flying the rest of the way to the predicted aim.
+  for(const list of open.values())for(const p of list){
+    if(p.finish||p.o)continue;
+    const channel=p.event[12][9];
+    if(!channel?.startsWith('surface/')&&!channel?.startsWith('arm/')&&p.family!=='AAM')continue;
+    p.points=raw.motion.get(channel)||[];
+    p.stop=p.points.at(-1)?.[1]??p.start;
+    p.truncated=true;
+    p.mode='Last recorded position · outcome unknown';
+  }
   // Old campaign formats supply no weapon trajectory. Use only a recorded pair with a time sample.
   for(const e of raw.events){
     if(e.path||e[2]!=='missiles'||!['ARM','SAM'].includes(e[10])||!e[3]||!e[6])continue;
@@ -214,7 +225,7 @@ function weaponDetails(box,o,e){
       if(id&&log.objects.has(id))button(row,label,()=>{pinAsset(id===p.source?p.target:p.source);inspect(id,null,false);frameWeapon(p);seek(now,true)});
     }
   }
-  if(p.points)el('small',row,(p.points.length+(p.finish&&!p.o?2:0))+' recorded positions');
+  if(p.points)el('small',row,(p.points.length+(p.o?0:p.finish?2:1))+' recorded positions');
   const run=p.stop>p.start;
   if(run)el('div',row,clock(p.start,false,true)+'  –  '+clock(p.stop,false,true)+
     (p.finish&&p.finish[1]<=now?'  ·  '+p.outcome:''));

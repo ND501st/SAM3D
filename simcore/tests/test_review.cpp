@@ -193,6 +193,38 @@ SC_TEST("review: repair records belong to survivors of the named flight") {
     SC_EXPECT(a.damaged == 0 && b.damaged == 1);
 }
 
+SC_TEST("review: outbound tracks stop home vectors while inbound reports cue an inland rendezvous") {
+    AirWarData d;
+    std::string error;
+    SC_EXPECT(LoadAirWarData(data,theatre,kReviewFaction,d,&error));
+    SC_EXPECT(d.country && d.fighter_coordination);
+    if (!d.country) return;
+    command::SectorReport report;
+    report.pos={-196992.,75163.,5500.};
+    report.confidence=.93;
+    report.estimated_velocity={-250.,0.,0.};
+    Vec3 goal=report.pos;
+    SC_EXPECT(!HomeVector(d.country.get(),report,68./3600.,goal));
+    report.pos={-165000.,75000.,5000.};
+    SC_EXPECT(!HomeVector(d.country.get(),report,68./3600.,goal));
+    report.pos={-180000.,75000.,5000.};
+    report.estimated_velocity={250.,0.,0.};
+    SC_EXPECT(HomeVector(d.country.get(),report,0.,goal));
+    SC_EXPECT(d.country->Inside(goal.x,goal.y));
+    report.confidence=0.;
+    SC_EXPECT(!HomeVector(d.country.get(),report,0.,goal));
+    report.pos={-120000.,75000.,5000.};
+    goal={-200000.,75000.,5000.};
+    SC_EXPECT(HomeVector(d.country.get(),report,0.,goal) && goal.x==report.pos.x);
+    std::map<std::string,int> counts;
+    for (const auto& sq : d.faction.squadrons) counts[sq.aircraft]+=sq.count;
+    // The national theatre fields 1.5 times the district pool.
+    SC_EXPECT(counts["f4e"]==45 && counts["rf4c"]==9 && counts["f4g"]==18);
+    SC_EXPECT(counts["f16a"]==36 && counts["f15c"]==36);
+    SC_EXPECT(d.faction.Aircraft("f4e") && d.faction.Aircraft("f4e")->Has(FlightRole::Escort));
+    SC_EXPECT(d.faction.Aircraft("rf4c") && !d.faction.Aircraft("rf4c")->Has(FlightRole::Escort));
+}
+
 SC_TEST("review: every theatre target with a profile has equipment or persistent damage sections") {
     AirWarData d;
     std::string error;

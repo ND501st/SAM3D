@@ -25,6 +25,9 @@ private:
         bool guarding=false;
         Vec3 guardGoal{};
         std::string guardReason;
+        Vec3 coverPoint;
+        std::string coverPeer;
+        double coverUntil=-1.,nextCoverCall=-1.;
         double requestAfter=-1.;
         int serial=0;
         double sparrow_draw=0.5;
@@ -593,10 +596,16 @@ public:
                     }
                     const bool recovering=crew.reserve || crew.winchester;
                     const bool guard=crew.guarding && !damaged && !fl.aborted && !recovering;
-                    const bool free=(guard || (pursuing && (slack || tactical || merge))) && !damaged && !fl.aborted && !recovering;
+                    const bool cover=h<crew.coverUntil && !damaged && !fl.aborted && !recovering;
+                    const bool fighter=d.fighter_coordination && (fl.role==FlightRole::Sweep || fl.role==FlightRole::Cap ||
+                        fl.role==FlightRole::Escort) && Missiles(crew);
+                    const bool free=(cover || guard || (pursuing && (fighter || slack || tactical || merge))) && !damaged && !fl.aborted && !recovering;
                     Vec3 goal=waypoint;
                     std::string action=fl.aborted?"Recall · return ordered":"Proceed · "+leg.tag;
-                    if (guard && !evade && !tactical) {
+                    if (cover && !evade && !merge) {
+                        goal=crew.coverPoint;
+                        action="Cover wingman · "+crew.coverPeer;
+                    } else if (guard && !evade && (!tactical || (fighter && crew.tactic==ApproachChoice::Support))) {
                         goal=crew.guardGoal;
                         action="Screen · "+crew.guardReason;
                     } else if (evade || free) {
@@ -635,7 +644,7 @@ public:
                     const double demand=Dist2d(at,goal)/(remaining+dt);
                     const double pace=guard && !evade?std::max(speed,top):recovering || evade || free || action.find("Regroup")==0?speed:
                         std::clamp(demand,.8*speed,(damaged?1.05:1.32)*speed);
-                    const bool manoeuvring=crew.last>=0. && (evade || (free && (merge || tactical)));
+                    const bool manoeuvring=crew.last>=0. && (evade || cover || (free && (merge || tactical)));
                     if (!manoeuvring) crew.motion.active=false;
                     else if (!crew.motion.active) crew.motion.Configure(fl.aircraft,aircraft);
                     const auto pos=crew.last<0.?base:manoeuvring?
@@ -677,7 +686,9 @@ public:
             if (!s.Own()) continue;
             auto& f=active_.at(s.index);
             if (f.phase==Phase::Home && h>=crew.evading) continue;
-            const bool pursuit=f.task==Task::Patrol && (!crew.tacticName.empty() || (crew.steer.LengthSquared()>0. && crew.steer.Length()<22000.));
+            const bool tactical=!crew.tacticName.empty();
+            const bool pursuit=f.task==Task::Patrol && (tactical || (crew.steer.LengthSquared()>0. && crew.steer.Length()<22000.))
+                && InHome(s.pos) && InHome(s.pos+(tactical?crew.tacticVector:crew.steer));
             if (h<crew.evading || pursuit) {
                 auto aim=h<crew.evading?Vec3{-s.nose.y,s.nose.x,0.}:crew.tacticName.empty()?crew.steer:crew.tacticVector;
                 if (h<crew.evading && crew.warned && Dot(aim,crew.cue)>0.) aim=-aim;

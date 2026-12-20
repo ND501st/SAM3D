@@ -14,6 +14,12 @@ The recurrent campaign runs surface engagements on the air clock. A station sele
 
 Live neighbour emitters use the location and identity of the individual radar. The live electromagnetic model follows the seeker and records the burst and the affected device. Where signatures are unavailable the game reuses search and tracking emitter definitions. The recurrent campaign now advances the same EM seeker and fuze in 0.1-second steps inside a local scene centred on the assigned radar. A carrier needs a current receiver indication and a compatible seeker. Availability and radio silence update every two seconds. Campaign Review records intermediate positions, launch and burst. Misses do not trigger a second damage roll. The local scene approximates terrain as flat and contains only the selected emitter, so adjacent decoys and retargeting between sites remain limited to live scenarios. Tactical sets without their own waveform use the two Osa profiles as game proxies. Long-wave surveillance radars are excluded from this substitution.
 
+## NATO reconnaissance and fighter strength
+
+The district pool starts with 30 F-4Es, 12 F-4Gs, six RF-4Cs, 24 F-16As and 24 F-15Cs. The national theatre multiplies these counts by 1.5, giving 45, 18, nine, 36 and 36 respectively. Counting reconnaissance Phantoms, the opening family ratio is 2:1:1. The F-4E can fly fighter cover alongside its existing tasks. Losses, reinforcements and readiness can change the mix on any particular sortie.
+
+Photo reconnaissance uses one element of up to two aircraft. The planner can send the last serviceable aircraft alone. Damage assessment uses a single aircraft and advance reconnaissance is capped at two. RF-4Cs remain unarmed. Escorts and sweeps have separate callsigns and can fly alongside the photo aircraft. In the original recording 02f5bf25, Wolf 20 was a pair, with Magnum 22 on a sweep.
+
 ## Fighter escorts
 
 Escorts protect the nearest active reconnaissance, attack, jamming or suppression flight in their package. Every two seconds a fighter can leave the scheduled route to screen a threat within 55 km of the protected flight and 75 km of itself. The pilot uses recent onboard observations (30 seconds) and received reports (90 seconds). These limits are gameplay settings. Screening can start before identification. The normal identification and release rules still govern firing. Short-range stores bring the screen closer to the protected flight. Close pursuit and defensive breaks can interrupt the screen.
@@ -21,6 +27,10 @@ Escorts protect the nearest active reconnaissance, attack, jamming or suppressio
 Fighters on patrol, sweep or escort duty recover after expending their missiles and finishing support for their last semi-active round. Gun-only loads are exempt. Pannonian patrols release their assignment to the existing controller. Visiting escorts can request cover on depletion, fuel reserve or when outnumbered with only short-range weapons. A receiving CAP or sweep within 45 km can cover the reported position for the remaining life of the call. Relief depends on radio delivery and availability. It does not spawn reinforcements or permanently transfer a flight.
 
 Inspect individual aircraft or their flight in objective view with sorties enabled. New recordings show remaining stores and recent decisions. Search for Screen package, Request escort relief, Accept escort relief and Return to base.
+
+A sweep can temporarily screen its own package when a reported threat gets within 35 km of the protected flight. An armed fighter can interrupt a scheduled leg to investigate. Package members can call for cover over the flight net during a warning, break or close encounter, or when low on stores or fuel near a contact. A helper needs a readable call and available missiles. A recent reported contact can guide the response, otherwise the caller gives its own position. The receiver still needs its own firing clearance. The cover task lasts 24 seconds unless renewed or cancelled. A defensive break takes priority.
+
+To distinguish a decision from manoeuvre onset, compare **Cover wingman** under Sorties with the following route revision. In the seed 6 national run with the revised roster, Wolf 51-1 screens the solo Tiger 50 at 07:27:58. Wolf 51-2 receives the call at 07:29:42 and changes course at 07:29:44. A warning interrupts that response.
 
 ## Fighter decisions and motion
 
@@ -36,9 +46,15 @@ CombatMotion steps the shared Aircraft model in increments up to 0.2 s during ta
 
 ## Pannonian patrol borders
 
-Routine CAP uses a fixed national boundary from the country map, separately from sector priorities and the moving front. The planner checks the full orbit, including turns, and searches inland for a better station if necessary. A scramble keeps its own home station. Reaching an intercept point sends the fighter back toward that station unless a new order intervenes. Contact pursuit, evasive action and the subsequent return can still cross the border. Use tools/review/patrol.py with one or more detailed Pannonia recordings to check the actual on-station samples.
+Routine CAP uses a fixed national boundary from the country map, separately from sector priorities and the moving front. The planner checks the full orbit, including turns, and searches inland for a better station if necessary. A scramble keeps its own home station. Reaching an intercept point sends the fighter back toward that station unless a new order intervenes. The controller checks a report aged by its estimated motion before assigning a fighter. An external contact must have credible motion into the country within two minutes. The rendezvous must be inside, including the wingman's offset. Expired or outbound tasks release the fighter. A close defensive break or the geometry of a turn can still take an aircraft across the line. Run `python tools/review/patrol.py --vectors <recording.samlog>` to check on-station samples, orders and intercept route endpoints separately.
 
 At tactical zoom the objective review expands flights with recorded member tracks. It also expands when members separate on screen. A grouped marker follows the first surviving airborne member. Older recordings with shared positions keep their original grouping.
+
+## Reading observations
+
+Select an aircraft to see clickable radar symbols beside reporting ground search radars. Dim symbols show older reports. Arrows run from the observing aircraft to its recorded fix, with opposing observations on opposite sides. Sensor filters still apply. An aircraft can see a return before positively identifying it. The map uses the recorded observation point, which can differ from the actual position.
+
+A sampled missile still airborne at the recording cutoff ends at the final sample. The inspector marks the outcome unknown. A launch exactly at cutoff has only the launch position.
 
 ## Aircraft inspector
 
@@ -55,10 +71,10 @@ From the 1985 scenario onward, choose a single Sparrow generation per sortie mem
 | F-15C | Four, 50% AIM-7F or 50% AIM-7M | Four AIM-9Ms and gun |
 | F-4E | Four AIM-7Fs | Four AIM-9Js and gun |
 | F-4G | Two, 50% AIM-7F or 50% AIM-7M | Two AIM-9Js |
-| F-16A | Two AIM-7Ms | Two AIM-9Ms and gun |
+| F-16A (Block 10/15) | None | Two AIM-9Ms and gun |
 | RF-4C | None | None |
 
-The F-16A radar compatibility and these allocations are scenario choices. The F-4E retains its original load. The other three types use `sparrow_count` and `aim7f_share` in `data/air_war/air_combat.json`. The selected stores replace any existing Sparrow allocation. New saves retain their settings in `sparrow_loads`. Pre-change saves and earlier eras use the historical baseline.
+The early F-16A retains its search radar, two Sidewinders and gun. Only older saves explicitly recording the interim two-Sparrow load can replay with it. The F-4E retains its original load. The F-15C and F-4G use `sparrow_count` and `aim7f_share` in `data/air_war/air_combat.json`. The selected stores replace any existing Sparrow allocation. New saves retain their settings in `sparrow_loads`. Pre-change saves and earlier eras use the historical baseline.
 
 ## Pannonian MiG-21MF equipment
 

@@ -29,7 +29,15 @@ const {pathToFileURL}=require('node:url');
            if(!recording.mountActions.get(id)?.includes(e))throw Error('Unlinked mount '+id);
          }
          const rounds=firing.filter(e=>e[12]?.[9]?.startsWith('surface/'));
-         for(const e of rounds)if(!e.path?.finish||!e.path.points)throw Error('Incomplete surface track '+e[12][9]);
+         for(const e of rounds){
+           const path=e.path;
+           if(path?.finish&&path.points)continue;
+           // A round can be airborne at the recording boundary, including a launch on the last tick.
+           const last=path?.points?.at(-1)?.slice(3,6)??e.slice(7,10);
+           if(!path?.truncated||path.finish||path.stop!==log.end||e[12][8]<=log.end||
+               !last.every((v,i)=>weaponShape(path,log.end).at(-1)[i]===v))
+             throw Error('Incomplete surface track '+e[12][9]);
+         }
          for(const e of arms.filter(e=>e[12]?.[9]?.startsWith('arm/'))){
            const path=e.path;
            if(!path?.finish||!path.points?.length||path.stop<=path.start)throw Error('Incomplete seeker path '+e[12][9]);
@@ -57,6 +65,21 @@ const {pathToFileURL}=require('node:url');
            const inspectAt=(id,t)=>{seek(t,true);inspect(id,null,false);drawMap()};
            const cards=()=>[...$('summary').querySelectorAll('.airCard')];
            const load=()=>cards()[0].querySelector('.loadChips')?.textContent;
+           const wing='raid/19/3/member/2';
+           inspectAt(wing,7871444);
+           follow=false;cx=-54500;cy=50000;z=.0027;drawMap();
+           for(const [from,to] of [[wing,'tail/42'],['tail/42',wing]]){
+             if(!sensorLines.some(l=>l.directional&&l.focus&&l.source.id===from&&l.unit?.id===to))
+               throw Error('Missing directional observation '+from+' to '+to);
+           }
+           inspectAt('raid/19/3/member/1',7871444);
+           follow=false;cx=-54500;cy=50000;z=.0027;drawMap();
+           const badge=sensorBadges.find(b=>b.line.source.id==='rc_hradec/p18/1');
+           if(!badge||nearRadarBadge(badge.x,badge.y)?.o.id!==badge.line.source.id)
+             throw Error('Hradec search return has no clickable badge');
+           disabled.add('sense/search');drawMap();
+           if(sensorBadges.length||sensorLines.some(l=>l.k==='search'))throw Error('Hidden radar overlay');
+           disabled.delete('sense/search');
            inspectAt('raid/19/2',7560000);
            if(cards().length!==2||!load().includes('AIM-9M ×3'))throw Error('Missing current load');
            cards().forEach((card,i)=>{

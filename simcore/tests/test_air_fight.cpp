@@ -1421,7 +1421,12 @@ SC_TEST("air fight S3: a save keeps the air fight's mode; a save made before S3 
     const auto& combat = back.Data().air_combat;
     SC_EXPECT(combat.LoadOutFor("f4g", 1985, false, 0.30).Carries("aim7f"));
     SC_EXPECT(combat.LoadOutFor("f4g", 1985, false, 0.32).Carries("aim7m"));
-    SC_EXPECT(combat.LoadOutFor("f16a", 1985, false, 0.01).Carries("aim7m"));
+    SC_EXPECT(combat.LoadOutFor("f16a", 1985, false, 0.01).SemiActive() == 0);
+    for (auto& fit : data.air_combat.fits) if (fit.id == "f16a") fit.sparrow_count = 2;
+    SC_EXPECT(c.Init(data, 7, &e));
+    const auto interim = SaveCampaignJson(c, "air_war/theatre_pannonia.json", "air_war/faction_nato.json");
+    SC_EXPECT(LoadCampaignJson(interim, kData, back, &e));
+    SC_EXPECT(back.Data().air_combat.LoadOutFor("f16a", 1985, false).SemiActive() == 2);
     AirCampaign old;
     SC_EXPECT(LoadCampaignJson(ReadFile(kData + "/../simcore/tests/fixtures/air_war_save_v1.json"), kData, old, &e));
     SC_EXPECT_NEAR(old.Data().tuning.Get("air_fight.mode"), 0.0, 1e-12);

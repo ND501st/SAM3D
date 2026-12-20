@@ -12,7 +12,7 @@ const sensorStyle={
 };
 const sensorName=k=>Object.hasOwn(sensorStyle,k)?sensorStyle[k].label:undefined;
 const sensorEnabled=k=>!k||isOn('sense/'+k);
-let sensorLines=[], keyState='';
+let sensorBadges=[], sensorLines=[], keyState='';
 function swatch(box,k,compact){
   const style=sensorStyle[k];
   const span=el('span',box,null,'swatch');
@@ -25,15 +25,18 @@ function swatch(box,k,compact){
   span.title=style.label;
 }
 function updateSensorKey(){
-  const active=new Set(sensorLines.map(l=>l.k));
+  const active=new Set(sensorLines.filter(l=>!l.badge).map(l=>l.k));
   const keys=Object.keys(sensorStyle).filter(k=>active.has(k));
   const paths=[...new Set(weaponLines.map(({p})=>p.points?'Sampled':p.start===p.stop?'Engagement':'Reconstructed'))];
-  const signature=keys.join()+'|'+paths.join();
+  const badge=sensorLines.some(l=>l.badge), arrows=sensorLines.some(l=>l.directional);
+  const signature=keys.join()+'|'+paths.join()+'|'+badge+arrows;
   if(keyState===signature)return;
   keyState=signature;
   const box=$('sensorKey');
-  box.replaceChildren();box.hidden=!keys.length&&!paths.length;
+  box.replaceChildren();box.hidden=!keys.length&&!paths.length&&!badge;
   for(const k of keys)swatch(box,k,true);
+  if(badge)el('span',box,'◉ EWR contact','swatch').title='Radar symbol at a station observing the selected aircraft. Dim symbols are older reports.';
+  if(arrows)el('span',box,'Observer → contact','swatch').title='Arrows point from the observer to its recorded fix';
   for(const k of paths){
     const item=el('span',box,k,'pathKey '+k);
     item.title=k==='Sampled'?'Recorded positions':k==='Engagement'?'No measured flight time':'Estimated between timed endpoints';
@@ -46,7 +49,7 @@ function sensorSource(plot){
   if(vehicle&&log.objects.has(vehicle))return vehicle;
 }
 function drawSensors(c,X,Y,w,h){
-  sensorLines=[];
+  sensorLines=[];sensorBadges=[];
   if(isOn('sensors')&&recording.sensors.length){
     const selectedEye=recording.observers.get(selected)?.sensor;
     const candidates=knownView()?log.sensors:recording.radarMinutes.get(Math.floor(now/60000))||[];
@@ -88,19 +91,46 @@ function drawSensors(c,X,Y,w,h){
       const key=origin+' '+Math.round(Math.atan2(ty-y,tx-x)*60);
       const count=activePairs.get(key)||0;
       activePairs.set(key,count+1);
-      const shift=count?(count%2?1:-1)*Math.ceil(count/2)*2.6:0;
+      const badge=k==='search'&&focus&&airAsset(log.objects.get(selected))&&
+        recording.observers.get(origin)?.type==='radar'&&(source.role==='search'||/^P-?(14|15|18|19|40)\b/i.test(source.name));
+      const directional=!bearing&&airAsset(source)&&!['rwr','estimate'].includes(k)&&
+        (airAsset(unit)||unit?.plot&&['air','fleet','localAir'].includes(unit.layer));
+      // Opposing directions use opposite sides of the same line.
+      const shift=directional?2.8+count*2.7:count?(count%2?1:-1)*Math.ceil(count/2)*2.6:0;
       const dx=shift*(ty-y)/dist,dy=shift*(x-tx)/dist;
-      sensorLines.push({x:x+dx,y:y+dy,tx:tx+dx,ty:ty+dy,k,bearing,focus,source,unit,plot,s});
+      sensorLines.push({x:x+dx,y:y+dy,tx:tx+dx,ty:ty+dy,k,bearing,focus,source,unit,plot,s,badge,directional});
     }
   }
   updateSensorKey();
   c.save();c.lineCap='round';
   for(const line of sensorLines){
+    if(line.badge)continue;
     const {x,y,tx,ty,k,bearing,focus,s}=line, style=sensorStyle[k];
     const age=now-s[11][9], held=age>2000&&k!=='estimate';
     c.globalAlpha=(focus ? .88 : selected ? .14 : log.obs ? .65 : .43)*(held ? .5 : 1);
     c.strokeStyle=style.color;c.lineWidth=focus?1.35:1;
+    if(line.directional){
+      const gradient=c.createLinearGradient(x,y,tx,ty);
+      gradient.addColorStop(0,style.color+'ff');gradient.addColorStop(1,style.color+'77');
+      c.strokeStyle=gradient;c.lineWidth=focus?2:1.4;
+    }
     c.setLineDash(style.dash);c.beginPath();c.moveTo(x,y);c.lineTo(tx,ty);c.stroke();
+    if(line.directional&&Math.hypot(tx-x,ty-y)>23){
+      // Mark direction on the visible section even when one end is off screen.
+      let lo=0,hi=1;
+      for(const [p,d,n] of [[x,tx-x,w],[y,ty-y,h]])if(d){
+        const a=(6-p)/d,b=(n-6-p)/d;
+        lo=Math.max(lo,Math.min(a,b));hi=Math.min(hi,Math.max(a,b));
+      }
+      if(hi>lo){
+        const f=lo+.43*(hi-lo);
+        c.save();c.translate(x+(tx-x)*f,y+(ty-y)*f);c.rotate(Math.atan2(ty-y,tx-x));
+        if(focus)c.globalAlpha=held?.83:1;
+        c.setLineDash([]);c.beginPath();c.moveTo(-4,-4);c.lineTo(5,0);c.lineTo(-4,4);c.lineTo(-2,0);c.closePath();
+        c.lineJoin='round';c.lineWidth=2.5;c.strokeStyle='#13191f';c.stroke();
+        c.fillStyle=style.color;c.fill();c.restore();
+      }
+    }
     if(k==='rwr'&&bearing){
       const angle=Math.atan2(ty-y,tx-x);
       const width=(catalog.warningArcs[s[11][8]]||10)*Math.PI/180;
@@ -112,9 +142,43 @@ function drawSensors(c,X,Y,w,h){
   }
   c.restore();
 }
+// Draw once per receiving radar, after the map symbols and before labels.
+// A badge has its own hit area. No invisible line remains across the map.
+function drawSensorBadges(c,w,h,occupied){
+  c.save();c.setLineDash([]);c.lineCap='round';
+  const latest=new Map();
+  for(const l of sensorLines)if(l.badge){
+    const old=latest.get(l.source.id);
+    if(!old||old.s[11][9]<l.s[11][9])latest.set(l.source.id,l);
+  }
+  for(const l of latest.values()){
+    if(l.x<0||l.y<0||l.x>w||l.y>h)continue;
+    const point=[[13,-14],[-13,-14],[14,13],[-14,13],[0,-30],[0,30]]
+      .map(([dx,dy])=>[l.x+dx,l.y+dy]).find(([x,y])=>x>=10&&y>=10&&x<=w-10&&y<=h-10&&
+        !sensorBadges.some(b=>Math.hypot(b.x-x,b.y-y)<19));
+    if(!point)continue;
+    const [x,y]=point;
+    sensorBadges.push({x,y,line:l});occupied.push([x-10,y,x+10]);
+    c.globalAlpha=now-l.s[11][9]>2000?.7:1;
+    c.fillStyle='#102936';c.strokeStyle='#94e2ff';c.lineWidth=1.5;
+    c.beginPath();c.arc(x,y,8.5,0,Math.PI*2);c.fill();c.stroke();
+    c.beginPath();c.arc(x,y,5,0,Math.PI*2);c.strokeStyle='#528399';c.lineWidth=1;c.stroke();
+    c.strokeStyle='#b4eeff';c.lineWidth=1.6;c.beginPath();c.moveTo(x,y);c.lineTo(x+5,y-5);c.stroke();
+    c.fillStyle='#b4eeff';c.beginPath();c.arc(x-2.5,y+2,1.6,0,Math.PI*2);c.fill();
+  }
+  c.restore();
+}
+function nearRadarBadge(x,y){
+  const b=sensorBadges.find(p=>Math.hypot(p.x-x,p.y-y)<=9);
+  if(!b)return;
+  const {source,unit,s}=b.line;
+  return {o:source,s:sample(source),description:source.name+' → '+(unit?.name||trackName(s))+
+    '\nSearch radar · last observation '+clock(s[11][9],false,true)};
+}
 function nearSensor(x,y){
   let best=4, pick;
   for(const line of sensorLines){
+    if(line.badge)continue;
     const dx=line.tx-line.x,dy=line.ty-line.y;
     const f=clamp(((x-line.x)*dx+(y-line.y)*dy)/(dx*dx+dy*dy),0,1);
     const distance=Math.hypot(x-line.x-f*dx,y-line.y-f*dy);

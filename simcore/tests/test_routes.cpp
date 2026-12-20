@@ -455,6 +455,43 @@ SC_TEST("routes (B2): the factions' low-level heights and routing rules load wit
     SC_EXPECT(rn.variants.size() == 3 && rebels.faction.doctrine.routing.variants.size() == 1);
 }
 
+SC_TEST("routes: NATO RF-4C photo elements stay solo or paired even with oversized templates") {
+    auto d = LoadOn("theatre_pannonia_supply.json", "nato");
+    for (const auto mission : {MissionKind::Recce, MissionKind::Bda}) {
+        auto& plan = d.faction.doctrine.packages[static_cast<int>(mission)];
+        plan.main_flights = 3;
+        plan.flight_size = 6;
+    }
+    int scouts = 0;
+    for (const auto& p : PlanDays(d, 6, 1.0)) {
+        int planes = 0;
+        for (const auto& fl : p.flights) if (fl.aircraft == "rf4c") {
+            SC_EXPECT(fl.role == FlightRole::Recce && fl.count >= 1);
+            planes += fl.count;
+        }
+        SC_EXPECT(planes <= (p.kind == MissionKind::Bda ? 1 : 2));
+        scouts += planes;
+    }
+    SC_EXPECT(scouts > 0);
+}
+
+SC_TEST("routes: NATO RF-4C legacy national saves keep the original force scale") {
+    auto d = LoadOn("theatre_pannonia_supply.json", "nato");
+    d.fighter_coordination = false;
+    auto game = std::make_unique<AirCampaign>();
+    std::string error;
+    SC_EXPECT(game->Init(d, 6, &error));
+    const auto save = SaveCampaignJson(*game, "air_war/theatre_pannonia_supply.json", "air_war/faction_nato.json");
+    auto restored = std::make_unique<AirCampaign>();
+    SC_EXPECT(LoadCampaignJson(save, kData, *restored, &error));
+    const auto& old = restored->Data().faction;
+    SC_EXPECT(!restored->Data().fighter_coordination);
+    std::map<std::string, int> count;
+    for (const auto& sq : old.squadrons) count[sq.aircraft] += sq.count;
+    SC_EXPECT(count["rf4c"] == 18 && count["f4e"] == 18 && count["f15c"] == 27 && count["f16a"] == 54);
+    SC_EXPECT(old.Aircraft("f4e") && !old.Aircraft("f4e")->Has(FlightRole::Escort));
+}
+
 SC_TEST("routes (B2): a NATO campaign on the nation plans by gates and corridors: other gate home, gates kept apart, keys by corridor") {
     const AirWarData d = LoadOn("theatre_pannonia_nation.json", "nato");
     SC_EXPECT(d.country != nullptr);

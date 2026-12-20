@@ -1044,8 +1044,16 @@ private:
         double mass = 1.0 + (f.doctrine.simultaneous_bias - 0.5) + 0.5 * pln.Quirk("massing") - 0.4 * pln.Quirk("drip_feed");
         int main_flights = std::max(1, static_cast<int>(t.main_flights * mass * o.size * (task_.active?task_.size:1.) + 0.5));
         if (mk == MissionKind::Recce || mk == MissionKind::Bda) main_flights = 1;
-        const int fsize = t.flight_size;
-        const int sq_main = PickSquadron(main_role, fsize, o.profile, o.part, w, reserved, t.aircraft.empty() ? nullptr : &t.aircraft);
+        // Photo reconnaissance is a single element. Reserve the actual number
+        // before sizing escorts, including the last available solo sortie.
+        const bool small_photo = d.fighter_coordination && f.id == "nato" && main_role == FlightRole::Recce;
+        int fsize = small_photo ? std::min(t.flight_size, mk == MissionKind::Bda ? 1 : 2) : t.flight_size;
+        const auto* preferred = t.aircraft.empty() ? nullptr : &t.aircraft;
+        int sq_main = PickSquadron(main_role, fsize, o.profile, o.part, w, reserved, preferred);
+        if (small_photo && fsize == 2 && sq_main < 0) {
+            fsize = 1;
+            sq_main = PickSquadron(main_role, fsize, o.profile, o.part, w, reserved, preferred);
+        }
         if (sq_main < 0) return false;
         const AircraftType& ma = *TypeOf((*c_->squadrons)[static_cast<std::size_t>(sq_main)]);
         if (ma.helicopter && o.profile != Profile::Low) return false;
@@ -1308,16 +1316,17 @@ private:
         }
         // Additional reconnaissance ahead (mai_tactics_vvs: доразведка).
         if (t.recce_lead > 0 && mk != MissionKind::Recce && mk != MissionKind::Bda) {
-            const int sq = PickSquadron(FlightRole::Recce, t.recce_lead, o.profile, o.part, w, reserved);
+            const int scouts = d.fighter_coordination && f.id == "nato" ? std::min(2,t.recce_lead) : t.recce_lead;
+            const int sq = PickSquadron(FlightRole::Recce, scouts, o.profile, o.part, w, reserved);
             if (sq >= 0) {
                 const AircraftType& ra = *TypeOf((*c_->squadrons)[static_cast<std::size_t>(sq)]);
-                reserved[static_cast<std::size_t>(sq)] += t.recce_lead;
+                reserved[static_cast<std::size_t>(sq)] += scouts;
                 Flight fl;
                 fl.callsign = callsign(cs++);
                 fl.role = FlightRole::Recce;
                 fl.squadron = (*c_->squadrons)[static_cast<std::size_t>(sq)].id;
                 fl.aircraft = ra.id;
-                fl.count = t.recce_lead;
+                fl.count = scouts;
                 fl.profile = o.profile;
                 fl.route = routed ? FollowRoute(main_pr, ra, o.profile, o.part, o.tot_h - 0.13)
                                   : MainRoute(entry, exit, e.pos, ProfileHeight(ra, o.profile), o.tot_h - 0.13, ra, ip_dist, false);

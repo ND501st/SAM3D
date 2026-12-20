@@ -1,6 +1,6 @@
 # SAM3D — Handoff for the next AI model
 
-[Continuous air defence and controller vectors](campaign/22_CONTINUOUS_DEFENCE.md) covers NATO Sparrow allocations, the optional MiG-21MF radar and missile load, the aircraft inspector and fuel recording, fighter manoeuvres, airframe performance, relief patrol planning, escort screening, missile depletion, radio relief, projected vectors on both sides, individual cruise tracks, timed surface rounds and campaign seeker flights.
+[Continuous air defence and controller vectors](campaign/22_CONTINUOUS_DEFENCE.md) covers reconnaissance flight sizes, the NATO fighter roster, wingman support, border checks on intercept orders, observation markers, NATO Sparrow allocations, the optional MiG-21MF radar and missile load, the aircraft inspector and fuel recording, fighter manoeuvres, airframe performance, relief patrol planning, escort screening, missile depletion, radio relief, projected vectors on both sides, individual cruise tracks, timed surface rounds and campaign seeker flights.
 
 [Tactical batteries](campaign/21_BATTERIES.md) covers individual receivers, firing vehicles and live scenario differences.
 

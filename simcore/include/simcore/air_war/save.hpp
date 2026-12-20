@@ -564,6 +564,7 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
     Put(root, "weather_mode", Num(c.Data().tuning.Get("weather.mode")));
     Put(root,"routine_relief",Num(c.Data().routine_relief?1:0));
     Put(root,"adaptive_tasking",Num(c.Data().adaptive_tasking?1:0));
+    Put(root,"fighter_coordination",Num(c.Data().fighter_coordination?1:0));
     Put(root,"recurrent_air",Num(c.Data().recurrent_air?1:0));
     Put(root, "reactive_flights", Num(c.Data().reactive_flights ? 1 : 0));
     Put(root, "dispersed_fleets", Num(c.Data().dispersed_fleets ? 1 : 0));
@@ -921,12 +922,16 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
         return false;
     }
     for (auto& fit : data.air_combat.fits) {
-        if (!fit.sparrow_count) continue;
         const auto* stores = sparrows ? sparrows->Find(fit.id) : nullptr;
+        // A short-lived scenario gave the F-16A two AIM-7Ms. Only a save
+        // explicitly recording that load may replay with it.
+        const bool legacy_viper = fit.id == "f16a" && stores && !fit.sparrow_count;
+        if (!fit.sparrow_count && !legacy_viper) continue;
         const double count = stores ? r.Number(*stores, "count", -1.0) : 0.0;
         const double share = stores ? r.Number(*stores, "aim7f_share", -1.0) : 0.0;
         if (!r.error.empty() || count < 0.0 || count > 4.0 || count != std::floor(count) ||
-            share < 0.0 || share > 1.0 || (share > 0.0 && (count == 0.0 || fit.aim7f_share == 0.0))) {
+            (legacy_viper && count != 2.0) || share < 0.0 || share > 1.0 ||
+            (share > 0.0 && (count == 0.0 || fit.aim7f_share == 0.0))) {
             if (error) *error = "invalid Sparrow load for " + fit.id;
             return false;
         }
@@ -939,6 +944,21 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
     data.routine_relief=r.Number(root,"routine_relief",0.)>0.;
     data.adaptive_tasking=r.Number(root,"adaptive_tasking",0.)>0.;
     data.recurrent_air=r.Number(root,"recurrent_air",0.)>0.;
+    data.fighter_coordination=r.Number(root,"fighter_coordination",0.)>0.;
+    // Legacy campaigns replay from the original pool and eligible escort types.
+    if (!data.fighter_coordination && data.faction.id=="nato") {
+        const auto* front=data.theatre.FrontFor(data.faction.front);
+        const auto scaled=[front](int base) {
+            return std::max(1, static_cast<int>(std::lround(base*(front?front->force_scale:1.))));
+        };
+        for (auto& sq : data.faction.squadrons) {
+            if (sq.id=="weasels_e" || sq.id=="rf4_sqn") sq.count=scaled(12);
+            if (sq.id=="f16_wing") sq.count=scaled(36);
+            if (sq.id=="f15_sqn") sq.count=scaled(18);
+        }
+        for (auto& type : data.faction.aircraft) if (type.id=="f4e")
+            type.roles.erase(std::remove(type.roles.begin(),type.roles.end(),FlightRole::Escort),type.roles.end());
+    }
     data.reactive_flights = r.Number(root,"reactive_flights",0.)>0.;
     data.dispersed_fleets = r.Number(root, "dispersed_fleets", 0.) > 0.;
     data.ground_vehicles = r.Number(root, "ground_vehicles", 0.) > 0.;
