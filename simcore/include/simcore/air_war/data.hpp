@@ -26,6 +26,7 @@
 #include "simcore/air_war/counter_c2.hpp"
 #include "simcore/air_war/hot_phase_def.hpp"
 #include "simcore/air_war/freight_def.hpp"
+#include "simcore/command/air_lines.hpp"
 #include "simcore/command/oob.hpp"
 #include "simcore/air_war/opportunity_def.hpp"
 #include "simcore/air_war/types.hpp"
@@ -1388,6 +1389,43 @@ public:
     // `base`: the theatre this one extends ("extends", LoadTheatreFile), or null. An extending theatre starts from its
     // base: its fronts replace the base's front of the same faction, "remove" drops base objects, and its objects are
     // added, one with a base object's id replacing it where it stands.
+    bool LoadLines(const json::Value& root,const TheatreDef& th,command::AirLinesDef& out) {
+        std::string source,confidence,notes;
+        if (!Keys(root,"",{"source","confidence","notes","primary","reserve","exchanges","trunks",
+                           "plot_work_s","backlog_s","relay_s","voice_s"}) ||
+            !RequireString(root,"","source",source) || !RequireString(root,"","confidence",confidence) ||
+            !RequireString(root,"","notes",notes) || !RequireString(root,"","primary",out.primary) ||
+            !RequireString(root,"","reserve",out.reserve) || !Num(root,"","plot_work_s",out.plot_work_s,1.,120.) ||
+            !Num(root,"","backlog_s",out.backlog_s,1.,600.) || !Num(root,"","relay_s",out.relay_s,1.,180.) ||
+            !Num(root,"","voice_s",out.voice_s,1.,300.)) return false;
+        if (out.primary==out.reserve || th.IndexOf(out.primary)<0 || th.IndexOf(out.reserve)<0)
+            return Fail("primary","need distinct mapped national posts");
+        const auto* xs=root.Find("exchanges");
+        const auto* ts=root.Find("trunks");
+        if (!xs || !xs->Is(json::Type::Array) || xs->items.size()<2 || xs->items.size()>12 ||
+            !ts || !ts->Is(json::Type::Array) || ts->items.empty() || ts->items.size()>30)
+            return Fail("exchanges","expected 2-12 exchanges and 1-30 trunks");
+        for (const auto& v:xs->items) {
+            command::AirLinesDef::Exchange x;
+            if (!Keys(v,"exchanges",{"node","power"}) || !RequireString(v,"exchanges","node",x.node) ||
+                !RequireString(v,"exchanges","power",x.power)) return false;
+            const int at=th.IndexOf(x.node);
+            if (at<0 || th.IndexOf(x.power)<0 || out.Index(x.node)>=0) return Fail(x.node,"unknown or repeated exchange or missing power");
+            x.at=th.objects[static_cast<std::size_t>(at)].pos;
+            out.exchanges.push_back(x);
+        }
+        for (const auto& v:ts->items) {
+            command::AirLinesDef::Trunk t;
+            if (!Keys(v,"trunks",{"from","to","via","relay"}) || !RequireString(v,"trunks","from",t.from) ||
+                !RequireString(v,"trunks","to",t.to) || !RequireString(v,"trunks","via",t.via) ||
+                !OptionalBool(v,"trunks","relay",t.relay)) return false;
+            if (out.Index(t.from)<0 || out.Index(t.to)<0 || t.from==t.to || th.IndexOf(t.via)<0)
+                return Fail(t.via,"invalid trunk endpoints or missing carrier");
+            out.trunks.push_back(t);
+        }
+        return true;
+    }
+
     bool LoadTheatre(const json::Value& root, TheatreDef& out, const TheatreDef* base = nullptr) {
         if (!Keys(root, "", {"theatre_id", "name", "description", "source", "confidence", "notes", "extends", "remove", "country",
                              "origin", "ground_height_m", "start_hour", "year", "date", "dated_from_light_mode", "utc_offset_h", "fronts",
@@ -3321,6 +3359,8 @@ inline bool LoadTheatreJson(const std::string& text, TheatreDef& out, std::strin
 // Everything a campaign needs, loaded together and cross-checked (the faction's front exists in the theatre, every
 // quirk the authored officers name exists).
 struct AirWarData {
+    command::AirLinesDef air_lines;
+    bool integrated_air=true; // off when replaying campaigns before the switchboard model
     std::vector<command::OobUnit> aviation;
     std::map<std::string, command::OobUnit> fire_units;
     TheatreDef theatre;
@@ -3404,6 +3444,11 @@ inline bool LoadAirWarData(const std::string& data_dir, const std::string& theat
     AirWarData d;
     d.data_dir = data_dir;
     if (!LoadTheatreFile(data_dir + "/" + theatre_file, d.theatre, error)) return false;
+    if (d.theatre.IndexOf("javor_cp")>=0 && d.theatre.IndexOf("nad_central_cp")>=0 &&
+        !detail::LoadJsonWith(data_dir+"/command/air_lines.json",d.air_lines,error,
+            [&](detail::AirWarLoader& l,const json::Value& root,command::AirLinesDef& def) {
+                return l.LoadLines(root,d.theatre,def);
+            })) return false;
     if (!LoadFactionFile(data_dir + "/" + faction_file, d.faction, error)) return false;
     for (const std::string& file : d.faction.em_libraries) {
         const em::EmLoadResult result = em::LoadEmLibraryFile(data_dir + "/" + file, d.air_ew);

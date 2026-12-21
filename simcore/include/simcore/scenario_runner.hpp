@@ -10015,7 +10015,7 @@ private:
             const int rk1_rx = console_.panel.Find("rk1.rx") == nullptr ? 3 : console_.panel.Get("rk1.rx");
             const bool rk1_code = console_.panel.Find("rk1.code") == nullptr || console_.panel.Get("rk1.code") == 1;
             const bool by_radio = link && R407::ToEquipment(in) && rk1_rx == 3 && rk1_code;
-            const bool by_wire = def_.post_regiment.telecode_wire && rk1_rx == 4 && rk1_code && def_.post_regiment.telecode && !off_air;
+            const bool by_wire = regiment_line_up_ && def_.post_regiment.telecode_wire && rk1_rx == 4 && rk1_code && def_.post_regiment.telecode && !off_air;
             SetRadioInput(b.Input("telecode"), by_radio || by_wire);
             // The post's own telecode out (a transmitting post, flak11 PU12-0's figure: the RK-1's send side): ПЕРЕДАЧА on
             // Р-407 with the set reaching the regiment's receiver in duplex, or on ПРОВОД down the telecode line.
@@ -10023,7 +10023,7 @@ private:
                 const int rk1_tx = console_.panel.Find("rk1.tx") == nullptr ? 3 : console_.panel.Get("rk1.tx");
                 const bool out_radio = rk1_tx == 3 && rk1_code && R407::ToEquipment(in) &&
                                        r407_->SendLink(in, plan.telecode_return_hz, distance, off_air || !def_.post_regiment.telecode);
-                const bool out_wire = rk1_tx == 4 && rk1_code && def_.post_regiment.telecode_wire;
+                const bool out_wire = regiment_line_up_ && !off_air && def_.post_regiment.telecode && rk1_tx == 4 && rk1_code && def_.post_regiment.telecode_wire;
                 SetRadioInput(console_.post_telecode_out, out_radio || out_wire);
             }
             SetRadioInput(b.Input("call_radio"), time_ < r407_call_until_);
@@ -11536,6 +11536,7 @@ private:
     int carriers_sent_ = 0;
     std::string regiment_knows_deputy_;
     double regiment_knew_deputy_s_ = -1.0;
+    bool regiment_line_up_ = true;  // the deployed line only, independent of the R-407 and voice
     bool regiment_posts_out_ = false;  // every post of the regiment's struck out of action (SetRegimentOffAir)
     static constexpr double kNoPictureS = 240.0;  // sam3d: the warning's lead and the radar company's first report, with a margin
     static constexpr double kPictureBackS = 60.0; // sam3d: a mark plotted within the last minute
@@ -12825,6 +12826,8 @@ public:
     }
     // The regiment's command net off the air from now (21.4: its posts struck out of action, nobody left to send) or on it
     // again: as a scenario's outage of the regiment's post, from now. False if already so.
+    void SetRegimentLine(bool connected) {regiment_line_up_=connected;}
+    bool RegimentLine() const {return regiment_line_up_;}
     bool SetRegimentOffAir(bool off, const std::string& reason) {
         bool now = false;
         for (const C2Outage& o : def_.post_regiment.outages) now = now || (!o.interference && o.from_s <= time_ + 1e-9 && time_ < o.to_s);
@@ -13523,7 +13526,7 @@ private:
         if (!post_) return;
         post_->MoveTo(def_.unit_position);
         if (!r407_) {  // without the set worked as a set: the R-407 net's published reach (aspd_u.json)
-            const bool reach = post_->TelecodeInReach(def_.post_regiment, time_) || (def_.post_regiment.telecode_wire && def_.post_regiment.telecode);
+            const bool reach = post_->TelecodeInReach(def_.post_regiment, time_) || (regiment_line_up_ && def_.post_regiment.telecode_wire && def_.post_regiment.telecode);
             if (reach != console_.equipment.GetInput(console_.post_telecode_input)) console_.equipment.SetInput(console_.post_telecode_input, reach);
         }
         const bool oriented = console_.equipment.IsReady(console_.post_oriented);

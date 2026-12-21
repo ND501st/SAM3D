@@ -50,6 +50,30 @@ Fact Warning(double h) {
 
 }  // namespace
 
+SC_TEST("air lines: wire change mid-call cannot deliver a disconnected player's telling") {
+    const auto chain=LoadChain();
+    InfoNet net;SC_EXPECT(net.Init(chain,1u,4.));
+    AirLinesDef def;def.exchanges={{"x","power",{}}};
+    AirLines wires;wires.Init(def);wires.Sample(0.,[](const std::string&){return 1.;});
+    net.SetAirLines(wires);
+    const int caller=net.Player(),recipient=chain.PositionIndex("rgt_cp_duty");
+    Fact f;f.key="call";f.origin="bty21_commander";f.h=0.;f.text="check";f.precedence=1;f.held=true;
+    const int index=net.AddFact(f);
+    net.AdvanceTo(0.);
+    const auto ways=net.TellOptions(caller,recipient,index,0.);
+    double due=-1.;
+    for (const auto& w:ways) if (w.mean=="field_telephone") due=w.arrive_h;
+    SC_EXPECT(due>0.);
+    if (due<=0.) return;
+    SC_EXPECT(net.Tell({0.,caller,recipient,index,"field_telephone"}));
+    wires.Sample(due*.25,[](const std::string&){return 0.;});
+    wires.Sample(due*.75,[](const std::string&){return 1.;});
+    net.SetAirLines(wires);net.AdvanceTo(due+.0001);
+    SC_EXPECT(net.Known(recipient,index)==nullptr);
+    SC_EXPECT(net.Tell({net.Now(),caller,recipient,index,"field_telephone"}));
+    net.AdvanceTo(2.*due+.01);SC_EXPECT(net.Known(recipient,index)!=nullptr);
+}
+
 SC_TEST("command: the Kesmark district's chain loads; the loader refuses unknown keys, dangling posts and loops") {
     const ChainData d = LoadChain();
     SC_EXPECT(d.positions.size() >= 30);
@@ -1259,6 +1283,7 @@ SC_TEST("command: our side learns the enemy's air front (F2.5) only from signs t
         for (const FrontSignReport& s : misled.signs) before += s.known_h >= 0.0 && s.known_h <= k.decided_h && s.sector == k.sector ? 1 : 0;
         SC_EXPECT(before >= k.signs);
     }
+    if (misled.conclusions.empty()) return;  // preserve the failed expectation above without dereferencing an empty log
     std::printf("    the regiment's commander learned the first at %.1f h (stated %.1f h); he holds %.0f km for its sector\n", misled.rgt_knows_h,
                 misled.conclusions[0].h, misled.rgt_estimate_m / 1000.0);
     SC_EXPECT(misled.rgt_knows_h >= misled.conclusions[0].h && misled.rgt_estimate_m > 0.0);
@@ -1287,4 +1312,51 @@ SC_TEST("command: our side learns the enemy's air front (F2.5) only from signs t
     }
     SC_EXPECT(!feed.WatchOn() && feed.Signs().empty());
     for (const Fact& f : net.Facts()) SC_EXPECT(f.kind != FactKind::AirFront && f.key.compare(0, 12, "front_watch:") != 0);
+}
+
+SC_TEST("air lines: a regiment briefing waits for a delivered signal and a live theatre watch") {
+    airwar::AirWarData d;
+    std::string e;
+    SC_EXPECT(airwar::LoadAirWarData(kData,"air_war/theatre_pannonia_supply.json","air_war/faction_nato.json",d,&e));
+    auto war=std::make_unique<airwar::AirCampaign>();
+    if (!war->Init(d,6,&e)) {SC_EXPECT(false);return;}
+    InfoNet net;
+    SC_EXPECT(net.Init(LoadChain(),6,d.theatre.start_hour));
+    CampaignFeed feed;
+    feed.Bind(&net);feed.Pump(*war);
+    SC_EXPECT(net.LastSignals("rgt_commander",0.).empty());
+    while (war->Advance(.5)) war->SkipPlayerMission();
+    feed.Pump(*war);
+    SC_EXPECT(net.LastSignals("rgt_cp_duty",war->Now()).find("Javor")!=std::string::npos);
+    SC_EXPECT(net.LastSignals("rgt_commander",war->Now()).find("Javor")==std::string::npos);
+    while (war->Advance(1.)) war->SkipPlayerMission();
+    feed.Pump(*war);
+    const auto signals=net.LastSignals("rgt_commander",war->Now());
+    std::printf("    commander's copy after one hour: %s\n",signals.c_str());
+    SC_EXPECT(signals.find("Javor")!=std::string::npos);
+    SC_EXPECT(net.LastSignals("bty21_commander",war->Now()).find("Javor")!=std::string::npos);
+    SC_EXPECT(net.LastSignals("rgt_commander",0.).empty());
+    while (war->Advance(4.)) war->SkipPlayerMission();
+    feed.Pump(*war);
+    const auto& traffic=war->AirTraffic();
+    std::printf("    after 4 hours: %u national arrivals, %u hand copies, %zu sector notices\n",
+        traffic.delivered,traffic.manual,traffic.returns.size());
+    SC_EXPECT(traffic.delivered>0 && !traffic.returns.empty());
+    for (const auto* post:{"rgt_cp_duty","rgt_commander","bty21_commander"}) {
+        unsigned count=0;
+        for (const auto& receipt:net.KnownBy(post)) {
+            const auto& fact=net.Facts()[static_cast<std::size_t>(receipt.fact)];
+            if (fact.subject!="sector_return") continue;
+            SC_EXPECT(receipt.h>=fact.h && receipt.h<fact.expires_h);
+            ++count;
+        }
+        std::printf("    %s received %u time-limited notices\n",post,count);
+        SC_EXPECT(count>0);
+    }
+    for (const auto& item:traffic.returns) SC_EXPECT(item.observed<=item.received && item.received<=war->Now());
+    InfoNet second;
+    SC_EXPECT(second.Init(LoadChain(),6,d.theatre.start_hour));
+    CampaignFeed replay;
+    replay.Bind(&second);replay.Pump(*war);
+    SC_EXPECT(net.LastSignals("rgt_commander",war->Now())==second.LastSignals("rgt_commander",war->Now()));
 }

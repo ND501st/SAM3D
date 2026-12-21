@@ -23,10 +23,10 @@ const {pathToFileURL}=require('node:url');
          drawMap();
          if(!sensorLines.some(l=>l.focus&&l.k==='track'))throw Error('No tactical track at '+origin+' '+now);
          if(recording.hqReports.size){
-           const pair=[...recording.hqReports].find(([id,rows])=>id.includes('/p18/')&&rows.some(a=>a[18]==='nad_central_cp'));
+           const pair=[...recording.hqReports].find(([id,rows])=>id.includes('/p18/')&&rows.some(a=>['javor_cp','nad_central_cp'].includes(a[18])));
            if(!pair)throw Error('No P-18 receipt at HQ');
            const [set,rows]=pair;
-           const a=rows.find(r=>r[18]==='nad_central_cp'),plot='plot/'+a[3];
+           const a=rows.find(r=>['javor_cp','nad_central_cp'].includes(r[18])),plot='plot/'+a[3];
            const sector=recording.radarReports.get(set).find(r=>r[4]===a[4]&&r[9]===a[9]);
            if(!sector||sector[1]>=a[1])throw Error('Wrong sector delay');
            const saved=now;

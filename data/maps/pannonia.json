@@ -695,7 +695,7 @@
     {"id": "rebels_base_west", "name": "The rebels' ground war: the Front's western base in the southern valley", "east_km": -40, "north_km": -115},
     {"id": "rebels_base_forest", "name": "The rebels' ground war: the Front's base in the southern forest", "east_km": 40, "north_km": -110},
     {"id": "javor_airbase", "name": "Javor Mountain air station, cavern hangars and buried fighter division HQ", "east_km": 49, "north_km": 69},
-    {"id": "javor_cp", "name": "Javor underground air sector control room", "east_km": 52, "north_km": 71},
+    {"id": "javor_cp", "name": "Javor underground National Air Defence HQ", "east_km": 52, "north_km": 71},
     {"id": "javor_reserve", "name": "Javor underground alternate army command centre", "east_km": 54, "north_km": 68},
     {"id": "javor_magazine", "name": "Javor underground ammunition galleries", "east_km": 51, "north_km": 67},
     {"id": "javor_pol", "name": "Javor dispersed fuel farm", "east_km": 47, "north_km": 66},

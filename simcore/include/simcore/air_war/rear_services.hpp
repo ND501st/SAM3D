@@ -643,6 +643,21 @@ private:
         return nodes_[i].command < 0 || Open(static_cast<std::size_t>(nodes_[i].command), truth);
     }
     bool CanFly(const AirWarData& d, std::size_t i, const std::vector<ObjectState>& truth) const {
+        if (d.integrated_air && d.field_perception && d.sector_reports && d.national_picture &&
+            !d.air_lines.exchanges.empty() && d.theatre.year>=1985 && nodes_[i].command>=0) {
+            // Standing duty survives a national outage. A local command post
+            // must still be staffed. Other services keep their own chain.
+            const auto& owner=truth[static_cast<std::size_t>(nodes_[i].command)].id;
+            if (owner==d.air_lines.primary || owner==d.air_lines.reserve) {
+                if (!Open(i,truth)) return false;
+                for (const auto& key:{d.air_lines.primary,d.air_lines.reserve,std::string("sector1_cp"),
+                        std::string("sector1_cp_alt"),std::string("sector2_cp"),std::string("sector2_cp_alt")}) {
+                    const int j=d.theatre.IndexOf(key);
+                    if (j>=0 && Open(static_cast<std::size_t>(j),truth)) return true;
+                }
+                return false;
+            }
+        }
         const int alt = d.theatre.IndexOf("javor_cp");
         return Open(i, truth) && (Command(i, truth) || (alt >= 0 && Open(static_cast<std::size_t>(alt), truth)));
     }

@@ -34,6 +34,7 @@
 #include <utility>
 #include <vector>
 
+#include "simcore/command/air_lines.hpp"
 #include "simcore/command/data.hpp"
 #include "simcore/light.hpp"
 #include "simcore/vec3.hpp"
@@ -236,6 +237,7 @@ public:
         cuts_.clear();
         jams_.clear();
         moves_.clear();
+        lines_=AirLines{};
         tells_.clear();
         changes_.clear();
         career_.clear();
@@ -272,6 +274,26 @@ public:
         const int i = static_cast<int>(facts_.size()) - 1;
         by_key_[f.key] = i;
         return i;
+    }
+    void SetAirLines(const AirLines& lines) {lines_=lines;}
+    bool Landline(int a,int b,double h,bool automatic=false) const {
+        return !WireCutAt(a,h) && !WireCutAt(b,h) &&
+            (!lines_.Enabled() || (a>=0 && b>=0 &&
+             lines_.Route(PlacePos(a,h),PlacePos(b,h),h,false,automatic).by!=Bearer::Out));
+    }
+    std::string LastSignals(const std::string& post,double at) const {
+        const auto delivered=KnownBy(post);
+        const Fact* status=nullptr;
+        const Fact* summary=nullptr;
+        for (const auto& item:delivered) {
+            const auto& f=facts_[static_cast<std::size_t>(item.fact)];
+            if (item.h>at || at>=f.expires_h) continue;
+            if (f.subject=="signals_watch" && (!status || f.h>status->h)) status=&f;
+            if (f.subject=="sector_return" && (!summary || f.h>summary->h)) summary=&f;
+        }
+        std::string out=status?status->Told():std::string{};
+        if (summary) out+=(out.empty()?"":" ")+summary->Told();
+        return out;
     }
     void AddDanger(const Danger& d) { dangers_.push_back(d); }
     void CutWire(const std::string& place, double from_h, double until_h) { cuts_.push_back({place, from_h, until_h}); }
@@ -791,6 +813,7 @@ private:
     mutable std::vector<FactState> states_;
     std::map<std::string, int> by_key_;
     std::vector<Danger> dangers_;
+    AirLines lines_;
     std::vector<WireCut> cuts_;
     std::vector<RadioJam> jams_;
     std::shared_ptr<const RadioModel> radio_model_;
@@ -1145,6 +1168,30 @@ private:
         std::push_heap(s.queue.begin(), s.queue.end(), Later);
     }
 
+    // The relief watch has its own staff. Losing a command room cannot
+    // leave its duty officer relaying a call from that room by radio.
+    bool Staffed(int position,double start,double end) const {
+        if (!lines_.Enabled() || position<0) return true;
+        const auto& p=data_.positions[static_cast<std::size_t>(position)];
+        if (p.id=="sector_cp_duty") return lines_.InService("sector1_cp",start,end);
+        if (p.id=="sector2_duty" || p.id=="sector1_relief" || p.id=="sector2_relief" ||
+            p.id=="nad_watch" || p.id=="nad_alternate") return lines_.InService(p.place,start,end);
+        return true;
+    }
+    bool Interrupted(const Ev& e) const {
+        if (!lines_.Enabled() || e.mean<0 || e.from<0) return false;
+        const double start=e.depart>0.?e.depart:e.t;
+        if (!Staffed(e.from,start,e.t) || !Staffed(e.node,start,e.t)) return true;
+        const auto kind=data_.means[static_cast<std::size_t>(e.mean)].kind;
+        if (kind!=MeanKind::FieldTelephone && kind!=MeanKind::CityTelephone && kind!=MeanKind::Teleprinter) return false;
+        const int a=PlaceOf(e.from,e.depart),b=PlaceOf(e.node,e.depart);
+        if (a<0 || b<0 || a!=PlaceOf(e.from,e.t) || b!=PlaceOf(e.node,e.t)) return true;
+        for (const auto& cut:cuts_) if (cut.from_h<=e.t && cut.until_h>e.depart &&
+            (cut.place==data_.places[static_cast<std::size_t>(a)].id || cut.place==data_.places[static_cast<std::size_t>(b)].id)) return true;
+        const bool machine=kind==MeanKind::Teleprinter;
+        return !lines_.Held(lines_.Route(e.a,e.b,e.depart,false,machine),e.depart,e.t,machine);
+    }
+
     void Run(int fi, FactState& s, double until_h) const {
         const Fact& f = facts_[static_cast<std::size_t>(fi)];
         if (f.h > until_h) return;
@@ -1158,7 +1205,7 @@ private:
                 continue;
             }
             // A carrier on the road: did it get through? (The player's runner lost, he must send again himself.)
-            if (e.travel && Lost(fi, e)) {
+            if (Interrupted(e) || (e.travel && Lost(fi, e))) {
                 if (e.attempt < 3 && !e.told) Send(fi, s, e.from, e.node, e.t + data_.relay.retry_h, e.full, e.attempt + 1);
                 continue;
             }
@@ -1312,6 +1359,7 @@ private:
     // precedence by any means he has (an air warning by the courier comes late).
     std::vector<Way> Ways(int fi, int a, int b, double t0, bool full) const {
         std::vector<Way> out;
+        if (!Staffed(a,t0,t0) || !Staffed(b,t0,t0)) return out;
         const Fact& f = facts_[static_cast<std::size_t>(fi)];
         const Position& pa = data_.positions[static_cast<std::size_t>(a)];
         const Position& pb = data_.positions[static_cast<std::size_t>(b)];
@@ -1375,7 +1423,7 @@ private:
                         refuse(pa.Has(m.id) ? "he has no line" : "you have no line");
                         break;
                     }
-                    if (WireCutAt(la, t0) || WireCutAt(lb, t0)) {
+                    if (!Landline(la,lb,t0,m.kind==MeanKind::Teleprinter)) {
                         refuse("the line is cut");
                         break;
                     }
@@ -1446,6 +1494,7 @@ private:
         const Position& pa = data_.positions[static_cast<std::size_t>(a)];
         const Position& pb = data_.positions[static_cast<std::size_t>(b)];
         const double t0 = t + RelayDelayH(a, f.precedence) + f.hop_work_s / 3600.0;
+        if (!Staffed(a,t0,t0) || !Staffed(b,t0,t0)) return;
         if (t0 > f.expires_h) return;
         const int la = PlaceOf(a, t0), lb = PlaceOf(b, t0);
         const Vec3 xa = PlacePos(la, t0), xb = PlacePos(lb, t0);
@@ -1490,17 +1539,17 @@ private:
             radio_hop = RadioHop(M(mi), a, b, xa, xb, t0);
             if (radio_hop.up) add(fast, mi, t0 + HandlingH(M(mi), f.precedence), false, false, radio_hop.loss);
         }
-        if (both("field_telephone") && !WireCutAt(la, t0) && !WireCutAt(lb, t0)) {
+        if (both("field_telephone") && Landline(la,lb,t0)) {
             const int mi = mean_of("field_telephone");
             const double connect = (f.precedence >= 2 ? M(mi).connect_s : M(mi).connect_routine_s) / 3600.0;
             add(wire, mi, t0 + connect + HandlingH(M(mi), f.precedence), false, false);
         }
-        if (both("city_telephone") && !WireCutAt(la, t0) && !WireCutAt(lb, t0)) {
+        if (both("city_telephone") && Landline(la,lb,t0)) {
             const int mi = mean_of("city_telephone");
             const double connect = (f.precedence >= 2 ? M(mi).connect_s : M(mi).connect_routine_s) / 3600.0;
             add(wire, mi, t0 + connect + HandlingH(M(mi), f.precedence), false, false);
         }
-        if (both("teleprinter") && f.precedence >= 1 && !WireCutAt(la, t0) && !WireCutAt(lb, t0)) {
+        if (both("teleprinter") && f.precedence >= 1 && Landline(la,lb,t0,true)) {
             const int mi = mean_of("teleprinter");
             add(wire, mi, t0 + HandlingH(M(mi), f.precedence), true, false);
         }

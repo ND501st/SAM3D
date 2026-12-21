@@ -185,6 +185,11 @@
     { "id": "southern_depot", "name": "Southern group's supply depot", "kind": "military_post", "at": "southern_depot", "theatre_object": "southern_depot",
       "notes": "A depot battery 21's ATZ may fill at (the scenarios' supply.fuel_depots, roadmap 17.4)." },
     { "id": "army_rear_base", "name": "3rd Army's rear base", "kind": "military_post", "at": "army_rear_base", "theatre_object": "army_rear_base",
-      "notes": "The army's depots behind Novo Varosd: where battery 21's ATZ fills nearest the Dombas hub in the war against NATO (the scenarios' supply.fuel_depots, roadmap 17.4)." }
+      "notes": "The army's depots behind Novo Varosd: where battery 21's ATZ fills nearest the Dombas hub in the war against NATO (the scenarios' supply.fuel_depots, roadmap 17.4)." },
+    {"id":"javor_cp","name":"National Air Defence, Javor underground headquarters","kind":"military_post","at":"javor_cp"},
+    {"id":"nad_central_cp","name":"Capital alternate national watch","kind":"military_post","at":"nad_central_cp"},
+    {"id":"sector2_cp","name":"Second sector duty room","kind":"military_post","at":"sector2_cp"},
+    {"id":"sector1_cp_alt","name":"First sector relief watch","kind":"military_post","at":"sector1_cp_alt"},
+    {"id":"sector2_cp_alt","name":"Second sector relief watch","kind":"military_post","at":"sector2_cp_alt"}
   ]
 }

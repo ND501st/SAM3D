@@ -1,0 +1,17 @@
+{
+  "source": "sam3d", "confidence": "estimate",
+  "notes": "Fictional 1985 Pannonia trunk plant and manual desk workload. See docs/campaign/26_AIR_LINES.md. All locations resolve through the theatre and country map.",
+  "primary": "javor_cp", "reserve": "nad_central_cp",
+  "exchanges": [
+    {"node":"capital_exchange", "power":"substation_capital"},
+    {"node":"varosd_exchange", "power":"substation_varosd"},
+    {"node":"tiszavar_exchange", "power":"substation_dravec"}
+  ],
+  "trunks": [
+    {"from":"varosd_exchange", "to":"capital_exchange", "via":"capital_road_bridge"},
+    {"from":"capital_exchange", "to":"tiszavar_exchange", "via":"capital_rail_bridge"},
+    {"from":"varosd_exchange", "to":"tiszavar_exchange", "via":"kesmark_rail_bridge"},
+    {"from":"varosd_exchange", "to":"capital_exchange", "via":"relay_hradec", "relay":true}
+  ],
+  "plot_work_s": 12, "backlog_s": 96, "relay_s": 25, "voice_s": 48
+}

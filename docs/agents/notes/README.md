@@ -8,6 +8,7 @@ Status belongs in `docs/HANDOFF.md` and `docs/DEVELOPMENT_ROADMAP.md`, rules for
 
 | Note | Lesson |
 |---|---|
+| [report-clocks.md](report-clocks.md) | Check observation, transmission, arrival and expiry at the actual receiving seat |
 | [air-motion-replay.md](air-motion-replay.md) | Compare the same seed with motion enabled and disabled, then check launch and loss endpoints against aircraft tracks |
 | [stacked-pr-merge-order.md](stacked-pr-merge-order.md) | Retarget the next stacked PR to `main` before deleting a merged base branch |
 | [header-check-before-full-build.md](header-check-before-full-build.md) | Build `simcore_header_check` first after header edits |

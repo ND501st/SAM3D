@@ -418,7 +418,27 @@
       "holder": { "name": "Arpad Halmi", "rank": "Major", "skill": "class2" },
       "means": ["in_person", "field_telephone", "radio_voice", "despatch_rider"],
       "duties": "Commands the unit at its site; moves it on the sector's orders (F4.2) and reports it ready at the new position.",
-      "source": "SAM3D game value, as s75_capital_nw_cdr", "confidence": "low" }
+      "source": "SAM3D game value, as s75_capital_nw_cdr", "confidence": "low" },
+    { "id":"nad_watch", "title":"National Air Defence duty officer", "unit":"National Air Defence",
+      "kind":"command", "level":0, "place":"javor_cp", "links":["sector_cp_duty","sector2_duty","nad_alternate","sector1_relief","sector2_relief"],
+      "holder":{"name":"Ivan Dvorak","rank":"Colonel","skill":"class1"},
+      "means":["in_person","field_telephone","teleprinter","radio_voice"] },
+    { "id":"nad_alternate", "title":"Alternate national watch", "unit":"National Air Defence",
+      "kind":"command", "level":0, "place":"nad_central_cp", "links":["sector_cp_duty","sector2_duty","sector1_relief","sector2_relief"],
+      "holder":{"name":"Milan Novak","rank":"Major","skill":"class2"},
+      "means":["in_person","field_telephone","teleprinter","radio_voice"] },
+    { "id":"sector2_duty", "title":"Second sector duty officer", "unit":"2nd Air Defence Sector",
+      "kind":"command", "level":0, "place":"sector2_cp", "links":["army_ad_chief","div_ad_cp_duty"],
+      "holder":{"name":"Jakub Varga","rank":"Major","skill":"class1"},
+      "means":["in_person","field_telephone","teleprinter","radio_voice"] },
+    { "id":"sector1_relief", "title":"First sector relief watch", "unit":"1st Air Defence Sector",
+      "kind":"command", "level":0, "place":"sector1_cp_alt", "links":["div_ad_cp_duty","army_ad_chief"],
+      "holder":{"name":"Marek Toth","rank":"Captain","skill":"class2"},
+      "means":["in_person","field_telephone","teleprinter","radio_voice"] },
+    { "id":"sector2_relief", "title":"Second sector relief watch", "unit":"2nd Air Defence Sector",
+      "kind":"command", "level":0, "place":"sector2_cp_alt", "links":["div_ad_cp_duty","army_ad_chief"],
+      "holder":{"name":"Jan Horvat","rank":"Captain","skill":"class2"},
+      "means":["in_person","field_telephone","teleprinter","radio_voice"] }
   ],
 
   "routines": [

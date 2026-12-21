@@ -397,6 +397,15 @@ FString USimAirCampaignSubsystem::GetPendingRaidWarning() const
 		return FString();
 	}
 	const simcore::airwar::Package* P = Campaign->PlayerMission();
+	if (Campaign->Lines().Enabled())
+	{
+		// Never reveal a future receipt or a hidden package description at a disconnected battery.
+		if (!Net.IsValid()) return TEXT("No duty watch report available.");
+		const int32 Index = Net->FindFact(simcore::command::FactKind::AirWarning, "package:" + std::to_string(P->id));
+		const auto* Receipt = Net->Known(Net->Player(), Index);
+		if (Receipt == nullptr) return TEXT("No warning received at this post.");
+		return AirWarToF(Net->Describe(*Receipt) + " " + Net->Facts()[static_cast<std::size_t>(Index)].Told());
+	}
 	const FString Over = AirWarToF(simcore::airwar::FormatHour(P->tot_h, Campaign->Data().theatre.start_hour));
 	const FString What = AirWarToF(simcore::airwar::RaidScenarioBuilder::DescribeForPlayer(*P));
 	// First person: the warning is what reaches the player's character down the chain (the national sector, the

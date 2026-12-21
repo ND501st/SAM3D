@@ -1,6 +1,7 @@
 // Pannonian air defence reporting. Time is campaign hours. Local evidence,
 // sector receipt and national receipt are separate events. See campaign/23.
 #pragma once
+#include "simcore/command/air_lines.hpp"
 #include "simcore/command/sector_board.hpp"
 
 namespace simcore::command {
@@ -12,6 +13,10 @@ struct AirPlot {
     double received=-1.,sector_h=-1.,height_h=-1.;
     unsigned number=0;
     bool advisory=false,withdrawn=false;
+    AirCircuit leg{Bearer::Local,0},uplink{Bearer::Local,0};
+    double submitted_h=0.;
+    bool hand_copy=false,hq_copy=false,booked=false,integrated=false;
+    bool alternate_hq=false,post_copy=false;
     // Confidence in the presence of traffic, separate from motion or affiliation.
     bool checked=false,confidence_update=false;
     std::string witnesses;
@@ -75,6 +80,19 @@ struct GroundWatch {
     }
 };
 
+struct WatchEntry {
+    std::string desk;
+    unsigned number;
+    double observed,received;
+    bool manual;
+};
+struct TrafficLog {
+    std::vector<WatchEntry> returns;
+    unsigned lost=0,delivered=0,manual=0,via_relay=0;
+    std::map<std::string,double> next_return;
+    std::map<std::string,PlottingDesk> desks;
+};
+
 class AirPicture {
 public:
     using Board=std::map<std::string,AirPlot>;
@@ -82,6 +100,19 @@ private:
     Board sectors_,national_;
     std::multimap<double,AirPlot> incoming_,upstream_;
     unsigned serial_=0;
+    TrafficLog traffic_;
+    // Book a hand copy only when its call reaches the desk. A later phone
+    // call must not block an earlier one just because it was sent first.
+    bool HandCopy(AirPlot& p,double h,const AirLines& plant,bool national) {
+        if (p.booked || !(national?p.hq_copy:p.hand_copy)) return false;
+        p.booked=true;
+        double due=h;
+        auto& desk=traffic_.desks[national?p.desk:p.fix.controller];
+        if (desk.Book(due,plant.Def())) {
+            (national?upstream_:incoming_).emplace(due,std::move(p));
+        } else ++traffic_.lost;
+        return true;
+    }
     bool corroborate_=true;
     struct Evidence {
         double observed,sigma;
@@ -190,13 +221,26 @@ private:
                 notify(update,national,false);
             }
         }
+        if (accepted && !national && p.integrated && p.Usable(h) && h>=traffic_.next_return[p.desk]) {
+            traffic_.returns.push_back({p.desk,p.number,p.fix.observed,h,p.hand_copy});
+            traffic_.next_return[p.desk]=h+5./60.;
+        }
         if (accepted) notify(board.at(key),national,false);
         return accepted;
     }
 public:
     void Corroboration(bool enabled) {corroborate_=enabled;}
+    const TrafficLog& Traffic() const {return traffic_;}
     const Board& National() const {return national_;}
     const Board& Sectors() const {return sectors_;}
+    double NextEvent() const {
+        double h=1.e18;
+        if (!incoming_.empty()) h=incoming_.begin()->first;
+        if (!upstream_.empty()) h=std::min(h,upstream_.begin()->first);
+        for (const auto& item:sectors_) h=std::min(h,item.second.Expiry());
+        for (const auto& item:national_) h=std::min(h,item.second.Expiry());
+        return h;
+    }
     bool Pending() const {return !incoming_.empty() || !upstream_.empty() || !national_.empty() || !sectors_.empty();}
     void Send(AirPlot p) {
         if (p.fix.controller.empty() || p.fix.subject.empty() || p.fix.due<p.fix.observed) return;
@@ -223,7 +267,8 @@ public:
     }
     // notify(plot,national,lost) is recording only. Never depend on a viewer.
     template<class Available,class Notify>
-    void Step(double h,const std::string& hq,double relay_s,Available available,Notify notify) {
+    void Step(double h,const std::string& hq,double relay_s,Available available,Notify notify,
+              const AirLines* plant=nullptr,Vec3 hq_pos={},bool hq_auto=true) {
         // Delayed calls may match a historical plot, but never resurrect it.
         const bool prune=h>=prune_h_;
         if (prune) prune_h_=h+30./3600.;
@@ -248,7 +293,14 @@ public:
         while (!incoming_.empty() && incoming_.begin()->first<=h+1.e-10) {
             auto p=incoming_.begin()->second;incoming_.erase(incoming_.begin());
             auto& r=p.fix;
-            if (!available(r.receiver) || (h-r.due)*3600.>90.) continue;
+            if (plant) {
+                if (!available(r.receiver) || !plant->InService(r.controller,p.submitted_h,h,!r.manual && p.kind!=AirSource::Pilot) ||
+                    (!p.booked && !plant->Held(p.leg,p.submitted_h,h,!r.manual))) {
+                    ++traffic_.lost;continue;
+                }
+                if (HandCopy(p,h,*plant,false)) continue;
+            }
+            if (!available(r.receiver) || (!plant && (h-r.due)*3600.>90.)) continue;
             p.advisory|=(h-r.observed)*3600.>=90.;
             p.desk=r.controller;p.sector_h=h;
             const bool accepted=Receive(sectors_,p.desk+"/"+p.Group(),p,h,false,notify);
@@ -259,10 +311,37 @@ public:
             }
             if (hq.empty()) continue;
             p.desk=hq;
-            upstream_.emplace(h+relay_s/3600.,std::move(p));
+            double delay=relay_s;
+            if (plant) {
+                p.integrated=true;p.booked=false;
+                p.alternate_hq=hq!=plant->Def().primary;
+                const bool auto_ok=hq_auto && plant->Up(r.controller,h,true);
+                p.uplink=auto_ok?plant->Route(r.post,hq_pos,h,true,true):AirCircuit{};
+                p.hq_copy=p.uplink.by==Bearer::Out;
+                if (p.hq_copy) {
+                    p.uplink=plant->Route(r.post,hq_pos,h,true);
+                    if (p.uplink.by==Bearer::Out) {++traffic_.lost;continue;}
+                    delay=plant->Def().voice_s;
+                }
+                if (p.uplink.by==Bearer::Relay) delay=std::max(delay,plant->Def().relay_s);
+            }
+            upstream_.emplace(h+delay/3600.,std::move(p));
         }
         while (!upstream_.empty() && upstream_.begin()->first<=h+1.e-10) {
             auto p=upstream_.begin()->second;upstream_.erase(upstream_.begin());
+            if (plant) {
+                if (hq.empty() || hq!=p.desk || !available(p.fix.receiver) ||
+                    !plant->InService(p.desk,p.sector_h,h,!p.hq_copy) ||
+                    !plant->InService(p.fix.controller,p.sector_h,h,!p.hq_copy) ||
+                    (!p.booked && !plant->Held(p.uplink,p.sector_h,h,!p.hq_copy))) {
+                    ++traffic_.lost;continue;
+                }
+                if (HandCopy(p,h,*plant,true)) continue;
+                if (h>=p.Expiry()) {++traffic_.lost;continue;}
+                ++traffic_.delivered;
+                if (p.hand_copy || p.hq_copy) ++traffic_.manual;
+                if (p.leg.by==Bearer::Relay || p.uplink.by==Bearer::Relay) ++traffic_.via_relay;
+            }
             if (hq.empty() || hq!=p.desk || !available(p.fix.receiver) || h>=p.Expiry()) continue;
             const auto key=p.Group();
             if (p.confidence_update && !national_.count(key)) continue;

@@ -1,5 +1,7 @@
 # National air picture
 
+> **Current campaign behaviour.** [Pannonian air defence communications](26_AIR_LINES.md) supersedes the original fallback order and manual timing below. New integrated campaigns have Javor as the primary HQ. [Aircraft fits](25_FISHBED.md) also adds the bis-L command receiver. The older description remains useful for replaying earlier saves.
+
 ## Which desk knows what
 
 For the fictional early-1980s Pannonian network, use a national Almaz-2 display, regional Vozdukh-1M reporting and fighter control, and distinct tactical battery circuits. A radio call or an illuminated scope alone does not place a track on the national map.

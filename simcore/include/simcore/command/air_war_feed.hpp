@@ -68,6 +68,7 @@ public:
         net_ = net;
         roles_ = roles;
         journal_read_ = raids_read_ = track_read_ = 0;
+        signals_read_=0;returns_read_=0;next_check_h_=0.;last_signals_.clear();
         packages_seen_.clear();
         wrecks_seen_.clear();
         battery_people_.clear();
@@ -132,6 +133,10 @@ public:
     void Pump(const airwar::AirCampaign& c) {
         if (net_ == nullptr) return;
         const ChainData& d = net_->Data();
+        if (c.Lines().Enabled()) {
+            net_->SetAirLines(c.Lines());
+            PumpSignals(c);
+        }
         // The battery's places (its command post, its vehicles) stand at the player's battery and move with it, each
         // keeping its offset; the people posted there are the battery's own (they see its fights themselves).
         const airwar::TheatreObject& battery = c.Data().theatre.objects[static_cast<std::size_t>(c.PlayerIndex())];
@@ -308,6 +313,77 @@ public:
 private:
     InfoNet* net_ = nullptr;
     FeedRoles roles_;
+    std::size_t signals_read_=0,returns_read_=0;
+    double next_check_h_=0.;
+    std::string SectorOffice(const std::string& desk) const {
+        if (desk=="sector2_cp_alt") return "sector2_relief";
+        if (desk=="sector1_cp_alt") return "sector1_relief";
+        return desk=="sector2_cp"?"sector2_duty":roles_.sector;
+    }
+    std::string last_signals_;
+    // Release a service notice only at the desk that can observe its own traffic.
+    // Downstream people learn it through ordinary delivery, never a plant query.
+    void PumpSignals(const airwar::AirCampaign& c) {
+        const auto& plant=c.Lines();
+        // A short text return cannot supply a live target to an Osa console.
+        const auto& returns=c.AirTraffic().returns;
+        for (;returns_read_<returns.size() && returns[returns_read_].received<=c.Now()+1.e-9;++returns_read_) {
+            const auto& report=returns[returns_read_];
+            Fact f;f.h=report.received;f.key="sector_return/"+std::to_string(returns_read_);
+            f.origin=SectorOffice(report.desk);
+            if (!net_->Data().FindPosition(f.origin)) continue;
+            f.to={"div_ad_cp_duty","rgt_cp_duty","rgt_commander","bty21_commander"};
+            // A time-limited return uses the existing urgent watch circuit.
+            // Routine service checks take the normal staff path.
+            f.subject="sector_return";f.kind=FactKind::Intsum;f.precedence=2;
+            f.text=FormatClock(report.received,c.Data().theatre.start_hour)+" · "+
+                (report.desk.find("sector2_")==0?"Second":"First")+" sector"+
+                (report.desk.find("_alt")!=std::string::npos?" relief":"")+" · "+
+                (report.manual?"manual":"automatic")+" entry "+std::to_string(report.number)+
+                ", observed "+FormatClock(report.observed,c.Data().theatre.start_hour)+".";
+            f.expires_h=f.h+.25;
+            net_->AddFact(f);
+        }
+        const auto& events=plant.History();
+        const auto& th=c.Data().theatre;
+        const auto location=[&](const std::string& key){return th.objects[static_cast<std::size_t>(th.IndexOf(key))].pos;};
+        // A watch tests the circuit at shift changes even when the plant
+        // has been unchanged for days. Replay uses the same time boundaries.
+        for (;;) {
+            const double change=signals_read_<events.size()?events[signals_read_].h:1.e18;
+            const auto h=std::min(change,next_check_h_);
+            if (h>c.Now()+1.e-9) break;
+            const bool check=h==next_check_h_;
+            if (check) next_check_h_+=6.;
+            if (h==change) ++signals_read_;
+            const auto hq=plant.Headquarters(h);
+            const bool primary=hq==plant.Def().primary;
+            std::string desk;
+            for (const auto* id:{"sector1_cp","sector1_cp_alt","sector2_cp","sector2_cp_alt"})
+                if (plant.Up(id,h) && th.IndexOf(id)>=0) {desk=id;break;}
+            if (desk.empty()) {last_signals_.clear();continue;}
+            std::string text=desk.find("sector2_")==0?"Sector 2":"Sector 1";
+            if (desk.find("_alt")!=std::string::npos) text+=" alternate";
+            const bool automatic=!hq.empty() && plant.Up(desk,h,true) && plant.Up(hq,h,true) && c.Data().own_air.gci.automated;
+            const auto leg=hq.empty()?AirCircuit{}:plant.Route(location(desk),location(hq),h,true);
+            if (leg.by==Bearer::Out) text+=" working locally. No national circuit confirmed.";
+            else {
+                text+=primary?" to Javor":" to the capital watch";
+                const auto auto_leg=automatic?plant.Route(location(desk),location(hq),h,true,true):AirCircuit{};
+                text+=" via "+std::string(auto_leg.by!=Bearer::Out?auto_leg.Label():leg.Label());
+                text+=auto_leg.by!=Bearer::Out?". Automatic reporting.":". Voice and manual plot.";
+            }
+            if (!check && last_signals_==text) continue;
+            last_signals_=text;
+            Fact f;
+            f.h=h;f.key="signals/"+std::to_string(signals_read_)+"/"+std::to_string(static_cast<int>(next_check_h_));
+            f.subject="signals_watch";f.origin=SectorOffice(desk);f.kind=FactKind::Intsum;
+            f.to={"div_ad_cp_duty","rgt_cp_duty","rgt_commander","bty21_commander"};
+            f.text=FormatClock(h,th.start_hour)+" · "+text;
+            f.precedence=1;f.expires_h=h+6.25;
+            net_->AddFact(f);
+        }
+    }
     std::size_t journal_read_ = 0;
     std::size_t raids_read_ = 0;
     std::size_t track_read_ = 0;
@@ -693,6 +769,12 @@ private:
         if (j.kind == "player_mission" && j.who == "warning") {
             f.kind = FactKind::AirWarning;
             f.origin = roles_.sector;
+            if (c.Lines().Enabled()) {
+                f.origin.clear();
+                for (const auto* id:{"sector1_cp","sector1_cp_alt","sector2_cp","sector2_cp_alt"})
+                    if (c.Lines().Up(id,j.h)) {f.origin=SectorOffice(id);break;}
+                if (f.origin.empty()) return false;
+            }
             f.audience.clear();
             f.need_level = 5;
             f.precedence = 2;

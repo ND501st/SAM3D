@@ -248,6 +248,8 @@ class CampaignFlights {
     command::SectorBoard board_;
     bool reporting_=false,discipline_=false;
     command::AirPicture desks_;
+    command::AirLines lines_;
+    std::vector<std::size_t> signal_hosts_;
     std::map<int,double> next_call_;
     bool network_=false;
     int channels_=0;
@@ -305,8 +307,12 @@ class CampaignFlights {
     }
     // Ground scrambles go through the field. Once airborne a pair must
     // actually copy the vector. A missed call leaves its old order in force.
+    bool LinkAvailable(const Flight& f,const Plot& r,double h) const {
+        return f.command_link && !r.manual && lines_.Up(r.controller,h,true);
+    }
     bool Copied(double h,std::size_t i,const Flight& f,const Plot& r,ReviewObserver* sink) {
-        if (!perception_ || f.pos.z<=0. || (f.command_link && !r.manual)) return true;
+        if (!lines_.Up(r.controller,h)) return false;
+        if (!perception_ || f.pos.z<=0. || LinkAvailable(f,r,h)) return true;
         auto post=r.post;post.z=25.;
         const auto key=r.controller+"/"+std::to_string(f.started)+"/"+std::to_string(r.raid);
         if (command::VoiceReadable(post,f.pos,Draw(key))) return true;
@@ -326,7 +332,7 @@ class CampaignFlights {
         return goal;
     }
     void Link(double h,std::size_t i,const Airframe& a,Flight& f,const Plot& r,bool first,ReviewObserver* sink) {
-        const bool link=f.command_link && !r.manual;
+        const bool link=LinkAvailable(f,r,h);
         if (discipline_ && network_) f.vector_cue={r,link,false};
         if (!network_ || !sink) return;
         const auto tail=Tail(i);
@@ -377,7 +383,9 @@ class CampaignFlights {
             const double quality=1./(1.+r.sigma/3000.+std::max(0.,h-r.observed)*30.);
             const auto old=history_.find(item.first);
             const auto known=desks_.National().find(r.subject.substr(0,r.subject.find("/member/")));
-            const bool repeated=reporting_?(known!=desks_.National().end() && known->second.Usable(h)):
+            const bool repeated=reporting_?(known!=desks_.National().end() && known->second.Usable(h) &&
+                (!lines_.Enabled() || (known->second.fix.controller==r.controller &&
+                 lines_.Held(known->second.uplink,known->second.sector_h,h)))):
                 old!=history_.end() && h-old->second.at<.1;
             if (!reporting_) history_[item.first]={sector,r.observed,quality,r.pos.z};
             auto random=Rng(seed_).Fork(Fnv1a("order/"+std::to_string(item.first)+"/"+std::to_string(tick_/10)));
@@ -887,6 +895,66 @@ public:
     int slice_=0;
     double NextScan() const { return slice_*(step/slices)/3600.; }
     bool CommandScan() const { return slice_%slices==1; }
+    // A played post can pass on only a real, transmitted, locally plotted
+    // return. Its number has no identity in the strategic flight catalogue.
+    void PostSlip(double h,const std::string& slip,Vec3 from,Vec3 where,double observed,
+                  const AirWarData& d,const std::vector<ObjectState>& truth) {
+        command::AirPlot p;
+        p.kind=command::AirSource::Battery;p.advisory=true;
+        p.post_copy=true;p.description="PU-12M · ASPD-U · regiment copy";
+        auto& r=p.fix;
+        r.subject="report/"+slip;r.source="bty21_cp";r.sensor=from;
+        r.pos=where;r.pos.z=0.;r.sigma=1500.;r.observed=observed;r.due=h;
+        r.station=truth.size();
+        Submit(std::move(p),h,d,truth);
+    }
+    // In a played campaign the mission owns its own aircraft. Sample only
+    // background groups here, with no strategic pilot or weapon progression.
+    double next_watch_scan_h_=0.;
+    template<class Airborne,class WeatherAt>
+    void WatchUntil(double until,const std::vector<Airborne>& airborne,const std::vector<Package>& packages,
+                    const RearServices& rear,const AirWarData& d,const std::vector<ObjectState>& truth,
+                    ReviewObserver* sink,unsigned seed,WeatherAt weather) {
+        if (!lines_.Enabled()) return;
+        reporting_=true;perception_=true;seed_=seed;visual_errors_=d.visual_errors;
+        desks_.Corroboration(d.corroborate_sightings);
+        if (airborne.empty() && collecting_.empty()) {
+            next_watch_scan_h_=std::max(next_watch_scan_h_,(std::floor(until*3600.+1.e-7)+1.)/3600.);
+            StepPostSlips(until,d,truth,sink);
+            return;
+        }
+        while (next_watch_scan_h_<=until+1.e-10) {
+            const double h=next_watch_scan_h_;
+            next_watch_scan_h_+=1./3600.;
+            const auto sky=weather(h);
+            const auto hour=std::fmod(h+d.theatre.start_hour,24.);
+            const bool dark=hour<d.own_air.duty.night_to_h || hour>=d.own_air.duty.night_from_h;
+            visibility_=(sky==Weather::Poor?.23:sky==Weather::Cloudy?.72:1.)*(dark?.17:1.);
+            Sweep(h,1.,airborne,packages,d,truth,sink,seed,rear,true);
+            TickBoards(h,d,truth,sink);
+        }
+    }
+    void StepPostSlips(double h,const AirWarData& d,const std::vector<ObjectState>& truth,ReviewObserver* sink) {
+        if (!lines_.Enabled()) return;
+        for (double due=desks_.NextEvent();due<=h+1.e-10;due=desks_.NextEvent()) TickBoards(due,d,truth,sink);
+        if (desks_.Pending()) TickBoards(h,d,truth,sink);
+    }
+    const command::AirLines& Lines() const {return lines_;}
+    const command::TrafficLog& Traffic() const {return desks_.Traffic();}
+    const command::AirPicture::Board& SectorPictures() const {return desks_.Sectors();}
+    void ConnectLines(const AirWarData& d) {
+        if (d.integrated_air && d.national_picture && d.sector_reports && d.field_perception && d.theatre.year>=1985)
+            lines_.Init(d.air_lines);
+    }
+    void SampleLines(double h,const AirWarData& d,const std::vector<ObjectState>& truth) {
+        if (lines_.Def().exchanges.empty()) return;
+        std::size_t index=0;
+        lines_.Sample(h,[&](const std::string& id){
+            if (index==signal_hosts_.size()) signal_hosts_.push_back(static_cast<std::size_t>(d.theatre.IndexOf(id)));
+            const auto j=signal_hosts_[index++];
+            return j<truth.size() && Working(truth[j])?truth[j].function:0.;
+        });
+    }
     const command::AirPicture::Board& NationalAirPicture() const {return desks_.National();}
     void Terrain(const RouteGround* terrain) { terrain_=terrain; }
     // One clock for both sides. Local sightings expire independently of flight plans.

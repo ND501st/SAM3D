@@ -8,6 +8,37 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSimAirLinesTest, "SAM3D.AirWar.AirLines",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSimAirLinesTest::RunTest(const FString&)
+{
+    using namespace simcore::airwar;
+    const FString Root = USimAirCampaignSubsystem::DataDirectory();
+    auto Data = std::make_unique<AirWarData>();
+    std::string Problem;
+    if (!LoadAirWarData(TCHAR_TO_UTF8(*Root), "air_war/theatre_pannonia_supply.json",
+        "air_war/faction_nato.json", *Data, &Problem))
+    {
+        AddError(UTF8_TO_TCHAR(Problem.c_str()));
+        return false;
+    }
+    auto Campaign = std::make_unique<AirCampaign>();
+    if (!TestTrue(TEXT("The national campaign starts"), Campaign->Init(*Data, 6, &Problem))) return false;
+    TestTrue(TEXT("Javor watch"), Campaign->Lines().Headquarters(0.) == "javor_cp");
+    TestTrue(TEXT("Aircraft compatibility"), Data->FighterLink("mig21bis") && !Data->FighterLink("mig21mf"));
+    const auto* Regiment = Data->theatre.Find("rgt_cp");
+    if (!TestNotNull(TEXT("Regiment"), Regiment)) return false;
+    TestTrue(TEXT("Post report"), Campaign->NotePlotSlip("21/9", Regiment->pos, Regiment->pos, 0.));
+    Campaign->Advance(15. / 3600.);
+    TestTrue(TEXT("No instant copy"), Campaign->NationalAirPicture().empty());
+    Campaign->Advance(75. / 3600.);
+    const auto& Board = Campaign->NationalAirPicture();
+    TestTrue(TEXT("The report arrived as an advisory"), Board.count("report/21/9") &&
+        Board.at("report/21/9").advisory && Board.at("report/21/9").desk == "javor_cp");
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSimClockArmTest, "SAM3D.AirWar.EmitterDrill",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

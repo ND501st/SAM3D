@@ -398,7 +398,7 @@ function syncPicture(){
 function modeCaption(){
   const obs=log.obs;
   if(!obs)return sideName(log.side)+(log.scene?' · local observations':' · staff reports and own operations');
-  if(obs.id==='nad_central_cp'&&recording.hqReports.size)return obs.name+' · National air picture';
+  if(['javor_cp','nad_central_cp'].includes(obs.id)&&recording.hqReports.size)return obs.name+' · National air picture';
   const shared={watch:'Local sightings',radar:'Local returns from this set',army:'Shared ground staff picture',formation:'Formation reports',regiment:'Formation reports and own state',
     desk:'Reports held at this post',station:'Local observations',pilot:'Aircrew picture',defence:'Defence observations'};
   const reports=log.tracks.some(o=>o.states[0][1]<=now);

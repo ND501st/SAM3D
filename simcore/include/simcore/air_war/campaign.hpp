@@ -115,7 +115,7 @@ struct CampaignAction {
     // defence control point): `what` the object, `by` "road" (closed and on the road: at no place) or "there" (open at `to`).
     // BatteryReport: the battery's combat report of a played package, reached the regiment after the package came back
     // (roadmap 18.1): `package_id`, the report's numbers in `outcome`'s reported_*.
-    enum class Kind { Advance, Relocate, Skip, Complete, Transmit, Take, Report, PostAttack, UnitMove, FighterCover, OwnPost, BatteryReport, Issue, SupportPass, Flight, VehicleHit };
+    enum class Kind { Advance, Relocate, Skip, Complete, Transmit, Take, Report, PostAttack, UnitMove, FighterCover, OwnPost, BatteryReport, Issue, SupportPass, Flight, VehicleHit, PlotSlip };
     Kind kind = Kind::Advance;
     BatteryPosture posture;  // the battery's posture when it was done
     double until_h = 0.0;    // Advance
@@ -225,6 +225,16 @@ struct GroundAirStats {
 
 class AirCampaign {
 public:
+    bool NotePlotSlip(const std::string& slip,Vec3 from,Vec3 where,double observed) {
+        if (!Lines().Enabled() || slip.empty() || observed>now_h_+1.e-8 || now_h_-observed>120./3600.) return false;
+        auto& a=Record(CampaignAction::Kind::PlotSlip);
+        a.what=slip;a.from=from;a.to=where;a.observed_h=observed;
+        flights_.PostSlip(now_h_,slip,from,where,observed,data_,truth_);
+        return true;
+    }
+    const command::AirLines& Lines() const {return flights_.Lines();}
+    const command::TrafficLog& AirTraffic() const {return flights_.Traffic();}
+    const command::AirPicture::Board& SectorPictures() const {return flights_.SectorPictures();}
     const command::AirPicture::Board& NationalAirPicture() const {return flights_.NationalAirPicture();}
     void Observe(std::shared_ptr<ReviewObserver> sink) {
         review_ = std::move(sink);
@@ -349,6 +359,8 @@ public:
         now_h_ = -lead;
         Plan();
         now_h_ = 0.0;
+        flights_.ConnectLines(data_);
+        flights_.SampleLines(0.,data_,truth_);
         next_plan_h_ = data_.faction.doctrine.planning_cycle_h - lead;
         ok_ = true;
         return true;
@@ -364,6 +376,8 @@ public:
             double step_end = std::min(until_h, std::floor(now_h_ + 1.0 + 1e-9));
             if (marching_ && march_until_h_ > now_h_ + 1e-9) step_end = std::min(step_end, march_until_h_);  // it arrives then
             const bool pause = StepTo(step_end);
+            flights_.SampleLines(now_h_,data_,truth_);
+            if (!data_.continuous_duty) flights_.StepPostSlips(now_h_,data_,truth_,review_.get());
             if (review_) review_->Frame(*this, pause);
             if (pause) return true;
         }
@@ -760,6 +774,12 @@ public:
                     break;
                 case CampaignAction::Kind::Report:
                     NoteReport(a.package_id, a.flight, a.what, a.to, a.sigma_m, a.observed_h, a.from);
+                    break;
+                case CampaignAction::Kind::PlotSlip:
+                    if (!NotePlotSlip(a.what,a.from,a.to,a.observed_h)) {
+                        if (error) *error="invalid post plot in campaign replay";
+                        return false;
+                    }
                     break;
                 case CampaignAction::Kind::VehicleHit: VehicleHit(a.what,a.by,a.to); break;
                 case CampaignAction::Kind::SupportPass: SupportPass(a.to,a.by); break;
@@ -1287,6 +1307,12 @@ private:
     std::vector<Package> packages_;
     CampaignFlights flights_;
     void FlyUntil(double h) {
+        flights_.SampleLines(h,data_,truth_);
+        if (!data_.continuous_duty && flights_.Lines().Enabled()) {
+            flights_.Terrain(RouteGroundPtr());
+            flights_.WatchUntil(h,airborne_,packages_,supply_.Rear(),data_,truth_,review_.get(),seed_,
+                [this](double t){return WeatherAt(t);});
+        }
         if (data_.continuous_duty)
             flights_.Advance(h,airborne_,packages_,supply_.Rear(),data_,truth_,front_line_,fighter_shares_,
                              ground_on_?&ground_war_:nullptr,review_.get(),seed_,C2().Posts(),[this](double t){return WeatherAt(t);},support_.awacs,posture_.fight_silent || marching_ || !live_.empty());

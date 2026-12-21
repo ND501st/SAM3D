@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "simcore/command_post.hpp"
+#include "simcore/campaign/post_relay.hpp"
 #include "simcore/helper.hpp"
 #include "test_framework.hpp"
 
@@ -708,6 +709,34 @@ SC_TEST("command post: an echo's IFF reply shows on the tube; the track limit ho
     SC_EXPECT(!p.Tracks().empty() && p.Tracks()[0].friendly);
     SC_EXPECT(p.TakeOffAt(5.0, 0.0, -0.2, 50000, 0.05, 1.0) < 0);  // one held of one
     SC_EXPECT(p.NextNewEcho() == nullptr);
+}
+
+SC_TEST("air lines: real ASPD-U transmissions wait for the campaign clock and do not echo a training plot") {
+    auto d=PlaceholderAspd();
+    d.telecode_step_m=1000.;
+    auto post=Exact(d);
+    CommandPost::Inputs in;
+    in.primary=true;in.tube_free=true;in.send=true;
+    const std::vector<BoardContact> contacts{Target("unknown",1200,20400,1500),Target("training",10000,0,800,2),
+                                             Target("friend",-7000,0,800,1)};
+    campaign::PostRelay tray;
+    const auto copy=[&](bool staffed) {
+        tray.Copy(post,staffed,7.,{300.,0.,0.},[](Vec3 p){p.x+=50.;return p;});
+    };
+    for (double t=0.;t<=10.;t+=.5) {post.Update(t,{},contacts,in);copy(t>0.);}
+    SC_EXPECT(post.Sent().size()==3);
+    int count=0;
+    const auto accept=[&](const std::string& id,Vec3 from,Vec3 pos,double seen) {
+        ++count;
+        SC_EXPECT(id.find("21/")==0 && from.x==300. && pos.x==1050. && pos.y==20000.);
+        SC_EXPECT(seen>=7. && seen<=7.+10./3600.);
+    };
+    tray.Deliver(7.,accept);
+    SC_EXPECT(!count);
+    copy(true);
+    tray.Deliver(7.+30./3600.,accept);
+    tray.Deliver(7.+40./3600.,accept);
+    SC_EXPECT(count==1);
 }
 
 SC_TEST("command post: a transmitting post sends what it took off; another post receives it as its telecode") {

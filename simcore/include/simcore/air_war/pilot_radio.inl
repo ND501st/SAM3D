@@ -70,6 +70,10 @@ private:
                     command::AirPlot report;
                     report.fix=p;report.kind=command::AirSource::Pilot;report.advisory=!identified;
                     report.description=identified?"Bandit":"Bogey";
+                    if (lines_.Enabled()) {
+                        report.hand_copy=true;report.integrated=true;report.submitted_h=h;
+                        report.leg={command::Bearer::Voice,0};
+                    }
                     desks_.Send(std::move(report));
                 } else board_.Send(p);
             }

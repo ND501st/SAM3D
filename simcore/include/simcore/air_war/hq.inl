@@ -22,13 +22,56 @@
             Dist2d(r.sensor,truth[one].pos)<=Dist2d(r.sensor,truth[two].pos));
         const auto primary=north?one:two,alt=find(north?"sector1_cp_alt":"sector2_cp_alt");
         r.receiver=up(primary)?primary:up(alt)?alt:find("javor_cp");
+        if (lines_.Enabled()) {
+            // A national transfer never turns HQ into a sector controller.
+            const auto other=north?two:one,other_alt=find(north?"sector2_cp_alt":"sector1_cp_alt");
+            r.receiver=truth.size();
+            for (const auto j:{primary,alt,other,other_alt}) {
+                if (!up(j)) continue;
+                const auto wire=lines_.Route(r.sensor,truth[j].pos,h,p.kind!=command::AirSource::Observer);
+                if (wire.by==command::Bearer::Out) continue;
+                r.receiver=j;break;
+            }
+            if (!up(r.receiver)) {
+                // Civilian callers need a working telephone. A military crew
+                // can attempt a voice report to its own local post.
+                if (p.kind==command::AirSource::Observer) return;
+                r.receiver=up(primary)?primary:alt;
+                if (!up(r.receiver)) return;
+                auto mast=truth[r.receiver].pos;mast.z=25.;
+                auto source=r.sensor;source.z=15.;
+                if (!command::VoiceReadable(source,mast,Draw(r.source+"/report"))) return;
+                p.leg={command::Bearer::Voice,0};
+            }
+            p.integrated=true;p.submitted_h=h;
+        }
         if (!up(r.receiver)) return;
         const auto& desk=truth[r.receiver];
         r.controller=desk.id;r.post=desk.pos;
         if (p.kind==command::AirSource::Battery) {
-            r.manual=true;r.due=std::max(r.due,h+20./3600.);
+            // A tactical data copy still passes through a regimental operator.
+            // Keep it distinct from a direct radar feed and from voice.
+            r.manual=!lines_.Enabled() || !p.post_copy;
+            r.due=std::max(r.due,h+20./3600.);
         }
-        if (primary!=r.receiver || desk.function<.7 || !d.own_air.gci.automated) {
+        if (lines_.Enabled()) {
+            const auto& rules=lines_.Def();
+            const bool digital=p.kind!=command::AirSource::Observer && !r.manual &&
+                d.own_air.gci.automated && desk.function>=.7 &&
+                (r.station>=truth.size() || truth[r.station].function>=.7);
+            if (p.leg.by!=command::Bearer::Voice) {
+                p.leg=digital?lines_.Route(r.sensor,r.post,h,true,true):command::AirCircuit{};
+                if (p.leg.by==command::Bearer::Out) {
+                    p.leg=lines_.Route(r.sensor,r.post,h,p.kind!=command::AirSource::Observer);
+                    if (p.leg.by==command::Bearer::Out) return;
+                    r.manual=true;
+                }
+            } else r.manual=true;
+            p.hand_copy=r.manual || p.kind==command::AirSource::Battery;
+            if (p.kind==command::AirSource::Battery && !r.manual) r.due=std::max(r.due,h+rules.voice_s/3600.);
+            if (r.manual && p.kind!=command::AirSource::Observer) r.due=std::max(r.due,h+rules.voice_s/3600.);
+            if (p.leg.by==command::Bearer::Relay) r.due=std::max(r.due,h+rules.relay_s/3600.);
+        } else if (primary!=r.receiver || desk.function<.7 || !d.own_air.gci.automated) {
             auto rules=d.own_air.gci;rules.automated=false;
             command::OwnGciPicture link;
             link.Init(rules,r.sensor,seed_,em::StringKey(r.source)^static_cast<unsigned>(tick_));
@@ -44,8 +87,9 @@
         if (!desks_.Pending()) return;
         const auto up=[&](std::size_t i){return i<truth.size() && Working(truth[i]);};
         auto cp=static_cast<std::size_t>(d.theatre.IndexOf("nad_central_cp"));
+        if (lines_.Enabled()) cp=static_cast<std::size_t>(d.theatre.IndexOf(lines_.Headquarters(h)));
         const bool auto_link=up(cp) && truth[cp].function>=.7 && d.own_air.gci.automated;
-        if (!up(cp)) cp=static_cast<std::size_t>(d.theatre.IndexOf("javor_cp"));
+        if (!lines_.Enabled() && !up(cp)) cp=static_cast<std::size_t>(d.theatre.IndexOf("javor_cp"));
         desks_.Step(h,up(cp)?truth[cp].id:"",auto_link?10.:60.,up,[&](const Report& p,bool national,bool lost) {
             if (!sink) return;
             sink->AirPictureUpdate(h,p,national,lost);
@@ -57,7 +101,7 @@
                  r.manual?"Manual board · report":"Automated plot · report",
                  (p.description.empty()?Track(r):p.description)+" · received after "+
                  std::to_string(std::lround((h-r.observed)*3600.))+" s");
-        });
+        },lines_.Enabled()?&lines_:nullptr,up(cp)?truth[cp].pos:Vec3{},auto_link);
     }
 
     void GroundObservers(double h,unsigned second,const std::vector<Mover>& movers,const AirWarData& d,

@@ -248,6 +248,114 @@ SC_TEST("ground spotting gets harder in darkness and at altitude, rural messages
 const std::string theatre = "air_war/theatre_pannonia_supply.json";
 const std::string kReviewFaction = "air_war/faction_nato.json";
 
+SC_TEST("air lines: exchange loss, cable detour, relay isolation, manual service and dated repair") {
+    AirWarData d;std::string error;
+    const bool loaded=LoadAirWarData(data,theatre,kReviewFaction,d,&error);
+    SC_EXPECT(loaded);
+    if (!loaded) {std::printf("%s\n",error.c_str());return;}
+    command::AirLines net;net.Init(d.air_lines);
+    std::map<std::string,double> state;
+    const auto tick=[&](double t){net.Sample(t,[&](const std::string& id){return state.count(id)?state.at(id):1.;});};
+    tick(0.);
+    const auto a=d.theatre.Find("varosd_exchange")->pos,b=d.theatre.Find("capital_exchange")->pos;
+    SC_EXPECT(net.Enabled() && net.Headquarters(0.)=="javor_cp");
+    const auto direct=net.Route(a,b,0.);
+    SC_EXPECT(direct.by==command::Bearer::Cable);
+    state["capital_road_bridge"]=0.;tick(1.);
+    const auto detour=net.Route(a,b,1.);
+    SC_EXPECT(detour.by==command::Bearer::Cable && !(direct==detour));
+    state["kesmark_rail_bridge"]=0.;tick(2.);
+    SC_EXPECT(net.Route(a,b,2.).by==command::Bearer::Out);
+    SC_EXPECT(net.Route(a,b,2.,true).by==command::Bearer::Relay);
+    state["relay_hradec"]=0.;tick(3.);
+    SC_EXPECT(net.Route(a,b,3.,true).by==command::Bearer::Out);
+    state.clear();state["substation_capital"]=0.;state["javor_cp"]=0.;tick(4.);
+    SC_EXPECT(net.Route(a,b,4.,true,true).by==command::Bearer::Out && net.Route(a,b,4.).by==command::Bearer::Cable);
+    SC_EXPECT(net.Headquarters(4.)=="nad_central_cp");
+    state["nad_central_cp"]=0.;state["varosd_exchange"]=0.;tick(5.);
+    SC_EXPECT(net.Headquarters(5.).empty() && net.Route(a,a,5.).by==command::Bearer::Out);
+    state.clear();tick(6.);tick(7.);
+    SC_EXPECT(net.Route(a,b,6.)==direct && !net.Held(direct,0.,7.) && net.Held(direct,6.,7.));
+    SC_EXPECT(net.History().size()==7 && net.Headquarters(1.)=="javor_cp");
+}
+
+SC_TEST("air lines: the desk survives a trunk break and the reserve cannot inherit packets in flight") {
+    command::AirLinesDef def;
+    def.exchanges={{"x","p",{}},{"y","q",{12000.,0.,0.}}};
+    def.trunks={{"x","y","crossing",false}};def.primary="javor_cp";def.reserve="nad_central_cp";
+    command::AirLines plant;plant.Init(def);
+    const auto sample=[&](double t,const std::string& down) {
+        plant.Sample(t/3600.,[&](const std::string& id){return id==down?0.:1.;});
+    };
+    command::AirPicture board;
+    int arrived=0;
+    const auto step=[&](double t) {
+        const double h=t/3600.;
+        board.Step(h,plant.Headquarters(h),10.,[](std::size_t){return true;},
+          [&](const command::AirPlot&,bool top,bool lost){if (top&&!lost) ++arrived;},&plant,{12000.,0.,0.});
+    };
+    command::AirPlot p;p.fix.controller="sector1_cp";p.fix.raid=7;p.fix.subject="raid/7/2";p.fix.source="r";
+    sample(0.,"");board.Send(p);step(0.);
+    sample(3.,"crossing");sample(6.,"");step(10.);
+    SC_EXPECT(board.Sectors().size()==1 && board.National().empty() && board.Traffic().lost==1);
+    p.fix.observed=p.fix.due=11./3600.;board.Send(p);step(11.);
+    sample(18.,"javor_cp");step(21.);
+    SC_EXPECT(board.National().empty() && board.Sectors().size()==1 && arrived==0);
+    p.fix.observed=p.fix.due=22./3600.;board.Send(p);step(22.);step(32.);
+    SC_EXPECT(arrived==1 && board.National().begin()->second.desk=="nad_central_cp");
+    sample(35.,"");step(35.);
+    SC_EXPECT(board.National().empty() && board.Sectors().size()==1);
+}
+
+SC_TEST("air lines: hand plots queue at receipt and expire without refreshing the observation") {
+    command::AirLinesDef def;def.exchanges={{"x","p",{}}};def.backlog_s=12.;def.plot_work_s=12.;
+    command::AirLines lines;lines.Init(def);lines.Sample(0.,[](const std::string&){return 1.;});
+    command::AirPicture board;
+    for (int i=0;i<3;++i) {
+        command::AirPlot p;p.kind=command::AirSource::Observer;p.hand_copy=true;
+        p.fix.subject="watch/"+std::to_string(i);p.fix.controller="desk";p.fix.due=100./3600.;
+        board.Send(p);
+    }
+    const auto step=[&](double s){board.Step(s/3600.,"",10.,[](std::size_t){return true;},
+          [](const command::AirPlot&,bool,bool){},&lines);};
+    step(100.);SC_EXPECT(board.Sectors().empty() && board.Traffic().lost==1);
+    step(112.);SC_EXPECT(board.Sectors().size()==1 && board.Sectors().begin()->second.fix.observed==0.);
+    step(124.);SC_EXPECT(board.Sectors().size()==2 && board.Traffic().desks.at("desk").overflow==1);
+    step(245.);SC_EXPECT(!board.Pending());
+}
+
+SC_TEST("air lines: a PU-12M slip survives replay during transit, stays advisory and cannot seed old saves") {
+    AirWarData d;std::string error;
+    SC_EXPECT(LoadAirWarData(data,theatre,kReviewFaction,d,&error));
+    auto game=std::make_unique<AirCampaign>();
+    SC_EXPECT(game->Init(d,6,&error));
+    if (!game->Lines().Enabled()) {SC_EXPECT(false);return;}
+    const auto a=d.theatre.Find("rgt_cp")->pos;
+    SC_EXPECT(!game->NotePlotSlip("bad",a,a,1.));
+    SC_EXPECT(game->NotePlotSlip("21/7",a,a,0.));
+    game->Advance(15./3600.);
+    SC_EXPECT(game->SectorPictures().empty() && game->NationalAirPicture().empty());
+    auto text=SaveCampaignJson(*game,theatre,kReviewFaction);
+    auto loaded=std::make_unique<AirCampaign>();
+    SC_EXPECT(LoadCampaignJson(text,data,*loaded,&error));
+    for (auto* x:{game.get(),loaded.get()}) {
+        x->Advance(65./3600.);
+        SC_EXPECT(x->SectorPictures().size()==1 && x->NationalAirPicture().empty());
+        x->Advance(75./3600.);
+        SC_EXPECT(x->NationalAirPicture().size()==1 && x->AirTraffic().delivered==1);
+        if (x->NationalAirPicture().empty()) continue;
+        const auto& plot=x->NationalAirPicture().begin()->second;
+        SC_EXPECT(plot.advisory && plot.desk=="javor_cp" && plot.fix.observed==0. && !plot.Usable(x->Now()));
+        x->Advance(200./3600.);SC_EXPECT(x->NationalAirPicture().empty());
+    }
+    auto legacy=std::make_unique<AirCampaign>();
+    SC_EXPECT(legacy->Init(d,6,&error));
+    text=SaveCampaignJson(*legacy,theatre,kReviewFaction);
+    auto pos=text.find("integrated_air");
+    if (pos!=std::string::npos) text.replace(pos,14,"old_setting");
+    SC_EXPECT(LoadCampaignJson(text,data,*loaded,&error) && !loaded->Lines().Enabled());
+}
+
 SC_TEST("Pannonian bis-L conversion preserves strength and provides six rails, limited look-down and Lazur") {
     AirWarData d;
     std::string error;

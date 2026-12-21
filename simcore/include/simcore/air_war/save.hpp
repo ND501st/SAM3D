@@ -573,6 +573,7 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
     Put(root, "visual_errors", Num(c.Data().visual_errors ? 1 : 0));
     Put(root, "field_perception", Num(c.Data().field_perception ? 1 : 0));
     Put(root, "sector_reports", Num(c.Data().sector_reports ? 1 : 0));
+    Put(root, "integrated_air", Num(c.Data().integrated_air ? 1 : 0));
     Put(root, "national_picture", Num(c.Data().national_picture ? 1 : 0));
     Put(root, "corroborate_sightings", Num(c.Data().corroborate_sightings ? 1 : 0));
     Put(root, "fishbed_upgrade", Num(c.Data().fishbed_upgrade ? 1 : 0));
@@ -641,6 +642,11 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
                 Put(x, "sigma_m", Num(a.sigma_m));
                 Put(x, "observed_h", Num(a.observed_h));
                 break;
+            case CampaignAction::Kind::PlotSlip:
+                Put(x,"kind",Str("plot_slip"));Put(x,"slip",Str(a.what));
+                Put(x,"east",Num(a.to.x));Put(x,"north",Num(a.to.y));
+                Put(x,"from_east",Num(a.from.x));Put(x,"from_north",Num(a.from.y));
+                Put(x,"observed",Num(a.observed_h));break;
             case CampaignAction::Kind::VehicleHit:
                 Put(x,"kind",Str("vehicle_hit"));Put(x,"id",Str(a.what));Put(x,"by",Str(a.by));
                 Put(x,"east",Num(a.to.x));Put(x,"north",Num(a.to.y));break;
@@ -806,6 +812,11 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
             } else if (kind == "take") {
                 a.kind = CampaignAction::Kind::Take;
                 a.package_id = r.Int(x, "package_id", -1);
+            } else if (kind == "plot_slip") {
+                a.kind=CampaignAction::Kind::PlotSlip;a.what=r.String(x,"slip");
+                a.to={r.Number(x,"east",0.),r.Number(x,"north",0.),0.};
+                a.from={r.Number(x,"from_east",0.),r.Number(x,"from_north",0.),0.};
+                a.observed_h=r.Number(x,"observed",-1.);
             } else if (kind == "vehicle_hit") {
                 a.kind=CampaignAction::Kind::VehicleHit;a.what=r.String(x,"id");a.by=r.String(x,"by");
                 a.to={r.Number(x,"east",0.),r.Number(x,"north",0.),0.};
@@ -976,6 +987,7 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
     data.visual_errors = r.Number(root, "visual_errors", 0.) > 0.;
     data.field_perception = r.Number(root, "field_perception", 0.) > 0.;
     data.sector_reports = r.Number(root, "sector_reports", 0.) > 0.;
+    data.integrated_air = r.Number(root, "integrated_air", 0.) > 0.;
     data.national_picture = r.Number(root, "national_picture", 0.) > 0.;
     data.corroborate_sightings = r.Number(root, "corroborate_sightings", 0.) > 0.;
     data.fishbed_upgrade = r.Number(root, "fishbed_upgrade", 0.) > 0.;

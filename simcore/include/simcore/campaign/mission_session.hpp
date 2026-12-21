@@ -63,6 +63,7 @@
 #include "simcore/campaign/briefings.hpp"
 #include "simcore/campaign/regiment.hpp"
 #include "simcore/campaign/regiment_posts.hpp"
+#include "simcore/campaign/post_relay.hpp"
 #include "simcore/command/post_siting.hpp"
 #include "simcore/geo.hpp"
 #include "simcore/ground_war/session_units.hpp"
@@ -141,6 +142,7 @@ public:
             return false;
         };
         line_ = FlightLine{};
+        post_relay_ = PostRelay{};
         next_support_s_ = 0.;
         support_due_ = false;
         ScenarioDef def;
@@ -400,6 +402,7 @@ public:
         TellDummyHeard();
         KeepOutcomes(dt);
         if (campaign_) FollowOurPosts(false);
+        if (campaign_ && runner_->Post()) ForwardPostSlips();
         if (campaign_) FollowOurBridges(false);
         if (campaign_) FollowOurDepots(false);
         if (campaign_) FollowOurNeighbours();
@@ -2164,6 +2167,12 @@ private:
         f["own_air"] = "Our aviation flies by the plan of cooperation: its corridors and hours are on it.";
         f["code_changes"] = CodeChanges(r.Time());
         double t = r.Time();
+        if (net_ && campaign_ && campaign_->Lines().Enabled()) {
+            const auto word=net_->LastSignals("rgt_commander",campaign_->Now());
+            r.AddSceneLine({"regiment_briefing",t,Speaker("rgt_commander"),"signals_watch",
+                word.empty()?"No current sector return on file.":word});
+            t+=brief_.regiment.line_s;
+        }
         for (const BriefingItem& it : brief_.regiment.items) {
             r.AddSceneLine({"regiment_briefing", t, Speaker(it.by), it.id, FillLine(it.en, f)});
             t += brief_.regiment.line_s;
@@ -2682,9 +2691,30 @@ private:
             regiment_->RadarsOutBefore(p.radars_out_h);
         }
     }
+    PostRelay post_relay_;
+    void ForwardPostSlips() {
+        if (!campaign_->Lines().Enabled()) return;
+        const auto h=campaign_->Now();
+        const auto* active=posts_on_?posts_.Control():nullptr;
+        const auto origin=active?ToTheatre(active->at):net_?net_->PlacePos(net_->Data().PlaceIndex("rgt_cp"),h):ToTheatre(BatteryCentre());
+        post_relay_.Copy(*runner_->Post(),!posts_on_ || active,h0_,origin,[this](Vec3 pos){return ToTheatre(pos);});
+        post_relay_.Deliver(h,[this](const std::string& slip,Vec3 from,Vec3 at,double observed){
+            campaign_->NotePlotSlip(slip,from,at,observed);
+        });
+    }
     void FollowOurPosts(bool start) {
         if (!start && runner_->Time() + 1e-9 < next_posts_s_) return;
         next_posts_s_ = runner_->Time() + kDecideEveryS;
+        if (net_ && campaign_ && campaign_->Lines().Enabled()) {
+            const int cp=net_->Data().PlaceIndex("rgt_cp");
+            const int battery=net_->Data().PlaceIndex("bty21_cp");
+            const auto h=campaign_->Now();
+            const auto& plant=campaign_->Lines();
+            const auto* active=posts_on_?posts_.Control():nullptr;
+            const auto place=active?ToTheatre(active->at):net_->PlacePos(cp,h);
+            runner_->SetRegimentLine(net_->Landline(cp,battery,h,true) &&
+                plant.Route(place,ToTheatre(BatteryCentre()),h,false,true).by!=command::Bearer::Out);
+        }
         std::vector<std::string> out, back;
         for (OurPost& p : ours_) {
             const bool stands = Function(p.object) > kStandsAbove;

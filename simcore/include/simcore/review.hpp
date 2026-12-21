@@ -866,8 +866,12 @@ public:
         std::string detail=p.Channel();
         if (!p.description.empty()) detail+=" · "+p.description;
         if (!local) detail+="\n"+r.controller+" · received "+N((p.sector_h-r.observed)*3600.)+" s after observation";
-        if (national) detail+="\n"+std::string(p.desk=="nad_central_cp"?"Almaz-2":"Reserve HQ")+
+        if (national) detail+="\n"+std::string(p.integrated?(p.alternate_hq?"Capital alternate":"Javor HQ · Almaz-2"):(p.desk=="nad_central_cp"?"Almaz-2":"Reserve HQ"))+
             " · relayed in "+N((p.received-p.sector_h)*3600.)+" s";
+        if (p.integrated && !local) {
+            detail+="\nSector via "+std::string(p.leg.Label())+(p.hand_copy?" · hand plotted":" · automatic");
+            if (national) detail+=" · HQ via "+std::string(p.uplink.Label())+(p.hq_copy?" · hand plotted":" · automatic");
+        }
         if (p.checked && p.kind==command::AirSource::Observer && p.witnesses.empty())
             detail+="\nSingle ground source · no planning weight";
         if (!p.witnesses.empty()) detail+="\nPresence corroborated by "+p.witnesses;

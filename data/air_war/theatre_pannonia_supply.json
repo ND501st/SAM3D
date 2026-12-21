@@ -7,7 +7,7 @@
   "notes": "Fictional additions for the 1985 campaign. See docs/campaign/13_LOGISTICS.md for historical sources, ownership, game values and units.",
   "objects": [
     {"id": "javor_airbase", "name": "Javor Mountain air station, cavern hangars and buried fighter division HQ", "kind": "airfield", "at": "javor_airbase", "value": 0.66, "hardness": 0.95, "repair_h": 44, "prior_known": 0.55},
-    {"id": "javor_cp", "name": "Javor underground air sector control room", "kind": "command_post", "at": "javor_cp", "value": 0.66, "hardness": 0.94, "repair_h": 96, "prior_known": 0.24},
+    {"id": "javor_cp", "name": "Javor underground National Air Defence HQ", "kind": "command_post", "at": "javor_cp", "value": 0.66, "hardness": 0.94, "repair_h": 96, "prior_known": 0.24},
     {"id": "javor_reserve", "name": "Javor underground alternate army command centre", "kind": "headquarters", "at": "javor_reserve", "value": 0.66, "hardness": 0.91, "repair_h": 92, "prior_known": 0.18},
     {"id": "javor_magazine", "name": "Javor underground ammunition galleries", "kind": "depot", "at": "javor_magazine", "value": 0.66, "hardness": 0.93, "repair_h": 80, "prior_known": 0.25},
     {"id": "javor_pol", "name": "Javor dispersed fuel farm", "kind": "depot", "at": "javor_pol", "value": 0.66, "hardness": 0.62, "repair_h": 45, "prior_known": 0.55},

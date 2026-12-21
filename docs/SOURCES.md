@@ -1183,3 +1183,15 @@ in 1982](https://www.rafmuseum.org.uk/blog/air-to-air-refuelling-in-the-falkland
 museum history. The sections on transport conversions, probes and drogues inform the concept and its
 depiction. The Pannonian An-26P, modified MiG-23ML, geometry, fuel rates, tactics and allocation rules
 are fictional `sam3d` values. No actual Soviet conversion is claimed.
+
+## Pannonian air defence reporting, 1985
+
+[Command-room evidence and decisions](campaign/26_AIR_LINES.md) gives the page references and interpretation.
+The [released 1978 report](https://www.cia.gov/readingroom/docs/1978_03_28_OFFICIAL_REPORT.pdf#page=35) is period evidence for Almaz-2.
+[Palik, 2014](https://www.repulestudomany.hu/tdk/2014_Palik_Matyas_Csaba_SZD.pdf#page=64) and the
+[Hungarian communications history](https://www.puskashirbaje.hu/pdf/MH_allando_tavkozlesi_halozat_II.pdf#page=60)
+are retrospective evidence for the hierarchy, workstations and fixed communications.
+[East German WP-1M history](https://www.nva-futt.de/besonderheiten/technik/tta/wp1m.html) and the
+[PU-12 equipment account](https://www.flak11.de/PU12-0.htm) inform the division of duties.
+The three exchanges, cable and radio dependencies, role assignments, handling times, load limits and thresholds in
+`command/air_lines.json` and the simulation are fictional `sam3d` values.
