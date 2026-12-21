@@ -1161,6 +1161,8 @@ function icon(c,o,s,x,y,angle,chosen){
   if(dead){
     c.strokeStyle=chosen?'#fff':'#f59087';c.lineWidth=2;
     c.moveTo(-4,-4);c.lineTo(4,4);c.moveTo(4,-4);c.lineTo(-4,4);
+  }else if(o.plot&&s.reportedCourse===null){
+    c.arc(0,0,4,0,2*Math.PI);c.fill();
   }else if(['localAir','air','fleet','missiles'].includes(k)){
     c.rotate(angle);
     c.fillStyle=col;c.strokeStyle='#141517';c.lineWidth=.8;
@@ -1401,7 +1403,8 @@ function drawMap(){
   for(const {o,s,x,y,priority,chosen,engagedMember,cluster} of units){
     const k=o.layer,i=upper(o.states,now), prev=o.states[i-2], next=o.states[i];
     const from=prev&&!away(prev)&&prev[3]!=null?prev:s,to=!knownView()&&next&&next[1]<=log.end&&!isDead(s)?next:s;
-    const angle=s.yaw??Math.atan2(from[4]-to[4],to[3]-from[3]);
+    const angle=o.plot&&Number.isFinite(s.reportedCourse)?(s.reportedCourse-90)*Math.PI/180:
+      s.yaw??Math.atan2(from[4]-to[4],to[3]-from[3]);
     if(isOn('trails')&&!(chosen&&navigationAt(o))&&k!=='freight'&&!(k==='missiles'&&o.path&&!knownView())&&(chosen||s[10]&&!isDead(s))){
       const age=log.scene?60000:chosen?12*H:H;
       c.strokeStyle=color(o)+(chosen?'dc':'7f');c.lineWidth=chosen?2:1.2;c.beginPath();

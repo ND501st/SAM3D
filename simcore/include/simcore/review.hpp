@@ -668,6 +668,7 @@ public:
                {f.callsign, &at}, {sensor, &origin});
     }
     std::map<std::string,double> air_expiry_;
+    std::map<std::string,command::SectorReport> radar_course_;
     void AirGroundCall(const command::AirGroundMessage& m) override {
         if (closed_) return;
         Signal(m.time,"radio",m.from,m.to,m.received?m.title:"No copy · "+m.title,m.text,
@@ -812,11 +813,11 @@ public:
         if (air_expiry_.erase(key)) Lose(h,key);
     }
     void AirWarning(double h,const std::string& observer,const std::string& subject,const Vec3& point,
-                    double observed,const std::string& source,bool enemy) override {
+                    double observed,const std::string& source,bool enemy,const std::string& heading={}) override {
         if (closed_) return;
         const auto key="aircall/"+observer+"/"+subject;
         ContactAt(h,key,enemy?"enemy":"own",subject,"air","scene","Reported aircraft",source,observed,
-                  "Warning received",&point,3000.,.35,source+" · unconfirmed","local",observer);
+                  "Warning received",&point,3000.,.35,source+" · unconfirmed"+(heading.empty()?"":" · "+heading),"local",observer);
         air_expiry_[key]=std::min(h+60./3600.,observed+90./3600.);
     }
     void AirTrail(double h,const std::string& observer,const std::string& subject,const Vec3& target,bool enemy) override {
@@ -831,8 +832,11 @@ public:
         if (closed_) return;
         const auto key="airsearch/"+observer+"/"+subject;
         Vec3 estimate{1000.*std::round(target.x/1000.),1000.*std::round(target.y/1000.),250.*std::round(target.z/250.)};
+        command::SectorReport report;
+        report.pos=estimate;report.sigma=1000.;report.subject=subject;report.observed=h;report.source=observer;
+        report.MeasureCourse(radar_course_[key]);
         ContactAt(h,key,enemy?"enemy":"own",subject,"air",enemy?"own":"enemy","Aircraft",observer,h,
-                  "Detected",&estimate,1000.,.5,"Onboard radar · search return","local",observer,"search");
+                  "Detected",&estimate,1000.,.5,"Onboard radar · search return · "+report.Heading(),"local",observer,"search");
         air_expiry_[key]=h+30./3600.;
     }
     void VisualContact(double h,const command::VisualReport& v,bool relayed) override {
@@ -846,7 +850,7 @@ public:
         ContactAt(h,key,v.enemy?"enemy":"own",v.subject,v.aircraft?"air":v.subject.rfind("gv/",0)==0?"vehicles":"formations",side?"own":"enemy",
             v.label,v.observer,v.observed,relayed?"Visual report":v.identified?"Identified":"Detected",
             &v.estimate,v.identified?250.:1000.,v.identified?(v.risk>0.?1.-v.risk:.8):.45,
-            (relayed?"Relayed by radio · ":"Visual · ")+v.label,relayed?"staff":"local",
+            (relayed?"Relayed by radio · ":"Visual · ")+v.label+(v.heading.empty()?"":" · "+v.heading),relayed?"staff":"local",
             relayed?"":v.observer,relayed?"":"eye");
         air_expiry_[key]=h+(relayed?180.:30.)/3600.;
     }
@@ -871,6 +875,7 @@ public:
         if (p.checked && p.kind==command::AirSource::Observer && p.witnesses.empty())
             detail+="\nSingle ground source · no planning weight";
         if (!p.witnesses.empty()) detail+="\nPresence corroborated by "+p.witnesses;
+        detail+="\n"+r.Heading()+" · "+N(r.sigma)+" m position error";
         detail+="\n"+height+(p.advisory?" · search only":"");
         ContactAt(h,key,"own",p.Group(),"air",r.friendly?"own":p.advisory?"scene":"enemy",label,r.source,
                   r.observed,p.confidence_update?"Confidence update":national?"Warning report":local?"Sighting":"Board update",&r.pos,r.sigma,
@@ -896,7 +901,7 @@ public:
             "Height "+N(report.pos.z)+" m AGL · "+report.height_source;
         ContactAt(h,key,"own",target,"air",report.friendly?"own":"enemy",label,src,
                   height?h:report.observed,stage,&report.pos,report.sigma,.8,
-                  stage+" · "+src+"\n"+detail+(height?" · cue "+report.source:"")+
+                  stage+" · "+src+"\n"+report.Heading()+" · "+detail+(height?" · cue "+report.source:"")+
                   "\nPlot age at receipt "+N(age)+" s · "+N(report.sigma)+" m position error",
                   local?"local":staff?"staff":"desk",viewer,height?"height":track?"track":local?"search":"");
         air_expiry_[key]=h+(report.friendly?60.:height?30.:local?std::max(20.,2.*report.sweep_s):staff?90.:120.)/3600.;
@@ -905,6 +910,7 @@ public:
         for (auto it=air_expiry_.begin();it!=air_expiry_.end();) {
             if (it->second>h+1e-10) {++it;continue;}
             Lose(h,it->first);
+            radar_course_.erase(it->first);
             it=air_expiry_.erase(it);
         }
     }

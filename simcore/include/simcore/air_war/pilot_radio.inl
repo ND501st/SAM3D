@@ -55,7 +55,7 @@ private:
     std::map<std::string,double> declared_;
     void PostContact(const Contact& s,ResolveContext& c,double h,const PilotNet& net,
                      const FlightCue& cue,bool identified) {
-        if (c.review) c.review->AirWarning(h,net.post,cue.subject,cue.point,cue.observed,s.key,!s.Own());
+        if (c.review) c.review->AirWarning(h,net.post,cue.subject,cue.point,cue.observed,s.key,!s.Own(),command::CourseText(cue.course,cue.motion));
         voice_.Accept(tick_,net.post,cue,FlightId(s));
         if (!identified && !reporting_) return;
         if (s.Own() && network_ && cue.raid>=0) {
@@ -68,6 +68,8 @@ private:
                 p.pos=cue.point;p.height_source="Pilot estimate";p.sigma=1500.;p.manual=true;p.due=h+15./3600.;
                 if (reporting_) {
                     command::AirPlot report;
+                    p.confidence=cue.motion;p.estimated_velocity=cue.course;
+                    report.course_reported=orders_only_;
                     report.fix=p;report.kind=command::AirSource::Pilot;report.advisory=!identified;
                     report.description=identified?"Bandit":"Bogey";
                     desks_.Send(std::move(report));
@@ -117,11 +119,17 @@ private:
         const auto& fix=it->second;
         const Vec3 point{1000.*std::round(fix.point.x/1000.),1000.*std::round(fix.point.y/1000.),
                          500.*std::round(fix.point.z/500.)};
-        const FlightCue cue{subject,s.key,point,fix.seen,fix.raid};
+        FlightCue cue{subject,s.key,point,fix.seen,fix.raid};
+        if (orders_only_ && fix.velocity.HorizontalLength()>=25.) {
+            const double certainty=std::string(fix.source)=="Radar"?.60:known?.45:.28;
+            cue.course=command::ReportedCourse(fix.velocity,certainty);
+            if (cue.course.HorizontalLength()>0.) cue.motion=certainty;
+        }
         const std::string kind=nato?(known?"Bandit":"Bogey"):(known?"Enemy aircraft":"Unknown aircraft");
         const std::string title=firing?"Pilot · "+crew.launch:key==crew.announced?"Pilot · Contact update":"Pilot · "+kind;
-        const auto line=firing?crew.roundDetail:kind+" · "+RelativeCall(s,fix.point)+" · "+VoiceGrid(point)+" · "+fix.source+" · age "+
+        auto line=firing?crew.roundDetail:kind+" · "+RelativeCall(s,fix.point)+" · "+VoiceGrid(point)+" · "+fix.source+" · age "+
             std::to_string(std::lround(cue.Age(h)))+" s · "+PilotLabel(mind.state);
+        if (orders_only_) line+=(firing?" · "+VoiceGrid(point):std::string{})+" · "+command::CourseText(cue.course,cue.motion);
         if (firing && net.post.empty() && net.peers.empty() && c.review)
             c.review->AirDecision(h,s.key,s.pos,title,line+" · no receiver");
         crew.launch.clear();
@@ -130,7 +138,7 @@ private:
         for (auto* peer:net.peers) {
             if (!PilotVoice(s,c,h,peer->key,peer->pos,title,line)) continue;
             peer->crew->inbox.Consider(cue,peer->pos,h,peer->crew->target);
-            if (c.review) c.review->AirWarning(h,peer->key,subject,point,fix.seen,s.key,!s.Own());
+            if (c.review) c.review->AirWarning(h,peer->key,subject,point,fix.seen,s.key,!s.Own(),command::CourseText(cue.course,cue.motion));
         }
     }
     void WitnessLosses(std::map<std::string,Contact>& sky,ResolveContext& c,double h) {

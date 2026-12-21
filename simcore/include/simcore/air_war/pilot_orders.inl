@@ -97,7 +97,9 @@ private:
         } else if (report) {
             contact=report->subject;estimate=report->point;age=report->Age(h);
             distance=Dist2d(s.pos,estimate);source=report->Evidence();
-            if (!report->trail && distance<=35000.) {
+            // A radio warning raises vigilance. Only a local fix, a real
+            // order or dedicated support task can take over the controls.
+            if (!orders_only_ && !report->trail && distance<=35000.) {
                 const double weight=patrol?.74:report->identified && distance<12000.?.68:.37;
                 confidence=weight*(1.-age/52.);
             }

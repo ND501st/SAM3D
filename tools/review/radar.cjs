@@ -43,6 +43,14 @@ const {pathToFileURL}=require('node:url');
            changeView(sector[18]);
            if(log.objects.has(plot)||!sample(log.objects.get('plot/'+sector[3])))throw Error('Sector isolation');
            changeView('own');
+           if(/heading /i.test(a[16])){
+             const heard=log.tracks.flatMap(t=>t.states).filter(s=>!away(s)&&s[11][5]==='air');
+             const known=heard.find(s=>/heading \d{3}°/i.test(s[11][16]));
+             const unknown=heard.find(s=>/heading unknown/i.test(s[11][16]));
+             if(!known||known.reportedCourse!==Number(known[11][16].match(/heading (\d{3})°/i)[1])||
+                !unknown||unknown.reportedCourse!==null)throw Error('Incorrect reported headings');
+             seek(known[1],true);inspect(known[2],null,false);drawMap();
+           }
            const ground=log.tracks.filter(t=>t.scope==='staff'&&t.states.some(s=>s[11][16].includes('Single ground source')));
            if(ground.length){
              const update=log.tracks.flatMap(t=>t.states).find(s=>!away(s)&&s[11][10]==='Confidence update');
@@ -80,6 +88,17 @@ const {pathToFileURL}=require('node:url');
            const order=log.events.find(e=>e[4]==='Projected intercept');
            if(!order||!recording.vectorOrders.get(order[3])?.includes(order))throw Error('Missing projected vector');
            seek(order[1],true);inspect(order[3],order,false);drawMap();
+         }
+         const advice=log.events.find(e=>e[3].startsWith('tail/')&&e[4]==='Monitor'&&
+             e[5].includes('Sighting only · maintain assigned course')&&
+             !recording.vectorOrders.get(e[3])?.some(o=>o[1]===e[1]));
+         if(advice){
+           seek(advice[1],true);inspect(advice[3],null,false);drawMap();
+           const label=()=>$('summary').querySelector('.flightAdvice');
+           if(!label()||recording.vectorOrders.get(advice[3])?.includes(advice))throw Error('Advisory mixed with order');
+           changeView('own');
+           if(label())throw Error('Objective pilot note leaked');
+           changeView('');
          }
          const screen=log.events.find(e=>e[4]==='Screen package' && recording.airStores?.has(e[3]));
          if(screen){

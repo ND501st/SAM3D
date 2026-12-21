@@ -14,6 +14,7 @@ struct AirPlot {
     bool advisory=false,withdrawn=false;
     // Confidence in the presence of traffic, separate from motion or affiliation.
     bool checked=false,confidence_update=false;
+    bool course_reported=false;
     std::string witnesses;
     unsigned observers=0;
     bool other_intel=false;
@@ -151,12 +152,19 @@ private:
             auto& r=p.fix;
             auto& history=motion_[key];
             auto prev=history.find(r.subject);
+            const double reported=r.confidence;
+            const auto course=r.estimated_velocity;
             r.confidence=0.;r.estimated_velocity={};
             if (prev!=history.end()) {
                 const auto& base=prev->second;
                 const double dt=(r.observed-base.observed)*3600.;
                 if (dt>=9.999) r.UpdateMotion(base);
                 else {r.confidence=base.confidence;r.estimated_velocity=base.estimated_velocity;}
+            }
+            // A sector may receive a measured course before it has enough
+            // observations of its own. Do not manufacture a second sample.
+            if (p.course_reported && reported>r.confidence && course.HorizontalLength()>=10.) {
+                r.confidence=reported;r.estimated_velocity=course;
             }
             if (prev==history.end() || (r.observed-prev->second.observed)*3600.>=9.999)
                 history[r.subject]=r;

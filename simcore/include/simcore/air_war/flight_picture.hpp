@@ -16,6 +16,9 @@ struct FlightCue {
     int raid=-1;
     bool visual=false,identified=false,local=false,trail=false;
     bool relief=false; // friendly rendezvous, never a target report
+    // Controller estimate carried by a copied warning, never a local fix.
+    Vec3 course{};
+    double motion=0.;
     double Age(double h) const { return 3600.*(h-observed); }
     bool Valid(double h) const { return !subject.empty() && Age(h)>=-1.e-5 && Age(h)<=90.0001; }
     std::string Evidence() const {
@@ -32,6 +35,30 @@ struct FlightCue {
         if (!cue.Valid(h)) return;
         const double a=Priority(here,h,current),b=cue.Priority(here,h,current);
         if (b>a || (b==a && cue.subject<subject)) *this=cue;
+    }
+};
+
+// Only an accepted motion estimate may replace a fighter order. The raw
+// position remains useful to the desks and to a pilot looking for a threat.
+struct VectorPolicy {
+    using Plot=command::SectorReport;
+    static double Quality(const Plot& r,double h) {
+        const double age=(h-r.observed)*3600.;
+        if (r.friendly || r.subject.empty() || age<-.0001 || age>90.0001 ||
+            r.estimated_velocity.HorizontalLength()<25. || r.sigma<=0.) return 0.;
+        return r.confidence*std::max(0.,1.-age/120.)/(1.+r.sigma/4000.);
+    }
+    static bool Approve(const Plot& r,const Vec3& projected,double h,const Plot* current=nullptr) {
+        const double q=Quality(r,h);
+        if (q<.14 || (projected-r.pos).HorizontalLength()<=1.) return false;
+        if (!current || current->subject.empty()) return true;
+        if (r.observed<=current->observed) return false;
+        const double prior=Quality(*current,h);
+        // A new radar may resolve a different member. A different flight in
+        // the same raid must not silently inherit the active intercept.
+        const auto group=[](const std::string& s){return s.substr(0,s.find("/member/"));};
+        if (prior>0. && group(r.subject)!=group(current->subject)) return false;
+        return q>=prior*.85;
     }
 };
 
@@ -55,6 +82,7 @@ struct VoiceStation {
     double reach=0.; // positive only at a controller
     bool airborne=false;
     int capacity=1;
+    std::string covered{}; // already under control or locally tracking
     bool Covers(const VoiceStation& other) const {
         return enemy==other.enemy && (point-other.point).Length()<=reach;
     }
@@ -73,6 +101,25 @@ class FlightVoice {
 public:
     using Nodes=std::map<std::string,VoiceStation>;
     Nodes nodes;
+    bool selective=false;
+private:
+    std::map<std::string,command::SectorReport> control_,observations_;
+    std::map<std::string,double> warned_;
+    bool Brief(const std::string& to,const VoiceStation& rx,const command::SectorReport& r,
+               double h,FlightCue& cue) {
+        if (rx.covered==r.subject) return false;
+        const double range=(rx.point-r.pos).Length();
+        // Routine raw sightings stay at the post. Permit one close, fresh
+        // warning when there is no recent, better course for this contact.
+        const bool track=rx.enemy && VectorPolicy::Quality(r,h)>=.14;
+        const auto key=to+"|"+cue.subject;
+        if (cue.Age(h)>45.0001 || range>(track?45000.:12000.) ||
+            (warned_.count(key) && h<warned_.at(key))) return false;
+        if (track) {cue.course=r.estimated_velocity;cue.motion=r.confidence;}
+        warned_[key]=h+(track?60.:120.)/3600.;
+        return true;
+    }
+public:
     std::map<std::string,FlightCue> copied,relief;
     bool Report(int tick,const std::string& id,const FlightCue& cue) {
         const auto node=nodes.find(id);
@@ -80,7 +127,15 @@ public:
         const auto key=id+"/"+cue.subject;
         if (next_[key]>tick) return false;
         next_[key]=tick+3;
-        pending_.push_back({id,{},node->second,cue,tick});
+        auto report=cue;
+        if (selective && !cue.relief) {
+            command::SectorReport fix;
+            fix.subject=cue.subject;fix.source=id;fix.pos=cue.point;
+            fix.sigma=cue.visual?500.:1000.;fix.observed=cue.observed;
+            fix.MeasureCourse(observations_[key]);
+            report.course=fix.estimated_velocity;report.motion=fix.confidence;
+        }
+        pending_.push_back({id,{},node->second,report,tick});
         return true;
     }
     // Only a copied first-hand report may enter this controller's queue.
@@ -113,6 +168,13 @@ public:
         for (auto it=next_.begin();it!=next_.end();) {
             if (it->second<=tick) it=next_.erase(it);else ++it;
         }
+        if (selective) {
+            for (auto it=warned_.begin();it!=warned_.end();)
+                if (it->second<=h) it=warned_.erase(it);else ++it;
+            for (auto* history:{&control_,&observations_})
+                for (auto it=history->begin();it!=history->end();)
+                    if ((h-it->second.observed)*3600.>180.) it=history->erase(it);else ++it;
+        }
         std::vector<Call> later;
         std::map<std::string,int> busy;
         for (const auto& item:pending_) {
@@ -129,6 +191,7 @@ public:
                 if (item.cue.Age(h)<60.) later.push_back(item);
                 continue;
             }
+            command::SectorReport report;
             const auto send=[&](const std::string& to,const VoiceStation& rx,const std::string& kind) {
                 const bool ok=command::VoiceReadable(origin.point,rx.point,roll(tx+"/"+to+"/"+item.cue.subject));
                 const auto& p=item.cue.point;
@@ -136,12 +199,32 @@ public:
                     std::to_string(std::lround(p.y/1000.))+" N · "+std::to_string(std::lround(p.z/500.)*500)+
                     " m · age "+std::to_string(std::lround(item.cue.Age(h)))+" s";
                 if (item.cue.relief) text="Cover "+item.cue.subject+" · "+text;
+                if (selective && !item.cue.relief)
+                    text+=" · "+(report.subject.empty()?command::CourseText(item.cue.course,item.cue.motion):report.Heading());
+                if (!report.subject.empty()) text+=origin.enemy && VectorPolicy::Quality(report,h)>=.14?
+                    " · controller track":" · advisory only · maintain course";
                 if (relayed) text+=" · via "+item.from;
                 command::AirGroundMessage m{h,tx,to,kind,text,origin.point,rx.point};
                 m.received=ok;
                 log(m,origin.enemy);
                 return ok;
             };
+            if (selective && origin.reach>0. && !item.cue.relief) {
+                auto& prior=control_[tx+"|"+item.cue.subject];
+                report.subject=item.cue.subject;report.observed=item.cue.observed;
+                report.pos=item.cue.point;report.manual=!origin.airborne;
+                report.sigma=report.manual?1500.:1000.;
+                if (!prior.subject.empty()) {
+                    if (report.observed<=prior.observed) continue;
+                    report.UpdateMotion(prior);
+                }
+                if (item.cue.motion>report.confidence) {
+                    report.estimated_velocity=item.cue.course;report.confidence=item.cue.motion;
+                }
+                report.estimated_velocity=command::ReportedCourse(report.estimated_velocity,report.confidence);
+                if (VectorPolicy::Quality(prior,h)>VectorPolicy::Quality(report,h)) continue;
+                prior=report;
+            }
             for (const auto& entry:nodes) {
                 const auto& to=entry.first;
                 const auto& rx=entry.second;
@@ -149,8 +232,9 @@ public:
                 if (origin.reach>0.) {
                     if (!origin.Covers(rx) || (relayed && (item.pilotFlight.empty()?rx.net==item.origin.net:to==item.pilotFlight))) continue;
                 } else if (rx.net!=origin.net || rx.net.empty()) continue;
-                if ((item.cue.point-rx.point).Length()>80000. || !send(to,rx,title)) continue;
                 auto cue=item.cue;
+                if (!report.subject.empty() && !Brief(to,rx,report,h,cue)) continue;
+                if ((cue.point-rx.point).Length()>80000. || !send(to,rx,title)) continue;
                 cue.local=cue.visual=cue.identified=false;
                 cue.source=std::string(title)+" · "+tx+(!item.pilotFlight.empty()?" via "+item.from:"");
                 auto& p=cue.point;

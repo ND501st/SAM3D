@@ -62,7 +62,7 @@ struct ReviewObserver {
     virtual void VehicleChanged(const groundwar::GroundWar&,const std::string&,double) {}
     virtual void SupportImpact(double,const std::string&,const std::string&,const Vec3&,bool) {}
     virtual void ReportedDown(double,const std::string&,const std::string&) {}
-    virtual void AirWarning(double,const std::string&,const std::string&,const Vec3&,double,const std::string&,bool) {}
+    virtual void AirWarning(double,const std::string&,const std::string&,const Vec3&,double,const std::string&,bool,const std::string& = {}) {}
     virtual void AirTrail(double,const std::string&,const std::string&,const Vec3&,bool) {}
     virtual void AirSearch(double,const std::string&,const std::string&,const Vec3&,bool) {}
     virtual void VisualContact(double,const command::VisualReport&,bool) {}

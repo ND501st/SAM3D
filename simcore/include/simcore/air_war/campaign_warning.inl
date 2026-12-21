@@ -17,9 +17,14 @@ private:
     }
     std::map<int,Plot> warning_batch_;
     std::map<std::string,double> last_height_;
-    std::map<std::string,Plot> height_queue_;
+    std::map<std::string,Plot> height_queue_,radar_baselines_;
     void Recommend(const Plot& r) {
         auto& old=warning_batch_[r.raid];
+        if (orders_only_ && reporting_ && old.raid>=0) {
+            const double now=std::max(r.observed,old.observed);
+            const auto quality=VectorPolicy::Quality(r,now),previous=VectorPolicy::Quality(old,now);
+            if (quality!=previous) {if (quality>previous) old=r;return;}
+        }
         if (old.raid<0 || (r.height_source.empty()!=old.height_source.empty()?
             !r.height_source.empty():r.observed!=old.observed?r.observed>old.observed:
             r.sigma!=old.sigma?r.sigma<old.sigma:std::tie(r.source,r.subject)<std::tie(old.source,old.subject))) old=r;
@@ -61,8 +66,12 @@ private:
             auto& list=pair.second;
             list.erase(std::remove_if(list.begin(),list.end(),[&](const RadarFix& f){return h-f.h>.25;}),list.end());
         }
-        if (movers.empty()) {height_queue_.clear();return;}
+        if (movers.empty()) {height_queue_.clear();radar_baselines_.clear();watch_previous_.clear();return;}
         const auto second=static_cast<unsigned>(std::lround(h*3600.));
+        if (orders_only_ && second%60==0) {
+            for (auto it=radar_baselines_.begin();it!=radar_baselines_.end();)
+                if ((h-it->second.observed)*3600.>120.) it=radar_baselines_.erase(it);else ++it;
+        }
         if (reporting_ && second%10==0) GroundObservers(h,second,movers,d,truth,sink);
         for (std::size_t j=0;j<truth.size();++j) {
             const auto& site=truth[j];
@@ -126,6 +135,7 @@ private:
                     r=command::SectorBoard::Measure(rules,seed,static_cast<int>(second),r);
                     if (r.raid<0) continue;
                     r.pos.z=0.; // No elevation channel on a two-coordinate set.
+                    if (orders_only_) r.MeasureCourse(radar_baselines_[set.id+"|"+m.id]);
                     if (m.package && (tactical || obj.defence.present)) {
                         alerted_[site.id]=h+30./3600.;
                         auto& list=fixes_[tactical?set.id:site.id];

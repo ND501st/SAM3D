@@ -4,6 +4,8 @@
     using Report=command::AirPlot;
     std::map<std::pair<std::size_t,std::string>,Report> collecting_;
     std::map<std::string,double> next_watch_;
+    std::map<std::string,Vec3> watch_previous_;
+    double previous_watch_h_=-1.;
     void Collect(const Plot& r,command::AirSource kind) {
         auto& p=collecting_[{r.station,r.subject.substr(0,r.subject.find("/member/"))}];
         const auto& prior=p.fix;
@@ -34,6 +36,7 @@
             link.Init(rules,r.sensor,seed_,em::StringKey(r.source)^static_cast<unsigned>(tick_));
             r.manual=true;r.due=std::max(r.due,h+link.AgeS(1)/3600.);
         }
+        p.course_reported=orders_only_;
         desks_.Send(std::move(p));
     }
     void TickBoards(double h,const AirWarData& d,const std::vector<ObjectState>& truth,ReviewObserver* sink) {
@@ -55,7 +58,8 @@
                  p.kind==command::AirSource::Observer?"Observer · report":
                  p.kind==command::AirSource::Battery?"Battery · report":
                  r.manual?"Manual board · report":"Automated plot · report",
-                 (p.description.empty()?Track(r):p.description)+" · received after "+
+                 (p.description.empty()?Track(r):p.description+(orders_only_?" · "+Track(r):""))+
+                 (orders_only_?" · "+r.Heading():"")+" · received after "+
                  std::to_string(std::lround((h-r.observed)*3600.))+" s");
         });
     }
@@ -97,6 +101,22 @@
                 r.sigma=1500.+.35*range;
                 r.pos={std::round((m.pos.x+r.sigma*(2.*roll(64)-1.))/1000.)*1000.,
                        std::round((m.pos.y+r.sigma*(2.*roll(65)-1.))/1000.)*1000.,0.};
+                // The watcher can estimate direction only over a visible
+                // interval. No target flight plan, speed or exact nose angle.
+                const auto before=watch_previous_.find(m.id);
+                if (orders_only_ && before!=watch_previous_.end() &&
+                    (h-previous_watch_h_)*3600.<=10.001 && before->second.z>0. &&
+                    (before->second-origin).Length()<=11000. &&
+                    (!terrain_ || !terrain_->HasGround() || terrain_->LineOfSight(origin,3.,before->second,before->second.z))) {
+                    const auto delta=m.pos-before->second;
+                    if (delta.HorizontalLength()>300.) {
+                        const double skill=role==Role::Civilian?.12:role==Role::Reservist?.18:.25;
+                        r.confidence=skill*std::clamp(visibility_,.25,1.);
+                        const auto direction=Vec3{delta.x,delta.y,0.}.Normalized();
+                        r.estimated_velocity=command::ReportedCourse(direction*175.,r.confidence,
+                            (roll(66)-.5)*(110.-200.*r.confidence));
+                    }
+                }
                 if (sink) sink->AirPictureUpdate(h,p,false,false);
                 Submit(std::move(p),h,d,truth);
             }
@@ -110,5 +130,9 @@
             if (obj.kind!=ObjectKind::Aaa && obj.kind!=ObjectKind::Airfield && obj.kind!=ObjectKind::EwRadar) continue;
             if (obj.decoy || !Working(st) || st.travelling_until_h>h) continue;
             look(st.id,obj.name,st.pos,obj.kind==ObjectKind::Aaa?Role::GunCrew:Role::Sentry);
+        }
+        if (orders_only_) {
+            watch_previous_.clear();previous_watch_h_=h;
+            for (const auto& m:movers) watch_previous_[m.id]=m.pos;
         }
     }

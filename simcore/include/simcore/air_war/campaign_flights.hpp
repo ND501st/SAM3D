@@ -229,6 +229,7 @@ class CampaignFlights {
     // History belongs to the receiving flight. An undelivered call cannot
     // contribute a velocity estimate, even when another flight copied it.
     std::map<std::string,command::SectorReport> visiting_plots_;
+    std::map<std::string,command::SectorReport> visiting_orders_;
     bool reactive_=false,recurrent_=false;
     const RouteGround* terrain_=nullptr;
     using Duty = Airframe::Duty;
@@ -246,7 +247,7 @@ class CampaignFlights {
         if (InHome(offset)) f.goal=offset;
     }
     command::SectorBoard board_;
-    bool reporting_=false,discipline_=false;
+    bool reporting_=false,discipline_=false,orders_only_=false;
     command::AirPicture desks_;
     std::map<int,double> next_call_;
     bool network_=false;
@@ -268,6 +269,8 @@ class CampaignFlights {
     double visibility_=1.;
     std::vector<std::pair<std::string,Vec3>> listeners_;
     std::vector<command::VisualReport> pending_sightings_;
+    std::map<std::string,Plot> eye_reports_;
+    double eye_prune_=-1.;
     std::vector<std::pair<std::string,Vec3>> relays_;
     std::map<std::string,double> next_sighting_;
     double Draw(const std::string& key) const {
@@ -322,23 +325,28 @@ class CampaignFlights {
         const auto draw=em::Uniform01(em::DrawHash(seed_,em::Stream::AirCombat,static_cast<unsigned>(r.raid),
             static_cast<unsigned>(std::lround(r.observed*3600.)),65u));
         auto goal=r.Project(from,h,Speed(aircraft)*1.25,draw);
+        // A failed solve returns the fix itself. Do not let clipping to
+        // national airspace turn that fallback into an apparent solution.
+        if (orders_only_ && !VectorPolicy::Approve(r,goal,h)) return r.pos;
         HomeVector(home_map_.get(),r,h,goal);
         return goal;
     }
     void Link(double h,std::size_t i,const Airframe& a,Flight& f,const Plot& r,bool first,ReviewObserver* sink) {
         const bool link=f.command_link && !r.manual;
-        if (discipline_ && network_) f.vector_cue={r,link,false};
+        if ((discipline_ || orders_only_) && network_) f.vector_cue={r,link,false};
         if (!network_ || !sink) return;
         const auto tail=Tail(i);
         sink->SectorContact(h,r,tail,"Vector received");
         const auto goal=VectorPoint(r,f.pos,h,a);
         sink->AirDecision(h,tail,goal,Dist2d(goal,r.pos)>1.?"Projected intercept":"Last reported area",
-            r.controller+" · report age "+std::to_string(std::lround((h-r.observed)*3600.))+" s · motion confidence "+
+            r.controller+(orders_only_?" · "+r.Heading():"")+" · report age "+std::to_string(std::lround((h-r.observed)*3600.))+" s · motion confidence "+
             std::to_string(std::lround(r.confidence*100.))+"% · lead "+std::to_string(std::lround(Dist2d(goal,r.pos)))+" m");
         if (f.wing || (!first && h<next_call_[r.raid])) return;
         next_call_[r.raid]=h+120./3600.;
+        auto order=r;
+        if (orders_only_) order.pos=goal;
         Call(sink,h,r.controller,r.post,tail,f.pos,link?"Command link · vector":"Voice · vector",
-             Track(r)+" · plot "+std::to_string(std::lround((h-r.observed)*3600.))+" s old");
+             (orders_only_?"Intercept · ":"")+Track(order)+(orders_only_?" · target "+r.Heading():"")+" · plot "+std::to_string(std::lround((h-r.observed)*3600.))+" s old");
         if (first && !(discipline_ && link)) Call(sink,h,tail,f.pos,r.controller,r.post,"Flight lead · readback",
                         "Group "+std::to_string(r.raid)+" · vector received");
     }
@@ -352,7 +360,11 @@ class CampaignFlights {
     double watch_skill_=0.;
     void ReviewBoard(double h,const LineOfContact& line,const std::vector<double>& shares) {
         priorities_.clear();
-        for (const auto& item:plots_) if (CanVector(item.second,h)) priorities_.push_back(item);
+        for (const auto& item:plots_) {
+            if (!CanVector(item.second,h)) continue;
+            if (orders_only_ && VectorPolicy::Quality(item.second,h)<.14) continue;
+            priorities_.push_back(item);
+        }
         if (!adaptive_ || line.Empty()) return;
         // One vote per group, and only after the board releases it for guidance.
         // Memory can influence a patrol, never supply a vector or an identification.
@@ -365,14 +377,15 @@ class CampaignFlights {
             if (r.friendly) continue;
             if (p.PlanningWeight()<=0.) continue;
             const double weight=p.PlanningWeight()/(1.+r.sigma/3000.+std::max(0.,h-r.observed)*30.);
-            history_[-static_cast<int>(p.number)]={line.SectorOf(r.pos),r.observed,weight,r.pos.z};
+            const auto forecast=orders_only_?r.PlanningPoint(h):r.pos;
+            history_[-static_cast<int>(p.number)]={line.SectorOf(forecast),r.observed,weight,r.pos.z};
         }
         duty_.stress=std::min(1.,.08+.07*plots_.size());
         watch_skill_=duty_.Effective(duty_.def.skills.planning);
         std::map<int,double> scores;
         for (const auto& item:plots_) {
             const auto& r=item.second;
-            const auto sector=line.SectorOf(r.pos);
+            const auto sector=line.SectorOf(orders_only_?r.PlanningPoint(h):r.pos);
             const double share=sector>=0 && static_cast<std::size_t>(sector)<shares.size()?shares[static_cast<std::size_t>(sector)]:0.;
             const double quality=1./(1.+r.sigma/3000.+std::max(0.,h-r.observed)*30.);
             const auto old=history_.find(item.first);
@@ -468,6 +481,17 @@ class CampaignFlights {
         at.x=std::round(at.x/grid)*grid;at.y=std::round(at.y/grid)*grid;
         at.z=aircraft?std::max(10.,std::round(at.z/50.)*50.):0.;
         command::VisualReport v{observer,target,id?label:aircraft?"Aircraft":"Ground movement",at,h,enemy,aircraft,id};
+        if (orders_only_) {
+            if (eye_reports_.size()>2048 && eye_prune_<=h) {
+                eye_prune_=h+60./3600.;
+                for (auto it=eye_reports_.begin();it!=eye_reports_.end();)
+                    if ((h-it->second.observed)*3600.>120.) it=eye_reports_.erase(it);else ++it;
+            }
+            Plot look;look.subject=target;look.source=observer;look.observed=h;
+            look.pos=at;look.sigma=grid;look.manual=true;
+            look.MeasureCourse(eye_reports_[key]);
+            v.heading=look.Heading();
+        }
         v.assessed_friendly=id && perceived_friend;
         v.error=mistake;v.correction=correction;v.risk=risk;
         v.actual=aircraft?type:(friendly?"Friendly · ":"Opposing · ")+type;
@@ -482,7 +506,7 @@ class CampaignFlights {
             }
             const std::string title="Flight lead · visual report";
             Call(sink,h,observer,here,receiver,post,title,label+" · grid "+
-                 std::to_string(std::lround(at.x/1000.))+" E "+std::to_string(std::lround(at.y/1000.))+" N");
+                 std::to_string(std::lround(at.x/1000.))+" E "+std::to_string(std::lround(at.y/1000.))+" N"+(v.heading.empty()?"":" · "+v.heading));
             if (command::VoiceReadable(here,post,Draw(observer+title+receiver))) pending_sightings_.push_back(v);
         }
         return hostile;
@@ -575,7 +599,10 @@ class CampaignFlights {
                 const bool local=f.pursuit.Fresh(h);
                 const auto plot=plots_.find(f.raid);
                 const bool outside=local?!InHome(f.pursuit.Predict(h)):
-                    !InHome(f.goal) || (plot!=plots_.end() && !CanVector(plot->second,h));
+                    !InHome(f.goal) || (plot!=plots_.end() && !CanVector(plot->second,h) &&
+                        (!orders_only_ || (VectorPolicy::Quality(plot->second,h)>=.14 &&
+                            (f.vector_cue.report.subject.empty() || f.vector_cue.Track()==
+                             plot->second.subject.substr(0,plot->second.subject.find("/member/"))))));
                 if (outside && (f.raid>=0 || f.local_h>=0.)) {
                     f.raid=-1;f.local_h=-1.;f.pursuit={};f.searching=false;f.via=false;
                     f.phase=Phase::Out;f.since=h;f.goal=f.station;
@@ -599,7 +626,7 @@ class CampaignFlights {
                 f.local_h=-1.;f.goal=f.station;f.phase=Phase::Out;f.via=false;
                 Emit(sink,entry.first,rear.fleet_[entry.first],f,h,"Resume","Unconfirmed cue expired");
             }
-            if (f.raid>=0 && !plots_.count(f.raid) && h-f.last_plot>120./3600.) {
+            if (f.raid>=0 && (orders_only_ || !plots_.count(f.raid)) && h-f.last_plot>120./3600.) {
                 f.raid=-1;f.pursuit={};f.searching=false;
                 if (f.phase==Phase::Out || f.phase==Phase::Hold) {
                     if (reactive_ && f.task==Task::Patrol) {
@@ -621,7 +648,9 @@ class CampaignFlights {
                 if (f.task!=Task::Patrol || (f.phase!=Phase::Hold && f.phase!=Phase::Out)) continue;
                 if (ControlBusy(Tail(item.first),h)) continue;
                 if (f.raid==report.first) {start=f.started;break;}
-                const double distance=Dist2d(f.pos,VectorPoint(report.second,f.pos,h,rear.fleet_[item.first]));
+                const auto projected=VectorPoint(report.second,f.pos,h,rear.fleet_[item.first]);
+                if (orders_only_ && !VectorPolicy::Approve(report.second,projected,h)) continue;
+                const double distance=Dist2d(f.pos,projected);
                 if (f.raid<0 && distance<nearest) {nearest=distance;start=f.started;}
             }
             if (start<0.) continue;
@@ -634,10 +663,13 @@ class CampaignFlights {
                 const bool first=f.raid<0;
                 if (reactive_ && (h-f.local_h<45./3600. || f.pursuit.Fresh(h))) continue;
                 if (network_ && !first && report.second.observed<=f.last_observed) continue;
+                const auto projected=VectorPoint(report.second,f.pos,h,rear.fleet_[item.first]);
+                if (orders_only_ && ((!first && f.raid!=report.first) ||
+                    !VectorPolicy::Approve(report.second,projected,h,first?nullptr:&f.vector_cue.report))) continue;
                 if (!Copied(h,item.first,f,report.second,sink)) continue;
                 f.raid=report.first;f.last_plot=h;f.last_observed=report.second.observed;
                 Link(h,item.first,rear.fleet_[item.first],f,report.second,first,sink);
-                f.goal=VectorPoint(report.second,f.pos,h,rear.fleet_[item.first]);
+                f.goal=projected;
                 f.goal.z=std::clamp(f.goal.z>0.?f.goal.z:f.pos.z,900.,5500.);
                 ShiftWing(f);
                 f.phase=Phase::Out;
@@ -665,7 +697,7 @@ class CampaignFlights {
         std::string orders;
         double patrolAngle=0.,patrolScale=1.;
         auto watch=Rng(seed).Fork(Fnv1a("watch/"+std::to_string(tick_)));
-        const auto launch=[&](Task task,int sector,Vec3 goal,bool alert=false) {
+        const auto launch=[&](Task task,int sector,Vec3 goal,bool alert=false,const Plot* order=nullptr) {
             const bool pair=task!=Task::Tanker;
             Vec3 stationGate=goal;
             PatrolOrbit shape;
@@ -695,7 +727,12 @@ class CampaignFlights {
                 if (a.available_h>h || !rear.Dispatchable(d,a,truth) || (pair && !a.armed)) continue;
                 const auto& stock=rear.Node(a.field).stock;
                 if (stock[Parts]<2 || stock[JetKg]<a.tank_kg || (pair && !stock[AirLoads])) continue;
-                const double leg=Dist2d(truth[a.field].pos,goal);
+                auto aim=goal;
+                if (orders_only_ && order) {
+                    aim=VectorPoint(*order,truth[a.field].pos,h,a);
+                    if (!VectorPolicy::Approve(*order,aim,h)) continue;
+                }
+                const double leg=Dist2d(truth[a.field].pos,aim);
                 const double required=(2.*leg/Speed(a)+600.)*Flow(a);
                 if (required>a.fuel_kg*.85) continue;
                 if (!pair) { if (leg<distance) {best={i};distance=leg;} continue; }
@@ -725,6 +762,7 @@ class CampaignFlights {
                 if (task==Task::Patrol) {++patrol_duty_[a.type];++tail_duty_[i];}
                 auto& f=active_[i];
                 f.task=task; f.goal=goal; f.pos=truth[a.field].pos; f.started=f.since=h;
+                if (orders_only_ && order) f.goal=VectorPoint(*order,f.pos,h,a);
                 f.sector=sector; f.wing=i!=best.front(); f.lead=Tail(best.front());
                 if (task==Task::Patrol) ShiftWing(f);
                 else if (f.wing) f.goal.y+=350.;
@@ -816,7 +854,7 @@ class CampaignFlights {
             if (adaptive_) orders="Alert pair · "+report.second.source+" · "+duty_.def.name;
             auto gate=report.second.pos;
             if (!HomeVector(home_map_.get(),report.second,h,gate)) continue;
-            if (!tasked && launch(Task::Patrol,line.SectorOf(gate),gate,true)) {
+            if (!tasked && launch(Task::Patrol,line.SectorOf(gate),gate,true,&report.second)) {
                 for (auto& item:active_) if (item.second.started==h && item.second.task==Task::Patrol) {
                     auto& f=item.second;
                     f.goal=VectorPoint(report.second,f.pos,h,rear.fleet_[item.first]);
@@ -968,7 +1006,7 @@ public:
             // Timestamp both sides by the observation clock.
             if (!silent && best.Valid(h)) voice_.Report(static_cast<int>(std::lround(h*3600./step)),id,best);
             const auto copied=voice_.copied.find(id);
-            if (copied!=voice_.copied.end()) best.Consider(copied->second,at,h,previous);
+            if (copied!=voice_.copied.end() && (!orders_only_ || !best.local)) best.Consider(copied->second,at,h,previous);
             auto contact=best.point;
             const auto evidence=best.Valid(h)?best.Evidence():std::string{};
             // A recent launch cue is a reason to evade, never an air track.
@@ -1028,7 +1066,9 @@ public:
                     fix.subject=best.subject;fix.pos=best.point;fix.observed=best.observed;
                     fix.manual=best.source.find("Ground control")==0;
                     fix.sigma=fix.manual?1500.:1000.;
-                    fix.UpdateMotion(last);
+                    if (orders_only_) {
+                        fix.estimated_velocity=best.course;fix.confidence=best.motion;
+                    } else fix.UpdateMotion(last);
                     last=fix;
                 }
                 if (best.observed==last.observed) {
@@ -1036,6 +1076,19 @@ public:
                         em::StringKey(id+best.subject),static_cast<unsigned>(std::lround(last.observed*3600.)),66u));
                     contact=last.Project(at,h,type->cruise_mps,draw);
                 }
+            }
+            if (orders_only_ && !direct && (escort || !best.local)) {
+                if (!controlled || !type || !investigate) {
+                    explain("Monitor","Sighting only · maintain assigned course");continue;
+                }
+                const auto& fix=visiting_plots_.at(id+"|"+best.source+"|"+best.subject);
+                const auto old=visiting_orders_.find(id);
+                if (fix.observed!=best.observed || !VectorPolicy::Approve(fix,contact,h,
+                        old==visiting_orders_.end()?nullptr:&old->second)) {
+                    explain("Monitor","No improved solution · retain assignment");continue;
+                }
+                // Keep the measured point for situational awareness. The route
+                // may use the solution only after the pilot accepts the diversion.
             }
             if (investigate && !best.trail) {
                 guard_cues_[id]=best;
@@ -1060,6 +1113,8 @@ public:
                 const Vec3 offset=investigate && leg>500.?dir*std::min(6500.,leg*.6):Vec3{-dir.y,dir.x,0.}*3500.;
                 const double desired=investigate?contact.z:at.z+(at.z<1000. || contact.z<at.z?700.:-700.);
                 if (RedirectFlight(p,run,fi,at+offset,h,type->cruise_mps,false,desired)) {
+                    if (orders_only_ && controlled && investigate)
+                        visiting_orders_[id]=visiting_plots_.at(id+"|"+best.source+"|"+best.subject);
                     if (controlled && investigate && c.review) {
                         const auto lead=Dist2d(contact,best.point);
                         c.review->AirDecision(h,id,contact,lead>1.?"Projected intercept":"Last reported area",
@@ -1172,9 +1227,10 @@ public:
         if (cue.Valid(h) && (pilot==crews_.end() || !pilot->second.emissions.listen_only))
             voice_.Report(tick_,self,cue);
         const auto heard=voice_.copied.find(self);
-        if (heard!=voice_.copied.end()) cue.Consider(heard->second,f.pos,h,f.pursuit.subject);
+        if (heard!=voice_.copied.end() && (!orders_only_ || !cue.local))
+            cue.Consider(heard->second,f.pos,h,f.pursuit.subject);
         if (!cue.Valid(h)) {f.decision.clear();return;}
-        if (!cue.trail && f.task==Task::Patrol) guard_cues_[self]=cue;
+        if (!cue.trail && f.task==Task::Patrol && (!orders_only_ || cue.local)) guard_cues_[self]=cue;
         const double range=(cue.point-f.pos).Length();
         const bool direct=cue.local && !cue.trail;
         const bool danger=direct && range<9000.;
@@ -1206,6 +1262,9 @@ public:
         }
         const bool focused=f.pursuit.Fresh(h) && f.pursuit.subject==cue.subject;
         if (!direct) {
+            if (orders_only_) {
+                note("Monitor","Sighting only · maintain assigned course");return;
+            }
             if (ControlBusy(self,h) || f.pursuit.Fresh(h) || f.phase==Phase::Combat || range>45000. ||
                 (f.raid>=0 && f.raid!=cue.raid && h-f.last_plot<60./3600.)) {
                 note("Monitor","Keep current assignment");return;
@@ -1238,7 +1297,10 @@ public:
             const auto& f=item.second;
             if (f.pos.z<50.) continue;
             const auto& a=rear.fleet_[item.first];
-            nodes[Tail(item.first)]={"regiment/"+a.regiment+"/"+std::to_string(f.sector),f.pos,false};
+            auto& node=nodes[Tail(item.first)];
+            node={"regiment/"+a.regiment+"/"+std::to_string(f.sector),f.pos,false};
+            if (orders_only_ && (f.pursuit.Fresh(h) || (f.raid>=0 && (h-f.last_plot)*3600.<60.)))
+                node.covered=f.pursuit.Fresh(h)?f.pursuit.subject:f.vector_cue.report.subject;
         }
         for (const auto& relay:relays_) nodes[relay.first]={"Sector",relay.second,false,150000.,false,std::max(1,channels_)};
         for (const auto& group:airborne) {
@@ -1293,7 +1355,7 @@ public:
             });
         if (sink) for (const auto& copy:voice_.copied)
             sink->AirWarning(h,copy.first,copy.second.subject,copy.second.point,copy.second.observed,
-                copy.second.source,nodes.at(copy.first).enemy);
+                copy.second.source,nodes.at(copy.first).enemy,command::CourseText(copy.second.course,copy.second.motion));
         for (auto& item:active_) Decide(item.second,rear.fleet_[item.first],item.first,h,sink);
     }
     #include "campaign_warning.inl"
@@ -1464,6 +1526,8 @@ public:
         if (!rear.On() || NextScan()>until+1e-11) return;
         home_map_=d.fighter_coordination?d.country:nullptr;
         perception_=d.sector_reports && d.field_perception;
+        orders_only_=d.vector_discipline && perception_;
+        voice_.selective=orders_only_;
         discipline_=d.silent_intercepts && d.pilot_mode==2 && d.recurrent_air && perception_;
         desks_.Corroboration(d.corroborate_sightings);
         reporting_=perception_ && d.national_picture && d.theatre.IndexOf("nad_central_cp")>=0;

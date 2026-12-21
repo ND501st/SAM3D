@@ -828,6 +828,87 @@ SC_TEST("review: strategic ARM seeker follows emissions and cannot damage an abs
         else SC_EXPECT(result==em::ArmOutcome::Missed && arm.hit_platform==0);
     }
 }
+SC_TEST("controller: heading comes from the reporting set and survives relay without a new fix") {
+    command::SectorReport anchor,r;
+    r.raid=2;r.subject="raid/2/1/member/1";r.source="rc/p18/1";
+    r.controller="sector";r.receiver=1;r.sigma=300.;
+    r.MeasureCourse(anchor);
+    SC_EXPECT(r.Heading()=="Heading unknown");
+    r.observed=5./3600.;r.pos.x=1200.;r.MeasureCourse(anchor);
+    SC_EXPECT(r.confidence==0.);
+    r.observed=15./3600.;r.pos.x=3600.;r.MeasureCourse(anchor);
+    SC_EXPECT(r.Heading().find("090°")!=std::string::npos);
+    SC_EXPECT(r.PlanningPoint(r.observed).x>r.pos.x);
+    SC_EXPECT(r.PlanningPoint(r.observed+181./3600.).x==r.pos.x);
+    command::AirPicture board;
+    command::AirPlot report;
+    r.due=25./3600.;report.fix=r;report.course_reported=true;
+    board.Send(report);
+    const auto advance=[&](double t){
+        board.Step(t/3600.,"hq",10.,[](std::size_t){return true;},
+                   [](const command::AirPlot&,bool,bool){});
+    };
+    advance(25.);SC_EXPECT(board.National().empty());advance(35.);
+    SC_EXPECT(board.National().size()==1);
+    if (!board.National().empty()) {
+        const auto& fix=board.National().begin()->second.fix;
+        SC_EXPECT(fix.observed==r.observed && fix.pos.x==3600. && fix.Heading()==r.Heading());
+    }
+    SC_EXPECT(command::CourseDegrees({0.,1.,0.},.8)==0);
+    SC_EXPECT(command::CourseDegrees({-1.,0.,0.},.5)==270);
+    SC_EXPECT(command::CourseDegrees({0.,-1.,0.},.5)==180);
+    auto rough=r;rough.confidence=.12;rough.sigma=2000.;rough.estimated_velocity={0.,175.,0.};
+    SC_EXPECT(rough.Heading()=="Rough heading 000°");
+    SC_EXPECT(rough.PlanningPoint(r.observed).y>0.);
+    SC_EXPECT(!VectorPolicy::Approve(rough,{3000.,1000.,0.},r.observed));
+}
+SC_TEST("controller: a fresh sighting cannot displace a CAP or a better intercept") {
+    command::SectorReport first;
+    first.subject="raid/1/2/member/1";first.raid=1;first.observed=1.;first.sigma=500.;
+    first.pos={60000.,0.,3000.};first.confidence=.9;first.estimated_velocity={-200.,0.,0.};
+    const Vec3 fighter{0.,0.,3000.};
+    const auto aim=first.Project(fighter,1.,300.,0.);
+    SC_EXPECT(VectorPolicy::Approve(first,aim,1.));
+    SC_EXPECT(!VectorPolicy::Approve(first,first.Project(fighter,1.,300.,.99),1.));
+    const double h=1.+30./3600.;
+    auto fresh=first;fresh.observed=h;fresh.pos.x-=6000.;
+    const auto update=fresh.Project(fighter,h,300.,0.);
+    SC_EXPECT(!VectorPolicy::Approve(fresh,fresh.pos,h,&first));
+    fresh.confidence=.35;
+    SC_EXPECT(!VectorPolicy::Approve(fresh,update,h,&first));
+    fresh.confidence=.95;
+    fresh.subject="raid/1/3/member/1";
+    SC_EXPECT(!VectorPolicy::Approve(fresh,update,h,&first));
+    fresh.subject="raid/1/2/member/2";
+    SC_EXPECT(VectorPolicy::Approve(fresh,update,h,&first));
+    SC_EXPECT(!VectorPolicy::Approve(first,aim,h,&fresh));
+    SC_EXPECT(!VectorPolicy::Approve(first,aim,1.+100./3600.));
+    fresh.confidence=0.;
+    SC_EXPECT(!VectorPolicy::Approve(fresh,update,h));
+}
+SC_TEST("controller: reserve isolated reports for nearby crews without better information") {
+    for (bool airborne:{true,false}) {
+        FlightVoice voice;voice.selective=true;
+        voice.nodes["post"]={"net",{0.,0.,airborne?8000.:20.},true,90000.,airborne,2};
+        voice.nodes["near"]={"raid/1",{16000.,0.,2000.},true};
+        voice.nodes["assigned"]={"raid/3",{16000.,0.,2000.},true};
+        voice.nodes["assigned"].covered="tail/1";
+        voice.nodes["far"]={"raid/2",{40000.,0.,2000.},true};
+        const auto roll=[](const std::string&){return 0.;};
+        std::vector<std::string> calls;
+        const auto log=[&](const command::AirGroundMessage& m,bool){calls.push_back(m.text);};
+        voice.Report(0,"post",{"tail/1",{},{20000.,0.,2200.},0.,-1,false,false,true,false});
+        voice.Deliver(1,30./3600.,roll,log);
+        SC_EXPECT(voice.copied.size()==1 && voice.copied.count("near"));
+        SC_EXPECT(calls.size()==1 && calls.front().find("advisory only")!=std::string::npos);
+        // The controller kept its first observation even though the distant crew never heard it.
+        voice.Report(3,"post",{"tail/1",{},{35000.,0.,2200.},90./3600.,-1,false,false,true,false});
+        voice.Deliver(4,120./3600.,roll,log);
+        SC_EXPECT(voice.copied.size()==1 && voice.copied.count("far"));
+        SC_EXPECT(calls.size()==2 && calls.back().find("controller track")!=std::string::npos);
+        SC_EXPECT(voice.copied.count("far") && voice.copied.at("far").motion>0.);
+    }
+}
 SC_TEST("controller: project only fresh observations, retain the reported point") {
     command::SectorReport first,latest;
     first.raid=latest.raid=1;
@@ -1108,7 +1189,7 @@ SC_TEST("Continuous friendly duty uses the same roster with and without recordin
     }
     auto copy=std::make_unique<AirCampaign>();
     SC_EXPECT(LoadCampaignJson(saved,data,*copy,&error));
-    SC_EXPECT(copy->Data().adaptive_tasking);
+    SC_EXPECT(copy->Data().adaptive_tasking && copy->Data().vector_discipline);
     SC_EXPECT(copy->Data().recurrent_air && copy->Data().routine_relief);
     SC_EXPECT(copy->Data().pilot_mode==2);
     SC_EXPECT(copy->Packages().size()==campaign->Packages().size());
@@ -1178,6 +1259,8 @@ SC_TEST("Continuous friendly duty uses the same roster with and without recordin
             received=true;
             SC_EXPECT((row.find(" m AGL")!=std::string::npos || row.find("height unknown")!=std::string::npos) && row.find("height 0 m")==std::string::npos);
         }
+        SC_EXPECT(row.find("Last reported area")==std::string::npos);
+        SC_EXPECT(row.find("Search reported area · unconfirmed")==std::string::npos);
         ack|=row.find("Flight lead · readback")!=std::string::npos;
         vector|=row.find("CAP · Vector")!=std::string::npos;
         pass|=row.find("CAS · CAS pass")!=std::string::npos;

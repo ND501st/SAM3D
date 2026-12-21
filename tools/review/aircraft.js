@@ -219,11 +219,21 @@ function pilotPanel(box,o,s,open){
   const member=log.objects.get(s.leadId)||o;
   const e=pilotAt(member);
   const start=sortieRow(member)?.[1]??-Infinity;
-  const latest=index=>{
-    const series=index?.get(member.id);
+  const latest=(index,id=member.id)=>{
+    const series=index?.get(id);
     const row=series?.[upper(series,now)-1];
     if(row&&row[1]>=start)return row;
   };
+  // Acknowledging a warning and accepting a diversion are separate events.
+  // Keep advisories out of the map's vector index, even when selected.
+  const flight=member.slot?member.parent:member.id;
+  const update=latest(recording.flightAdvice,flight);
+  const vector=latest(recording.vectorOrders,flight);
+  if(update&&now-update[1]<30000&&(!vector||update[1]>vector[1])){
+    const note=button(box,clock(update[1])+' · Advisory · no new order',()=>showEvent(update));
+    note.classList.add('flightAdvice');
+    note.title=pilotText(update[5]);
+  }
   const order=latest(recording.airEmissions);
   const radar=latest(recording.airRadar);
   // Legacy logs contain orders only. Never infer transmitter state from an RWR hit.
@@ -464,6 +474,7 @@ function indexAircraft(raw){
     }
   }
   raw.mountActions=new Map();
+  raw.flightAdvice=new Map();
   raw.airRadar=new Map();raw.airHandoffs=new Map();
   raw.airEmissions=new Map();raw.airDrops=new Map();raw.pilotStates=new Map();raw.airManoeuvres=new Map();raw.airStores=new Map();raw.airOrders=new Map();raw.airClearance=new Map();
   for(const e of raw.events){
@@ -471,6 +482,8 @@ function indexAircraft(raw){
       if(/^raid\/\d+\/\d+$/.test(e[3])&&/ × \d+$/.test(e[4]))raw.airDepartures.set(e[3],e);
       if(e[4]==='Pilot state'||e[4]==='Pilot proposal')addTo(raw.pilotStates,e[3],e);
       if(e[4]==='Payload jettisoned'||e[4]==='Tanks jettisoned')addTo(raw.airDrops,e[3],e);
+      if(e[4]==='Monitor'&&/Sighting only · maintain assigned course|No improved solution · retain assignment/.test(e[5]))
+        addTo(raw.flightAdvice,e[3],e);
       if(e[4]==='Radar status')addTo(raw.airRadar,e[3],e);
       if(e[4]==='Controller handoff')addTo(raw.airHandoffs,e[3],e);
       if(e[4]==='Silent intercept'||e[4]==='Resume radar search')addTo(raw.airEmissions,e[3],e);
