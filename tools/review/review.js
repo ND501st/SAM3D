@@ -1257,7 +1257,10 @@ function navigationMap(c,X,Y){
     c.stroke();
   };
   if(isOn('filedAir'))draw(filed[5],'#e5d6fcbb',[7,5],3.4);
-  if(isOn('intentAir')&&row!==filed)draw([s.slice(3,6),...row[5]],'#85e6efdd',[],1.35);
+  // During pilot manoeuvres only the first point is active. The stored
+  // assignment and recovery field behind it are not fresh controller orders.
+  const tactical=/^(Investigate|Reacquire|Offset|Stand off|Separate|Screen|Cover wingman|Support shot|Defensive break)($| · )/.test(row[3]);
+  if(isOn('intentAir')&&row!==filed)draw([s.slice(3,6),...(tactical?row[5].slice(0,1):row[5])],'#85e6efdd',[],1.35);
   if(isOn('nextAir')&&row!==filed){
     const [x,y]=row[5][0];
     c.setLineDash([]);c.strokeStyle='#a5f7fb';c.lineWidth=1.6;

@@ -16,6 +16,16 @@ const {pathToFileURL}=require('node:url');
      console.log(await p.evaluate(()=>{
        pause();
        const run=library[recording.index][0];
+       const hold=()=>$('summary').querySelector('.gciStatus')?.textContent;
+       if(recording.fingerprint==='d1efaf23'){
+         seek(5170020,true);inspect('tail/7',null,false);drawMap();
+         if(!hold()?.includes('Release received'))throw Error('Raven release missing');
+         seek(5169999,true);
+         if(!hold()?.includes('Routine vectors held'))throw Error('Future release leaked');
+         changeView('own');
+         if(hold())throw Error('Controller knowledge leaked into staff view');
+         changeView('');
+       }
        if(run.startsWith('tactical-')){
          const station=recording.observers.get(selected);
          const origin=selected;
@@ -99,6 +109,13 @@ const {pathToFileURL}=require('node:url');
            changeView('own');
            if(label())throw Error('Objective pilot note leaked');
            changeView('');
+         }
+         const search=log.events.find(e=>e[4]==='Pilot · Contact lost'&&e[3].startsWith('tail/'));
+         if(search){
+           seek(search[1],true);inspect(search[3],null,false);drawMap();
+           if(!hold()?.includes('Routine vectors held')||
+              $('summary').querySelector('.pilotState')?.dataset.state!=='Reacquiring')
+             throw Error('Controller released a continuing search');
          }
          const screen=log.events.find(e=>e[4]==='Screen package' && recording.airStores?.has(e[3]));
          if(screen){

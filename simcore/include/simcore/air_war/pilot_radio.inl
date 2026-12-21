@@ -5,6 +5,10 @@ private:
         const auto it=crews_.find(key);
         return it!=crews_.end() && it->second.handoff.Busy(h*3600.);
     }
+    bool PilotFlying(const std::string& key) const {
+        const auto it=crews_.find(key);
+        return tactical_handoff_ && it!=crews_.end() && it->second.intent.HoldsControl();
+    }
     bool SameElement(const Contact& s,const Contact& t) const {
         if (s.Own()!=t.Own() || s.key==t.key) return false;
         if (!s.Own()) return s.package==t.package && s.index==t.index;
@@ -89,8 +93,10 @@ private:
         auto& crew=*s.crew;
         const auto& mind=crew.intent;
         const double t=h*3600.;
-        const bool busy=mind.committed || mind.state==PilotState::Evasive;
-        const bool status=crew.handoff.Due(t,busy);
+        const bool busy=mind.HoldsControl();
+        const bool search=mind.state==PilotState::Searching;
+        const bool wasSearching=crew.handoff.searching;
+        const bool status=crew.handoff.Due(t,busy,search);
         const bool firing=!crew.launch.empty();
         // Weapons, warnings, losses and a real handoff take priority over silence.
         if (crew.emissions.listen_only && !firing && !status) return;
@@ -106,12 +112,21 @@ private:
         if (status) {
             const bool held=crew.handoff.Busy(t);
             const bool judy=nato && current && subject==mind.subject && mind.owner==PilotTask::Investigate;
-            const std::string title=!busy?"Pilot · Disengaged":held?"Pilot · Status":
+            const bool regained=wasSearching && current && subject==mind.subject && mind.Controls();
+            const std::string title=!busy?"Pilot · Disengaged":search?"Pilot · Contact lost":
+                regained?"Pilot · Reacquired":held?"Pilot · Status":
                 judy?"Pilot · Judy":"Pilot · Committed";
-            const auto line=std::string(PilotLabel(mind.state))+" · "+TaskLabel(mind.owner);
+            auto line=std::string(PilotLabel(mind.state))+" · "+TaskLabel(mind.owner);
+            if (tactical_handoff_) {
+                if (search) line+=" · searching, retain control";
+                else if (!busy) line+=mind.state==PilotState::Recover?" · returning":" · request control";
+                else if (mind.state==PilotState::Evasive) line+=" · defensive";
+                else if (current && mind.owner==PilotTask::Investigate)
+                    line+=nato?" · own intercept":" · target acquired, engaging";
+            }
             const bool heard=PilotVoice(s,c,h,net.post,net.station,title,line);
             crew.handoff.Sent(t,net.post,heard);
-            if (heard && (!held || !busy))
+            if (heard && (!held || !busy || (search && !wasSearching)))
                 PilotVoice(s,c,h,net.post,net.station,"GCI · Roger",busy?"Holding vectors · warnings only":
                     mind.state==PilotState::Recover?"Recovery copied":"Resuming control",true);
         }
@@ -137,7 +152,8 @@ private:
         if (PilotVoice(s,c,h,net.post,net.station,title,line)) PostContact(s,c,h,net,cue,known);
         for (auto* peer:net.peers) {
             if (!PilotVoice(s,c,h,peer->key,peer->pos,title,line)) continue;
-            peer->crew->inbox.Consider(cue,peer->pos,h,peer->crew->target);
+            if (tactical_handoff_) peer->crew->inbox.ReceivePeer(cue,peer->pos,h,peer->crew->target);
+            else peer->crew->inbox.Consider(cue,peer->pos,h,peer->crew->target);
             if (c.review) c.review->AirWarning(h,peer->key,subject,point,fix.seen,s.key,!s.Own(),command::CourseText(cue.course,cue.motion));
         }
     }

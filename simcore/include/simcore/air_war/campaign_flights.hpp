@@ -247,7 +247,7 @@ class CampaignFlights {
         if (InHome(offset)) f.goal=offset;
     }
     command::SectorBoard board_;
-    bool reporting_=false,discipline_=false,orders_only_=false;
+    bool reporting_=false,discipline_=false,orders_only_=false,tactical_handoff_=false;
     command::AirPicture desks_;
     std::map<int,double> next_call_;
     bool network_=false;
@@ -610,6 +610,9 @@ class CampaignFlights {
                     if (sink) sink->AirDecision(h,Tail(entry.first),f.pos,"End intercept","Estimate outside national airspace · resume patrol");
                 }
             }
+            // The controller can miss a call. The pilot still owns the
+            // aircraft and will not resume an old order during a local search.
+            if (PilotFlying(Tail(entry.first))) continue;
             // Keep a dated estimate for the same flight through short fades.
             // The pilot never reads the unseen target position for guidance.
             if (f.raid>=0 && f.pursuit.Fresh(h) && f.HasStores(rear.fleet_[entry.first]) &&
@@ -667,6 +670,11 @@ class CampaignFlights {
                 if (orders_only_ && ((!first && f.raid!=report.first) ||
                     !VectorPolicy::Approve(report.second,projected,h,first?nullptr:&f.vector_cue.report))) continue;
                 if (!Copied(h,item.first,f,report.second,sink)) continue;
+                if (PilotFlying(Tail(item.first))) {
+                    if (sink) sink->AirDecision(h,Tail(item.first),f.pos,"Vector declined",
+                        "Controller missed status · pilot retains tactical control");
+                    continue;
+                }
                 f.raid=report.first;f.last_plot=h;f.last_observed=report.second.observed;
                 Link(h,item.first,rear.fleet_[item.first],f,report.second,first,sink);
                 f.goal=projected;
@@ -1104,7 +1112,8 @@ public:
             }
             // Information still reaches the flight during a handoff. An
             // acknowledged busy lead cannot be given a new routine diversion.
-            if (leadPilot!=crews_.end() && leadPilot->second.handoff.Busy(h*3600.)) continue;
+            if (leadPilot!=crews_.end() && (leadPilot->second.handoff.Busy(h*3600.) ||
+                (tactical_handoff_ && leadPilot->second.intent.HoldsControl()))) continue;
             if (type && (h>=run.next_turn[fi] || (urgent && changed)) && range<(investigate?24000.:9000.) &&
                 h>fl.route[run.next_leg[fi]].t_h && fl.route[run.next_leg[fi]+1].t_h>h+3./3600.) {
                 const auto delta=contact-at;
@@ -1527,6 +1536,7 @@ public:
         home_map_=d.fighter_coordination?d.country:nullptr;
         perception_=d.sector_reports && d.field_perception;
         orders_only_=d.vector_discipline && perception_;
+        tactical_handoff_=orders_only_ && d.tactical_handoff && d.pilot_mode==2 && d.recurrent_air;
         voice_.selective=orders_only_;
         discipline_=d.silent_intercepts && d.pilot_mode==2 && d.recurrent_air && perception_;
         desks_.Corroboration(d.corroborate_sightings);

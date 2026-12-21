@@ -31,6 +31,18 @@ struct FlightCue {
         return (direct?3.:trail?-2.:0.)+(identified?1.:0.)+(subject==current?.8:0.)
             +(direct && range<=6000.?4.:0.)-range/4000.-Age(h)/20.;
     }
+    // A peer call updates a track before different threats compete for
+    // attention. A nearby old position must not win over its own update.
+    bool Readable(double h) const { return Valid(h) && Age(h)<=45.; }
+    void ReceivePeer(const FlightCue& cue,Vec3 here,double h,const std::string& current) {
+        if (!cue.Readable(h)) return;
+        if (!Readable(h)) { *this=cue;return; }
+        if (subject==cue.subject) {
+            if (cue.observed>observed) *this=cue;
+            return;
+        }
+        Consider(cue,here,h,current);
+    }
     void Consider(const FlightCue& cue,Vec3 here,double h,const std::string& current) {
         if (!cue.Valid(h)) return;
         const double a=Priority(here,h,current),b=cue.Priority(here,h,current);

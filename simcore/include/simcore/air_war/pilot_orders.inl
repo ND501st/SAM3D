@@ -51,9 +51,9 @@ private:
         }
         const auto& received=s.Own()?guard_cues_:pilot_reports_;
         const auto heard=received.find(FlightId(s));
-        const auto* report=heard!=received.end() && heard->second.Valid(h) && heard->second.Age(h)<=45.?
+        const auto* report=heard!=received.end() && heard->second.Readable(h)?
             &heard->second:nullptr;
-        if (crew.inbox.Valid(h) && crew.inbox.Age(h)<=45. && (!report || crew.inbox.observed>report->observed))
+        if (crew.inbox.Readable(h) && (!report || crew.inbox.observed>report->observed))
             report=&crew.inbox;
         if (report && report->subject==crew.downContact && report->observed<=crew.dropBefore) report=nullptr;
         input.watch|=report!=nullptr;
@@ -130,13 +130,55 @@ private:
                 break;
             }
         }
+        // Losing a return is not a release request. A recent call about
+        // the same formation buys scan time only. It cannot supply steering.
+        Vec3 searchGoal{};
+        double searchAge=0.;
+        bool supporting=false;
+        if (tactical_handoff_ && patrol && !local && armed && !damaged && !input.returning &&
+            mind.committed && mind.purpose.current.task==PilotTask::Investigate) {
+            const auto& id=mind.purpose.current.subject;
+            const auto previousFix=crew.tracks.find(id);
+            if (previousFix!=crew.tracks.end() && previousFix->second.seen>=0. &&
+                !(id==crew.downContact && previousFix->second.seen<=crew.dropBefore)) {
+                const auto& fix=previousFix->second;
+                searchAge=(h-fix.seen)*3600.;
+                const auto group=[](const std::string& k){return k.substr(0,k.find("/member/"));};
+                supporting=report && !report->local && !report->trail && report->observed>fix.seen &&
+                    group(report->subject)==group(id);
+                if (SearchWindow(searchAge,supporting)) {
+                    auto velocity=fix.velocity;
+                    if (velocity.Length()>450.) velocity=velocity.Normalized()*450.;
+                    searchGoal=fix.point+velocity*std::min(30.,searchAge+4.);
+                    searchGoal.z=std::clamp(searchGoal.z,300.,12000.);
+                    if (Dist2d(searchGoal,s.pos)<2000.) searchGoal=s.pos+s.nose*4000.;
+                    input.search=!s.Own() || (InHome(s.pos) && InHome(searchGoal));
+                }
+            }
+        }
         const auto previous=mind.state;
+        const bool controlled=mind.HoldsControl();
         const bool changed=mind.Update(input);
+        // The previous intercept was superseded by pilot control. On a
+        // genuine release resume the filed station pending a new solution.
+        if (tactical_handoff_ && s.Own() && patrol && controlled && !mind.HoldsControl() &&
+            !input.returning) {
+            auto& f=active_.at(s.index);
+            f.raid=-1;f.goal=f.station;f.vector_cue={};f.pursuit={};f.searching=false;
+            f.local_h=-1.;f.via=false;f.phase=Phase::Out;f.since=h;
+            if (c.review) c.review->AirDecision(h,s.key,s.pos,"Release intercept",
+                "Previous order retired · return to station pending fresh guidance");
+        }
         // Keep the selected point tied to the selected task. A report cannot
         // provide local identification or enable a release.
         if (mind.Controls()) {
             crew.decisionAction=TaskLabel(mind.owner);
-            if (mind.owner==PilotTask::Assist) {
+            if (mind.state==PilotState::Searching) {
+                crew.decisionGoal=searchGoal;
+                crew.decisionAction="Reacquire · last local course";
+                contact=mind.subject;source=supporting?"Local estimate · supporting report":"Last local estimate";
+                age=searchAge;
+            } else if (mind.owner==PilotTask::Assist) {
                 crew.decisionGoal=crew.coverPoint;crew.decisionAction+=" · "+crew.coverPeer;
                 source="Flight net";
             } else if (mind.owner==PilotTask::Screen) {
@@ -165,7 +207,8 @@ private:
         else if (!contact.empty()) detail+="\nObservation "+(mind.owner==PilotTask::Support?mind.subject:contact)+
             " · "+source+" · "+std::to_string(std::lround(age))+" s old";
         if (live && !crew.clearance.empty()) detail+="\nWeapons at decision · "+crew.clearance;
-        if (mind.Controls()) detail+="\nPriority "+pct(mind.purpose.current.score);
+        if (mind.state==PilotState::Searching) detail+="\nSearch only · no firing clearance";
+        else if (mind.Controls()) detail+="\nPriority "+pct(mind.purpose.current.score);
         if (!rival.subject.empty()) detail+="\nAlternative "+std::string(TaskLabel(rival.task))+" · "+rival.subject+" · "+pct(rival.score);
         c.review->AirDecision(h,s.key,s.pos,live?"Pilot state":"Pilot proposal",detail);
     }

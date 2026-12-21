@@ -3349,6 +3349,7 @@ struct AirWarData {
     bool ground_vehicles = true; // per-hull campaign state
     bool visual_errors = true; // versioned recognition model
     bool field_perception = true; // visual observations and voice reception
+    bool tactical_handoff = true; // local search retains control until explicit release
     bool vector_discipline = true; // plots inform HQ, only solutions steer fighters
     bool fishbed_upgrade = true; // 1985 Pannonian fleet and controller handover rules
     bool silent_intercepts = true; // pilot emission discipline on controller cues

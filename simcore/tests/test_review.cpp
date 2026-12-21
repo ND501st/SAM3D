@@ -295,6 +295,67 @@ SC_TEST("pilot warnings: bearings follow heading and external fuel cannot be rec
     SC_EXPECT(DropExternalFuel(capacity,fuel,1)==0. && fuel==300.);
 }
 
+SC_TEST("pilot handoff: a newer wingman fix replaces its nearer stale predecessor") {
+    FlightCue old{"raid/8/1/member/2","tail/6",{-109000.,32000.,5000.},0.};
+    FlightCue update{old.subject,"tail/6",{-95000.,36000.,5000.},52./3600.};
+    const auto h=56./3600.;
+    const Vec3 here{-114210.,27362.,5000.};
+    auto inbox=old;
+    SC_EXPECT(old.Priority(here,h,old.subject)>update.Priority(here,h,old.subject));
+    inbox.ReceivePeer(update,here,h,old.subject);
+    SC_EXPECT(inbox.observed==update.observed);
+    old.observed=20./3600.;
+    inbox=old;
+    inbox.ReceivePeer(update,here,h,old.subject);
+    inbox.ReceivePeer(old,here,h,old.subject);
+    SC_EXPECT(inbox.observed==update.observed);
+    old.observed=0.;old.subject="other";inbox=old;
+    inbox.ReceivePeer(update,here,h,old.subject);
+    SC_EXPECT(inbox.subject==update.subject);
+}
+
+SC_TEST("pilot handoff: Raven dropout does not send a wingman back to an old vector") {
+    PilotIntent mind;
+    PilotInput in;
+    in.bids={{PilotTask::Investigate,"raid/8/1/member/2",.84,false}};
+    SC_EXPECT(mind.Update(in) && mind.Controls());
+    PilotHandoff net;
+    SC_EXPECT(net.Due(0.,true));
+    net.Sent(0.,"sector",true);
+    // Fishbed recording 05:26:10. Own contact timed out while the
+    // lead was still reporting contacts. No new route or firing bid.
+    in.now=18.;in.bids.clear();in.search=SearchWindow(18.,true);
+    SC_EXPECT(mind.Update(in) && mind.state==PilotState::Searching && mind.HoldsControl());
+    SC_EXPECT(mind.subject=="raid/8/1/member/2" && mind.Controls());
+    SC_EXPECT(net.Due(18.,true,true));
+    net.Sent(18.,"sector",false);
+    SC_EXPECT(net.Busy(19.) && !net.Due(20.,true,true) && net.Due(28.,true,true));
+    net.Sent(28.,"sector",true);
+    in.now=32.;in.search=SearchWindow(32.,true);
+    SC_EXPECT(!mind.Update(in) && mind.Controls() && !SearchWindow(32.,false));
+    in.now=36.;in.search=false;in.bids={{PilotTask::Investigate,"raid/8/1/member/1",.83,false}};
+    SC_EXPECT(mind.Update(in) && mind.state==PilotState::Committed);
+    SC_EXPECT(net.Due(36.,true,false));
+    net.Sent(36.,"sector",true);
+    in.bids.clear();in.now=54.;in.search=true;
+    SC_EXPECT(mind.Update(in) && mind.state==PilotState::Searching);
+    in.now=78.;in.search=SearchWindow(42.,true);
+    SC_EXPECT(mind.Update(in) && mind.state==PilotState::Rejoin && !mind.Controls());
+    SC_EXPECT(net.Due(78.,false));net.Sent(78.,"sector",true);
+    SC_EXPECT(!net.Busy(78.));
+}
+SC_TEST("pilot handoff: search never initiates a fight or overrides a warning or return") {
+    PilotIntent mind;PilotInput in;
+    in.search=true;mind.Update(in);
+    SC_EXPECT(!mind.Controls() && !mind.HoldsControl());
+    in.bids={{PilotTask::Investigate,"tail/7",.85,false}};
+    mind.Update(in);in.bids.clear();mind.Update(in);
+    SC_EXPECT(mind.state==PilotState::Searching);
+    in.alarm=true;mind.Update(in);
+    SC_EXPECT(mind.state==PilotState::Evasive && mind.HoldsControl() && !mind.Controls());
+    in.returning=true;in.alarm=false;mind.Update(in);
+    SC_EXPECT(mind.state==PilotState::Recover && !mind.HoldsControl());
+}
 SC_TEST("pilot handoff: only copied status holds vectors, retries and expiry release control") {
     PilotHandoff status;
     SC_EXPECT(!status.Due(0.,false) && status.Due(1.,true));
@@ -1189,7 +1250,7 @@ SC_TEST("Continuous friendly duty uses the same roster with and without recordin
     }
     auto copy=std::make_unique<AirCampaign>();
     SC_EXPECT(LoadCampaignJson(saved,data,*copy,&error));
-    SC_EXPECT(copy->Data().adaptive_tasking && copy->Data().vector_discipline);
+    SC_EXPECT(copy->Data().adaptive_tasking && copy->Data().vector_discipline && copy->Data().tactical_handoff);
     SC_EXPECT(copy->Data().recurrent_air && copy->Data().routine_relief);
     SC_EXPECT(copy->Data().pilot_mode==2);
     SC_EXPECT(copy->Packages().size()==campaign->Packages().size());

@@ -111,7 +111,11 @@ private:
             -Dot(velocity.Normalized(),line.Normalized())>=.45) {
             crew.tactic=ApproachChoice::Direct;return;
         }
-        crew.quiet=crew.tactic==ApproachChoice::Offset && !crew.warned && range>11000. &&
+        // Do not keep suppressing the only search sensor after the local
+        // solution starts to fade. Guidance and defensive warnings still win.
+        const bool rescan=tactical_handoff_ && (crew.intent.state==PilotState::Searching ||
+            (crew.intent.committed && (it==crew.tracks.end() || (h-it->second.seen)*3600.>4.01)));
+        crew.quiet=!rescan && crew.tactic==ApproachChoice::Offset && !crew.warned && range>11000. &&
             (!discipline_ || crew.emissions.subject.empty() || h>=crew.emissions.retry);
         crew.offsetActive=true;
         crew.tacticVector=ApproachVector(crew.tactic,line,crew.side);

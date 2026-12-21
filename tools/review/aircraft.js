@@ -258,6 +258,14 @@ function pilotPanel(box,o,s,open){
   if(!e)return;
   const [headline,...lines]=e[5].split('\n');
   const state=headline.split(' · ')[0];
+  const status=latest(recording.controlReports);
+  if(e[4]==='Pilot state'&&isOn('log/radio')&&isOn('radio')&&status){
+    const released=status[4]==='Pilot · Disengaged',expired=now-status[1]>=90000;
+    const caption=released?'Release received':expired?'Status expired':'Routine vectors held';
+    const ctrl=button(box,'GCI · '+caption+' · '+clock(status[1]),()=>showEvent(status));
+    ctrl.classList.add('gciStatus');
+    ctrl.title=name(status[6])+' · '+status[4]+' · '+status[5];
+  }
   const fold=airFold(box,'pilot',pilotText(headline),open);
   fold.classList.add('pilotState');fold.dataset.state=state;
   const summary=fold.querySelector('summary');
@@ -474,10 +482,13 @@ function indexAircraft(raw){
     }
   }
   raw.mountActions=new Map();
-  raw.flightAdvice=new Map();
+  raw.flightAdvice=new Map();raw.controlReports=new Map();
   raw.airRadar=new Map();raw.airHandoffs=new Map();
   raw.airEmissions=new Map();raw.airDrops=new Map();raw.pilotStates=new Map();raw.airManoeuvres=new Map();raw.airStores=new Map();raw.airOrders=new Map();raw.airClearance=new Map();
   for(const e of raw.events){
+    // A missed transmission does not update the controller's knowledge.
+    if(e[2]==='radio'&&/^Pilot · (Committed|Judy|Status|Contact lost|Reacquired|Disengaged)$/.test(e[4]))
+      addTo(raw.controlReports,e[3],e);
     if(e[2]==='sorties'){
       if(/^raid\/\d+\/\d+$/.test(e[3])&&/ × \d+$/.test(e[4]))raw.airDepartures.set(e[3],e);
       if(e[4]==='Pilot state'||e[4]==='Pilot proposal')addTo(raw.pilotStates,e[3],e);
