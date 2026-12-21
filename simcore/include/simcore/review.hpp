@@ -849,6 +849,30 @@ public:
             relayed?"":v.observer,relayed?"":"eye");
         air_expiry_[key]=h+(relayed?180.:30.)/3600.;
     }
+    void AirPictureUpdate(double h,const command::AirPlot& p,bool national,bool lost) override {
+        if (closed_) return;
+        const auto& r=p.fix;
+        const bool local=p.sector_h<0.;
+        const std::string scope=national?"staff":local?"local":"desk";
+        const auto key="network/"+scope+"/"+p.desk+"/"+p.Group();
+        if (lost) {
+            if (contacts_.count(key)) Lose(h,key);
+            return;
+        }
+        const auto height=r.height_source.empty()?std::string("Height unknown"):
+            "Height "+N(r.pos.z)+" m AGL · "+r.height_source+" · "+N((h-p.height_h)*3600.)+" s old";
+        const auto label=local?std::string("Sighting"):"Track "+std::to_string(p.number);
+        std::string detail=p.Channel();
+        if (!p.description.empty()) detail+=" · "+p.description;
+        if (!local) detail+="\n"+r.controller+" · received "+N((p.sector_h-r.observed)*3600.)+" s after observation";
+        if (national) detail+="\n"+std::string(p.desk=="nad_central_cp"?"Almaz-2":"Reserve HQ")+
+            " · relayed in "+N((h-p.sector_h)*3600.)+" s";
+        detail+="\n"+height+(p.advisory?" · unconfirmed, search only":"");
+        ContactAt(h,key,"own",p.Group(),"air",r.friendly?"own":p.advisory?"scene":"enemy",label,r.source,
+                  r.observed,national?"Warning report":local?"Sighting":"Board update",&r.pos,r.sigma,
+                  p.advisory?.25:.8,detail,scope,p.desk);
+        if (local) air_expiry_[key]=h+30./3600.;
+    }
     void SectorContact(double h,const command::SectorReport& report,const std::string& viewer,
                        const std::string& stage) override {
         if (closed_) return;

@@ -20,7 +20,7 @@
 #include <functional>
 #include <vector>
 
-#include "simcore/command/sector_board.hpp"
+#include "simcore/command/air_picture.hpp"
 #include "simcore/air_war/air_fight.hpp"
 #include "simcore/air_war/data.hpp"
 #include "simcore/air_war/front_line.hpp"
@@ -68,6 +68,7 @@ struct ReviewObserver {
     virtual void VisualContact(double,const command::VisualReport&,bool) {}
     virtual void AirGroundCall(const command::AirGroundMessage&) {}
     virtual void SensorJam(const Package&,const ObjectState&,const std::string&,const Vec3&,double,const RadarInterference&) {}
+    virtual void AirPictureUpdate(double,const command::AirPlot&,bool,bool) {}
     virtual void SectorContact(double,const command::SectorReport&,const std::string&,const std::string&) {}
     virtual void ExpireContacts(double) {}
     virtual void DutyPoint(std::size_t, const Airframe&, double, const Vec3&, const std::string&, const std::string&, bool) {}

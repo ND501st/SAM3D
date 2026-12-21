@@ -1,5 +1,7 @@
 # SAM3D — Handoff for the next AI model
 
+[National air picture](campaign/23_AIR_COMMAND.md) covers the two-stage radar and pilot reporting path, intelligence from local observers, duty officer decisions, replay controls and the read-only national board for a future Unreal HQ. New runs of the full Pannonian theatre opt in. Prior saves retain the legacy board. See `air_war/hq.inl`, `command/air_picture.hpp` and `tools/review/air_picture.py`. Checked the no-exception header build, 48 review tests, seed 6 one-day NATO and Pact recordings, receipt timing, patrol and vector bounds, battery and pilot audits, and both browser projections. No playable HQ or Unreal rebuild in this pass.
+
 [Continuous air defence and controller vectors](campaign/22_CONTINUOUS_DEFENCE.md) covers pilot states, radio handoff, shared observations, directional smoke calls, defensive stores, reconnaissance flight sizes, the NATO fighter roster, wingman support, border checks on intercept orders, observation markers, NATO Sparrow allocations, the optional MiG-21MF radar and missile load, the aircraft inspector and fuel recording, fighter manoeuvres, airframe performance, relief patrol planning, escort screening, missile depletion, radio relief, projected vectors on both sides, individual cruise tracks, timed surface rounds and campaign seeker flights.
 
 [Tactical batteries](campaign/21_BATTERIES.md) covers individual receivers, firing vehicles and live scenario differences.

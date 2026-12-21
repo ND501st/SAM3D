@@ -3,7 +3,7 @@
 //      source, observed, status, x, y, z, sigma, confidence per mille, notes, scope, observer, sensor?, bearing in millidegrees?].
 let recording, perspective='', pictureLimit=-1, followEye=false;
 const knownView=()=>!!perspective;
-const observerKinds={army:'Army / higher HQ',formation:'Formations',regiment:'Regiments',desk:'Command network',
+const observerKinds={army:'Army / higher HQ',formation:'Formations',regiment:'Regiments',desk:'Command network',watch:'Ground observers',
   radar:'Individual radars',station:'Stations',vehicle:'Vehicles',defence:'Air defences',pilot:'Aircrews',unit:'Other units'};
 const away=s=>s?.[6]==='Contact lost';
 const sideName=side=>side==='own'?'Pannonia':side==='scene'?'Unclassified':
@@ -63,7 +63,7 @@ function indexAwareness(raw,rows){
   const tracks=raw.plots=new Map(), spans=new Map(), observations=[], losses=new Map();
   raw.borders=new Map();raw.briefs=[];raw.observers=new Map();raw.changes=[];raw.bySubject=new Map();
   raw.assessments=new Map();raw.byObserver=new Map();raw.sensors=[];raw.sensorOwners=new Map();
-  raw.casualties=new Map();raw.radarMinutes=new Map();raw.radarReports=new Map();
+  raw.casualties=new Map();raw.radarMinutes=new Map();raw.radarReports=new Map();raw.hqReports=new Map();
   // Both halves of a linked exercise use the same scenario target ID even when their world
   // indices differ. One casualty may be inspected from either renderer, with one ledger row.
   if(raw.objects.has('Post/post')){
@@ -102,12 +102,18 @@ function indexAwareness(raw,rows){
     else if(a[0]==='b')addTo(raw.borders,a[2],['f',a[1],a[3],a[4]]);
     else if(a[0]==='k'){
       addTo(tracks,a[3],a);
+      if(a[10]==='Warning report'&&a[18])addTo(raw.hqReports,a[8],a);
+      if(a[10]==='Sighting'&&a[18]?.startsWith('watch/')&&!raw.observers.has(a[18])){
+        const name=a[16].split(' · ')[1]||a[18];
+        raw.observers.set(a[18],{id:a[18],side:a[2],name,type:'watch',parent:''});
+      }
       if(a[10]==='Board update')addTo(raw.radarReports,a[8],a);
     }
     else if(a[0]==='l')addTo(tracks,a[2],a);
     else if(a[0]==='q')observations.push(a);
     else if(a[0]==='i')addTo(spans,JSON.stringify([a[3],a[4]]),a);
   }
+  for(const reports of raw.hqReports.values())reports.sort(byTime);
   for(const reports of raw.radarReports.values())reports.sort(byTime);
   for(const series of raw.borders.values())series.sort(byTime);
   for(const o of raw.objects.values()){
@@ -338,7 +344,7 @@ function projection(id){
     if(plot.scope==='desk'&&!ownReport)continue;
     if(plot.scope==='local'&&(obs?!ownReport:!local))continue;
     if(plot.scope==='staff'){
-      if(!staff&&!(groundMap&&plot.layer==='formations'))continue;
+      if(!staff&&!(groundMap&&plot.layer==='formations')&&!(plot.layer==='air'&&plot.observer===id))continue;
       const a=plot.states[0][11];
       if(obs&&(a[4]===id||a[4]===unit))continue;
       if(army&&a[6]===side&&!children.has(a[4])&&children.size>1)continue;
@@ -390,7 +396,8 @@ function syncPicture(){
 function modeCaption(){
   const obs=log.obs;
   if(!obs)return sideName(log.side)+(log.scene?' · local observations':' · staff reports and own operations');
-  const shared={radar:'Local returns from this set',army:'Shared ground staff picture',formation:'Formation reports',regiment:'Formation reports and own state',
+  if(obs.id==='nad_central_cp'&&recording.hqReports.size)return obs.name+' · National air picture';
+  const shared={watch:'Local sightings',radar:'Local returns from this set',army:'Shared ground staff picture',formation:'Formation reports',regiment:'Formation reports and own state',
     desk:'Reports held at this post',station:'Local observations',pilot:'Aircrew picture',defence:'Defence observations'};
   const reports=log.tracks.some(o=>o.states[0][1]<=now);
   const basis=reports?shared[obs.type]||'Unit observations':
@@ -424,6 +431,7 @@ function changeView(id,field=false){
   syncPicture();paintViews();filterPanel();setTab('events');
 }
 function available(o){
+  if(o.type==='watch')return recording.byObserver.get(o.id)?.some(t=>t.states[0][1]<=now);
   if(o.type==='army'||o.type==='desk')return now>=recording.m[6];
   if(o.vehicle)return false;
   const asset=recording.objects.get(o.id);
@@ -487,6 +495,8 @@ function assetAwareness(box,o,s){
   if(o.plot){
     plotDetails(box,s);
     const a=s[11];
+    if(a[10]==='Warning report'&&a[18]&&a[18]!==perspective&&recording.observers.has(a[18]))
+      button(box,'View national air picture',()=>changeView(a[18]),'look');
     if(a[10]==='Own return'&&a[6]===log.side&&recording.observers.has(a[4]))
       button(box,'◉  View from here',()=>changeView(a[4]),'look');
     return;

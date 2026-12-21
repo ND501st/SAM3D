@@ -225,6 +225,7 @@ struct GroundAirStats {
 
 class AirCampaign {
 public:
+    const command::AirPicture::Board& NationalAirPicture() const {return flights_.NationalAirPicture();}
     void Observe(std::shared_ptr<ReviewObserver> sink) {
         review_ = std::move(sink);
         if (review_) review_->Frame(*this, true);

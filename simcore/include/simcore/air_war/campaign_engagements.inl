@@ -580,7 +580,7 @@ public:
     #include "pilot_radio.inl"
     #include "pilot_smoke.inl"
 public:
-    bool RoundsInFlight() const { return !surface_.empty() || !rounds_.empty() || !panels_.empty(); }
+    bool RoundsInFlight() const { return !surface_.empty() || !rounds_.empty() || !panels_.empty() || desks_.Pending(); }
     template<class Airborne>
     void Engagements(std::vector<Airborne>& groups,std::vector<Package>& packages,ResolveContext& c,double h) {
         std::map<std::string,Contact> sky;

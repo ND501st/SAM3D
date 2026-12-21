@@ -32,6 +32,7 @@ private:
         std::size_t flight;
         const AircraftType* type;
     };
+    #include "hq.inl"
     template<class Airborne>
     void Sweep(double h,double dt,const std::vector<Airborne>& groups,const std::vector<Package>& packages,
                const AirWarData& d,const std::vector<ObjectState>& truth,ReviewObserver* sink,unsigned seed,
@@ -62,6 +63,7 @@ private:
         }
         if (movers.empty()) {height_queue_.clear();return;}
         const auto second=static_cast<unsigned>(std::lround(h*3600.));
+        if (reporting_ && second%10==0) GroundObservers(h,second,movers,d,truth,sink);
         for (std::size_t j=0;j<truth.size();++j) {
             const auto& site=truth[j];
             const auto& obj=d.theatre.objects[j];
@@ -130,6 +132,7 @@ private:
                         list.push_back({h,m.package->id,m.flight,m.id,origin});
                     }
                     if (tactical) {
+                        if (reporting_ && !r.friendly) Collect(r,command::AirSource::Battery);
                         const bool lock=m.package && distance<=obj.defence.radius_m;
                         if (sink) sink->SectorContact(h,r,set.id,lock?(cue?"Cued track":"Local track"):"Local sweep");
                         continue;
@@ -164,7 +167,7 @@ private:
                             r.pos.z=std::max(10.,std::round((m.pos.z+error)/10.)*10.);
                             r.due=std::max(r.due,h+d.own_air.gci.age_auto_s/3600.);
                             if (sink) sink->SectorContact(h,r,set.id,"Height fix");
-                            Recommend(r);
+                            if (reporting_) Collect(r,command::AirSource::Radar);else Recommend(r);
                         }
                     }
                 }
@@ -174,7 +177,9 @@ private:
                 last_height_[set.id+chosen->first.subject]=h+1.;
                 height_queue_[set.id]=chosen->first;
             }
-            for (const auto& hit:hits) Recommend(hit.first);
+            for (const auto& hit:hits) {
+                if (reporting_) Collect(hit.first,command::AirSource::Radar);else Recommend(hit.first);
+            }
         }
     }
     std::map<std::string,double> jam_notice_;

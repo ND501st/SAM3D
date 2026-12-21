@@ -22,6 +22,28 @@ const {pathToFileURL}=require('node:url');
          if(station?.type!=='radar')throw Error('Missing tactical opening '+origin);
          drawMap();
          if(!sensorLines.some(l=>l.focus&&l.k==='track'))throw Error('No tactical track at '+origin+' '+now);
+         if(recording.hqReports.size){
+           const pair=[...recording.hqReports].find(([id,rows])=>id.includes('/p18/')&&rows.some(a=>a[18]==='nad_central_cp'));
+           if(!pair)throw Error('No P-18 receipt at HQ');
+           const [set,rows]=pair;
+           const a=rows.find(r=>r[18]==='nad_central_cp'),plot='plot/'+a[3];
+           const sector=recording.radarReports.get(set).find(r=>r[4]===a[4]&&r[9]===a[9]);
+           if(!sector||sector[1]>=a[1])throw Error('Wrong sector delay');
+           const saved=now;
+           seek(a[1],true);inspect(set,null,false);drawMap();
+           const receipt=[...$('summary').querySelectorAll('button')].find(b=>b.textContent.includes('Last HQ receipt'));
+           if(!receipt)throw Error('No HQ receipt shortcut');
+           receipt.click();
+           if(perspective!==a[18]||selected!==plot||now!==a[1])throw Error('Wrong HQ receipt');
+           changeView('own');seek(a[1],true);
+           if(!sample(log.objects.get(plot))||log.objects.has('plot/'+sector[3]))throw Error('Staff projection');
+           changeView(a[18]);seek(a[1],true);
+           if(!sample(log.objects.get(plot)))throw Error('Missing national plot');
+           inspect(plot,null,false);drawMap();
+           changeView(sector[18]);
+           if(log.objects.has(plot)||!sample(log.objects.get('plot/'+sector[3])))throw Error('Sector isolation');
+           changeView('');seek(saved,true);inspect(origin,null,false);
+         }
          const firing=log.events.filter(e=>e[10]==='SAM'&&e[4].includes('SAM round'));
          const arms=log.events.filter(e=>e[10]==='ARM'&&e[4].includes('anti-radar'));
          for(const e of firing.concat(arms)){

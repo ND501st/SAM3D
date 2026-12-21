@@ -19,3 +19,4 @@ Status belongs in `docs/HANDOFF.md` and `docs/DEVELOPMENT_ROADMAP.md`, rules for
 | [fleet-geometry-review.md](fleet-geometry-review.md) | Check likeness separately from load, shading and motion |
 | [field-ground.md](field-ground.md) | Check crew and kit against rendered ground on a slope during an actual halt |
 | [campaign-stock-replay.md](campaign-stock-replay.md) | Record depot withdrawals once, at the campaign boundary, and replay with the saved theatre |
+| [air-picture-motion.md](air-picture-motion.md) | Keep the velocity baseline independent of the latest display fix when merging several sensors |

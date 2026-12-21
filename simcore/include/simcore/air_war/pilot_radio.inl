@@ -57,7 +57,7 @@ private:
                      const FlightCue& cue,bool identified) {
         if (c.review) c.review->AirWarning(h,net.post,cue.subject,cue.point,cue.observed,s.key,!s.Own());
         voice_.Accept(tick_,net.post,cue,FlightId(s));
-        if (!identified) return;
+        if (!identified && !reporting_) return;
         if (s.Own() && network_ && cue.raid>=0) {
             const int index=c.data->theatre.IndexOf(net.post);
             if (index>=0) {
@@ -66,9 +66,15 @@ private:
                 p.controller=net.post;p.post=net.station;p.sensor=s.pos;
                 p.source=s.key;p.subject=cue.subject;p.observed=cue.observed;
                 p.pos=cue.point;p.height_source="Pilot estimate";p.sigma=1500.;p.manual=true;p.due=h+15./3600.;
-                board_.Send(p);
+                if (reporting_) {
+                    command::AirPlot report;
+                    report.fix=p;report.kind=command::AirSource::Pilot;report.advisory=!identified;
+                    report.description=identified?"Bandit":"Bogey";
+                    desks_.Send(std::move(report));
+                } else board_.Send(p);
             }
         }
+        if (!identified) return;
         const auto key=net.post+"/"+cue.subject;
         if (declared_.count(key) && declared_.at(key)>h) return;
         declared_[key]=h+60./3600.;
@@ -153,6 +159,7 @@ private:
                     if (c.review) c.review->ReportedDown(h,net.post,t.key);
                     voice_.StandDown(net.post,t.key,h);
                     board_.StandDown(net.post,t.key,h);
+                    if (reporting_ && s.Own()) desks_.ReportLoss(net.post,t.key,h);
                 }
                 for (auto* peer:net.peers)
                     if (PilotVoice(s,c,h,peer->key,peer->pos,title,line)) dropped(*peer);

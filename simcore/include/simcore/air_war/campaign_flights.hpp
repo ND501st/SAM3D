@@ -241,6 +241,8 @@ class CampaignFlights {
         if (InHome(offset)) f.goal=offset;
     }
     command::SectorBoard board_;
+    bool reporting_=false;
+    command::AirPicture desks_;
     std::map<int,double> next_call_;
     bool network_=false;
     int channels_=0;
@@ -351,6 +353,13 @@ class CampaignFlights {
         for (auto it=history_.begin();it!=history_.end();) {
             if (h-it->second.at>2.) it=history_.erase(it); else ++it;
         }
+        if (reporting_) for (const auto& item:desks_.National()) {
+            const auto& p=item.second;
+            const auto& r=p.fix;
+            if (r.friendly) continue;
+            const double weight=(p.advisory?.2:1.)/(1.+r.sigma/3000.+std::max(0.,h-r.observed)*30.);
+            history_[-static_cast<int>(p.number)]={line.SectorOf(r.pos),r.observed,weight,r.pos.z};
+        }
         duty_.stress=std::min(1.,.08+.07*plots_.size());
         watch_skill_=duty_.Effective(duty_.def.skills.planning);
         std::map<int,double> scores;
@@ -360,8 +369,10 @@ class CampaignFlights {
             const double share=sector>=0 && static_cast<std::size_t>(sector)<shares.size()?shares[static_cast<std::size_t>(sector)]:0.;
             const double quality=1./(1.+r.sigma/3000.+std::max(0.,h-r.observed)*30.);
             const auto old=history_.find(item.first);
-            const bool repeated=old!=history_.end() && h-old->second.at<.1;
-            history_[item.first]={sector,r.observed,quality,r.pos.z};
+            const auto known=desks_.National().find(r.subject.substr(0,r.subject.find("/member/")));
+            const bool repeated=reporting_?(known!=desks_.National().end() && known->second.Usable(h)):
+                old!=history_.end() && h-old->second.at<.1;
+            if (!reporting_) history_[item.first]={sector,r.observed,quality,r.pos.z};
             auto random=Rng(seed_).Fork(Fnv1a("order/"+std::to_string(item.first)+"/"+std::to_string(tick_/10)));
             scores[item.first]=quality*(.5+duty_.def.traits.skepticism)+share*(1.+duty_.Quirk("doctrine_weight"))+
                 (repeated?.18:0.)+random.Uniform(0.,.4*(1.-watch_skill_));
@@ -867,6 +878,7 @@ public:
     int slice_=0;
     double NextScan() const { return slice_*(step/slices)/3600.; }
     bool CommandScan() const { return slice_%slices==1; }
+    const command::AirPicture::Board& NationalAirPicture() const {return desks_.National();}
     void Terrain(const RouteGround* terrain) { terrain_=terrain; }
     // One clock for both sides. Local sightings expire independently of flight plans.
     void React(Package& p,PackageRun& run,ResolveContext& c,double h) {
@@ -1329,6 +1341,22 @@ public:
                 }
             }
         }
+        if (reporting_) {
+            // One control assignment per raid. The desks retain each flight.
+            for (const auto& item:desks_.Sectors()) {
+                const auto& p=item.second;
+                if (!p.Usable(h)) continue;
+                if (CanVector(p.fix,h)) Recommend(p.fix);
+                else {
+                    // Keep outbound evidence to stand down an existing intercept.
+                    auto& outbound=plots_[p.fix.raid];
+                    if (outbound.raid<0 || p.fix.observed>outbound.observed) outbound=p.fix;
+                }
+            }
+            for (const auto& item:warning_batch_) plots_[item.first]=item.second;
+            warning_batch_.clear();
+            return;
+        }
         for (auto& candidate:warning_batch_) {
             auto& report=candidate.second;
             if (!network_) {plots_[candidate.first]=report;continue;}
@@ -1424,6 +1452,7 @@ public:
         if (!rear.On() || NextScan()>until+1e-11) return;
         home_map_=d.fighter_coordination?d.country:nullptr;
         perception_=d.sector_reports && d.field_perception;
+        reporting_=perception_ && d.national_picture && d.theatre.IndexOf("nad_central_cp")>=0;
         reactive_=perception_ && d.reactive_flights;
         recurrent_=reactive_ && d.recurrent_air;
         visual_errors_=perception_ && d.visual_errors;
@@ -1443,6 +1472,7 @@ public:
             const bool commandTick=slice_%slices==0;
             slice_+=recurrent_?1:slices;
             Sweep(h,dt,airborne,packages,d,truth,sink,seed,rear,silent);
+            if (reporting_) TickBoards(h,d,truth,sink);
             if (commandTick) {
                 const auto sky=weather(h);
                 const auto hour=std::fmod(h+d.theatre.start_hour,24.);

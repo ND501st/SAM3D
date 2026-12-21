@@ -14,6 +14,84 @@ namespace {
 using namespace simcore;
 using namespace simcore::airwar;
 const std::string data = SIMCORE_DATA_DIR;
+
+SC_TEST("air command keeps flights distinct, waits for both receipts and loses failed desks") {
+    command::AirPicture net;
+    command::AirPlot p;
+    auto& r=p.fix;
+    r.raid=2;r.subject="raid/2/1/member/1";r.source="rc/p18/1";
+    r.controller="sector";r.receiver=1;r.due=10./3600.;
+    net.Send(p);
+    r.subject="raid/2/2/member/1";net.Send(p);
+    int changes=0;
+    const auto step=[&](double t,bool up,const char* hq) {
+        net.Step(t/3600.,hq,10.,[&](std::size_t i){return up && i==1;},
+                 [&](const command::AirPlot&,bool,bool){++changes;});
+    };
+    step(9.,true,"hq");
+    SC_EXPECT(net.Sectors().empty() && changes==0);
+    step(10.,true,"hq");
+    SC_EXPECT(net.Sectors().size()==2 && net.National().empty());
+    step(20.,true,"hq");
+    SC_EXPECT(net.National().size()==2 && changes==4);
+    const auto number=net.National().at("raid/2/2").number;
+    r.subject="raid/2/2/member/2";r.observed=15./3600.;r.due=25./3600.;
+    net.Send(p);step(25.,true,"hq");step(35.,true,"hq");
+    SC_EXPECT(net.National().at("raid/2/2").number==number);
+    p.advisory=true;r.observed=16./3600.;r.due=36./3600.;net.Send(p);
+    step(36.,true,"hq");
+    SC_EXPECT(net.Sectors().at("sector/raid/2/2").fix.observed==15./3600.);
+    step(40.,true,"");
+    SC_EXPECT(net.National().empty() && net.Sectors().size()==2);
+    step(41.,false,"");
+    SC_EXPECT(!net.Pending());
+}
+
+SC_TEST("air command delayed sighting cannot vector, copied loss cancels a pending handoff") {
+    command::AirPicture net;
+    command::AirPlot p;
+    p.fix.subject="raid/7/1/member/2";p.fix.raid=7;p.fix.controller="east";
+    const auto step=[&](double t) {
+        net.Step(t/3600.,"hq",10.,[](std::size_t){return true;},[](const command::AirPlot&,bool,bool){});
+    };
+    net.Send(p);step(0.);
+    net.ReportLoss("east",p.fix.subject,1./3600.);
+    step(10.);SC_EXPECT(!net.Pending());
+    p.kind=command::AirSource::Observer;p.advisory=true;p.fix.due=300./3600.;net.Send(p);
+    step(299.);SC_EXPECT(net.Sectors().empty());
+    step(300.);step(310.);
+    SC_EXPECT(net.National().size()==1 && !net.National().begin()->second.Usable(310./3600.));
+    step(431.);SC_EXPECT(!net.Pending());
+}
+
+SC_TEST("air command maintains motion when different sets and members alternate faster than ten seconds") {
+    command::AirPicture net;
+    command::AirPlot p;
+    p.fix.controller="west";p.fix.raid=3;p.fix.sigma=100.;
+    for (int t=0;t<=24;t+=2) {
+        p.fix.source=t%6?"p18":"p14";
+        p.fix.subject=t%4?"raid/3/1/member/1":"raid/3/1/member/2";
+        p.fix.pos.x=200.*t+(t%4?0.:3000.);
+        p.fix.due=p.fix.observed=t/3600.;
+        net.Send(p);
+        net.Step(p.fix.due,"hq",10.,[](std::size_t){return true;},[](const command::AirPlot&,bool,bool){});
+    }
+    for (const auto* board:{&net.National(),&net.Sectors()}) {
+        const auto& r=board->begin()->second.fix;
+        SC_EXPECT(r.confidence>.5 && std::abs(r.estimated_velocity.x-200.)<.01);
+    }
+}
+
+SC_TEST("ground spotting gets harder in darkness and at altitude, rural messages arrive later") {
+    using W=command::Watcher;
+    for (const auto role:{W::Civilian,W::Reservist,W::Sentry,W::GunCrew}) {
+        const command::GroundWatch watch{role};
+        SC_EXPECT(watch.Delay(15000.,.5)>watch.Delay(0.,.5));
+        SC_EXPECT(watch.Detection(2000.,500.,1.)>watch.Detection(2000.,500.,.17));
+        SC_EXPECT(watch.Recognition(3000.,300.,1.)>watch.Recognition(3000.,2600.,1.));
+        SC_EXPECT(watch.Detection(12000.,500.,1.)==0. && watch.Recognition(6000.,5500.,1.)==0.);
+    }
+}
 const std::string theatre = "air_war/theatre_pannonia_supply.json";
 const std::string kReviewFaction = "air_war/faction_nato.json";
 

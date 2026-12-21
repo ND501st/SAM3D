@@ -214,9 +214,16 @@ function sensorReadout(box,o){
   }
   const totals=new Map(),returns=[];
   if(recording.observers.get(station)?.type==='radar'&&!knownView()){
-    const report=recording.radarReports?.get(station);
-    const entry=report?.[upper(report,now)-1];
-    if(entry)button(box,'Last sector receipt · '+clock(entry[1]),()=>{pause();seek(entry[1],true)}).title=entry[16];
+    for(const [label,table] of [['sector',recording.radarReports],['HQ',recording.hqReports]]){
+      const report=table?.get(station);
+      const entry=report?.[upper(report,now)-1];
+      if(entry)button(box,'Last '+label+' receipt · '+clock(entry[1]),()=>{
+        pause();seek(entry[1],true);
+        if(entry[18]&&recording.observers.has(entry[18])){
+          changeView(entry[18]);inspect('plot/'+entry[3]);
+        }
+      }).title=entry[16];
+    }
   }
   for(const ref of sources){
     // Keep only plots actually available to this observer at this time.

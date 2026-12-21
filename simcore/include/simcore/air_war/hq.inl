@@ -1,0 +1,114 @@
+// Included inside the campaign flight controller after Mover is defined.
+// A set may paint several members between transmissions. Send a single
+// measured fix per site and flight, retaining a height request if fulfilled.
+    using Report=command::AirPlot;
+    std::map<std::pair<std::size_t,std::string>,Report> collecting_;
+    std::map<std::string,double> next_watch_;
+    void Collect(const Plot& r,command::AirSource kind) {
+        auto& p=collecting_[{r.station,r.subject.substr(0,r.subject.find("/member/"))}];
+        const auto& prior=p.fix;
+        if (prior.raid<0 || (r.height_source.empty()!=prior.height_source.empty()?
+            !r.height_source.empty():r.observed>prior.observed ||
+            (r.observed==prior.observed && r.sigma<prior.sigma))) {
+            p.fix=r;p.kind=kind;
+        }
+    }
+    void Submit(Report p,double h,const AirWarData& d,const std::vector<ObjectState>& truth) {
+        auto& r=p.fix;
+        const auto find=[&](const char* id){return static_cast<std::size_t>(d.theatre.IndexOf(id));};
+        const auto up=[&](std::size_t i){return i<truth.size() && Working(truth[i]);};
+        const auto one=find("sector1_cp"),two=find("sector2_cp");
+        const bool north=one<truth.size() && (two>=truth.size() ||
+            Dist2d(r.sensor,truth[one].pos)<=Dist2d(r.sensor,truth[two].pos));
+        const auto primary=north?one:two,alt=find(north?"sector1_cp_alt":"sector2_cp_alt");
+        r.receiver=up(primary)?primary:up(alt)?alt:find("javor_cp");
+        if (!up(r.receiver)) return;
+        const auto& desk=truth[r.receiver];
+        r.controller=desk.id;r.post=desk.pos;
+        if (p.kind==command::AirSource::Battery) {
+            r.manual=true;r.due=std::max(r.due,h+20./3600.);
+        }
+        if (primary!=r.receiver || desk.function<.7 || !d.own_air.gci.automated) {
+            auto rules=d.own_air.gci;rules.automated=false;
+            command::OwnGciPicture link;
+            link.Init(rules,r.sensor,seed_,em::StringKey(r.source)^static_cast<unsigned>(tick_));
+            r.manual=true;r.due=std::max(r.due,h+link.AgeS(1)/3600.);
+        }
+        desks_.Send(std::move(p));
+    }
+    void TickBoards(double h,const AirWarData& d,const std::vector<ObjectState>& truth,ReviewObserver* sink) {
+        if (std::lround(h*3600.)%10==0) {
+            for (auto& item:collecting_) Submit(std::move(item.second),h,d,truth);
+            collecting_.clear();
+        }
+        if (!desks_.Pending()) return;
+        const auto up=[&](std::size_t i){return i<truth.size() && Working(truth[i]);};
+        auto cp=static_cast<std::size_t>(d.theatre.IndexOf("nad_central_cp"));
+        const bool auto_link=up(cp) && truth[cp].function>=.7 && d.own_air.gci.automated;
+        if (!up(cp)) cp=static_cast<std::size_t>(d.theatre.IndexOf("javor_cp"));
+        desks_.Step(h,up(cp)?truth[cp].id:"",auto_link?10.:60.,up,[&](const Report& p,bool national,bool lost) {
+            if (!sink) return;
+            sink->AirPictureUpdate(h,p,national,lost);
+            if (national || lost || p.kind==command::AirSource::Pilot) return;
+            const auto& r=p.fix;
+            Call(sink,h,r.source,r.sensor,r.controller,r.post,
+                 p.kind==command::AirSource::Observer?"Observer · report":
+                 p.kind==command::AirSource::Battery?"Battery · report":
+                 r.manual?"Manual board · report":"Automated plot · report",
+                 (p.description.empty()?Track(r):p.description)+" · received after "+
+                 std::to_string(std::lround((h-r.observed)*3600.))+" s");
+        });
+    }
+
+    void GroundObservers(double h,unsigned second,const std::vector<Mover>& movers,const AirWarData& d,
+                         const std::vector<ObjectState>& truth,ReviewObserver* sink) {
+        using Role=command::Watcher;
+        if (!d.country) return;
+        const auto& places=d.country->Def().settlements;
+        const auto look=[&](const std::string& id,const std::string& name,Vec3 origin,Role role) {
+            const command::GroundWatch watch{role};
+            origin.z=0.;
+            for (const auto& m:movers) {
+                const double range=(m.pos-origin).Length();
+                if (range>11000. || m.pos.z<=0.) continue;
+                const auto key=id+"/"+m.id.substr(0,m.id.find("/member/"));
+                if (next_watch_[key]>h) continue;
+                const auto roll=[&](unsigned lane) {
+                    return em::Uniform01(em::DrawHash(seed_,em::Stream::AirCombat,em::StringKey(key),second,lane));
+                };
+                if (roll(60)>=watch.Detection(range,m.pos.z,visibility_) ||
+                    (terrain_ && terrain_->HasGround() && !terrain_->LineOfSight(origin,3.,m.pos,m.pos.z))) continue;
+                next_watch_[key]=h+180./3600.;
+                double nearest=100000.;
+                for (const auto& place:places) if (place.kind!="village")
+                    nearest=std::min(nearest,std::hypot(place.centre.east_m-origin.x,place.centre.north_m-origin.y));
+                Report p;
+                p.kind=command::AirSource::Observer;p.advisory=true;p.desk=id;
+                const double confidence=watch.Recognition(range,m.pos.z,visibility_);
+                const bool recognised=roll(61)<confidence;
+                const bool mistake=visual_errors_ && roll(62)<.18*(1.-confidence);
+                auto& r=p.fix;
+                r.friendly=recognised && ((!m.package)!=mistake);
+                p.description=std::string(role==Role::Civilian?"Civilian":role==Role::Reservist?"Reservist":
+                    role==Role::GunCrew?"Gun crew":"Sentry")+" at "+name+" · "+
+                    (!recognised?"Unidentified aircraft":r.friendly?"Possible friendly":"Possible hostile");
+                r.source=id;r.sensor=origin;r.subject=m.id;r.observed=h;r.manual=true;
+                r.due=h+watch.Delay(nearest,roll(63))/3600.;
+                r.sigma=1500.+.35*range;
+                r.pos={std::round((m.pos.x+r.sigma*(2.*roll(64)-1.))/1000.)*1000.,
+                       std::round((m.pos.y+r.sigma*(2.*roll(65)-1.))/1000.)*1000.,0.};
+                if (sink) sink->AirPictureUpdate(h,p,false,false);
+                Submit(std::move(p),h,d,truth);
+            }
+        };
+        for (const auto& place:places) {
+            const auto role=em::StringKey(place.id)%3==0?Role::Reservist:Role::Civilian;
+            look("watch/"+place.id,place.name,{place.centre.east_m,place.centre.north_m,0.},role);
+        }
+        for (std::size_t j=0;j<truth.size();++j) {
+            const auto& obj=d.theatre.objects[j];const auto& st=truth[j];
+            if (obj.kind!=ObjectKind::Aaa && obj.kind!=ObjectKind::Airfield && obj.kind!=ObjectKind::EwRadar) continue;
+            if (obj.decoy || !Working(st) || st.travelling_until_h>h) continue;
+            look(st.id,obj.name,st.pos,obj.kind==ObjectKind::Aaa?Role::GunCrew:Role::Sentry);
+        }
+    }
