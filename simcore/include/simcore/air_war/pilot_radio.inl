@@ -87,7 +87,8 @@ private:
         const auto* rules=c.data->air_combat.Doctrine(s.Own()?"ours":c.data->faction.id);
         const bool controlled=rules && rules->roe=="controller";
         PilotVoice(s,c,h,net.post,net.station,controlled?"GCI · Hostile":"GCI · Bandit",
-                   VoiceGrid(cue.point)+(controlled?" · hostile on your report":" · maintain visual ID"),true);
+                   VoiceGrid(cue.point)+(controlled?" · hostile on your report":
+                       c.data->dynamic_identity?" · check local clearance":" · maintain visual ID"),true);
     }
     void PilotCalls(Contact& s,std::map<std::string,Contact>& sky,ResolveContext& c,double h) {
         auto& crew=*s.crew;
@@ -135,6 +136,7 @@ private:
         const Vec3 point{1000.*std::round(fix.point.x/1000.),1000.*std::round(fix.point.y/1000.),
                          500.*std::round(fix.point.z/500.)};
         FlightCue cue{subject,s.key,point,fix.seen,fix.raid};
+        cue.confirmed=known && fix.identity.visualUntil>=t;
         if (orders_only_ && fix.velocity.HorizontalLength()>=25.) {
             const double certainty=std::string(fix.source)=="Radar"?.60:known?.45:.28;
             cue.course=command::ReportedCourse(fix.velocity,certainty);

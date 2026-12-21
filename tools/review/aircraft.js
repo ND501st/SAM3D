@@ -255,6 +255,27 @@ function pilotPanel(box,o,s,open){
       note.title=post[5];
     }else if(order&&order[4]==='Resume radar search'&&mode[1]===order[1])control.title+=' · '+order[5];
   }
+  // Each assessment belongs to the crew that made it. Never infer an ID
+  // from the objective roster, a future observation or another sortie.
+  const identity=recording.airIdentity.get(member.id)||[];
+  const recent=new Map();
+  for(let i=upper(identity,now)-1;i>=0&&identity[i][1]>=Math.max(start,now-18000);i--){
+    const row=identity[i],id=row[5].split(' · ')[0];
+    if(!recent.has(id))recent.set(id,row);
+  }
+  if(recent.size){
+    const items=[...recent.values()];
+    const cleared=items.filter(row=>row[5].endsWith(' · Cleared')).length;
+    const panel=airFold(box,'identity','Pilot ID · '+recent.size+(recent.size===1?' contact':' contacts')+' · '+cleared+' cleared',open);
+    panel.classList.add('airIdentity');
+    el('small',panel,'Last assessment per contact · weapon limits still apply');
+    for(const row of items){
+      const [id,label,...rest]=row[5].split(' · ');
+      const line=button(panel,label+' · '+pilotText(id)+' · '+clock(row[1]),()=>showEvent(row));
+      line.dataset.contact=id;
+      el('small',panel,rest.join(' · '));
+    }
+  }
   if(!e)return;
   const [headline,...lines]=e[5].split('\n');
   const state=headline.split(' · ')[0];
@@ -482,6 +503,7 @@ function indexAircraft(raw){
     }
   }
   raw.mountActions=new Map();
+  raw.airIdentity=new Map();raw.friendlyLoss=new Map();
   raw.flightAdvice=new Map();raw.controlReports=new Map();
   raw.airRadar=new Map();raw.airHandoffs=new Map();
   raw.airEmissions=new Map();raw.airDrops=new Map();raw.pilotStates=new Map();raw.airManoeuvres=new Map();raw.airStores=new Map();raw.airOrders=new Map();raw.airClearance=new Map();
@@ -491,6 +513,8 @@ function indexAircraft(raw){
       addTo(raw.controlReports,e[3],e);
     if(e[2]==='sorties'){
       if(/^raid\/\d+\/\d+$/.test(e[3])&&/ × \d+$/.test(e[4]))raw.airDepartures.set(e[3],e);
+      if(e[4]==='Friendly loss')raw.friendlyLoss.set(e[1]+'|'+e[5].split(' · ')[0],e);
+      if(e[4]==='Air identity')addTo(raw.airIdentity,e[3],e);
       if(e[4]==='Pilot state'||e[4]==='Pilot proposal')addTo(raw.pilotStates,e[3],e);
       if(e[4]==='Payload jettisoned'||e[4]==='Tanks jettisoned')addTo(raw.airDrops,e[3],e);
       if(e[4]==='Monitor'&&/Sighting only · maintain assigned course|No improved solution · retain assignment/.test(e[5]))

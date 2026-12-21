@@ -19,6 +19,7 @@ struct FlightCue {
     // Controller estimate carried by a copied warning, never a local fix.
     Vec3 course{};
     double motion=0.;
+    bool confirmed=false,controllerTrack=false;
     double Age(double h) const { return 3600.*(h-observed); }
     bool Valid(double h) const { return !subject.empty() && Age(h)>=-1.e-5 && Age(h)<=90.0001; }
     std::string Evidence() const {
@@ -114,6 +115,14 @@ public:
     using Nodes=std::map<std::string,VoiceStation>;
     Nodes nodes;
     bool selective=false;
+    // Tactical corroboration is per addressed flight AND subject. Navigation
+    // still chooses a single cue. Never extend the observation time on receipt.
+    std::map<std::pair<std::string,std::string>,FlightCue> confirmations;
+    void Remember(const std::string& to,const FlightCue& cue) {
+        if (cue.relief || cue.trail || (!cue.controllerTrack && !cue.confirmed)) return;
+        auto& old=confirmations[{to,cue.subject}];
+        if (cue.observed>old.observed) old=cue;
+    }
 private:
     std::map<std::string,command::SectorReport> control_,observations_;
     std::map<std::string,double> warned_;
@@ -177,6 +186,8 @@ public:
     template<class Roll,class Log>
     void Deliver(int tick,double h,Roll roll,Log log) {
         copied.clear();relief.clear();
+        for (auto it=confirmations.begin();it!=confirmations.end();)
+            if (it->second.Age(h)>45.) it=confirmations.erase(it);else ++it;
         for (auto it=next_.begin();it!=next_.end();) {
             if (it->second<=tick) it=next_.erase(it);else ++it;
         }
@@ -248,9 +259,11 @@ public:
                 if (!report.subject.empty() && !Brief(to,rx,report,h,cue)) continue;
                 if ((cue.point-rx.point).Length()>80000. || !send(to,rx,title)) continue;
                 cue.local=cue.visual=cue.identified=false;
+                cue.controllerTrack=!report.subject.empty() && VectorPolicy::Quality(report,h)>=.14;
                 cue.source=std::string(title)+" · "+tx+(!item.pilotFlight.empty()?" via "+item.from:"");
                 auto& p=cue.point;
                 p={1000.*std::round(p.x/1000.),1000.*std::round(p.y/1000.),500.*std::round(p.z/500.)};
+                Remember(to,cue);
                 (cue.relief?relief:copied)[to].Consider(cue,rx.point,h,{});
             }
             if (relayed || origin.reach>0.) continue;

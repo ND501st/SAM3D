@@ -11,6 +11,7 @@ private:
         std::vector<PilotBid> options;
         for (const auto& item:crew.tracks) {
             const auto& fix=item.second;
+            if (fix.identity.label==AirLabel::Friendly) continue;
             const double age=(h-fix.seen)*3600.;
             if (item.first==crew.downContact && fix.seen<=crew.dropBefore) continue;
             if (fix.seen<0. || age<0. || age>=18.-1.e-6) continue;

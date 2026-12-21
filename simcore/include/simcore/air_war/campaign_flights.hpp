@@ -5,6 +5,7 @@
 #include "simcore/air_war/flight_picture.hpp"
 #include "simcore/air_war/silent_intercept.hpp"
 #include "simcore/air_war/pilot_intent.hpp"
+#include "simcore/air_war/air_identity.hpp"
 #include <tuple>
 #include "simcore/air_war/combat_motion.hpp"
 #include "simcore/air_war/unit_moves.hpp"

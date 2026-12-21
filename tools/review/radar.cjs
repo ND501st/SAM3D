@@ -26,6 +26,10 @@ const {pathToFileURL}=require('node:url');
          if(hold())throw Error('Controller knowledge leaked into staff view');
          changeView('');
        }
+       if(recording.fingerprint==='57400476'){
+         seek(12483085,true);inspect('raid/22/2/member/1',null,false);drawMap();
+         if($('summary').querySelector('.airIdentity'))throw Error('Invented legacy identity');
+       }
        if(run.startsWith('tactical-')){
          const station=recording.observers.get(selected);
          const origin=selected;
@@ -108,6 +112,20 @@ const {pathToFileURL}=require('node:url');
            if(!label()||recording.vectorOrders.get(advice[3])?.includes(advice))throw Error('Advisory mixed with order');
            changeView('own');
            if(label())throw Error('Objective pilot note leaked');
+           changeView('');
+         }
+         const identity=log.events.find(e=>e[4]==='Air identity'&&e[3].startsWith('tail/'));
+         if(identity){
+           const card=()=>$('summary').querySelector('.airIdentity')?.textContent;
+           seek(identity[1],true);inspect(identity[3],null,false);drawMap();
+           const before=card();
+           if(!before?.includes(identity[5].split(' · ')[1]))throw Error('Missing pilot ID');
+           seek(identity[1]-1,true);drawMap();
+           if(card())throw Error('Future identity');
+           seek(identity[1],true);drawMap();
+           if(card()!==before)throw Error('Identity changed on scrub');
+           changeView('own');
+           if(card())throw Error('Objective ID leaked');
            changeView('');
          }
          const search=log.events.find(e=>e[4]==='Pilot · Contact lost'&&e[3].startsWith('tail/'));

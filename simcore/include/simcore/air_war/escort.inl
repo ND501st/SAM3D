@@ -252,6 +252,7 @@ private:
             };
             for (const auto& pair:crew.tracks) {
                 const auto& fix=pair.second;
+                if (fix.identity.label==AirLabel::Friendly) continue;
                 if (fix.seen<0. || h<fix.seen || (h-fix.seen)*3600.>30.) continue;
                 if (Dist2d(fix.point,centre)<55000.) ++threats;
                 consider(pair.first,fix.point,fix.velocity,(h-fix.seen)*3600.);

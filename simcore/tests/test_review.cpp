@@ -15,6 +15,63 @@ using namespace simcore;
 using namespace simcore::airwar;
 const std::string data = SIMCORE_DATA_DIR;
 
+SC_TEST("identity: copied control reports survive an unrelated navigation choice") {
+    FlightVoice net;
+    FlightCue cue{"tail/1","post",{},.01};
+    net.Remember("flight",cue);
+    SC_EXPECT(net.confirmations.empty());
+    cue.controllerTrack=true;
+    net.Remember("flight",cue);
+    cue.observed=0.;
+    net.Remember("flight",cue);
+    cue.subject="tail/2";
+    net.Remember("flight",cue);
+    SC_EXPECT(net.confirmations.size()==2);
+    SC_EXPECT(net.confirmations.at(std::make_pair("flight","tail/1")).observed==.01);
+    SC_EXPECT(net.confirmations.count(std::make_pair("other","tail/1"))==0);
+}
+
+SC_TEST("identity: independent evidence and controller rules differ across the five sides") {
+    AirIdentity id;
+    using L=AirLabel;
+    SC_EXPECT(id.Decide("nato",0.,false,false,false,false,false)==L::Unknown);
+    id.Observe(0.,true,false,false,false,.7,.9,.9);
+    SC_EXPECT(id.Decide("nato",0.,false,false,false,false,false)==L::Bogey);
+    id.Observe(2.,true,false,false,false,.7,.9,.9);
+    id.Observe(4.,true,false,false,false,.7,.9,.9);
+    SC_EXPECT(id.Decide("nato",4.,false,false,false,false,false)==L::Suspect);
+    SC_EXPECT(id.Decide("nato",4.,true,false,false,false,false)==L::Hostile);
+    SC_EXPECT(id.Decide("nato",4.,true,false,false,false,true)==L::Bandit);
+    for (const auto side:{"warsaw_pact","ours"}) {
+        SC_EXPECT(id.Decide(side,4.,true,true,false,false,false)==L::Bandit);
+        SC_EXPECT(id.Decide(side,4.,false,false,true,false,false)==L::Hostile);
+    }
+    for (const auto side:{"neutral","rebels"}) {
+        SC_EXPECT(id.Decide(side,4.,true,true,true,false,false)==L::Bandit);
+        SC_EXPECT(id.Decide(side,4.,false,false,false,true,false)==L::Hostile);
+    }
+    SC_EXPECT(id.Decide("nato",24.,true,true,true,false,false)==L::Unknown);
+    id.Observe(40.,true,false,false,false,.7,.9,.9);
+    SC_EXPECT(id.Decide("nato",40.,true,false,false,false,false)==L::Suspect);
+}
+
+SC_TEST("identity: mistaken friend, positive reply veto, false friendly and correction") {
+    using L=AirLabel;
+    for (const auto side:{"nato","warsaw_pact","neutral","rebels","ours"}) {
+        AirIdentity contact;
+        contact.Observe(0.,false,true,true,true,.6,.01,.001);
+        SC_EXPECT(contact.Decide(side,0.,false,false,false,false,true)==L::Hostile);
+        contact.Observe(2.,false,true,true,true,.6,.99,.99);
+        SC_EXPECT(contact.Decide(side,2.,false,false,false,false,true)==L::Hostile);
+        contact.Observe(34.,false,true,true,true,.6,.99,.001);
+        SC_EXPECT(contact.Decide(side,34.,true,true,true,true,false)==L::Friendly);
+        contact.Observe(70.,false,true,false,true,.6,.99,.001);
+        SC_EXPECT(contact.Decide(side,70.,true,true,true,false,false)==L::Friendly);
+        contact.Observe(105.,false,true,false,true,.6,.99,.99);
+        SC_EXPECT(contact.Decide(side,105.,false,false,false,false,false)==L::Hostile);
+    }
+}
+
 SC_TEST("silent intercept needs credible support and reopens before local acquisition") {
     InterceptChoice x;
     x.eligible=true;x.skill=.85;x.search_m=20000.;
