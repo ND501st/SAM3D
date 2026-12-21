@@ -35,6 +35,9 @@ private:
         std::string tacticTarget,tacticName;
         double reconsider=-1.;
         bool spentReach=false,quiet=false;
+        SilentIntercept emissions;
+        bool RadarOff() const {return quiet || emissions.holding;}
+        bool SilentAt(double h) const {return emissions.OffAt(h,quiet);}
         int side=1;
         SortieFuel fuel;
         bool reserve=false,winchester=false,hadMissiles=false;
@@ -206,7 +209,7 @@ private:
             const auto& s=entry.second;
             if (s.dead || s.uncrewed || s.pos.z<50.) continue;
             auto sets=d.sensors.Of(s.fit,SensorKind::Radar,d.theatre.year,s.Own());
-            if (!s.crew->quiet && !sets.empty()) transmit.emplace(s.key,sets.front());
+            if (!s.crew->RadarOff() && !sets.empty()) transmit.emplace(s.key,sets.front());
         }
         for (auto& entry:sky) {
             auto& s=entry.second;
@@ -359,7 +362,7 @@ private:
             if (crew.hadMissiles || crew.ammo.gun_s>0.) Stores(s,load,h,c.review);
         }
         const auto radars=d.sensors.Of(s.fit,SensorKind::Radar,d.theatre.year,s.Own());
-        const auto* radar=radars.empty() || crew.quiet?nullptr:radars.front();
+        const auto* radar=radars.empty() || crew.RadarOff()?nullptr:radars.front();
         const auto optics=d.sensors.Of(s.type,SensorKind::OpticalAid,d.theatre.year,s.Own());
         const auto ir=d.sensors.Of(s.type,SensorKind::Irst,d.theatre.year,s.Own());
         Contact* best=nullptr;
@@ -579,6 +582,7 @@ public:
     #include "pilot_orders.inl"
     #include "pilot_radio.inl"
     #include "pilot_smoke.inl"
+    #include "pilot_emissions.inl"
 public:
     bool RoundsInFlight() const { return !surface_.empty() || !rounds_.empty() || !panels_.empty() || desks_.Pending(); }
     template<class Airborne>
@@ -748,6 +752,10 @@ public:
             if (!it->second.crew) it=sky.erase(it); else ++it;
         }
         if (d.pilot_mode==2) WitnessLosses(sky,c,h);
+        if (discipline_) for (auto& item:sky) {
+            auto& s=item.second;
+            if (!s.dead && !s.uncrewed) Emissions(s,c,h);
+        }
         Listen(sky,c,h);
         breaks_.clear();
         for (auto& item:sky) {

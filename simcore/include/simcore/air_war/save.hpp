@@ -575,6 +575,7 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
     Put(root, "sector_reports", Num(c.Data().sector_reports ? 1 : 0));
     Put(root, "national_picture", Num(c.Data().national_picture ? 1 : 0));
     Put(root, "corroborate_sightings", Num(c.Data().corroborate_sightings ? 1 : 0));
+    Put(root, "silent_intercepts", Num(c.Data().silent_intercepts ? 1 : 0));
     Put(root, "continuous_duty", Num(c.Data().continuous_duty ? 1 : 0));
     Put(root, "air_front_mode", Num(c.Data().tuning.Get("air_front.mode")));
     Put(root, "ground_mode", Num(c.Data().tuning.Get("ground.mode")));
@@ -976,6 +977,7 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
     data.sector_reports = r.Number(root, "sector_reports", 0.) > 0.;
     data.national_picture = r.Number(root, "national_picture", 0.) > 0.;
     data.corroborate_sightings = r.Number(root, "corroborate_sightings", 0.) > 0.;
+    data.silent_intercepts = r.Number(root, "silent_intercepts", 0.) > 0.;
     data.continuous_duty = r.Number(root, "continuous_duty", 0.) > 0.;
     data.tuning.values["air_front.mode"] = air_front_mode;
     data.tuning.values["ground.mode"] = ground_mode;

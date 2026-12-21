@@ -94,6 +94,22 @@ const {pathToFileURL}=require('node:url');
            if(!$('summary').querySelector('.readiness')?.textContent.includes(choice[5]))
              throw Error('Missing fighter decision '+choice[3]);
          }
+         if(recording.airEmissions?.size){
+           const pair=[...recording.airEmissions.values()].find(series=>series[0][4]==='Silent intercept'&&
+             series[1]?.[4]==='Resume radar search'&&series[1][1]-series[0][1]>2000);
+           if(!pair)throw Error('No completed silent approach');
+           const [start,end]=pair;
+           const mode=()=>$('summary').querySelector('.emissionMode')?.textContent;
+           seek(start[1]+1000,true);inspect(start[3],null,false);drawMap();
+           if(!mode()?.includes('Radar standby'))throw Error('No standby indicator '+start[3]);
+           seek(start[1]-1,true);
+           if(mode()?.includes('Radar standby'))throw Error('Future silent intercept leaked');
+           seek(end[1],true);
+           if(!mode()?.includes('Radar search'))throw Error('Missing return to search');
+           changeView('own');
+           if(mode())throw Error('Objective radar intent in faction view');
+           changeView('');
+         }
          if(recording.pilotStates?.size){
            const drones=[...recording.objects.values()].filter(o=>o.slot&&o.name.endsWith(' · bqm74'));
            for(const drone of drones){

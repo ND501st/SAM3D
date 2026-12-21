@@ -90,6 +90,8 @@ private:
         const bool busy=mind.committed || mind.state==PilotState::Evasive;
         const bool status=crew.handoff.Due(t,busy);
         const bool firing=!crew.launch.empty();
+        // Weapons, warnings, losses and a real handoff take priority over silence.
+        if (crew.emissions.listen_only && !firing && !status) return;
         const auto& subject=firing?crew.launchTarget:mind.attention.current.subject;
         const auto it=crew.tracks.find(subject);
         const bool current=!subject.empty() && it!=crew.tracks.end() && it->second.seen>=0. && (h-it->second.seen)*3600.<=4.01;

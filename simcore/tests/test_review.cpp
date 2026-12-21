@@ -15,6 +15,60 @@ using namespace simcore;
 using namespace simcore::airwar;
 const std::string data = SIMCORE_DATA_DIR;
 
+SC_TEST("silent intercept needs credible support and reopens before local acquisition") {
+    InterceptChoice x;
+    x.eligible=true;x.skill=.85;x.search_m=20000.;
+    InterceptCue cue;
+    auto& r=cue.report;
+    r.subject="raid/2/1/member/1";r.pos.x=45000.;r.sigma=1800.;
+    SilentIntercept pilot;
+    SC_EXPECT(!pilot.Update(0.,{},cue,x,0.,0.) && !pilot.holding);
+    r.controller="sector";r.friendly=true;
+    SC_EXPECT(!pilot.Update(0.,{},cue,x,0.,0.));
+    r.friendly=false;r.sigma=8000.;
+    SC_EXPECT(!pilot.Update(0.,{},cue,x,0.,0.));
+    r.sigma=1800.;cue.linked=true;
+    SC_EXPECT(pilot.Update(0.,{},cue,x,0.,1.) && pilot.holding && pilot.listen_only);
+    r.subject="raid/2/1/member/2";r.observed=2./3600.;
+    SC_EXPECT(!pilot.Update(2./3600.,{},cue,x,1.,1.) && pilot.holding);
+    SC_EXPECT(pilot.Update(4./3600.,{30000.,0.,0.},cue,x,0.,1.) && !pilot.holding && !pilot.listen_only);
+    r.observed=6./3600.;
+    SC_EXPECT(!pilot.Update(r.observed,{},cue,x,0.,0.) && !pilot.holding);
+}
+
+SC_TEST("silent intercept breaks on stale control, danger, guidance, contact or reassignment") {
+    for (int scenario=0;scenario<7;++scenario) {
+        SilentIntercept pilot;
+        InterceptChoice x;
+        x.eligible=true;x.search_m=40000.;
+        InterceptCue cue;
+        auto& r=cue.report;
+        r.controller="awacs";r.subject="tail/3";r.pos.x=62000.;r.sigma=1000.;cue.airborne=true;
+        SC_EXPECT(pilot.Update(0.,{},cue,x,0.,1.) && pilot.holding && !pilot.listen_only);
+        const double h=(scenario==0?62.:2.)/3600.;
+        x.alarm=scenario==1;x.guiding=scenario==2;x.local=scenario==3;
+        if (scenario==4) r.subject="tail/4";
+        if (scenario==5) x.eligible=false;
+        if (scenario==6) r.observed=h+1./3600.;
+        SC_EXPECT(pilot.Update(h,{},cue,x,0.,0.) && !pilot.holding);
+    }
+}
+
+SC_TEST("silent intercept records past transmitter state and does not reroll a declined approach") {
+    SilentIntercept pilot;
+    InterceptChoice x;
+    x.eligible=true;x.search_m=20000.;
+    InterceptCue cue;
+    auto& r=cue.report;
+    r.controller="gci";r.subject="tail/7";r.pos.x=55000.;r.sigma=1200.;
+    SC_EXPECT(!pilot.Update(0.,{},cue,x,1.,0.));
+    SC_EXPECT(!pilot.Update(2./3600.,{},cue,x,0.,0.) && !pilot.holding);
+    pilot.Record(0.,false);pilot.Record(4./3600.,true);pilot.Record(20./3600.,false);
+    SC_EXPECT(!pilot.OffAt(3./3600.,true) && pilot.OffAt(5./3600.,false) && !pilot.OffAt(20./3600.,true));
+    r.observed=61./3600.;
+    SC_EXPECT(pilot.Update(r.observed,{},cue,x,0.,0.) && pilot.holding && pilot.listen_only);
+}
+
 SC_TEST("air command keeps flights distinct, waits for both receipts and loses failed desks") {
     command::AirPicture net;
     command::AirPlot p;

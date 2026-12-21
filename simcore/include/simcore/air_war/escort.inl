@@ -110,7 +110,8 @@ private:
             -Dot(velocity.Normalized(),line.Normalized())>=.45) {
             crew.tactic=ApproachChoice::Direct;return;
         }
-        crew.quiet=crew.tactic==ApproachChoice::Offset && !crew.warned && range>11000.;
+        crew.quiet=crew.tactic==ApproachChoice::Offset && !crew.warned && range>11000. &&
+            (!discipline_ || crew.emissions.subject.empty() || h>=crew.emissions.retry);
         crew.offsetActive=true;
         crew.tacticVector=ApproachVector(crew.tactic,line,crew.side);
         crew.tacticName=std::string(crew.tactic==ApproachChoice::Support?"Stand off · short-range only":

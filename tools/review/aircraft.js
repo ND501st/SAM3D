@@ -218,6 +218,17 @@ function pilotPanel(box,o,s,open){
   if(!isOn('log/sorties')||knownView()||!airborne(o,s))return;
   const member=log.objects.get(s.leadId)||o;
   const e=pilotAt(member);
+  const changes=recording.airEmissions?.get(member.id);
+  const mode=changes?.[upper(changes,now)-1];
+  if(mode&&mode[1]>=(sortieRow(member)?.[1]??-Infinity)&&
+      (mode[4]==='Silent intercept'||now-mode[1]<=30000)){
+    const label=mode[4]==='Silent intercept'?
+      'Radar standby · '+(mode[5].includes('routine radio silent')?'routine radio silent':'voice available'):
+      'Radar search · '+mode[5];
+    const control=button(box,clock(mode[1])+' · '+label,()=>showEvent(mode));
+    control.classList.add('emissionMode');
+    control.title=mode[5];
+  }
   if(!e)return;
   const [headline,...lines]=e[5].split('\n');
   const state=headline.split(' · ')[0];
@@ -437,12 +448,13 @@ function indexAircraft(raw){
     }
   }
   raw.mountActions=new Map();
-  raw.airDrops=new Map();raw.pilotStates=new Map();raw.airManoeuvres=new Map();raw.airStores=new Map();raw.airOrders=new Map();raw.airClearance=new Map();
+  raw.airEmissions=new Map();raw.airDrops=new Map();raw.pilotStates=new Map();raw.airManoeuvres=new Map();raw.airStores=new Map();raw.airOrders=new Map();raw.airClearance=new Map();
   for(const e of raw.events){
     if(e[2]==='sorties'){
       if(/^raid\/\d+\/\d+$/.test(e[3])&&/ × \d+$/.test(e[4]))raw.airDepartures.set(e[3],e);
       if(e[4]==='Pilot state'||e[4]==='Pilot proposal')addTo(raw.pilotStates,e[3],e);
       if(e[4]==='Payload jettisoned'||e[4]==='Tanks jettisoned')addTo(raw.airDrops,e[3],e);
+      if(e[4]==='Silent intercept'||e[4]==='Resume radar search')addTo(raw.airEmissions,e[3],e);
       if(e[4]==='Fighter manoeuvre')addTo(raw.airManoeuvres,e[3],e);
       if(e[4]==='Air weapons remaining')addTo(raw.airStores,e[3],e);
       if(['Screen package','End screen','Accept escort relief','Request escort relief','Return to base'].includes(e[4]))addTo(raw.airOrders,e[3],e);

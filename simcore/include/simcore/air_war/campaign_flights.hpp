@@ -3,6 +3,7 @@
 #pragma once
 #include "simcore/air_war/resolve.hpp"
 #include "simcore/air_war/flight_picture.hpp"
+#include "simcore/air_war/silent_intercept.hpp"
 #include "simcore/air_war/pilot_intent.hpp"
 #include <tuple>
 #include "simcore/air_war/combat_motion.hpp"
@@ -200,6 +201,7 @@ class CampaignFlights {
         }
         PursuitFix pursuit;
         FlightCue best;
+        InterceptCue vector_cue;
         std::string decision;
         double dodge_until=-1.;
         Vec3 dodge{};
@@ -241,7 +243,7 @@ class CampaignFlights {
         if (InHome(offset)) f.goal=offset;
     }
     command::SectorBoard board_;
-    bool reporting_=false;
+    bool reporting_=false,discipline_=false;
     command::AirPicture desks_;
     std::map<int,double> next_call_;
     bool network_=false;
@@ -320,9 +322,10 @@ class CampaignFlights {
         HomeVector(home_map_.get(),r,h,goal);
         return goal;
     }
-    void Link(double h,std::size_t i,const Airframe& a,const Flight& f,const Plot& r,bool first,ReviewObserver* sink) {
-        if (!network_ || !sink) return;
+    void Link(double h,std::size_t i,const Airframe& a,Flight& f,const Plot& r,bool first,ReviewObserver* sink) {
         const bool link=a.type=="mig23ml" && !r.manual;
+        if (discipline_ && network_) f.vector_cue={r,link,false};
+        if (!network_ || !sink) return;
         const auto tail=Tail(i);
         sink->SectorContact(h,r,tail,"Vector received");
         const auto goal=VectorPoint(r,f.pos,h,a);
@@ -333,7 +336,7 @@ class CampaignFlights {
         next_call_[r.raid]=h+120./3600.;
         Call(sink,h,r.controller,r.post,tail,f.pos,link?"Command link · vector":"Voice · vector",
              Track(r)+" · plot "+std::to_string(std::lround((h-r.observed)*3600.))+" s old");
-        if (first) Call(sink,h,tail,f.pos,r.controller,r.post,"Flight lead · readback",
+        if (first && !(discipline_ && link)) Call(sink,h,tail,f.pos,r.controller,r.post,"Flight lead · readback",
                         "Group "+std::to_string(r.raid)+" · vector received");
     }
     std::map<int,Plot> plots_;
@@ -903,7 +906,7 @@ public:
                 skill=.5*(doctrine+officer.Effective(officer.def.skills.airmanship));
             }
             const auto leadPilot=crews_.find(id+"/member/"+std::to_string(fl.ActingLead()));
-            const bool radiating=leadPilot==crews_.end() || !leadPilot->second.quiet;
+            const auto* leadCrew=leadPilot==crews_.end()?nullptr:&leadPilot->second;
             const bool escort=fl.role==FlightRole::Escort || fl.role==FlightRole::Cap || fl.role==FlightRole::Sweep;
             const auto sets=d.sensors.Of(fl.aircraft,SensorKind::Radar,d.theatre.year,false);
             const auto nose=fl.route[run.next_leg[fi]+1].pos-at;
@@ -939,7 +942,7 @@ public:
                     const auto sample=back?key+"/"+std::to_string(back):key;
                     const double weight=back?.32:1.;
                     const bool visual=glimpse>0. && Draw("eye/"+sample)<weight*glimpse*(.4+.55*skill)*(ahead?1.:.55);
-                    const bool radar=radiating && range<reach && (fl.aircraft=="mig21mf"?InSearchSector(fl.aircraft,heading,delta):ahead)
+                    const bool radar=(!leadCrew || !leadCrew->SilentAt(when)) && range<reach && (fl.aircraft=="mig21mf"?InSearchSector(fl.aircraft,heading,delta):ahead)
                         && Draw("set/"+sample)<weight*(.45+.5*skill)*(1.-.6*range/reach);
                     const bool trail=!back && possible && Draw("trail/"+sample)<skill*.65;
                     if (!visual && !radar && (!trail || !sight.subject.empty())) continue;
@@ -954,7 +957,8 @@ public:
                 best.Consider(sight,at,h,previous);
             }
             const auto& radio=d.faction.radio;
-            const bool silent=!escort && (best.point-at).Length()>9000. && Draw("silence/"+id)<radio.discipline;
+            const bool silent=(leadCrew && leadCrew->emissions.listen_only) ||
+                (!escort && (best.point-at).Length()>9000. && Draw("silence/"+id)<radio.discipline);
             // React follows Advance, which has already incremented tick_.
             // Timestamp both sides by the observation clock.
             if (!silent && best.Valid(h)) voice_.Report(static_cast<int>(std::lround(h*3600./step)),id,best);
@@ -1104,7 +1108,7 @@ public:
             const bool eye=glimpse>0. && Draw("look/"+key+suffix)<weight*glimpse*(.35+.6*skill)*(forward?1.:focused?.85:.58);
             const double reach=delta.z < -300.? (f.clutter>0.?f.clutter:.5*f.radar_range):f.radar_range;
             const auto observer=crews_.find(Tail(i));
-            const bool hit=(observer==crews_.end() || !observer->second.quiet) && range<reach && InSearchSector(f.combat_fit,f.direction,delta) &&
+            const bool hit=(observer==crews_.end() || !observer->second.SilentAt(when)) && range<reach && InSearchSector(f.combat_fit,f.direction,delta) &&
                 Draw("scan/"+key+suffix)<weight*(.45+.5*skill)*(1.-.6*range/reach);
             if (!eye && !hit) {
                 if (!back && !visual && !radar && point.z>7500. && range<30000.*visibility_ &&
@@ -1159,7 +1163,9 @@ public:
     void Decide(Flight& f,const Airframe& a,std::size_t i,double h,ReviewObserver* sink) {
         const auto self=Tail(i);
         auto& cue=f.best;
-        if (cue.Valid(h)) voice_.Report(tick_,self,cue);
+        const auto pilot=crews_.find(self);
+        if (cue.Valid(h) && (pilot==crews_.end() || !pilot->second.emissions.listen_only))
+            voice_.Report(tick_,self,cue);
         const auto heard=voice_.copied.find(self);
         if (heard!=voice_.copied.end()) cue.Consider(heard->second,f.pos,h,f.pursuit.subject);
         if (!cue.Valid(h)) {f.decision.clear();return;}
@@ -1453,6 +1459,7 @@ public:
         if (!rear.On() || NextScan()>until+1e-11) return;
         home_map_=d.fighter_coordination?d.country:nullptr;
         perception_=d.sector_reports && d.field_perception;
+        discipline_=d.silent_intercepts && d.pilot_mode==2 && d.recurrent_air && perception_;
         desks_.Corroboration(d.corroborate_sightings);
         reporting_=perception_ && d.national_picture && d.theatre.IndexOf("nad_central_cp")>=0;
         reactive_=perception_ && d.reactive_flights;
