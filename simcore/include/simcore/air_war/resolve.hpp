@@ -84,7 +84,8 @@ struct ReviewObserver {
     virtual void Weapons(const Package& p, std::size_t flight, const ObjectState& site, double h, int rounds, bool incoming,
                          const Vec3& aircraft, const std::string& weapon,std::size_t receiver=FireUnit::none) = 0;
     virtual void Wounded(const Package&, std::size_t, int, double, const Vec3&, const std::string&) {}
-    virtual void AirGround(const Package&, std::size_t, double, int, const Vec3&, const Vec3&) {}
+    virtual void DeliveryEvent(const Package&,std::size_t,int,double,const Vec3&,const std::string&,const std::string&) {}
+    virtual void AirGround(const Package&, std::size_t, int, double, int, const Vec3&, const Vec3&) {}
     virtual void Intercept(const Package& p, const RearServices& rear, const ScrambleOffer& offer, const AbstractFightResult& fight, const Vec3& at, double h) = 0;
     virtual void Strike(const Package&, std::size_t, const ObjectState&, double, const std::string&, double) = 0;
     virtual void Jam(const Package&, const ObjectState&, double, const RadarInterference&) = 0;
@@ -285,6 +286,7 @@ struct PendingImpact {
     int radar = -1;
     std::size_t receiver = FireUnit::none;
     std::shared_ptr<CampaignSeeker> seeker{};
+    int member = 0;
 };
 
 // Campaign averages in m/s, not a local missile guidance model.
@@ -296,9 +298,13 @@ inline double StoreSpeed(const std::string& weapon) {
 }
 
 struct PackageRun {
+    // Independent release checks on the same clock as movement and impacts.
+    struct Pass { double time,end; std::size_t flight; int slot; };
+    std::vector<Pass> passes;
     std::vector<PendingImpact> impacts;
     double Next(const Package& p) const {
         double t = 1e30;
+        for (const auto& pass : passes) t = std::min(t,pass.time);
         for (const auto& hit : impacts) t = std::min(t, hit.time);
         for (auto fi : order) if (!FlightDone(p, fi)) t = std::min(t, p.flights[fi].route[next_leg[fi]+1].t_h);
         return t;
@@ -339,7 +345,7 @@ struct PackageRun {
     Rng& R() { return ext != nullptr ? *ext : rng; }
     bool FlightDone(const Package& p, std::size_t fi) const { return next_leg[fi] + 1 >= p.flights[fi].route.size(); }
     bool Done(const Package& p) const {
-        if (!impacts.empty()) return false;
+        if (!impacts.empty() || !passes.empty()) return false;
         for (std::size_t fi = 0; fi < p.flights.size() && fi < next_leg.size(); ++fi) {
             if (!FlightDone(p, fi)) return false;
         }
@@ -526,7 +532,8 @@ public:
             Flight& fl = p.flights[fi];
             if (const auto* type = d.faction.Aircraft(fl.aircraft))
                 fl.slot_table = d.faction.FormationsFor(FormationClassOf(type->helicopter, fl.role));
-            run.arms_left[fi] = fl.arms;
+            fl.IssueStores();
+            run.arms_left[fi] = fl.AvailableArms();
             if (d.faction.Aircraft(fl.aircraft) == nullptr || fl.count <= 0) run.next_leg[fi] = fl.route.empty() ? 0 : fl.route.size() - 1;
         }
         run.begun = true;
@@ -551,6 +558,15 @@ public:
             }
             auto next = std::min_element(run.impacts.begin(), run.impacts.end(),
                 [](const auto& x, const auto& y) { return x.time < y.time; });
+            auto check=std::min_element(run.passes.begin(),run.passes.end(),
+                [](const auto& x,const auto& y){return x.time<y.time;});
+            if (check!=run.passes.end() && check->time<=t_h && (best<0 || check->time<=best_t) &&
+                (next==run.impacts.end() || check->time<next->time)) {
+                const auto pass=*check;
+                run.passes.erase(check);
+                CheckPass(p,pass);
+                continue;
+            }
             if (next != run.impacts.end() && next->time <= t_h && (best < 0 || next->time <= best_t)) {
                 auto hit = *next;
                 run.impacts.erase(next);
@@ -561,7 +577,7 @@ public:
                     run.out.last_target_impact_h = hit.time;
                     const auto current = fl.aim_pos;
                     fl.aim_pos = hit.aim;
-                    Deliver(p, fl, hit.flight, *a, hit.count, run.airmanship, run.out, hit.time, {}, true);
+                    Deliver(p, fl, hit.flight, *a, hit.count, run.airmanship, run.out, hit.time, {}, hit.member, true);
                     fl.aim_pos = current;
                 } else {
                     const auto j = static_cast<std::size_t>(hit.radar);
@@ -679,7 +695,7 @@ private:
         Flight& fl = p.flights[fi];
         run_->next_leg[fi] = fl.route.empty() ? 0 : fl.route.size() - 1;
         const AircraftType* a = c_->data->faction.Aircraft(fl.aircraft);
-        if (a != nullptr && fl.role == FlightRole::Recce && !fl.released && fl.release_index < 0 && fl.lost < fl.count && (!c_->data->adaptive_tasking || !fl.aborted)) Photograph(p, fi, *a, run_->out.recce_seen, fl.route.empty() ? p.tot_h : fl.route.back().t_h);
+        if (a != nullptr && fl.role == FlightRole::Recce && !fl.breakOff && !fl.released && fl.release_index < 0 && fl.lost < fl.count && (!c_->data->adaptive_tasking || !fl.aborted)) Photograph(p, fi, *a, run_->out.recce_seen, fl.route.empty() ? p.tot_h : fl.route.back().t_h);
         // What it photographed at its release point reaches its staff only if it is home (roadmap 16.1).
         if (fi < run_->photos.size() && !run_->photos[fi].empty()) {
             std::vector<std::string>& photos = run_->photos[fi];
@@ -818,6 +834,7 @@ private:
         }
         const bool main = fl.role == FlightRole::Strike || fl.role == FlightRole::Dead || fl.role == FlightRole::Helicopter;
         int& arms_left = run.arms_left[oi];
+        arms_left=fl.AvailableArms();
         const RoutePoint& r0 = fl.route[si];
         const RoutePoint& r1 = fl.route[si + 1];
         const bool before_release = fl.release_index < 0 || static_cast<int>(si) < fl.release_index;
@@ -931,17 +948,24 @@ private:
                     out.AddEmission(source, chord / std::max(50.0, a->cruise_mps) + 30.0);
                     if (arms_left > 0 && (fl.role == FlightRole::Sead || fl.role == FlightRole::Hunter)) {
                         const double dist = arm_dist >= 0.0 ? arm_dist : SegmentDistance2d(st.pos, p0, p1);
-                        if ((eq.Detailed()?SegmentDistance2d(origin,p0,p1):dist) <= a->arm_range_m) {
-                            const int shots = std::min(arms_left, 2);
-                            arms_left -= shots;
-                            out.arms_fired += shots;
-                            const Vec3 launch{r1.pos.x, r1.pos.y, r1.agl_m};
-                            if (legacy_) {
-                                FireArms(fl, *a, def, st, shots, out, run.suppressed[oj],emitter);
-                            } else {
-                                const double impact = r1.t_h + FlightHours(launch, origin, 600.0);
-                                run.impacts.push_back({impact, oi, shots, origin, static_cast<int>(oj),emitter});
-                                if (c.review) c.review->Weapons(p, oi, st, r1.t_h, shots, true, launch, a->ArmEm(c.data->theatre.year),emitter);
+                        const double separation=eq.Detailed()?SegmentDistance2d(origin,p0,p1):dist;
+                        double minimum=0.;
+                        const double reach=d.ArmReach(*a,.5*(r0.agl_m+r1.agl_m),&minimum);
+                        if (separation>=minimum && separation<=reach) {
+                            int shots=0;
+                            for (int slot=1;slot<=fl.count && shots<2;++slot)
+                                if (fl.CanSuppress(slot,fl.aim_key==st.id,true) && fl.SpendArm(slot)) ++shots;
+                            arms_left=fl.AvailableArms();
+                            if (shots) {
+                                out.arms_fired += shots;
+                                const Vec3 launch{r1.pos.x, r1.pos.y, r1.agl_m};
+                                if (legacy_) {
+                                    FireArms(fl, *a, def, st, shots, out, run.suppressed[oj],emitter);
+                                } else {
+                                    const double impact = r1.t_h + FlightHours(launch, origin, 600.0);
+                                    run.impacts.push_back({impact, oi, shots, origin, static_cast<int>(oj),emitter});
+                                    if (c.review) c.review->Weapons(p, oi, st, r1.t_h, shots, true, launch, a->ArmEm(c.data->theatre.year),emitter);
+                                }
                             }
                         }
                     }
@@ -1053,27 +1077,63 @@ private:
         }
         // Weapons at the release point.
         const bool jettisoned = oi < run.fight_jettisoned.size() && run.fight_jettisoned[oi];
-        if (static_cast<int>(si + 1) == fl.release_index && alive > 0 && !fl.aborted && !fl.released && !jettisoned) {
-            if (main || fl.role == FlightRole::Missile) {
-                // Keep the group clock, but count only aircraft reaching their own release slot.
-                int present=alive;
-                Vec3 release{r1.pos.x,r1.pos.y,r1.agl_m};
-                if (!fl.flown.empty()) {
-                    present=0;
+        if (!fl.breakOff && static_cast<int>(si + 1) == fl.release_index && alive > 0 && !fl.aborted && !fl.released && !jettisoned) {
+            if (main || fl.role == FlightRole::Missile || (fl.role==FlightRole::Hunter && fl.weapons>0)) {
+                // A flown strike reaches the planned time, then each survivor
+                // finishes its own approach. No member borrows the lead's position.
+                if (!fl.flown.empty() && fl.weapons>0 && p.kind!=MissionKind::ArmedRecce &&
+                    fl.role!=FlightRole::Missile && si+2<fl.route.size()) {
+                    const double end=std::min(r1.t_h+24./3600.,fl.route.back().t_h);
                     for (int slot=1;slot<=fl.count;++slot) {
-                        if (fl.members.empty()?slot<=fl.lost:fl.members[static_cast<std::size_t>(slot-1)]==2) continue;
-                        const auto at=fl.FlownAt(r1.t_h,slot);
-                        const auto aim=fl.MemberPoint(si+1,slot);
-                        if (fl.withdrawn.count(slot) || !fl.flown.count(slot) || Dist2d(at,aim)>1500. || std::abs(at.z-aim.z)>500.) {
-                            if (c.review) c.review->AirDecision(r1.t_h,"raid/"+std::to_string(p.id)+"/"+
-                                std::to_string(oi+1)+"/member/"+std::to_string(slot),at,"Pass cancelled","Missed assigned release position");
-                            continue;
+                        auto& rack=fl.racks[slot];
+                        if (!fl.OnTask(slot) || !rack.payload || !fl.flown.count(slot)) continue;
+                        // A formation offset is not the pilot's aim point.
+                        rack.releasePoint={r1.pos.x,r1.pos.y,r1.agl_m};
+                        rack.approaching=true;
+                        auto individual=R().Fork((std::uint64_t(p.id)<<32) ^ (oi<<16) ^ std::size_t(slot));
+                        rack.draw=individual.Next();
+                        const double wait=individual.Uniform(.2,1.95);
+                        run.passes.push_back({std::min(end,r1.t_h+wait/3600.),end,oi,slot});
+                    }
+                } else {
+                    int present=alive;
+                    std::vector<int> releasing;
+                    Vec3 release{r1.pos.x,r1.pos.y,r1.agl_m};
+                    if (!fl.flown.empty()) {
+                        present=0;
+                        for (int slot=1;slot<=fl.count;++slot) {
+                            if (fl.members.empty()?slot<=fl.lost:fl.members[static_cast<std::size_t>(slot-1)]==2) continue;
+                            const auto at=fl.FlownAt(r1.t_h,slot);
+                            const auto aim=fl.MemberPoint(si+1,slot);
+                            if (fl.withdrawn.count(slot)) continue;
+                            if (!fl.flown.count(slot) || Dist2d(at,aim)>1500. || std::abs(at.z-aim.z)>500.) {
+                                if (c.review) c.review->AirDecision(r1.t_h,"raid/"+std::to_string(p.id)+"/"+
+                                    std::to_string(oi+1)+"/member/"+std::to_string(slot),at,"Pass cancelled","Missed assigned release position");
+                                continue;
+                            }
+                            if (fl.weapons>0 && fl.racks[slot].payload<=0) continue;
+                            releasing.push_back(slot);
+                            if (!present) release=at;
+                            ++present;
                         }
-                        if (!present) release=at;
-                        ++present;
+                    }
+                    if (fl.flown.empty() && fl.weapons>0) {
+                        for (int slot=1;slot<=fl.count;++slot)
+                            if (fl.OnTask(slot) && fl.racks[slot].payload>0) releasing.push_back(slot);
+                        present=static_cast<int>(releasing.size());
+                    }
+                    if (present && (p.kind!=MissionKind::ArmedRecce || a->missile || FindColumn(p,fl,oi,*a,out,r1.t_h))) {
+                        for (const int slot:releasing) if (fl.weapons>0) {
+                            fl.racks[slot].payload=0;
+                            if (c.review) c.review->AirDecision(r1.t_h,"raid/"+std::to_string(p.id)+"/"+
+                                std::to_string(oi+1)+"/member/"+std::to_string(slot),fl.FlownAt(r1.t_h,slot),
+                                "Ground weapons remaining",fl.GroundManifest(slot,a->ArmEm(d.theatre.year)));
+                            const auto origin=fl.flown.empty()?fl.MemberPoint(si+1,slot):fl.FlownAt(r1.t_h,slot);
+                            Deliver(p,fl,oi,*a,1,run.airmanship,out,r1.t_h,origin,slot);
+                        }
+                        if (!fl.weapons) Deliver(p, fl, oi, *a, present, run.airmanship, out, r1.t_h, release);
                     }
                 }
-                if (present) Deliver(p, fl, oi, *a, present, run.airmanship, out, r1.t_h, release);
                 alive = fl.count - fl.lost;
             }
             if (fl.role == FlightRole::Recce) {
@@ -1121,7 +1181,12 @@ private:
             if (w != nullptr && w->kind == "gun" && w->pass.present) gun = w;
         }
         const WeaponDef* planned = fl.weapon.empty() ? nullptr : d.Weapon(fl.weapon);
-        const bool rockets = planned != nullptr && planned->kind == "rockets" && planned->pass.present && fl.released;
+        // A completed pass does not create a fresh rocket salvo. Only
+        // members that retained the planned load can use it afterwards.
+        int loaded=0;
+        if (planned && planned->kind=="rockets" && planned->pass.present && fl.released)
+            for (int slot=1;slot<=fl.count;++slot) if (fl.OnTask(slot) && fl.racks[slot].payload>0) ++loaded;
+        const bool rockets=loaded>0;
         const double reach = tune.Get("logistics.search_m");
         const double find = ColumnFindChance(p.part, c.weather, a.night, tune) * tune.Get("opportunity.a0_find_scale") * a.opportunity_ease;
         const FrontDef* front = d.theatre.FrontFor(d.faction.front);
@@ -1172,6 +1237,15 @@ private:
             rec.truth = o.id;
             rec.misidentified = dec.misidentified;
             if (dec.act == OppAct::Attack || dec.act == OppAct::GunRun) {
+                if (dec.act==OppAct::Attack && rockets) {
+                    alive=loaded;
+                    for (int slot=1;slot<=fl.count;++slot) if (fl.OnTask(slot) && fl.racks[slot].payload>0) {
+                        fl.racks[slot].payload=0;
+                        if (c.review) c.review->AirDecision(rec.t_h,"raid/"+std::to_string(p.id)+"/"+
+                            std::to_string(oi+1)+"/member/"+std::to_string(slot),fl.FlownAt(rec.t_h,slot),
+                            "Ground weapons remaining",fl.GroundManifest(slot,a.ArmEm(d.theatre.year)));
+                    }
+                }
                 const double before = st.function;
                 int lost = 0;
                 for (int n = 0; n < alive; ++n) {
@@ -1315,11 +1389,78 @@ private:
         }
     }
 
+    void CheckPass(Package& p,PackageRun::Pass pass) {
+        auto& fl=p.flights[pass.flight];
+        auto& rack=fl.racks[pass.slot];
+        rack.approaching=false;
+        if (!rack.payload || !fl.OnTask(pass.slot)) return;
+        const auto at=fl.FlownAt(pass.time,pass.slot);
+        const auto key="raid/"+std::to_string(p.id)+"/"+std::to_string(pass.flight+1)+"/member/"+std::to_string(pass.slot);
+        const auto* a=c_->data->faction.Aircraft(fl.aircraft);
+        const bool risk=pass.time<rack.dangerUntil;
+        const bool cancelled=fl.breakOff || run_->fight_jettisoned[pass.flight] || run_->FlightDone(p,pass.flight) ||
+            (rack.second && !rack.canRetry);
+        rack.approaching=!cancelled;
+        const double distance=Dist2d(at,rack.releasePoint);
+        const double height=std::abs(at.z-rack.releasePoint.z);
+        const auto* store=c_->data->Weapon(fl.weapon);
+        const bool bomb=store && (store->kind=="bomb" || store->kind=="retarded_bomb" ||
+            store->kind=="cluster" || store->kind=="runway" || store->kind=="guided_bomb");
+        // Wait while still converging. Accept a poorer height only near
+        // the crossing or at the end of the available time.
+        const bool alternate=bomb && !risk && (distance<=650. || pass.time>=pass.end);
+        if (rack.CanDrop(at,alternate || (!bomb && height<=500.))) {
+            rack.approaching=false;
+            rack.aimError=.25*distance/1500.+.25*height/500.;
+            // Target defences can still stop this member before the release.
+            // This check runs between legs, outside the normal Leg review callback.
+            const auto losses=run_->out.losses.size();
+            Deliver(p,fl,pass.flight,*a,1,run_->airmanship,run_->out,pass.time,at,pass.slot);
+            if (run_->out.losses.size()>losses) {
+                if (c_->review) {
+                    c_->review->AirDecision(pass.time,key,at,"Pass cancelled","Lost before release");
+                    c_->review->AirCasualty(p,run_->out.losses.back());
+                }
+                return;
+            }
+            if (c_->review) c_->review->AirDecision(pass.time,key,at,"Release decision",
+                std::string(rack.second?"Second pass":"First pass")+(height>150.?" · alternate altitude · reduced accuracy":" · on profile")+
+                " · "+std::to_string(int(at.z))+" m AGL · planned "+std::to_string(int(rack.releasePoint.z))+" m");
+            rack.payload=0;
+            if (c_->review) c_->review->AirDecision(pass.time,key,at,"Ground weapons remaining",
+                fl.GroundManifest(pass.slot,a->ArmEm(c_->data->theatre.year)));
+        } else if (!cancelled && pass.time<pass.end) {
+            if (rack.extending && (Dist2d(at,rack.outbound)<900. || (pass.end-pass.time)*3600.<65.))
+                rack.extending=false;
+            pass.time=std::min(pass.end,pass.time+2./3600.);
+            run_->passes.push_back(pass);
+        } else if (!cancelled && bomb && !rack.second && rack.canRetry && distance<9000. &&
+                   (fl.route.back().t_h-pass.time)*3600.>150.) {
+            rack.second=rack.extending=true;
+            auto away=at-rack.releasePoint;
+            away.z=0.;
+            rack.outbound=at+(away.Length()>1.?away.Normalized():Vec3{1.,0.,0.})*4500.;
+            rack.outbound.z=rack.releasePoint.z;
+            pass.end=pass.time+90./3600.;
+            if (c_->review) c_->review->AirDecision(pass.time,key,at,"Reassess","Reposition · one more pass");
+            pass.time+=2./3600.;
+            run_->passes.push_back(pass);
+        } else {
+            rack.approaching=false;
+            if (c_->review) c_->review->AirDecision(pass.time,key,at,"Pass cancelled",risk?"Threat · stores retained":cancelled?"Task ended before release":
+                "No release · position error "+std::to_string(int(distance))+" m · altitude error "+std::to_string(int(height))+" m");
+        }
+    }
+
     void Deliver(Package& p, Flight& fl, std::size_t flight_index, const AircraftType& a, int alive, double airmanship, PackageOutcome& out,
-                 double t_h, const Vec3& release, bool impact = false) {
+                 double t_h, const Vec3& release, int member=0, bool impact = false) {
+        const auto record=[&](const char* result,const std::string& object) {
+            if (member && c_->review) c_->review->DeliveryEvent(p,flight_index,member,t_h,
+                std::string(result)=="Release"?release:fl.aim_pos,result,object);
+        };
         const AirWarData& d = *c_->data;
         const TuningTable& tune = d.tuning;
-        if (!impact && p.kind == MissionKind::ArmedRecce && !a.missile && !FindColumn(p, fl, flight_index, a, out, t_h)) return;
+
         // What is really near the aim point: the target where they aimed, a dummy, or nothing.
         int hit_obj = -1;
         double best = 1e18;
@@ -1342,23 +1483,29 @@ private:
         // Bombs released alongside an ATGM must not get a zero-time hit by construction.
         const bool falling = wd && fl.weapons > 0 && (wd->kind == "bomb" || wd->kind == "guided_bomb" ||
             wd->kind == "retarded_bomb" || wd->kind == "cluster" || wd->kind == "runway");
-        if ((guided || falling) && !impact && !legacy_) {
+        if (!impact) {
             if (hit_obj >= 0) {
                 const auto j = static_cast<std::size_t>(hit_obj);
-                AttackRun(p, fl, flight_index, a, alive, airmanship, out, t_h, d.theatre.objects[j], (*c_->truth)[j]);
+                AttackRun(p, fl, flight_index, a, alive, airmanship, out, t_h, d.theatre.objects[j], (*c_->truth)[j],member);
             }
             if (alive <= 0) return;
+            record("Release",p.target_object);
+        }
+        if ((guided || falling) && !impact && !legacy_) {
             out.delivered = true;
             const double fall = std::sqrt(2.0 * std::max(1.0, release.z) / 9.81) / 3600.0;
             const double arrival = t_h + (falling ? fall : FlightHours(release, fl.aim_pos, StoreSpeed(fl.weapon)));
             run_->impacts.push_back({arrival, flight_index, alive, fl.aim_pos});
-            if (guided && c_->review) c_->review->AirGround(p, flight_index, t_h, alive * fl.weapons, release, fl.aim_pos);
+            run_->impacts.back().member=member;
+            if (guided && c_->review) c_->review->AirGround(p, flight_index, member, t_h, alive * fl.weapons, release, fl.aim_pos);
             return;
         }
         out.delivered = true;
         double cep = 0.0;
         if (wd != nullptr) {
             cep = DeliveryCep(*wd, fl.delivery, a, p.part, c_->weather, airmanship, tune);
+            if (member>0 && static_cast<std::size_t>(member)<fl.racks.size())
+                cep*=1.+fl.racks[member].aimError;
             const bool night = p.part == DayPart::Night;
             bool lost = false;
             if (wd->guidance == "laser") {
@@ -1386,15 +1533,17 @@ private:
             }
         }
         if (hit_obj < 0) {
+            record("Miss · empty aim point",p.target_object);
             out.hit_nothing = true;
             out.notes.push_back(fl.callsign + " bombed empty ground: nothing at the aim point");
             return;
         }
         const TheatreObject& o = d.theatre.objects[static_cast<std::size_t>(hit_obj)];
         ObjectState& st = (*c_->truth)[static_cast<std::size_t>(hit_obj)];
-        if (!impact) AttackRun(p, fl, flight_index, a, alive, airmanship, out, t_h, o, st);
+
         if (alive <= 0) return;
         if (o.decoy) {
+            record(st.function>0.?"Hit · decoy":"No effect · wreck",o.id);
             if (st.function > 0.0) {
                 st.function = 0.0;
                 if (c_->review) c_->review->Strike(p, flight_index, st, t_h, fl.weapon, 1.0);
@@ -1404,6 +1553,7 @@ private:
             return;
         }
         if (st.function <= 0.05) {
+            record("No effect · wreck",o.id);
             out.notes.push_back(fl.callsign + " found " + o.name + " already wrecked");
             return;
         }
@@ -1421,10 +1571,13 @@ private:
             double remaining = st.function;
             const int per_aircraft = std::max(0, static_cast<int>(std::lround(fl.weapons * p.load_factor)));
             int killed = 0;
+            const auto seed=member>0 && static_cast<std::size_t>(member)<fl.racks.size()?fl.racks[member].draw:0;
+            Rng personal(seed);
+            auto& rolls=seed?personal:R();
             for (int n = 0; n < alive && working > 0; ++n) {
                 for (int k = 0; k < per_aircraft && working > 0; ++k) {
-                    if (!R().Chance(kill*st.LossShare())) continue;
-                    if (roster) remaining = std::min(remaining, st.equipment.Disable(R().Index(working)));
+                    if (!rolls.Chance(kill*st.LossShare())) continue;
+                    if (roster) remaining = std::min(remaining, st.equipment.Disable(rolls.Index(working)));
                     --working;
                     ++killed;
                     if (roster && remaining <= 0.0) working = 0;
@@ -1437,10 +1590,12 @@ private:
             }
         }
         if (removed <= 0.0) {
+            record("Miss",o.id);
             out.notes.push_back(fl.callsign + " missed " + o.name);
             return;
         }
         const double before = st.function;
+        record("Hit",o.id);
         st.function = std::max(0.0, st.function - removed);
         if (st.function <= 0.05) st.function = 0.0;
         st.equipment.SyncSections(st.function);
@@ -1464,7 +1619,7 @@ private:
     }
 
     void AttackRun(const Package& p, Flight& fl, std::size_t flight_index, const AircraftType& a, int& alive,
-                   double airmanship, PackageOutcome& out, double t_h, const TheatreObject& o, const ObjectState& st) {
+                   double airmanship, PackageOutcome& out, double t_h, const TheatreObject& o, const ObjectState& st,int member) {
         const auto& tune = c_->data->tuning;
         // The guns around the target, on the attack run (not at a missile).
         if (!o.decoy && !o.defence.present && st.function > 0.05 && !a.missile) {
@@ -1482,7 +1637,7 @@ private:
                 lr.where = st.pos;
                 lr.officer = fl.officer >= 0 && fl.lost == 0;
                 lr.captured = R().Chance(0.5);
-                lr.slot = out.LoseAircraft(fl, lr.flight);
+                lr.slot = out.LoseAircraft(fl, lr.flight,false,member);
                 lr.when_h = t_h;
                 lr.where = fl.FlownAt(t_h, lr.slot);
                 out.losses.push_back(lr);

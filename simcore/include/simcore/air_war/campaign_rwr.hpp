@@ -31,6 +31,9 @@ struct WarningLibrary {
 // The two existing tactical waveforms are stand-ins for combined
 // search/track vehicles. Do not assign either to long-wave surveillance sets.
 inline std::string GroundSignal(const std::string& model,bool tracking) {
+    // Microwave height-finder proxy only. P-14/P-18 surveillance
+    // transmitters remain outside the fitted game seeker bands.
+    if (model=="prv11") return "osa_ak_soc";
     if (model=="s75_radar" || model=="s125_radar") return tracking?"osa_ak_ssc":"";
     if (model=="osa_9a33" || model=="kub_radar" || model=="zsu_23_4" ||
         model=="son9_radar" || model=="son30_radar") return tracking?"osa_ak_ssc":"osa_ak_soc";

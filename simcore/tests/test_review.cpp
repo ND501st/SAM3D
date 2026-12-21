@@ -15,6 +15,35 @@ using namespace simcore;
 using namespace simcore::airwar;
 const std::string data = SIMCORE_DATA_DIR;
 
+SC_TEST("individual stores: threat history gates releases and interrupts a second approach") {
+    Flight f;
+    f.count=2;
+    f.weapons=4;
+    f.IssueStores();
+    auto& lead=f.racks[1];
+    auto& wing=f.racks[2];
+    lead.approaching=wing.approaching=true;
+    lead.releasePoint=wing.releasePoint={0.,0.,1500.};
+    const Vec3 planned{20.,0.,1500.},high{20.,0.,2300.};
+    lead.AssessRisk(0.,true,false,false,true);
+    wing.AssessRisk(0.,false,false,false,true);
+    SC_EXPECT(!lead.CanDrop(planned) && !lead.CanDrop(high,true) && !lead.canRetry);
+    SC_EXPECT(wing.CanDrop(planned) && wing.canRetry);
+    SC_EXPECT(!wing.CanDrop(high) && wing.CanDrop(high,true));
+    SC_EXPECT(!wing.CanDrop({3000.,0.,1500.},true));
+    lead.AssessRisk(10./3600.,false,false,false,true);
+    SC_EXPECT(lead.CanDrop(planned) && !lead.canRetry);
+    lead.AssessRisk(31./3600.,false,false,false,true);
+    SC_EXPECT(lead.canRetry);
+    lead.second=true;
+    lead.AssessRisk(32./3600.,false,true,false,true);
+    SC_EXPECT(!lead.canRetry && !lead.CanDrop(planned));
+    wing.AssessRisk(33./3600.,false,false,false,false);
+    SC_EXPECT(!wing.canRetry);
+    wing.payload=0;
+    SC_EXPECT(!wing.CanDrop(planned) && lead.payload==4);
+}
+
 SC_TEST("identity: copied control reports survive an unrelated navigation choice") {
     FlightVoice net;
     FlightCue cue{"tail/1","post",{},.01};
@@ -29,6 +58,55 @@ SC_TEST("identity: copied control reports survive an unrelated navigation choice
     SC_EXPECT(net.confirmations.size()==2);
     SC_EXPECT(net.confirmations.at(std::make_pair("flight","tail/1")).observed==.01);
     SC_EXPECT(net.confirmations.count(std::make_pair("other","tail/1"))==0);
+}
+
+SC_TEST("identity: local continuity preserves both visual affiliations until a break") {
+    using L=AirLabel;
+    for (bool friendly:{true,false}) {
+        AirIdentity id;
+        for (int t=0;t<=50;t+=2) {
+            id.Observe(t,true,t==0,friendly,false,.7,.0,.9);
+            SC_EXPECT(id.Decide("warsaw_pact",t,false,false,false,false,false)==
+                      (friendly?L::Friendly:L::Hostile));
+        }
+        id.Observe(62.,true,false,friendly,false,.7,.0,.9);
+        SC_EXPECT(id.Decide("warsaw_pact",62.,false,false,false,false,false)==L::Bogey);
+    }
+}
+
+SC_TEST("identity: stale reports cannot maintain clearance in mixed or ageing tracks") {
+    using L=AirLabel;
+    for (bool mixed:{true,false}) {
+        AirIdentity id;
+        for (int t=0;t<=186;t+=2) {
+            id.Observe(t,true,false,false,false,.7,.9,.9);
+            const auto label=id.Decide("ours",t,false,false,t==4,false,mixed && t==30);
+            if (t>=4) SC_EXPECT((label==L::Hostile)==(t<=184 && (!mixed || t<30)));
+        }
+    }
+}
+
+SC_TEST("identity: compare eligible radar and infrared stores with range in hand") {
+    ChainParams chain;
+    Pilot pilot;
+    ShotGeometry g;
+    g.range_m=7000.;
+    AamDef nearIr;
+    nearIr.guidance=Guidance::IrAllAspect;
+    nearIr.max_head_m=nearIr.max_rear_m=8000.;
+    AamDef farIr=nearIr;
+    farIr.max_head_m=farIr.max_rear_m=24000.;
+    AamDef radar=farIr;
+    radar.guidance=Guidance::Sarh;
+    radar.min_m=1000.;
+    const auto score=[&](const AamDef& m){return ShotPreference(m,chain,g,pilot);};
+    SC_EXPECT(PilotFires(nearIr,chain,g) && PilotFires(farIr,chain,g) && PilotFires(radar,chain,g));
+    SC_EXPECT(score(farIr)>score(nearIr)+.025);
+    SC_EXPECT(score(radar)>score(nearIr)+.025);
+    g.range_m=2000.;
+    SC_EXPECT(score(nearIr)>score(radar)+.025);
+    g.range_m=500.;
+    SC_EXPECT(!PilotFires(radar,chain,g));
 }
 
 SC_TEST("identity: independent evidence and controller rules differ across the five sides") {
@@ -304,6 +382,182 @@ SC_TEST("ground spotting gets harder in darkness and at altitude, rural messages
 }
 const std::string theatre = "air_war/theatre_pannonia_supply.json";
 const std::string kReviewFaction = "air_war/faction_nato.json";
+
+SC_TEST("orbit pass: stations depart during the campaign and use actual fields") {
+    for (const std::string faction:{"nato","warsaw_pact"}) {
+        AirWarData d;std::string error;
+        SC_EXPECT(LoadAirWarData(data,theatre,"air_war/faction_"+faction+".json",d,&error));
+        auto campaign=std::make_unique<AirCampaign>();
+        SC_EXPECT(campaign->Init(d,6,&error));
+        std::set<FlightRole> roles;
+        for (const auto& p:campaign->Packages()) {
+            if (p.tactic!="Station") continue;
+            const auto& f=p.flights.front();
+            roles.insert(f.role);
+            SC_EXPECT(f.route.size()>=3 && f.route.front().t_h>=0.);
+            SC_EXPECT(f.route.front().tag=="takeoff" && f.route.back().tag=="land");
+            SC_EXPECT(Dist2d(f.route.front().pos,f.route.back().pos)<1.);
+            for (std::size_t k=1;k<f.route.size();++k) SC_EXPECT(f.route[k].t_h>f.route[k-1].t_h);
+        }
+        SC_EXPECT(roles.count(FlightRole::Cap) && roles.count(FlightRole::Elint));
+        SC_EXPECT(roles.count(FlightRole::Tanker)==(faction=="nato"?1u:0u));
+    }
+}
+
+SC_TEST("orbit pass: four Durandal carriers receive independent timed outcomes on empty ground") {
+    AirWarData d;std::string error;
+    SC_EXPECT(LoadAirWarData(data,theatre,kReviewFaction,d,&error));
+    auto campaign=std::make_unique<AirCampaign>();
+    SC_EXPECT(campaign->Init(d,6,&error));
+    Package p;p.id=900;p.kind=MissionKind::Strike;p.tot_h=.01;
+    Flight f;f.aircraft="f111f";f.count=4;f.weapon="durandal";f.weapons=2;
+    f.delivery=Delivery::Laydown;f.release_index=1;f.aim_pos={-400000.,0.,0.};
+    f.route={{{-408000.,0.,0.},200.,0.,"entry"},{f.aim_pos,200.,.01,"target"},{{-392000.,0.,0.},200.,.02,"exit"}};
+    p.flights.push_back(f);
+    auto truth=campaign->Truth();auto posture=campaign->Posture();
+    ResolveContext rc;rc.data=&d;rc.posture=&posture;rc.staff=&campaign->Staff();rc.truth=&truth;
+    Resolver resolver;PackageRun run;
+    resolver.Begin(p,rc,run,Rng(77));
+    resolver.StepTo(p,rc,run,.01001);
+    std::set<int> slots;
+    for (const auto& event:run.impacts) {
+        slots.insert(event.member);
+        SC_EXPECT(event.count==1 && event.time>.011);
+    }
+    SC_EXPECT(slots==std::set<int>({1,2,3,4}));
+    resolver.StepTo(p,rc,run,.019);
+    SC_EXPECT(run.impacts.empty() && run.out.hit_nothing);
+}
+
+SC_TEST("individual stores: ARM reach follows the year fit and release altitude") {
+    AirWarData d;std::string error;
+    SC_EXPECT(LoadAirWarData(data,theatre,kReviewFaction,d,&error));
+    const auto& weasel=*d.faction.Aircraft("f4g");
+    const auto& phantom=*d.faction.Aircraft("f4e");
+    double minimum=0.;
+    SC_EXPECT(d.ArmReach(weasel,100.,&minimum)==18000. && minimum==5000.);
+    SC_EXPECT(d.ArmReach(weasel,6000.)==90000.);
+    SC_EXPECT(d.ArmReach(weasel,3000.)>d.ArmReach(phantom,3000.));
+    SC_EXPECT(d.ArmReach(phantom,100.)==5000.);
+    d.theatre.year=1988;
+    SC_EXPECT(d.ArmReach(weasel,10000.)==d.warning_library->arms.at(weasel.ArmEm(1988)).max_range_m);
+}
+
+SC_TEST("individual stores: withdrawn suppression crews retain only their own defensive shots") {
+    for (auto role:{FlightRole::Hunter,FlightRole::Sead,FlightRole::Dead}) {
+        Flight f;f.role=role;f.count=2;f.arms=4;f.IssueStores();
+        f.withdrawn={1,2};f.breakOff=true;
+        SC_EXPECT(!f.ActingLead() && !f.AvailableArms() && !f.SpendArm(1));
+        SC_EXPECT(f.SpendArm(1,true) && f.SpendArm(1,true) && !f.SpendArm(1,true));
+        SC_EXPECT(f.racks[2].antiRadar==2 && !f.OnTask(1));
+        f.members={0,2};
+        SC_EXPECT(!f.SpendArm(2,true) && !f.DefensiveArm(0));
+    }
+    Flight strike;strike.role=FlightRole::Strike;strike.arms=2;strike.IssueStores();
+    SC_EXPECT(!strike.SpendArm(1,true));
+}
+
+SC_TEST("individual stores: Tiger 20 cannot borrow its wingman’s last weapon") {
+    Flight flight;
+    flight.count=2;flight.arms=4;flight.weapons=2;flight.weapon="mk82";
+    flight.role=FlightRole::Hunter;flight.aim_key="osa_23";
+    flight.IssueStores();
+    SC_EXPECT(!flight.CanSuppress(1,false,false));
+    SC_EXPECT(flight.CanSuppress(1,false,true));
+    SC_EXPECT(flight.SpendArm(1));
+    SC_EXPECT(!flight.CanSuppress(1,false,true));
+    SC_EXPECT(flight.CanSuppress(1,true,false));
+    SC_EXPECT(flight.SpendArm(1));
+    SC_EXPECT(!flight.SpendArm(1));
+    SC_EXPECT(flight.AvailableArms()==2);
+    SC_EXPECT(flight.GroundManifest(1,"Shrike")=="Shrike × 0 · mk82 × 2");
+    SC_EXPECT(flight.GroundManifest(2,"Shrike")=="Shrike × 2 · mk82 × 2");
+    flight.withdrawn.insert(2);
+    SC_EXPECT(!flight.SpendArm(2) && flight.AvailableArms()==0);
+    flight.withdrawn.clear();
+    flight.members={0,2};flight.lost=1;
+    SC_EXPECT(!flight.SpendArm(2) && flight.AvailableArms()==0);
+}
+
+SC_TEST("individual stores: all factions conserve uneven loads and reject invalid slots") {
+    for (const std::string faction:{"nato","warsaw_pact","neutral","rebels"}) {
+        AirWarData d;std::string error;
+        SC_EXPECT(LoadAirWarData(data,theatre,"air_war/faction_"+faction+".json",d,&error));
+        for (int count=1;count<=6;++count) for (int total=0;total<=12;++total) {
+            Flight flight;flight.count=count;flight.arms=total;flight.IssueStores();
+            SC_EXPECT(!flight.SpendArm(0) && !flight.SpendArm(count+1));
+            SC_EXPECT(flight.AvailableArms()==total);
+            int fired=0;
+            for (int slot=1;slot<=count;++slot) {
+                while (flight.SpendArm(slot)) ++fired;
+                SC_EXPECT(fired+flight.AvailableArms()==total);
+            }
+            SC_EXPECT(fired==total);
+        }
+    }
+}
+
+SC_TEST("outer air: stores, fuel and altitude affect available performance") {
+    const auto loaded=AirProfile::At(600.,9.,95.,300.,1.,1.);
+    const auto clean=AirProfile::At(600.,9.,95.,300.,.4,0.);
+    const auto high=AirProfile::At(600.,9.,95.,7200.,.4,0.);
+    SC_EXPECT(loaded.ceiling<clean.ceiling && loaded.flow>clean.flow);
+    SC_EXPECT(loaded.climb<clean.climb && loaded.Pace(200.,490.,2.)<clean.Pace(200.,490.,2.));
+    SC_EXPECT(high.flow<clean.flow && high.accel<clean.accel && high.ceiling>clean.ceiling);
+    SC_EXPECT(clean.Pace(220.,100.,1.)>100.);
+}
+
+SC_TEST("outer air: national campaigns have only their own exterior stations") {
+    for (const std::string side:{"nato","warsaw_pact"}) {
+        AirWarData d;std::string error;
+        SC_EXPECT(LoadAirWarData(data,theatre,"air_war/faction_"+side+".json",d,&error));
+        int fields=0,batteries=0,radars=0;
+        for (const auto& site:d.OuterSites()) {
+            SC_EXPECT(site.id.find(side+"_")==0);
+            if (site.field) ++fields;
+            else if (site.battery) ++batteries;
+            else ++radars;
+        }
+        SC_EXPECT(fields==4 && batteries==3 && radars==3);
+        d.outer_air=false;
+        SC_EXPECT(d.OuterSites().empty());
+    }
+}
+
+SC_TEST("outer air: a border battery in contact fires and resolves finite rounds") {
+    AirWarData d;std::string error;
+    SC_EXPECT(LoadAirWarData(data,theatre,kReviewFaction,d,&error));
+    if (!d.country) return;
+    // Put the battery in contact with a CAP in this fixture only. The national
+    // map deliberately keeps patrols and enemy batteries on opposite sides.
+    auto map=d.country->Def();
+    for (auto& site:map.sites) {
+        if (site.id=="nato_battery_0") site.at={-25000.,-20000.};
+        if (site.id=="nato_battery_1") site.at={0.,69000.};
+    }
+    d.country=CountryMap::Build(std::move(map));
+    d.continuous_duty=true;
+    d.tuning.values["ground.mode"]=1.;
+    d.tuning.values["ad_strategy.mode"]=1.;
+    d.tuning.values["air_front.mode"]=2.;
+    const std::filesystem::path file="test-outer.samlog";
+    {
+        auto game=std::make_unique<AirCampaign>();
+        SC_EXPECT(game->Init(d,6,&error));
+        game->Observe(std::make_shared<review::Recorder>(file));
+        while (game->Advance(1.5)) game->SkipPlayerMission();
+    }
+    std::ifstream in(file);
+    std::string line;
+    int fired=0,ended=0;
+    while (std::getline(in,line)) {
+        if (line.find("[\"e\",")!=0 || line.find("\"missiles\",\"nato_battery_")==std::string::npos) continue;
+        if (line.find("\"launch\"")!=std::string::npos) ++fired;
+        if (line.find("\"end\"")!=std::string::npos) ++ended;
+    }
+    SC_EXPECT(fired>0 && fired<=24 && ended>0 && ended<=fired);
+    in.close();std::filesystem::remove(file);
+}
 
 SC_TEST("air lines: exchange loss, cable detour, relay isolation, manual service and dated repair") {
     AirWarData d;std::string error;

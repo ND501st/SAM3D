@@ -15,7 +15,12 @@ private:
     // battery need not have a spare missile channel or have selected the carrier.
     void AntiRadar(Contact& t,ResolveContext& c,double h) {
         const auto& d=*c.data;
-        if (t.Own() || t.dead || !d.warning_library || t.run->arms_left[t.index]<=0) return;
+        if (t.Own() || t.dead || !d.warning_library) return;
+        auto& fl=t.package->flights[t.index];
+        const bool defensive=fl.DefensiveArm(t.slot) && (!fl.OnTask(t.slot) ||
+            h<t.crew->evading || t.crew->intent.state==PilotState::Evasive);
+        if (t.pos.z<50. || (!defensive && !fl.OnTask(t.slot)) || fl.racks.empty() || !fl.racks[t.slot].antiRadar) return;
+        bool assigned=false;
         const auto panel=panels_.find(t.key);
         const auto* plane=d.faction.Aircraft(t.type);
         if (panel==panels_.end() || !plane || exposed_h_[t.key]>h) return;
@@ -23,6 +28,7 @@ private:
         const auto& weapon=plane->ArmEm(d.theatre.year);
         const auto spec=lib.arms.find(weapon);
         if (spec==lib.arms.end()) return;
+        const double reach=d.ArmReach(*plane,t.pos.z);
         double strongest=-1.e9;
         std::size_t station=0,rx=FireUnit::none;
         std::string profile;
@@ -30,20 +36,26 @@ private:
             const auto& st=(*c.truth)[j];
             const auto& eq=st.equipment;
             if (!Working(st) || st.id==c.skip_defence || st.march || st.travelling_until_h>h ||
-                !d.theatre.objects[j].defence.radar || !d.theatre.objects[j].defence.present ||
+                d.theatre.objects[j].decoy ||
                 (d.theatre.objects[j].player && c.posture && c.posture->fight_silent)) continue;
             for (std::size_t k=0;k<eq.parts.size();++k) {
                 const auto& part=eq.parts[k];
                 const auto heard=panel->second.find(part.id);
-                if (heard==panel->second.end() || heard->second.until<h || heard->second.power<=strongest ||
-                    !OnWatch(st,k,h) || (eq.Place(st.pos,k)-t.pos).Length()>plane->arm_range_m) continue;
+                const auto distance=(eq.Place(st.pos,k)-t.pos).Length();
+                if (heard==panel->second.end() || heard->second.until<h ||
+                    !Emitting(st,k,h) || distance<spec->second.min_range_m || distance>reach) continue;
                 const bool lock=heard->second.state>=RwrState::Lock;
+                // No opportunistic search-radar shots during a break or recovery.
+                if (defensive && (!lock || !Tracking(part.id,t.key,h))) continue;
+                const bool objective=!defensive && (st.id==fl.aim_key || part.id==fl.aim_key);
+                if ((!defensive && !fl.CanSuppress(t.slot,objective,lock)) || (assigned && !objective) ||
+                    (assigned==objective && heard->second.power<=strongest)) continue;
                 const auto signal=GroundSignal(part.model,lock);
                 const auto tx=lib.transmitters.find(signal);
                 if (tx==lib.transmitters.end()) continue;
                 const double freq=tx->second.waveform.freq_hz;
                 if (freq<spec->second.freq_min_hz || freq>spec->second.freq_max_hz) continue;
-                station=j;rx=k;profile=signal;strongest=heard->second.power;
+                station=j;rx=k;profile=signal;strongest=heard->second.power;assigned=objective;
             }
         }
         if (rx==FireUnit::none) return;
@@ -52,27 +64,58 @@ private:
         auto seeker=std::make_shared<CampaignSeeker>(seed_^(arm_serial_+1));
         seeker->source=t.key;seeker->target=eq.parts[rx].id;
         seeker->weapon=weapon;
-        if (!seeker->Start(lib,t.pos,aim,profile)) return;
+        if (!seeker->Start(lib,t.pos,aim,profile) || !fl.SpendArm(t.slot,defensive)) return;
         seeker->serial="arm/"+std::to_string(++arm_serial_);
         t.run->impacts.push_back({h+2./3600.,t.index,1,aim,static_cast<int>(station),rx,seeker});
-        --t.run->arms_left[t.index];++t.run->out.arms_fired;
+        t.run->arms_left[t.index]=fl.AvailableArms();++t.run->out.arms_fired;
+        if (c.review) {
+            c.review->AirDecision(h,t.key,t.pos,"Ground weapons remaining",fl.GroundManifest(t.slot,weapon));
+            c.review->AirDecision(h,t.key,t.pos,"Emitter selected",seeker->target+
+                (defensive?" · defensive response":assigned?" · assigned site":fl.released?" · patrol opportunity":" · defensive exception"));
+            c.review->AirDecision(h,t.key,t.pos,"ARM launch range",weapon+" · "+std::to_string(int((aim-t.pos).Length()))+
+                " m · available "+std::to_string(int(reach))+" m");
+        }
         exposed_h_[t.key]=h+20./3600.;
         if (c.review) c.review->CampaignArm(h,seeker->serial,t.key,seeker->target,weapon,t.pos,aim,{});
     }
     void Surface(std::map<std::string,Contact>& sky,ResolveContext& c,double h) {
         const auto& d=*c.data;
         const auto report=[&](const SurfaceShot& shot,const Vec3& at,const std::string& result) {
-            if (c.review) c.review->SurfaceRound(h,shot.serial,(*c.truth)[shot.station],shot.mount,shot.target,
+            if (c.review) c.review->SurfaceRound(h,shot.serial,
+                shot.station==FireUnit::none?outerBatteries_.at(shot.source):(*c.truth)[shot.station],shot.mount,shot.target,
                 shot.weapon,shot.from,at,shot.controller,result);
         };
         for (auto it=surface_.begin();it!=surface_.end();) {
             auto& shot=*it;
             const auto found=sky.find(shot.target);
-            auto& site=(*c.truth)[shot.station];
+            const bool outside=shot.station==FireUnit::none;
+            auto& site=outside?outerBatteries_.at(shot.source):(*c.truth)[shot.station];
             const auto& eq=site.equipment;
             std::string result;
             if (found==sky.end() || found->second.dead) result="Target lost";
             else if (h>shot.expires) result="Expired";
+            else if (outside) {
+                auto& t=found->second;
+                const auto delta=t.pos-shot.point;
+                const auto travel=700.*step/slices;
+                if (terrain_ && !terrain_->LineOfSight(shot.from,10.,t.pos,t.pos.z)) result="Guidance lost";
+                else if (delta.Length()>travel) {
+                    shot.point=shot.point+delta.Normalized()*travel;
+                    if (c.review) c.review->AirMotion(h,"surface/"+std::to_string(shot.serial),shot.point,delta.Normalized());
+                    ++it;continue;
+                } else {
+                    shot.point=t.pos;
+                    result="Miss";
+                    if (Roll(shot.source+t.key+std::to_string(shot.serial),63)<shot.probability) {
+                        result="Destroyed";
+                        Round loss;loss.source=shot.source;loss.weapon=shot.weapon;loss.unit=shot.source;
+                        if (c.review) c.review->AirDecision(h,t.key,t.pos,"Air defence loss",shot.source+" · "+shot.weapon);
+                        report(shot,shot.point,result);
+                        Kill(t,loss,c,h);
+                        it=surface_.erase(it);continue;
+                    }
+                }
+            }
             else if (shot.guided && (site.march || site.travelling_until_h>h || !eq.Operational() ||
                      site.function<=.05 || eq.parts[shot.mount].disabled || !Tracking(shot.controller,shot.target,h)))
                 result="Guidance lost";
@@ -117,6 +160,24 @@ private:
             }
             report(shot,shot.point,result);
             it=surface_.erase(it);
+        }
+        for (const auto& battery:outerSites_) {
+            if (!battery.battery || ready_h_[battery.id]>h) continue;
+            auto& site=outerBatteries_[battery.id];
+            if (site.id.empty()) {site.id=battery.id;site.pos=battery.pos;site.missiles=12;}
+            if (site.missiles<=0) continue;
+            for (const auto& pair:sky) {
+                const auto& t=pair.second;
+                if (!t.Own() || t.dead || t.pos.z<50. || (t.pos-site.pos).Length()>battery.radius ||
+                    (terrain_ && !terrain_->LineOfSight(site.pos,10.,t.pos,t.pos.z))) continue;
+                if (Roll(site.id+t.key,157)>.35) continue;
+                if (c.review) c.review->AirSearch(h,site.id,t.key,t.pos,true);
+                --site.missiles;ready_h_[site.id]=h+45./3600.;
+                surface_.push_back({++surface_serial_,FireUnit::none,FireUnit::none,t.key,site.id,site.id,
+                    d.faction.id=="nato"?"I-HAWK":"Kub",site.pos,site.pos,.24,h+65./3600.,false,true});
+                report(surface_.back(),t.pos,{});
+                break;
+            }
         }
         for (std::size_t j=0;j<c.truth->size();++j) {
             const auto& obj=d.theatre.objects[j];

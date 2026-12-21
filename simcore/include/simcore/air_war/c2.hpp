@@ -1359,7 +1359,7 @@ private:
             const Package& p = (*c.packages)[static_cast<std::size_t>(a.package)];
             for (std::size_t fi = 0; fi < p.flights.size(); ++fi) {
                 const Flight& fl = p.flights[fi];
-                if (fl.role != FlightRole::Hunter || fl.count - fl.lost <= 0 || a.run->arms_left[fi] <= 0 || a.run->FlightDone(p, fi)) continue;
+                if (fl.role != FlightRole::Hunter || fl.count - fl.lost <= 0 || fl.AvailableArms() <= 0 || a.run->FlightDone(p, fi)) continue;
                 const double dist = Dist2d(PackageRun::PlaceOf(fl, now), m.where);
                 if (dist > reach || dist >= bd) continue;
                 bd = dist;

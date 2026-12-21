@@ -1,5 +1,11 @@
 # SAM3D — Handoff for the next AI model
 
+[Air stations and delivery results](campaign/32_AIR_STATIONS.md) covers border patrols, support aircraft, recovery, threat decisions and per-aircraft delivery review.
+
+[Individual sortie stores](campaign/31_INDIVIDUAL_STORES.md) documents the Hunter patrol and mixed delivery distinction, member-level inventory and reassessment in the campaign, and the recording and browser checks.
+
+[Outer air theatre](campaign/30_OUTER_THEATRE.md) covers the expanded border sectors, exterior bases, radar and SAM sites, readiness decisions, package planning, flight performance and review tools. The simulation changes target national supply campaigns. See the verification notes and limitations before extending the exterior force model.
+
 [Combined signal service and pilot recognition](campaign/29_SIGNAL_SERVICE.md) joins 3d71539 and cbff1ea on codex/pannonia-sorties. New supply campaigns enable signal_service. F7 in -SimReview opens the intermediate journals and service map. The dated notes below describe each parent before the merge.
 
 [Pannonian air defence communications](campaign/26_AIR_LINES.md) covers Javor, the relief watches, switchboards, dated delivery, manual capacity, aircraft compatibility, PU-12M returns and briefing receipts. New supply-theatre campaigns use `integrated_air`. Replays without that flag retain the earlier model. Codex worked on `codex/pannonia-sorties`. The seven network cases, strict header check, 24 crew runs and both one-day recording audits passed. Seven older assertions across 247 simcore cases failed on both this branch and its starting revision. The air-front test now returns after its failed expectation instead of accessing an empty log. The Unreal 5.8 editor built and all 11 headless AirWar, PU12M, Knowledge and Missions tests passed with the normal plugins on a separate local MCP port. Cesium startup errors remain. The 3D HQ display remains separate. See the verification record for the remaining fixtures.

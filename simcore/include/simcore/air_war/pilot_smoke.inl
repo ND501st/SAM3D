@@ -45,13 +45,19 @@ private:
             f.phase=Phase::Home;f.since=h;load="Ground support load";
         } else {
             auto& fl=s.package->flights[s.index];
-            if (fl.released || fl.aborted || fl.withdrawn.count(s.slot) || fl.weapons<=0 || fl.weapon.empty() ||
-                (fl.role!=FlightRole::Strike && fl.role!=FlightRole::Dead && fl.role!=FlightRole::Helicopter)) return;
+            if (fl.aborted || fl.withdrawn.count(s.slot) || fl.weapons<=0 || fl.weapon.empty() ||
+                (fl.role!=FlightRole::Strike && fl.role!=FlightRole::Dead && fl.role!=FlightRole::Helicopter && fl.role!=FlightRole::Hunter)) return;
+            if (fl.racks.empty() || !fl.racks[s.slot].payload || (fl.released && !fl.racks[s.slot].approaching)) return;
+            fl.racks[s.slot].payload=0;
+            const auto* model=d.faction.Aircraft(fl.aircraft);
+            if (c.review && model) c.review->AirDecision(h,s.key,s.pos,"Ground weapons remaining",
+                fl.GroundManifest(s.slot,model->ArmEm(d.theatre.year)));
             fl.withdrawn.insert(s.slot);
             ++s.run->out.stores_dropped;
             load=fl.weapon+" × "+std::to_string(fl.weapons);
         }
         crew.clean=true;
+        if (s.Own() && c.review) c.review->AirDecision(h,s.key,s.pos,"Ground weapons remaining","CAS load × 0");
         if (c.review) c.review->AirDecision(h,s.key,s.pos,"Payload jettisoned",load+" · pass cancelled");
     }
     struct BreakResponse {bool turn=false,chaff=false,flares=false;};

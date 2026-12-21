@@ -138,21 +138,22 @@ private:
             if (it==sky.end() || it->second.dead) continue;
             const auto& peer=it->second;
             const auto& other=*peer.crew;
+            if (other.coverPeer==helper.key && other.coverUntil>h) continue;
             const auto fix=other.tracks.find(other.target);
             const bool fresh=fix!=other.tracks.end() && fix->second.seen>=0. && (h-fix->second.seen)*3600.<=15.;
             const bool urgent=other.warned || h<other.evading || breaks_.count(peer.key);
-            if (!urgent && !(fresh && (other.winchester || other.reserve ||
+            if (!urgent && !(other.intent.committed && other.intent.owner==PilotTask::Investigate && Dist2d(helper.pos,peer.pos)>6500.) && !(fresh && (other.winchester || other.reserve ||
                 Dist2d(peer.pos,fix->second.point)<12000.))) continue;
             if (Dist2d(helper.pos,peer.pos)>45000.) continue;
             crew.nextCoverCall=h+10./3600.;
             const bool heard=command::VoiceReadable(peer.pos,helper.pos,Roll(peer.key+helper.key,49));
-            const auto message=fresh?"Close contact · "+other.target:"Defensive · cover my position";
+            const auto message=fresh?"Close contact · "+other.target:urgent?"Defensive · cover my position":"Regroup · maintain mutual support";
             command::AirGroundMessage call{h,peer.key,helper.key,"Flight net · request cover",message,peer.pos,helper.pos};
             call.received=heard;Transmit(c.review,call);
             if (!heard) return;
             if ((crew.coverPeer!=peer.key || h>=crew.coverUntil) && c.review)
                 c.review->AirDecision(h,helper.key,helper.pos,"Cover wingman",peer.key+" · "+message);
-            crew.coverPeer=peer.key;crew.coverUntil=h+24./3600.;
+            crew.coverPeer=peer.key;crew.coverUntil=h+38./3600.;
             crew.coverPoint=fresh?ScreenPoint(peer.pos,fix->second.point,fix->second.velocity,(h-fix->second.seen)*3600.,false):peer.pos;
             crew.quiet=false;
             return;
@@ -202,7 +203,7 @@ private:
                 s.package->flights[s.index].role==FlightRole::Cap ||
                 s.package->flights[s.index].role==FlightRole::Sweep;
             if (!patrol) continue;
-            const bool dry=crew.hadMissiles && !Missiles(crew);
+            const bool dry=!Missiles(crew) && (crew.hadMissiles || crew.ammo.gun_s<=0.);
             if (dry && !crew.winchester) {
                 // Do not break support for the last radar-guided round.
                 const bool guiding=Guiding(s,c);

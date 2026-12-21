@@ -80,6 +80,7 @@ def geography():
         return [round(coord * 1000) for p in shape['points'] for coord in p]
 
     return dict(ranges=range_catalog(), land=points(country['outline']),
+                borders={s['neighbour']: points(s) for s in country['borders']},
                 ridges=[[points(s), s['half_width_km'] * 1000] for s in country['terrain']['ridges']],
                 towns=[[s['east_km'] * 1000, s['north_km'] * 1000, s['name'], s.get('population', 0)]
                        for s in country['settlements']],

@@ -25,6 +25,9 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const pad=n=>String(Math.floor(n)).padStart(2,'0');
 const faction={nato:'NATO',warsaw_pact:'Warsaw Pact',rebels:'Rebels',neutral:'Neutral',scenario:'Local action',world:'World'};
 const runNames={
+  'stores-nato':'NATO · Individual stores · 24 h','stores-warsaw pact':'Warsaw Pact · Individual stores · 24 h',
+  'stores-neutral':'Noric Republic · Individual stores · 24 h','stores-rebels':'Rava Front · Individual stores · 24 h',
+  'theatre-nato':'NATO · Outer theatre · 24 h','theatre-warsaw pact':'Warsaw Pact · Outer theatre · 24 h',
   'tactical-nato':'NATO · Pilot radio · 24 h','tactical-warsaw pact':'Warsaw Pact · Pilot radio · 24 h',
   'radar-7-nato':'NATO · Radar · Seed 7 · Coarse','radar-7-warsaw pact':'Warsaw Pact · Radar · Seed 7 · Coarse',
   'radar-9-nato':'NATO · Radar · Seed 9 · Coarse','radar-9-warsaw pact':'Warsaw Pact · Radar · Seed 9 · Coarse',
@@ -44,7 +47,7 @@ const labels={
   briefAir:'Planning picture',pilotAir:'Pilot contacts',
   weaponPaths:'Show paths','path/ARM':'Anti-radiation','path/SAM':'Surface-to-air','path/AGM':'Air-to-ground','path/AAM':'Air-to-air','path/Missile':'Other missiles',
   equipment:'Equipment & sections',searchRing:'Search range',fireRing:'Engagement range',autoRings:'Aircraft in range',allRings:'All visible sites',
-  countermeasures:'Chaff & flares',sightings:'Ground sightings',alerts:'Aircrew reports',airNotes:'Aircraft activity',
+  countermeasures:'Chaff & flares',sightings:'Ground sightings',alerts:'Aircrew reports',airNotes:'Aircraft activity',radarTx:'Aircraft radar emissions',groundTx:'Ground radar emissions',
   sensors:'Show lines',unselected:'Unselected units',contacts:'Contact changes',outlines:'Contact outlines',jamming:'Jamming',intercepts:'Intercepts',elint:'Emissions',signals:'Signal paths',notices:'Notifications',
   own:'Pannonia',enemy:'Opponent',scene:'Local / unknown',terrain:'Geography',roads:'Roads',rail:'Railways',
   water:'Waterways',pipe:'Pipelines',towns:'Settlements',front:'Front line',routes:'Supply routes',
@@ -476,7 +479,7 @@ function filterPanel(){
   group('Air defence ranges',['searchRing','fireRing','autoRings','allRings']);
   if(recording.sensors.length)group('Sensor lines',['sensors','unselected','otherRadar','friendlyRadar',...Object.keys(sensorStyle).map(k=>'sense/'+k)]);
   if(recording.navigation.size)group('Selected aircraft',['filedAir','intentAir','nextAir','pastAir','briefAir','pilotAir']);
-  group('Display',['airNotes','outlines','signals','notices','lost','activity','trails','names','group','front','routes']);
+  group('Display',['airNotes','radarTx','groundTx','outlines','signals','notices','lost','activity','trails','names','group','front','routes']);
   if(!log.scene)group('Base map',['terrain','water','towns','roads','rail','pipe']);
   group('Timeline and log',matrix,true);
 }
@@ -521,6 +524,12 @@ async function loadRecording(i){
       }
     }
     log.events.sort(byTime);
+    log.bursts=new Map();
+    for(const e of log.events)if(e[2]==='countermeasures'){
+      addTo(log.bursts,e[3],e);
+      const parent=log.objects.get(e[3])?.parent;
+      if(parent&&e[3].includes('/member/'))addTo(log.bursts,parent,e);
+    }
     log.hulls=new Map();
     for(const v of log.objects.values())if(v.id.startsWith('gv/')){
       const parent=log.objects.get(v.parent);
@@ -541,7 +550,7 @@ async function loadRecording(i){
     const duration=log.end-log.m[6], history=log.end-log.start;
     span=Math.max(1,duration);left=log.m[6];
     const full=history>duration?[[history,'Full history'],[span,log.m[6]?'Session':'Campaign']]:[[span,'Full run']];
-    options('window',[...full,...[ [D,'24 hours'],[6*H,'6 hours'],[H,'1 hour'],[300000,'5 min'],[60000,'1 min'],[10000,'10 sec'],[1000,'1 sec'] ].filter(a=>a[0]<duration)],span);
+    options('window',[...full,...[ [D,'24 hours'],[6*H,'6 hours'],[H,'1 hour'],[1800000,'30 min'],[300000,'5 min'],[60000,'1 min'],[10000,'10 sec'],[1000,'1 sec'] ].filter(a=>a[0]<duration)],span);
     options('speed',[.1,.25,.5,1,2,5,10,30,60,300,900,1800,3600,7200,21600].map(s=>[s,s+'×']),duration>D?1800:duration>300000?5:1);
     matrix=[...new Set(log.events.map(e=>e[2]))].sort();
     if(log.changes.length)matrix.push('contacts');
@@ -570,6 +579,24 @@ async function loadRecording(i){
       if(first){
         views.add('air');paintViews();showEvent(first);
         z=Math.max(z,.004);$('speed').value='10';seek(first[1],true);
+      }
+    }
+    if(library[i]?.[0].startsWith('stores-')){
+      const action=log.events.find(e=>e[4]==='Reassess'&&e[5].startsWith('No ARM'))||
+        log.events.find(e=>e[4]==='Emitter selected')||
+        log.events.find(e=>e[4]==='Ground weapons remaining'&&e[3].startsWith('raid/'));
+      if(action){
+        views.add('air');paintViews();now=action[1];
+        span=300000;$('window').value=String(span);centreTime();$('speed').value='2';
+        inspect(action[3]);z=Math.max(fitZoom,.007);seek(now,true);
+      }
+    }
+    if(library[i]?.[0].startsWith('theatre-')){
+      const launch=log.events.find(e=>e[4]==='Departure'&&log.objects.get(e[3])?.layer==='fields');
+      if(launch){
+        views.add('air');paintViews();now=Math.min(log.end,launch[1]+90000);
+        span=1800000;$('window').value=String(span);centreTime();$('speed').value='10';
+        inspect(launch[3],null,false);fitMap();seek(now,true);
       }
     }
     if(library[i]?.[0].startsWith('tactical-')){
@@ -1093,6 +1120,14 @@ function fitMap(){
   if(!log)return;
   const scene=log.scene;
   let west=-183000,east=146000,south=-180000,north=145000;
+  // Fit only stations that exist in the selected picture.
+  if(!scene)for(const o of log.objects.values()){
+    if(o.layer!=='fields'||o.side!=='enemy'||!o.id.includes('_station_'))continue;
+    const s=sample(o);
+    if(s?.[3]==null)continue;
+    west=Math.min(west,s[3]-20000);east=Math.max(east,s[3]+20000);
+    south=Math.min(south,s[4]-20000);north=Math.max(north,s[4]+40000);
+  }
   if(scene){
     west=east=south=north=0;
     for(const o of log.objects.values())for(const s of knownView()?[sample(o)]:o.states){
@@ -1124,15 +1159,23 @@ function baseMap(c,w,h,X,Y){
   c.lineJoin='round';c.lineCap='round';
   if(!log.scene&&geo&&isOn('terrain')){
     line(geo.land,null,0,'#303234');
-    c.save();c.clip();
     for(const [p,r] of geo.ridges){
       for(let i=6;i>=1;i--)line(p,'#c2c1bc09',r*z*i/3);
     }
+    line(geo.land,null,0);c.save();c.clip();
     for(const p of geo.forests)line(p,'#6a746a55',.7,'#40493f70');
     c.setLineDash([3,4]);
     for(const p of geo.regions)line(p,'#a4a7aa45',1);
     c.restore();
     line(geo.land,'#979a9c',1.3);
+    if(geo.borders){
+      line(geo.borders.nato,'#77aaf0',2);
+      line(geo.borders.warsaw_pact,'#e77e77',2);
+      c.save();c.font='600 11px system-ui';c.textAlign='center';
+      c.fillStyle='#99bef2';c.fillText('NATO',X(-213000),Y(17000));
+      c.fillStyle='#f4a29e';c.fillText('WARSAW PACT',X(35000),Y(153000));
+      c.restore();
+    }
   }
   const grid=[5,10,25,50,100,250,500,1000,2000,5000,10000,25000,50000,100000,250000,500000,1000000].find(v=>v*z>=76)||1000000;
   for(let x=X(0)%(grid*z);x<w;x+=grid*z){
@@ -1165,6 +1208,68 @@ function baseMap(c,w,h,X,Y){
     line(p,'#fc776926',10);line(p,'#fb8577',2.3);
   }
 }
+// Read transmitter transitions, never an order, contact or RWR reception.
+// A formation shows its most active live member, even when the lead is silent.
+function radarModeAt(o,s){
+  if(knownView()||!isOn('radarTx')||!airborne(o,s))return;
+  if(o.members){
+    let search;
+    for(const id of o.members){
+      const member=log.objects.get(id);
+      const mode=radarModeAt(member,sample(member));
+      if(mode==='Guidance')return mode;
+      if(mode)search=mode;
+    }
+    return search;
+  }
+  if(!(s[5]>=50))return;
+  const rows=recording.airRadar.get(o.id);
+  const event=rows?.[upper(rows,now)-1];
+  if(!event||event[1]<(sortieRow(o)?.[1]??-Infinity))return;
+  if(event[5].startsWith('Guidance · '))return 'Guidance';
+  if(event[5].startsWith('Search · '))return 'Search';
+}
+function groundRadarAt(o,s){
+  if(knownView()||!isOn('groundTx')||!s||isDead(s)||inactive(s))return;
+  // The exterior sites use a continuous area watch, without component telemetry.
+  if(o.side==='enemy'&&o.layer==='defence'&&s[6]==='Operating'&&
+     (s[8]==='Early warning'||s[8]==='Area air defence'))return 'Search';
+  if(o.parts){
+    let search;
+    for(const id of o.parts){
+      if(!recording.groundRadar.has(id))continue;
+      const part=log.objects.get(id);
+      const mode=groundRadarAt(part,sample(part));
+      if(mode==='Track')return mode;
+      if(mode)search=mode;
+    }
+    return search;
+  }
+  if(['Disabled','Site inactive','Overrun','Redeploying'].includes(s[6]))return;
+  const rows=recording.groundRadar.get(o.id);
+  const event=rows?.[upper(rows,now)-1];
+  if(event?.[5].startsWith('Track · '))return 'Track';
+  if(event?.[5].startsWith('Search · '))return 'Search';
+}
+function radarBadge(c,x,y,mode){
+  const guiding=mode==='Guidance'||mode==='Track';
+  c.save();c.translate(x-12,y-11);
+  c.fillStyle='#171a1ef2';c.beginPath();c.arc(0,0,7.5,0,Math.PI*2);c.fill();
+  c.strokeStyle=c.fillStyle=guiding?'#ffd17d':'#8ce7d4';
+  c.lineWidth=1.5;c.lineCap='round';
+  c.beginPath();c.arc(0,3.5,1.2,0,Math.PI*2);c.fill();
+  for(let r=3.5;r<=(guiding?9:6.25);r+=2.75){
+    c.beginPath();c.arc(0,3.5,r,-Math.PI*.74,-Math.PI*.26);c.stroke();
+  }
+  c.restore();
+}
+function burstAt(o){
+  if(knownView()||!isOn('log/countermeasures'))return null;
+  const rows=log.bursts.get(o.id);
+  if(!rows)return null;
+  const e=rows[upper(rows,now)-1];
+  return e&&now-e[1]<6500?e:null;
+}
 function icon(c,o,s,x,y,angle,chosen){
   const k=o.layer, col=color(o), dead=isDead(s);
   c.save();c.translate(x,y);
@@ -1178,6 +1283,7 @@ function icon(c,o,s,x,y,angle,chosen){
   c.fillStyle='#202123';c.strokeStyle=col;c.lineWidth=1.5;c.lineJoin='round';
   c.beginPath();
   if(dead){
+    if(!chosen)c.globalAlpha*=.19+.81*Math.exp(-Math.max(0,now-s[1])/180000);
     c.strokeStyle=chosen?'#fff':'#f59087';c.lineWidth=2;
     c.moveTo(-4,-4);c.lineTo(4,4);c.moveTo(4,-4);c.lineTo(-4,4);
   }else if(o.plot&&s.reportedCourse===null){
@@ -1428,7 +1534,10 @@ function drawMap(){
     const angle=o.plot&&Number.isFinite(s.reportedCourse)?(s.reportedCourse-90)*Math.PI/180:
       s.yaw??Math.atan2(from[4]-to[4],to[3]-from[3]);
     if(isOn('trails')&&!(chosen&&navigationAt(o))&&k!=='freight'&&!(k==='missiles'&&o.path&&!knownView())&&(chosen||s[10]&&!isDead(s))){
-      const age=log.scene?60000:chosen?12*H:H;
+      const air=airAsset(o);
+      const age=log.scene?35000:air?(chosen?300000:90000):chosen?12*H:H;
+      let band=-1;
+      c.save();
       c.strokeStyle=color(o)+(chosen?'dc':'7f');c.lineWidth=chosen?2:1.2;c.beginPath();
       const track=s.leadId?log.objects.get(s.leadId):o;
       const trail=track.motion&&!knownView()&&airborne(o,s)?track.motion:o.states;
@@ -1437,9 +1546,15 @@ function drawMap(){
         const p=trail[j];
         if(trail!==o.states&&j&&p[1]-trail[j-1][1]>11000)c.moveTo(X(p[3]),Y(p[4]));
         if(away(p)||p[3]==null){c.beginPath();continue}
-        if(p[1]>=now-age)c.lineTo(X(p[3]),Y(p[4]));
+        if(p[1]<now-age)continue;
+        c.lineTo(X(p[3]),Y(p[4]));
+        const bucket=Math.floor(8*Math.max(0,now-p[1])/age);
+        if(air&&bucket!==band){
+          c.stroke();c.beginPath();c.moveTo(X(p[3]),Y(p[4]));
+          band=bucket;c.globalAlpha=.85*(1-band/9)**2;
+        }
       }
-      c.lineTo(X(s[3]),Y(s[4]));c.stroke();
+      c.lineTo(X(s[3]),Y(s[4]));c.stroke();c.restore();
     }
     if(chosen&&k==='freight'){
       const r=log.routes.get(s[8].match(/Route (\S+)/)?.[1]);
@@ -1453,10 +1568,23 @@ function drawMap(){
     const old=o.plot&&(s[6]==='Prior'||now-s[11][9]>(s[11][17]==='local'?30000:14*H));
     if(old&&!chosen)c.globalAlpha=.55;
     icon(c,o,s,x,y,angle,chosen);
+    const expandedSite=o.parts&&isOn('equipment')&&(dense||chosen||log.objects.get(selected)?.parent===o.id);
+    const radar=k==='equipment'||k==='defence'||o.parts?(!expandedSite&&groundRadarAt(o,s)):radarModeAt(o,s);
+    if(radar)radarBadge(c,x,y,radar);
+    const burst=!isDead(s)&&airAsset(o)&&burstAt(o);
+    if(burst){
+      c.save();c.translate(x+12,y-11);
+      c.globalAlpha=1-((now-burst[1])/6500)**2;
+      c.fillStyle='#202123';c.beginPath();c.arc(0,0,6,0,Math.PI*2);c.fill();
+      c.strokeStyle=/flare/i.test(burst[4])?'#ffbc58':'#9de7ff';
+      c.lineWidth=1.5;c.beginPath();
+      for(let ray=0;ray<5;ray++){c.moveTo(0,-1);c.lineTo(0,-5);c.rotate(Math.PI*2/5)}
+      c.stroke();c.restore();
+    }
     c.globalAlpha=1;
     hits.push({x,y,o,s,cluster});
     if(cluster?.count>1)tag(x+7,y-4,'×'+cluster.count,gold,11);
-    if(isOn('names')&&(chosen||o.slot&&!isDead(s)||o.id===perspective||o.id===pinned||k==='equipment'||dense&&(!o.id.startsWith('gv/')||zoom>90)||k==='fleet'&&!isDead(s)&&!['Ready','Recovery','Servicing','Refuel','Repair','Rearm'].includes(s[6])||k==='fields'||k==='localAir'||k==='air'&&zoom>1.3||k==='formations'||log.scene)){
+    if(isOn('names')&&(chosen||o.slot&&!isDead(s)||o.id===perspective||o.id===pinned||k==='equipment'||dense&&(!o.id.startsWith('gv/')||zoom>90)||k==='fleet'&&!isDead(s)&&!['Ready','Recovery','Servicing','Refuel','Repair','Rearm'].includes(s[6])||k==='fields'||k==='localAir'||k==='defence'&&o.side==='enemy'&&!o.plot||k==='air'&&zoom>1.3||k==='formations'||log.scene)){
       let label=o.slot&&!splitFlights.has(o.parent)&&!engagedMember&&!chosen&&!isDead(s)?'#'+o.slot:o.name;
       if(k==='fleet'&&!isDead(s)&&!['Ready','Servicing'].includes(s[6]))
         label+=' · '+s[6]+(/Assigned leg|Strategic estimate/.test(s[8])||!s[10]&&s[6]==='Intercept'?' (abstract)':'');

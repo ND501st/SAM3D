@@ -1074,7 +1074,7 @@ private:
         s.len_m = Dist2d(a, b);
         for (const RouteThreat& th : *threats_) {
             if (th.weight <= 0.0) continue;
-            if (skip_ring_of != nullptr && Dist2d(*skip_ring_of, th.pos) < th.ring_m) continue;  // the target's own: accepted
+            if (skip_ring_of != nullptr && Dist2d(*skip_ring_of, th.pos) < 1.0) continue;  // the target's own: accepted
             double longest = 0.0;
             const double seen = g_.Seen(th.key, th.pos, th.ring_m, a, b, agl_a, agl_b, th.masked, &longest);
             if (seen <= 0.0) continue;
@@ -1386,7 +1386,7 @@ private:
         double exposure = 0.0, longest = 0.0;
         for (const RouteThreat& th : *threats_) {
             if (th.weight <= 0.0 || th.fighter) continue;  // the believed SAM and gun exposure only
-            const bool own = Dist2d(rq.target, th.pos) < th.ring_m;
+            const bool own = Dist2d(rq.target, th.pos) < 1.0;
             double run_s = 0.0;
             for (std::size_t i = 0; i + 1 < r.size(); ++i) {
                 const double mps = r[i].leg_mps > 0.0 ? r[i].leg_mps : 200.0;

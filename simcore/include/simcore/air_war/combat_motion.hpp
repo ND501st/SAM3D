@@ -1,5 +1,6 @@
 #pragma once
 #include "simcore/aircraft.hpp"
+#include "simcore/air_war/air_profile.hpp"
 #include "simcore/air_war/data.hpp"
 
 namespace simcore::airwar {
@@ -30,12 +31,13 @@ struct CombatMotion {
         else if (id=="mi24d") fit(15,9,2.5,55,90,3,11,true);
         else fit(10,6,4,65,320,4,45);
     }
-    Vec3 Fly(Vec3 at,Vec3 nose,Vec3 goal,double seconds,double speed,bool defensive) {
+    Vec3 Fly(Vec3 at,Vec3 nose,Vec3 goal,double seconds,double speed,bool defensive,const AirProfile* profile=nullptr,double initial=0.) {
         auto& p=plane;
         p.position=at;
         if (!active) {
-            p.velocity=nose.Normalized()*speed;
-            p.airspeed_mps=std::min(speed,p.max_speed_mps>0.?p.max_speed_mps:speed);
+            const double entry=initial>0.?initial:speed;
+            p.velocity=nose.Normalized()*entry;
+            p.airspeed_mps=std::min(entry,p.max_speed_mps>0.?p.max_speed_mps:entry);
             p.attitude_set=false;
             active=true;
         }
@@ -43,9 +45,15 @@ struct CombatMotion {
         const auto delta=goal-at;
         const bool turn=Dot(nose.Normalized(),delta.Normalized())<.65;
         p.speed_mps=std::min(top,speed*(defensive?1.32:turn?.88:1.25));
+        const double oldAccel=p.accel_mps2,oldClimb=p.max_climb_mps;
+        if (profile) {
+            p.speed_mps=std::min(profile->ceiling,speed*(defensive?1.6:turn?.91:1.47));
+            p.accel_mps2=profile->accel;p.max_climb_mps=profile->climb;
+        }
         p.demand.active=true;p.demand.point=goal;
         const int n=std::max(1,static_cast<int>(std::ceil(seconds*5.)));
         for (int i=0;i<n;++i) StepAircraft(p,seconds/n);
+        p.accel_mps2=oldAccel;p.max_climb_mps=oldClimb;
         p.position.z=std::max(50.,p.position.z);
         return p.position;
     }

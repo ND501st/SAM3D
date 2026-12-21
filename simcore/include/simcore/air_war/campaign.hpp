@@ -1316,7 +1316,7 @@ private:
         }
         if (data_.continuous_duty)
             flights_.Advance(h,airborne_,packages_,supply_.Rear(),data_,truth_,front_line_,fighter_shares_,
-                             ground_on_?&ground_war_:nullptr,review_.get(),seed_,C2().Posts(),[this](double t){return WeatherAt(t);},support_.awacs,posture_.fight_silent || marching_ || !live_.empty());
+                             ground_on_?&ground_war_:nullptr,review_.get(),seed_,C2().Posts(),[this](double t){return WeatherAt(t);},OnStation(FlightRole::Awacs,h,support_.awacs),posture_.fight_silent || marching_ || !live_.empty());
     }
     std::shared_ptr<ReviewObserver> review_;
     std::vector<JournalEntry> journal_;
@@ -1400,7 +1400,7 @@ private:
         rc.staff = &staff_;
         rc.weather = WeatherAt(now_h_);
         rc.rng = &rng_;
-        rc.awacs = support_.awacs;
+        rc.awacs = OnStation(FlightRole::Awacs,now_h_,support_.awacs);
         rc.ground = RouteGroundPtr();
         rc.fit_seed = seed_;
         rc.opportunity_seed = static_cast<std::uint64_t>(seed_) * 0x9E3779B97F4A7C15ull + 0xB6A0ull;  // roadmap B6's keyed draws
@@ -1428,6 +1428,17 @@ private:
     // What the support squadrons keep up today (docs/air_war/11_SUPPORT.md): each serviceable support aircraft flies
     // a long sortie a day; an AWACS or ELINT orbit round the clock takes a few, and a tanker sortie refuels about four
     // aircraft (gwaps_vol3 table 16).
+    double OnStation(FlightRole role,double h,double fallback) const {
+        if (!data_.OuterAir()) return fallback;
+        for (const auto& package:packages_) {
+            if (package.tactic!="Station" || package.flights.empty()) continue;
+            const auto& fl=package.flights.front();
+            if (fl.role==role && fl.ActingLead() && !fl.breakOff && !fl.aborted && fl.route.size()>2 &&
+                h>=fl.route[1].t_h && h<=fl.route[fl.route.size()-2].t_h) return 1.;
+        }
+        return 0.;
+    }
+
     SupportLevel SupportNow() const {
         const FactionDef& f = data_.faction;
         const TuningTable& tune = data_.tuning;
@@ -3784,8 +3795,9 @@ private:
         double reach = in.elint_reach_m, fine = 1.0;
         if (support_.has_elint_aircraft) {
             const double without = tune.Get("support.elint_reach_without");
-            reach *= without + (1.0 - without) * support_.elint;
-            fine = tune.Get("support.elint_sigma_without") - (tune.Get("support.elint_sigma_without") - 1.0) * support_.elint;
+            const auto orbit=OnStation(FlightRole::Elint,t,support_.elint);
+            reach *= without + (1.0 - without) * orbit;
+            fine = tune.Get("support.elint_sigma_without") - (tune.Get("support.elint_sigma_without") - 1.0) * orbit;
         }
         if (DistanceToFront(pos) > reach) return;
         const double sigma = (in.elint_best_m + in.elint_k_m / std::sqrt(std::max(1.0, seconds))) * fine;

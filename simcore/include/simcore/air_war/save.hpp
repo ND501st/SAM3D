@@ -577,6 +577,7 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
     Put(root, "integrated_air", Num(c.Data().integrated_air ? 1 : 0));
     Put(root, "national_picture", Num(c.Data().national_picture ? 1 : 0));
     Put(root, "corroborate_sightings", Num(c.Data().corroborate_sightings ? 1 : 0));
+    Put(root, "outer_air", Num(c.Data().outer_air ? 1 : 0));
     Put(root, "dynamic_identity", Num(c.Data().dynamic_identity ? 1 : 0));
     Put(root, "tactical_handoff", Num(c.Data().tactical_handoff ? 1 : 0));
     Put(root, "vector_discipline", Num(c.Data().vector_discipline ? 1 : 0));
@@ -995,6 +996,7 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
     data.integrated_air = r.Number(root, "integrated_air", 0.) > 0.;
     data.national_picture = r.Number(root, "national_picture", 0.) > 0.;
     data.corroborate_sightings = r.Number(root, "corroborate_sightings", 0.) > 0.;
+    data.outer_air = r.Number(root, "outer_air", 0.) > 0.;
     data.dynamic_identity = r.Number(root, "dynamic_identity", 0.) > 0.;
     data.tactical_handoff = r.Number(root, "tactical_handoff", 0.) > 0.;
     data.vector_discipline = r.Number(root, "vector_discipline", 0.) > 0.;

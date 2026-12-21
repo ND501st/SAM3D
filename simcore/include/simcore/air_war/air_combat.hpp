@@ -258,6 +258,17 @@ inline double EnvelopeProbability(const AamDef& a, const ChainParams& c, const S
 
 // ------------------------------------------------------------------------------------------------ the links
 
+// Campaign preference among already legal shots. Compare the pilot's
+// estimated margin, not the catalogue maximum or the eventual outcome.
+inline double ShotPreference(const AamDef& missile,const ChainParams& chain,const ShotGeometry& belief,const Pilot& pilot) {
+    const double reach=MaxRangeM(missile,chain,belief.aspect_rad,belief.altitude_m);
+    const double margin=std::clamp(1.-belief.range_m/std::max(1.,reach),0.,1.);
+    const double distance=std::clamp((belief.range_m-2500.)/4500.,0.,1.);
+    const double confidence=EnvelopeProbability(missile,chain,belief,pilot);
+    return .55*confidence+.25*missile.reliability+.45*distance*margin+
+        (IsSemiActive(missile.guidance)?0.:.16*(1.-distance));
+}
+
 // A wrong switch after a change of mode (the F-105 pilots' complaint, the 1972 CHECO report).
 inline double SwitchErrorChance(const ChainParams& c, const Pilot& p) {
     using chain_detail::Clamp;

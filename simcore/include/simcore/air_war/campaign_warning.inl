@@ -15,6 +15,29 @@ private:
         for (const auto& f:it->second) if (f.subject==subject && h>=f.h && (h-f.h)*3600.<=12.) return true;
         return false;
     }
+    std::map<std::string,std::string> ground_modes_;
+    void RadarModes(double h,const AirWarData& d,const std::vector<ObjectState>& truth,ReviewObserver* sink,bool silent) {
+        if (!sink) return;
+        for (std::size_t j=0;j<truth.size();++j) {
+            const auto& site=truth[j];
+            const auto& obj=d.theatre.objects[j];
+            if (!site.equipment.Detailed() || obj.decoy) continue;
+            for (std::size_t k=0;k<site.equipment.parts.size();++k) {
+                const auto& part=site.equipment.parts[k];
+                if (!FireUnit::Radio(part) && part.role!="height") continue;
+                const bool live=!(obj.player && silent) && !site.overrun && !site.march && site.travelling_until_h<=h &&
+                    site.function>.05 && Emitting(site,k,h);
+                const auto it=fixes_.find(part.id);
+                const bool tracking=live && part.role!="search" && part.role!="height" && it!=fixes_.end() &&
+                    std::any_of(it->second.begin(),it->second.end(),[&](const RadarFix& fix){return h>=fix.h && (h-fix.h)*3600.<=12.;});
+                const char* mode=!live?"Standby":tracking?"Track":"Search";
+                auto& last=ground_modes_[part.id];
+                if (last==mode) continue;
+                last=mode;
+                sink->AirDecision(h,part.id,site.equipment.Place(site.pos,k),"Ground radar status",last+" · "+part.model);
+            }
+        }
+    }
     std::map<int,Plot> warning_batch_;
     std::map<std::string,double> last_height_;
     std::map<std::string,Plot> height_queue_,radar_baselines_;
@@ -66,7 +89,7 @@ private:
             auto& list=pair.second;
             list.erase(std::remove_if(list.begin(),list.end(),[&](const RadarFix& f){return h-f.h>.25;}),list.end());
         }
-        if (movers.empty()) {height_queue_.clear();radar_baselines_.clear();watch_previous_.clear();return;}
+        if (movers.empty()) {height_queue_.clear();radar_baselines_.clear();watch_previous_.clear();RadarModes(h,d,truth,sink,silent);return;}
         const auto second=static_cast<unsigned>(std::lround(h*3600.));
         if (orders_only_ && second%60==0) {
             for (auto it=radar_baselines_.begin();it!=radar_baselines_.end();)
@@ -191,11 +214,19 @@ private:
                 if (reporting_) Collect(hit.first,command::AirSource::Radar);else Recommend(hit.first);
             }
         }
+        RadarModes(h,d,truth,sink,silent);
     }
     std::map<std::string,double> jam_notice_;
 public:
     bool Emitting(const ObjectState& site,std::size_t k,double h) const {
-        if (!OnWatch(site,k,h) || !site.equipment.Operational()) return false;
+        if (k>=site.equipment.parts.size() || !site.equipment.Operational()) return false;
+        const auto& set=site.equipment.parts[k];
+        if (set.role=="height") {
+            const auto pending=height_queue_.find(set.id);
+            return !set.disabled && pending!=height_queue_.end() &&
+                (h-pending->second.observed)*3600.<=WarningRadar::Type(set.model).period;
+        }
+        if (!OnWatch(site,k,h)) return false;
         const auto& part=site.equipment.parts[k];
         if (part.model!="s75_radar" && part.model!="s125_radar") return true;
         const auto it=fixes_.find(part.id);

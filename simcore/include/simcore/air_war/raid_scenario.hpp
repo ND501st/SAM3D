@@ -784,7 +784,7 @@ public:
                     json::Value rx = Obj();
                     Put(rx, "profile", Str(f.id));
                     Put(rx, "aircraft", Str(a->id));
-                    const bool strike = fl.role == FlightRole::Strike || fl.role == FlightRole::Dead || fl.role == FlightRole::Helicopter;
+                    const bool strike = (fl.role==FlightRole::Hunter && fl.weapons>0) || fl.role == FlightRole::Strike || fl.role == FlightRole::Dead || fl.role == FlightRole::Helicopter;
                     if (strike && !fl.weapon.empty()) Put(rx, "stores", Str(fl.weapon));
                     if (!briefed_zones.items.empty()) Put(rx, "zones", briefed_zones);
                     // His officer's shifts of the faction's press-on and jettison readiness, read once at the hand-over
@@ -834,8 +834,10 @@ public:
                     Put(t, "evade", e);
                 }
                 if (fmt.target_decoy && a->drone) Put(t, "decoy", Bool(true));
-                const int arms = a->arms * (fl.role == FlightRole::Sead || fl.role == FlightRole::Hunter ? 1 : 0);
+                const int arms = fl.racks.empty()?fl.AssignedArms(k+1):fl.racks[k+1].antiRadar;
                 const std::string& arm_em = a->ArmEm(d.theatre.year);
+                double arm_min=0.;
+                const double arm_range=d.ArmReach(*a,cl.agl.front(),&arm_min);
                 const bool em_arms = fmt.em && fmt.target_rwr && fmt.target_arms && has_rwr && arms > 0 && !arm_em.empty();
                 if (fmt.em && fmt.target_rwr && has_rwr) {
                     Put(t, "rwr", Str(rwr_em));
@@ -849,8 +851,8 @@ public:
                     json::Value ar = Obj();
                     Put(ar, "weapon", Str(arm_em));
                     Put(ar, "count", Num(arms));
-                    Put(ar, "launch_range_km", Num(std::round(a->arm_range_m / 100.0) / 10.0));
-                    Put(ar, "min_range_km", Num(std::min(3.0, 0.5 * a->arm_range_m / 1000.0)));
+                    Put(ar, "launch_range_km", Num(std::round(arm_range / 100.0) / 10.0));
+                    Put(ar, "min_range_km", Num(arm_min / 1000.0));
                     Put(ar, "aim", Pos(to_scen(fl.aim_pos + moved_by(fl.aim_key))));
                     Put(t, "arms", ar);
                     if (std::find(libraries.begin(), libraries.end(), kArmLibrary) == libraries.end()) libraries.push_back(kArmLibrary);
@@ -887,7 +889,7 @@ public:
                 ra.aircraft = a->id;
                 ra.helicopter = a->helicopter;
                 ra.drone = a->drone;
-                ra.primary = fl.release_index >= 0 && (fl.role == FlightRole::Strike || fl.role == FlightRole::Dead ||
+                ra.primary = fl.release_index >= 0 && ((fl.role==FlightRole::Hunter && fl.weapons>0) || fl.role == FlightRole::Strike || fl.role == FlightRole::Dead ||
                                                        fl.role == FlightRole::Helicopter || fl.role == FlightRole::Recce ||
                                                        fl.role == FlightRole::Missile);
                 ra.has_release = cl.release && ra.primary;
@@ -898,7 +900,7 @@ public:
                 }
                 ra.aim_enu = to_scen(fl.aim_pos + moved_by(fl.aim_key));
                 ra.arms = arms;
-                ra.arm_range_m = a->arm_range_m;
+                ra.arm_range_m = arm_range;
                 ra.arm_memory = a->arm_memory;
                 ra.em_arms = em_arms;
                 ra.strike_power = a->strike_power * p.load_factor;
@@ -910,7 +912,7 @@ public:
                 ra.speed_mps = a->cruise_mps;
                 ra.hit_chance = a->hit_chance;
                 ra.weapon = fl.weapon;
-                ra.weapons = fl.weapons;
+                ra.weapons = fl.racks.empty()?fl.weapons:fl.racks[k+1].payload;
                 ra.delivery = fl.delivery;
                 ra.arm_weapon = arm_em;
                 if (hot5) {

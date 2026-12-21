@@ -118,7 +118,7 @@ private:
                     urgent?1.:confidence,urgent});
             }
             if (crew.guarding && !s.Own()) input.bids.push_back({PilotTask::Screen,crew.screenWard,.88,false});
-            if (!s.Own() && h<crew.coverUntil)
+            if (h<crew.coverUntil && (!s.Own() || (patrol && InHome(crew.coverPoint))))
                 input.bids.push_back({PilotTask::Assist,crew.coverPeer,.98,!nearContact});
             if (Guiding(s,c)) for (const auto& round:rounds_) {
                 if (round.source!=s.key) continue;

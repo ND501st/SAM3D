@@ -215,7 +215,7 @@ struct FireUnit {
         return trip?trip->MemberAt(h,k,parts.size(),&offset):centre+offset;
     }
     bool Hit(std::size_t k) {
-        if (k>=parts.size() || parts[k].disabled || !Radio(parts[k])) return false;
+        if (k>=parts.size() || parts[k].disabled || (!Radio(parts[k]) && parts[k].role!="height")) return false;
         parts[k].disabled=true;
         return true;
     }

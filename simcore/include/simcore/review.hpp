@@ -204,6 +204,14 @@ class Recorder final : public Awareness {
         const auto& th = game.Data().theatre;
         const auto& supply = game.Supply();
         const auto& rear = supply.Rear();
+        if (sites_.empty()) for (const auto& station:game.Data().OuterSites()) {
+            const auto kind=station.field?airwar::ObjectKind::Airfield:
+                station.battery?airwar::ObjectKind::SamSite:airwar::ObjectKind::EwRadar;
+            Name(station.id,Layer(kind),"enemy",station.name,airwar::ObjectKindName(kind),{},
+                station.field?"":station.name,station.radius);
+            State(h,station.id,station.pos,"Operating",1.,station.field?"Campaign air station":
+                station.battery?"Area air defence":"Early warning");
+        }
         sites_.resize(th.objects.size());
         names_.resize(sites_.size());
         places_.resize(sites_.size());
@@ -512,8 +520,9 @@ class Recorder final : public Awareness {
             const auto& p = packages[plans_++];
             Filed(p,h);
             const auto id = Raid(p.id);
-            Name(id, "plans", "enemy", p.name, airwar::MissionKindName(p.kind), p.target_object);
-            std::string info = std::string(airwar::MissionKindName(p.kind)) + " · " + p.target_label + "\n" + p.tactic +
+            const auto mission=p.tactic=="Station" && !p.flights.empty()?airwar::FlightRoleName(p.flights.front().role):airwar::MissionKindName(p.kind);
+            Name(id, "plans", "enemy", p.name, mission, p.target_object);
+            std::string info = std::string(mission) + " · " + p.target_label + "\n" + p.tactic +
                                "\nExpected losses " + N(p.expected_losses * 100) + " per 100 equivalent packages";
             for (const auto& why : p.rationale) info += "\n" + why;
             Event(h, "plans", id, p.name, info, p.target_object, &p.target_pos);
@@ -758,6 +767,9 @@ public:
         const auto& eq=site.equipment;
         const auto& id=mount<eq.parts.size()?eq.parts[mount].id:site.id;
         const bool launch=result.empty(),gun=site.missiles<0;
+        if (result=="Destroyed" && target.rfind("tail/",0)==0) {
+            air_killer_[target]=id;shot_[target]=id+" · "+weapon;
+        }
         if (launch && mount<eq.parts.size()) Equipment(site,eq.parts[mount],h);
         const auto detail="Fired by "+id+"\nTarget "+target+"\nFire control "+director+"\nRound "+N(serial);
         const auto path=Quote(launch?"launch":"end")+","+XYZ(start)+","+XYZ(pos)+","+Quote(weapon)+","+
@@ -836,7 +848,8 @@ public:
         report.pos=estimate;report.sigma=1000.;report.subject=subject;report.observed=h;report.source=observer;
         report.MeasureCourse(radar_course_[key]);
         ContactAt(h,key,enemy?"enemy":"own",subject,"air",enemy?"own":"enemy","Aircraft",observer,h,
-                  "Detected",&estimate,1000.,.5,"Onboard radar · search return · "+report.Heading(),"local",observer,"search");
+                  "Detected",&estimate,1000.,.5,(observer.find("_watch_")!=std::string::npos || observer.find("_battery_")!=std::string::npos?
+                    "Ground radar · search return · ":"Onboard radar · search return · ")+report.Heading(),"local",observer,"search");
         air_expiry_[key]=h+30./3600.;
     }
     void VisualContact(double h,const command::VisualReport& v,bool relayed) override {
@@ -999,10 +1012,16 @@ public:
         if (incoming || eq.salvo.empty()) send(receiver,rounds);
         else for (auto k:eq.salvo) send(k,1);
     }
-    void AirGround(const Package& p, std::size_t fi, double h, int count, const Vec3& release, const Vec3& aim) override {
+    void DeliveryEvent(const Package& p,std::size_t fi,int member,double h,const Vec3& at,
+                       const std::string& result,const std::string& target) override {
+        const auto& f=p.flights[fi];
+        Event(h,"weapons",Element(p.id,fi)+"/member/"+std::to_string(member),result+" · "+f.weapon,
+              f.callsign+"-"+std::to_string(member)+" · "+std::to_string(f.weapons)+" × "+f.weapon+" · "+p.target_label,target,&at);
+    }
+    void AirGround(const Package& p, std::size_t fi, int member, double h, int count, const Vec3& release, const Vec3& aim) override {
         if (closed_) return;
         const auto& f = p.flights[fi];
-        Event(h, "missiles", Element(p.id, fi), std::to_string(count) + " air-to-ground missiles",
+        Event(h, "missiles", Element(p.id, fi)+"/member/"+std::to_string(member), std::to_string(count) + " air-to-ground missiles",
               f.callsign + " · " + f.weapon + "\nRelease to assigned aim point", p.target_object, &release, "AGM",
               Quote("launch") + "," + XYZ(release) + "," + XYZ(aim) + "," + Quote(f.weapon) + "," +
               Ms(h + airwar::FlightHours(release, aim, airwar::StoreSpeed(f.weapon))));
@@ -1017,6 +1036,8 @@ public:
         const auto& f = p.flights[fi];
         if (last_.count(id) || f.route.empty()) return;
         const auto& a = f.route.front();
+        if (a.tag=="takeoff")
+            Event(a.t_h,"sorties",a.feature,"Departure",f.callsign+" · "+f.aircraft+" × "+std::to_string(f.count),id,&a.pos);
         const std::string load = (f.weapon.empty() ? std::string(airwar::FlightRoleName(f.role)) :
                                   f.weapon + " × " + std::to_string(f.weapons) + " each") +
                                   (f.arms ? "\nAnti-radar missiles " + std::to_string(f.arms) : "");
@@ -1034,6 +1055,8 @@ public:
         if (point + 1 >= f.route.size()) return;
         const auto id = Element(p.id, fi);
         const auto& b = f.route[point + 1];
+        if (b.tag=="land" && f.lost<f.count)
+            Event(b.t_h,"sorties",b.feature,"Recovery",f.callsign+" · "+std::to_string(f.count-f.lost)+" returning",id,&b.pos);
         const auto pt = [](const airwar::RoutePoint& v) { return Vec3{v.pos.x, v.pos.y, v.agl_m}; };
         const std::string load = (f.weapon.empty() ? std::string(airwar::FlightRoleName(f.role)) :
                                   f.weapon + " × " + std::to_string(f.weapons) + " each") +
@@ -1070,7 +1093,7 @@ public:
         (void)damage;  // individual damage callbacks include repeat hits on the same target.
         for (std::size_t j = missiles; j < result.missiles_downed.size(); ++j)
             Event(h, "kills", id, "Missile intercepted", p.name, result.missiles_downed[j], &where, "missile");
-        if (!released && f.released)
+        if (!released && f.released && !f.weapons)
             Event(h, "weapons", id, f.weapon.empty() ? "Release point · " + f.callsign : "Release · " + f.weapon,
                   load + "\n" + p.target_label, p.target_object, &where);
         const auto alive = std::max(0, f.count - f.lost);

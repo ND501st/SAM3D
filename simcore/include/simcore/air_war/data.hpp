@@ -3380,6 +3380,18 @@ struct AirWarData {
     WeaponsDef weapons;  // empty: every type strikes by its strike_power (the model before the weapons)
     AirCombatDef air_combat;  // the air-to-air missiles, guns and fits, the chain's numbers (data/air_war/air_combat.json, track B7)
     std::shared_ptr<const WarningLibrary> warning_library;
+    // Carrier setting represents low-level reach. The fitted weapon supplies
+    // the ceiling. Linear interpolation to 6 km AGL is a campaign estimate.
+    double ArmReach(const AircraftType& plane,double agl,double* minimum=nullptr) const {
+        if (minimum) *minimum=std::min(3000.,plane.arm_range_m*.5);
+        if (!warning_library || plane.arm_range_m<=0.) return plane.arm_range_m;
+        const auto it=warning_library->arms.find(plane.ArmEm(theatre.year));
+        if (it==warning_library->arms.end()) return plane.arm_range_m;
+        const auto& spec=it->second;
+        if (minimum) *minimum=spec.min_range_m;
+        const double low=std::min(plane.arm_range_m,spec.max_range_m);
+        return low+(spec.max_range_m-low)*Clamp01((agl-300.)/5700.);
+    }
     SensorsDef sensors;       // the airborne sensors by type and year (data/air_war/sensors.json)
     ReactionTable reactions;  // the pilots' reactions and the countermeasure fits (S3: the strikers' flares and chaff at A0; empty: none)
     CounterC2Def counter_c2;  // our side against the enemy's command in the air (data/command/counter_c2.json, roadmap S2)
@@ -3394,6 +3406,7 @@ struct AirWarData {
     bool ground_vehicles = true; // per-hull campaign state
     bool visual_errors = true; // versioned recognition model
     bool field_perception = true; // visual observations and voice reception
+    bool outer_air = true; // extended strategic campaign
     bool dynamic_identity = true; // continuous campaign aircraft
     bool tactical_handoff = true; // local search retains control until explicit release
     bool vector_discipline = true; // plots inform HQ, only solutions steer fighters
@@ -3410,6 +3423,25 @@ struct AirWarData {
     // The data folder it was loaded from (LoadAirWarData; "" for data built in code): where the ground war (track F,
     // F3.3) finds its files when ground.mode is on.
     std::string data_dir;
+    bool OuterAir() const {return outer_air && country && !theatre.stores.empty() && recurrent_air;}
+    struct OuterSite {
+        std::string id,name;
+        Vec3 pos;
+        bool field=false,battery=false;
+        double radius=0.;
+    };
+    std::vector<OuterSite> OuterSites() const {
+        std::vector<OuterSite> result;
+        if (!OuterAir()) return result;
+        for (const auto& site:country->Def().sites) {
+            const bool base=site.id.find(faction.id+"_station_")==0;
+            const bool sam=site.id.find(faction.id+"_battery_")==0 && site.id!=faction.id+"_battery_position";
+            if (!base && !sam && site.id.find(faction.id+"_watch_")!=0) continue;
+            result.push_back({site.id,site.name,{site.at.east_m,site.at.north_m,0.},base,sam,
+                base?0.:sam?(faction.id=="nato"?32000.:23000.):185000.});
+        }
+        return result;
+    }
 
     const WeaponDef* Weapon(const std::string& id) const { return weapons.Find(id); }
     // An object as a target: its kind's profile, or its own.

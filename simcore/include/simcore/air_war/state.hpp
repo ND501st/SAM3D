@@ -74,6 +74,7 @@ struct Flight {
         Vec3 dir = route.size() < 2 ? Vec3{} : i ? point.pos - route[i-1].pos : route[1].pos - point.pos;
         dir.z = 0.0;
         dir = dir.LengthSquared() > 1.0 ? dir.Normalized() : Vec3{0,1,0};
+        if (point.tag=="takeoff" || point.tag=="land") return {point.pos.x,point.pos.y,0.};
         const auto offset = FormationSlot(slot_table, PhaseOfTag(point.tag), slot - 1);
         return {point.pos.x + dir.y * offset.x - dir.x * offset.y,
                 point.pos.y - dir.x * offset.x - dir.y * offset.y, std::max(0.0, point.agl_m + offset.z)};
@@ -93,6 +94,79 @@ struct Flight {
     // resolution because a loss can be adjudicated earlier than the latest tick.
     std::map<int,std::vector<std::pair<double,Vec3>>> flown;
     std::set<int> withdrawn;
+    bool breakOff=false,splitReturn=false,heldOnce=false;
+    double dashUntil=-1.;
+    Vec3 recoveryGate{};
+    bool hasGate=false;
+    // Rebuilt from the manifest on deterministic campaign replay. Slots are
+    // one-based and never renumbered after casualties or changes of lead.
+    struct GroundStores {
+        int antiRadar=0,payload=0;
+        bool approaching=false;
+        Vec3 releasePoint{};
+        double aimError=0.;
+        Vec3 outbound{};
+        bool busy=false,canRetry=false,second=false,extending=false;
+        std::uint64_t draw=0;
+        double dangerUntil=-1.;
+        void AssessRisk(double h,bool immediate,bool caution,bool occupied,bool reserveForRetry) {
+            if (immediate || caution) dangerUntil=h+30./3600.;
+            busy=occupied || immediate || (second && h<dangerUntil);
+            canRetry=!busy && h>=dangerUntil && reserveForRetry;
+        }
+        bool CanDrop(const Vec3& at,bool alternate=false) const {
+            return payload>0 && approaching && !busy && !extending && at.z>0. &&
+                Dist2d(at,releasePoint)<=1500. && (std::abs(at.z-releasePoint.z)<=150. ||
+                (alternate && at.z>=std::min(120.,releasePoint.z) && std::abs(at.z-releasePoint.z)<=1800.));
+        }
+    };
+    std::vector<GroundStores> racks;
+    int AssignedArms(int slot) const {
+        return slot>0 && slot<=count ? arms/count+(slot<=arms%count?1:0) : 0;
+    }
+    void IssueStores() {
+        racks.assign(static_cast<std::size_t>(std::max(0,count))+1,{});
+        for (int slot=1;slot<=count;++slot)
+            racks[slot]={AssignedArms(slot),std::max(0,weapons)};
+    }
+    bool OnTask(int slot) const {
+        return slot>0 && slot<=count && !aborted && !withdrawn.count(slot) &&
+            (members.empty()?slot>lost:members[slot-1]!=2);
+    }
+    int AvailableArms() const {
+        int total=0;
+        for (int slot=1;slot<=count;++slot) if (OnTask(slot))
+            total+=racks.empty()?AssignedArms(slot):racks[slot].antiRadar;
+        return total;
+    }
+    // Withdrawal cancels tasking, not self-defence. Only the live receiver
+    // path may authorize a shot outside the ordinary mission inventory.
+    bool DefensiveArm(int slot) const {
+        return (role==FlightRole::Hunter || role==FlightRole::Sead || role==FlightRole::Dead) &&
+            slot>0 && slot<=count && static_cast<std::size_t>(slot)<racks.size() && racks[slot].antiRadar>0 &&
+            (members.empty()?slot>lost:members[slot-1]!=2);
+    }
+    bool CanSuppress(int slot,bool objective,bool directThreat) const {
+        if (racks.empty() || !OnTask(slot) || racks[slot].antiRadar<=0) return false;
+        // Retain a shot for the assignment. A self-defence exception cannot
+        // silently empty the last rack before the assigned pass.
+        if (objective || released || aim_key.empty()) return true;
+        return directThreat && racks[slot].antiRadar>1;
+    }
+    bool SpendArm(int slot,bool defensive=false) {
+        if (defensive) {
+            if (!DefensiveArm(slot)) return false;
+        } else if (racks.empty() || !OnTask(slot) || racks[slot].antiRadar<=0) return false;
+        --racks[slot].antiRadar;
+        return true;
+    }
+    std::string GroundManifest(int slot,const std::string& arm) const {
+        if (racks.empty() || slot<=0 || slot>count) return {};
+        std::string text;
+        if (AssignedArms(slot)) text=(arm.empty()?"ARM":arm)+" × "+std::to_string(racks[slot].antiRadar);
+        if (weapons>0) text+=(text.empty()?"":" · ")+(weapon.empty()?"Payload":weapon)+" × "+std::to_string(racks[slot].payload);
+        return text;
+    }
     Vec3 FlownAt(double h,int slot) const {
         const auto it=flown.find(slot);
         if (it==flown.end() || it->second.empty()) return MemberAt(h,slot);
