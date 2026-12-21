@@ -376,6 +376,7 @@ public:
             double step_end = std::min(until_h, std::floor(now_h_ + 1.0 + 1e-9));
             if (marching_ && march_until_h_ > now_h_ + 1e-9) step_end = std::min(step_end, march_until_h_);  // it arrives then
             const bool pause = StepTo(step_end);
+            flights_.InspectLines(now_h_,truth_);
             flights_.SampleLines(now_h_,data_,truth_);
             if (!data_.continuous_duty) flights_.StepPostSlips(now_h_,data_,truth_,review_.get());
             if (review_) review_->Frame(*this, pause);

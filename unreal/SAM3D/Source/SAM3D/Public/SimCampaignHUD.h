@@ -79,6 +79,10 @@ private:
 	/** The tell box: the fact (-1 closed), whom (in the player's contacts) and by what (in the means). */
 	int32 TellFact = -1;
 	int32 TellTo = 0;
+    int32 SignalPage = 0;
+    int32 SignalOffice = 1;
+    int32 SignalRow = 0;
+    FString HeldSignal;
 	int32 TellBy = 0;
 	bool bHasMark = false;
 	FVector2D MarkKm = FVector2D::ZeroVector;

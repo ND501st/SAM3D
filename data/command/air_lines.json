@@ -13,5 +13,7 @@
     {"from":"varosd_exchange", "to":"tiszavar_exchange", "via":"kesmark_rail_bridge"},
     {"from":"varosd_exchange", "to":"capital_exchange", "via":"relay_hradec", "relay":true}
   ],
+  "endurance_h": 6, "recharge_h": 12, "splice_h": 1.5, "crew_kph": 32,
+  "entry_s": 2, "check_s": 2,
   "plot_work_s": 12, "backlog_s": 96, "relay_s": 25, "voice_s": 48
 }

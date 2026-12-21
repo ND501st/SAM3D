@@ -573,9 +573,13 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
     Put(root, "visual_errors", Num(c.Data().visual_errors ? 1 : 0));
     Put(root, "field_perception", Num(c.Data().field_perception ? 1 : 0));
     Put(root, "sector_reports", Num(c.Data().sector_reports ? 1 : 0));
+    Put(root,"signal_service",Num(c.Data().signal_service?1:0));
     Put(root, "integrated_air", Num(c.Data().integrated_air ? 1 : 0));
     Put(root, "national_picture", Num(c.Data().national_picture ? 1 : 0));
     Put(root, "corroborate_sightings", Num(c.Data().corroborate_sightings ? 1 : 0));
+    Put(root, "dynamic_identity", Num(c.Data().dynamic_identity ? 1 : 0));
+    Put(root, "tactical_handoff", Num(c.Data().tactical_handoff ? 1 : 0));
+    Put(root, "vector_discipline", Num(c.Data().vector_discipline ? 1 : 0));
     Put(root, "fishbed_upgrade", Num(c.Data().fishbed_upgrade ? 1 : 0));
     Put(root, "silent_intercepts", Num(c.Data().silent_intercepts ? 1 : 0));
     Put(root, "continuous_duty", Num(c.Data().continuous_duty ? 1 : 0));
@@ -987,9 +991,13 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
     data.visual_errors = r.Number(root, "visual_errors", 0.) > 0.;
     data.field_perception = r.Number(root, "field_perception", 0.) > 0.;
     data.sector_reports = r.Number(root, "sector_reports", 0.) > 0.;
+    data.signal_service=r.Number(root,"signal_service",0.)>0.;
     data.integrated_air = r.Number(root, "integrated_air", 0.) > 0.;
     data.national_picture = r.Number(root, "national_picture", 0.) > 0.;
     data.corroborate_sightings = r.Number(root, "corroborate_sightings", 0.) > 0.;
+    data.dynamic_identity = r.Number(root, "dynamic_identity", 0.) > 0.;
+    data.tactical_handoff = r.Number(root, "tactical_handoff", 0.) > 0.;
+    data.vector_discipline = r.Number(root, "vector_discipline", 0.) > 0.;
     data.fishbed_upgrade = r.Number(root, "fishbed_upgrade", 0.) > 0.;
     if (!data.fishbed_upgrade) {
         // Reconstruct the original tail ordering, armament and sensor rules.

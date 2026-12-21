@@ -285,6 +285,8 @@ function indexTasking(raw){
 }
 const migDeparture=e=>e[2]==='sorties'&&e[3].startsWith('tail/')&&e[4].includes(' · Takeoff · mig23ml');
 function dutyRole(e){
+  if(e[2]==='sorties'&&['Friendly fire','Friendly loss'].includes(e[4]))return 'Friendly fire';
+  if(e[2]==='sorties'&&e[4]==='Air identity')return 'Air identity';
   if(e[2]==='sorties'&&['Acquire','Switch target','Reacquire','Hold fire','Defensive break','Screen package','End screen','Request escort relief','Accept escort relief','Return to base'].includes(e[4]))return e[4];
   if(e[2]==='sorties'&&e[3].startsWith('raid/')){
     if(e[4]==='Air encounter')return 'Air encounters';
@@ -908,7 +910,18 @@ function details(){
     if(!knownView()&&e[7]!=null)el('small',box,positionText(['',0,'',e[7],e[8],e[9]]),'position');
     if(e[11])el('div',box,signalText(e),'detail mint');
     if(!knownView()&&['Misidentifications','Corrected IDs','Uncertain CAS','Friendly fire'].includes(dutyRole(e))){
-      el('small',box,'Objective target · '+(log.objects.get(e[6])?.name||e[6]));
+      const target=e[6]||e[5].split(' · ')[0];
+      el('small',box,'Objective target · '+(log.objects.get(target)?.name||target));
+      if(e[2]==='sorties'){
+        const history=recording.airIdentity.get(e[3])||[];
+        for(let i=upper(history,e[1])-1;i>=0;i--){
+          const report=history[i];
+          if(!report[5].startsWith(target+' · '))continue;
+          button(box,'Pilot ID · '+clock(report[1])+' · '+pilotText(report[5]),()=>showEvent(report));
+          break;
+        }
+        if(log.objects.has(target))button(box,'Inspect '+name(target),()=>inspect(target));
+      }
       for(const peer of log.events)if(peer!==e&&peer[1]===e[1]&&peer[3]===e[3]&&peer[6]===e[6]&&
         ['Misidentification','Friendly fire · CAS','Ground support · CAS','Uncertain CAS · Engage'].includes(peer[4]))
         button(box,peer[4],()=>showEvent(peer));
@@ -920,6 +933,12 @@ function details(){
     el('div',box,(o?e[4]:'')+(e[5]!==s?.[8]?'\n'+e[5]:''),'detail');
     if(e[2]==='kills'){
       if(e[10]==='scene'&&!knownView())lastSensorFix(box,e);
+      if(!knownView()&&isOn('log/sorties')){
+        const slot=e[5].match(/^Flight member (\d+)/);
+        const victim=slot?e[3]+'/member/'+slot[1]:e[3];
+        const incident=recording.friendlyLoss.get(e[1]+'|'+victim);
+        if(incident)button(box,'Friendly fire · '+name(incident[3]),()=>showEvent(incident));
+      }
       // Only direct resolver evidence is eligible. A nearby or same-hour sortie is not evidence.
       const site=e[3].startsWith('tail/')?e[6]:e[3];
       const cited=new Set(e[5].split('\n'));
@@ -1161,6 +1180,8 @@ function icon(c,o,s,x,y,angle,chosen){
   if(dead){
     c.strokeStyle=chosen?'#fff':'#f59087';c.lineWidth=2;
     c.moveTo(-4,-4);c.lineTo(4,4);c.moveTo(4,-4);c.lineTo(-4,4);
+  }else if(o.plot&&s.reportedCourse===null){
+    c.arc(0,0,4,0,2*Math.PI);c.fill();
   }else if(['localAir','air','fleet','missiles'].includes(k)){
     c.rotate(angle);
     c.fillStyle=col;c.strokeStyle='#141517';c.lineWidth=.8;
@@ -1255,7 +1276,10 @@ function navigationMap(c,X,Y){
     c.stroke();
   };
   if(isOn('filedAir'))draw(filed[5],'#e5d6fcbb',[7,5],3.4);
-  if(isOn('intentAir')&&row!==filed)draw([s.slice(3,6),...row[5]],'#85e6efdd',[],1.35);
+  // During pilot manoeuvres only the first point is active. The stored
+  // assignment and recovery field behind it are not fresh controller orders.
+  const tactical=/^(Investigate|Reacquire|Offset|Stand off|Separate|Screen|Cover wingman|Support shot|Defensive break)($| · )/.test(row[3]);
+  if(isOn('intentAir')&&row!==filed)draw([s.slice(3,6),...(tactical?row[5].slice(0,1):row[5])],'#85e6efdd',[],1.35);
   if(isOn('nextAir')&&row!==filed){
     const [x,y]=row[5][0];
     c.setLineDash([]);c.strokeStyle='#a5f7fb';c.lineWidth=1.6;
@@ -1401,7 +1425,8 @@ function drawMap(){
   for(const {o,s,x,y,priority,chosen,engagedMember,cluster} of units){
     const k=o.layer,i=upper(o.states,now), prev=o.states[i-2], next=o.states[i];
     const from=prev&&!away(prev)&&prev[3]!=null?prev:s,to=!knownView()&&next&&next[1]<=log.end&&!isDead(s)?next:s;
-    const angle=s.yaw??Math.atan2(from[4]-to[4],to[3]-from[3]);
+    const angle=o.plot&&Number.isFinite(s.reportedCourse)?(s.reportedCourse-90)*Math.PI/180:
+      s.yaw??Math.atan2(from[4]-to[4],to[3]-from[3]);
     if(isOn('trails')&&!(chosen&&navigationAt(o))&&k!=='freight'&&!(k==='missiles'&&o.path&&!knownView())&&(chosen||s[10]&&!isDead(s))){
       const age=log.scene?60000:chosen?12*H:H;
       c.strokeStyle=color(o)+(chosen?'dc':'7f');c.lineWidth=chosen?2:1.2;c.beginPath();

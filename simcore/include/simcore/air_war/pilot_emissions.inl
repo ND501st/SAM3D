@@ -8,7 +8,8 @@
         choice.allow_handoff=d.fishbed_upgrade;
         choice.skill=s.pilot.skill;choice.visibility=visibility_;
         choice.alarm=crew.warned || h<crew.evading || h<crew.smokeUntil;
-        choice.local=!crew.intent.attention.current.subject.empty() || h<crew.coverUntil;
+        choice.local=!crew.intent.attention.current.subject.empty() || h<crew.coverUntil ||
+            crew.intent.state==PilotState::Searching;
         choice.guiding=Guiding(s,c);
         InterceptCue cue;
         if (s.Own()) {
@@ -50,7 +51,8 @@
         const auto priorPost=state.post;
         const char* change=state.Update(h,s.pos,cue,choice,chain_detail::UniformOf(seed_,key,when,93),
                                             chain_detail::UniformOf(seed_,key,when,94));
-        if (choice.guiding || choice.alarm || (change && !state.holding)) crew.quiet=false;
+        if (choice.guiding || choice.alarm || (change && !state.holding) || crew.intent.state==PilotState::Searching)
+            crew.quiet=false;
         state.Record(h,crew.RadarOff());
         if (!change && state.holding && priorPost!=state.post && c.review)
             c.review->AirDecision(h,s.key,s.pos,"Controller handoff",priorPost+" → "+state.post+" · radar standby maintained");

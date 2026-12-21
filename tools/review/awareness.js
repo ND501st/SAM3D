@@ -17,6 +17,12 @@ function contactState(a,track,prior){
   const r=lost?prior[11]:a, state=lost?'Contact lost':
     r[10]==='Confidence update'&&prior?prior[6]:r[10];
   const s=['s',a[1],track.id,...r.slice(11,14),state,r[15],r[16],'',0,r];
+  // Use the direction carried by this report only. Plot jitter, later fixes
+  // and the real aircraft's nose are not evidence of the reported course.
+  if(!lost&&r[5]==='air'){
+    const course=r[16].match(/\bheading (?:([0-9]{3})°|unknown)/i);
+    if(course)s.reportedCourse=course[1]==null?null:Number(course[1]);
+  }
   // A faction's contacts use its own reports, never objective damage callbacks.
   if(!lost&&r[17]==='staff'&&r[10]==='Reported'){
     if(/estimated function 0%(?:\n|$)/.test(r[16]))s[6]='Assessed destroyed';

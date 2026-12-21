@@ -26,7 +26,7 @@ def audit_radio(path):
     with path.open('rb') as stream:
         for line in stream:
             if not line.startswith(b'["e",') or not any(token in line for token in
-                    (b'"radio"', b'"AAM"', b'Pilot ')):
+                    (b'"radio"', b'"AAM"', b'Pilot ', b'"Projected intercept"', b'"Last reported area"')):
                 continue
             row = json.loads(line)
             _, ms, layer, sender, title, detail, receiver = row[:7]
@@ -36,11 +36,15 @@ def audit_radio(path):
                 shots.add((ms, sender, row[12][7], row[12][9].split('/')[-1]))
             if layer not in ('radio', 'sorties'):
                 continue
+            if title in ('Projected intercept', 'Last reported area') and busy.get(sender, -1) > ms:
+                vectors.append((sender, ms, 'waypoint'))
             if title in ('Voice · vector', 'Command link · vector') and busy.get(receiver, -1) > ms:
                 vectors.append((receiver, ms))
-            if title in ('Pilot · Committed', 'Pilot · Judy', 'Pilot · Status'):
+            if title in ('Pilot · Committed', 'Pilot · Judy', 'Pilot · Status', 'Pilot · Contact lost', 'Pilot · Reacquired'):
                 busy[sender] = ms + 90000
                 statuses['held' if title != 'Pilot · Status' else 'renewed'] += 1
+                if title in ('Pilot · Contact lost', 'Pilot · Reacquired'):
+                    statuses[title] += 1
             if title == 'Pilot · Disengaged':
                 busy.pop(sender, None)
                 statuses['released'] += 1
@@ -113,13 +117,34 @@ def audit(path):
     traces = {}
     counts = Counter()
     members = set()
+    prior_state = {}
+    rapid_returns = Counter()
+    return_tasks = Counter()
+    orders_under_pilot_control = 0
     with path.open('rb') as stream:
         for line in stream:
-            if line.startswith(b'["e",') and b',"Pilot ' in line:
+            if line.startswith(b'["e",') and any(token in line for token in
+                    (b',"Pilot ', b'"Projected intercept"', b'"Last reported area"')):
                 e = json.loads(line)
+                if e[4] in ('Projected intercept', 'Last reported area'):
+                    previous = prior_state.get(e[3])
+                    if previous and previous[0] in ('Committed', 'Close fight', 'Evasive', 'Reacquiring'):
+                        orders_under_pilot_control += 1
                 if e[4] in ('Pilot state', 'Pilot proposal'):
-                    counts[e[5].split(' · ')[0]] += 1
+                    headline = e[5].splitlines()[0].split(' · ')
+                    state = headline[0]
+                    counts[state] += 1
                     members.add(e[3])
+                    if e[4] == 'Pilot state':
+                        # Both home tails and visiting members. This includes
+                        # valid returns after defensive breaks and new contacts.
+                        previous = prior_state.get(e[3])
+                        if (state in ('Committed', 'Close fight') and previous
+                                and previous[0] == 'Rejoining' and 0 <= e[1] - previous[1] <= 10000):
+                            rapid_returns[previous[2]] += 1
+                            return_tasks[headline[1] if len(headline) > 1 else "unknown"] += 1
+                        lines = e[5].splitlines()
+                        prior_state[e[3]] = (state, e[1], lines[1] if len(lines) > 1 else 'unknown')
                 continue
             if not line.startswith((b'["j",', b'["a",')) or b'/member/' not in line[:65]:
                 continue
@@ -131,7 +156,7 @@ def audit(path):
             action = e[3].split(' · ')[0]
             if action == 'Filed':
                 continue
-            if action in ('Investigate', 'Screen', 'Cover wingman', 'Offset', 'Stand off', 'Support shot'):
+            if action in ('Investigate', 'Reacquire', 'Screen', 'Cover wingman', 'Offset', 'Stand off', 'Support shot'):
                 action = 'response'
             elif action in ('Rejoin', 'Proceed', 'Regroup'):
                 action = 'route'
@@ -161,6 +186,8 @@ def audit(path):
             if x*y < 0 and y*z < 0 and min(abs(x), abs(y), abs(z)) >= 10:
                 reversals.append((key, start))
     return dict(run=path.name, radio=audit_radio(path), smoke=audit_plumes(path), states=counts, pilots=len(members), interruptions=len(cases),
+                recommit_within_10s=sum(rapid_returns.values()), rejoin_reasons=rapid_returns,
+                recommit_tasks=return_tasks, orders_under_pilot_control=orders_under_pilot_control,
                 under_10s=sum(row[2] <= 10000 for row in cases),
                 reasons=Counter(row[3] for row in cases), double_turns=reversals)
 

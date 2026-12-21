@@ -13,12 +13,16 @@ struct AirPlot {
     double received=-1.,sector_h=-1.,height_h=-1.;
     unsigned number=0;
     bool advisory=false,withdrawn=false;
+    int transfer_stage=0;
+    double wire_h=-1.;
+    std::string intermediate;
     AirCircuit leg{Bearer::Local,0},uplink{Bearer::Local,0};
     double submitted_h=0.;
     bool hand_copy=false,hq_copy=false,booked=false,integrated=false;
     bool alternate_hq=false,post_copy=false;
     // Confidence in the presence of traffic, separate from motion or affiliation.
     bool checked=false,confidence_update=false;
+    bool course_reported=false;
     std::string witnesses;
     unsigned observers=0;
     bool other_intel=false;
@@ -86,7 +90,35 @@ struct WatchEntry {
     double observed,received;
     bool manual;
 };
+struct OperatorReturn {
+    unsigned number;
+    double observed,received;
+    Vec3 estimate;
+    std::string source;
+    bool advisory;
+};
+struct Workstation {
+    double free_h=0.;
+    unsigned served=0,refused=0;
+    std::vector<OperatorReturn> ledger;
+    bool Reserve(double& due,double work_s,double limit_s) {
+        if ((free_h-due)*3600.>limit_s+1.e-6) {++refused;return false;}
+        due=free_h=std::max(due,free_h)+work_s/3600.;
+        return true;
+    }
+    void Record(const AirPlot& p,double h) {
+        ++served;
+        if (ledger.size()==32) ledger.erase(ledger.begin());
+        ledger.push_back({p.number,p.fix.observed,h,p.fix.pos,p.fix.source,p.advisory});
+    }
+};
+struct IntermediatePost {
+    Workstation entry,control;
+    std::map<std::string,OperatorReturn> board;
+    unsigned bypass=0;
+};
 struct TrafficLog {
+    std::map<std::string,IntermediatePost> corps;
     std::vector<WatchEntry> returns;
     unsigned lost=0,delivered=0,manual=0,via_relay=0;
     std::map<std::string,double> next_return;
@@ -182,12 +214,19 @@ private:
             auto& r=p.fix;
             auto& history=motion_[key];
             auto prev=history.find(r.subject);
+            const double reported=r.confidence;
+            const auto course=r.estimated_velocity;
             r.confidence=0.;r.estimated_velocity={};
             if (prev!=history.end()) {
                 const auto& base=prev->second;
                 const double dt=(r.observed-base.observed)*3600.;
                 if (dt>=9.999) r.UpdateMotion(base);
                 else {r.confidence=base.confidence;r.estimated_velocity=base.estimated_velocity;}
+            }
+            // A sector may receive a measured course before it has enough
+            // observations of its own. Do not manufacture a second sample.
+            if (p.course_reported && reported>r.confidence && course.HorizontalLength()>=10.) {
+                r.confidence=reported;r.estimated_velocity=course;
             }
             if (prev==history.end() || (r.observed-prev->second.observed)*3600.>=9.999)
                 history[r.subject]=r;
@@ -290,6 +329,15 @@ public:
             }
         };
         expire(sectors_,false);expire(national_,true);
+        if (plant) for (auto& pair:traffic_.corps) {
+            auto& board=pair.second.board;
+            if (!plant->Up(pair.first,h)) {board.clear();continue;}
+            for (auto it=board.begin();it!=board.end();) {
+                const auto& v=it->second;
+                if (h>=(v.advisory?v.received+120./3600.:v.observed+90./3600.)) it=board.erase(it);
+                else ++it;
+            }
+        }
         while (!incoming_.empty() && incoming_.begin()->first<=h+1.e-10) {
             auto p=incoming_.begin()->second;incoming_.erase(incoming_.begin());
             auto& r=p.fix;
@@ -309,13 +357,27 @@ public:
                 // Forward the original sighting as evidence, never the sector's conclusion.
                 p.received=h;p.confidence_update=true;
             }
+            if (plant && plant->Def().workshops) {
+                // The intermediate installation is housed at the main sector
+                // site. Relief desks can use direct voice if it is unavailable.
+                p.intermediate=r.controller.find("sector2_")==0?"sector2_cp":"sector1_cp";
+                auto& post=traffic_.corps[p.intermediate];
+                if (plant->Up(p.intermediate,h,true) && p.intermediate==r.controller) {
+                    double due=h;
+                    if (!post.entry.Reserve(due,plant->Def().entry_s,plant->Def().backlog_s)) {++traffic_.lost;continue;}
+                    p.transfer_stage=1;
+                    upstream_.emplace(due,std::move(p));continue;
+                }
+                ++post.bypass;
+                p.transfer_stage=3;
+            }
             if (hq.empty()) continue;
             p.desk=hq;
             double delay=relay_s;
             if (plant) {
                 p.integrated=true;p.booked=false;
                 p.alternate_hq=hq!=plant->Def().primary;
-                const bool auto_ok=hq_auto && plant->Up(r.controller,h,true);
+                const bool auto_ok=p.transfer_stage!=3 && hq_auto && plant->Up(r.controller,h,true);
                 p.uplink=auto_ok?plant->Route(r.post,hq_pos,h,true,true):AirCircuit{};
                 p.hq_copy=p.uplink.by==Bearer::Out;
                 if (p.hq_copy) {
@@ -329,11 +391,37 @@ public:
         }
         while (!upstream_.empty() && upstream_.begin()->first<=h+1.e-10) {
             auto p=upstream_.begin()->second;upstream_.erase(upstream_.begin());
+            if (plant && (p.transfer_stage==1 || p.transfer_stage==2)) {
+                auto& post=traffic_.corps[p.intermediate];
+                if (!available(p.fix.receiver) || !plant->InService(p.intermediate,p.sector_h,h,true) || h>=p.Expiry()) {
+                    ++traffic_.lost;continue;
+                }
+                if (p.transfer_stage==1) {
+                    post.entry.Record(p,h);
+                    double due=h;
+                    if (!post.control.Reserve(due,plant->Def().check_s,plant->Def().backlog_s)) {++traffic_.lost;continue;}
+                    p.transfer_stage=2;
+                    upstream_.emplace(due,std::move(p));continue;
+                }
+                post.control.Record(p,h);
+                post.board[p.Group()]=post.control.ledger.back();
+                if (hq.empty()) continue;
+                p.desk=hq;p.alternate_hq=hq!=plant->Def().primary;
+                p.transfer_stage=4;p.booked=false;p.wire_h=h;
+                p.uplink=hq_auto?plant->Route(p.fix.post,hq_pos,h,true,true):AirCircuit{};
+                p.hq_copy=p.uplink.by==Bearer::Out;
+                if (p.hq_copy) p.uplink=plant->Route(p.fix.post,hq_pos,h,true);
+                if (p.uplink.by==Bearer::Out) {++traffic_.lost;continue;}
+                double delay=p.hq_copy?plant->Def().voice_s:relay_s;
+                if (p.uplink.by==Bearer::Relay) delay=std::max(delay,plant->Def().relay_s);
+                upstream_.emplace(h+delay/3600.,std::move(p));continue;
+            }
             if (plant) {
+                const auto sent=p.wire_h<0.?p.sector_h:p.wire_h;
                 if (hq.empty() || hq!=p.desk || !available(p.fix.receiver) ||
-                    !plant->InService(p.desk,p.sector_h,h,!p.hq_copy) ||
-                    !plant->InService(p.fix.controller,p.sector_h,h,!p.hq_copy) ||
-                    (!p.booked && !plant->Held(p.uplink,p.sector_h,h,!p.hq_copy))) {
+                    !plant->InService(p.desk,sent,h,!p.hq_copy) ||
+                    !plant->InService(p.fix.controller,sent,h,!p.hq_copy) ||
+                    (!p.booked && !plant->Held(p.uplink,sent,h,!p.hq_copy))) {
                     ++traffic_.lost;continue;
                 }
                 if (HandCopy(p,h,*plant,true)) continue;

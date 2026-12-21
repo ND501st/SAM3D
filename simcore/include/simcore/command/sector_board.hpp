@@ -9,6 +9,29 @@
 #include "simcore/command/own_flights.hpp"
 
 namespace simcore::command {
+// Course over the ground (east, north), not the aircraft's nose or a bearing
+// from the observer. Round before sharing, so the receiving desk and the
+// words in the report have the same precision.
+inline int CourseStep(double confidence) {return confidence>=.7?5:confidence>=.4?15:45;}
+inline int CourseDegrees(const Vec3& velocity,double confidence) {
+    const int step=CourseStep(confidence);
+    const auto degrees=std::atan2(velocity.x,velocity.y)*180./3.141592653589793;
+    return (360+step*static_cast<int>(std::lround(degrees/step)))%360;
+}
+inline std::string CourseText(const Vec3& velocity,double confidence) {
+    if (confidence<=0. || velocity.HorizontalLength()<1.) return "Heading unknown";
+    const auto deg=CourseDegrees(velocity,confidence);
+    return std::string(confidence>=.7?"Heading ":confidence>=.4?"Estimated heading ":"Rough heading ")+
+        (deg<10?"00":deg<100?"0":"")+std::to_string(deg)+"°";
+}
+inline Vec3 ReportedCourse(Vec3 velocity,double confidence,double bias_deg=0.) {
+    const double speed=velocity.HorizontalLength();
+    if (confidence<=0. || speed<10. || speed>500.) return {};
+    const auto degrees=std::atan2(velocity.x,velocity.y)*180./3.141592653589793+bias_deg;
+    const int step=CourseStep(confidence);
+    const double rounded=std::round(degrees/step)*step*3.141592653589793/180.;
+    return Vec3{std::sin(rounded),std::cos(rounded),0.}*std::max(25.,25.*std::round(speed/25.));
+}
 struct SectorReport {
     Vec3 pos;
     std::string source;
@@ -35,6 +58,31 @@ struct SectorReport {
         const double trust=delta.Length()/(delta.Length()+error+1.);
         confidence=std::clamp(trust*(manual?.85:1.)*(stable?1.2:old.confidence>0.?.45:.85),0.,.98);
         estimated_velocity=stable?old.estimated_velocity*.55+v*.45:v;
+    }
+    // Repeated noisy samples need a useful baseline. Never combine
+    // different aircraft in a formation, receivers, or out-of-order fixes.
+    void MeasureCourse(SectorReport& anchor) {
+        if (!anchor.subject.empty() && anchor.subject==subject && anchor.source==source &&
+            anchor.raid==raid) {
+            const double seconds=(observed-anchor.observed)*3600.;
+            if (seconds<0.) return;
+            if (seconds<9.999) {
+                confidence=anchor.confidence;estimated_velocity=anchor.estimated_velocity;
+                return;
+            }
+            UpdateMotion(anchor);
+            estimated_velocity=ReportedCourse(estimated_velocity,confidence);
+        }
+        anchor=*this;
+    }
+    std::string Heading() const {return CourseText(estimated_velocity,confidence);}
+    // Sector planning alone may use a rough course. Limit the influence
+    // of old sightings and never change the original observation.
+    Vec3 PlanningPoint(double h) const {
+        const double age=(h-observed)*3600.;
+        if (age<0. || age>180. || confidence<=0. || estimated_velocity.HorizontalLength()<1.) return pos;
+        const double weight=std::min(1.,confidence*1.5)*(1.-age/180.);
+        return pos+estimated_velocity*(std::min(90.,age+45.)*weight);
     }
     Vec3 Project(const Vec3& fighter,double h,double speed,double draw) const {
         const double age=(h-observed)*3600.;
@@ -106,6 +154,7 @@ struct VisualReport {
     bool assessed_friendly=false, error=false, correction=false;
     double risk=0.;
     std::string actual{};
+    std::string heading{};
 };
 
 // Same effective-earth convention as the campaign's abstract radio.

@@ -219,11 +219,21 @@ function pilotPanel(box,o,s,open){
   const member=log.objects.get(s.leadId)||o;
   const e=pilotAt(member);
   const start=sortieRow(member)?.[1]??-Infinity;
-  const latest=index=>{
-    const series=index?.get(member.id);
+  const latest=(index,id=member.id)=>{
+    const series=index?.get(id);
     const row=series?.[upper(series,now)-1];
     if(row&&row[1]>=start)return row;
   };
+  // Acknowledging a warning and accepting a diversion are separate events.
+  // Keep advisories out of the map's vector index, even when selected.
+  const flight=member.slot?member.parent:member.id;
+  const update=latest(recording.flightAdvice,flight);
+  const vector=latest(recording.vectorOrders,flight);
+  if(update&&now-update[1]<30000&&(!vector||update[1]>vector[1])){
+    const note=button(box,clock(update[1])+' · Advisory · no new order',()=>showEvent(update));
+    note.classList.add('flightAdvice');
+    note.title=pilotText(update[5]);
+  }
   const order=latest(recording.airEmissions);
   const radar=latest(recording.airRadar);
   // Legacy logs contain orders only. Never infer transmitter state from an RWR hit.
@@ -245,9 +255,38 @@ function pilotPanel(box,o,s,open){
       note.title=post[5];
     }else if(order&&order[4]==='Resume radar search'&&mode[1]===order[1])control.title+=' · '+order[5];
   }
+  // Each assessment belongs to the crew that made it. Never infer an ID
+  // from the objective roster, a future observation or another sortie.
+  const identity=recording.airIdentity.get(member.id)||[];
+  const recent=new Map();
+  for(let i=upper(identity,now)-1;i>=0&&identity[i][1]>=Math.max(start,now-18000);i--){
+    const row=identity[i],id=row[5].split(' · ')[0];
+    if(!recent.has(id))recent.set(id,row);
+  }
+  if(recent.size){
+    const items=[...recent.values()];
+    const cleared=items.filter(row=>row[5].endsWith(' · Cleared')).length;
+    const panel=airFold(box,'identity','Pilot ID · '+recent.size+(recent.size===1?' contact':' contacts')+' · '+cleared+' cleared',open);
+    panel.classList.add('airIdentity');
+    el('small',panel,'Last assessment per contact · weapon limits still apply');
+    for(const row of items){
+      const [id,label,...rest]=row[5].split(' · ');
+      const line=button(panel,label+' · '+pilotText(id)+' · '+clock(row[1]),()=>showEvent(row));
+      line.dataset.contact=id;
+      el('small',panel,rest.join(' · '));
+    }
+  }
   if(!e)return;
   const [headline,...lines]=e[5].split('\n');
   const state=headline.split(' · ')[0];
+  const status=latest(recording.controlReports);
+  if(e[4]==='Pilot state'&&isOn('log/radio')&&isOn('radio')&&status){
+    const released=status[4]==='Pilot · Disengaged',expired=now-status[1]>=90000;
+    const caption=released?'Release received':expired?'Status expired':'Routine vectors held';
+    const ctrl=button(box,'GCI · '+caption+' · '+clock(status[1]),()=>showEvent(status));
+    ctrl.classList.add('gciStatus');
+    ctrl.title=name(status[6])+' · '+status[4]+' · '+status[5];
+  }
   const fold=airFold(box,'pilot',pilotText(headline),open);
   fold.classList.add('pilotState');fold.dataset.state=state;
   const summary=fold.querySelector('summary');
@@ -464,13 +503,22 @@ function indexAircraft(raw){
     }
   }
   raw.mountActions=new Map();
+  raw.airIdentity=new Map();raw.friendlyLoss=new Map();
+  raw.flightAdvice=new Map();raw.controlReports=new Map();
   raw.airRadar=new Map();raw.airHandoffs=new Map();
   raw.airEmissions=new Map();raw.airDrops=new Map();raw.pilotStates=new Map();raw.airManoeuvres=new Map();raw.airStores=new Map();raw.airOrders=new Map();raw.airClearance=new Map();
   for(const e of raw.events){
+    // A missed transmission does not update the controller's knowledge.
+    if(e[2]==='radio'&&/^Pilot · (Committed|Judy|Status|Contact lost|Reacquired|Disengaged)$/.test(e[4]))
+      addTo(raw.controlReports,e[3],e);
     if(e[2]==='sorties'){
       if(/^raid\/\d+\/\d+$/.test(e[3])&&/ × \d+$/.test(e[4]))raw.airDepartures.set(e[3],e);
+      if(e[4]==='Friendly loss')raw.friendlyLoss.set(e[1]+'|'+e[5].split(' · ')[0],e);
+      if(e[4]==='Air identity')addTo(raw.airIdentity,e[3],e);
       if(e[4]==='Pilot state'||e[4]==='Pilot proposal')addTo(raw.pilotStates,e[3],e);
       if(e[4]==='Payload jettisoned'||e[4]==='Tanks jettisoned')addTo(raw.airDrops,e[3],e);
+      if(e[4]==='Monitor'&&/Sighting only · maintain assigned course|No improved solution · retain assignment/.test(e[5]))
+        addTo(raw.flightAdvice,e[3],e);
       if(e[4]==='Radar status')addTo(raw.airRadar,e[3],e);
       if(e[4]==='Controller handoff')addTo(raw.airHandoffs,e[3],e);
       if(e[4]==='Silent intercept'||e[4]==='Resume radar search')addTo(raw.airEmissions,e[3],e);

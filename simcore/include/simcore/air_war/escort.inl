@@ -71,6 +71,7 @@ private:
         } else {
             const auto call=guard_cues_.find(id);
             if (call==guard_cues_.end() || !call->second.Valid(h) || call->second.Age(h)>45.) return;
+            if (orders_only_ && !call->second.local) return;
             copied=!call->second.local;
             const auto& cue=call->second;
             subject=cue.subject;
@@ -110,7 +111,11 @@ private:
             -Dot(velocity.Normalized(),line.Normalized())>=.45) {
             crew.tactic=ApproachChoice::Direct;return;
         }
-        crew.quiet=crew.tactic==ApproachChoice::Offset && !crew.warned && range>11000. &&
+        // Do not keep suppressing the only search sensor after the local
+        // solution starts to fade. Guidance and defensive warnings still win.
+        const bool rescan=tactical_handoff_ && (crew.intent.state==PilotState::Searching ||
+            (crew.intent.committed && (it==crew.tracks.end() || (h-it->second.seen)*3600.>4.01)));
+        crew.quiet=!rescan && crew.tactic==ApproachChoice::Offset && !crew.warned && range>11000. &&
             (!discipline_ || crew.emissions.subject.empty() || h>=crew.emissions.retry);
         crew.offsetActive=true;
         crew.tacticVector=ApproachVector(crew.tactic,line,crew.side);
@@ -247,6 +252,7 @@ private:
             };
             for (const auto& pair:crew.tracks) {
                 const auto& fix=pair.second;
+                if (fix.identity.label==AirLabel::Friendly) continue;
                 if (fix.seen<0. || h<fix.seen || (h-fix.seen)*3600.>30.) continue;
                 if (Dist2d(fix.point,centre)<55000.) ++threats;
                 consider(pair.first,fix.point,fix.velocity,(h-fix.seen)*3600.);
@@ -254,12 +260,13 @@ private:
             const auto report=guard_cues_.find(id);
             if (report!=guard_cues_.end() && report->second.Valid(h)) {
                 const auto& cue=report->second;
-                consider(cue.subject,cue.point,{},cue.Age(h));
+                if (!orders_only_ || cue.local || cue.motion>0.)
+                    consider(cue.subject,cue.point,cue.course,cue.Age(h));
             }
             // The addressed wingman's copy is an area cue, not an ID.
             // It can maintain protection before the next controller scan.
             const auto& peerCue=crew.inbox;
-            if (peerCue.Valid(h) && peerCue.Age(h)<=45.)
+            if (!orders_only_ && peerCue.Valid(h) && peerCue.Age(h)<=45.)
                 consider(peerCue.subject,peerCue.point,{},peerCue.Age(h));
             if (friendFlight && !fl.aborted && h>=crew.requestAfter &&
                 (dry || crew.reserve || (!longRange && threats>fl.count-fl.lost))) {

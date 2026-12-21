@@ -110,6 +110,17 @@ private:
         bool copied=false;
         if (witness) {
             auto& s=*witness;
+            // Attribute a plume only to a unique, recent local contact.
+            if (c.data->dynamic_identity && !ground) {
+                std::string match;
+                for (const auto& entry:s.crew->tracks) {
+                    const auto& fix=entry.second;
+                    if (fix.seen<0. || (h-fix.seen)*3600.>4. || (fix.point-origin).Length()>1200.) continue;
+                    if (!match.empty()) {match.clear();break;}
+                    match=entry.first;
+                }
+                if (!match.empty()) s.crew->witnessed[match]=h+12./3600.;
+            }
             const auto net=NetFor(s,sky);
             const std::string title="Pilot · Smoke in the air";
             const auto line=RelativeCall(s,origin)+(ground?" · ground launch":" · air launch")+" · "+VoiceGrid(origin);

@@ -338,7 +338,24 @@ void ASimCampaignHUD::HandleInput()
 		return;
 	}
 	auto Pressed = [&](const FKey& K) { return Pc->WasInputKeyJustPressed(K); };
-	// The tell box has the arrows, Enter and Esc while it is open.
+	// The review terminal is separate from character knowledge and controls.
+    if (C && C->GetCampaign() && C->GetCampaign()->Lines().Def().workshops &&
+        FParse::Param(FCommandLine::Get(), TEXT("SimReview")) && TellFact<0)
+    {
+        if (Pressed(EKeys::F7)) { SignalPage=SignalPage?0:1; SignalRow=0; HeldSignal.Empty(); return; }
+        if (SignalPage)
+        {
+            if (Pressed(EKeys::Escape)) {SignalPage=0;return;}
+            if (Pressed(EKeys::Tab)) {SignalPage=1+SignalPage%3;SignalRow=0;}
+            if (Pressed(EKeys::Left)||Pressed(EKeys::Right)) {SignalOffice=3-SignalOffice;SignalRow=0;HeldSignal.Empty();}
+            if (Pressed(EKeys::Down)) SignalRow=FMath::Min(31,SignalRow+1);
+            if (Pressed(EKeys::Up)) SignalRow=FMath::Max(0,SignalRow-1);
+            if (Pressed(EKeys::BackSpace)) HeldSignal.Empty();
+            if (Pressed(EKeys::SpaceBar)) Advance();
+            return;
+        }
+    }
+    // The tell box has the arrows, Enter and Esc while it is open.
 	const bool bTelling = TellFact >= 0 && C != nullptr && C->HasCampaign();
 	if (bTelling)
 	{
@@ -1428,8 +1445,103 @@ void ASimCampaignHUD::DrawHUD()
 		return;
 	}
 
-	// Header.
-	DrawText(TEXT("AIR WAR: ") + CampaignToF(C->Data().faction.name).ToUpper(), CAmber, Margin, Y, Large, 1.1f);
+	if (C->Lines().Def().workshops && FParse::Param(FCommandLine::Get(), TEXT("SimReview")))
+    {
+        if (!SignalPage) DrawText(TEXT("F7   Signals review"),CGreen,W-180.f,Margin*0.65f,Small);
+        else
+        {
+            Clicks.Reset();
+            const auto& Plant=C->Lines();
+            const auto& Layout=Plant.Def();
+            const auto Print=[&](const FString& Value,const FLinearColor& Tint)
+            {
+                DrawText(Value,Tint,Margin,Y,Small);
+                Y+=21.f;
+            };
+            Print(TEXT("SIGNALS REVIEW     /     ")+CampaignToF(C->Clock()),CAmber);
+            Print(TEXT("Tab  station     Left / Right  sector     Up / Down  record     Space  advance     F7  close"),CDim);
+            Y+=10.f;
+            if (SignalPage==3)
+            {
+                Print(TEXT("LINE SERVICE     /     cable routes and standby reserves"),CGreen);
+                for (std::size_t I=0;I<Plant.Generators().size();++I)
+                {
+                    const auto& G=Plant.Generators()[I];
+                    Print(FString::Printf(TEXT("%s   %s   %.2f h reserve"),*CampaignToF(Layout.exchanges[I].node),
+                        G.mains?TEXT("grid"):G.reserve_h>0.?TEXT("standby"):TEXT("offline"),G.reserve_h),G.mains?CPaper:CAmber);
+                }
+                FBox2D Bounds(ForceInit);
+                for (const auto& Ex:Layout.exchanges) Bounds+=FVector2D(Ex.at.x,Ex.at.y);
+                for (const auto& Run:Plant.Cables())
+                    for (const auto& Point:Run.path) Bounds+=FVector2D(Point.x,Point.y);
+                if (Layout.exchanges.empty()) return;
+                const float Top=Y+135.f;
+                const FVector2D Centre=Bounds.GetCenter();
+                const double Scale=FMath::Max(0.00001,FMath::Min(
+                    (W-2*Margin-170.f)/FMath::Max(1.,Bounds.GetSize().X),
+                    (H-Top-55.f)/FMath::Max(1.,Bounds.GetSize().Y)));
+                const auto Xpos=[&](double V){return W*.5f-65.f+static_cast<float>((V-Centre.X)*Scale);};
+                const auto Ypos=[&](double V){return (Top+H-35.f)*.5f+static_cast<float>((Centre.Y-V)*Scale);};
+                for (std::size_t I=0;I<Plant.Cables().size();++I)
+                {
+                    const auto& Run=Plant.Cables()[I];
+                    if (Run.path.empty()) continue;
+                    const auto& Tone=Run.broken||!Run.carrier_up?CRed:CGreen;
+                    Print(FString::Printf(TEXT("%s   %.1f km   %s"),*CampaignToF(Layout.trunks[I].via),Run.length_m/1000.,
+                       Run.broken?TEXT("open"):Run.carrier_up?TEXT("in service"):TEXT("carrier down")),Tone);
+                    for (std::size_t K=1;K<Run.path.size();++K)
+                    {
+                        const auto A=Run.path[K-1],B=Run.path[K];
+                        DrawLine(Xpos(A.x),Ypos(A.y),Xpos(B.x),Ypos(B.y),Tone,2.f);
+                    }
+                    if (Run.broken) DrawRect(CRed,Xpos(Run.fault.x)-4,Ypos(Run.fault.y)-4,8,8);
+                }
+                int32 CrewId=0;
+                for (const auto& Party:Plant.Parties())
+                {
+                    const auto Pos=Party.Position(C->Now());
+                    DrawRect(CAmber,Xpos(Pos.x)-3,Ypos(Pos.y)-3,6,6);
+                    Print(FString::Printf(TEXT("Line party %d   %s   %.2f h remaining"),++CrewId,
+                        Party.job<0?TEXT("available"):C->Now()<Party.arrival_h?TEXT("travelling"):TEXT("splicing"),
+                        FMath::Max(0.,Party.done_h-C->Now())),CPaper);
+                }
+                for (const auto& Exchange:Layout.exchanges)
+                    DrawText(CampaignToF(Exchange.node),CPaper,Xpos(Exchange.at.x),Ypos(Exchange.at.y)+5,Small);
+                return;
+            }
+            const auto& Posts=C->AirTraffic().corps;
+            const auto It=Posts.find(SignalOffice==1?"sector1_cp":"sector2_cp");
+            Print(FString::Printf(TEXT("ALMAZ-3    /    Sector %d    /    %s"),SignalOffice,
+                SignalPage==1?TEXT("RM-01M    input journal"):TEXT("RM-02M    checked reports")),CGreen);
+            if (It==Posts.end()) { Print(TEXT("No entries this watch."),CDim);return; }
+            const auto& Post=It->second;
+            const auto& Station=SignalPage==1?Post.entry:Post.control;
+            Print(FString::Printf(TEXT("%u processed    %u overflow    %u bypassed    %d active    %.1f s work queued"),
+                Station.served,Station.refused,Post.bypass,static_cast<int32>(Post.board.size()),
+                FMath::Max(0.,(Station.free_h-C->Now())*3600.)),CPaper);
+            Print(TEXT("Enter  retain a copy for comparison     Backspace  clear     Historical receipts only"),CDim);
+            const int32 Count=static_cast<int32>(Station.ledger.size());
+            const int32 Selected=FMath::Min(SignalRow,Count-1);
+            const int32 First=FMath::Max(0,Selected-5);
+            FString Copy;
+            for (int32 I=First;I<Count && Y<H-80.f;++I)
+            {
+                const auto& R=Station.ledger[static_cast<std::size_t>(Count-1-I)];
+                const FString Row=FString::Printf(TEXT("%04u    %s   E %.1f   N %.1f km    age %.0f s    delay %.0f s   %s"),
+                    R.number,*CampaignToF(R.source),R.estimate.x/1000.,R.estimate.y/1000.,
+                    (C->Now()-R.observed)*3600.,(R.received-R.observed)*3600.,R.advisory?TEXT("advisory"):TEXT("plot"));
+                if (I==Selected) Copy=Row;
+                Print(Row,I==Selected?CAmber:CPaper);
+            }
+            if (PlayerOwner && PlayerOwner->WasInputKeyJustPressed(EKeys::Enter) && !Copy.IsEmpty())
+                HeldSignal=CampaignToF(C->Clock())+TEXT("   ")+Copy;
+            if (!HeldSignal.IsEmpty()) DrawText(TEXT("Copied   ")+HeldSignal,CBlue,Margin,H-58.f,Small);
+            return;
+        }
+    }
+
+    // Header.
+    DrawText(TEXT("AIR WAR: ") + CampaignToF(C->Data().faction.name).ToUpper(), CAmber, Margin, Y, Large, 1.1f);
 	Y += 40.0f;
 	DrawText(FString::Printf(TEXT("%s   weather %s   crew %s   battery %s   shot down by your battery: %d"),
 				 *CampaignToF(C->Clock()), *CampaignToF(simcore::airwar::WeatherName(C->WeatherNow())), *CampaignToF(C->CrewTier()),

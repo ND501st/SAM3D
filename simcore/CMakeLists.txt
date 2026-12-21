@@ -140,6 +140,8 @@ add_executable(simcore_tests
   tests/test_picture_lost.cpp
   tests/test_logistics.cpp
   tests/test_review.cpp
+  tests/test_signal_service.cpp
+  tests/test_joined_replay.cpp
   tests/test_sustainment.cpp
   tests/test_weapons.cpp
   tests/test_air_combat.cpp

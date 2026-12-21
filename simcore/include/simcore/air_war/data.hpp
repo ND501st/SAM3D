@@ -1392,12 +1392,15 @@ public:
     bool LoadLines(const json::Value& root,const TheatreDef& th,command::AirLinesDef& out) {
         std::string source,confidence,notes;
         if (!Keys(root,"",{"source","confidence","notes","primary","reserve","exchanges","trunks",
-                           "plot_work_s","backlog_s","relay_s","voice_s"}) ||
+                           "plot_work_s","backlog_s","relay_s","voice_s","endurance_h","recharge_h","splice_h","crew_kph","entry_s","check_s"}) ||
             !RequireString(root,"","source",source) || !RequireString(root,"","confidence",confidence) ||
             !RequireString(root,"","notes",notes) || !RequireString(root,"","primary",out.primary) ||
             !RequireString(root,"","reserve",out.reserve) || !Num(root,"","plot_work_s",out.plot_work_s,1.,120.) ||
             !Num(root,"","backlog_s",out.backlog_s,1.,600.) || !Num(root,"","relay_s",out.relay_s,1.,180.) ||
-            !Num(root,"","voice_s",out.voice_s,1.,300.)) return false;
+            !Num(root,"","voice_s",out.voice_s,1.,300.) ||
+            !Num(root,"","endurance_h",out.endurance_h,.1,120.) || !Num(root,"","recharge_h",out.recharge_h,.1,120.) ||
+            !Num(root,"","splice_h",out.splice_h,.01,48.) || !Num(root,"","crew_kph",out.crew_kph,1.,100.) ||
+            !Num(root,"","entry_s",out.entry_s,.1,60.) || !Num(root,"","check_s",out.check_s,.1,60.)) return false;
         if (out.primary==out.reserve || th.IndexOf(out.primary)<0 || th.IndexOf(out.reserve)<0)
             return Fail("primary","need distinct mapped national posts");
         const auto* xs=root.Find("exchanges");
@@ -1421,6 +1424,7 @@ public:
                 !OptionalBool(v,"trunks","relay",t.relay)) return false;
             if (out.Index(t.from)<0 || out.Index(t.to)<0 || t.from==t.to || th.IndexOf(t.via)<0)
                 return Fail(t.via,"invalid trunk endpoints or missing carrier");
+            t.crossing=th.objects[static_cast<std::size_t>(th.IndexOf(t.via))].pos;
             out.trunks.push_back(t);
         }
         return true;
@@ -3360,6 +3364,7 @@ inline bool LoadTheatreJson(const std::string& text, TheatreDef& out, std::strin
 // quirk the authored officers name exists).
 struct AirWarData {
     command::AirLinesDef air_lines;
+    bool signal_service=true;
     bool integrated_air=true; // off when replaying campaigns before the switchboard model
     std::vector<command::OobUnit> aviation;
     std::map<std::string, command::OobUnit> fire_units;
@@ -3389,6 +3394,9 @@ struct AirWarData {
     bool ground_vehicles = true; // per-hull campaign state
     bool visual_errors = true; // versioned recognition model
     bool field_perception = true; // visual observations and voice reception
+    bool dynamic_identity = true; // continuous campaign aircraft
+    bool tactical_handoff = true; // local search retains control until explicit release
+    bool vector_discipline = true; // plots inform HQ, only solutions steer fighters
     bool fishbed_upgrade = true; // 1985 Pannonian fleet and controller handover rules
     bool silent_intercepts = true; // pilot emission discipline on controller cues
     bool corroborate_sightings = true; // weight independent evidence on each board

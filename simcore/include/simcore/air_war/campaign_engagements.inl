@@ -2,6 +2,7 @@
 // pointers into the package list (which can move after a campaign step).
 private:
     struct Fix {
+        AirIdentity identity;
         double seen=-1.,id=-1.,radar=-1.,report=-1.;
         Vec3 point,velocity;
         const char* source="Local observation";
@@ -9,6 +10,7 @@ private:
     };
     struct Crew {
         std::map<std::string,Fix> tracks;
+        std::map<std::string,double> witnessed;
         PilotIntent intent;
         PilotHandoff handoff;
         FlightCue inbox;
@@ -164,6 +166,8 @@ private:
             }
             if (c.review) c.review->AirRound(h,r.number,r.source,r.target,r.weapon,r.start,r.pos,r.speed,result);
             if (result=="lethal" && t) {
+                if ((r.package<0)==t->Own() && c.review)
+                    c.review->AirDecision(h,r.source,r.pos,"Friendly loss",r.target+" · "+r.weapon+" · "+std::to_string(r.number));
                 if (t->Own()) for (auto& g:groups) if (packages[static_cast<std::size_t>(g.package)].id==r.package)
                     g.run.out.our_fighters_lost.push_back(t->unit);
                 Kill(*t,r,c,h);
@@ -387,16 +391,20 @@ private:
         const bool loaded=crew.ammo.gun_s>0. || std::any_of(crew.ammo.missiles.begin(),crew.ammo.missiles.end(),[](int n){return n>0;});
         for (auto& entry:sky) {
             auto& t=entry.second;
-            if (s.Own()==t.Own() || t.dead || t.pos.z<50.) continue;
+            const bool dynamic=d.dynamic_identity && d.pilot_mode==2;
+            const bool friendly=s.Own()==t.Own();
+            if (t.dead || t.pos.z<50. || (friendly && (!dynamic || &s==&t || SameElement(s,t)))) continue;
             const auto line=t.pos-s.pos;
             const double range=line.Length();
+            // Nearby, unrelated friendly flights can be mistaken in a mixed fight.
+            if (friendly && (range>12000. || !crew.intent.HoldsControl())) continue;
             if (range>std::max(32000.,radar?std::max(radar->cued_m,radar->by_hand_m):0.)) continue;
             const bool focus=t.key==crew.target;
             const bool forward=InSearchSector(s.fit,s.nose,line);
             const auto key=s.key+"|"+t.key;
-            const bool cued=s.Own()?active_.at(s.index).raid==t.package->id:
+            const bool cued=!friendly && (s.Own()?active_.at(s.index).raid==t.package->id:
                 s.run->priority_contact.count(s.index) && s.run->priority_contact.at(s.index)==t.key &&
-                s.run->warned_until.count(s.index) && s.run->warned_until.at(s.index)>=h;
+                s.run->warned_until.count(s.index) && s.run->warned_until.at(s.index)>=h);
             double reach=radar && forward?(cued?std::max(radar->cued_m,radar->by_hand_m):radar->by_hand_m):0.;
             if (reach>0. && line.z< -300.) reach=radar->clutter_m>0.?radar->clutter_m:.5*reach;
             const double contrast=AirContrast(s.pos,t.pos)*(forward && !optics.empty()?std::max(1.,optics.front()->vid_m/5000.):1.);
@@ -410,17 +418,59 @@ private:
             auto& fix=crew.tracks[t.key];
             const bool report=h-fix.report>=10./3600. || (eye && fix.id<h-20./3600. && range<5000.);
             if (sweep || eye || heat) {
-                const bool visual=eye && Sight(h,report?c.review:nullptr,s.key,s.pos,t.key,t.pos,!s.Own(),true,
-                    (t.Own()?c.rear->fleet_[t.index].Rotary():t.package->flights[t.index].role==FlightRole::Helicopter)?"Helicopter":"Fixed-wing aircraft",false,false,contrast);
-                if (sweep && report && c.review) c.review->AirSearch(h,s.key,t.key,t.pos,!s.Own());
+                const bool visual=eye && (friendly?command::VisualLook(range,true,visibility_*contrast)==command::VisualLevel::Identified:Sight(h,report?c.review:nullptr,s.key,s.pos,t.key,t.pos,!s.Own(),true,
+                    (t.Own()?c.rear->fleet_[t.index].Rotary():t.package->flights[t.index].role==FlightRole::Helicopter)?"Helicopter":"Fixed-wing aircraft",false,false,contrast));
+                if (!friendly && sweep && report && c.review) c.review->AirSearch(h,s.key,t.key,t.pos,!s.Own());
                 if (report) fix.report=h;
                 if (sweep) fix.radar=h;
-                if (visual || (sweep && doc && doc->roe!="vid" && (doc->cooperative_id || cued))) fix.id=h;
+                if (!dynamic && (visual || (sweep && doc && doc->roe!="vid" && (doc->cooperative_id || cued)))) fix.id=h;
+                if (dynamic) {
+                    auto& id=fix.identity;
+                    const auto old=id.label;
+                    const auto priorBasis=id.basis;
+                    const auto seconds=h*3600.;
+                    bool mixed=false;
+                    for (const auto& other:crew.tracks) {
+                        if (&other.second==&fix || (h-other.second.seen)*3600.>10.) continue;
+                        if ((other.second.point-t.pos).Length()<4000. &&
+                            (friendly || other.second.identity.label==AirLabel::Friendly)) {mixed=true;break;}
+                    }
+                    // A reply is a game abstraction of a recognised friendly. Without
+                    // an IFF fit, reduce recognition reliability.
+                    const auto* fit=ac.Fit(t.fit);
+                    const double recognition=Roll(key,131)*(fit && fit->iff!="none"?1.:.5);
+                    id.Observe(seconds,sweep,visual,friendly,mixed || crew.warned,s.pilot.skill,recognition,Roll(key,132));
+                    const auto matches=[&](const FlightCue& cue) {
+                        return !cue.trail && !cue.relief && cue.subject==t.key && cue.Valid(h) && cue.Age(h)<=24. &&
+                            (cue.point+cue.course*cue.Age(h)-t.pos).Length()<6000.;
+                    };
+                    const bool peer=matches(crew.inbox) && (crew.inbox.confirmed || crew.inbox.motion>0.);
+                    const auto call=voice_.copied.find(FlightId(s));
+                    const auto addressed=voice_.confirmations.find({FlightId(s),t.key});
+                    const bool copied=addressed!=voice_.confirmations.end() && matches(addressed->second);
+                    const bool heard=call!=voice_.copied.end() && matches(call->second) &&
+                        (call->second.confirmed || call->second.controllerTrack || call->second.motion>0.);
+                    bool control=copied && addressed->second.controllerTrack;
+                    if (s.Own()) {
+                        const auto& plot=active_.at(s.index).vector_cue.report;
+                        control|=plot.subject==t.key && VectorPolicy::Quality(plot,h)>=.14 && (h-plot.observed)*3600.<=30.;
+                    }
+                    const bool attack=crew.witnessed.count(t.key) && crew.witnessed.at(t.key)>=h;
+                    const bool verified=(peer && crew.inbox.confirmed) || (copied && addressed->second.confirmed);
+                    id.Decide(s.Own()?"ours":d.faction.id,seconds,peer || heard,verified,control,attack,mixed);
+                    fix.id=id.label==AirLabel::Hostile?h:-1.;
+                    if (c.review && (old!=id.label || priorBasis!=id.basis || seconds-id.lastNotice>=16.)) {
+                        id.lastNotice=seconds;
+                        c.review->AirDecision(h,s.key,s.pos,"Air identity",t.key+" · "+AirLabelText(id.label)+
+                            " · "+id.basis+(fix.id==h?" · Cleared":" · Hold"));
+                    }
+                }
                 if (fix.seen>=0. && h>fix.seen) fix.velocity=(t.pos-fix.point)/((h-fix.seen)*3600.);
                 fix.point=t.pos;fix.seen=h;
                 fix.raid=t.Own()?-1:t.package->id;
                 fix.source=eye?"Visual":sweep?"Radar":"IRST";
             }
+            if (dynamic && fix.identity.label==AirLabel::Friendly) continue;
             if (fix.seen<0. || (h-fix.seen)*3600.>4.01) continue;
             ShotGeometry g;
             g.range_m=range;g.altitude_m=s.pos.z;g.look_down=line.z< -300.;
@@ -430,6 +480,8 @@ private:
             int weapon=-1;
             std::string reason;
             if (!loaded) reason="No air weapons remaining";
+            else if (dynamic && fix.identity.label!=AirLabel::Hostile)
+                reason=std::string(AirLabelText(fix.identity.label))+" · "+fix.identity.basis;
             else if (h>fix.id+20./3600.) reason="Awaiting positive identification";
             else if (fix.seen!=h) reason="Reacquiring local track";
             else if (crew.tactic==ApproachChoice::Support && h<crew.reconsider && range>5000.) reason="Preserve remaining short-range missiles";
@@ -556,8 +608,7 @@ private:
         auto& last=lastExchange_[raid.key+"|"+opponent];
         // Statistics only. Group a burst on one pair without suppressing fire.
         if (!last || h-last>30./3600.) {
-            ++run->out.air_fights;
-            ++run->encounters;
+            if (s.Own()!=t.Own()) {++run->out.air_fights;++run->encounters;}
             if (c.review) c.review->AirDecision(h,raid.key,raid.pos,"Air encounter",s.key+" → "+t.key+" · "+r.weapon);
         }
         last=h;
@@ -576,6 +627,7 @@ private:
             }
             stores[static_cast<std::size_t>(s.slot-1)]=crew.ammo;
         }
+        if (s.Own()==t.Own() && c.review) c.review->AirDecision(h,s.key,s.pos,"Friendly fire",t.key+" · "+r.weapon+" · mistaken identity");
         if (c.review) c.review->AirRound(h,r.number,r.source,r.target,r.weapon,r.start,t.pos,r.speed,"");
         Stores(s,load,h,c.review);
         crew.reason.clear();

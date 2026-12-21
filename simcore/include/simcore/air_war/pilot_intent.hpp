@@ -27,10 +27,11 @@ inline double DropExternalFuel(double& capacity,double& fuel,int count) {
     return discarded;
 }
 
-enum class PilotState { Mission, Cautious, Committed, CloseFight, Rejoin, Recover, Evasive };
+enum class PilotState { Mission, Cautious, Committed, CloseFight, Rejoin, Recover, Evasive, Searching };
 enum class PilotTask { Route, Investigate, Avoid, Screen, Assist, Support, Return, Break };
 inline const char* PilotLabel(PilotState state) {
     switch (state) {
+    case PilotState::Searching:return "Reacquiring";
     case PilotState::Cautious:return "Cautious";
     case PilotState::Committed:return "Committed";
     case PilotState::CloseFight:return "Close fight";
@@ -89,10 +90,10 @@ struct PilotChoice {
 struct PilotHandoff {
     std::string post;
     double expires=-1.,next=-1.;
-    bool requested=false;
+    bool requested=false,searching=false;
     bool Busy(double t) const {return t<expires;}
-    bool Due(double t,bool busy) {
-        if (busy!=requested) {requested=busy;next=t;}
+    bool Due(double t,bool busy,bool search=false) {
+        if (busy!=requested || search!=searching) {requested=busy;searching=search;next=t;}
         return t>=next && (busy || Busy(t));
     }
     void Sent(double t,const std::string& receiver,bool heard) {
@@ -103,10 +104,16 @@ struct PilotHandoff {
         next=t+60.;
     }
 };
+// A supporting call can buy time to scan, never refresh a local observation.
+// Timings are game estimates measured from the last independent fix.
+inline bool SearchWindow(double age,bool supporting) {
+    return age>=4. && age<(supporting?42.:30.);
+}
 struct PilotInput {
     double now=0.;
     bool alarm=false,returning=false,close=false,station=false,watch=false;
     std::string constraint;
+    bool search=false;
     std::vector<PilotBid> bids;
 };
 struct PilotIntent {
@@ -118,7 +125,8 @@ struct PilotIntent {
     bool committed=false,rejoining=false,close=false;
     int weak=0;
     double Margin() const {return .15+variation;}
-    bool Controls() const {return state==PilotState::Committed || state==PilotState::CloseFight;}
+    bool Controls() const {return state==PilotState::Committed || state==PilotState::CloseFight || state==PilotState::Searching;}
+    bool HoldsControl() const {return committed || state==PilotState::Evasive;}
     // Suspends one purpose. Repeated warnings do not stack old orders.
     // Re-evaluate the retained choice on clearance, including mission changes.
     bool Update(const PilotInput& in) {
@@ -140,6 +148,17 @@ struct PilotIntent {
         } else {
             const auto last=purpose.current;
             purpose.Choose(in.bids,Margin());
+            // A missing bid is not a positive decision to leave the fight.
+            // Keep the last subject only while a dated search is available.
+            if (in.search && committed && last.task==PilotTask::Investigate &&
+                purpose.current.subject.empty()) {
+                purpose.current=last;purpose.current.urgent=false;purpose.current.score=0.;
+                owner=PilotTask::Investigate;subject=last.subject;
+                state=PilotState::Searching;close=false;weak=0;
+                if (previous==state) return false;
+                since=in.now;reason="Local contact lost · search last course · retain control";
+                return true;
+            }
             const auto& chosen=purpose.current;
             const bool valid=!chosen.subject.empty();
             // Switching attention within a continuing investigation is not
@@ -154,7 +173,8 @@ struct PilotIntent {
                 close=in.close && chosen.task==PilotTask::Investigate;
                 state=close?PilotState::CloseFight:PilotState::Committed;
                 owner=chosen.task;subject=chosen.subject;
-                why=previous==PilotState::Evasive?"Resumed after warning":
+                why=previous==PilotState::Searching?"Reacquired or task changed":
+                    previous==PilotState::Evasive?"Resumed after warning":
                     close?"Close contact":retain?"Continuing assignment":
                     chosen.urgent?"Immediate obligation":was?"Priority changed":"Sufficient evidence";
             } else {
@@ -164,7 +184,7 @@ struct PilotIntent {
                 owner=PilotTask::Route;
                 subject=rejoining?std::string():valid?chosen.subject:attention.current.subject;
                 state=rejoining?PilotState::Rejoin:(valid || in.watch)?PilotState::Cautious:PilotState::Mission;
-                why=!in.constraint.empty()?in.constraint:was?(valid?"Confidence fell":"Assignment expired"):
+                why=!in.constraint.empty()?in.constraint:previous==PilotState::Searching?"Search expired · request control":was?(valid?"Confidence fell":"Assignment expired"):
                     rejoining?"Resume current route":state==PilotState::Cautious?"Monitoring":"On assignment";
             }
         }

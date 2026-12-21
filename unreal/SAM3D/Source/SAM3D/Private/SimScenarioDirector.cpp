@@ -1,5 +1,9 @@
 #include "SimScenarioDirector.h"
 #include "SimPlayerMouse.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "SimRuntimeMesh.h"
+#include "SimMapAssets.h"
+#include "simcore/scenery/map_meshes.hpp"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/HUD.h"
@@ -34,6 +38,82 @@
 #include "SimOsaVehicle.h"
 #include "SimSkyWeatherActor.h"
 #include "UnrealClient.h"
+
+namespace
+{
+const FName SignalPartTag(TEXT("SignalPlant"));
+// The same buried runs used by the campaign. Joint markers and terminal
+// cabinets are above ground. The cable itself follows the terrain below grade.
+void InstallSignalPlant(AActor& Owner,USimWorldSubsystem& Sim)
+{
+    const auto* Session=Sim.GetCampaignSession();
+    const auto* Runner=Sim.GetScenarioRunner();
+    if (!Session || !Session->Campaign() || !Runner || !FApp::CanEverRender()) return;
+    const auto& War=*Session->Campaign();
+    if (!War.Lines().Def().workshops) return;
+    const simcore::LocalFrame TheatreFrame(War.Data().theatre.origin),SceneFrame(Runner->Def().origin);
+    const auto Ground=[&](simcore::Vec3 V)
+    {
+        const auto P=simcore::airwar::MoveFrame(TheatreFrame,SceneFrame,V);
+        return Sim.ToUnreal(Runner->GroundEnu(P.x,P.y));
+    };
+    TArray<FTransform> Dark,Stone;
+    for (const auto& Run:War.Lines().Cables())
+    {
+        for (size_t K=1;K<Run.path.size();++K)
+        {
+            const auto Start=Run.path[K-1],Delta=Run.path[K]-Start;
+            const int32 Count=FMath::Max(1,FMath::CeilToInt(Delta.Length()/25.));
+            FVector Prev=Ground(Start);
+            for (int32 J=1;J<=Count;++J)
+            {
+                const FVector Next=Ground(Start+Delta*(double(J)/Count));
+                const FVector Leg=Next-Prev;
+                if (Leg.Size()>1.)
+                {
+                    Dark.Emplace(Leg.Rotation().Quaternion(),(Prev+Next)*.5-FVector(0,0,85),FVector(Leg.Size()/100.,.055,.055));
+                    if (J%40==0 && J<Count)
+                    {
+                        Stone.Emplace(FQuat::Identity,Next+FVector(0,0,26),FVector(.13,.13,.62));
+                        Dark.Emplace(FQuat::Identity,Next+FVector(0,0,48),FVector(.14,.14,.055));
+                    }
+                }
+                Prev=Next;
+            }
+        }
+    }
+    for (const auto& Ex:War.Lines().Def().exchanges)
+    {
+        const FVector Base=Ground(Ex.at);
+        Stone.Emplace(FQuat::Identity,Base+FVector(0,0,8),FVector(1.18,.65,.22));
+        Dark.Emplace(FQuat::Identity,Base+FVector(0,0,78),FVector(.95,.46,1.18));
+        Stone.Emplace(FQuat::Identity,Base+FVector(0,0,140),FVector(1.06,.55,.06));
+    }
+    using namespace simcore::scenery::map_mesh_detail;
+    static UStaticMesh* Shapes[2]={};
+    for (int32 I=0;I<2;++I)
+    {
+        const auto& Items=I?Stone:Dark;
+        if (!Items.Num()) continue;
+        if (!Shapes[I])
+        {
+            const Colour Tint=I?Colour{.36f,.34f,.28f}:Colour{.045f,.058f,.042f};
+            TArray<simcore::scenery::TriMesh> Meshes;
+            Meshes.Add(UnitBox(Tint,Tint));
+            Shapes[I]=FSimRuntimeMesh::Build(Meshes,I?TEXT("LinePost"):TEXT("LineSheath"),FSimMapAssets::Material(),TArrayView<const float>());
+        }
+        if (!Shapes[I]) continue;
+        auto* Component=NewObject<UHierarchicalInstancedStaticMeshComponent>(&Owner);
+        Component->ComponentTags.Add(SignalPartTag);
+        Component->SetStaticMesh(Shapes[I]);
+        Component->SetCanEverAffectNavigation(false);
+        Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Component->SetCullDistances(60000,90000);
+        Component->RegisterComponent();
+        Component->AddInstances(Items,false,true,false);
+    }
+}
+}
 
 ASimScenarioDirector::ASimScenarioDirector()
 {
@@ -373,6 +453,8 @@ void ASimScenarioDirector::FindLevelSun()
 
 void ASimScenarioDirector::ForgetScenarioActors()
 {
+    for (auto* Part:GetComponentsByTag(UHierarchicalInstancedStaticMeshComponent::StaticClass(),SignalPartTag))
+        Part->DestroyComponent();
 	int32 Gone = 0;
 	for (TPair<int32, TObjectPtr<ASimEntityActor>>& It : SpawnedActors)
 	{
@@ -804,7 +886,8 @@ void ASimScenarioDirector::SpawnNeighbourSites(USimWorldSubsystem* Sim)
 	if (Session && Session->Campaign())
 	{
 		const auto& War = *Session->Campaign();
-		const auto& Theatre = War.Data().theatre;
+        InstallSignalPlant(*this,*Sim);
+        const auto& Theatre = War.Data().theatre;
 		for (size_t K = 0; K < Theatre.objects.size(); ++K)
 		{
 			const auto& Obj = Theatre.objects[K];

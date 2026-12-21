@@ -16,6 +16,20 @@ const {pathToFileURL}=require('node:url');
      console.log(await p.evaluate(()=>{
        pause();
        const run=library[recording.index][0];
+       const hold=()=>$('summary').querySelector('.gciStatus')?.textContent;
+       if(recording.fingerprint==='d1efaf23'){
+         seek(5170020,true);inspect('tail/7',null,false);drawMap();
+         if(!hold()?.includes('Release received'))throw Error('Raven release missing');
+         seek(5169999,true);
+         if(!hold()?.includes('Routine vectors held'))throw Error('Future release leaked');
+         changeView('own');
+         if(hold())throw Error('Controller knowledge leaked into staff view');
+         changeView('');
+       }
+       if(recording.fingerprint==='57400476'){
+         seek(12483085,true);inspect('raid/22/2/member/1',null,false);drawMap();
+         if($('summary').querySelector('.airIdentity'))throw Error('Invented legacy identity');
+       }
        if(run.startsWith('tactical-')){
          const station=recording.observers.get(selected);
          const origin=selected;
@@ -43,6 +57,14 @@ const {pathToFileURL}=require('node:url');
            changeView(sector[18]);
            if(log.objects.has(plot)||!sample(log.objects.get('plot/'+sector[3])))throw Error('Sector isolation');
            changeView('own');
+           if(/heading /i.test(a[16])){
+             const heard=log.tracks.flatMap(t=>t.states).filter(s=>!away(s)&&s[11][5]==='air');
+             const known=heard.find(s=>/heading \d{3}°/i.test(s[11][16]));
+             const unknown=heard.find(s=>/heading unknown/i.test(s[11][16]));
+             if(!known||known.reportedCourse!==Number(known[11][16].match(/heading (\d{3})°/i)[1])||
+                !unknown||unknown.reportedCourse!==null)throw Error('Incorrect reported headings');
+             seek(known[1],true);inspect(known[2],null,false);drawMap();
+           }
            const ground=log.tracks.filter(t=>t.scope==='staff'&&t.states.some(s=>s[11][16].includes('Single ground source')));
            if(ground.length){
              const update=log.tracks.flatMap(t=>t.states).find(s=>!away(s)&&s[11][10]==='Confidence update');
@@ -80,6 +102,38 @@ const {pathToFileURL}=require('node:url');
            const order=log.events.find(e=>e[4]==='Projected intercept');
            if(!order||!recording.vectorOrders.get(order[3])?.includes(order))throw Error('Missing projected vector');
            seek(order[1],true);inspect(order[3],order,false);drawMap();
+         }
+         const advice=log.events.find(e=>e[3].startsWith('tail/')&&e[4]==='Monitor'&&
+             e[5].includes('Sighting only · maintain assigned course')&&
+             !recording.vectorOrders.get(e[3])?.some(o=>o[1]===e[1]));
+         if(advice){
+           seek(advice[1],true);inspect(advice[3],null,false);drawMap();
+           const label=()=>$('summary').querySelector('.flightAdvice');
+           if(!label()||recording.vectorOrders.get(advice[3])?.includes(advice))throw Error('Advisory mixed with order');
+           changeView('own');
+           if(label())throw Error('Objective pilot note leaked');
+           changeView('');
+         }
+         const identity=log.events.find(e=>e[4]==='Air identity'&&e[3].startsWith('tail/'));
+         if(identity){
+           const card=()=>$('summary').querySelector('.airIdentity')?.textContent;
+           seek(identity[1],true);inspect(identity[3],null,false);drawMap();
+           const before=card();
+           if(!before?.includes(identity[5].split(' · ')[1]))throw Error('Missing pilot ID');
+           seek(identity[1]-1,true);drawMap();
+           if(card())throw Error('Future identity');
+           seek(identity[1],true);drawMap();
+           if(card()!==before)throw Error('Identity changed on scrub');
+           changeView('own');
+           if(card())throw Error('Objective ID leaked');
+           changeView('');
+         }
+         const search=log.events.find(e=>e[4]==='Pilot · Contact lost'&&e[3].startsWith('tail/'));
+         if(search){
+           seek(search[1],true);inspect(search[3],null,false);drawMap();
+           if(!hold()?.includes('Routine vectors held')||
+              $('summary').querySelector('.pilotState')?.dataset.state!=='Reacquiring')
+             throw Error('Controller released a continuing search');
          }
          const screen=log.events.find(e=>e[4]==='Screen package' && recording.airStores?.has(e[3]));
          if(screen){
