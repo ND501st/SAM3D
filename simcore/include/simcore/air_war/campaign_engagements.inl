@@ -36,6 +36,7 @@ private:
         double reconsider=-1.;
         bool spentReach=false,quiet=false;
         SilentIntercept emissions;
+        std::string last_emission;
         bool RadarOff() const {return quiet || emissions.holding;}
         bool SilentAt(double h) const {return emissions.OffAt(h,quiet);}
         int side=1;
@@ -209,7 +210,20 @@ private:
             const auto& s=entry.second;
             if (s.dead || s.uncrewed || s.pos.z<50.) continue;
             auto sets=d.sensors.Of(s.fit,SensorKind::Radar,d.theatre.year,s.Own());
-            if (!s.crew->RadarOff() && !sets.empty()) transmit.emplace(s.key,sets.front());
+            if (sets.empty()) continue;
+            if (!s.crew->RadarOff()) transmit.emplace(s.key,sets.front());
+            if (c.review) {
+                // Record transmitter state independently of returns and RWR reception.
+                const std::string mode=s.crew->RadarOff()?"Standby":Guiding(s,c)?"Guidance":"Search";
+                if (s.crew->last_emission!=mode) {
+                    s.crew->last_emission=mode;
+                    std::string detail=mode+" · "+sets.front()->id;
+                    if (s.Own() && active_.at(s.index).command_link) detail+=" · Lazur fitted";
+                    if (s.Own() && d.fishbed_upgrade && s.type=="mig21bis")
+                        detail+=" · bis-L · R-25-300 · twin outboard rails";
+                    c.review->AirDecision(h,s.key,s.pos,"Radar status",detail);
+                }
+            }
         }
         for (auto& entry:sky) {
             auto& s=entry.second;

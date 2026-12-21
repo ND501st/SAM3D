@@ -106,6 +106,22 @@ const {pathToFileURL}=require('node:url');
            if(mode()?.includes('Radar standby'))throw Error('Future silent intercept leaked');
            seek(end[1],true);
            if(!mode()?.includes('Radar search'))throw Error('Missing return to search');
+           if(recording.airRadar?.size){
+             const handoff=log.events.find(e=>e[4]==='Controller handoff'&&name(e[3]).includes('bis-L'));
+             if(handoff){
+               seek(handoff[1],true);inspect(handoff[3],null,false);drawMap();
+               if(!mode()?.includes('Radar standby · RP-22')||!$('summary').textContent.includes('Lazur fitted')||
+                  !$('summary').textContent.includes(handoff[5].split(' · ')[0]))throw Error('Missing bis-L handoff');
+             }
+             const row=log.events.find(e=>e[4]==='Radar status'&&e[5].startsWith('Search')&&
+               e[3].startsWith('tail/')&&!recording.airRadar.get(e[3]).some(t=>t[1]>e[1]&&t[1]<=e[1]+45000));
+             if(!row)throw Error('No sustained radar search');
+             seek(row[1]+45000,true);inspect(row[3],null,false);drawMap();
+             if(!mode()?.includes('Radar search'))throw Error('Expired radar state '+row[3]);
+           }else if(recording.fingerprint==='46dab250'){
+             seek(20151111,true);inspect('tail/8',null,false);drawMap();
+             if(!mode()?.includes('Radar search · last order'))throw Error('Legacy search order expired');
+           }
            changeView('own');
            if(mode())throw Error('Objective radar intent in faction view');
            changeView('');

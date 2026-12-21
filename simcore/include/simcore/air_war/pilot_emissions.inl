@@ -5,6 +5,7 @@
         auto& crew=*s.crew;
         auto& state=crew.emissions;
         InterceptChoice choice;
+        choice.allow_handoff=d.fishbed_upgrade;
         choice.skill=s.pilot.skill;choice.visibility=visibility_;
         choice.alarm=crew.warned || h<crew.evading || h<crew.smokeUntil;
         choice.local=!crew.intent.attention.current.subject.empty() || h<crew.coverUntil;
@@ -46,10 +47,13 @@
         const auto team=s.Own()?active_.at(s.index).lead:FlightId(s);
         const auto key=em::StringKey((team.empty()?s.key:team)+"|"+cue.Track());
         const auto when=static_cast<unsigned>(std::lround(std::max(0.,report.observed)*3600.));
+        const auto priorPost=state.post;
         const char* change=state.Update(h,s.pos,cue,choice,chain_detail::UniformOf(seed_,key,when,93),
                                             chain_detail::UniformOf(seed_,key,when,94));
         if (choice.guiding || choice.alarm || (change && !state.holding)) crew.quiet=false;
         state.Record(h,crew.RadarOff());
+        if (!change && state.holding && priorPost!=state.post && c.review)
+            c.review->AirDecision(h,s.key,s.pos,"Controller handoff",priorPost+" → "+state.post+" · radar standby maintained");
         if (!change || !c.review) return;
         std::string detail=change;
         if (state.holding) {

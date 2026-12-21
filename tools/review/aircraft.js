@@ -218,16 +218,32 @@ function pilotPanel(box,o,s,open){
   if(!isOn('log/sorties')||knownView()||!airborne(o,s))return;
   const member=log.objects.get(s.leadId)||o;
   const e=pilotAt(member);
-  const changes=recording.airEmissions?.get(member.id);
-  const mode=changes?.[upper(changes,now)-1];
-  if(mode&&mode[1]>=(sortieRow(member)?.[1]??-Infinity)&&
-      (mode[4]==='Silent intercept'||now-mode[1]<=30000)){
-    const label=mode[4]==='Silent intercept'?
-      'Radar standby · '+(mode[5].includes('routine radio silent')?'routine radio silent':'voice available'):
-      'Radar search · '+mode[5];
+  const start=sortieRow(member)?.[1]??-Infinity;
+  const latest=index=>{
+    const series=index?.get(member.id);
+    const row=series?.[upper(series,now)-1];
+    if(row&&row[1]>=start)return row;
+  };
+  const order=latest(recording.airEmissions);
+  const radar=latest(recording.airRadar);
+  // Legacy logs contain orders only. Never infer transmitter state from an RWR hit.
+  const mode=radar||(!recording.airRadar?.size&&order);
+  if(mode){
+    const [state,set,...equipment]=mode[5].split(' · ');
+    const standby=radar?state==='Standby':mode[4]==='Silent intercept';
+    const label=radar?'Radar '+state.toLowerCase()+' · '+set.toUpperCase().replace(/^RP(2[12])$/,'RP-$1'):
+      (standby?'Radar standby':'Radar search')+' · last order';
     const control=button(box,clock(mode[1])+' · '+label,()=>showEvent(mode));
     control.classList.add('emissionMode');
     control.title=mode[5];
+    if(radar&&equipment.length)el('small',box,equipment.join(' · '));
+    if(order&&standby&&order[4]==='Silent intercept'){
+      const handoff=latest(recording.airHandoffs);
+      const post=handoff&&handoff[1]>=order[1]?handoff:order;
+      const radio=order[5].includes('routine radio silent')?'Routine radio silent':'Voice available';
+      const note=button(box,radio+(post===order?'':' · '+post[5].split(' · ')[0]),()=>showEvent(post));
+      note.title=post[5];
+    }else if(order&&order[4]==='Resume radar search'&&mode[1]===order[1])control.title+=' · '+order[5];
   }
   if(!e)return;
   const [headline,...lines]=e[5].split('\n');
@@ -448,12 +464,15 @@ function indexAircraft(raw){
     }
   }
   raw.mountActions=new Map();
+  raw.airRadar=new Map();raw.airHandoffs=new Map();
   raw.airEmissions=new Map();raw.airDrops=new Map();raw.pilotStates=new Map();raw.airManoeuvres=new Map();raw.airStores=new Map();raw.airOrders=new Map();raw.airClearance=new Map();
   for(const e of raw.events){
     if(e[2]==='sorties'){
       if(/^raid\/\d+\/\d+$/.test(e[3])&&/ × \d+$/.test(e[4]))raw.airDepartures.set(e[3],e);
       if(e[4]==='Pilot state'||e[4]==='Pilot proposal')addTo(raw.pilotStates,e[3],e);
       if(e[4]==='Payload jettisoned'||e[4]==='Tanks jettisoned')addTo(raw.airDrops,e[3],e);
+      if(e[4]==='Radar status')addTo(raw.airRadar,e[3],e);
+      if(e[4]==='Controller handoff')addTo(raw.airHandoffs,e[3],e);
       if(e[4]==='Silent intercept'||e[4]==='Resume radar search')addTo(raw.airEmissions,e[3],e);
       if(e[4]==='Fighter manoeuvre')addTo(raw.airManoeuvres,e[3],e);
       if(e[4]==='Air weapons remaining')addTo(raw.airStores,e[3],e);

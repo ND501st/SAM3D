@@ -23,7 +23,7 @@ class Recorder final : public Awareness {
         std::size_t field = 0;
         bool lost = false;
     };
-    bool continuous_ = false;
+    bool continuous_ = false,bis_l_ = false;
     bool live_line_ = false;
     double next_line_h_ = -1.;
     std::map<int, std::string> line_phase_;
@@ -431,7 +431,7 @@ class Recorder final : public Awareness {
         const int d = static_cast<int>(f.duty);
         const auto& base = names_[f.field];
         const auto id = Wing(i);
-        const auto label = f.type + " · " + std::to_string(i + 1);
+        const auto label = (bis_l_ && f.type=="mig21bis" ? "MiG-21bis-L" : f.type) + " · " + std::to_string(i + 1);
         const char* states[] = {"Ready", "Ferry", "Intercept", "Support", "Servicing", "Lost"};
         const char* causes[] = {"unclassified", "air combat", "open parking", "sheltered parking", "overrun", "no alternate", "diversion fuel"};
         const std::string cause = causes[static_cast<int>(f.loss)];
@@ -595,6 +595,7 @@ public:
         if (closed_) return;
         const double h = game.Now();
         continuous_=game.Data().continuous_duty;
+        bis_l_=game.Data().fishbed_upgrade;
         Header(game.Data().faction.id, game.Seed(), game.Data().theatre.start_hour, game.Data().theatre.origin, h);
         if (!force && h + 1e-9 < next_h_) return;
         next_h_ = h + 1.0 / 60.0;

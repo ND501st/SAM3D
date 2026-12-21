@@ -19,7 +19,7 @@ struct InterceptCue {
 };
 struct InterceptChoice {
     double skill=.5,visibility=1.,search_m=0.,discipline=.5;
-    bool passive=false,eligible=false,alarm=false,local=false,guiding=false;
+    bool passive=false,eligible=false,alarm=false,local=false,guiding=false,allow_handoff=true;
 };
 struct SilentIntercept {
     bool holding=false,listen_only=false;
@@ -47,7 +47,8 @@ struct SilentIntercept {
         else if (!x.eligible) reason="Task changed";
         else if (!cue.Fresh(h)) reason="Controller picture stale";
         else if (x.search_m<=0.) reason="No search set";
-        else if (holding && (cue.Track()!=subject || post!=r.controller)) reason="Controller reassigned";
+        else if (holding && (cue.Track()!=subject || (!x.allow_handoff && post!=r.controller)))
+            reason="Controller reassigned";
         const double age=std::max(0.,(h-r.observed)*3600.);
         const auto estimate=r.pos+r.estimated_velocity*(age*r.confidence);
         const auto line=estimate-here;
@@ -64,7 +65,12 @@ struct SilentIntercept {
             holding=false;listen_only=false;retry=h+60./3600.;
             return reason;
         }
-        if (holding || h<retry || r.observed<=last_trial || range<acquire+5000.) return nullptr;
+        if (holding) {
+            // A new desk can continue the same assignment without a new tactic roll.
+            post=r.controller;
+            return nullptr;
+        }
+        if (h<retry || r.observed<=last_trial || range<acquire+5000.) return nullptr;
         last_trial=r.observed;
         const auto chance=std::clamp(.10+.22*x.skill+.18*r.confidence+.12*x.discipline+
             (cue.linked?.22:cue.airborne?.12:0.)+(crossing?.10:0.)+

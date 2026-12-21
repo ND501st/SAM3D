@@ -575,6 +575,7 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
     Put(root, "sector_reports", Num(c.Data().sector_reports ? 1 : 0));
     Put(root, "national_picture", Num(c.Data().national_picture ? 1 : 0));
     Put(root, "corroborate_sightings", Num(c.Data().corroborate_sightings ? 1 : 0));
+    Put(root, "fishbed_upgrade", Num(c.Data().fishbed_upgrade ? 1 : 0));
     Put(root, "silent_intercepts", Num(c.Data().silent_intercepts ? 1 : 0));
     Put(root, "continuous_duty", Num(c.Data().continuous_duty ? 1 : 0));
     Put(root, "air_front_mode", Num(c.Data().tuning.Get("air_front.mode")));
@@ -977,6 +978,21 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
     data.sector_reports = r.Number(root, "sector_reports", 0.) > 0.;
     data.national_picture = r.Number(root, "national_picture", 0.) > 0.;
     data.corroborate_sightings = r.Number(root, "corroborate_sightings", 0.) > 0.;
+    data.fishbed_upgrade = r.Number(root, "fishbed_upgrade", 0.) > 0.;
+    if (!data.fishbed_upgrade) {
+        // Reconstruct the original tail ordering, armament and sensor rules.
+        for (auto& unit:data.air_combat.ours.regiments)
+            if (unit.id=="fighter_rgt_2") unit.types={{"mig21mf",36}};
+        for (auto& fit:data.air_combat.fits) if (fit.id.find("mig21")==0) {
+            fit.command_link=false;
+            if (fit.id=="mig21bis" && !fit.loads_by_year.empty() && fit.loads_by_year.back().from_year==1985)
+                fit.loads_by_year.pop_back();
+        }
+        for (auto& sensor:data.sensors.sensors) {
+            if (sensor.id=="rp22") sensor.cued_m=sensor.clutter_m=sensor.design_m=0.;
+            if (sensor.id=="lazur_21") sensor.carriers.clear();
+        }
+    }
     data.silent_intercepts = r.Number(root, "silent_intercepts", 0.) > 0.;
     data.continuous_duty = r.Number(root, "continuous_duty", 0.) > 0.;
     data.tuning.values["air_front.mode"] = air_front_mode;

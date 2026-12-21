@@ -88,6 +88,10 @@ async function restoreCode(input){
   if(v.pov&&!recording.observers.has(v.pov)&&!['own','enemy'].includes(v.pov))throw Error('Unknown observer.');
   now=ms;changeView(v.pov||'',!!v.field);
   if([v.asset,v.pin].some(id=>id&&!log.objects.has(id)&&!(id===v.asset&&v.event)))throw Error('The asset is missing from this view.');
+  // A full-history bookmark can carry a longer timeline than this viewer offers.
+  // Keep the recorded instant and selection, and fit the available history.
+  if(v.window[0]<=log.start&&v.window[0]+v.window[1]>=log.end&&v.window[1]>log.end-log.start)
+    v.window=[log.start,log.end-log.start];
   if(!Array.from($('window').options).some(o=>+o.value===v.window[1]))throw Error('Unsupported timeline window.');
   [cx,cy,z,fitZoom]=v.map;[left,span]=v.window;
   $('window').value=String(span);

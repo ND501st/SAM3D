@@ -966,7 +966,7 @@
     {
       "id": "mig21bis",
       "iff": "kremniy2m",
-      "command_link": false,
+      "command_link": true,
       "vid_aid_m": 0,
       "loads_by_year": [
         {
@@ -996,11 +996,19 @@
             ]
           ],
           "gun": "gsh23l"
+        },
+        {
+          "from": 1985,
+          "aams": [
+            ["r3r", 2],
+            ["r60m", 4]
+          ],
+          "gun": "gsh23l"
         }
       ],
       "source": "airwar_ru (R-60: the MiG-21MF and MiG-21bis among its carriers); docs/research/air_battle_2026-11/aam_weapons.md aam-our-01",
       "confidence": "low",
-      "notes": "As the MF."
+      "notes": "Pannonian bis-L standard from 1985. Two inboard R-3R and two outboard twin R-60M launchers, as on the Yugoslav bis in Info Eduard May 2025 p. 14. See docs/campaign/25_FISHBED.md."
     },
     {
       "id": "mig23ml",
@@ -1918,7 +1926,11 @@
         "types": [
           [
             "mig21mf",
-            36
+            28
+          ],
+          [
+            "mig21bis",
+            8
           ]
         ]
       },

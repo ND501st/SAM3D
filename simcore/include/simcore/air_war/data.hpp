@@ -3349,6 +3349,7 @@ struct AirWarData {
     bool ground_vehicles = true; // per-hull campaign state
     bool visual_errors = true; // versioned recognition model
     bool field_perception = true; // visual observations and voice reception
+    bool fishbed_upgrade = true; // 1985 Pannonian fleet and controller handover rules
     bool silent_intercepts = true; // pilot emission discipline on controller cues
     bool corroborate_sightings = true; // weight independent evidence on each board
     bool national_picture = true; // separate sector and national receipt, ground observers
@@ -3369,6 +3370,13 @@ struct AirWarData {
         if (o.aim_points > 0) t.aim_points = o.aim_points;
         if (o.has_target_class) t.target_class = o.target_class;
         return t;
+    }
+
+    bool FighterLink(const std::string& fit) const {
+        if (!fishbed_upgrade) return fit=="mig23ml";
+        const auto* def=air_combat.Fit(fit);
+        return def && def->command_link &&
+            !sensors.Of(fit,SensorKind::CommandLink,theatre.year,true).empty();
     }
 
     const QuirkDef* Quirk(const std::string& id) const {

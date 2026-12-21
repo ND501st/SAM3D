@@ -36,6 +36,26 @@ SC_TEST("silent intercept needs credible support and reopens before local acquis
     SC_EXPECT(!pilot.Update(r.observed,{},cue,x,0.,0.) && !pilot.holding);
 }
 
+SC_TEST("a new sector can continue the same silent assignment but cannot transfer it to another flight") {
+    InterceptChoice x;
+    x.eligible=true;x.search_m=20000.;
+    InterceptCue cue;
+    cue.linked=true;
+    auto& r=cue.report;
+    r.controller="sector1_cp";r.subject="raid/9/1/member/1";r.pos.x=60000.;r.sigma=1500.;
+    SilentIntercept pilot;
+    SC_EXPECT(pilot.Update(0.,{},cue,x,0.,1.) && pilot.holding);
+    r.controller="sector2_cp";r.observed=20./3600.;r.subject="raid/9/1/member/2";
+    auto legacy=pilot;
+    SC_EXPECT(!pilot.Update(30./3600.,{},cue,x,1.,1.) && pilot.holding && pilot.listen_only);
+    SC_EXPECT(pilot.post==r.controller);
+    x.allow_handoff=false;
+    SC_EXPECT(legacy.Update(30./3600.,{},cue,x,0.,0.) && !legacy.holding);
+    x.allow_handoff=true;
+    r.subject="raid/9/2/member/1";
+    SC_EXPECT(pilot.Update(32./3600.,{},cue,x,0.,0.) && !pilot.holding);
+}
+
 SC_TEST("silent intercept breaks on stale control, danger, guidance, contact or reassignment") {
     for (int scenario=0;scenario<7;++scenario) {
         SilentIntercept pilot;
@@ -227,6 +247,42 @@ SC_TEST("ground spotting gets harder in darkness and at altitude, rural messages
 }
 const std::string theatre = "air_war/theatre_pannonia_supply.json";
 const std::string kReviewFaction = "air_war/faction_nato.json";
+
+SC_TEST("Pannonian bis-L conversion preserves strength and provides six rails, limited look-down and Lazur") {
+    AirWarData d;
+    std::string error;
+    SC_EXPECT(LoadAirWarData(data,theatre,kReviewFaction,d,&error));
+    std::map<std::string,int> count;
+    for (const auto& unit:d.air_combat.ours.regiments)
+        for (const auto& type:unit.types) count[type.first]+=type.second;
+    SC_EXPECT(count["mig21bis"]==32 && count["mig21mf"]==64 && count["mig23ml"]==12);
+    SC_EXPECT(d.FighterLink("mig21bis") && d.FighterLink("mig23ml"));
+    SC_EXPECT(!d.FighterLink("mig21mf") && !d.FighterLink("mig21mf_r3r"));
+    SC_EXPECT(!d.FighterLink("su22m3"));
+    const auto load=d.air_combat.LoadOutFor("mig21bis",1985,true);
+    std::map<std::string,int> rails;
+    for (const auto& item:load.aams) rails[item.first->id]+=item.second;
+    SC_EXPECT(rails["r3r"]==2 && rails["r60m"]==4 && load.gun);
+    const auto* radar=d.sensors.Find("rp22");
+    SC_EXPECT(radar && radar->clutter_m>0. && radar->clutter_m<radar->by_hand_m && radar->by_hand_m<radar->cued_m);
+    auto game=std::make_unique<AirCampaign>();
+    SC_EXPECT(game->Init(d,6,&error));
+    count.clear();
+    for (const auto& f:game->Supply().Rear().Fleet()) ++count[f.type];
+    SC_EXPECT(count["mig21bis"]==32 && count["mig21mf"]==64);
+    auto text=SaveCampaignJson(*game,theatre,kReviewFaction);
+    const auto pos=text.find("fishbed_upgrade");
+    SC_EXPECT(pos!=std::string::npos);
+    if (pos==std::string::npos) return;
+    text.replace(pos,15,"ignored_upgrade");
+    auto back=std::make_unique<AirCampaign>();
+    SC_EXPECT(LoadCampaignJson(text,data,*back,&error));
+    count.clear();
+    for (const auto& f:back->Supply().Rear().Fleet()) ++count[f.type];
+    SC_EXPECT(count["mig21bis"]==24 && count["mig21mf"]==72);
+    SC_EXPECT(!back->Data().FighterLink("mig21mf") && back->Data().FighterLink("mig23ml"));
+    SC_EXPECT(!back->Data().air_combat.LoadOutFor("mig21bis",1985,true).Carries("r3r"));
+}
 
 SC_TEST("pilot warnings: bearings follow heading and external fuel cannot be recreated") {
     SC_EXPECT(ClockCall(0.,1.,1000.,0.,700.)=="my 3 o'clock high");

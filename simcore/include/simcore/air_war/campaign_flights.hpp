@@ -202,6 +202,9 @@ class CampaignFlights {
         PursuitFix pursuit;
         FlightCue best;
         InterceptCue vector_cue;
+        bool command_link=false;
+        double boost_s=0.;
+        bool boosting=false;
         std::string decision;
         double dodge_until=-1.;
         Vec3 dodge{};
@@ -302,8 +305,8 @@ class CampaignFlights {
     }
     // Ground scrambles go through the field. Once airborne a pair must
     // actually copy the vector. A missed call leaves its old order in force.
-    bool Copied(double h,std::size_t i,const Airframe& a,const Flight& f,const Plot& r,ReviewObserver* sink) {
-        if (!perception_ || f.pos.z<=0. || (a.type=="mig23ml" && !r.manual)) return true;
+    bool Copied(double h,std::size_t i,const Flight& f,const Plot& r,ReviewObserver* sink) {
+        if (!perception_ || f.pos.z<=0. || (f.command_link && !r.manual)) return true;
         auto post=r.post;post.z=25.;
         const auto key=r.controller+"/"+std::to_string(f.started)+"/"+std::to_string(r.raid);
         if (command::VoiceReadable(post,f.pos,Draw(key))) return true;
@@ -323,7 +326,7 @@ class CampaignFlights {
         return goal;
     }
     void Link(double h,std::size_t i,const Airframe& a,Flight& f,const Plot& r,bool first,ReviewObserver* sink) {
-        const bool link=a.type=="mig23ml" && !r.manual;
+        const bool link=f.command_link && !r.manual;
         if (discipline_ && network_) f.vector_cue={r,link,false};
         if (!network_ || !sink) return;
         const auto tail=Tail(i);
@@ -631,7 +634,7 @@ class CampaignFlights {
                 const bool first=f.raid<0;
                 if (reactive_ && (h-f.local_h<45./3600. || f.pursuit.Fresh(h))) continue;
                 if (network_ && !first && report.second.observed<=f.last_observed) continue;
-                if (!Copied(h,item.first,rear.fleet_[item.first],f,report.second,sink)) continue;
+                if (!Copied(h,item.first,f,report.second,sink)) continue;
                 f.raid=report.first;f.last_plot=h;f.last_observed=report.second.observed;
                 Link(h,item.first,rear.fleet_[item.first],f,report.second,first,sink);
                 f.goal=VectorPoint(report.second,f.pos,h,rear.fleet_[item.first]);
@@ -726,6 +729,8 @@ class CampaignFlights {
                 if (task==Task::Patrol) ShiftWing(f);
                 else if (f.wing) f.goal.y+=350.;
                 f.combat_fit=AssignedFit(d.air_combat,a.type,d.theatre.year,true,seed_,Tail(i));
+                f.command_link=d.FighterLink(f.combat_fit);
+                if (d.fishbed_upgrade && a.type=="mig21bis") f.boost_s=180.;
                 f.station=f.goal;
                 if (task==Task::Patrol) {
                     f.orbit=shape;f.station=stationGate;
@@ -1509,15 +1514,23 @@ public:
                     }
                 }
                 if (commandTick) {f.previous=recurrent_?f.anchor:previous;f.best={};}
-                const double speed=Speed(a)*(f.raid>=0 && f.phase==Phase::Out?1.25:1.);
+                // Bis-L R-25 emergency power. Time budget and extra flow are campaign estimates.
+                const bool dash=f.raid>=0 && f.phase==Phase::Out;
+                const bool boosted=f.boost_s>=dt && f.pos.z>=300. && f.pos.z<4000. &&
+                    (dash || (h<=f.dodge_until && f.evading)) && f.phase!=Phase::Home;
+                if (boosted!=f.boosting && sink)
+                    sink->AirDecision(h,Tail(i),f.pos,"R-25 emergency power",boosted?"Engaged":"Released");
+                f.boosting=boosted;
+                if (boosted) f.boost_s-=dt;
+                const double speed=Speed(a)*(boosted?1.4:dash?1.25:1.);
                 const double age=(h-f.since)*3600.;
                 // Intercepts can fall between ticks. A pair that breaks off at
                 // the next tick has only the residual seconds to fly home.
                 const double seconds=f.phase==Phase::Combat?std::clamp(age,0.,dt):dt;
                 auto home=[&](){f.phase=Phase::Home;f.since=h;};
                 if (a.local) {
-                    const bool combat=f.phase==Phase::Combat || (f.raid>=0 && f.phase==Phase::Out) || f.motion.active;
-                    f.fraction+=dt*Flow(a)*BurnFactor(f.motion.active?f.motion.plane.airspeed_mps/Speed(a):combat?1.25:1.,f.motion.active?f.motion.plane.load_g:combat?4.:f.phase==Phase::Hold?1.4:1.,combat);
+                    const bool combat=boosted || f.phase==Phase::Combat || (f.raid>=0 && f.phase==Phase::Out) || f.motion.active;
+                    f.fraction+=dt*Flow(a)*(boosted?1.35:1.)*BurnFactor(f.motion.active?f.motion.plane.airspeed_mps/Speed(a):combat?1.25:1.,f.motion.active?f.motion.plane.load_g:combat?4.:f.phase==Phase::Hold?1.4:1.,combat);
                     const int burn=std::min(a.fuel_kg,static_cast<int>(f.fraction));
                     f.fraction-=burn;
                     MoveGoods(a.fuel_kg,rear.book_.used[JetKg],burn);
@@ -1570,7 +1583,7 @@ public:
                 if (dodging) {
                     order(!f.manoeuvre.empty()?f.manoeuvre:f.evading?"Separate · defensive break":"Investigate · local contact",previous+f.dodge*(speed*10.));
                     if (!f.motion.active) f.motion.Configure(a.type,nullptr);
-                    f.pos=f.motion.Fly(previous,f.direction,previous+f.dodge*(speed*10.),seconds,Speed(a),f.evading);
+                    f.pos=f.motion.Fly(previous,f.direction,previous+f.dodge*(speed*10.),seconds,Speed(a)*(boosted?1.12:1.),f.evading);
                     f.pos.z=std::max(50.,f.pos.z);
                     f.since=h;
                     if (f.phase==Phase::Hold) f.phase=Phase::Out;
