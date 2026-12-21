@@ -357,7 +357,8 @@ class CampaignFlights {
             const auto& p=item.second;
             const auto& r=p.fix;
             if (r.friendly) continue;
-            const double weight=(p.advisory?.2:1.)/(1.+r.sigma/3000.+std::max(0.,h-r.observed)*30.);
+            if (p.PlanningWeight()<=0.) continue;
+            const double weight=p.PlanningWeight()/(1.+r.sigma/3000.+std::max(0.,h-r.observed)*30.);
             history_[-static_cast<int>(p.number)]={line.SectorOf(r.pos),r.observed,weight,r.pos.z};
         }
         duty_.stress=std::min(1.,.08+.07*plots_.size());
@@ -1452,6 +1453,7 @@ public:
         if (!rear.On() || NextScan()>until+1e-11) return;
         home_map_=d.fighter_coordination?d.country:nullptr;
         perception_=d.sector_reports && d.field_perception;
+        desks_.Corroboration(d.corroborate_sightings);
         reporting_=perception_ && d.national_picture && d.theatre.IndexOf("nad_central_cp")>=0;
         reactive_=perception_ && d.reactive_flights;
         recurrent_=reactive_ && d.recurrent_air;

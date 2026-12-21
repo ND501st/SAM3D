@@ -869,7 +869,8 @@ function details(){
     }
     const finished=!knownView()&&o.path?.finish&&o.path.stop<=now;
     const state=finished?'Flight ended · '+o.path.outcome.replaceAll('_',' '):s[6];
-    const info=equipmentReadout(o,s);
+    const info=o.plot&&supportingSources(s).length>2?
+      s[8].replace(/^Presence corroborated by .+\n/m,''):equipmentReadout(o,s);
     const body=o.members?info.split('\n').filter(line=>!line.includes(' remaining · ')&&!line.startsWith('Damage reports in flight')).join('\n'):info;
     const health=o.plot||o.layer==='missiles'||o.layer==='localAir'||o.members||o.slot||o.layer==='equipment'?'':'   ·   '+Math.round(s[7]/10)+'%';
     el('div',technical,state+(showFlight&&health?'   ·   Condition '+Math.round(s[7]/10)+'%':health)+(s[5]?'  ·  '+Math.round(s[5])+' m':'')+'\n'+body,'detail');

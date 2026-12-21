@@ -12,6 +12,23 @@ struct AirPlot {
     double received=-1.,sector_h=-1.,height_h=-1.;
     unsigned number=0;
     bool advisory=false,withdrawn=false;
+    // Confidence in the presence of traffic, separate from motion or affiliation.
+    bool checked=false,confidence_update=false;
+    std::string witnesses;
+    unsigned observers=0;
+    bool other_intel=false;
+    double Reliability() const {
+        if (checked && kind==AirSource::Observer)
+            return other_intel?.60:observers>=3?.50:observers==2?.35:.10;
+        if (observers) return advisory?.45:.90;
+        return advisory?.25:.80;
+    }
+    double PlanningWeight() const {
+        if (checked && kind==AirSource::Observer)
+            return other_intel?.40:observers>=3?.30:observers==2?.20:0.;
+        if (observers) return advisory?.30:1.10;
+        return advisory?.20:1.;
+    }
     // Flight association is a campaign abstraction. A raid can produce
     // multiple independent tracks. Only the local number is displayed.
     std::string Group() const {return fix.subject.substr(0,fix.subject.find("/member/"));}
@@ -65,6 +82,52 @@ private:
     Board sectors_,national_;
     std::multimap<double,AirPlot> incoming_,upstream_;
     unsigned serial_=0;
+    bool corroborate_=true;
+    struct Evidence {
+        double observed,sigma;
+        Vec3 pos;
+        std::string source;
+        bool ground,friendly;
+    };
+    // Preserve the original observer, even when a report travels through two desks.
+    // A site's own radar and sentry are conservatively counted as one source.
+    struct File {
+        std::vector<Evidence> reports;
+        std::string desk;
+        std::size_t receiver=0;
+        bool national=false;
+    };
+    std::map<std::string,File> files_;
+    double prune_h_=0.;
+    static std::string Origin(const std::string& source) {
+        if (source.rfind("tail/",0)==0 || source.rfind("watch/",0)==0) return source;
+        return source.substr(0,source.find('/'));
+    }
+    static void Assess(AirPlot& track,const File& file) {
+        track.checked=true;track.witnesses.clear();track.observers=0;track.other_intel=false;
+        const auto& fix=track.fix;
+        const bool ground=track.kind==AirSource::Observer;
+        if (ground) track.observers=1;
+        const auto origin=Origin(fix.source);
+        std::map<std::string,const Evidence*> unique;
+        for (const auto& e:file.reports) {
+            if ((!ground && !e.ground) || e.friendly!=fix.friendly || e.source==origin) continue;
+            const double dt=std::abs(e.observed-fix.observed)*3600.;
+            if (dt>60.0001) continue;
+            const double distance=std::hypot(e.pos.x-fix.pos.x,e.pos.y-fix.pos.y);
+            const double gate=std::min(12000.,std::max(1500.,fix.sigma+e.sigma)+200.*dt);
+            if (distance>gate) continue;
+            auto& selected=unique[e.source];
+            if (!selected || (selected->ground && !e.ground)) selected=&e;
+        }
+        for (const auto& item:unique) {
+            const auto& e=*item.second;
+            if (e.ground) ++track.observers;
+            else track.other_intel=true;
+            if (!track.witnesses.empty()) track.witnesses+=", ";
+            track.witnesses+=e.source;
+        }
+    }
     // Several sites can refresh a plot just seconds apart. Keep a longer
     // baseline per member at each desk so frequent returns do not erase speed.
     std::map<std::string,std::map<std::string,SectorReport>> motion_;
@@ -105,12 +168,39 @@ private:
         board[key]=p;
         return true;
     }
+    // Even an older observation may independently support the retained fix.
+    // Publish a confidence-only change without retiming or re-sending that fix.
+    template<class Notify>
+    bool Receive(Board& board,const std::string& key,AirPlot& p,double h,bool national,Notify& notify) {
+        const bool accepted=!p.confidence_update && Merge(board,key,p,h,serial_);
+        if (corroborate_) {
+            auto& file=files_[key];
+            file.desk=p.desk;file.receiver=p.fix.receiver;file.national=national;
+            const auto& r=p.fix;
+            if (!r.source.empty() && h-r.observed<=1./3.) {
+                file.reports.push_back({r.observed,r.sigma,r.pos,Origin(r.source),
+                                        p.kind==AirSource::Observer,r.friendly});
+            }
+            auto& retained=board.at(key);
+            const auto prior=retained.Reliability();
+            Assess(retained,file);
+            if (!accepted && prior!=retained.Reliability()) {
+                auto update=retained;
+                update.confidence_update=true;
+                notify(update,national,false);
+            }
+        }
+        if (accepted) notify(board.at(key),national,false);
+        return accepted;
+    }
 public:
+    void Corroboration(bool enabled) {corroborate_=enabled;}
     const Board& National() const {return national_;}
     const Board& Sectors() const {return sectors_;}
     bool Pending() const {return !incoming_.empty() || !upstream_.empty() || !national_.empty() || !sectors_.empty();}
     void Send(AirPlot p) {
         if (p.fix.controller.empty() || p.fix.subject.empty() || p.fix.due<p.fix.observed) return;
+        if (p.kind==AirSource::Observer) p.advisory=true;
         if (!p.fix.height_source.empty()) p.height_h=p.fix.observed;
         incoming_.emplace(p.fix.due,std::move(p));
     }
@@ -134,6 +224,18 @@ public:
     // notify(plot,national,lost) is recording only. Never depend on a viewer.
     template<class Available,class Notify>
     void Step(double h,const std::string& hq,double relay_s,Available available,Notify notify) {
+        // Delayed calls may match a historical plot, but never resurrect it.
+        const bool prune=h>=prune_h_;
+        if (prune) prune_h_=h+30./3600.;
+        for (auto it=files_.begin();it!=files_.end();) {
+            auto& file=it->second;
+            auto& reports=file.reports;
+            if (prune) reports.erase(std::remove_if(reports.begin(),reports.end(),[h](const Evidence& e){
+                return h-e.observed>1./3.;
+            }),reports.end());
+            if (reports.empty() || (file.national?file.desk!=hq:!available(file.receiver))) it=files_.erase(it);
+            else ++it;
+        }
         const auto expire=[&](Board& board,bool top) {
             for (auto it=board.begin();it!=board.end();) {
                 const auto& p=it->second;
@@ -149,8 +251,12 @@ public:
             if (!available(r.receiver) || (h-r.due)*3600.>90.) continue;
             p.advisory|=(h-r.observed)*3600.>=90.;
             p.desk=r.controller;p.sector_h=h;
-            if (!Merge(sectors_,p.desk+"/"+p.Group(),p,h,serial_)) continue;
-            notify(p,false,false);
+            const bool accepted=Receive(sectors_,p.desk+"/"+p.Group(),p,h,false,notify);
+            if (!accepted) {
+                if (!corroborate_ || p.kind!=AirSource::Observer) continue;
+                // Forward the original sighting as evidence, never the sector's conclusion.
+                p.received=h;p.confidence_update=true;
+            }
             if (hq.empty()) continue;
             p.desk=hq;
             upstream_.emplace(h+relay_s/3600.,std::move(p));
@@ -159,6 +265,7 @@ public:
             auto p=upstream_.begin()->second;upstream_.erase(upstream_.begin());
             if (hq.empty() || hq!=p.desk || !available(p.fix.receiver) || h>=p.Expiry()) continue;
             const auto key=p.Group();
+            if (p.confidence_update && !national_.count(key)) continue;
             if (!national_.count(key) && national_.size()>=80) {
                 auto oldest=std::min_element(national_.begin(),national_.end(),[](const auto& l,const auto& r) {
                     if (l.second.advisory!=r.second.advisory) return l.second.advisory;
@@ -167,7 +274,7 @@ public:
                 if (p.advisory && !oldest->second.advisory) continue;
                 notify(oldest->second,true,true);motion_.erase(oldest->first);national_.erase(oldest);
             }
-            if (Merge(national_,key,p,h,serial_)) notify(p,true,false);
+            Receive(national_,key,p,h,true,notify);
         }
     }
 };

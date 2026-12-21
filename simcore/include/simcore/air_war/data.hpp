@@ -3349,6 +3349,7 @@ struct AirWarData {
     bool ground_vehicles = true; // per-hull campaign state
     bool visual_errors = true; // versioned recognition model
     bool field_perception = true; // visual observations and voice reception
+    bool corroborate_sightings = true; // weight independent evidence on each board
     bool national_picture = true; // separate sector and national receipt, ground observers
     bool sector_reports = true; // strategic air-ground network, versioned on campaign replay
     bool continuous_duty = false; // true for strategic campaigns without a live MissionSession

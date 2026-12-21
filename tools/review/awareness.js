@@ -14,7 +14,8 @@ const addTo=(map,key,val)=>{
 };
 function contactState(a,track,prior){
   const lost=a[0]==='l';
-  const r=lost?prior[11]:a, state=lost?'Contact lost':r[10];
+  const r=lost?prior[11]:a, state=lost?'Contact lost':
+    r[10]==='Confidence update'&&prior?prior[6]:r[10];
   const s=['s',a[1],track.id,...r.slice(11,14),state,r[15],r[16],'',0,r];
   // A faction's contacts use its own reports, never objective damage callbacks.
   if(!lost&&r[17]==='staff'&&r[10]==='Reported'){
@@ -34,6 +35,7 @@ function contactChange(s,before){
   if(a[10]==='Raid report')return 'Raid reported';
   if(!before)return a[10]==='Prior'?'Prior assessment':a[10]==='Reported'?'Report received':a[10];
   if(away(before))return 'Reacquired';
+  if(a[10]==='Confidence update')return 'Corroborated · '+before[11][15]/10+'% → '+a[15]/10+'%';
   if(a[19]==='rwr'&&a[10]!==before[6])return 'RWR · '+a[10];
   if(a[19]!==before[11][19])return (sensorName(a[19])||'Sensor contact ended')+' · plot retained';
   if((a[11]==null)!==(before[11][11]==null))return a[11]==null?'Range lost':'Range acquired';
@@ -474,6 +476,10 @@ function ageText(ms){
   const s=Math.max(0,Math.floor(ms/1000));
   return s>=3600?Math.floor(s/3600)+' h '+Math.floor(s%3600/60)+' min':s>=60?Math.floor(s/60)+' min '+s%60+' s':s+' s';
 }
+function supportingSources(s){
+  const line=s[8]?.match(/^Presence corroborated by (.+)$/m);
+  return line?line[1].split(', '):[];
+}
 function plotDetails(box,s){
   const a=s[11], desk=a[17]==='desk';
   const source=recording.observers.get(a[18])?.name;
@@ -483,19 +489,26 @@ function plotDetails(box,s){
   let text=where+' · '+who+'\n'+seen;
   if(sensorName(a[19]))swatch(box,a[19],false);
   if(s[12]!==a[9]||away(s))text+='\n'+(away(s)?'Contact lost':a[17]==='local'?'On plot':'Received')+' '+clock(s[12]);
+  if(!away(s)&&a[10]==='Confidence update')text+='\nCorroborated '+clock(a[1]);
   if(a[15]>=0)text+='\nConfidence '+(a[15]/10).toFixed(1)+'%';
   if(a[14]>=0){
     const visual=a[19]==='eye'&&a[16].startsWith('Visual · ')||a[10]==='Visual report';
     text+=(a[15]>=0?' · ':'\n')+(visual?'Grid ':'σ ')+a[14].toLocaleString()+' m';
   }
   el('div',box,text,'observed');
+  const sources=supportingSources(s);
+  if(sources.length>2){
+    const list=el('details',box,null,'observed');
+    el('summary',list,'Presence corroborated by '+sources.length+' sources');
+    for(const id of sources)el('div',list,recording.observers.get(id)?.name||id);
+  }
 }
 function assetAwareness(box,o,s){
   if(!recording?.aware||!o||!s)return;
   if(o.plot){
     plotDetails(box,s);
     const a=s[11];
-    if(a[10]==='Warning report'&&a[18]&&a[18]!==perspective&&recording.observers.has(a[18]))
+    if(a[17]==='staff'&&['Warning report','Confidence update'].includes(a[10])&&a[18]&&a[18]!==perspective&&recording.observers.has(a[18]))
       button(box,'View national air picture',()=>changeView(a[18]),'look');
     if(a[10]==='Own return'&&a[6]===log.side&&recording.observers.has(a[4]))
       button(box,'◉  View from here',()=>changeView(a[4]),'look');

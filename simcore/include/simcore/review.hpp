@@ -866,11 +866,14 @@ public:
         if (!p.description.empty()) detail+=" · "+p.description;
         if (!local) detail+="\n"+r.controller+" · received "+N((p.sector_h-r.observed)*3600.)+" s after observation";
         if (national) detail+="\n"+std::string(p.desk=="nad_central_cp"?"Almaz-2":"Reserve HQ")+
-            " · relayed in "+N((h-p.sector_h)*3600.)+" s";
-        detail+="\n"+height+(p.advisory?" · unconfirmed, search only":"");
+            " · relayed in "+N((p.received-p.sector_h)*3600.)+" s";
+        if (p.checked && p.kind==command::AirSource::Observer && p.witnesses.empty())
+            detail+="\nSingle ground source · no planning weight";
+        if (!p.witnesses.empty()) detail+="\nPresence corroborated by "+p.witnesses;
+        detail+="\n"+height+(p.advisory?" · search only":"");
         ContactAt(h,key,"own",p.Group(),"air",r.friendly?"own":p.advisory?"scene":"enemy",label,r.source,
-                  r.observed,national?"Warning report":local?"Sighting":"Board update",&r.pos,r.sigma,
-                  p.advisory?.25:.8,detail,scope,p.desk);
+                  r.observed,p.confidence_update?"Confidence update":national?"Warning report":local?"Sighting":"Board update",&r.pos,r.sigma,
+                  p.Reliability(),detail,scope,p.desk);
         if (local) air_expiry_[key]=h+30./3600.;
     }
     void SectorContact(double h,const command::SectorReport& report,const std::string& viewer,

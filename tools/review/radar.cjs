@@ -42,6 +42,17 @@ const {pathToFileURL}=require('node:url');
            inspect(plot,null,false);drawMap();
            changeView(sector[18]);
            if(log.objects.has(plot)||!sample(log.objects.get('plot/'+sector[3])))throw Error('Sector isolation');
+           changeView('own');
+           const ground=log.tracks.filter(t=>t.scope==='staff'&&t.states.some(s=>s[11][16].includes('Single ground source')));
+           if(ground.length){
+             const update=log.tracks.flatMap(t=>t.states).find(s=>!away(s)&&s[11][10]==='Confidence update');
+             if(!update)throw Error('No independent evidence reached HQ');
+             seek(update[1],true);inspect(update[2]);drawMap();
+             const info=$('summary').textContent;
+             if(!info.includes('Presence corroborated by')||!info.includes('Confidence '+(update[11][15]/10).toFixed(1)+'%'))
+               throw Error('Missing source or confidence in inspector');
+             if(update[12]>=update[1])throw Error('Corroboration refreshed the original receipt');
+           }
            changeView('');seek(saved,true);inspect(origin,null,false);
          }
          const firing=log.events.filter(e=>e[10]==='SAM'&&e[4].includes('SAM round'));

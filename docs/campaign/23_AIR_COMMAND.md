@@ -29,11 +29,28 @@ A deterministic ten-second look tests air activity near named settlements, gun p
 | Sentry | 45–90 s | 3 s |
 | Gun crew | 20–55 s | 1 s |
 
-The watch network is a fictional abstraction of telephone access. Distance is straight-line and villages have no guaranteed exchange. There is no simulation of individual telephone cables, civilian loyalties or movement between settlements. Sightings remain search-only for two minutes after receipt at each desk. A fresher firm track may suppress the report. The staff may remember a location after its symbol has expired.
+The watch network is a fictional abstraction of telephone access. Distance is straight-line and villages have no guaranteed exchange. There is no simulation of individual telephone cables, civilian loyalties or movement between settlements. Sightings remain search-only for two minutes after receipt at each desk. A firmer track retains its position and can gain confidence from the sighting. The staff may remember a location after its symbol has expired.
+
+## Corroborating ground intelligence
+
+For new campaigns the officer gives no patrol planning weight to an isolated ground source. Confidence refers to the **presence of aircraft** in the reported area. The following are tunable game estimates. Planning weights are relative to an ordinary firm fix, before age and position uncertainty.
+
+| Evidence at this desk | Confidence | Planning weight |
+|---|---:|---:|
+| One ground source | 10% | 0 |
+| Two independent ground sources | 35% | 0.20 |
+| Three or more independent ground sources | 50% | 0.30 |
+| Ground report with independent radar, battery or pilot evidence | 60% | 0.40 |
+| Other advisory with ground support | 45% | 0.30 |
+| Firm fix with ground support | 90% | 1.10 |
+
+An ordinary firm fix starts at 80%. A ground sighting remains search-only even when corroborated. Each desk checks reports that it has actually received. It can compare a delayed call with up to twenty minutes of historical evidence. Times of observation must be within sixty seconds, the reports must be associated with the same flight, and a possible friendly must agree with another possible friendly. The horizontal tolerance is the sum of both position errors (at least 1.5 km) plus 200 metres per second of separation, capped at 12 km. This approximates movement between observations. A relay, a repeat from the same observer, or another sensor at the same site provides no extra vote.
+
+Incoming support can change confidence without moving a plotted contact. The inspector records the supporting source and time of corroboration. A confidence-only change keeps the original position, observation and receipt times, motion estimate, affiliation and expiry. The sector relays the original evidence and HQ evaluates it independently. An expired fix may corroborate an old sighting without becoming live again. Campaign saves predating `corroborate_sightings` preserve the earlier flat weights.
 
 ## NPC and Unreal contract
 
-The adaptive duty officer uses national reports in the two-hour patrol history. Advisory evidence has one fifth of the base weight before uncertainty and age. A fresh national match contributes to the sector's prioritisation score. Sector guidance still assigns one control objective per raid at a time and enforces existing home-vector and channel checks. Neither a civilian report nor an unknown pilot call supplies firing authority. Friendly IFF radar sweeps stay local, while the normal own-operation layer supplies friendly dispositions.
+The adaptive duty officer uses national reports in the two-hour patrol history. Advisory evidence from other sources has one fifth of the base weight before corroboration, uncertainty and age. A fresh national match contributes to the sector's prioritisation score. Sector guidance still assigns one control objective per raid at a time and enforces existing home-vector and channel checks. Neither a civilian report nor an unknown pilot call supplies firing authority. Friendly IFF radar sweeps stay local, while the normal own-operation layer supplies friendly dispositions.
 
 The association key uses simulation flight identity internally. There is no probabilistic track splitting, cross-border link or independent reconstruction of an order of battle. Compressed flight symbols and uncertainty are intentional. Some local mounted and optical sights never generate a report. The player HQ surface is future work. Bind a read-only display to `AirCampaign::NationalAirPicture()` after simulation updates. Display desk serial, report, times and uncertainty, never internal subject keys or live object coordinates. The campaign replay flag `national_picture` defaults off for old saves and on for new campaigns with field perception, sector reports and the central post.
 

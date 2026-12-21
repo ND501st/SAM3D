@@ -12,6 +12,8 @@ def audit(path):
     sectors = {}
     counts = Counter()
     watches = Counter()
+    confidence = Counter()
+    prior = {}
     delays = []
     first = None
     flights = set()
@@ -23,6 +25,23 @@ def audit(path):
         if side != "own":
             continue
         key = (source, observed, subject)
+        if a[17] == "staff" and a[18] and state in ("Warning report", "Confidence update"):
+            if state == "Confidence update":
+                old = prior[a[3]]
+                assert old[4:10] == a[4:10] and old[11:15] == a[11:15], a
+                assert a[15] > old[15] and "Presence corroborated" in a[16], a
+                confidence["late support"] += 1
+            prior[a[3]] = a
+            if a[16].startswith("Ground sighting"):
+                assert "search only" in a[16], a
+                if "Single ground" in a[16]:
+                    assert a[15] == 100 and "no planning weight" in a[16], a
+                if "Presence corroborated" in a[16]:
+                    assert a[15] in (350, 500, 600), a
+                confidence[str(a[15] / 10)+"%"] += 1
+            elif "Presence corroborated" in a[16]:
+                assert a[15] in (450, 900), a
+                confidence["other with ground support"] += 1
         if state == "Radar plot":
             fixes.add((source, observed, subject.split("/member/")[0]))
         elif state == "Sighting":
@@ -47,6 +66,7 @@ def audit(path):
                 flights.add(subject)
     assert first and delays and flights, path
     print(path.name, "HQ updates", dict(counts), len(flights), "distinct flights")
+    print("Ground confidence updates", dict(confidence))
     print("First P-18 (ms)", first, "Ground observers", dict(watches),
           "age in seconds (min, median, max)", min(delays), statistics.median(delays), max(delays))
 

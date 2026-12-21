@@ -49,7 +49,7 @@
         desks_.Step(h,up(cp)?truth[cp].id:"",auto_link?10.:60.,up,[&](const Report& p,bool national,bool lost) {
             if (!sink) return;
             sink->AirPictureUpdate(h,p,national,lost);
-            if (national || lost || p.kind==command::AirSource::Pilot) return;
+            if (national || lost || p.confidence_update || p.kind==command::AirSource::Pilot) return;
             const auto& r=p.fix;
             Call(sink,h,r.source,r.sensor,r.controller,r.post,
                  p.kind==command::AirSource::Observer?"Observer · report":
@@ -83,7 +83,7 @@
                 for (const auto& place:places) if (place.kind!="village")
                     nearest=std::min(nearest,std::hypot(place.centre.east_m-origin.x,place.centre.north_m-origin.y));
                 Report p;
-                p.kind=command::AirSource::Observer;p.advisory=true;p.desk=id;
+                p.kind=command::AirSource::Observer;p.checked=d.corroborate_sightings;p.advisory=true;p.desk=id;
                 const double confidence=watch.Recognition(range,m.pos.z,visibility_);
                 const bool recognised=roll(61)<confidence;
                 const bool mistake=visual_errors_ && roll(62)<.18*(1.-confidence);

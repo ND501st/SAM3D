@@ -82,6 +82,85 @@ SC_TEST("air command maintains motion when different sets and members alternate 
     }
 }
 
+SC_TEST("ground reports count independent sites at each receipt, never promote to control") {
+    command::AirPicture net;
+    command::AirPlot p;
+    p.kind=command::AirSource::Observer;
+    auto& r=p.fix;
+    r.controller="west";r.subject="raid/3/1/member/1";r.raid=3;r.source="watch/one";r.sigma=1500.;
+    const auto step=[&](double t) {
+        net.Step(t/3600.,"hq",10.,[](std::size_t){return true;},[](const command::AirPlot&,bool,bool){});
+    };
+    net.Send(p);step(0.);step(10.);
+    const auto& top=net.National().at("raid/3/1");
+    SC_EXPECT(top.Reliability()==.10 && top.PlanningWeight()==0. && !top.Usable(10./3600.));
+    r.controller="east";r.due=11./3600.;net.Send(p);step(11.);step(21.);
+    SC_EXPECT(top.observers==1);
+    r.source="watch/two";r.controller="west";r.due=22./3600.;net.Send(p);step(22.);
+    SC_EXPECT(net.Sectors().at("west/raid/3/1").observers==2 && top.observers==1);
+    step(32.);
+    SC_EXPECT(top.observers==2 && top.Reliability()==.35 && top.PlanningWeight()>.0);
+    SC_EXPECT(top.received==10./3600. && !top.Usable(32./3600.));
+    r.source="watch/three";r.pos.x=25000.;r.due=33./3600.;net.Send(p);step(33.);step(43.);
+    SC_EXPECT(top.observers==2);
+    r.pos.x=1000.;r.friendly=true;r.due=44./3600.;net.Send(p);step(44.);step(54.);
+    SC_EXPECT(top.observers==2);
+    r.friendly=false;r.due=55./3600.;net.Send(p);step(55.);step(65.);
+    SC_EXPECT(top.observers==3 && top.Reliability()==.50 && !top.Usable(65./3600.));
+    step(131.);
+    SC_EXPECT(net.National().empty());
+}
+
+SC_TEST("late ground evidence boosts a primary fix without changing its position, motion or expiry") {
+    for (auto kind:{command::AirSource::Radar,command::AirSource::Pilot,command::AirSource::Battery}) {
+        command::AirPicture net;
+        command::AirPlot p;
+        p.kind=kind;
+        auto& r=p.fix;
+        r.controller="west";r.subject="raid/4/2/member/1";r.raid=4;r.source="radar/p18/1";
+        r.observed=r.due=20./3600.;r.pos.x=850.;
+        int changed=0;
+        const auto step=[&](double t) {
+            net.Step(t/3600.,"hq",10.,[](std::size_t){return true;},
+                [&](const command::AirPlot& track,bool national,bool lost){
+                    if (national && !lost && track.confidence_update) ++changed;
+                });
+        };
+        net.Send(p);step(20.);step(30.);
+        const auto& top=net.National().at("raid/4/2");
+        const auto expiry=top.Expiry();
+        p.kind=command::AirSource::Observer;r.observed=0.;r.due=40./3600.;r.pos.x=2700.;r.source="radar";
+        net.Send(p);step(40.);step(50.);
+        SC_EXPECT(top.Reliability()==.80 && changed==0);
+        r.source="watch/independent";r.due=60./3600.;net.Send(p);step(60.);
+        SC_EXPECT(top.Reliability()==.80);
+        step(70.);
+        SC_EXPECT(changed==1 && top.Reliability()==.90 && top.PlanningWeight()>1.);
+        SC_EXPECT(top.fix.pos.x==850. && top.fix.confidence==0. && top.Expiry()==expiry);
+        step(111.);
+        SC_EXPECT(net.National().empty());
+    }
+}
+
+SC_TEST("historic radar support uses observation time, leaves ground evidence advisory, preserves old saves") {
+    for (bool modern:{true,false}) for (double dt:{10.,80.}) {
+        command::AirPicture net;net.Corroboration(modern);
+        command::AirPlot p;
+        auto& r=p.fix;
+        r.controller="west";r.subject="raid/8/1";r.source="radar/p18/1";r.raid=8;
+        const auto step=[&](double t) {
+            net.Step(t/3600.,"hq",10.,[](std::size_t){return true;},[](const command::AirPlot&,bool,bool){});
+        };
+        net.Send(p);step(0.);step(10.);step(91.);
+        p.kind=command::AirSource::Observer;r.source="watch/farm";r.observed=dt/3600.;r.due=250./3600.;
+        net.Send(p);step(250.);step(260.);
+        const auto& top=net.National().at("raid/8/1");
+        SC_EXPECT(!top.Usable(260./3600.) && top.advisory);
+        SC_EXPECT(top.Reliability()==(!modern?.25:dt<60.?.60:.10));
+        SC_EXPECT(top.PlanningWeight()==(!modern?.2:dt<60.?.4:0.));
+    }
+}
+
 SC_TEST("ground spotting gets harder in darkness and at altitude, rural messages arrive later") {
     using W=command::Watcher;
     for (const auto role:{W::Civilian,W::Reservist,W::Sentry,W::GunCrew}) {
