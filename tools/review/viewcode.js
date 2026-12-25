@@ -10,6 +10,7 @@ function crcUpdate(crc,bytes){
 }
 const hex32=n=>(n>>>0).toString(16).padStart(8,'0');
 const fingerprints=library.map(([,data])=>{
+  if(data.crc)return data.crc;
   const bytes=Uint8Array.from(atob(data.slice(-16)),c=>c.charCodeAt(0));
   if(bytes.length<8)return '';
   return hex32(new DataView(bytes.buffer).getUint32(bytes.length-8,true));

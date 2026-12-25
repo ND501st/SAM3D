@@ -4,6 +4,7 @@ import base64
 import gzip
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -112,13 +113,38 @@ def compressed(path, exporter):
     return gzip.compress(raw, compresslevel=6, mtime=0)
 
 
+def week_chapters(folder):
+    """Read only the expected local day files. Each carries one gzip stream."""
+    chapters = []
+    for side in ('nato', 'warsaw_pact'):
+        index = folder / 'days' / (side + '.json')
+        if not index.is_file():
+            continue
+        entries = json.loads(index.read_text(encoding='utf8'))
+        if len(entries) != 7:
+            raise ValueError(f'Expected seven chapters in {index}')
+        for day, (label, item) in enumerate(entries, 1):
+            path = f'days/{side}-{day}.js'
+            if item['file'] != path or not re.fullmatch('[0-9a-f]{8}', item['crc']):
+                raise ValueError(f'Invalid day {day} in {index}')
+            if not (folder / path).is_file():
+                raise FileNotFoundError(folder / path)
+            chapters.append([label, dict(file=path, crc=item['crc'])])
+    if not chapters:
+        raise ValueError('Missing chapter manifests in the days folder beside the output')
+    return chapters
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('logs', nargs='*', type=Path)
     parser.add_argument('-o', '--output', default=ROOT / 'build/review/Pannonia Review.html', type=Path)
     parser.add_argument('--exporter', type=Path, help='Path to review_export for campaign saves')
     parser.add_argument('--open', action='store_true', help='Open a separate viewer in the default browser')
+    parser.add_argument('--week', action='store_true', help='Use the local days folder beside the output')
     args = parser.parse_args()
+    if args.week and (args.logs or args.open):
+        parser.error('Use --week with -o only')
     if args.open:
         if not args.logs and args.output.is_file():
             webbrowser.open(args.output.resolve().as_uri())
@@ -126,7 +152,7 @@ def main():
         args.output = args.output.with_name('Opened review.html')
     if args.output.suffix.lower() != '.html' or args.output.resolve() in [p.resolve() for p in args.logs]:
         parser.error('Choose a separate .html output')
-    bundle = []
+    bundle = week_chapters(args.output.parent) if args.week else []
     for path in args.logs:
         data = compressed(path, args.exporter)
         label = path.stem.replace('_', ' ')

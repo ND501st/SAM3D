@@ -20,6 +20,24 @@ spoilers. They can contain the players' orders, calls, locations and the opposit
 
 ## Start here
 
+Build the standard viewer from the repository root with `python -B tools/review/build.py`.
+To split complete 168-hour national recordings into daily chapters, use a fresh
+output directory. Each side can also be processed individually.
+
+```powershell
+python -B tools/review/audit.py $nato $pact
+python -B tools/review/week.py $nato $pact -o out/week
+python -B tools/review/build.py --week -o "out/week/Seven-Day Review.html"
+```
+
+Keep the generated `days` folder beside the HTML. Use only locally generated or
+trusted chapter files because the offline page loads them as scripts. The menu
+shows elapsed hours from the campaign start. The timeline keeps absolute campaign
+time. At each boundary the next day carries forward state and ten minutes of prior
+events. Each PCR1 bookmark identifies its chapter by checksum. The full recordings
+remain the source for audits, including cases where both participants belong to
+the same fleet. Raw saves and recordings stay local.
+
 Open the generated **Pannonia Review.html** in a recent Edge or Chrome. No server, account or
 network connection is needed. Drop one or more `.samlog` or `.samlog.gz` files anywhere.
 Choose a recording from the top bar.

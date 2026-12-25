@@ -3,6 +3,7 @@ import argparse
 import collections
 import contextlib
 import csv
+import gzip
 import json
 from pathlib import Path
 
@@ -59,7 +60,7 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
     hits = {}
     final = {}
     causes, fields, counts = (collections.Counter() for _ in range(3))
-    with path.open('rb') as stream:
+    with (gzip.open(path, 'rb') if path.suffix == '.gz' else path.open('rb')) as stream:
         header = json.loads(next(stream))
         if header[:2] != ['m', 1]:
             raise ValueError(f'{path} has no review v1 header')
@@ -145,9 +146,12 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
                             raise ValueError(f'line {n} repeats an air weapon ID')
                         air_launches[data[9]]=(value[1],value[3],value[6],data[7])
                         aam_shots[data[7]]+=1
-                        member_id=value[3] if value[3].startswith('raid/') else value[6]
-                        if '/member/' not in member_id:
-                            raise ValueError(f'line {n} has no firing or targeted member')
+                        # Both endpoints can belong to the home fleet in a friendly engagement.
+                        for participant in (value[3], value[6]):
+                            if participant not in members and not (participant.startswith('tail/') and layers.get(participant) == 'fleet'):
+                                raise ValueError(f'line {n} has no aircraft definition for {participant}')
+                        if value[3] == value[6]:
+                            raise ValueError(f'line {n} targets the shooter')
                     else:
                         shot=air_launches.pop(data[9],None)
                         if not shot or shot[0]>=value[1] or shot[1:]!=(value[3],value[6],data[7]):
@@ -158,7 +162,7 @@ def audit(path, rows=None, sensors=None, aircraft=None, damage=None, duty=None, 
                     aam_shots[value[12][7]]+=1
                     if value[4].endswith(' · lethal'):
                         air_hits.add((value[1],value[3],value[6]))
-                if value[2]=='kills' and value[10]=='air combat' and '/member/' in value[6]:
+                if value[2]=='kills' and value[10]=='air combat' and ('/member/' in value[6] or value[6].startswith('tail/')):
                     air_deaths.add((value[1],value[6],value[3]))
                 if value[2]=='weapons' and value[10]=='gun' and value[4].endswith(' · lethal'):
                     air_hits.add((value[1],value[3],value[6]))

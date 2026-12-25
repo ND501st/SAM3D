@@ -489,7 +489,18 @@ async function loadRecording(i){
   pause();
   $('intro').hidden=false;$('intro').textContent='Reading recording…';
   try{
-    const [,data]=library[i];
+    let [,data]=library[i];
+    if(data.file){
+      $('intro').textContent='Reading '+library[i][0]+'…';
+      data=await new Promise((resolve,reject)=>{
+        const script=document.createElement('script');
+        script.src=data.file;
+        script.onload=()=>{const raw=script.week;script.week=null;script.remove();resolve(raw)};
+        script.onerror=()=>{script.remove();reject(Error('Keep the days folder beside this review.'))};
+        document.head.append(script);
+      });
+      if(ticket!==version)return;
+    }
     let blob=data;
     if(typeof data==='string'){
       const raw=atob(data);
@@ -501,6 +512,7 @@ async function loadRecording(i){
     if(typeof data==='string'||/\.gz$/i.test(blob.name))stream=stream.pipeThrough(new DecompressionStream('gzip'));
     const next=await parseLog(stream,ticket);
     if(ticket!==version)return;
+    if(library[i][1].crc&&next.fingerprint!==library[i][1].crc)throw Error('Recording checksum mismatch');
     next.index=i;fingerprints[i]=next.fingerprint;
     log=recording=next;perspective='';pictureLimit=-1;pinAsset('');rangeHeight='auto';
     span=Math.max(1,log.end-log.m[6]);
@@ -662,6 +674,12 @@ async function loadRecording(i){
         inspectWeapon(shot);pinAsset(shot.target);seek(shot.start,true);
         span=60000;$('window').value=String(span);centreTime();seek(shot.start,true);
       }
+    }
+    if(library[i][1].file){
+      views.clear();views.add('air');paintViews();selected='';focusEvent=null;follow=false;pinAsset('');fitMap();
+      span=log.end-log.m[6];left=log.m[6];$('window').value=String(span);$('speed').value='60';
+      setTab('events');seek(log.m[6],true);
+      $('meta').textContent=library[i][0]+' / Seed '+log.m[3]+' / 7 days';
     }
     if(armDemo){
       inspectWeapon(armDemo);seek(Math.round(armDemo.start+.8*(armDemo.stop-armDemo.start)));
@@ -1873,4 +1891,7 @@ function drawSignals(c,X,Y,tag){
 /*MISSILES*/
 /*SENSORS*/
 /*AWARENESS*/
-if(library.length)choose(0);
+if(library.length){
+  const day=Number(location.hash.slice(1));
+  choose(library[0][1].file&&Number.isInteger(day)&&day>=0&&day<library.length?day:0);
+}
