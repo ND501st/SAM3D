@@ -3409,6 +3409,7 @@ struct AirWarData {
     bool fighter_coordination = true;  // home vectors and pair support, saved with the revised fighter roster
     bool reactive_flights = true;
     bool dispersed_fleets = true;
+    bool ground_frontages = true;  // Faction deployment widths independent of breach width.
     bool ground_manoeuvre = true;  // Continuous ground orders and contested flanks. Older saves retain hourly jumps.
     bool ground_vehicles = true; // per-hull campaign state
     bool visual_errors = true; // versioned recognition model

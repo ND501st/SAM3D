@@ -606,6 +606,7 @@ SC_TEST("ground manoeuvre: an air campaign restored mid-leg retains orders and o
     SC_EXPECT(LoadCampaignJson(saved,kData,*b,&error));
     if (!a->Ground() || !b->Ground()) {SC_EXPECT(false);return;}
     SC_EXPECT(a->Ground()->Manoeuvre() && b->Ground()->Manoeuvre());
+    SC_EXPECT(a->Ground()->FactionFrontages() && b->Ground()->FactionFrontages());
     const auto same=[&] {
         const auto& g=*a->Ground();
         const auto& restored=*b->Ground();
@@ -675,4 +676,143 @@ SC_TEST("ground manoeuvre: adjacent divisions split the sector and all surviving
     const auto track=war.FormationTrack(a);
     SC_EXPECT(survivors>500 && track.count>=survivors);
     if (track.count>0) SC_EXPECT_NEAR((track.start-centre*(1./track.count)).Length(),0.,1e-6);
+}
+
+SC_TEST("ground manoeuvre: faction frontages persist across commitment, raids and withdrawal") {
+    for (const std::string side:{"warsaw_pact","nato","neutral","rebels"}) {
+        std::string error;
+        AirWarData data;
+        auto gd=std::make_shared<GroundWarData>();
+        SC_EXPECT(LoadAirWarData(kData,"air_war/theatre_pannonia_nation.json","air_war/faction_"+side+".json",data,&error));
+        SC_EXPECT(LoadGroundWarData(kData,side,*gd,&error));
+        const auto* front=data.theatre.FrontFor(data.faction.front);
+        if (!front) {SC_EXPECT(false);return;}
+        LineOfContact line;
+        line.Build(*front,data.tuning.Get("air_front.station_m"));
+        auto war=std::make_unique<GroundWar>();
+        SC_EXPECT(war->Build(gd,line,data.theatre,data.country.get(),6,&error));
+        war->StartVehicles(line,true,true);
+        const auto index=[&](const std::string& id){
+            const auto i=FormationIndex(*war,id);
+            SC_EXPECT(war->Formations()[i].unit.id==id);
+            return i;
+        };
+        struct Extent {
+            double lo=1e9,hi=-1e9,depth=0.;
+            double Width() const {return hi-lo;}
+        };
+        const auto extent=[&](const std::string& id){
+            Extent e;
+            int active=0;
+            for (const auto& v:war->MotorPool()[index(id)]) if (v.Operational()) {
+                const auto p=line.Place(v.pos);
+                e.lo=std::min(e.lo,p.along_m);
+                e.hi=std::max(e.hi,p.along_m);
+                e.depth-=line.DistanceTo(v.pos);
+                ++active;
+            }
+            SC_EXPECT(active>0);
+            e.depth/=std::max(1,active);
+            return e;
+        };
+        for (std::size_t i=0;i<war->Formations().size();++i) {
+            const auto order=war->Assignment(i,line);
+            if (war->Formations()[i].unit.side==Side::Enemy) {
+                SC_EXPECT(order.name && order.width_m>0.);
+            } else SC_EXPECT(!order.name);
+            for (const auto& v:war->MotorPool()[i])
+                if (v.enemy && v.Operational()) SC_EXPECT(line.DistanceTo(v.pos)<0.);
+        }
+        std::vector<ObjectState> truth(data.theatre.objects.size());
+        std::vector<airwar::Weather> weather(30,airwar::Weather::Clear);
+        GroundEnv env;
+        env.theatre=&data.theatre;env.weather=&weather;env.truth=&truth;
+        if (side=="warsaw_pact") {
+            SC_EXPECT_NEAR(war->Axes()[0].half_width_m,4000.,.01);
+            SC_EXPECT_NEAR(war->Assignment(index("pact_mrd_35"),line).width_m,20000.,.01);
+            SC_EXPECT(extent("pact_td_9").Width()>10000.);
+            SC_EXPECT(extent("pact_td_9").depth>extent("pact_mrd_35").depth+10000.);
+        } else if (side=="neutral") {
+            SC_EXPECT(extent("noric_lwr_1").hi<extent("noric_lwr_2").lo);
+        } else if (side=="rebels") {
+            SC_EXPECT(extent("rlf_bde_3").hi<extent("rlf_bde_2").lo);
+            SC_EXPECT(extent("rlf_bde_4").Width()>5000.);
+        } else {
+            SC_EXPECT_NEAR(war->Assignment(index("nato_acr_2"),line).width_m,30000.,.01);
+        }
+        bool committed=false,raided=false;
+        for (int h=0;h<=168;++h) {
+            war->Step(h,env,line);
+            war->ServiceVehicles(h,[](const Hull&,int){return true;});
+            for (const auto& fleet:war->MotorPool()) for (const auto& v:fleet)
+                if (v.enemy && v.Operational() && v.moving) SC_EXPECT((v.leg_end-v.pos).Length()<=24000.01);
+            if (side=="warsaw_pact") {
+                const auto l=extent("pact_mrd_35"),r=extent("pact_mrd_39");
+                SC_EXPECT(l.Width()>16000. && r.Width()>16000. && l.hi<r.lo);
+                if (war->Formations()[index("pact_td_9")].axis>=0) committed=true;
+            } else if (side=="nato") {
+                const auto cover=extent("nato_acr_2"),a=extent("nato_ad_1"),b=extent("nato_pzd_5");
+                SC_EXPECT(cover.Width()>26000. && a.Width()>12000. && b.Width()>12000.);
+                SC_EXPECT(a.hi<b.lo && cover.depth<std::min(a.depth,b.depth));
+            } else if (side=="neutral") {
+                const auto main=extent("noric_division");
+                SC_EXPECT(main.Width()>12000.);
+                if (h==168) {
+                    SC_EXPECT(extent("noric_lwr_1").hi<main.lo);
+                    SC_EXPECT(extent("noric_lwr_2").lo>main.hi);
+                }
+            } else {
+                for (const auto& x:war->Axes()) if (x.raid && x.status==AxisStatus::Attacking && !x.first.empty()) {
+                    raided=true;
+                    const auto& fleet=war->MotorPool()[static_cast<std::size_t>(x.first[0])];
+                    int home=0,party=0;
+                    for (const auto& v:fleet) if (v.Operational()) {
+                        const auto at=line.Place(v.moving?v.leg_end:v.pos);
+                        if (std::abs(at.along_m-x.along_m)>x.half_width_m+1.) ++home;
+                        else ++party;
+                    }
+                    SC_EXPECT(party>0 && home>party);
+                }
+            }
+            war->ClearLog();
+        }
+        if (side=="warsaw_pact") SC_EXPECT(committed);
+        if (side=="rebels") SC_EXPECT(raided);
+    }
+}
+
+SC_TEST("ground manoeuvre: pre-frontage saves retain every vehicle position") {
+    AirWarData d;
+    std::string error;
+    const char* map="air_war/theatre_pannonia_nation.json";
+    const char* faction="air_war/faction_warsaw_pact.json";
+    SC_EXPECT(LoadAirWarData(kData,map,faction,d,&error));
+    d.tuning.values["ground.mode"]=1.;
+    d.ground_frontages=false;
+    auto previous=std::make_unique<AirCampaign>();
+    SC_EXPECT(previous->Init(d,6,&error));
+    RunTo(*previous,1.5);
+    auto snapshot=SaveCampaignJson(*previous,map,faction);
+    const auto key=snapshot.find("\"ground_frontages\"");
+    const auto next=snapshot.find(',',key);
+    SC_EXPECT(next!=std::string::npos);
+    if (next!=std::string::npos) snapshot.erase(key,next-key+1);
+    auto restored=std::make_unique<AirCampaign>();
+    SC_EXPECT(LoadCampaignJson(snapshot,kData,*restored,&error));
+    SC_EXPECT(restored->Ground() && restored->Ground()->Manoeuvre() && !restored->Ground()->FactionFrontages());
+    SC_EXPECT(JournalHash(*previous)==JournalHash(*restored));
+    if (previous->Ground() && restored->Ground()) {
+        const auto& expected=previous->Ground()->MotorPool();
+        const auto& actual=restored->Ground()->MotorPool();
+        SC_EXPECT(expected.size()==actual.size());
+        for (std::size_t i=0;i<std::min(expected.size(),actual.size());++i) {
+            SC_EXPECT(expected[i].size()==actual[i].size());
+            for (std::size_t j=0;j<std::min(expected[i].size(),actual[i].size());++j) {
+                SC_EXPECT(expected[i][j].id==actual[i][j].id);
+                const auto from=previous->Ground()->VehiclePosition(expected[i][j],1.5);
+                const auto to=restored->Ground()->VehiclePosition(actual[i][j],1.5);
+                SC_EXPECT_NEAR((from-to).Length(),0.,1.e-6);
+            }
+        }
+    }
 }

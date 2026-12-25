@@ -52,11 +52,18 @@ private:
                 --need;++repair;
             }
             // Whole reinforcements get a new serial. The old wreck stays on the map.
+            const int arrivals=need;
             while (need>0) {
                 Hull v=fleet[static_cast<std::size_t>(model)];
                 v.id="gv/replacement/"+std::to_string(++replacements_);
                 v.slot=static_cast<int>(fleet.size());v.state=HullState::Ready;v.direct=false;
                 v.changed=now_h_;v.attacker.clear();v.cause="Reinforcement";v.ammo=v.fuel=100.;
+                if (frontages_ && v.enemy) {
+                    // A replacement joins behind the model hull, never on its wreck.
+                    const Vec3 across{-v.facing.y,v.facing.x,0.};
+                    v.pos=v.pos-v.facing*(90.+40.*((arrivals-need)/11))+across*(40.*((arrivals-need)%11-5));
+                    v.moving=false;
+                }
                 fleet.push_back(v);--need;
             }
             if (need>=0 || fleet.empty()) continue;
@@ -145,8 +152,10 @@ private:
             }
         }
         const bool column=f.unit.state==UnitState::March;
+        if (frontages_ && !ours && column && f.task_axis>=0) axis=&axes_[static_cast<std::size_t>(f.task_axis)];
         if (manoeuvre_ && !column && !f.spent && f.task==Task::None && !ours && f.axis<0 && f.raid_axis<0)
             axis=nullptr;
+        const auto layout=EnemyLayout(fi,axis,line);
         for (auto& v:hulls_[fi]) {
             if (!v.Operational()) continue;
             Vec3 base=f.pos;
@@ -165,6 +174,10 @@ private:
             auto goal=column?base-depth*(35.*slot):
                 base+along*((slot%31-15)*45.+(fi%5)*7.)+depth*((slot/31)*65.+(fi%7)*7.);
             if (manoeuvre_ && f.spent && !line.Empty()) goal=RearGoal(f,v,line);
+            else if (layout.role!=FrontRole::None) {
+                goal=EnemyPlace(layout,f,v,line,v.facing);
+                if (column) goal=v.pos+(goal-v.pos)*(1./std::max(1.,f.arrival_h-now_h_));
+            }
             else if (manoeuvre_ && column && axis && !line.Empty()) goal=MarchGoal(f,*axis,v,line);
             else if (!column) CombatPlace(f,axis,line,v,goal,v.facing);
             if (!initial && axis && !column && v.holding>=0 &&
@@ -186,10 +199,11 @@ private:
         }
     }
 public:
-    void StartVehicles(const airwar::LineOfContact& line,bool dispersed=true,bool manoeuvre=false) {
+    void StartVehicles(const airwar::LineOfContact& line,bool dispersed=true,bool manoeuvre=false,bool frontages=true) {
         if (!hulls_.empty()) return;
         dispersed_=dispersed;
         manoeuvre_=manoeuvre && dispersed;
+        frontages_=manoeuvre_ && frontages;
         hulls_.resize(forms_.size());
         for (std::size_t i=0;i<forms_.size();++i) {
             Muster(i);DeployFleet(i,line,true);Reconcile(i);

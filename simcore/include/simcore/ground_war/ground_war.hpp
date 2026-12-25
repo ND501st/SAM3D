@@ -779,6 +779,7 @@ public:
     }
 
 #include "simcore/ground_war/manoeuvre.inl"
+#include "simcore/ground_war/formation_layout.inl"
 #include "simcore/ground_war/vehicle_park.inl"
 
     // ---- reading it
@@ -1684,6 +1685,7 @@ private:
         const Formation& f = forms_[fi];
         if (f.regiment_count == 0) return;
         double from = 0.0, to = 0.0, depth = 0.0;
+        Deployment deployment;
         double sign = 1.0;  // into our country
         if (f.unit.side == Side::Ours && f.first_sector >= 0) {
             from = line.Sector(static_cast<std::size_t>(f.first_sector)).from_m;
@@ -1695,7 +1697,14 @@ private:
             from = x.along_m - x.half_width_m;
             to = x.along_m + x.half_width_m;
             depth = x.depth_m;
-            if (f.unit.side == Side::Enemy) sign = -1.0;
+            if (f.unit.side == Side::Enemy) {
+                sign = -1.0;
+                deployment=EnemyLayout(fi,&x,line);
+                if (deployment.role!=FrontRole::None) {
+                    from=deployment.band.lo;
+                    to=deployment.band.hi;
+                }
+            }
         }
         int up = 0;
         for (int k = 0; k < f.regiment_count; ++k) up += regs_[static_cast<std::size_t>(f.first_regiment + k)].first ? 1 : 0;
@@ -1704,7 +1713,11 @@ private:
         for (int k = 0; k < f.regiment_count; ++k) {
             Regiment& r = regs_[static_cast<std::size_t>(f.first_regiment + k)];
             if (r.relief_for >= 0) continue;  // on the march: it takes its new place when it arrives
-            if (r.first) {
+            if (deployment.role!=FrontRole::None) {
+                const Strip strip=RegimentStrip(f,f.first_regiment+k,deployment.band);
+                r.from_m=strip.lo;
+                r.to_m=strip.hi;
+            } else if (r.first) {
                 r.from_m = from + w * slot;
                 r.to_m = r.from_m + w;
                 ++slot;
@@ -1713,7 +1726,8 @@ private:
                 r.to_m = to;
             }
             const double mid = 0.5 * (r.from_m + r.to_m);
-            const double base = f.unit.side == Side::Ours ? std::max(depth, line.Offset(mid)) : depth;
+            const double base = f.unit.side == Side::Ours ? std::max(depth, line.Offset(mid)) :
+                deployment.role!=FrontRole::None ? line.Offset(mid)-deployment.setback : depth;
             const double back = r.first ? kFirstEchelonDepthM : kSecondEchelonDepthM;
             r.pos = line.PointAt(mid) + line.InwardNormal(mid) * (base + sign * back);
             const nav::Anchor* an = NearestAnchor(r.pos);

@@ -432,6 +432,8 @@ class Recorder final : public Awareness {
             std::string movement;
             if (g->Manoeuvre()) {
                 movement="\nMoving body · "+N(track.Velocity().HorizontalLength()*3.6)+" km/h";
+                const auto order=g->Assignment(j,front);
+                if (order.name) movement+="\n"+std::string(order.name)+" · assigned width "+N(order.width_m*.001)+" km";
                 for (const auto& x:g->Axes()) {
                     if (!x.shaped) continue;
                     const auto member=[j](const std::vector<int>& list) {
