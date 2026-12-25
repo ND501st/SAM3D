@@ -57,8 +57,8 @@
     },
     {
       "id": "nato_alr56_class_rwr", "name": "AN/ALR-56 class radar warning receiver", "kind": "rwr",
-      "freq_min_hz": { "value": 2.0e9, "source": "NATO class proxy", "confidence": "estimate" },
-      "freq_max_hz": { "value": 18.0e9, "source": "NATO class proxy", "confidence": "estimate" },
+      "freq_min_hz": { "value": 2.0e9, "source": "SAM3D estimate (NATO class proxy)", "confidence": "estimate" },
+      "freq_max_hz": { "value": 18.0e9, "source": "SAM3D estimate (NATO class proxy)", "confidence": "estimate" },
       "sensitivity_dbw": { "value": -95, "source": "estimate (ew_textbooks): -65 dBm, crystal-video class", "confidence": "estimate" },
       "antenna_gain_db": { "value": 0, "source": "estimate", "confidence": "estimate" },
       "bearing_sigma_deg": { "value": 8, "source": "display model estimate", "confidence": "estimate" },
@@ -72,8 +72,8 @@
     },
     {
       "id": "nato_alr62_class_rwr", "name": "AN/ALR-62 class radar warning receiver", "kind": "rwr",
-      "freq_min_hz": { "value": 2.0e9, "source": "NATO class proxy", "confidence": "estimate" },
-      "freq_max_hz": { "value": 18.0e9, "source": "NATO class proxy", "confidence": "estimate" },
+      "freq_min_hz": { "value": 2.0e9, "source": "SAM3D estimate (NATO class proxy)", "confidence": "estimate" },
+      "freq_max_hz": { "value": 18.0e9, "source": "SAM3D estimate (NATO class proxy)", "confidence": "estimate" },
       "sensitivity_dbw": { "value": -95, "source": "estimate (ew_textbooks): -65 dBm, crystal-video class", "confidence": "estimate" },
       "antenna_gain_db": { "value": 0, "source": "estimate", "confidence": "estimate" },
       "bearing_sigma_deg": { "value": 10, "source": "display model estimate", "confidence": "estimate" },
@@ -87,8 +87,8 @@
     },
     {
       "id": "nato_apr38_class_rwr", "name": "AN/APR-38 class radar warning receiver", "kind": "rwr",
-      "freq_min_hz": { "value": 2.0e9, "source": "NATO class proxy", "confidence": "estimate" },
-      "freq_max_hz": { "value": 18.0e9, "source": "NATO class proxy", "confidence": "estimate" },
+      "freq_min_hz": { "value": 2.0e9, "source": "SAM3D estimate (NATO class proxy)", "confidence": "estimate" },
+      "freq_max_hz": { "value": 18.0e9, "source": "SAM3D estimate (NATO class proxy)", "confidence": "estimate" },
       "sensitivity_dbw": { "value": -95, "source": "estimate (ew_textbooks): -65 dBm, crystal-video class", "confidence": "estimate" },
       "antenna_gain_db": { "value": 0, "source": "estimate", "confidence": "estimate" },
       "bearing_sigma_deg": { "value": 5, "source": "display model estimate", "confidence": "estimate" },
@@ -102,8 +102,8 @@
     },
     {
       "id": "nato_tornado_class_rwr", "name": "Tornado RHAWR class radar warning receiver", "kind": "rwr",
-      "freq_min_hz": { "value": 2.0e9, "source": "NATO class proxy", "confidence": "estimate" },
-      "freq_max_hz": { "value": 18.0e9, "source": "NATO class proxy", "confidence": "estimate" },
+      "freq_min_hz": { "value": 2.0e9, "source": "SAM3D estimate (NATO class proxy)", "confidence": "estimate" },
+      "freq_max_hz": { "value": 18.0e9, "source": "SAM3D estimate (NATO class proxy)", "confidence": "estimate" },
       "sensitivity_dbw": { "value": -95, "source": "estimate (ew_textbooks): -65 dBm, crystal-video class", "confidence": "estimate" },
       "antenna_gain_db": { "value": 0, "source": "estimate", "confidence": "estimate" },
       "bearing_sigma_deg": { "value": 12, "source": "display model estimate", "confidence": "estimate" },
