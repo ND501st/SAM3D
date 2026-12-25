@@ -243,6 +243,9 @@ function personalObject(o){
     else if(o.slot)copy[8]='';
     else if(o.layer==='air'||o.layer==='missiles')copy[8]=s[8].split('\n').filter(t=>!t.includes(' remaining · ')).join('\n');
     if(o.layer==='fleet')copy[8]=copy[8].replace(/raid\/\d+(?:\/\d+)?/g,'air contact');
+    // Formation staff know their own state. The shape of the objective
+    // front and the opposing commander's movements require reports.
+    if(o.layer==='formations')copy[8]=copy[8].split('\nMoving body · ')[0];
     copy[9]='';copy[10]=0;
     return copy;
   });

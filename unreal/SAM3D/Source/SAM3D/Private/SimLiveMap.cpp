@@ -229,7 +229,7 @@ void FSimLiveMap::Collect(USimWorldSubsystem& Sim)
 	const auto* Session=Sim.GetCampaignSession();
 	const auto* War=Session ? Session->Campaign() : nullptr;
 	const LocalFrame Theatre(War ? War->Data().theatre.origin : Runner.Def().origin);
-	Marks.Reset(); ByKey.Reset();
+	Marks.Reset(); ByKey.Reset(); ContactLine.Reset();
 	auto Add=[&](FString Key,FString Name,FString Model,EKind KindOf,bool Friend,const Vec3& P,double H=0.,double Speed=0.)
 	{
 		if ((!Friend && !bAll) || ByKey.Contains(Key)) return;
@@ -320,6 +320,7 @@ void FSimLiveMap::Collect(USimWorldSubsystem& Sim)
 			Placed.Add(Group);
 		};
 		for (const auto& Nb:Runner.Neighbours()) if (!Nb.fights || Nb.launchers>0) Site(Nb.id,Nb.name,Nb.system,Nb.position);
+		TSet<FString> LocalHulls;
 		// M2 vehicles already have entity numbers. Resolve the same numbers beyond the 3D drawing range.
 		if (const auto* Nav=Runner.Nav())
 		{
@@ -328,6 +329,7 @@ void FSimLiveMap::Collect(USimWorldSubsystem& Sim)
 			{
 				const auto& M=Movers[I];
 				if (M.route.path.size()<2 || (M.ground_war && M.level==simcore::nav::MoverLevel::M0)) continue;
+				if (M.ground_war) LocalHulls.Add(TextOf(M.id));
 				const double Head=simcore::nav::DisplayArc(M);
 				for (int32 J=0;J<M.vehicles;++J)
 				{
@@ -394,21 +396,75 @@ void FSimLiveMap::Collect(USimWorldSubsystem& Sim)
 				default: break;
 				}
 			}
+			// The exterior bases are campaign sites, not extra combat actors.
+			// Only the unrestricted observer receives hostile sites and the contact line.
+			if (bAll)
+			{
+				for (const auto& Station:War->Data().OuterSites())
+				{
+					const TCHAR* Type=Station.field?TEXT("Air station"):Station.battery?TEXT("Area air defence"):TEXT("Early warning radar");
+					Add(TEXT("outer/")+TextOf(Station.id),TextOf(Station.name),Type,EKind::Site,false,MoveFrame(Theatre,Local,Station.pos));
+				}
+			}
 			if (const auto* Ground=War->Ground())
 			{
-				for (const auto& F:Ground->Formations())
+				const auto& Front=War->FrontLine();
+				if (bAll)
 				{
-					if (F.spent || F.pos.HorizontalLength()<.01) continue;
-					Add(TEXT("form/")+TextOf(F.unit.id),TextOf(F.name),TextOf(F.kind),EKind::Formation,
-						F.unit.side==simcore::groundwar::Side::Ours,MoveFrame(Theatre,Local,F.pos));
+					for (size_t J=0;J<Front.StationCount();++J)
+						ContactLine.Add(XY(MoveFrame(Theatre,Chart,Front.ContactPoint(J))));
 				}
-				for (const auto& R:Ground->Regiments())
+				const double Hour=War->Now();
+				const bool Moving=Ground->Manoeuvre();
+				const auto Unit=[&](const FString& Key,const std::string& Name,const FString& Detail,bool Friend,
+					const simcore::groundwar::GroundWar::Track& Track)
 				{
-					if (R.formation<0 || static_cast<size_t>(R.formation)>=Ground->Formations().size() || R.pos.HorizontalLength()<.01) continue;
+					const Vec3 Point=Track.At(Hour-Ground->Now());
+					if (!Track.count && Point.HorizontalLength()<.01) return;
+					const Vec3 Velocity=Track.Velocity();
+					Add(Key,TextOf(Name),Detail,EKind::Formation,Friend,MoveFrame(Theatre,Local,Point),
+						FMath::RadiansToDegrees(std::atan2(Velocity.x,Velocity.y)),Velocity.HorizontalLength());
+				};
+				for (size_t J=0;J<Ground->Formations().size();++J)
+				{
+					const auto& F=Ground->Formations()[J];
+					const bool Friend=F.unit.side==simcore::groundwar::Side::Ours;
+					if ((!Friend && !bAll) || (F.spent && !Moving) || F.unit.strength<=0.) continue;
+					const FString Detail=Moving ? TextOf(Ground->Movement(J))+TEXT(" | ")+TextOf(F.kind) : TextOf(F.kind);
+					Unit(TEXT("form/")+TextOf(F.unit.id),F.name,Detail,Friend,Ground->FormationTrack(J));
+				}
+				for (size_t J=0;J<Ground->Regiments().size();++J)
+				{
+					const auto& R=Ground->Regiments()[J];
+					if (R.formation<0 || static_cast<size_t>(R.formation)>=Ground->Formations().size()) continue;
 					const auto& F=Ground->Formations()[static_cast<size_t>(R.formation)];
-					if (F.spent || F.level!=simcore::groundwar::UnitLevel::U1) continue;
-					Add(TEXT("reg/")+TextOf(R.id),TextOf(R.name),TextOf(R.kind),EKind::Formation,
-						F.unit.side==simcore::groundwar::Side::Ours,MoveFrame(Theatre,Local,R.pos));
+					const bool Friend=F.unit.side==simcore::groundwar::Side::Ours;
+					if ((!Friend && !bAll) || F.unit.strength<=0. || R.part<=0.) continue;
+					if (!Moving && (F.spent || F.level!=simcore::groundwar::UnitLevel::U1)) continue;
+					const FString Role=R.support?TEXT("Support"):R.first?TEXT("Forward"):TEXT("In depth");
+					Unit(TEXT("reg/")+TextOf(F.unit.id)+TEXT("/")+TextOf(R.id),R.name,
+						Moving ? Role+TEXT(" | ")+TextOf(Ground->Movement(static_cast<size_t>(R.formation))) : TextOf(R.kind),
+						Friend,Ground->RegimentTrack(J));
+				}
+				// Individual remote hulls only at street scale. Local movers own
+				// their markers. Cull in theatre metres before projecting into the chart.
+				if (Moving && Lens.Mpp<=25.)
+				{
+					const Vec3 Centre=MoveFrame(Chart,Theatre,{Lens.Centre.X,Lens.Centre.Y,0.});
+					const double Radius=Lens.Mpp*Extent.Size()*.6+1000.;
+					for (const auto& Fleet:Ground->MotorPool()) for (const auto& Vehicle:Fleet)
+					{
+						if (Vehicle.enemy && !bAll) continue;
+						const Vec3 Point=Ground->VehiclePosition(Vehicle,Hour);
+						const Vec3 Delta=Point-Centre;
+						if (Delta.x*Delta.x+Delta.y*Delta.y>Radius*Radius && (Selected.IsEmpty() || Selected!=TextOf(Vehicle.id))) continue;
+						const FString Id=TextOf(Vehicle.id);
+						if (LocalHulls.Contains(Id)) continue;
+						const Vec3 Dir=Vehicle.moving?Vehicle.leg_end-Vehicle.pos:Vehicle.facing;
+						Add(Id,TextOf(Vehicle.type),TextOf(Vehicle.Status())+TEXT(" | ")+TextOf(Vehicle.owner),
+							EKind::Ground,!Vehicle.enemy,MoveFrame(Theatre,Local,Point),
+							FMath::RadiansToDegrees(std::atan2(Dir.x,Dir.y)),Vehicle.moving?Dir.HorizontalLength()/3600.:0.);
+					}
 				}
 			}
 		}
@@ -656,6 +712,18 @@ void FSimLiveMap::Update(USimWorldSubsystem& Sim,APlayerController& Pc,bool bBot
 		if (Sec==305) { Selected.Reset(); Action(7); Layout(); }
 		int32 Blue=0,Red=0,Flying=0;
 		for (const auto& M:Marks) { M.Friend ? ++Blue : ++Red; if (M.Kind==EKind::Missile) ++Flying; }
+		int32 FriendlyGroups=0,HostileGroups=0,MovingGroups=0,Outer=0;
+		for (const auto& M:Marks)
+		{
+			if (M.Kind==EKind::Formation)
+			{
+				if (M.Friend) ++FriendlyGroups; else ++HostileGroups;
+				if (M.Speed>.001) ++MovingGroups;
+			}
+			if (M.Key.StartsWith(TEXT("outer/"))) ++Outer;
+		}
+		UE_LOG(LogSAM3D,Log,TEXT("GroundMapCheck own=%d enemy=%d moving=%d outer=%d line=%d"),
+			FriendlyGroups,HostileGroups,MovingGroups,Outer,ContactLine.Num());
 		int32 Drawn=0;
 		for (const auto& Hit:Hits) Drawn+=Hit.Indices.Num();
 		UE_LOG(LogSAM3D,Log,TEXT("ObserverCheck t=%d units=%d ids=%d friendly=%d enemy=%d missiles=%d stacks=%d mpp=%.3f visible=%d auto=%d"),
@@ -806,6 +874,12 @@ struct FMapPaint
 		if (M.Kind==Kind::Site) Box(P-V(2.,2.)*S,V(4.,4.)*S,C);
 		if (M.Kind==Kind::Formation)
 		{
+			if (M.Speed>.01)
+			{
+				Stroke(D*8.,D*21.,C,1.8);
+				Stroke(D*21.,D*16.+R*3.,C,1.6);
+				Stroke(D*21.,D*16.-R*3.,C,1.6);
+			}
 			Line(P-V(4.,3.)*S,P+V(4.,3.)*S,C,1.3*S);
 			Line(P-V(4.,-3.)*S,P+V(4.,-3.)*S,C,1.3*S);
 		}
@@ -864,6 +938,16 @@ void FSimLiveMap::Paint(AHUD* Hud,bool bRecord)
 		const double Thickness=FMath::Max(.7,Weights[L.Layer]*U*FMath::Clamp(1.22-Mpp*.0014,.62,1.25));
 		if (L.Layer==6 || L.Layer==2) D.Line(P,Q,ObserverInk,Thickness+1.2);
 		D.Line(P,Q,Tints[L.Layer],Thickness);
+	}
+	if (bAll && bEnemies)
+	{
+		for (int32 I=1;I<ContactLine.Num();++I)
+		{
+			V P=Lens.Screen(ContactLine[I-1]), Q=Lens.Screen(ContactLine[I]);
+			if (!Clip(P,Q,Extent)) continue;
+			D.Line(P,Q,ObserverInk,4.*U);
+			D.Line(P,Q,RGB(0xe5b564,.95f),1.8*U);
+		}
 	}
 	for (const auto& Town:Towns)
 	{
@@ -1007,6 +1091,7 @@ void FSimLiveMap::Paint(AHUD* Hud,bool bRecord)
 		D.Text(FitText(M.Model.IsEmpty()?Category(M.Kind):M.Model,14.),At(30.,139.),Muted,14.);
 		const bool Airborne=M.Kind==EKind::Air || M.Kind==EKind::Missile;
 		const FString Stats=Airborne ? FString::Printf(TEXT("%03d deg    %.0f m    %.0f km/h"),FMath::RoundToInt(M.Heading)%360,M.Alt,M.Speed*3.6) :
+			M.Speed>.01 ? FString::Printf(TEXT("%03d deg    %.1f km/h"),FMath::RoundToInt(M.Heading)%360,M.Speed*3.6) :
 			FString::Printf(TEXT("E  %.2f km     N  %.2f km"),M.At.X*.001,M.At.Y*.001);
 		D.Text(Stats,At(30.,164.),White,15.);
 		D.Text(Crowd>1?TEXT("Click again to cycle this stack"):(Pinned?TEXT("Click empty ground to clear"):TEXT("Click to select")),At(30.,187.),Muted,13.);

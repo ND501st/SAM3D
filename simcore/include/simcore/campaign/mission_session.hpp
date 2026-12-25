@@ -3449,7 +3449,7 @@ private:
         const Vec3 centre = BatteryCentre();
         if (start || t + 1e-9 >= next_units_s_) {
             next_units_s_ = t + kUnitsEveryS;
-            std::vector<groundwar::U2Unit> now = groundwar::U2Near(w, line, ToTheatre(centre), u2_radius_m_, units_.OurTypeList());
+            std::vector<groundwar::U2Unit> now = groundwar::U2Near(w, line, ToTheatre(centre), u2_radius_m_, units_.OurTypeList(), campaign_->Now());
             for (groundwar::U2Unit& u : now) u.place = FromTheatre(u.place);
             units_.Apply(now, *runner_->MutableNav(), t, runner_->LightNow().dark);
         }

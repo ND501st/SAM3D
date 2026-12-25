@@ -476,6 +476,12 @@ gets its own branch and is merged once reviewed.
 
 ## Track F: the fronts (planned 19 Nov 2026)
 
+[Ground warfare, 26 December](fronts/GROUND_MANOEUVRE.md) extends F3 and F8
+with separate flanks, marching formations, withdrawals and shared vehicle
+positions for both sides. F10 and Campaign Review use the same movement as
+the air campaign. Further work includes road-following strategic columns and
+measuring counterattack frequency across seeds.
+
 The project owner, 19 Nov 2026, on three gaps:
 
 1. **The map is the only source of truth for where things are.** Today the air war's targets are coordinates of their

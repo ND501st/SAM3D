@@ -137,18 +137,19 @@ inline std::vector<std::pair<std::string, int>> Battalions(const std::vector<std
 // units first, then the enemy's, in the war's order of regiments, each side's regiment-formations after. Nothing for a
 // formation spent, nor for a division's regiments while it is at U0.
 inline std::vector<U2Unit> U2Near(const GroundWar& w, const airwar::LineOfContact& line, const Vec3& at, double radius_m,
-                                  const std::vector<std::string>& our_types) {
+                                  const std::vector<std::string>& our_types,double hour=-1.) {
     std::vector<U2Unit> out;
     if (!w.Built()) return out;
     const GroundWarData& d = w.Data();
     if (!w.MotorPool().empty()) {
         for (const auto& fleet:w.MotorPool()) for (const auto& v:fleet) {
-            if ((v.pos-at).HorizontalLength()>radius_m) continue;
+            const Vec3 vehicle_at=w.VehiclePosition(v,hour);
+            if ((vehicle_at-at).HorizontalLength()>radius_m) continue;
             U2Unit u;
             u.id=v.id;u.regiment=v.regiment.empty()?v.owner:v.regiment;u.reg=v.reg;
             u.side=v.enemy?Side::Enemy:Side::Ours;
             u.type=v.type;u.model=U2Model(v.type,u.side,d.faction,our_types);
-            u.place=v.pos;u.along=v.facing;
+            u.place=vehicle_at;u.along=v.facing;
             u.kind=v.state==HullState::Lost?"wreck":v.state==HullState::Workshop?"workshop":
                    v.state==HullState::Disabled?"disabled":v.state==HullState::Damaged?"damaged":
                    v.holding<0?"transport":"combat_vehicle";

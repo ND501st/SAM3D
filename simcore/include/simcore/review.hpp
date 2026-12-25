@@ -165,11 +165,11 @@ class Recorder final : public Awareness {
             Quote(label) + "," + Quote(type) + "," + Quote(parent) + ranges);
     }
     void State(double h, const std::string& id, const Vec3& p, const std::string& status, double health,
-               const std::string& detail = {}, const std::string& host = {}, bool interpolate = false) {
+               const std::string& detail = {}, const std::string& host = {}, int interpolate = 0) {
         const bool precise = id.rfind("tail/",0)==0 || id.find("/member/") != std::string::npos || id.find("/a/") != std::string::npos;
         const auto position = precise ? std::to_string(p.x) + "," + std::to_string(p.y) + "," + std::to_string(p.z) : XYZ(p);
         const auto value = position + "," + Quote(status) + "," + N(health * 1000.0) + "," + Quote(detail) + "," +
-                           Quote(host) + (interpolate ? ",1" : ",0");
+                           Quote(host) + "," + std::to_string(interpolate);
         pos_[id] = p;
         if (last_[id] == value && id.find("/member/") == std::string::npos) return;
         last_[id] = value;
@@ -354,7 +354,7 @@ class Recorder final : public Awareness {
     std::map<std::string,Vec3> disabled_at_;
     double vehicle_hour_=-1.;
     std::map<std::string,groundwar::HullState> vehicle_state_;
-    void Vehicle(const groundwar::Hull& v,const std::string& parent,double h) {
+    void Vehicle(const groundwar::GroundWar& g,const groundwar::Hull& v,const std::string& parent,double h) {
         using H=groundwar::HullState;
         const auto prior=vehicle_state_.find(v.id);
         const bool first=prior==vehicle_state_.end();
@@ -364,20 +364,23 @@ class Recorder final : public Awareness {
         const auto time=changed && !first?std::max(start_h_,v.changed):h;
         const auto info=v.owner+" · "+v.type+"\nFuel "+N(v.fuel)+"% · Ammunition "+N(v.ammo)+"%"+(v.cause.empty()?"":"\n"+v.cause);
         const double hp=v.state==H::Lost?0.:v.state==H::Ready?1.:v.state==H::Damaged?.65:.25;
-        State(time,v.id,v.pos,v.Status(),hp,info,parent,v.moving);
+        // A 2 denotes an outgoing ground leg, including its last interval
+        // before a halt or a hit. Legacy motion requires two moving samples.
+        const auto point=g.VehiclePosition(v,time);
+        State(time,v.id,point,v.Status(),hp,info,parent,v.moving?(g.Manoeuvre()?2:1):0);
         if (changed && (!first || v.changed>=start_h_) && v.state!=H::Ready) {
             const bool lost=v.state==H::Lost;
             const bool service=v.state==H::Workshop;
             Event(time,lost?"kills":service?"service":"damage",v.id,std::string(v.Status())+" · "+v.type,
-                  info,v.attacker,&v.pos,lost?"ground vehicle":"");
-        } else if (changed && !first) Event(time,"service",v.id,"Returned to service",info,parent,&v.pos);
+                  info,v.attacker,&point,lost?"ground vehicle":"");
+        } else if (changed && !first) Event(time,"service",v.id,"Returned to service",info,parent,&point);
         vehicle_state_[v.id]=v.state;
     }
     void VehicleChanged(const groundwar::GroundWar& g,const std::string& id,double h) override {
         if (closed_) return;
         for (const auto& fleet:g.MotorPool()) for (const auto& v:fleet) if (v.id==id) {
             const auto& owner=g.Formations()[v.formation].unit.id;
-            Vehicle(v,v.regiment.empty()?"force/"+owner:"reg/"+owner+"/"+v.regiment,h);
+            Vehicle(g,v,v.regiment.empty()?"force/"+owner:"reg/"+owner+"/"+v.regiment,h);
             return;
         }
     }
@@ -400,34 +403,56 @@ class Recorder final : public Awareness {
             vehicle_hour_=g->Now();
             for (const auto& fleet:g->MotorPool()) for (const auto& v:fleet) {
                 const auto& owner=forms[v.formation].unit.id;
-                Vehicle(v,v.regiment.empty()?"force/"+owner:"reg/"+owner+"/"+v.regiment,h);
+                Vehicle(*g,v,v.regiment.empty()?"force/"+owner:"reg/"+owner+"/"+v.regiment,
+                        g->Manoeuvre()?std::max(start_h_,g->Now()):h);
             }
         }
         const auto record = [&](const std::string& id, const std::string& label, const std::string& type,
-                                const std::string& parent, const Vec3& p, const groundwar::Formation& f,
+                                const std::string& parent, const groundwar::GroundWar::Track& track, std::size_t fi,
                                 groundwar::UnitState state, groundwar::Posture posture, double strength,
                                 const std::string& more) {
+            const auto& f=forms[fi];
+            const auto p=track.At(h-g->Now());
             const bool friendly = f.unit.side == groundwar::Side::Ours;
             Name(id, parent.empty() ? "formations" : "regiments", friendly ? "own" : "enemy", label, type, parent);
             const char* states[] = {"In line", "Reserve", "March", "Dispersed", "Reforming"};
-            const std::string status = states[static_cast<int>(state)] + std::string(" · ") + groundwar::PostureName(posture);
+            std::string status = states[static_cast<int>(state)] + std::string(" · ") + groundwar::PostureName(posture);
+            if (g->Manoeuvre() && parent.empty())
+                status=g->Movement(fi);
             const std::string info = "Supply " + Pct(f.unit.supply) + " · cohesion " + Pct(f.unit.cohesion) + more;
             auto& was = manoeuvres_[id];
             if (!was.empty() && was != status) Event(h, "operations", id, status, was + " → " + status + "\n" + info, parent, &p);
             was = status;
-            State(h, id, p, status, strength, info, parent);
+            State(h, id, p, status, strength, info, parent, g->Manoeuvre() && track.Velocity().HorizontalLength()>0.?2:0);
         };
         for (std::size_t j = 0; j < forms.size(); ++j) {
             const auto& f = forms[j];
             const double est = std::max(0.001, f.unit.establishment);
-            record("force/" + f.unit.id, f.name, f.kind, {}, f.pos, f, f.unit.state, f.unit.posture,
+            const auto track=g->FormationTrack(j);
+            std::string movement;
+            if (g->Manoeuvre()) {
+                movement="\nMoving body · "+N(track.Velocity().HorizontalLength()*3.6)+" km/h";
+                for (const auto& x:g->Axes()) {
+                    if (!x.shaped) continue;
+                    const auto member=[j](const std::vector<int>& list) {
+                        return std::find(list.begin(),list.end(),static_cast<int>(j))!=list.end();
+                    };
+                    if (!member(x.first) && !member(x.defenders) && !member(x.counter) && !member(x.depth_defenders)) continue;
+                    movement+="\n"+x.name+" · flank / centre / flank (m) "+N(x.wing_m[0])+" / "+N(x.depth_m)+" / "+N(x.wing_m[1]);
+                }
+            }
+            record("force/" + f.unit.id, f.name, f.kind, {}, track, j, f.unit.state, f.unit.posture,
                    g->StrengthAt(j, h) / est, "\nTanks lost " + N(f.tanks_lost) + " · returned " + N(f.tanks_returned) +
-                   "\nWithdrawals " + std::to_string(f.withdrawals) + " · " + groundwar::UnitLevelName(f.level));
+                   "\nWithdrawals " + std::to_string(f.withdrawals) + " · " + groundwar::UnitLevelName(f.level) + movement);
         }
-        for (const auto& r : g->Regiments()) {
+        for (std::size_t k=0;k<g->Regiments().size();++k) {
+            const auto& r=g->Regiments()[k];
             if (r.formation < 0 || static_cast<std::size_t>(r.formation) >= forms.size()) continue;
             const auto& f = forms[static_cast<std::size_t>(r.formation)];
-            record("reg/" + f.unit.id + "/" + r.id, r.name, r.kind, "force/" + f.unit.id, r.pos, f, r.state, r.posture,
+            record("reg/" + f.unit.id + "/" + r.id, r.name, r.kind, "force/" + f.unit.id,
+                   g->RegimentTrack(k), static_cast<std::size_t>(r.formation),
+                   g->Manoeuvre() && (f.spent || f.unit.state==groundwar::UnitState::March) ? f.unit.state:r.state,
+                   g->Manoeuvre() && f.spent?f.unit.posture:r.posture,
                    f.unit.Fraction() * r.part / std::max(0.0001, r.est_part),
                    "\n" + f.name + (f.level == groundwar::UnitLevel::U0 ? " · aggregate strength" : " · active regiment"));
         }

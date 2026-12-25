@@ -544,9 +544,9 @@ class CampaignFlights {
         const auto consider=[&](int index,const Vec3& anchor,bool friendly,int sector) {
             const auto fi=static_cast<std::size_t>(index);
             const auto& unit=forms[fi];
-            const auto* hull=ground.NearestHull(fi,flight.pos,6500.*visibility_);
+            const auto* hull=ground.NearestHull(fi,flight.pos,6500.*visibility_,h);
             if (!ground.MotorPool().empty() && !hull) return;
-            const auto& point=hull?hull->pos:anchor;
+            const Vec3 point=hull?ground.VehiclePosition(*hull,h):anchor;
             const auto id=hull?hull->id:"force/"+unit.unit.id;
             const auto label=hull?(hull->holding<0?"Support vehicle":"Combat vehicle"):"Forward ground elements";
             if (hull && !friendly)
@@ -562,7 +562,7 @@ class CampaignFlights {
                 }
                 return;
             }
-            if (visual_errors_ && distance>=best) return;
+            if ((visual_errors_ || ground.Manoeuvre()) && distance>=best) return;
             confirmed=index;best=distance;
             if (target_id) *target_id=id;
             if (aim) *aim=point;
@@ -572,12 +572,12 @@ class CampaignFlights {
             // A dormant raiding axis, in contrast, has no troops at the crossing.
             if (axis.raid && axis.status==groundwar::AxisStatus::Waiting) continue;
             const auto point=line.PointAt(axis.along_m)+line.InwardNormal(axis.along_m)*axis.depth_m;
-            if ((point-flight.pos).Length()>9500.*visibility_) continue;
+            if (!ground.Manoeuvre() && (point-flight.pos).Length()>9500.*visibility_) continue;
             for (int index:axis.first) {
                 const auto& unit=forms[static_cast<std::size_t>(index)];
                 if (unit.spent || unit.second || (unit.axis<0 && unit.raid_axis<0)) continue;
                 consider(index,point,false,axis.sector);
-                break;
+                if (!ground.Manoeuvre()) break;
             }
             // Represent the defending screen just inside the reported front.
             // The pilot ranks perceived hostile contacts without consulting their side.
@@ -585,15 +585,17 @@ class CampaignFlights {
                 const auto& unit=forms[static_cast<std::size_t>(index)];
                 if (!groundwar::GroundWar::ForwardDefender(unit)) continue;
                 consider(index,point+line.InwardNormal(axis.along_m)*600.,true,axis.sector);
-                break;
+                if (!ground.Manoeuvre()) break;
             }
         }
-        for (const auto& unit:forms) {
+        for (std::size_t i=0;i<forms.size();++i) {
+            const auto& unit=forms[i];
+            const auto centre=ground.FormationTrack(i).At(h-ground.Now());
             if (unit.spent || unit.unit.side!=groundwar::Side::Enemy ||
-                (unit.pos-flight.pos).Length()>9500.*visibility_) continue;
+                (centre-flight.pos).Length()>9500.*visibility_) continue;
             const auto id="force/"+unit.unit.id;
-            Sight(h,sink,id,unit.pos,pilot,flight.pos,true,true,a.Rotary()?"Helicopter":"Fixed-wing aircraft");
-            Sight(h,sink,pilot,flight.pos,id,unit.pos,false,false,"Ground formation");
+            Sight(h,sink,id,centre,pilot,flight.pos,true,true,a.Rotary()?"Helicopter":"Fixed-wing aircraft");
+            Sight(h,sink,pilot,flight.pos,id,centre,false,false,"Ground formation");
         }
         if (visual_errors_ && may_fire && confirmed<0 && unknown>=0) {
             const double chance=command::UncertainReleaseChance(command::VisualLevel::Detected,unknown_distance,

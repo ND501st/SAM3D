@@ -22,3 +22,4 @@ Status belongs in `docs/HANDOFF.md` and `docs/DEVELOPMENT_ROADMAP.md`, rules for
 | [campaign-stock-replay.md](campaign-stock-replay.md) | Record depot withdrawals once, at the campaign boundary, and replay with the saved theatre |
 | [air-picture-motion.md](air-picture-motion.md) | Keep the velocity baseline independent of the latest display fix when merging several sensors |
 | [clutter-ring-lighting.md](clutter-ring-lighting.md) | Measure the indirect lighting cost of transient grass and reeds |
+| [ground-order-clock.md](ground-order-clock.md) | Check vehicle continuity at hour boundaries and replay histories in their original mode |

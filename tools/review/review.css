@@ -178,8 +178,14 @@ dialog h2{margin-top:0}
 .flightRoster .wounded{color:#f7cd85}
 #summary .position{font-variant-numeric:tabular-nums;color:#cbdadf}
 
-#ownControls{position:absolute;right:0;top:44px;white-space:nowrap}
+#ownControls,#groundControls{position:absolute;right:0;top:44px;white-space:nowrap}
 #ownControls select{max-width:125px}
+#groundControls select{max-width:170px}
+.groundDepth{margin:8px 0;padding:7px 10px;background:#20282e;border-left:2px solid #f6c274}
+.groundDepth>div{display:grid;grid-template-columns:56px 1fr 72px;align-items:center;gap:5px;font:12px/1.6 monospace}
+.groundDepth span:nth-child(2){background:#44515a;height:5px}
+.groundDepth i{display:block;height:100%;background:#f6c274}
+.groundDepth span:last-child{text-align:right}
 #ownFlight{color:var(--mint)}
 
 #summary [data-nav]{text-align:left}

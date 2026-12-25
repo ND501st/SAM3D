@@ -25,6 +25,7 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const pad=n=>String(Math.floor(n)).padStart(2,'0');
 const faction={nato:'NATO',warsaw_pact:'Warsaw Pact',rebels:'Rebels',neutral:'Neutral',scenario:'Local action',world:'World'};
 const runNames={
+  'ground-warfare':'Pact advance · 24 h','counterattack':'Noric front · 96 h',
   'stores-nato':'NATO · Individual stores · 24 h','stores-warsaw pact':'Warsaw Pact · Individual stores · 24 h',
   'stores-neutral':'Noric Republic · Individual stores · 24 h','stores-rebels':'Rava Front · Individual stores · 24 h',
   'theatre-nato':'NATO · Outer theatre · 24 h','theatre-warsaw pact':'Warsaw Pact · Outer theatre · 24 h',
@@ -188,7 +189,7 @@ const views=new Set();
 const signals=new Set(['intercepts','jamming','elint','radio']);
 const mapLayers={
   air:['fields','fleet','air','defence','equipment','missiles','localAir'],
-  ground:['army','formations','regiments','vehicles','command'],
+  ground:['army','formations','regiments','vehicles','command','defence','fields'],
   logistics:['depots','freight','civil','fields'],
   signals:['elint']
 };
@@ -323,16 +324,39 @@ function dutyRole(e){
   return '';
 }
 let dutyRecording;
+function openMovement(e){
+  disabled.delete('formations');
+  disabled.delete(log.objects.get(e[3]).side);
+  filterPanel();
+  now=e[1];
+  inspect(e[3]);
+  z=Math.max(z,fitZoom*3);
+  seek(now,true);
+}
+$('nextMovement').onclick=()=>{
+  if(!log||knownView())return;
+  const kind=$('movementType').value;
+  const rows=log.movements.filter(e=>kind==='all'||e[4]===kind);
+  const current=rows.findIndex(e=>e[1]===now&&e[3]===selected);
+  const next=rows[current<0?rows.findIndex(e=>e[1]>=now):current+1]||rows[0];
+  if(next)openMovement(next);
+};
 function paintViews(){
   if(log&&!knownView()&&dutyRecording!==log){
     dutyRecording=log;
+    log.movements=log.events.filter(e=>e[2]==='operations'&&e[1]<=log.end&&
+      log.objects.get(e[3])?.layer==='formations'&&e[5]?.includes(' → '));
+    const kinds=[...new Set(log.movements.map(e=>e[4]))].sort();
+    options('movementType',[['all','All movements'],...kinds.map(k=>[k,k])],'all');
     const roles=new Set(log.events.map(dutyRole).filter(Boolean));
     for(const e of log.events)if(e.assignment)roles.add(e.assignment);
     if(log.events.some(migDeparture))roles.add('MiG-23ML departures');
     for(const e of log.changes)if(e.visualRole)roles.add(e.visualRole);
     options('ownRole',[['all','All flights'],...[...roles].sort().map(k=>[k,k])],'all');
   }
-  $('ownControls').hidden=!log||knownView()||!ownFlightEvents().length;
+  const groundOnly=views.size===1&&views.has('ground');
+  $('groundControls').hidden=!groundOnly||knownView()||!log?.movements?.length;
+  $('ownControls').hidden=groundOnly||!log||knownView()||!ownFlightEvents().length;
   $('key').innerHTML=log?.obs||log?.side?
     '<span>● Pannonia</span><span>◆ Opponent</span><span style="color:#c5b2ff">◇ Unclassified</span><span style="color:#adc9d0">◌ Report</span>':
     views.size===1&&views.has('signals')?
@@ -403,6 +427,14 @@ function freightPosition(a,b,t){
   }
   return a;
 }
+// Ground flag 2 describes the outgoing leg only. A stop or hit closes
+// that leg. A subsequent hold must never slide toward the next order.
+function groundLeg(o,s,b){
+  if(knownView()||!s||s[10]!==2||!b||b[1]>log.end||b[1]<=s[1]||isDead(s)||inactive(s))return false;
+  // Fast-forward emits whole hours. A played session can sample within a leg.
+  return b[1]-s[1]<=H+1000&&(o.layer==='formations'||o.layer==='regiments'||
+    o.layer==='vehicles'&&o.id.startsWith('gv/'));
+}
 function sample(o,t=now){
   if(!o)return;
   const n=upper(o.states,t), s=o.states[n-1], b=o.states[n];
@@ -440,7 +472,9 @@ function sample(o,t=now){
     if(at)return [...s.slice(0,3),...at.slice(3,6),...s.slice(6)];
   }
   if(s && !o.plot&&!o.self&&o.layer==='freight' && t!==s[1])return freightPosition(s,b,t);
-  if(!s || !s[10] || !b?.[10] || b[1]>log.end || b[1]===s[1] || isDead(s) || inactive(s))return s;
+  if(s?.[10]===2){
+    if(!groundLeg(o,s,b))return s;
+  }else if(!s || !s[10] || !b?.[10] || b[1]>log.end || b[1]===s[1] || isDead(s) || inactive(s))return s;
   const p=s.slice(), f=(t-s[1])/(b[1]-s[1]);
   for(let k=3;k<=5;k++)p[k]+=f*(b[k]-s[k]);
   return p;
@@ -681,6 +715,20 @@ async function loadRecording(i){
       setTab('events');seek(log.m[6],true);
       $('meta').textContent=library[i][0]+' / Seed '+log.m[3]+' / 7 days';
     }
+    if(library[i]?.[0]==='counterattack'&&log.movements.length){
+      views.clear();views.add('ground');paintViews();pinAsset('');
+      $('speed').value='1800';
+      openMovement(log.movements.find(e=>e[4]==='Counterattack')||log.movements[0]);
+    }
+    if(library[i]?.[0]==='ground-warfare'&&log.movements.length){
+      views.clear();views.add('ground');paintViews();pinAsset('');
+      $('speed').value='900';
+      const advance=log.movements.find(e=>e[4]==='Advancing')||log.movements[0];
+      openMovement(advance);
+      // Start the example where the first push has visibly changed the front.
+      const change=log.front.find(f=>f[1]>=advance[1]&&f[1]>log.front[0][1]);
+      if(change)seek(Math.min(log.end,change[1]+H/2),true);
+    }
     if(armDemo){
       inspectWeapon(armDemo);seek(Math.round(armDemo.start+.8*(armDemo.stop-armDemo.start)));
     }
@@ -916,11 +964,30 @@ function details(){
     }
     const finished=!knownView()&&o.path?.finish&&o.path.stop<=now;
     const state=finished?'Flight ended · '+o.path.outcome.replaceAll('_',' '):s[6];
-    const info=o.plot&&supportingSources(s).length>2?
+    let info=o.plot&&supportingSources(s).length>2?
       s[8].replace(/^Presence corroborated by .+\n/m,''):equipmentReadout(o,s);
+    const sectors=[];
+    if(!knownView()&&o.layer==='formations'){
+      info=info.replace(/\n([^\n]+) · flank \/ centre \/ flank \(m\) (\d+) \/ (\d+) \/ (\d+)/g,
+        (_,axis,a,b,c)=>{sectors.push([axis,[+a,+b,+c]]);return ''});
+      info=info.replace('Moving body · 0 km/h',s[10]===2?'Speed · <1 km/h':'Stationary')
+               .replace('Moving body · ','Speed · ');
+    }
     const body=o.members?info.split('\n').filter(line=>!line.includes(' remaining · ')&&!line.startsWith('Damage reports in flight')).join('\n'):info;
     const health=o.plot||o.layer==='missiles'||o.layer==='localAir'||o.members||o.slot||o.layer==='equipment'?'':'   ·   '+Math.round(s[7]/10)+'%';
     el('div',technical,state+(showFlight&&health?'   ·   Condition '+Math.round(s[7]/10)+'%':health)+(s[5]?'  ·  '+Math.round(s[5])+' m':'')+'\n'+body,'detail');
+    for(const [axis,depths] of sectors){
+      const section=el('div',technical,'','groundDepth');
+      el('small',section,axis+' · depth from border');
+      const scale=Math.max(1,...depths);
+      depths.forEach((v,j)=>{
+        const row=el('div',section);
+        el('span',row,['Flank A','Centre','Flank B'][j]);
+        const bar=el('span',row);
+        el('i',bar).style.width=100*v/scale+'%';
+        el('span',row,(v/1000).toFixed(2)+' km');
+      });
+    }
     if(o.layer==='fleet'&&!knownView()&&!isDead(s)){
       const base=log.objects.get(s[9]),field=sample(base);
       if(base?.layer==='fields'&&field){
@@ -936,7 +1003,8 @@ function details(){
     if(s[3]!=null&&!knownView()){
       const next=o.states[upper(o.states,now)];
       const measured=s.motionTime??s[1];
-      const mode=measured===now?'Recorded':s.motionEnd||s[10]&&next?.[10]?'Interpolated':'Last recorded';
+      const between=s[10]===2?groundLeg(o,s,next):s.motionEnd||s[10]&&next?.[10];
+      const mode=measured===now?'Recorded':between?'Interpolated':'Last recorded';
       const vertical=altitudeLeg(o,s);
       el('small',technical,positionText(s)+(vertical?' · '+vertical:'')+' · '+mode+' '+clock(measured,false,true),'position');
     }
@@ -1008,6 +1076,19 @@ function details(){
     if(report){links.add(report[1]);links.add(report[2])}
   }
   for(const id of links)if(id&&id!==selected&&log.objects.has(id))button(box,'↗ '+name(id),()=>inspect(id));
+  if(!knownView()&&o?.layer==='formations'){
+    const orders=o.states.filter((row,j)=>row[1]<=log.end&&(!j||row[6]!==o.states[j-1][6]));
+    if(orders.length>1){
+      const index=upper(orders,now)-1;
+      el('h4',box,'Formation movement');
+      const select=el('select',box);
+      select.style.width='100%';
+      select.onpointerdown=pause;
+      for(const row of orders)select.add(new Option(clock(row[1])+' · '+row[6],String(row[1])));
+      select.selectedIndex=index;
+      select.onchange=()=>{pause();follow=true;seek(Number(select.value),true)};
+    }
+  }
   if(!knownView()&&o?.id.startsWith('gv/')){
     const transitions=o.states.filter((v,i)=>i&&v[6]!==o.states[i-1][6]&&
       !(['March','Deployed'].includes(v[6])&&['March','Deployed'].includes(o.states[i-1][6])));
@@ -1586,6 +1667,15 @@ function drawMap(){
     const old=o.plot&&(s[6]==='Prior'||now-s[11][9]>(s[11][17]==='local'?30000:14*H));
     if(old&&!chosen)c.globalAlpha=.55;
     icon(c,o,s,x,y,angle,chosen);
+    if((k==='formations'||k==='regiments')&&groundLeg(o,s,next)){
+      const start=o.states[i-1],dx=next[3]-start[3],dy=start[4]-next[4];
+      if(dx||dy){
+        c.save();c.translate(x,y);c.rotate(Math.atan2(dy,dx));
+        c.strokeStyle=color(o);c.lineWidth=chosen?2.5:1.6;
+        c.beginPath();c.moveTo(11,0);c.lineTo(23,0);c.moveTo(18,-4);c.lineTo(23,0);c.lineTo(18,4);
+        c.stroke();c.restore();
+      }
+    }
     const expandedSite=o.parts&&isOn('equipment')&&(dense||chosen||log.objects.get(selected)?.parent===o.id);
     const radar=k==='equipment'||k==='defence'||o.parts?(!expandedSite&&groundRadarAt(o,s)):radarModeAt(o,s);
     if(radar)radarBadge(c,x,y,radar);
@@ -1615,6 +1705,7 @@ function drawMap(){
         (['section','power','support','launcher','telar','gun','reload'].includes(o.role)?o.number:'');
       if(k==='fields')label=label.replace(/The capital.s/i,'Capital').replace(/ (air base|airfield|heliport|airstrip|strip|airport|grass|helicopter|reserve|dispersal).*/i,'')+(parked.has(o.id)?'  '+parked.get(o.id):'');
       if(!dense&&!chosen&&k==='formations')label=label.replace('Armored Division','AD').replace('Regiment','Rgt');
+      if(k==='formations'&&!knownView()&&(chosen||views.has('ground')&&dense))label+=' · '+s[6];
       tag(x+12,y-1,label,chosen?'#fff':color(o),priority+1);
     }
   }

@@ -3,6 +3,11 @@
 The tasks, their order, what each touches, what it rests on and how it is tested. Design: files 01-06 of this folder
 and its README (decisions, the efficiency budget, the save modes). Research: `docs/research/FRONTS_RESEARCH_2026-11.md`.
 
+[Ground warfare update](GROUND_MANOEUVRE.md) (26 December 2026) connects F3,
+F8.2 and F8.3 to hourly vehicle orders, independent flank depths, the live
+observer map and objective replay. Preserve the legacy save modes when
+extending these systems.
+
 ## 1. Where the track sits
 
 - **Track F rests on tracks B and R**, both done in simcore and merged into `track-f`: the routes (B2), C2 (B5), the

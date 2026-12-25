@@ -545,8 +545,8 @@ public:
             const groundwar::Hull* nearest=nullptr;
             double distance=200.;
             for (std::size_t i=0;i<ground_war_.MotorPool().size();++i) {
-                const auto* v=ground_war_.NearestHull(i,point,distance);
-                if (v) {nearest=v;distance=(v->pos-point).Length();}
+                const auto* v=ground_war_.NearestHull(i,point,distance,now_h_);
+                if (v) {nearest=v;distance=(ground_war_.VehiclePosition(*v,now_h_)-point).Length();}
             }
             if (nearest) {
                 const auto fi=static_cast<int>(nearest->formation);
@@ -2746,7 +2746,7 @@ private:
         }
         ground_on_ = true;
         ground_war_.ScheduledRelief(data_.routine_relief && data_.ground_vehicles);
-        if (data_.ground_vehicles) ground_war_.StartVehicles(front_line_,data_.dispersed_fleets);
+        if (data_.ground_vehicles) ground_war_.StartVehicles(front_line_,data_.dispersed_fleets,data_.ground_manoeuvre);
         // The air war follows the units (F3.7): the tied troops at their homes and whole, what the enemy can overrun (ours
         // at home), NATO's FSCL as first drawn.
         const std::vector<groundwar::TroopsTie>& ties = ground_war_.Ties();

@@ -178,7 +178,8 @@ struct Formation {
     Task task = Task::None;
     int task_axis = -1;
     int relief_for = -1;     // a relief: the formation it relieves
-    Vec3 pos;                // where it is, for a march's length
+    Vec3 pos;                // order anchor used to time a march, distinct from the moving body
+    double arrival_h = 0.;
     double base_establishment = 0.0;  // its war establishment before any re-forming
     int withdrawals = 0;
     int dispersals = 0;
@@ -275,6 +276,11 @@ struct Axis {
     double depth_m = 0.0;      // how far it has pushed the line in
     double half_width_m = 4000.0;
     double taper_m = 12500.0;
+    // Depth held on each wing, in order of increasing station. The existing tip
+    // remains the limit set by orders, crossings and the objective.
+    double wing_m[2] = {};
+    double pressure[2] = {};
+    bool shaped = false;
     AxisStatus status = AxisStatus::Waiting;
     HaltReason halted = HaltReason::None;
     double start_h = 0.0;
@@ -760,16 +766,19 @@ public:
         player_sector_ = env.player_sector;
         while (now_h_ + 1.0 <= t1 + 1e-9) {
             Hour(now_h_, env, line);
+            if (manoeuvre_) CompleteLegs();
             now_h_ += 1.0;
             if (!hulls_.empty()) for (std::size_t fi=0;fi<forms_.size();++fi) {
                 const bool fresh=fi>=hulls_.size();
                 if (fresh) { hulls_.emplace_back(); Muster(fi); }
                 Reconcile(fi);DeployFleet(fi,line,fresh);
             }
+            if (manoeuvre_) UpdateTracks();
         }
         env_ = nullptr;
     }
 
+#include "simcore/ground_war/manoeuvre.inl"
 #include "simcore/ground_war/vehicle_park.inl"
 
     // ---- reading it
@@ -2424,6 +2433,7 @@ private:
         e.h = h;
         e.seq = seq_++;
         e.kind = k;
+        if (k==EventKind::Arrive && who>=0) forms_[static_cast<std::size_t>(who)].arrival_h=h;
         e.axis = axis;
         e.who = who;
         e.gen = gen;
@@ -2607,6 +2617,8 @@ private:
                     for (int fi : x.first) shares_[static_cast<std::size_t>(fi)] += forms_[static_cast<std::size_t>(fi)].spent ? 0.0 : 1.0;
                 }
             }
+            // Both shoulders see the same positions before losses on any axis.
+            if (manoeuvre_) for (auto& x:axes_) ReadWings(x,line);
             for (std::size_t k = 0; k < na; ++k) {
                 const std::size_t a = reverse_ ? na - 1 - k : k;
                 if (axes_[a].status == AxisStatus::Attacking) Resolve(a, h0, env);
@@ -2617,8 +2629,10 @@ private:
             for (std::size_t i = 0; i < forms_.size(); ++i) ApplyHour(i, h0);
             Lap(GroundProfile::Combat);
             for (std::size_t a = 0; a < na; ++a) {
+                const double prior = axes_[a].depth_m;
                 if (axes_[a].status == AxisStatus::Attacking) Advance(a, h0, env);
                 if (axes_[a].status == AxisStatus::Counterattacked) PushBack(a, h0);
+                if (manoeuvre_ && StepWings(axes_[a],prior)) moved_[a]=1;
             }
             Lap(GroundProfile::Movement);
             AfterHour(h0 + 1.0);
@@ -2825,7 +2839,7 @@ private:
         const std::size_t na = axes_.size();
         const bool in_zone = !x.raid && InZone(x);
         SectorSide att;
-        att.power = AttackPower(x);
+        att.power = AttackPower(x) * FlankSupport(x);
         att.posture = Posture::Attack;
         att.contact_day = static_cast<int>(std::floor((h0 - x.start_h) / 24.0));
         SectorSide def;
@@ -2899,6 +2913,7 @@ private:
             engaged_[i * na + a] = 2;
             part_[i * na + a] = share;
         }
+        def.power *= FlankSupport(x);
         def.contact_day = att.contact_day;
         const SectorConditions c = Conditions(x, h0, env);
         results_[a] = ResolveSector(t, att, def, c, data_->ours.doctrine.caps, DayDraw(x, h0), 1.0);
@@ -3906,6 +3921,7 @@ private:
     void Reform(std::size_t i, double h) {
         Formation& f = forms_[i];
         if (!f.spent) return;
+        if (manoeuvre_ && i<form_tracks_.size() && form_tracks_[i].count) f.pos=form_tracks_[i].start;
         f.spent = false;
         ++places_version_;
         f.settled_h = h;
@@ -4472,6 +4488,12 @@ private:
     static double PushedIn(const Axis& x, double along_m) {
         if (x.depth_m <= 0.0) return 0.0;
         const double off = std::fabs(along_m - x.along_m);
+        if (x.shaped) {
+            const double wing=x.wing_m[along_m<x.along_m?0:1];
+            if (off<=x.half_width_m)
+                return x.depth_m+(wing-x.depth_m)*off/std::max(1.,x.half_width_m);
+            return wing*std::max(0.,1.-(off-x.half_width_m)/std::max(1.,x.taper_m));
+        }
         if (off <= x.half_width_m) return x.depth_m;
         if (x.taper_m <= 0.0 || off >= x.half_width_m + x.taper_m) return 0.0;
         return x.depth_m * (1.0 - (off - x.half_width_m) / x.taper_m);

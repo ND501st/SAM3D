@@ -49,6 +49,7 @@ struct FSimLiveMap
 	FSimMapLens Lens;
 	TArray<FMark> Marks;
 	TArray<FLine> Lines;
+	TArray<V> ContactLine;
 	TArray<FTown> Towns;
 	TArray<FHit> Hits;
 	TArray<FButton> Buttons;

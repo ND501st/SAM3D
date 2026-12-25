@@ -95,6 +95,8 @@ Auto Fit expands the overview when new units approach the edge. Zoom, pan or fol
 
 The three top counters describe the whole available picture. Missiles have their own count and respect their side's filter. Your own symbol stays visible. A stack only joins symbols of the same side and type. The map draws terrain, towns and transport lines from the game data in a shared frame, even when the mission origin differs from the country origin. The grid shows map distances. The lower right shows the pointer location.
 
+In a [ground campaign](../fronts/GROUND_MANOEUVRE.md), the unrestricted observer shows both armies, the current front and enemy air stations, radar and area defences where available. Arrows indicate formation movement. Zoom to 25 m per pixel or closer to see individual vehicles outside the local scene.
+
 The default local observer view (`sam3d.Views 2`) includes both sides. Level 1 limits the view to friendlies and level 0 disables F10. Mirror clients use the friendly subset of their replicated state. The observer never sends contacts, orders or edits into simcore. **M** still opens the crew's paper map.
 
 The map shows live simulation entities, the placed site vehicles, moving columns beyond camera range, campaign units and in-flight missiles. A formation represented only at campaign scale has a formation symbol. The display cannot resolve individual vehicles that the scenario does not simulate. Entity-backed exhaust effects do not add a second missile. Selections and recent trails expire when their source disappears.

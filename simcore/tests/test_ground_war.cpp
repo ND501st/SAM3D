@@ -435,6 +435,11 @@ SC_TEST("ground war (F3.3): the nation's Pact war moves the line in its axes' se
     SC_EXPECT(LoadCampaignJson(saved, kData, back, &e));
     SC_EXPECT_NEAR(back.Data().tuning.Get("ground.mode"), 1.0, 1e-12);
     SC_EXPECT(back.Ground() != nullptr && back.Journal().size() == c.Journal().size() && JournalHash(back) == JournalHash(c));
+    // A pre-F3.3 action history must come from a war without a ground front.
+    // A moving front changes which raids reach the player, so reusing its
+    // skip actions can ask the replay to skip a raid that never arrived.
+    RunTo(zero, 48.0);
+    saved = SaveCampaignJson(zero, "air_war/theatre_pannonia_nation.json", "air_war/faction_warsaw_pact.json");
     const std::size_t at = saved.find("\"ground_mode\"");
     const std::size_t end = saved.find(',', at);
     if (at != std::string::npos && end != std::string::npos) saved.erase(at, end - at + 1);
@@ -442,6 +447,7 @@ SC_TEST("ground war (F3.3): the nation's Pact war moves the line in its axes' se
     SC_EXPECT(LoadCampaignJson(saved, kData, old, &e));
     SC_EXPECT_NEAR(old.Data().tuning.Get("ground.mode"), 0.0, 1e-12);
     SC_EXPECT(old.Ground() == nullptr && !old.FrontLine().Moved());
+    SC_EXPECT(old.Now() == zero.Now() && JournalHash(old) == JournalHash(zero));
 }
 
 SC_TEST("ground war (F3.3): cheap: the nation's Pact ground war alone, a month of hours, well under its budget a day") {
@@ -476,4 +482,197 @@ SC_TEST("ground war (F3.3): cheap: the nation's Pact ground war alone, a month o
                 g.Profile().Ms(GroundProfile::Line));
     SC_EXPECT(ms / 30.0 < 20.0);
     SC_EXPECT(g.Profile().hours == 24u * 30u);
+}
+
+SC_TEST("ground manoeuvre: a pressed flank yields independently, then regroups inside the centre") {
+    Axis x;
+    x.status=AxisStatus::Attacking;
+    x.shaped=true;
+    x.half_width_m=2000.;
+    x.depth_m=2100.;
+    x.wing_m[0]=x.wing_m[1]=2000.;
+    x.pressure[0]=-1.;
+    x.pressure[1]=1.;
+    SC_EXPECT(GroundWar::StepWings(x,2000.));
+    SC_EXPECT(x.wing_m[0]<2000. && x.wing_m[1]==2100.);
+    const double prior=x.wing_m[0];
+    SC_EXPECT(GroundWar::FlankSupport(x)<1.);
+    x.pressure[0]=x.pressure[1]=0.;
+    SC_EXPECT(GroundWar::StepWings(x,2100.) && x.wing_m[0]>prior);
+    x.status=AxisStatus::Counterattacked;
+    x.depth_m=200.;
+    SC_EXPECT(GroundWar::StepWings(x,2100.));
+    SC_EXPECT(x.wing_m[0]>=0. && x.wing_m[1]<=200.);
+    x.depth_m=0.;
+    GroundWar::StepWings(x,200.);
+    SC_EXPECT(x.wing_m[0]==0. && x.wing_m[1]==0. && GroundWar::FlankSupport(x)==1.);
+}
+
+SC_TEST("ground manoeuvre: hulls, aircraft and formation tracks agree during a leg and a disabling hit") {
+    LineOfContact line;
+    line.Build(StraightFront(),5000.);
+    TheatreDef theatre;
+    GroundEnv env;
+    env.theatre=&theatre;
+    GroundWar war;
+    auto d=HandData(900,100,false,false);
+    SC_EXPECT(war.Build(d,line,theatre,nullptr,11));
+    war.StartVehicles(line,true,true);
+    const auto fi=FormationIndex(war,"red_div");
+    war.Step(3.,env,line);
+    const auto tr=war.FormationTrack(fi);
+    SC_EXPECT(war.Manoeuvre() && tr.count>0 && tr.Velocity().y>0.);
+    const auto& fleet=war.MotorPool()[fi];
+    const Hull* target=nullptr;
+    Vec3 centre{};
+    for (const auto& v:fleet) if (v.Operational()) {
+        centre+=war.VehiclePosition(v,3.5);
+        if (v.moving) target=&v;
+    }
+    SC_EXPECT(target && tr.count>0);
+    if (!target || !tr.count) return;
+    SC_EXPECT_NEAR((centre*(1./tr.count)-tr.At(.5)).Length(),0.,1e-6);
+    const auto midpoint=war.VehiclePosition(*target,3.5);
+    SC_EXPECT(war.NearestHull(fi,midpoint,.01,3.5)==target);
+    SC_EXPECT(war.NearestHull(fi,midpoint,.01,3.)!=target);
+    SC_EXPECT(war.StrikeHull(target->id,3.5,"pilot","test",.5));
+    SC_EXPECT(!war.StrikeHull(target->id,3.6,"pilot","test",1.));
+    SC_EXPECT(war.FormationTrack(fi).count==tr.count-1);
+    SC_EXPECT_NEAR((war.VehiclePosition(*target,3.99)-midpoint).Length(),0.,1e-6);
+    war.ServiceVehicles(8.,[](const Hull&,int){return true;});
+    war.ServiceVehicles(21.,[](const Hull&,int){return true;});
+    SC_EXPECT(war.FormationTrack(fi).count==tr.count && target->Operational());
+}
+
+SC_TEST("ground manoeuvre: a broken force leaves contact and its survivors move back over time") {
+    LineOfContact line;
+    line.Build(StraightFront(),5000.);
+    TheatreDef theatre;
+    GroundEnv env;
+    env.theatre=&theatre;
+    GroundWar war;
+    auto d=HandData(900,100,false,false);
+    SC_EXPECT(war.Build(d,line,theatre,nullptr,11));
+    war.StartVehicles(line,true,true);
+    const auto fi=FormationIndex(war,"red_div");
+    war.Step(3.,env,line);
+    for (int k=0;k<100;++k) war.CloseSupport(war.Axes()[0].sector,static_cast<int>(fi));
+    war.Step(4.,env,line);
+    const auto& f=war.Formations()[fi];
+    const auto tr=war.FormationTrack(fi);
+    SC_EXPECT(f.spent && f.unit.posture==Posture::Withdrawal && tr.count>0);
+    SC_EXPECT(tr.end.y<tr.At(.5).y && tr.At(.5).y<tr.start.y);
+    SC_EXPECT((tr.end-tr.start).Length()<=24000.001);
+    war.Step(5.,env,line);
+    SC_EXPECT_NEAR((war.FormationTrack(fi).start-tr.end).Length(),0.,.001);
+}
+
+SC_TEST("ground manoeuvre: two shared sectors give identical orders in reverse resolution order") {
+    LineOfContact left,right;
+    left.Build(StraightFront(),5000.);
+    right.Build(StraightFront(),5000.);
+    TheatreDef theatre;
+    GroundEnv env;
+    env.theatre=&theatre;
+    auto d=HandData(250,160,true,true);
+    GroundWar a,b;
+    SC_EXPECT(a.Build(d,left,theatre,nullptr,11) && b.Build(d,right,theatre,nullptr,11));
+    a.StartVehicles(left,true,true);
+    b.StartVehicles(right,true,true);
+    b.SetReverseOrder(true);
+    for (int h=1;h<=24;++h) {
+        a.Step(h,env,left);
+        b.Step(h,env,right);
+        for (std::size_t i=0;i<a.Formations().size();++i) {
+            SC_EXPECT_NEAR((a.FormationTrack(i).At(.5)-b.FormationTrack(i).At(.5)).Length(),0.,1e-8);
+            SC_EXPECT(a.Formations()[i].unit.strength==b.Formations()[i].unit.strength);
+        }
+        for (std::size_t i=0;i<left.StationCount();++i) SC_EXPECT(left.StationOffset(i)==right.StationOffset(i));
+    }
+}
+
+SC_TEST("ground manoeuvre: an air campaign restored mid-leg retains orders and old saves stay hourly") {
+    AirWarData d;
+    std::string error;
+    const char* map="air_war/theatre_pannonia_nation.json";
+    const char* faction="air_war/faction_warsaw_pact.json";
+    SC_EXPECT(LoadAirWarData(kData,map,faction,d,&error));
+    d.tuning.values["ground.mode"]=1.;
+    auto a=std::make_unique<AirCampaign>();
+    SC_EXPECT(a->Init(d,6,&error));
+    RunTo(*a,9.5);
+    const auto saved=SaveCampaignJson(*a,map,faction);
+    auto b=std::make_unique<AirCampaign>();
+    SC_EXPECT(LoadCampaignJson(saved,kData,*b,&error));
+    if (!a->Ground() || !b->Ground()) {SC_EXPECT(false);return;}
+    SC_EXPECT(a->Ground()->Manoeuvre() && b->Ground()->Manoeuvre());
+    const auto same=[&] {
+        const auto& g=*a->Ground();
+        const auto& restored=*b->Ground();
+        int moving=0;
+        for (std::size_t i=0;i<g.Formations().size();++i) {
+            const auto track=g.FormationTrack(i);
+            const auto other=restored.FormationTrack(i);
+            SC_EXPECT_NEAR((track.At(.5)-other.At(.5)).Length(),0.,1e-6);
+            if (track.Velocity().HorizontalLength()>.001) ++moving;
+        }
+        SC_EXPECT(moving>0 && JournalHash(*a)==JournalHash(*b));
+    };
+    same();
+    RunTo(*a,10.5);
+    RunTo(*b,10.5);
+    same();
+    d.ground_manoeuvre=false;
+    auto legacy=std::make_unique<AirCampaign>();
+    SC_EXPECT(legacy->Init(d,6,&error));
+    RunTo(*legacy,9.5);
+    auto old=SaveCampaignJson(*legacy,map,faction);
+    const auto at=old.find("\"ground_manoeuvre\"");
+    const auto end=old.find(',',at);
+    SC_EXPECT(at!=std::string::npos && end!=std::string::npos);
+    if (end!=std::string::npos) old.erase(at,end-at+1);
+    auto after=std::make_unique<AirCampaign>();
+    SC_EXPECT(LoadCampaignJson(old,kData,*after,&error));
+    SC_EXPECT(after->Ground() && !after->Ground()->Manoeuvre());
+    SC_EXPECT(legacy->Now()==after->Now() && JournalHash(*legacy)==JournalHash(*after));
+}
+
+SC_TEST("ground manoeuvre: adjacent divisions split the sector and all surviving serials finish the same hour") {
+    LineOfContact line;
+    line.Build(StraightFront(),5000.);
+    TheatreDef theatre;
+    GroundEnv env;
+    env.theatre=&theatre;
+    auto d=HandData(900,100,false,false);
+    d->enemy.oob.units.push_back(Division("sister_div",900,10000));
+    d->enemy.plan.axes[0].first_echelon.push_back("sister_div");
+    GroundWar war;
+    SC_EXPECT(war.Build(d,line,theatre,nullptr,11));
+    war.StartVehicles(line,true,true);
+    const auto a=FormationIndex(war,"red_div");
+    const auto b=FormationIndex(war,"sister_div");
+    if (a>=war.MotorPool().size() || b>=war.MotorPool().size()) {SC_EXPECT(false);return;}
+    const auto& x=war.Axes()[0];
+    SC_EXPECT(war.FormationTrack(a).start.x<x.along_m-.25*x.half_width_m);
+    SC_EXPECT(war.FormationTrack(b).start.x>x.along_m+.25*x.half_width_m);
+    war.Step(3.,env,line);
+    const auto before=war.MotorPool()[a];
+    war.Step(4.,env,line);
+    const auto& after=war.MotorPool()[a];
+    SC_EXPECT(after.size()>=before.size());
+    if (after.size()<before.size()) return;
+    int survivors=0;
+    Vec3 centre{};
+    for (std::size_t j=0;j<before.size();++j) {
+        const auto& v=before[j];
+        const auto& next=after[j];
+        SC_EXPECT(v.id==next.id);
+        if (!v.Operational() || !v.moving) continue;
+        SC_EXPECT_NEAR((v.leg_end-next.pos).Length(),0.,1e-6);
+        if (next.Operational()) ++survivors;
+    }
+    for (const auto& next:after) if (next.Operational()) centre+=next.pos;
+    const auto track=war.FormationTrack(a);
+    SC_EXPECT(survivors>500 && track.count>=survivors);
+    if (track.count>0) SC_EXPECT_NEAR((track.start-centre*(1./track.count)).Length(),0.,1e-6);
 }

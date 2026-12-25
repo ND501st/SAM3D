@@ -78,10 +78,12 @@ private:
     bool CombatPlace(const Formation& f,const Axis* axis,const airwar::LineOfContact& line,
                      const Hull& v,Vec3& goal,Vec3& facing) const {
         if (!dispersed_ || line.Empty() || f.spent || f.unit.state==UnitState::Reforming) return false;
-        const bool defending=!v.enemy && f.first_sector>=0;
+        const bool counter=manoeuvre_ && f.task==Task::Counter && axis;
+        const bool defending=!v.enemy && f.first_sector>=0 && !counter;
         if (!defending && !axis) return false;
         double lo=defending?line.Sector(static_cast<std::size_t>(f.first_sector)).from_m:axis->along_m-axis->half_width_m;
         double hi=defending?line.Sector(static_cast<std::size_t>(f.last_sector)).to_m:axis->along_m+axis->half_width_m;
+        if (manoeuvre_ && !defending && axis) AssaultSpan(f,*axis,lo,hi);
         const Regiment* reg=v.reg>=0?&regs_[static_cast<std::size_t>(v.reg)]:nullptr;
         if (reg && reg->relief_for>=0) return false;
         if (reg && reg->first) {
@@ -110,9 +112,20 @@ private:
         const double band=v.holding<0?.74:guns?.49:rear?.27:0.;
         const double back=band*kSecondEchelonDepthM+kFirstEchelonDepthM*
             (.08+.76*fraction(seed+group+31u)+.14*fraction(seed+slot+173u));
-        const double edge=defending?line.Offset(station):axis->depth_m;
+        const double edge=defending || (manoeuvre_ && axis && axis->shaped)?line.Offset(station):axis->depth_m;
         facing=line.InwardNormal(station)*(v.enemy?1.:-1.);
-        goal=line.PointAt(station)+line.InwardNormal(station)*edge-facing*back;
+        double spacing=back;
+        if (manoeuvre_ && axis && !axis->raid) {
+            const bool screen=v.enemy && Screen(*axis)==static_cast<int>(v.formation);
+            if (screen && !guns && v.holding>=0) spacing*=.45;
+            else if (v.enemy && Screen(*axis)>=0) spacing+=1300.;
+            // A deployed assault group has a leading section and trailing
+            // sections on either side. Behind, support remains in depth.
+            if (!rear && !guns && v.holding>=0 && f.unit.posture==Posture::Attack)
+                spacing+=65.*std::abs(static_cast<double>(slot%10u)-4.5);
+            if (f.attack_stopped) spacing+=kFirstEchelonDepthM;
+        }
+        goal=line.PointAt(station)+line.InwardNormal(station)*edge-facing*spacing;
         return true;
     }
     void DeployFleet(std::size_t fi,const airwar::LineOfContact& line,bool initial) {
@@ -132,6 +145,8 @@ private:
             }
         }
         const bool column=f.unit.state==UnitState::March;
+        if (manoeuvre_ && !column && !f.spent && f.task==Task::None && !ours && f.axis<0 && f.raid_axis<0)
+            axis=nullptr;
         for (auto& v:hulls_[fi]) {
             if (!v.Operational()) continue;
             Vec3 base=f.pos;
@@ -149,7 +164,9 @@ private:
             const Vec3 along{-depth.y,depth.x,0.};
             auto goal=column?base-depth*(35.*slot):
                 base+along*((slot%31-15)*45.+(fi%5)*7.)+depth*((slot/31)*65.+(fi%7)*7.);
-            if (!column) CombatPlace(f,axis,line,v,goal,v.facing);
+            if (manoeuvre_ && f.spent && !line.Empty()) goal=RearGoal(f,v,line);
+            else if (manoeuvre_ && column && axis && !line.Empty()) goal=MarchGoal(f,*axis,v,line);
+            else if (!column) CombatPlace(f,axis,line,v,goal,v.facing);
             if (!initial && axis && !column && v.holding>=0 &&
                 (axis->status==AxisStatus::Attacking || axis->status==AxisStatus::Counterattacked))
                 v.ammo=std::max(0.,v.ammo-2.);
@@ -158,27 +175,35 @@ private:
             if (initial) v.pos=goal;
             else if (v.moving) {
                 const double travel=std::min({dist,24000.,v.fuel*3500.});
+                if (manoeuvre_) {
+                    v.leg_end=v.pos+(goal-v.pos)*(travel/dist);
+                    if (column || f.spent) v.facing=(goal-v.pos)*(1./dist);
+                    continue;
+                }
                 v.pos=v.pos+(goal-v.pos)*(travel/dist);
                 v.fuel=std::max(0.,v.fuel-travel/3500.);
             }
         }
     }
 public:
-    void StartVehicles(const airwar::LineOfContact& line,bool dispersed=true) {
+    void StartVehicles(const airwar::LineOfContact& line,bool dispersed=true,bool manoeuvre=false) {
         if (!hulls_.empty()) return;
         dispersed_=dispersed;
+        manoeuvre_=manoeuvre && dispersed;
         hulls_.resize(forms_.size());
         for (std::size_t i=0;i<forms_.size();++i) {
             Muster(i);DeployFleet(i,line,true);Reconcile(i);
         }
+        if (manoeuvre_) UpdateTracks();
     }
     const std::vector<std::vector<Hull>>& MotorPool() const {return hulls_;}
-    const Hull* NearestHull(std::size_t fi,const Vec3& at,double limit) const {
+    const Hull* NearestHull(std::size_t fi,const Vec3& at,double limit,double h=-1.) const {
         if (fi>=hulls_.size()) return nullptr;
+        if (manoeuvre_ && fi<form_tracks_.size() && !form_tracks_[fi].InRange(at,limit)) return nullptr;
         const Hull* result=nullptr;
         for (const auto& v:hulls_[fi]) {
             if (!v.Operational()) continue;
-            const auto d=(v.pos-at).Length();
+            const auto d=(VehiclePosition(v,h)-at).Length();
             if (d<limit) {limit=d;result=&v;}
         }
         return result;
@@ -189,7 +214,12 @@ public:
             auto& f=forms_[v.formation];
             if (impact) v.pos=*impact;
             v.attacker=by;v.cause=weapon;v.direct=true;v.changed=h;
-            if (draw<.30 && v.state==HullState::Ready) {v.state=HullState::Damaged;return true;}
+            if (draw<.30 && v.state==HullState::Ready) {
+                v.state=HullState::Damaged;
+                if (manoeuvre_ && impact) UpdateTracks();
+                return true;
+            }
+            if (manoeuvre_ && !impact) v.pos=VehiclePosition(v,h);
             v.state=draw<.65?HullState::Disabled:HullState::Lost;
             v.moving=false;
             if (v.holding>=0) {
@@ -202,6 +232,7 @@ public:
                 ++strength_version_;
                 if (!f.spent) WakeAfterReaction(f.cmdr,h,0xA1B0000ull+v.formation);
             }
+            if (manoeuvre_) UpdateTracks();
             return true;
         }
         return false;
@@ -219,6 +250,7 @@ public:
     }
     template<class Issue>
     void ServiceVehicles(double h,Issue issue) {
+        bool recovered=false;
         for (auto& fleet:hulls_) for (auto& v:fleet) {
             auto& f=forms_[v.formation];
             if (f.spent || f.unit.supply<.25 || v.state==HullState::Lost) continue;
@@ -235,6 +267,8 @@ public:
                 hd.count+=1.;if (hd.tank) ++f.tanks_returned;
                 f.unit.strength=Strength(f);++strength_version_;
             }
+            recovered=recovered || !v.Operational();
             v.state=HullState::Ready;v.changed=h;v.cause="Repaired";v.direct=false;v.attacker.clear();
         }
+        if (manoeuvre_ && recovered) UpdateTracks();
     }

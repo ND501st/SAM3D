@@ -1,5 +1,7 @@
 # 3. The ground war (F3)
 
+See [Ground warfare · movement on both sides](GROUND_MANOEUVRE.md) for the deployed fleet model, the observer map and replay.
+
 The project owner's third point: a unit that loses too many of its tactical assets may retreat, dispersed or as a
 unit; one that is not taking many losses attacks and moves the front forward; its own officers decide, as the air
 officers do. This file designs the ground war that makes the line of contact (`02_AIR_FRONT.md` §2) move.

@@ -5,6 +5,7 @@
 | Area | Read first |
 | --- | --- |
 | Campaign records, playback and bookmarks | [Review](14_REVIEW.md) |
+| Ground warfare, flanks, movement and counterattacks | [Formation movement](../fronts/GROUND_MANOEUVRE.md) |
 | Supply, aircraft and individual vehicles | [Logistics](13_LOGISTICS.md) · [Friendly sorties](15_FRIENDLY_SORTIES.md) · [Ground vehicles](16_GROUND_VEHICLES.md) |
 | Flight operations | [Dispatch](17_DISPATCH.md) · [Tasking](18_AIR_TASKING.md) · [Navigation](19_NAVIGATION.md) |
 | Reports and watch desks | [Radar](20_RADAR.md) · [Batteries](21_BATTERIES.md) · [Continuous defence](22_CONTINUOUS_DEFENCE.md) · [Air command](23_AIR_COMMAND.md) |

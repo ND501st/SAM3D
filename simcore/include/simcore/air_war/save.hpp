@@ -573,6 +573,7 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
     Put(root,"fighter_coordination",Num(c.Data().fighter_coordination?1:0));
     Put(root,"recurrent_air",Num(c.Data().recurrent_air?1:0));
     Put(root, "reactive_flights", Num(c.Data().reactive_flights ? 1 : 0));
+    Put(root, "ground_manoeuvre", Num(c.Data().ground_manoeuvre ? 1 : 0));
     Put(root, "dispersed_fleets", Num(c.Data().dispersed_fleets ? 1 : 0));
     Put(root, "ground_vehicles", Num(c.Data().ground_vehicles ? 1 : 0));
     Put(root, "visual_errors", Num(c.Data().visual_errors ? 1 : 0));
@@ -1010,6 +1011,7 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
             type.roles.erase(std::remove(type.roles.begin(),type.roles.end(),FlightRole::Escort),type.roles.end());
     }
     data.reactive_flights = r.Number(root,"reactive_flights",0.)>0.;
+    data.ground_manoeuvre = r.Number(root, "ground_manoeuvre", 0.) > 0.;
     data.dispersed_fleets = r.Number(root, "dispersed_fleets", 0.) > 0.;
     data.ground_vehicles = r.Number(root, "ground_vehicles", 0.) > 0.;
     data.visual_errors = r.Number(root, "visual_errors", 0.) > 0.;

@@ -1,0 +1,127 @@
+# Ground warfare · movement on both sides
+
+## Playing and reviewing
+
+Start a new Pannonia campaign with fronts enabled. **F10** opens the live
+observer map. At the default local setting (`sam3d.Views 2`), enable **Enemy**
+to see opposing formations, their home air stations, radar and area air
+defence where the campaign models them. The gold line is the current ground
+front. Position markers move with campaign time. An arrow gives the travel
+direction of a moving formation or regiment. Inspect a stack to cycle through
+units at the same location. Zoom to 25 metres per pixel or closer for
+individual vehicles in the viewport, including those outside the local scene.
+
+At level 1 the live map only shows friendlies. The crew's **M** map, staff
+reports and pilot observations retain their own sources, delays and errors.
+
+In objective Campaign Review select **Ground**. **Next manoeuvre** advances
+to a formation changing orders. Pick a movement type to narrow the list.
+Inspect the formation to follow it, see its readiness and compare the centre
+with the two flanks. A is toward lower station numbers along the original
+border and B toward higher ones. Each chart shares a scale within that axis.
+A gap is measured in map depth from the border. Select a regiment or vehicle
+for the finer track. Turn on **Mix** and **Air & air defence** to see the
+sorties in the same interval. A staff perspective switches to the reports
+then available to that side.
+
+## Historical basis and interpretation
+
+| Evidence | Design consequence |
+| --- | --- |
+| [Corps sectors in NATO's Central Region, April 1984, map 702077](https://www.cia.gov/resources/csi/static/nato-intel-contradiction.pdf#page=9) | The map assigns neighbouring commands distinct areas of responsibility. In Pannonia, adjacent assault formations divide their allocated frontage. A covering formation can still screen the whole sector. The map supplies the idea of neighbouring sectors, with no transfer of real boundaries or distances. |
+| US Army [FM 100-2-1, July 1984](https://archive.org/details/fm100-2-1), ch. 5, and [Reznichenko, Tactics, 1984 edition in translation](https://archive.org/details/DTIC_ADA183185) | The US assessment and Soviet account inform the distinction between march, deployed first echelon, support and follow-on forces. The [Pact source notes](../research/fronts_2026-11/pact_ground.md) give page references and disagreements. |
+| US Army [FM 100-5, Operations, August 1982](https://archive.org/details/FM100-5Operations1982), chs. 6–9 and 11–12, with [NATO source notes](../research/fronts_2026-11/nato_ground.md) | Cover, delay, defence in depth and commitment of reserves are distinct jobs. The scenario's NATO offensive is fictional. No single fixed division frontage is attributed to NATO doctrine. |
+| [Warning of War in Europe, September 1989, fig. 1](https://www.cia.gov/resources/csi/static/At-Cold-Wars-End-US-Intelligence-on-the-Soviet-Union-and-Eastern-Europe-1989-1991.pdf#page=363) | Later intelligence estimate used for comparison of first and follow-on groupings only. Equipment, strengths and timing still come from the scenario's period data. |
+
+These sources describe organisations and ideas. **All new geometry, spacing,
+speed limits and response coefficients are game estimates**. Existing
+[orders and doctrine](03_GROUND_WAR.md) decide when to attack, halt, commit
+a reserve, break off or counterattack. No phase is triggered just because the
+map has been static for a while.
+
+## One clock, several views
+
+1. At the start of combat, simcore samples the operational fighting vehicles
+   on each shoulder of each active conventional axis. It weights local
+   presence by supply, cohesion, condition, ammunition and fuel. Relative
+   concentration is compared between sides before resolving any axis.
+   The absolute strength already enters sector combat. Raids keep their
+   existing short incursion model.
+2. The central penetration uses the existing sector result, crossing delays
+   and limits on advance. Each side of the penetration can lag, give ground
+   or regroup. A gap of one half-frontage caps the loss of support at 18%.
+   That factor applies to the invading formation's power in both attack and
+   counterattack. The existing loss calculation remains the only aggregate
+   casualty roll. The front interpolates from centre to each shoulder, then
+   tapers into the unaffected line. Overlaps still take the deepest advance.
+3. The ground clock completes the previous movement, charges the fuel,
+   reconciles whole vehicles and issues destinations for the next hour.
+   Co-attacking divisions take separate strips. The screen leads, with
+   follow-on regiments, artillery and transport in depth. March packets head
+   for the existing assigned axis and arrival time. A broken unit's survivors
+   withdraw toward their own rear. The 24 km hourly cap and fuel still bind.
+4. A surviving vehicle samples its own start and end. A disabling or fatal
+   hit fixes its location immediately. Aggregate markers are the mean of
+   operational hulls at that time, with a unit anchor for empty groups.
+   A casualty or reinforcement can shift that mean. The nearest-vehicle
+   search first rejects formations outside the swept bounds of their legs.
+5. Aircraft identification and close support, local mission placement,
+   unrestricted F10 and objective review share those positions. The moving
+   contact line continues into air planning, site overruns, reporting and
+   supply. Combat runs in simcore. The local navigation system retains
+   authority over visible movers, which are drawn only once.
+
+The campaign layers still use hour-long orders. Strategic movement between
+points is linear and does not trace every road bend. Static enemy installations
+stay fixed. This change does not add an independent path planner for each
+vehicle, automatic encirclement or ground combat AI to Unreal.
+
+## Save and recording contract
+
+New campaigns use `ground_manoeuvre` with deployed fleets. A save lacking
+this key replays the prior hourly model. An older save without `ground_mode`
+keeps the entire ground war off. Exercise these as different histories.
+Turning off the ground front after the fact can change the set of air raids
+and invalidate recorded player decisions.
+
+State row column 10 (zero-based) in a new recording can contain **2**. It
+describes an outgoing ground move, even if the next state is stationary,
+disabled or destroyed. Interpolate only in objective view with a recorded
+endpoint within one hour. A value of **1** keeps the previous two-endpoint
+rule. A value of **0** holds. The inspector reads recorded depths, never a
+future report. Newer review controls also work with old logs without
+inventing missing orders.
+
+## Verification
+
+Run the header check and the `ground manoeuvre` and `ground war (F3.3)`
+cases in `test_ground_war.cpp`. The hand cases cover unequal pressure,
+regrouping, a mid-move hit and repair, withdrawal, reverse resolution order,
+save restoration and both legacy modes. Also run the ground vehicle test
+from `test_review.cpp` and the F5.2 cases in `test_ground_levels.cpp`.
+
+For a portable example build `supply_balance` and run these from the project
+root, using the binary's local path and an existing output folder.
+
+```text
+supply_balance data warsaw_pact 1 6 out/ground-warfare.samlog --coarse-review
+python tools/review/audit.py out/ground-warfare.samlog --vehicles out/hulls.csv
+python tools/review/build.py -o out/ground.html out/ground-warfare.samlog
+node tools/review/manoeuvre.cjs out/ground.html
+```
+
+For the second example, run the same command with the arguments
+`data neutral 4 6 out/counterattack.samlog --coarse-review`. Pass both
+recordings to the viewer builder in that order. The run picker then opens
+the Noric campaign on the first counterattack. The browser test checks that
+both armies reverse roles and that the front returns to the border.
+
+The example uses coarse aircraft samples to keep file size down. Vehicle
+sampling is unchanged. The browser check needs Playwright and Chrome. It
+checks both sides, scrubbed midpoints, maximum travel, a missing sample,
+the movement controls, the depth chart and a restricted view.
+
+For the live test use a disposable campaign and `-unattended -SimLiveMapCheck`.
+Compare `GroundMapCheck` at `sam3d.Views 2` and `1`. Expect no hostile
+groups, exterior sites or front vertices at level 1. A quiet hour can have
+zero moving groups.

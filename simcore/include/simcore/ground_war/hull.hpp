@@ -14,6 +14,7 @@ struct Hull {
     std::size_t formation=0;
     int holding=-1, slot=0, reg=-1;
     Vec3 pos{}, facing{1.,0.,0.};
+    Vec3 leg_end{};  // destination at the next ground tick, in theatre ENU
     HullState state=HullState::Ready;
     double changed=0., fuel=100., ammo=100.;
     bool enemy=false, moving=false, direct=false;
