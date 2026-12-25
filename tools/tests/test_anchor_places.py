@@ -139,10 +139,25 @@ def git_show(rel):
 
 
 def test_the_real_data_stands_on_the_map_where_it_stood_before():
-    """Every anchored point of the theatres and the chain's places, read through the map now, is the same double as
-    its own km * 1000.0 was before the migration (BEFORE, when git has it)."""
+    """Check the exact F1 migration and subsequent open-ground corrections independently."""
     data = ROOT / "data"
     at = ap.Plan(json.loads((data / ap.MAP).read_text(encoding="utf-8"))).at
+    # Pin both endpoints of the nine later moves. Resolve the original F1 references
+    # against their migration coordinates, keeping the exact check for every path.
+    clearance = {
+        "warsaw_pact_battery_position": ((34, 92), (34.3, 92.2)),
+        "bory_airbase": ((0, 69), (0, 68.9)),
+        "s125_capital_ne_pos2": ((39, 65), (38.8, 65.5)),
+        "s125_paksany_pos2": ((-60.5, -67.3), (-60.3, -67.4)),
+        "tr_93_area": ((-50, 80), (-50.1, 80.1)),
+        "strela_93_pos2": ((-49, 74.5), (-48.8, 74.9)),
+        "army_cp_alt": ((-15, 55), (-15.1, 55.4)),
+        "fuel_reserve_north": ((-10, 58), (-9.8, 57.8)),
+        "materials_south": ((17, -34), (16.9, -34.5)),
+    }
+    for site, (original, corrected) in clearance.items():
+        assert at[site] == corrected, site
+        at[site] = original
     files = [("theatre", t) for t in ap.THEATRES] + [("places", ap.PLACES)]
     for kind, rel in files:
         now = json.loads((data / rel).read_text(encoding="utf-8"))

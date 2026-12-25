@@ -45,7 +45,8 @@ class PlayerLaunchTests(unittest.TestCase):
         self.assertIn('[SystemSettings]:r.Nanite.Streaming.StreamingPoolSize=128', settings)
 
     def test_commands(self):
-        with TemporaryDirectory() as name, patch.dict('os.environ', {'UE_ROOT': name}):
+        # Restoring os.environ in place drops empty Git configuration values on Windows.
+        with TemporaryDirectory() as name, patch.object(launcher.os, 'environ', dict(launcher.os.environ, UE_ROOT=name)):
             root = Path(name)
             for path in ('unreal/SAM3D/SAM3D.uproject', 'unreal/SAM3D/Binaries/Win64/UnrealEditor-SAM3D.dll',
                          'Engine/Binaries/Win64/UnrealEditor.exe','Engine/Binaries/Win64/UnrealEditor-Cmd.exe'):
