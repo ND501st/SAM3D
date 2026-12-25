@@ -203,7 +203,7 @@
     { "id": "kesmark_station", "name": "Kesmark station", "kind": "station", "east_km": 10.6, "north_km": -2.2, "heading_deg": 107 },
     { "id": "csepely_works", "name": "Csepely works", "kind": "factory", "east_km": -32, "north_km": 47, "count": 8 },
     { "id": "paksany_power", "name": "Paksany power station", "kind": "power_station", "east_km": -55, "north_km": -60 },
-    { "id": "bory_airbase", "name": "Bory air base", "kind": "airfield", "east_km": 0, "north_km": 69, "heading_deg": 110, "runway_m": [2500, 60], "count": 10,
+    { "id": "bory_airbase", "name": "Bory air base", "kind": "airfield", "east_km": 0, "north_km": 68.9, "heading_deg": 110, "runway_m": [2500, 60], "count": 10,
       "notes": "Country anchor. Fictional game layout for the second fighter regiment." },
     { "id": "soltvar_airbase", "name": "Soltvar air base", "kind": "airfield", "east_km": -28, "north_km": -50, "heading_deg": 45, "runway_m": [2500, 60], "count": 10,
       "notes": "Country anchor. Fictional game layout for the fighter-bombers." },

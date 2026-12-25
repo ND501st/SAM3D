@@ -197,12 +197,19 @@ SC_TEST("country map: the theatre's objects and our places are inside it; the en
         for (const airwar::EntryPoint& en : f.entries) SC_EXPECT(c->Inside(en.pos.x, en.pos.y) == civil_war);
         SC_EXPECT(c->Inside(f.bases.x, f.bases.y) == civil_war);
         if (f.has_battery_position) SC_EXPECT(c->Inside(f.battery_position.x, f.battery_position.y));
-        // Each adversary's entries lie across its own stretch of border.
+        // The outer theatre extends the western air sector over the historical
+        // SW1-SW3 entries. The separate Noric scenario keeps those ground anchors.
+        // See docs/campaign/30_OUTER_THEATRE.md.
         if (!civil_war) {
             for (const airwar::EntryPoint& en : f.entries) {
                 const CountryBorderDef* b = nullptr;
                 c->DistanceToBorder(en.pos.x, en.pos.y, &b);
-                SC_EXPECT(b != nullptr && b->neighbour == f.faction);
+                if (f.faction == "neutral") {
+                    SC_EXPECT(en.id == "SW1" || en.id == "SW2" || en.id == "SW3");
+                    SC_EXPECT(b != nullptr && b->id == "west" && b->neighbour == "nato");
+                } else {
+                    SC_EXPECT(b != nullptr && b->neighbour == f.faction);
+                }
             }
         }
     }
@@ -330,7 +337,7 @@ SC_TEST("country map: a route goes round a cut bridge, and none is left when eve
     SC_EXPECT(by_rail.found);
     SC_EXPECT(std::find(by_rail.crossings.begin(), by_rail.crossings.end(), "rail_main@rava") != by_rail.crossings.end());
     SC_EXPECT(!rail.Route(horka_siding, capital, {"rail_main@rava"}).found);
-    // The oil: both pipelines reach the refinery, the smaller one over the Lenta and the Rava.
+    // The oil: both pipelines reach the refinery, the smaller one over the Lenta, Orlava and Rava.
     const CountryNetwork& oil = c->Network(CountryNet::Oil);
     const CountryLandmarkDef* refinery = c->Landmark("refinery");
     SC_EXPECT(refinery != nullptr);
@@ -338,7 +345,8 @@ SC_TEST("country map: a route goes round a cut bridge, and none is left when eve
     SC_EXPECT(oil.Route(c->Landmark("ps_main")->at, refinery->at).found);
     const CountryRoute small = oil.Route(c->Landmark("ps_neutral")->at, refinery->at);
     SC_EXPECT(small.found);
-    SC_EXPECT(small.crossings.size() == 2);
+    const std::vector<std::string> expected = {"p_neutral@lenta", "p_neutral@orlava", "p_neutral@rava"};
+    SC_EXPECT(small.crossings == expected);
 }
 
 SC_TEST("country map: the loader refuses what it should") {
