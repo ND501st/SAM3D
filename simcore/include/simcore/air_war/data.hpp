@@ -3374,6 +3374,8 @@ struct AirWarData {
     std::size_t legacy_runway_actions = 0;
     bool legacy_runways = false;
     std::size_t legacy_jamming_actions = 0;  // prefix recorded before per-receiver interference
+    std::size_t legacy_recce_actions = 0;
+    bool legacy_recce = false;
     bool legacy_package_jamming = false;     // active only while replaying that prefix
     std::vector<QuirkDef> quirks;
     TuningTable tuning;

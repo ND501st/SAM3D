@@ -161,6 +161,7 @@ inline json::Value OutcomeJson(const PackageOutcome& o) {
     Put(v, "emissions", Pairs(o.emissions));
     Put(v, "fired", Strings(o.fired));
     Put(v, "missiles_downed", Strings(o.missiles_downed));
+    Put(v, "image_reports", Strings(o.image_reports));
     Put(v, "recce_seen", Strings(o.recce_seen));
     Put(v, "photos_lost_by", Strings(o.photos_lost_by));
     Put(v, "missiles_spent", Num(o.missiles_spent));
@@ -407,6 +408,7 @@ public:
         o.emissions = Pairs(v, "emissions");
         o.fired = Strings(v, "fired");
         o.missiles_downed = Strings(v, "missiles_downed");
+        if (v.Find("image_reports")) o.image_reports = Strings(v, "image_reports");
         o.recce_seen = Strings(v, "recce_seen");
         o.photos_lost_by = Strings(v, "photos_lost_by");
         o.missiles_spent = Int(v, "missiles_spent");
@@ -544,6 +546,7 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
     Put(root, "light_mode", Num(c.Data().tuning.Get("light.mode")));
     Put(root, "radio_mode", Num(c.Data().tuning.Get("radio.mode")));
     Put(root, "legacy_runway_actions", Num(static_cast<double>(c.Data().legacy_runway_actions)));
+    Put(root, "legacy_recce_actions", Num(static_cast<double>(c.Data().legacy_recce_actions)));
     Put(root, "legacy_jamming_actions", Num(static_cast<double>(c.Data().legacy_jamming_actions)));
     Put(root, "air_fight_mode", Num(c.Data().tuning.Get("air_fight.mode")));
     json::Value shares = Obj();
@@ -921,6 +924,12 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
     }
     data.legacy_runway_actions = static_cast<std::size_t>(old_runways);
     data.legacy_jamming_actions = static_cast<std::size_t>(old_actions);
+    const double old_recce = r.Number(root, "legacy_recce_actions", static_cast<double>(actions.size()));
+    if (old_recce < old_actions || old_recce > static_cast<double>(actions.size()) || old_recce != std::floor(old_recce)) {
+        if (error != nullptr) *error = "invalid legacy_recce_actions";
+        return false;
+    }
+    data.legacy_recce_actions = static_cast<std::size_t>(old_recce);
     data.tuning.values["air_fight.mode"] = air_fight_mode;
     // Replay the original fleet mix even after tuning changes. Earlier saves had only baseline aircraft.
     const auto* shares = root.Find("alternate_fit_shares");

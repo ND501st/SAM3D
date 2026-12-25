@@ -208,6 +208,10 @@ struct Flight {
     bool aborted = false;
     bool released = false;
     double tanker_kg = 0.0;  // reserved offload per aircraft, spent once by the route fuel model
+
+    bool radar_photo = false;
+    bool image_link = false;
+    bool oblique_photo = false;  // mission fit selected at planning, retained through weather changes
 };
 
 struct Package {
@@ -233,6 +237,7 @@ struct Package {
     double coordination = 1.0;  // how well the SEAD, jamming and strike are timed together
     double load_factor = 1.0;   // < 1: wrong or partial loads (a rushed plan)
     int refuelled = 0;          // aircraft that need the tankers to reach the target and back (docs/air_war/11_SUPPORT.md)
+    bool received_image = false;  // a ground station received imagery before the debrief
     bool interference = false;  // higher authority set the time on target
     std::string tactic;         // TacticKey
     // The route planner's (docs/air_battle/01_ROUTES.md, route.mode 1): the main flights' corridor ("S2 via
@@ -457,6 +462,7 @@ struct PackageOutcome {
         std::string by;          // the aircraft
     };
     std::vector<LaunchSighting> sightings;
+    std::vector<std::string> image_reports;  // received in flight, never lost with the film
     std::vector<std::string> recce_seen;                  // objects the reconnaissance photographed (and brought home: 16.1)
     std::vector<std::string> photos_lost_by;              // per recce aircraft shot down with photographs aboard: who shot it
     int missiles_spent = 0;                               // the player's side's missiles, all defences

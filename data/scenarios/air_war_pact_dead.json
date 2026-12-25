@@ -817,33 +817,33 @@
       "start": {
         "east_m": 16442,
         "north_m": 68042,
-        "up_m": 1000
+        "up_m": 12000
       },
       "waypoints": [
         {
           "east_m": -10857,
           "north_m": 40846,
-          "agl_m": 1000
+          "agl_m": 12000
         },
         {
           "east_m": -9113,
           "north_m": 15070,
-          "agl_m": 1000
+          "agl_m": 12000
         },
         {
           "east_m": 1843,
           "north_m": 7091,
-          "agl_m": 1000
+          "agl_m": 12000
         },
         {
           "east_m": 4116,
           "north_m": 25819,
-          "agl_m": 1000
+          "agl_m": 12000
         },
         {
           "east_m": 4196,
           "north_m": 69874,
-          "agl_m": 1000
+          "agl_m": 12000
         }
       ],
       "legs": [
@@ -882,7 +882,7 @@
       "formation": 2,
       "behaviour": {
         "kind": "terrain_following",
-        "agl_m": 1000,
+        "agl_m": 12000,
         "max_climb_mps": 120,
         "lookahead_s": 6
       },
@@ -949,33 +949,33 @@
       "start": {
         "east_m": 16091,
         "north_m": 69103,
-        "up_m": 1200
+        "up_m": 12200
       },
       "waypoints": [
         {
           "east_m": -11562,
           "north_m": 41554,
-          "agl_m": 1200
+          "agl_m": 12200
         },
         {
           "east_m": -10110,
           "north_m": 15002,
-          "agl_m": 1200
+          "agl_m": 12200
         },
         {
           "east_m": 1255,
           "north_m": 6283,
-          "agl_m": 1200
+          "agl_m": 12200
         },
         {
           "east_m": 5109,
           "north_m": 25698,
-          "agl_m": 1200
+          "agl_m": 12200
         },
         {
           "east_m": 5196,
           "north_m": 69872,
-          "agl_m": 1200
+          "agl_m": 12200
         }
       ],
       "legs": [
@@ -1014,7 +1014,7 @@
       "formation": 2,
       "behaviour": {
         "kind": "terrain_following",
-        "agl_m": 1000,
+        "agl_m": 12200,
         "max_climb_mps": 120,
         "lookahead_s": 6
       },
@@ -1081,33 +1081,33 @@
       "start": {
         "east_m": 16442,
         "north_m": 68042,
-        "up_m": 1000
+        "up_m": 12000
       },
       "waypoints": [
         {
           "east_m": -10857,
           "north_m": 40846,
-          "agl_m": 1000
+          "agl_m": 12000
         },
         {
           "east_m": -9113,
           "north_m": 15070,
-          "agl_m": 1000
+          "agl_m": 12000
         },
         {
           "east_m": 1843,
           "north_m": 7091,
-          "agl_m": 1000
+          "agl_m": 12000
         },
         {
           "east_m": 4116,
           "north_m": 25819,
-          "agl_m": 1000
+          "agl_m": 12000
         },
         {
           "east_m": 4196,
           "north_m": 69874,
-          "agl_m": 1000
+          "agl_m": 12000
         }
       ],
       "legs": [
@@ -1146,7 +1146,7 @@
       "formation": 1,
       "behaviour": {
         "kind": "terrain_following",
-        "agl_m": 1000,
+        "agl_m": 12000,
         "max_climb_mps": 120,
         "lookahead_s": 6
       },

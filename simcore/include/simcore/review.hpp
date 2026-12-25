@@ -1116,9 +1116,20 @@ public:
     }
     void Photo(const Package& p, std::size_t fi, const airwar::ObjectState& st, double h, bool home) override {
         const auto id = Element(p.id, fi);
-        Event(h, home ? "alerts" : "sightings", id, home ? "Photographs returned" : "Photographed · " + st.id,
-              p.flights[fi].callsign + " · campaign reconnaissance", st.id, home ? nullptr : &st.pos,
-              home ? "returned" : "photo");
+        const auto& flight = p.flights[fi];
+        const bool linked = flight.image_link && !home;
+        const char* fit = flight.radar_photo ? "side-looking radar" : flight.image_link ? "TV / infrared pod" :
+                          flight.oblique_photo ? "oblique photography" : "local reconnaissance";
+        std::string detail = flight.callsign + " / " + flight.aircraft + " / " + fit;
+        if (!home) {
+            double height = 0.0;
+            const auto at = airwar::FlightPositionAt(flight, h, &height);
+            detail += "\n" + N(std::hypot(airwar::Dist2d(at, st.pos), height)) + " m slant range at report";
+            detail += linked ? " / sent to ground" : " / film aboard";
+        }
+        Event(h, home ? "alerts" : "sightings", id, home ? "Photographs returned" :
+              linked ? "Image downlinked - " + st.id : "Photographed - " + st.id,
+              detail, st.id, home ? nullptr : &st.pos, home ? "returned" : "photo");
     }
     void Outcome(const Package& p, const airwar::PackageOutcome& result, double h) override {
         if (closed_) return;

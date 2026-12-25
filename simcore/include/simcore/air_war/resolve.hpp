@@ -1138,7 +1138,7 @@ private:
             }
             if (fl.role == FlightRole::Recce) {
                 const bool hold = tune.Get("intel.recce_home") >= 1.0 && oi < run.photos.size();
-                Photograph(p, oi, *a, hold ? run.photos[oi] : out.recce_seen, r1.t_h);
+                Photograph(p, oi, *a, fl.image_link ? out.image_reports : hold ? run.photos[oi] : out.recce_seen, r1.t_h);
             }
             fl.released = true;
         }
@@ -1188,7 +1188,7 @@ private:
             for (int slot=1;slot<=fl.count;++slot) if (fl.OnTask(slot) && fl.racks[slot].payload>0) ++loaded;
         const bool rockets=loaded>0;
         const double reach = tune.Get("logistics.search_m");
-        const double find = ColumnFindChance(p.part, c.weather, a.night, tune) * tune.Get("opportunity.a0_find_scale") * a.opportunity_ease;
+        const double find = GroundSearchChance(d, a, fl.role, p.part, c.weather) * tune.Get("opportunity.a0_find_scale") * a.opportunity_ease;
         const FrontDef* front = d.theatre.FrontFor(d.faction.front);
         const std::uint64_t pkey = static_cast<std::uint64_t>(p.id) * 64u + oi;
         for (std::size_t i = 0; i < d.theatre.objects.size(); ++i) {
@@ -1322,7 +1322,7 @@ private:
     bool FindColumn(Package& p, Flight& fl, std::size_t fi, const AircraftType& a, PackageOutcome& out, double t_h) {
         const AirWarData& d = *c_->data;
         const double reach = d.tuning.Get("logistics.search_m");
-        const double find = ColumnFindChance(p.part, c_->weather, a.night, d.tuning);
+        const double find = GroundSearchChance(d, a, fl.role, p.part, c_->weather);
         std::vector<std::pair<double, std::size_t>> on_road;
         for (std::size_t i = 0; i < d.theatre.objects.size(); ++i) {
             const ObjectState& st = (*c_->truth)[i];
@@ -1661,27 +1661,27 @@ private:
         const auto& fl = p.flights[fi];
         const auto part = p.part;
         const AirWarData& d = *c_->data;
-        const double corridor = d.tuning.Get("intel.recce_corridor_m");
-        const double dark = RecceNightFactor(part == DayPart::Night, a, d.tuning);
+        const auto camera = MissionCamera(d, a, fl.radar_photo);
+        const double light = ImageLight(d, a, fl.oblique_photo, fl.radar_photo, part, c_->weather);
         for (std::size_t i = 0; i < d.theatre.objects.size(); ++i) {
             const TheatreObject& o = d.theatre.objects[i];
             const ObjectState& st = (*c_->truth)[i];
-            double best = 1e18;
+            double score = -1.0;
+            if (fl.flown.empty()) {
+                score = RoutePhotoScore(camera, fl, st.pos, part == DayPart::Night, c_->weather, d.legacy_recce);
+            }
             for (const auto& member:fl.flown) {
                 if (!fl.members.empty() && fl.members[static_cast<std::size_t>(member.first-1)]==2) continue;
                 const auto& path=member.second;
                 for (std::size_t n=1;n<path.size() && path[n].first<=h;++n)
-                    best=std::min(best,SegmentDistance2d(st.pos,path[n-1].second,path[n].second));
+                    score=std::max(score,PhotoScore(camera,fl.oblique_photo,fl.aim_pos,st.pos,
+                        path[n-1].second,path[n].second,part==DayPart::Night && !fl.radar_photo,
+                        fl.radar_photo ? Weather::Clear : c_->weather));
             }
-            if (fl.flown.empty()) for (std::size_t s = 0; s + 1 < fl.route.size(); ++s) {
-                if (d.adaptive_tasking && fl.route[s+1].t_h>h+1.e-9) break;
-                best = std::min(best, SegmentDistance2d(st.pos, fl.route[s].pos, fl.route[s + 1].pos));
-            }
-            if (best > corridor) continue;
-            double pd = a.recce_quality * (1.0 - best / corridor * 0.5);
+            if (score < 0.0) continue;
+            double pd = a.recce_quality * score;
             if (o.player && c_->posture->nets) pd *= 0.6;
-            if (c_->weather == Weather::Poor) pd *= 0.4;
-            pd *= dark*st.SeenShare();
+            pd *= light * st.SeenShare();
             if (R().Chance(pd)) {
                 seen.push_back(o.id);
                 if (c_->review) c_->review->Photo(p, fi, st, h, false);

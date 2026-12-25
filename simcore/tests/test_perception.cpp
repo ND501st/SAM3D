@@ -700,7 +700,7 @@ SC_TEST("perception (S7): the optical aids and the blind cones load: TISEO and P
     if (bt.count("mig23mld") == 1 && bt.count("f16a") == 1) SC_EXPECT(bt.at("mig23mld") > bt.at("f16a"));
 }
 
-SC_TEST("perception (S7): a targeting pod recognises a column ahead beyond the eye's 3 km; by night it finds nothing to recognise") {
+SC_TEST("perception (S7): a targeting pod recognises a column ahead beyond the eye's 3 km; only a night imaging pod can acquire an unlit column in the dark") {
     // Runs in at 600 m over a column on the march: the range at which the crew first knows what it is, by eye, with a day pod and by
     // night with a day pod and a night pod (the pods' numbers here are placeholders, not Pave Spike's or Pave Tack's).
     const auto run = [](double pod_m, bool pod_night, bool night) {
@@ -735,5 +735,6 @@ SC_TEST("perception (S7): a targeting pod recognises a column ahead beyond the e
                 night_pod.second);
     SC_EXPECT(eye.second == 0);
     SC_EXPECT(day_pod.second > 0);
-    SC_EXPECT(day_pod_night.second == 0);
+    SC_EXPECT(day_pod_night.first == 0);
+    SC_EXPECT(night_pod.first > 0);
 }

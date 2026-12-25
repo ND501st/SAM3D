@@ -39,6 +39,8 @@
 //     aim (PassFired), by keyed draws of their own (the bridge's draws fall as without them).
 #pragma once
 
+#include "simcore/air_war/photography.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -171,7 +173,8 @@ public:
                 r.NoteReleased(a.target_id);
                 if (a.role == FlightRole::Recce) {
                     photographed_ = true;
-                    Log(r, a.target_id, "photographs the area");
+                    if (a.image_link) Transmit(i, t, pos);
+                    Log(r, a.target_id, a.image_link ? "makes an imaging pass with data link" : "photographs the area");
                 } else {
                     Impact imp;
                     imp.aircraft = static_cast<int>(i);
@@ -337,7 +340,12 @@ public:
     double EmittedSeconds() const { return emitted_s_; }
     // Targets of opportunity (roadmap B6): the flights' in-flight reports not yet taken (the injector sends them to the
     // posts), and what the leaders did so far.
-    std::vector<OpportunityRun::Report> TakeOpportunityReports() { return opp_.TakeReports(); }
+    std::vector<OpportunityRun::Report> TakeOpportunityReports() {
+        auto reports = opp_.TakeReports();
+        reports.insert(reports.end(), linked_.begin(), linked_.end());
+        linked_.clear();
+        return reports;
+    }
     const OpportunityRun& Opportunities() const { return opp_; }
     // A controller's mark for one of its flights, heard on the air (roadmap S2, OpportunityRun::Designate).
     void Designate(std::size_t flight, const Vec3& where, double radius_m, const std::string& by, double t_s) {
@@ -580,29 +588,43 @@ public:
         return o;
     }
 
-    // Reconnaissance (roadmap 16.1): how close each recce aircraft's track came to each of our objects in the session: the
+    // Reconnaissance (roadmap 16.1): best photo score per aircraft and object in the session: the
     // battery where its vehicle stands now and where its others stand, its dummies, the other theatre objects, the
     // neighbours (in that order).
     void Overflies(const ScenarioRunner& r, std::size_t i, const Vec3& from, const Vec3& to) {
-        if (recce_closest_.size() != m_.aircraft.size()) {
-            recce_closest_.assign(m_.aircraft.size(), std::vector<double>());
+        if (recce_scores_.size() != m_.aircraft.size()) {
+            recce_scores_.assign(m_.aircraft.size(), std::vector<double>());
             recce_netted_.assign(m_.aircraft.size(), 0);
             recce_visible_.assign(m_.aircraft.size(),1.);
         }
-        std::vector<double>& closest = recce_closest_[i];
+        std::vector<double>& scores = recce_scores_[i];
         const std::size_t n = 1 + m_.dummies.size() + m_.objects.size() + m_.neighbours.size();
-        if (closest.size() != n) closest.assign(n, 1e18);
-        const auto pass = [&](std::size_t k, const Vec3& p) { closest[k] = std::min(closest[k], SegmentDistance2d(p, from, to)); };
-        // The battery: under its camouflage nets as its track came closest when its vehicle stood at its netted place
-        // (the runner's own rule, ScenarioRunner::Works: a vehicle's net comes down once it has left its place).
-        double battery = SegmentDistance2d(r.UnitPosition(), from, to);
+        if (scores.size() != n) scores.assign(n, -1.0);
+        const auto& plane = m_.aircraft[i];
+        const auto* type = d_->faction.Aircraft(plane.aircraft);
+        if (!type) return;
+        const auto fit = MissionCamera(*d_, *type, plane.radar_photo);
+        const Weather sky = m_.poor_weather ? Weather::Poor : m_.cloudy ? Weather::Cloudy : Weather::Clear;
+        const double dark = r.LightNow().night_share;
+        const DayPart part = d_->legacy_recce ? (m_.night ? DayPart::Night : DayPart::Day) :
+                             dark >= 0.9 ? DayPart::Night : dark > 0.1 ? DayPart::Dusk : DayPart::Day;
+        const double light = ImageLight(*d_, *type, plane.oblique_photo, plane.radar_photo, part, sky);
+        const auto score = [&](const Vec3& p) {
+            const double q = PhotoScore(fit, plane.oblique_photo, plane.aim_enu, p, from, to,
+                                         !plane.radar_photo && part == DayPart::Night,
+                                         plane.radar_photo ? Weather::Clear : sky);
+            return q < 0.0 || light <= 0.0 ? -1.0 : q * light;
+        };
+        const auto pass = [&](std::size_t k, const Vec3& p) { scores[k] = std::max(scores[k], score(p)); };
+        // Use camouflage at the best exposure, before the vehicle can move or deploy a net.
+        double battery = score(r.UnitPosition());
         Vec3 nearest=r.UnitPosition();
         for (const auto& v:m_.battery) {
-            const double gap=SegmentDistance2d(v.second,from,to);
-            if (gap<battery) { battery=gap; nearest=v.second; }
+            const double quality = score(v.second);
+            if (quality > battery) { battery = quality; nearest = v.second; }
         }
-        if (battery < closest[0]) {
-            closest[0] = battery;
+        if (battery > scores[0]) {
+            scores[0] = battery;
             recce_netted_[i] = Netted(r) ? 1 : 0;
             recce_visible_[i]=r.VehicleSeenShare(nearest);
         }
@@ -617,27 +639,50 @@ public:
         }
         return false;
     }
-    // What the reconnaissance brought home (roadmap 16.1): each recce aircraft not shot down photographed each object its
-    // track came within intel.recce_corridor_m of, by the abstract resolver's chance (resolve.hpp's Photograph: its
-    // camera's quality, less with the distance, less under the battery's nets, less in poor weather). One shot down
-    // brings nothing home. Its own draws: the bridge's other chances fall as without it.
-    void Photographs(const std::vector<bool>& down, PackageOutcome& o) {
-        if (d_->tuning.Get("intel.recce_home") < 1.0) {  // before 16.1: the battery, once a recce reached its release point
-            if (photographed_) o.recce_seen.push_back(m_.own_object);
-            return;
-        }
-        const double corridor = d_->tuning.Get("intel.recce_corridor_m");
-        Rng draws(opp_seed_ ^ 0x9E3779B97F4A7C15ull);
+    std::vector<std::string> PhotoObjects() const {
         std::vector<std::string> ids(1, m_.own_object);
         for (const auto& dm : m_.dummies) ids.push_back(dm.first);
         for (const auto& ob : m_.objects) ids.push_back(ob.first);
         for (const RaidNeighbour& nb : m_.neighbours) ids.push_back(nb.id);
-        for (std::size_t i = 0; i < recce_closest_.size() && i < down.size(); ++i) {
-            const std::vector<double>& closest = recce_closest_[i];
+        return ids;
+    }
+
+    double PhotoChance(std::size_t i, std::size_t k, const AircraftType& type) const {
+        double pd = type.recce_quality * recce_scores_[i][k];
+        if (k == 0 && recce_visible_[i] < 1.0) pd *= recce_visible_[i];
+        else if (k == 0 && recce_netted_[i]) pd *= 0.6;
+        return pd;
+    }
+
+    void Transmit(std::size_t i, double time_s, const Vec3& pos) {
+        if (i >= recce_scores_.size()) return;
+        const auto& plane = m_.aircraft[i];
+        const auto* type = d_->faction.Aircraft(plane.aircraft);
+        if (!type) return;
+        const auto ids = PhotoObjects();
+        Rng draws(opp_seed_ ^ (0xAF428CED3A0F721Bull + i));
+        for (std::size_t k = 0; k < ids.size() && k < recce_scores_[i].size(); ++k) {
+            if (recce_scores_[i][k] < 0 || !draws.Chance(PhotoChance(i, k, *type))) continue;
+            linked_.push_back({plane.flight, "image/" + ids[k], plane.aim_enu, pos, 800.0, time_s});
+        }
+    }
+
+    // In a standalone raid the injector has not collected the in-flight reports.
+    void Photographs(const std::vector<bool>& down, PackageOutcome& o) {
+        for (const auto& report : linked_) o.image_reports.push_back(report.what.substr(6));
+        if (d_->tuning.Get("intel.recce_home") < 1.0) {
+            if (photographed_) o.recce_seen.push_back(m_.own_object);
+            return;
+        }
+        Rng draws(opp_seed_ ^ 0x9E3779B97F4A7C15ull);
+        const auto ids = PhotoObjects();
+        for (std::size_t i = 0; i < recce_scores_.size() && i < down.size(); ++i) {
+            const std::vector<double>& closest = recce_scores_[i];
             if (closest.size() != ids.size()) continue;
             const RaidAircraft& a = m_.aircraft[i];
+            if (a.image_link) continue;
             bool over = false;
-            for (const double c : closest) over = over || c <= corridor;
+            for (const double c : closest) over = over || c >= 0.0;
             if (!over) continue;
             if (down[i]) {
                 notes_.push_back(a.target_id + " shot down: its photographs lost");
@@ -645,16 +690,9 @@ public:
                 continue;
             }
             const AircraftType* type = d_->faction.Aircraft(a.aircraft);
-            const double quality = type != nullptr ? type->recce_quality : 0.0;
-            const double dark = type != nullptr ? RecceNightFactor(m_.night, *type, d_->tuning) : 1.0;  // resolve.hpp's, at night
+            if (!type) continue;
             for (std::size_t k = 0; k < ids.size(); ++k) {
-                if (closest[k] > corridor) continue;
-                double pd = quality * (1.0 - closest[k] / corridor * 0.5);
-                if (k==0 && i<recce_visible_.size() && recce_visible_[i]<1.) pd*=recce_visible_[i];
-                else if (k == 0 && i < recce_netted_.size() && recce_netted_[i] != 0) pd *= 0.6;  // resolve.hpp's factor for the nets
-                if (m_.poor_weather) pd *= 0.4;
-                pd *= dark;
-                if (!draws.Chance(pd)) continue;
+                if (closest[k] < 0.0 || !draws.Chance(PhotoChance(i, k, *type))) continue;
                 if (std::find(o.recce_seen.begin(), o.recce_seen.end(), ids[k]) == o.recce_seen.end()) o.recce_seen.push_back(ids[k]);
             }
         }
@@ -747,8 +785,9 @@ private:
     bool unit_destroyed_ = false;
     bool radar_killed_ = false;
     bool radar_silenced_ = false;
+    std::vector<OpportunityRun::Report> linked_;
     bool photographed_ = false;
-    std::vector<std::vector<double>> recce_closest_;  // per aircraft (a recce's), per object: its track's closest (Overflies)
+    std::vector<std::vector<double>> recce_scores_;  // per aircraft (a recce's), per object: best exposure (Overflies)
     std::vector<double> recce_visible_;
     std::vector<char> recce_netted_;                  // per aircraft: the battery under its nets at that closest pass
     bool delivered_ = false;

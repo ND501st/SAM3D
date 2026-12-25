@@ -246,6 +246,7 @@ public:
         data_ = data;
         data_.legacy_runways = data_.legacy_runway_actions > 0;
         data_.legacy_package_jamming = data_.legacy_jamming_actions > 0;
+        data_.legacy_recce = data_.legacy_recce_actions > 0;
         ground_.reset();
         rebuild_.Reset();
 
@@ -608,7 +609,7 @@ private:
         rc.played_to_h = end_h;
         Resolver r;
         PackageOutcome rest = r.Resolve(p, rc);
-        if (!rest.losses.empty() || rest.delivered || !rest.recce_seen.empty()) ApplyOutcome(p, rest, false);
+        if (!rest.losses.empty() || rest.delivered || !rest.recce_seen.empty() || !rest.image_reports.empty()) ApplyOutcome(p, rest, false);
         ++player_missions_;
     }
 
@@ -754,6 +755,7 @@ public:
             // Preserve the draws that led to an old checkpoint. New play uses the current model.
             data_.legacy_runways = i < data_.legacy_runway_actions;
             data_.legacy_package_jamming = i < data_.legacy_jamming_actions;
+            data_.legacy_recce = i < data_.legacy_recce_actions;
             const CampaignAction& a = actions[i];
             posture_ = a.posture;
             switch (a.kind) {
@@ -828,6 +830,7 @@ public:
         }
         data_.legacy_runways = false;
         data_.legacy_package_jamming = false;
+        data_.legacy_recce = false;
         return true;
     }
 
@@ -2158,6 +2161,9 @@ private:
             rc.emitting=[this](const ObjectState& site,std::size_t k,double h){return flights_.Emitting(site,k,h);};
             rc.continuous_surface=static_cast<bool>(rc.channels);
             Resolver().StepTo(packages_[static_cast<std::size_t>(first->package)], rc, first->run, when);
+            for (const auto& id : first->run.out.image_reports)
+                ReceiveImage(packages_[static_cast<std::size_t>(first->package)].id, id, when);
+            first->run.out.image_reports.clear();
         }
         FlyUntil(ts);
         C2Context cx = C2Ctx();
@@ -2204,9 +2210,28 @@ private:
         }
     }
     // A played package's pilot's report (CampaignAction::Report), to the posts now.
+    // A linked image has already arrived at the ground station. Retain measurement error and
+    // a short interpretation delay, without the film processing queue or a homecoming check.
+    void ReceiveImage(int package_id, const std::string& id, double when) {
+        const int i = data_.theatre.IndexOf(id);
+        if (i < 0) return;
+        for (auto& package : packages_) {
+            if (package.id == package_id) {
+                package.received_image = true;
+                break;
+            }
+        }
+        IntelReport image = ReportAbout(i, IntelSource::AirRecce, when, when + 1.0 / 60.0, 800.0);
+        intel_.Queue(image);
+    }
+
     void ApplyReport(const CampaignAction& a) {
         const Package* p = PackageById(a.package_id);
         if (p == nullptr) return;
+        if (a.what.compare(0, 6, "image/") == 0) {
+            ReceiveImage(a.package_id, a.what.substr(6), a.observed_h);
+            return;
+        }
         const Profile prof = a.flight >= 0 && a.flight < static_cast<int>(p->flights.size()) ? p->flights[static_cast<std::size_t>(a.flight)].profile : p->profile;
         C2Context cx = C2Ctx();
         // A launch or a battery seen is a SAM site; a column, a column; parked vehicles, troops (roadmap B6).
@@ -2607,6 +2632,8 @@ private:
         if (in.elint) {
             for (const auto& em : o.emissions) Elint(em.first, em.second, t);
         }
+        // A snapshot resolution or standalone played raid has no intermediate air steps.
+        for (const auto& id : o.image_reports) ReceiveImage(p.id, id, t);
         // Photographs.
         for (const std::string& id : o.recce_seen) {
             const int i = data_.theatre.IndexOf(id);
@@ -3799,7 +3826,18 @@ private:
             reach *= without + (1.0 - without) * orbit;
             fine = tune.Get("support.elint_sigma_without") - (tune.Get("support.elint_sigma_without") - 1.0) * orbit;
         }
-        if (DistanceToFront(pos) > reach) return;
+        if (DistanceToFront(pos) > reach) {
+            // Fill a gap in the standing network only. Never issue a second fix for the same burst.
+            if (data_.legacy_recce) return;
+            bool heard = false;
+            for (const auto& active : airborne_) {
+                const Package& pkg = packages_[static_cast<std::size_t>(active.package)];
+                for (const Flight& fl : pkg.flights)
+                    if (RecceIntercept(fl, t, pos, in.elint_reach_m * tune.Get("support.elint_reach_without"))) heard = true;
+            }
+            if (!heard) return;
+            fine = tune.Get("support.elint_sigma_without");
+        }
         const double sigma = (in.elint_best_m + in.elint_k_m / std::sqrt(std::max(1.0, seconds))) * fine;
         const bool battery = i == player_;
         if (battery && !dummies_.empty() && !posture_.decoy_mode.empty() && posture_.dummies > 0 &&
@@ -3993,7 +4031,7 @@ private:
         double claimed = 0.0;
         if (const IntelEntry* e = intel_.Find(p.target_key)) claimed = Clamp01(1.0 - e->function);
         if (!o.delivered && (p.kind == MissionKind::Strike || p.kind == MissionKind::Dead)) claimed = 0.0;
-        if (p.kind == MissionKind::Recce || p.kind == MissionKind::Bda) claimed = o.recce_seen.empty() ? 0.1 : 0.8;
+        if (p.kind == MissionKind::Recce || p.kind == MissionKind::Bda) claimed = o.recce_seen.empty() && !p.received_image ? 0.1 : 0.8;
         if (p.planner >= 0) {
             Officer& pln = staff_.officers[static_cast<std::size_t>(p.planner)];
             if (pln.active) {

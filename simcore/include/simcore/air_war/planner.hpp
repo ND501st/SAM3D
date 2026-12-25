@@ -35,6 +35,7 @@
 #include "simcore/air_war/intel.hpp"
 #include "simcore/air_war/logistics.hpp"
 #include "simcore/air_war/officers.hpp"
+#include "simcore/air_war/photography.hpp"
 #include "simcore/air_war/route_planner.hpp"
 #include "simcore/air_war/state.hpp"
 #include "simcore/air_war/types.hpp"
@@ -998,7 +999,11 @@ private:
             if (a == nullptr || a->missile || !a->InService(c_->data->theatre.year) || !Fits(*a, r)) continue;
             if (only != nullptr && std::find(only->begin(), only->end(), a->id) == only->end()) continue;
             if (a->helicopter && p != Profile::Low) continue;
-            if (part == DayPart::Night && !a->night) continue;
+            if (!c_->data->legacy_recce && r == FlightRole::Recce) {
+                if (a->id == "mig25rb" && (p == Profile::Low || part == DayPart::Night)) continue;
+                if (p == Profile::High && CameraFor(*c_->data, *a).oblique_m <= 0) continue;
+            }
+            if (part == DayPart::Night && !a->night && !(r == FlightRole::Recce && RecceInfrared(*c_->data, *a))) continue;
             if (w == Weather::Poor && !a->all_weather && PlannerQuirk("weather_tolerance") <= 0.0) continue;
             if ((r == FlightRole::Sead || r == FlightRole::Hunter) && a->arms <= 0) continue;
             const double left = sq[i].sorties_left - reserved[i];
@@ -1282,6 +1287,19 @@ private:
             if (wpn.weapon == nullptr) return false;
         }
         if (mixed && wpn.weapon) wpn.count=std::max(1,wpn.count/2);
+        const bool radar_photo = main_role == FlightRole::Recce && o.profile == Profile::High &&
+                                 RadarPhoto(d, ma, o.part, w);
+        const auto camera = MissionCamera(d, ma, radar_photo);
+        const bool oblique = main_role == FlightRole::Recce && o.profile == Profile::High &&
+                             PlanOblique(camera, o.profile, radar_photo ? DayPart::Day : o.part, radar_photo ? Weather::Clear : w, entry.pos, e.pos);
+        if (!d.legacy_recce && main_role == FlightRole::Recce && o.profile == Profile::High && !oblique) return false;
+        Vec3 station = e.pos;
+        if (oblique) {
+            station = e.pos + (entry.pos - e.pos) * (camera.station_m / Dist2d(entry.pos, e.pos));
+            why.push_back(radar_photo ? "side-looking radar, 24 km offset, downlink to ground" :
+                          ma.id == "rf4c" ? "KS-127 class oblique photo run, 30 km offset" :
+                                             "high-altitude oblique photo run, 16 km offset");
+        }
         const double release_short = ReleaseShort(wpn.delivery, wpn.weapon, d.tuning);
         // As many main flights as the squadron can give, up to the plan.
         int flights_ok = 0;
@@ -1306,12 +1324,12 @@ private:
         if (routed) {
             const std::vector<const EntryPoint*> exits = ExitsFor(entry);
             const bool hide = mk == MissionKind::HeloRaid, loiter = mk == MissionKind::Hunter && !mixed;
-            Vec3 objective=e.pos;
+            Vec3 objective=station;
             if (!fields_.empty() && main_role==FlightRole::Decoy && !ma.drone) {
                 objective=entry.pos+(e.pos-entry.pos)*.32;
                 why.push_back("Crewed diversion · shallow demonstration");
             }
-            if (task_.active && main_role==FlightRole::Recce) {
+            if (!oblique && task_.active && main_role==FlightRole::Recce) {
                 // A camera can see across its swath. Reserve part of that
                 // footprint for error in the reported location.
                 const double margin=std::max(0.,Tune().Get("intel.recce_corridor_m")-e.sigma_m);
@@ -1373,8 +1391,30 @@ private:
             } else if (mk == MissionKind::Hunter && !mixed) {
                 fl.route = LoiterRoute(entry, exit, e.pos, ProfileHeight(ma, o.profile), o.tot_h, ma.cruise_mps);
             } else {
-                fl.route = MainRoute(entry, exit, e.pos, ProfileHeight(ma, o.profile), o.tot_h + offset_h, ma, ip_dist,
+                fl.route = MainRoute(entry, exit, station, ProfileHeight(ma, o.profile), o.tot_h + offset_h, ma, ip_dist,
                                      mk == MissionKind::HeloRaid, release_short, fl.delivery);
+            }
+            fl.radar_photo = radar_photo;
+            fl.image_link = radar_photo || (main_role == FlightRole::Recce && ma.id == "su17m3" && RecceInfrared(d, ma));
+            if (fl.image_link && !radar_photo) why.push_back("KKR-1/2 TV and thermal imagery relayed to ground");
+            if (oblique) {
+                const int k = ReleaseIndex(fl.route);
+                if (k <= 0 || k + 1 >= static_cast<int>(fl.route.size())) return false;
+                const Vec3 axis = (station - e.pos) * (1.0 / camera.station_m);
+                const Vec3 across{-axis.y * 6000, axis.x * 6000, 0};
+                for (auto& point : fl.route) point.agl_m = camera.height_m;
+                const double speed = ma.cruise_mps;
+                // Replace the attack turns so the egress cannot cut back across the objective.
+                const auto index = static_cast<std::size_t>(k);
+                if (fl.route[index-1].tag != "ip" || fl.route[index+1].tag != "egress") return false;
+                fl.route[index-1] = {station - across, camera.height_m, 0, "ip", speed};
+                fl.route[index] = {station, camera.height_m, 0, "target", speed};
+                fl.route[index+1] = {station + across, camera.height_m, 0, "egress", speed};
+                for (std::size_t j = 1; j < fl.route.size(); ++j) {
+                    if (SegmentDistance2d(e.pos, fl.route[j-1].pos, fl.route[j].pos) < camera.station_m - 1.0) return false;
+                }
+                TimeRoute(fl.route, index, o.tot_h + offset_h, speed);
+                fl.oblique_photo = true;
             }
             fl.release_index = ReleaseIndex(fl.route);
             fl.aim_key = e.key;
@@ -1430,7 +1470,7 @@ private:
                 fl.squadron = (*c_->squadrons)[static_cast<std::size_t>(sq)].id;
                 fl.aircraft = sa.id;
                 fl.count = n;
-                fl.profile = sa.helicopter ? Profile::Low : (o.profile == Profile::Low ? Profile::Low : Profile::Medium);
+                fl.profile = !d.legacy_recce && sa.id == "mig25bm" ? Profile::Medium : sa.helicopter ? Profile::Low : (o.profile == Profile::Low ? Profile::Low : Profile::Medium);
                 fl.arms = sa.arms * n;
                 if (routed) {
                     const double lead_h = blast_at != nullptr ? rules_.blast_lead_s / 3600.0 : 0.05;
@@ -1556,6 +1596,7 @@ private:
                 fl.squadron = (*c_->squadrons)[static_cast<std::size_t>(sq)].id;
                 fl.aircraft = ra.id;
                 fl.count = scouts;
+                fl.image_link = ra.id == "su17m3" && RecceInfrared(d, ra);
                 fl.profile = o.profile;
                 fl.route = routed ? FollowRoute(main_pr, ra, o.profile, o.part, o.tot_h - 0.13)
                                   : MainRoute(entry, exit, e.pos, ProfileHeight(ra, o.profile), o.tot_h - 0.13, ra, ip_dist, false);
@@ -1603,6 +1644,7 @@ private:
             for (Flight& fl : p.flights) {
                 const AircraftType* fa = f.Aircraft(fl.aircraft);
                 if (fa == nullptr || fa->missile) continue;
+                if (!d.legacy_recce && (fa->id == "mig25rb" || fa->id == "mig25bm")) continue;
                 fl.escapes = RoutePlanner::Escapes(fl.route, RouteThreatsFor(*fa, fl.profile));
             }
         }
@@ -1978,7 +2020,7 @@ private:
                     // A column on its stretch, and seen there (logistics.hpp).
                     const AircraftType* lead = f.Aircraft(p.flights.front().aircraft);
                     p_loc = c_->supply->OnStretchChance(d, static_cast<std::size_t>(line), part) *
-                            ColumnFindChance(part, c_->WeatherAt(o.tot_h), lead != nullptr && lead->night, tune);
+                            (lead ? GroundSearchChance(d, *lead, p.flights.front().role, part, c_->WeatherAt(o.tot_h)) : 0.0);
                 }
                 const double main_n = std::max(1, p.Main());
                 const double p_deliver = Clamp01(1.0 - main_loss / main_n);
@@ -1991,6 +2033,19 @@ private:
                                      (0.5 + hard));
                     const double we = WeaponsEffect(p, *e);
                     if (we >= 0.0) effect = we;
+                }
+                if (!d.legacy_recce && ma && (mk == MissionKind::Recce || mk == MissionKind::Bda)) {
+                    const Flight& lead = p.flights.front();
+                    const double shot = RoutePhotoScore(MissionCamera(d, *ma, lead.radar_photo), lead, e->pos, part == DayPart::Night,
+                                                        c_->WeatherAt(o.tot_h), false);
+                    if (shot < 0.0) return false;
+                    effect = ma->recce_quality * shot * ImageLight(d, *ma, lead.oblique_photo, lead.radar_photo,
+                                                                    part, c_->WeatherAt(o.tot_h));
+                    if (lead.oblique_photo && e->mobile) effect *= 1.0 / (1.0 + e->sigma_m / 5000.0);
+                    // A timely report matters most when checking damage or locating moving equipment.
+                    if (lead.image_link && (mk == MissionKind::Bda || e->mobile)) effect *= 1.25;
+                    // Prefer a detailed frame of a fixed installation in good light.
+                    if (lead.oblique_photo && !lead.radar_photo && !e->mobile) effect *= 1.15;
                 }
                 double live = e->Live();
                 if (mk == MissionKind::Recce) live = std::max(0.3, 1.0 - e->exists) + std::min(1.0, age / 24.0);
@@ -2139,11 +2194,29 @@ private:
             // reconnaissance fly low while the believed working defences are at or above the template's line). A political
             // order to fly high stands above it.
             const bool medium_shut = c_->politics->min_profile < 1 && !MediumOffered(t, c_->intel->BelievedIadsShare(), HotMode());
+            auto parts = t.day_parts;
+            const bool photo_task = !d.legacy_recce && (mk == MissionKind::Recce || mk == MissionKind::Bda);
+            if (photo_task && std::find(parts.begin(), parts.end(), DayPart::Night) == parts.end()) {
+                for (const auto& type : f.aircraft) {
+                    if (!RecceInfrared(d, type)) continue;
+                    parts.push_back(DayPart::Night);
+                    break;
+                }
+            }
+            auto profiles = t.profiles;
+            if (photo_task &&
+                std::find(profiles.begin(), profiles.end(), Profile::High) == profiles.end()) {
+                for (const auto& type : f.aircraft) {
+                    if (CameraFor(d, type).oblique_m <= 0) continue;
+                    profiles.push_back(Profile::High);
+                    break;
+                }
+            }
             for (std::size_t ei = 0; ei < front_->entries.size(); ++ei) {
-                for (Profile prof : t.profiles) {
+                for (Profile prof : profiles) {
                     if (c_->politics->min_profile >= 1 && prof == Profile::Low) continue;
                     if (medium_shut && prof == Profile::Medium) continue;
-                    for (DayPart part : t.day_parts) {
+                    for (DayPart part : parts) {
                         // The strike group's size: with a cost for every sortie, the planner sizes it to the target (a pair
                         // for a radar, a massed blow for an airfield; docs/air_war/13_PACKAGES.md).
                         const bool sized = tune.Get("utility.sortie_cost") > 0.0 &&
