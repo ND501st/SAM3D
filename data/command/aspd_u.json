@@ -5,7 +5,8 @@
   "notes": "Every number cited or an estimate. The telecode cycle and the plotter's time per mark are not published in what was read: the cycle is taken as one turn of the regiment's early-warning radar, the plotting time is fitted so a board of about ten targets takes a minute, SAM Simulator's cadence. The air-picture voice net (air_net_*) feeds the plotter's board from the regiment's radar battery: docs/research/PLOTTING_BOARD_2026-10.md.",
   "aspd": {
     "max_targets": { "value": 100, "source": "ru_pu12_text (information on a hundred targets, numbers 00 to 99)", "confidence": "medium" },
-    "semi_auto_tracks": { "value": 12, "source": "ru_pu12_text (targets tracked in the semi-automatic mode: 12)", "confidence": "medium" },
+    "semi_auto_tracks": { "value": 12, "source": "ru_pu12_text (targets tracked in the semi-automatic mode: 12)", "confidence": "medium",
+      "notes": "armforc_pu12: 10 processed at once; rubin_ru53470: the later PU-12M6 handles 6-10 air objects, held down by taking coordinates off by hand. 12 stays the equipment's limit; take_off_s decides how many the crew keeps." },
     "take_off_s": { "value": 2.5, "source": "ru_pu12_text (semi-automatic take-off and sending of one target's coordinates: 2-3 s)", "confidence": "medium" },
     "height_step_m": { "value": 200, "source": "ru_pu12_text (height in steps of 0.2 km)", "confidence": "medium" },
     "speed_step_mps": { "value": 12.5, "source": "ru_pu12_text (speed in steps of 12.5 m/s, shown as a vector)", "confidence": "medium" },

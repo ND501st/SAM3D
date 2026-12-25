@@ -8,7 +8,8 @@
     { "id": "flak11", "notes": "NVA: ASPD-U blocks, radios and nets, mast, navigation errors" },
     { "id": "ru_pu12_text", "notes": "Crew numbers, ASPD-U data, deployment norms (later build: its radios are not used)" },
     { "id": "shilka_narod", "notes": "Veteran: seats in the photographs, ДХ and ФР blocks" },
-    { "id": "armforc_pu12", "notes": "Crew of four, 18 min, capacity" }
+    { "id": "armforc_pu12", "notes": "Crew of four, 18 min, capacity" },
+    { "id": "rubin_ru53470", "notes": "A manufacturer's patent (2006): the index 9С482М, the ASPD-U and radios, voice control of the units; the later PU-12M6's capacity" }
   ],
   "crew": [
     { "role": "battery_commander", "count": 1, "source": "ru_pu12_text (командир боевого расчёта), csla_pu12_manual via valka_pu12 (velitel baterie)", "confidence": "high",
@@ -40,7 +41,7 @@
     "aspd_u": {
       "description": { "value": "RPS-M cabinet (telecode transmitter R, receiver P, synchronisation S; S23-1 block), SSP follow-up drive (220N), DTP parallax sensor, IT-45 screen, ДХ (DCh) characteristics keypad, DI marker, ФР deflection block, UO power", "source": "flak11 (PU12-0, from the GDR handbook), valka_pu12, shilka_narod", "confidence": "high" },
       "targets": { "value": 100, "source": "ru_pu12_text (information on a hundred targets, numbers 00-99)", "confidence": "medium", "notes": "armforc_pu12: 99 displayed, 10 processed at once." },
-      "semi_auto_tracks": { "value": 12, "source": "ru_pu12_text", "confidence": "medium", "notes": "armforc_pu12: 10 processed at once." },
+      "semi_auto_tracks": { "value": 12, "source": "ru_pu12_text", "confidence": "medium", "notes": "armforc_pu12: 10 processed at once. rubin_ru53470: the later PU-12M6 handles 6-10 air objects, held down by spotting them on the tube and taking their coordinates off by hand. 12 is kept as the equipment's limit; the crew's take-off time decides how many it really keeps." },
       "fire_units": { "value": 6, "source": "armforc_pu12", "confidence": "medium" },
       "take_off_time_s": { "value": 2.5, "source": "ru_pu12_text (semi-automatic take-off and sending of one target: 2-3 s)", "confidence": "medium" },
       "height_zones_m": { "value": [[0, 1400], [1600, 3000], [3200, 25200]], "source": "ru_pu12_text (H1, H2, H3)", "confidence": "medium" },
