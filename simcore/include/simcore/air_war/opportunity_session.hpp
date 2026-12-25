@@ -75,6 +75,7 @@ public:
 
     void Init(const RaidManifest& m, const AirWarData& d, unsigned seed) {
         designations_.clear();
+        relays_.clear();
         m_ = &m;
         d_ = &d;
         seed_ = static_cast<std::uint64_t>(seed) * 0x9E3779B97F4A7C15ull + 0xB6ull;
@@ -155,7 +156,7 @@ public:
     // Its planned attack begins (at opportunity.run_in_m from its aim).
     void BeginPlanned(ScenarioRunner& r, std::size_t i, const Vec3& aim) {
         AircraftRun& ar = ac_[i];
-        if (ar.planned_begun || ar.left <= 0) return;
+        if (ar.planned_begun || (!d_->legacy_reports && ar.flying) || ar.left <= 0) return;
         ar.planned_begun = true;
         StartPass(r, i, -1, aim, 0.0, 0.0);
     }
@@ -231,6 +232,16 @@ private:
     struct FlightRun {
         double next_s = 0.0;
     };
+    struct Relay {
+        int flight;
+        int listener;
+        std::size_t sender;
+        Sighting sight;
+        double receive_s;
+        double expires_s;
+    };
+    std::vector<Relay> relays_;
+
     struct Contact {
         int flight = -1;
         OppTarget target = OppTarget::Unknown;
@@ -307,6 +318,17 @@ private:
         if (la.missile || la.drone || la.role == FlightRole::Missile || la.role == FlightRole::Decoy || la.role == FlightRole::Jammer) return;
         const double t = r.Time();
         const TuningTable& tune = d_->tuning;
+        // A wingman sends the position he observed. Do not refresh it from his
+        // current picture while the call waits for airtime.
+        AirRadio* radio = r.AirRadio();
+        const double life = 3.0 * tune.Get("opportunity.identify_s");
+        for (auto& msg : relays_) {
+            if (msg.flight != static_cast<int>(fi) || msg.receive_s < 0 || t < msg.receive_s) continue;
+            if (ls->hears && t <= msg.expires_s && msg.listener == ls->target) Merge(msg.flight, msg.sight);
+            msg.receive_s = -1;
+        }
+        relays_.erase(std::remove_if(relays_.begin(), relays_.end(),
+            [t](const Relay& msg) { return t > msg.expires_s; }), relays_.end());
         // What his flight's pilots see on the ground, and the threats they have seen.
         std::vector<Vec3> threats;
         for (std::size_t i : members) {
@@ -318,6 +340,29 @@ private:
                     if (age <= tune.Get("opportunity.threat_age_s")) threats.push_back(sg.has_origin ? sg.origin_enu : sg.believed_enu);
                 }
                 if (sg.kind == SightKind::GroundObject || sg.kind == SightKind::LaunchSign || (sg.kind == SightKind::Trail && sg.has_origin)) {
+                    if (!d_->legacy_reports && sg.what == "column_moving") {
+                        if (age > life) continue;
+                        if (id != leader && radio && radio->On()) {
+                            if (!ls->hears || sg.confidence < tune.Get("opportunity.min_confidence") ||
+                                sg.time_s - sg.first_s < tune.Get("opportunity.identify_s")) continue;
+                            int number = -1;
+                            for (const auto& slot : fs->slots)
+                                if (slot.target >= 0 && static_cast<std::size_t>(slot.target) < r.Def().targets.size() &&
+                                    r.Def().targets[static_cast<std::size_t>(slot.target)].id == id) number = slot.number;
+                            if (number < 0) continue;
+                            const bool sent = std::any_of(relays_.begin(), relays_.end(), [&](const Relay& msg) {
+                                return msg.sender == i && msg.listener == ls->target &&
+                                       Dist2d(msg.sight.believed_enu, sg.believed_enu) <= tune.Get("opportunity.merge_m");
+                            });
+                            if (sent) continue;
+                            const std::string& net = m.flight_ids[fi];
+                            const int call = radio->SayAs(net, CallKind::Report, "Moving column in sight", t, true,
+                                                          sg.believed_enu, false, 0, number);
+                            const double heard = radio->FlightReceipt(net, call, ls->number, t, tune.Get("opportunity.decision_s"));
+                            relays_.push_back({static_cast<int>(fi), ls->target, i, sg, heard, sg.time_s + life});
+                            continue;
+                        }
+                    }
                     Merge(static_cast<int>(fi), sg);
                 }
             }
@@ -329,6 +374,7 @@ private:
         for (std::size_t k = 0; k < contacts_.size(); ++k) {
             Contact& c = contacts_[k];
             if (c.flight != static_cast<int>(fi) || c.done || c.flying > 0) continue;
+            if (!d_->legacy_reports && c.moving && t - c.last_s > life) continue;
             bool own = false;
             for (std::size_t i : members) {
                 if (m.aircraft[i].has_release && Dist2d(m.aircraft[i].aim_enu, c.pos) < own_aim_m) own = true;
@@ -342,7 +388,7 @@ private:
             OppDecision dec = RunChain(d_->faction.opportunity, s, ld, tune, seed_, fi, static_cast<std::uint64_t>(k) + 1u);
             if (c.looked && dec.act == OppAct::ReccePass) dec.act = OppAct::Report;
             if (dec.stopped == OppStep::Seen || dec.stopped == OppStep::Identified) continue;  // keep looking
-            if (dec.too_close) continue;  // a later look from further out may let him
+            if (dec.too_close && (d_->legacy_reports || !c.moving || !ColumnNet(*d_, m.mission))) continue;  // a later look from further out may let him
             if (dec.misidentified && c.target != OppTarget::Battery) c.target = OppTarget::Battery;  // takes it for what it is not
             Decide(r, fi, members, k, dec, s);
         }
@@ -356,6 +402,10 @@ private:
         const double merge = d_->tuning.Get("opportunity.merge_m");
         for (Contact& c : contacts_) {
             if (c.flight != fi || Dist2d(c.pos, at) > merge) continue;
+            if (!d_->legacy_reports && (c.moving || tg == OppTarget::Column)) {
+                if (c.target != tg) continue;
+                if (sg.time_s < c.last_s) return;
+            }
             c.confidence = std::max(c.confidence, sg.confidence);
             c.last_s = std::max(c.last_s, sg.time_s);
             c.first_s = std::min(c.first_s, sg.first_s);
@@ -395,7 +445,7 @@ private:
         s.bingo_share = type != nullptr ? type->bingo_share : 0.3;
         s.target = c.target;
         s.confidence = c.confidence;
-        s.watched_s = r.Time() - c.first_s;
+        s.watched_s = (c.moving && !d_->legacy_reports ? c.last_s : r.Time()) - c.first_s;
         s.range_m = Dist2d(lpos, c.pos);
         s.moving = c.moving;
         s.fired_on = c.fired_on;
@@ -409,10 +459,12 @@ private:
             const RaidAircraft& a = m.aircraft[i];
             if (!r.TargetAlive(a.target_id)) continue;
             const AircraftRun& ar = ac_[i];
+            if (!d_->legacy_reports && (ar.flying || r.StoresJettisoned(a.target_id))) continue;
             const bool owed = Owed(i);  // its load is for the target still
             due = due || owed;
-            if (ar.left > 0 && ar.gun && (!ar.planned_pass || !owed)) gun = true;
-            if (ar.left > 0 && ar.rockets && !owed) rockets = true;
+            const bool free = !d_->legacy_reports && c.moving && SparePass(m.mission, ar.left, owed);
+            if (ar.left > 0 && ar.gun && (!ar.planned_pass || !owed || free)) gun = true;
+            if (ar.left > 0 && ar.rockets && (!owed || free)) rockets = true;
             if (ar.bombs && ar.bomb_passes > 0 && !(i < released_.size() && released_[i])) bombs = true;  // still on (S4)
             if (ar.left > 0) release_m = std::max(release_m, ar.pass.open_fire_m);
             if (const AircraftDamage* dm = r.TargetDamage(a.target_id)) s.damaged = s.damaged || (i == static_cast<std::size_t>(ref) && dm->level != DamageLevel::None);
@@ -457,16 +509,16 @@ private:
         rec.act = OppActName(dec.act);
         rec.stopped = OppStepName(dec.stopped);
         rec.why = dec.why;
-        if (dec.act == OppAct::Report || dec.act == OppAct::Ignore) {
-            c.done = true;
-            if (dec.act == OppAct::Report && d_->faction.opportunity.report_in_flight) {
+        const auto report = [&]() {
+            const bool column = c.target == OppTarget::Column && !d_->legacy_reports;
+            if (!rec.reported_in_flight && (column ? ColumnNet(*d_, m.mission) : d_->faction.opportunity.report_in_flight)) {
                 rec.reported_in_flight = true;
                 Report rp;
                 rp.flight = static_cast<int>(fi);
                 rp.what = OppTargetName(c.target);
                 rp.where = c.pos;
                 rp.sigma_m = std::max(c.sigma_m, d_->tuning.Get("opportunity.report_sigma_m"));
-                rp.t_s = r.Time();
+                rp.t_s = column ? c.last_s : r.Time();
                 for (std::size_t i : members) {
                     if (r.TargetAlive(m.aircraft[i].target_id)) {
                         rp.from = r.TargetPosition(m.aircraft[i].target_id);
@@ -475,9 +527,13 @@ private:
                 }
                 reports_.push_back(rp);
                 if (AirRadio* radio = r.AirRadio()) {
-                    radio->SayAs(m.flight_ids[fi], CallKind::Report, std::string(OppTargetName(c.target)) + " on the ground, reporting it", r.Time(), true, c.pos);
+                    radio->SayAs(m.flight_ids[fi], CallKind::Report, column ? "Moving column, request support" : std::string(OppTargetName(c.target)) + " on the ground, reporting it", r.Time(), true, c.pos);
                 }
             }
+        };
+        if (dec.act == OppAct::Report || dec.act == OppAct::Ignore) {
+            c.done = true;
+            if (dec.act == OppAct::Report) report();
             return;
         }
         // A pass at it by every member with something to fire, the leader first, the rest in trail.
@@ -494,7 +550,9 @@ private:
                                     !(i < released_.size() && released_[i]);
             const bool use_bombs = !recce && bombs_free && (dec.act == OppAct::Attack || ar.left <= 0 || (!ar.gun && !ar.rockets));
             if (!recce && !use_bombs && (ar.left <= 0 || (!ar.gun && !ar.rockets))) continue;
-            if (!recce && !use_bombs && ar.planned_pass && !ar.planned_begun && Fragged(i) && ar.rockets) continue;  // rockets owed to the target
+            if (!d_->legacy_reports && r.StoresJettisoned(m.aircraft[i].target_id)) continue;
+            if (!recce && !use_bombs && ar.planned_pass && owed &&
+                (d_->legacy_reports ? (!ar.planned_begun && ar.rockets) : !(c.moving && SparePass(m.mission, ar.left, true)))) continue;
             const double delay = place * d_->tuning.Get("opportunity.trail_m") / std::max(50.0, s.speed_mps);
             const double off = c.passes > 0 ? DegToRad(d_->tuning.Get("opportunity.reattack_heading_deg")) : 0.0;
             ar.pass_bombs = use_bombs;
@@ -507,6 +565,9 @@ private:
             c.done = true;
             rec.act = OppActName(OppAct::Report);
             rec.why = "nobody left to fire";
+            if (!d_->legacy_reports) report();
+        } else if (!d_->legacy_reports && !recce && c.moving && c.passes == 0 && r.AirRadio()) {
+            r.AirRadio()->SayAs(m.flight_ids[fi], CallKind::Report, "Moving column, engaging", r.Time(), true, c.pos);
         }
     }
 
@@ -588,6 +649,10 @@ private:
         }
         const OppSituation s = Situation(r, fi, members, ref, c, std::vector<Vec3>(), r.TargetPosition(leader), r.TargetVelocity(leader));
         const double u = OppDraw(seed_, fi, static_cast<std::uint64_t>(k) + 1u, 10, static_cast<std::uint64_t>(c.passes));
+        if (!d_->legacy_reports && c.moving && r.Time() - c.last_s > 3.0 * d_->tuning.Get("opportunity.identify_s")) {
+            c.done = true;
+            return;
+        }
         if (!Reattack(d_->faction.opportunity, s, m.leaders[fi], d_->tuning, u)) {
             c.done = true;
             return;

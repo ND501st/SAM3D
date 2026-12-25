@@ -333,9 +333,7 @@ SC_TEST("opportunity: a GAU-8 pass puts 0.8 of the tanks it hits out of action, 
     SC_EXPECT(out >= 5 && out <= 10);
 }
 
-// The A-10s' planned GAU-8 attack on the P-40 post flown through the bridge as passes: each begins at run_in_m out, opens
-// fire within the gun's slant range of the aim, and its first burst is its release.
-SC_TEST("opportunity (bridge): two A-10s fly their planned GAU-8 attack as passes and open fire within 1,115 m of the aim") {
+static void PlannedSupportPass(bool rockets, bool helicopter = false) {
     AirWarData d;
     std::string e;
     SC_EXPECT(LoadAirWarData(kData, "air_war/theatre_pannonia.json", "air_war/faction_nato.json", d, &e));
@@ -343,12 +341,12 @@ SC_TEST("opportunity (bridge): two A-10s fly their planned GAU-8 attack as passe
     SC_EXPECT(c.Init(d, 3u));
     const TuningTable& t = c.Data().tuning;
     const Vec3 post = c.Truth()[static_cast<std::size_t>(c.Data().theatre.IndexOf("kesmark_p40"))].pos;
-    const Vec3 from = post + Vec3{38000.0, 46000.0, 0.0};
+    const Vec3 from = post + (helicopter ? Vec3{13000.0,16000.0,0.0} : Vec3{38000.0,46000.0,0.0});
     const Vec3 dir = Vec3{post.x - from.x, post.y - from.y, 0.0}.Normalized();
     const Vec3 side{-dir.y, dir.x, 0.0};
     Package p;
     p.id = 96;
-    p.kind = MissionKind::Strike;
+    p.kind = helicopter ? MissionKind::HeloRaid : MissionKind::Strike;
     p.part = DayPart::Day;
     p.target_object = "kesmark_p40";
     p.target_label = "the P-40 post";
@@ -356,25 +354,25 @@ SC_TEST("opportunity (bridge): two A-10s fly their planned GAU-8 attack as passe
     p.exit = "W3";
     p.tot_h = 2.0;
     Flight fl;
-    fl.callsign = "Hog 10";
-    fl.role = FlightRole::Strike;
-    fl.aircraft = "a10a";
+    fl.callsign = helicopter ? "Cobra" : "Hog 10";
+    fl.role = helicopter ? FlightRole::Helicopter : FlightRole::Strike;
+    fl.aircraft = helicopter ? "ah1s" : "a10a";
     fl.count = 2;
     fl.profile = Profile::Low;
-    fl.weapon = "gau8";
+    fl.weapon = rockets ? "hydra70" : "gau8";
     fl.weapons = 2;
-    fl.delivery = Delivery::Strafe;
+    fl.delivery = helicopter ? Delivery::HoverFire : (rockets ? Delivery::GentleDive : Delivery::Strafe);
     const double agl = 100.0;
-    const double ipd = 20000.0;
+    const double ipd = helicopter ? 6000.0 : 20000.0;
     std::vector<RoutePoint> r;
     r.push_back({from, agl, 0.0, "entry"});
     r.push_back({post - dir * ipd + side * (0.25 * ipd), agl, 0.0, "ip"});
-    const double rs = t.Get("delivery.release_strafe_m");
+    const double rs = helicopter ? ReleaseShort(fl.delivery, d.Weapon(fl.weapon), t) : t.Get("delivery.release_strafe_m");
     const std::size_t ri = r.size();
     r.push_back({post - dir * rs, agl, 0.0, "target"});
     r.push_back({post + side * 12000.0 + dir * 4000.0, agl, 0.0, "egress"});
     r.push_back({from, agl, 0.0, "exit"});
-    TimeRoute(r, ri, 2.0, 180.0);
+    TimeRoute(r, ri, 2.0, helicopter ? 60.0 : 180.0);
     fl.route = r;
     fl.release_index = static_cast<int>(ri);
     fl.aim_pos = post;
@@ -391,6 +389,21 @@ SC_TEST("opportunity (bridge): two A-10s fly their planned GAU-8 attack as passe
     for (ScenarioTarget& pilot : def.targets) pilot.rwr.clear();
     ScenarioRunner runner(std::move(def), std::move(console));
     MissionBridge bridge(built.manifest, c.Data(), 3u);
+    if (helicopter) {
+        // Helicopters release directly rather than entering the fixed-wing pass controller.
+        while (!runner.Finished() && runner.Time() < built.manifest.end_s + 60.0) {
+            runner.Step(0.1);
+            bridge.Step(runner);
+            for (const auto& ev : runner.Fx().Since(0)) {
+                if (ev.kind == fx::EventKind::WeaponRelease && ev.weapon == "hydra70") {
+                    SC_EXPECT(ev.number == 19);
+                    return;
+                }
+            }
+        }
+        SC_EXPECT(false);
+        return;
+    }
     SC_EXPECT(bridge.Opportunities().On());
     SC_EXPECT(bridge.Opportunities().PlannedPass(0) && bridge.Opportunities().PlannedPass(1));
     bool attack_flown = false;
@@ -432,11 +445,47 @@ SC_TEST("opportunity (bridge): two A-10s fly their planned GAU-8 attack as passe
         const double slant = (runner.GroundEnu(a->aim_enu.x, a->aim_enu.y) - ev.position).Length();
         std::printf("    %s %s %s: opened fire %.0f m from the aim, %d rounds\n", ev.source.c_str(), ev.weapon.c_str(), ev.delivery.c_str(), slant,
                     ev.number);
-        SC_EXPECT(ev.delivery == "strafe" && ev.weapon == "gau8");
-        SC_EXPECT(slant <= 1115.0 + 0.1 * 250.0 + 1.0);
-        SC_EXPECT(ev.number == 135);
+        SC_EXPECT(ev.delivery == (rockets ? "gentle_dive" : "strafe") && ev.weapon == fl.weapon);
+        SC_EXPECT(slant <= d.Weapon(fl.weapon)->pass.open_fire_m + 0.1 * 250.0 + 1.0);
+        SC_EXPECT(ev.number == (rockets ? 19 : 135));
     }
     SC_EXPECT(OfKindOpp(runner.Fx().Since(0), fx::EventKind::WeaponImpact).size() >= 2);
+}
+
+SC_TEST("opportunity (bridge): two A-10s fly their planned GAU-8 attack as passes and open fire within 1,115 m of the aim") {
+    PlannedSupportPass(false);
+}
+
+SC_TEST("opportunity (bridge): two A-10s fire complete rocket salvos into the Unreal effects feed") {
+    PlannedSupportPass(true);
+}
+
+SC_TEST("rocket support: Cobra helicopter sends a full salvo to the effects feed") {
+    PlannedSupportPass(true, true);
+}
+
+SC_TEST("rocket support: actual stores, weather, profile and campaign history constrain NPC choices") {
+    for (const auto& aircraft : std::vector<std::pair<std::string,std::string>>{
+             {"nato","a10a"}, {"nato","ah1s"}, {"warsaw_pact","su25"}, {"warsaw_pact","mi24"},
+             {"neutral","saab105"}, {"neutral","ab212"}, {"rebels","utva75"}, {"rebels","mi8_doorgun"}}) {
+        AirWarData d = LoadOpp(aircraft.first);
+        const AircraftType& a = *d.faction.Aircraft(aircraft.second);
+        const MissionKind mission = a.helicopter ? MissionKind::HeloRaid : MissionKind::Cas;
+        int salvos = 0;
+        for (int n = 0; n < 100; ++n) {
+            if (SalvoBrief(d, mission, ObjectKind::Troops, a, Profile::Low, DayPart::Day, airwar::Weather::Clear, n)) ++salvos;
+            SC_EXPECT(!SalvoBrief(d, mission, ObjectKind::Troops, a, Profile::Low, DayPart::Night, airwar::Weather::Clear, n));
+            SC_EXPECT(!SalvoBrief(d, mission, ObjectKind::Troops, a, Profile::Low, DayPart::Day, airwar::Weather::Poor, n));
+            SC_EXPECT(!SalvoBrief(d, mission, ObjectKind::Troops, a, Profile::Medium, DayPart::Day, airwar::Weather::Clear, n));
+            SC_EXPECT(!SalvoBrief(d, MissionKind::ArmedRecce, ObjectKind::Column, a, Profile::Low, DayPart::Day, airwar::Weather::Clear, n));
+        }
+        SC_EXPECT(salvos > 0 && salvos < 100);
+        const auto w = Weaponeer(d, a, TargetClass::Armour, 12, Profile::Low, DayPart::Day, airwar::Weather::Clear, .5, .4, true);
+        SC_EXPECT(w.weapon && w.weapon->kind == "rockets");
+        if (w.weapon) SC_EXPECT(ReleaseVisualCount(w.weapon,w.count)==w.weapon->pass.rounds);
+        d.legacy_rockets=true;
+        SC_EXPECT(!SalvoBrief(d, mission, ObjectKind::Troops, a, Profile::Low, DayPart::Day, airwar::Weather::Clear, 0));
+    }
 }
 
 // A Pact strike flight on its way to the P-40 post passes low by our battery: its leader's chain on what his pilots see
@@ -804,4 +853,21 @@ SC_TEST("damage in the air war (S4): a played session's damaged aircraft saved w
     AirWarData d1 = LoadOpp("nato");
     d1.tuning.values["damage.heavy_repair_factor"] = 1.0;
     SC_EXPECT(JournalText(RunDays(d0, 9u, 3.0)) == JournalText(RunDays(d1, 9u, 3.0)));
+}
+
+SC_TEST("column relay: mission reporting and the final reserved pass") {
+    AirWarData d = LoadOpp("nato");
+    SC_EXPECT(ColumnNet(d, MissionKind::Cas));
+    SC_EXPECT(!ColumnNet(d, MissionKind::Strike));
+    d.legacy_reports = true;
+    SC_EXPECT(!ColumnNet(d, MissionKind::Cas));
+    SC_EXPECT(!ColumnNet(LoadOpp("rebels"), MissionKind::Cas));
+    SC_EXPECT(ColumnNet(LoadOpp("warsaw_pact"), MissionKind::Strike));
+    for (MissionKind m : {MissionKind::Cas, MissionKind::HeloRaid, MissionKind::ArmedRecce}) {
+        SC_EXPECT(SparePass(m, 2, true));
+        SC_EXPECT(!SparePass(m, 1, true));
+        SC_EXPECT(SparePass(m, 1, false));
+        SC_EXPECT(!SparePass(m, 0, false));
+    }
+    SC_EXPECT(!SparePass(MissionKind::Strike, 3, true));
 }

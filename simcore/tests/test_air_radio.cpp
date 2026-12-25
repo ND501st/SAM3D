@@ -1219,3 +1219,23 @@ SC_TEST("air radio S6: the canary: an enemy call reaches the battery only as our
     SC_EXPECT(elsewhere == 0);
     SC_EXPECT(by_pipeline > 0);
 }
+
+SC_TEST("column relay: flight channel, actual listener, radio loss and call completion") {
+    Air a(Def());
+    a.Add("duo", Enu(20000.0,0,3000.0), 2);
+    a.Run(1.0);
+    const int call = a.radio.SayAs("duo", airwar::CallKind::Report, "Moving column in sight", a.t, true, {}, false, 0, 2);
+    SC_EXPECT(call >= 0);
+    if (call < 0) return;
+    const double finish = a.radio.Calls()[static_cast<std::size_t>(call)].end_s;
+    SC_EXPECT(a.radio.FlightReceipt("duo", call, 1, a.t, 1.0) >= finish + 1.0);
+    SC_EXPECT(a.radio.FlightReceipt("other", call, 1, a.t, 1.0) < 0);
+    SC_EXPECT(a.radio.FlightReceipt("duo", call, 3, a.t, 1.0) < 0);
+    SC_EXPECT(a.radio.FlightReceipt("duo", -1, 1, a.t, 1.0) < 0);
+    Air b(Def());
+    b.Add("duo", Enu(20000.0,0,50.0), 2);
+    b.aircraft[1].position = Enu(220000.0,0,50.0);
+    b.Run(1.0);
+    const int far = b.radio.SayAs("duo", airwar::CallKind::Report, "Moving column in sight", b.t, true, {}, false, 0, 2);
+    SC_EXPECT(far >= 0 && b.radio.FlightReceipt("duo", far, 1, b.t, 1.0) < 0);
+}

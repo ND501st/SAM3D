@@ -63,6 +63,12 @@
 namespace simcore {
 namespace airwar {
 
+// A flight load counts pods. The effects feed counts the projectiles in a single
+// configured salvo, just like the fixed-wing attack-pass feed. Damage remains one event.
+inline int ReleaseVisualCount(const WeaponDef* w, int stores) {
+    return stores > 0 && w && w->kind == "rockets" && w->pass.present ? w->pass.rounds : stores;
+}
+
 class MissionBridge {
 public:
     MissionBridge(const RaidManifest& m, const AirWarData& d, unsigned seed)
@@ -195,7 +201,10 @@ public:
                     imp.t = t + (flight > 0.0 ? flight : tune.Get("scenario.weapon_fall_s"));
                     impacts_.push_back(imp);
                     FxRelease(r, a, pos, vel, ground, imp.t);
-                    Log(r, a.target_id, a.helicopter ? "fires its rockets" : "releases its bombs");
+                    const WeaponDef* store = d_->Weapon(a.weapon);
+                    if (store && store->kind == "rockets") Log(r, a.target_id, "fires rocket salvo: " + a.weapon);
+                    else if (store && (store->kind == "atgm" || store->kind == "missile")) Log(r, a.target_id, "fires missile: " + a.weapon);
+                    else Log(r, a.target_id, a.helicopter ? "fires its weapons" : "releases its bombs");
                 }
             }
             // Anti-radiation missiles at a radiating radar.
@@ -1324,7 +1333,10 @@ private:
         FxPass(r, a, f, burnt || (hit && kind != 2));
     }
     // Rockets (a salvo of a few) or a gun (a burst of many rounds).
-    static bool IsRocketPass(const OpportunityRun::Fire& f) { return f.pass.rounds <= 20 && f.weapon != "door_guns"; }
+    bool IsRocketPass(const OpportunityRun::Fire& f) const {
+        const WeaponDef* w = d_->Weapon(f.weapon);
+        return w && w->kind == "rockets";
+    }
 
     // The outcome's opportunity records, with the theatre object each report or claim is taken to be about (the nearest of
     // our vehicle, a dummy or an object within kClaimMatchM of where he believed it: the enemy cannot tell a dummy from a
@@ -1460,7 +1472,7 @@ private:
         e.end_t_s = impact_t;
         e.source = a.target_id;
         e.world_id = r.TargetWorldId(a.target_id);
-        e.number = a.weapons;
+        e.number = ReleaseVisualCount(d_->Weapon(a.weapon), a.weapons);
         e.weapon = a.weapon;
         e.delivery = DeliveryId(a.delivery);
         r.Fx().Push(e);
@@ -1473,7 +1485,7 @@ private:
         e.position = e.aim = r.GroundEnu(where.x, where.y);
         e.source = a.target_id;
         e.world_id = r.TargetWorldId(a.target_id);
-        e.number = a.weapons;
+        e.number = ReleaseVisualCount(d_->Weapon(a.weapon), a.weapons);
         e.weapon = a.weapon;
         e.delivery = DeliveryId(a.delivery);
         e.end = fx::BurstEnd::Ground;

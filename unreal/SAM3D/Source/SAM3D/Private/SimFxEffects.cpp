@@ -901,8 +901,8 @@ void FSimFxWorld::OnEvent(const simcore::fx::Event& E)
 		if (!bFlown)
 		{
 			const FSimFxMunition& Mun = Munition(Weapon);
-			const double Charge = E.charge_kg > 0.0 ? E.charge_kg : FMath::Max(Mun.ChargeKg, 50.0);
-			const int32 Count = FMath::Clamp(E.number, 1, Tune.Bombs.MaxPerRelease);
+			const double Charge = E.charge_kg > 0.0 ? E.charge_kg : (Mun.Kind == TEXT("rocket") ? Mun.ChargeKg : FMath::Max(Mun.ChargeKg, 50.0));
+			const int32 Count = FMath::Clamp(E.number, 1, Mun.Kind == TEXT("rocket") ? 20 : FMath::Max(Tune.Bombs.MaxPerRelease, 1));
 			for (int32 I = 0; I < Count; ++I)
 			{
 				const Vec3 Off{RandRange(-1.0, 1.0) * 15.0 * I, RandRange(-1.0, 1.0) * 15.0 * I, 0.0};
@@ -1134,7 +1134,8 @@ void FSimFxWorld::Release(const simcore::fx::Event& E)
 		G.NextFlashT = G.StartT;
 		return;
 	}
-	const int32 Count = FMath::Clamp(E.number, 1, FMath::Max(Tune.Bombs.MaxPerRelease, 1));
+	const int32 Count = FMath::Clamp(E.number, 1, Mun.Kind == TEXT("rocket") ? 20 : FMath::Max(Tune.Bombs.MaxPerRelease, 1));
+	// A pod salvo may contain 19 rounds, above the ordinary twelve-bomb limit.
 	const bool bRocket = Mun.Kind == TEXT("rocket") || Mun.Kind == TEXT("missile");
 	const double Interval = bRocket ? Tune.Bombs.RocketRippleS : Tune.Bombs.RippleS;
 	Vec3 Track = simcore::fx::trajectory_detail::Horizontal(E.velocity).Normalized();

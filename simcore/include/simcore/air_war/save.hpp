@@ -547,6 +547,8 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
     Put(root, "radio_mode", Num(c.Data().tuning.Get("radio.mode")));
     Put(root, "legacy_runway_actions", Num(static_cast<double>(c.Data().legacy_runway_actions)));
     Put(root, "legacy_recce_actions", Num(static_cast<double>(c.Data().legacy_recce_actions)));
+    Put(root, "legacy_rockets_actions", Num(static_cast<double>(c.Data().legacy_rockets_actions)));
+    Put(root, "legacy_reports_actions", Num(static_cast<double>(c.Data().legacy_reports_actions)));
     Put(root, "legacy_jamming_actions", Num(static_cast<double>(c.Data().legacy_jamming_actions)));
     Put(root, "air_fight_mode", Num(c.Data().tuning.Get("air_fight.mode")));
     json::Value shares = Obj();
@@ -930,6 +932,18 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
         return false;
     }
     data.legacy_recce_actions = static_cast<std::size_t>(old_recce);
+    const double old_rockets = r.Number(root, "legacy_rockets_actions", static_cast<double>(actions.size()));
+    if (old_rockets < old_recce || old_rockets > static_cast<double>(actions.size()) || old_rockets != std::floor(old_rockets)) {
+        if (error != nullptr) *error = "invalid legacy_rockets_actions";
+        return false;
+    }
+    data.legacy_rockets_actions = static_cast<std::size_t>(old_rockets);
+    const double old_reports = r.Number(root, "legacy_reports_actions", static_cast<double>(actions.size()));
+    if (old_reports < old_rockets || old_reports > static_cast<double>(actions.size()) || old_reports != std::floor(old_reports)) {
+        if (error != nullptr) *error = "invalid legacy_reports_actions";
+        return false;
+    }
+    data.legacy_reports_actions = static_cast<std::size_t>(old_reports);
     data.tuning.values["air_fight.mode"] = air_fight_mode;
     // Replay the original fleet mix even after tuning changes. Earlier saves had only baseline aircraft.
     const auto* shares = root.Find("alternate_fit_shares");

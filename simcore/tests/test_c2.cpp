@@ -773,3 +773,61 @@ SC_TEST("c2 (F2.4): the BAI area reaches a sector's air front further; at 0, and
         SC_EXPECT(plain == (beyond < hunt_m));
     }
 }
+
+SC_TEST("column relay: one dispatch per recent contact and stale requests go to intelligence") {
+    Bench b(LoadWar("warsaw_pact"));
+    C2Message x, y;
+    x.what = y.what = "column";
+    x.arrive_h = 1;
+    SC_EXPECT(SameColumnRequest(x, y, 1.001, b.d.tuning));
+    SC_EXPECT(!SameColumnRequest(x, y, 1.1, b.d.tuning));
+    y.where.x = 10000;
+    SC_EXPECT(!SameColumnRequest(x, y, 1.001, b.d.tuning));
+    x.object_id = "one";
+    y.object_id = "one";
+    SC_EXPECT(SameColumnRequest(x, y, 1.001, b.d.tuning));
+    y.object_id = "two";
+    y.where = x.where;
+    SC_EXPECT(!SameColumnRequest(x, y, 1.001, b.d.tuning));
+    const auto p = OneFlight(b.d, MissionKind::Cas);
+    const Vec3 at = b.c2.Posts().front().at;
+    C2Context cx = b.Ctx();
+    SC_EXPECT(b.c2.Report(p, 0, "column", "", ObjectKind::Column, true, at, 700,
+                          19 - b.d.faction.c2.max_report_age_h, at, Profile::High, 20, cx, true));
+    b.c2.StepTo(21, cx);
+    SC_EXPECT(b.c2.Stats().stale == 1 && b.c2.Stats().scrambles == 0 && b.c2.Stats().diverts == 0);
+}
+
+
+SC_TEST("column relay: the post sends another flight and never redirects the one requesting help") {
+    AirWarData d = LoadWar("warsaw_pact");
+    int orders = 0;
+    for (int attempt = 0; attempt < 60 && orders < 2; ++attempt) {
+        Bench b(d, 1000u + static_cast<std::uint64_t>(attempt));
+        const C2PostState* sq = nullptr;
+        for (const auto& post : b.c2.Posts()) if (post.kind == "squadron") { sq = &post; break; }
+        SC_EXPECT(sq != nullptr);
+        if (!sq) return;
+        Airborne caller, other;
+        b.packages.reserve(2);
+        for (auto* flight : {&caller, &other}) {
+            Fly(b, *flight, MissionKind::ArmedRecce, FlightRole::Strike, "su25", sq->at, sq->at + Vec3{60000,0,0}, 0);
+            flight->p.flights[0].weapon = "s8";
+            flight->p.flights[0].weapons = 2;
+            b.packages.push_back(flight->p);
+        }
+        C2Context cx = b.Ctx();
+        cx.airborne.push_back({0, &caller.run});
+        cx.airborne.push_back({1, &other.run});
+        const Vec3 place = sq->at + Vec3{10000,0,0};
+        SC_EXPECT(b.c2.Report(b.packages[0], 0, "column", "", ObjectKind::Column, true, place,
+                              700, 0.5, place, Profile::High, 0.5, cx, true));
+        for (double h = .5; h < 1.4; h += 1.0 / 120) b.c2.StepTo(h, cx);
+        for (const auto& msg : b.c2.Log()) {
+            if (msg.kind != airwar::C2Kind::Divert) continue;
+            SC_EXPECT(msg.package_id == other.p.id && msg.needs_help);
+            ++orders;
+        }
+    }
+    SC_EXPECT(orders > 0);
+}

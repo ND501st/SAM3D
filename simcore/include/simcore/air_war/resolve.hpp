@@ -220,7 +220,7 @@ inline std::vector<LegPiece> ResolvedPieces(const RoutePoint& r0, const RoutePoi
 // §4.6): a launch its aircraft saw, a loss, a column found, a release, the package turning back. The abstract command
 // posts (c2.hpp) read them as their flights' reports; each is dated when it happened.
 struct AirEvent {
-    enum class Kind { LaunchSeen, Loss, ColumnFound, Release, TurnedBack };
+    enum class Kind { LaunchSeen, Loss, ColumnFound, Release, TurnedBack, ColumnHelp };
     Kind kind = Kind::LaunchSeen;
     double t_h = 0.0;
     int flight = -1;        // index into the package's flights
@@ -1181,11 +1181,15 @@ private:
             if (w != nullptr && w->kind == "gun" && w->pass.present) gun = w;
         }
         const WeaponDef* planned = fl.weapon.empty() ? nullptr : d.Weapon(fl.weapon);
-        // A completed pass does not create a fresh rocket salvo. Only
-        // members that retained the planned load can use it afterwards.
+        // Reserve the primary pass and count only members that still carry a load.
+        const auto available = [&](int slot) {
+            if (!fl.OnTask(slot)) return false;
+            const auto rounds = fl.racks[slot].payload;
+            return rounds > 0 && (fl.released || (!d.legacy_reports && SparePass(p.kind, rounds, due)));
+        };
         int loaded=0;
-        if (planned && planned->kind=="rockets" && planned->pass.present && fl.released)
-            for (int slot=1;slot<=fl.count;++slot) if (fl.OnTask(slot) && fl.racks[slot].payload>0) ++loaded;
+        if (planned && planned->kind=="rockets" && planned->pass.present)
+            for (int slot=1;slot<=fl.count;++slot) if (available(slot)) ++loaded;
         const bool rockets=loaded>0;
         const double reach = tune.Get("logistics.search_m");
         const double find = GroundSearchChance(d, a, fl.role, p.part, c.weather) * tune.Get("opportunity.a0_find_scale") * a.opportunity_ease;
@@ -1239,8 +1243,9 @@ private:
             if (dec.act == OppAct::Attack || dec.act == OppAct::GunRun) {
                 if (dec.act==OppAct::Attack && rockets) {
                     alive=loaded;
-                    for (int slot=1;slot<=fl.count;++slot) if (fl.OnTask(slot) && fl.racks[slot].payload>0) {
-                        fl.racks[slot].payload=0;
+                    for (int slot=1;slot<=fl.count;++slot) if (available(slot)) {
+                        if (fl.released) fl.racks[slot].payload=0;
+                        else --fl.racks[slot].payload;
                         if (c.review) c.review->AirDecision(rec.t_h,"raid/"+std::to_string(p.id)+"/"+
                             std::to_string(oi+1)+"/member/"+std::to_string(slot),fl.FlownAt(rec.t_h,slot),
                             "Ground weapons remaining",fl.GroundManifest(slot,a.ArmEm(d.theatre.year)));
@@ -1283,8 +1288,8 @@ private:
                 rec.claimed = Claim(rec.kills, s.night, OppDraw(c.opportunity_seed, pkey, i + 1u, 53, 0), OppDraw(c.opportunity_seed, pkey, i + 1u, 54, 0), tune);
                 out.notes.push_back(fl.callsign + " found " + o.name + " on its way and attacked it");
             } else if (dec.act == OppAct::Report || dec.act == OppAct::ReccePass) {
-                rec.reported_in_flight = d.faction.opportunity.report_in_flight;
-                if (rec.reported_in_flight) Event(AirEvent::Kind::ColumnFound, rec.t_h, oi, o.id, st.pos, fl.count - fl.lost);
+                rec.reported_in_flight = ColumnNet(d, p.kind);
+                if (rec.reported_in_flight) Event(d.legacy_reports ? AirEvent::Kind::ColumnFound : AirEvent::Kind::ColumnHelp, rec.t_h, oi, o.id, st.pos, fl.count - fl.lost);
             }
             out.opportunities.push_back(rec);
             return;  // one find a leg

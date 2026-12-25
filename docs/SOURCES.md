@@ -1196,4 +1196,5 @@ are retrospective evidence for the hierarchy, workstations and fixed communicati
 The three exchanges, cable and radio dependencies, role assignments, handling times, load limits and thresholds in
 `command/air_lines.json` and the simulation are fictional `sam3d` values.
 
+
 [Aircraft reconnaissance](research/AIRCRAFT_RECCE.md) documents photo, radar, infrared and downlink evidence. All numerical envelopes, timing, equipment allocation and planning preferences are game estimates.

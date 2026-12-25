@@ -40,6 +40,10 @@
 
 [Friendly campaign sorties and airfield repair](campaign/15_FRIENDLY_SORTIES.md) describes the duty flights, F10 tracking, diversions, depot deliveries and checkpoint format. Preserve the legacy replay prefix. The supply campaign uses the rear-services roster, replayed flight-line bookings and in-transit engineer cargo. The air staff reads received sector shares and GCI reports. Two existing transports convert to tanker duty via recorded actions. Keep the receiver and donor on the same step, with transports updated first. The live movement targets share the displayed pose. Remote assignments use recorded Guide, Deliver, Expend and Park actions. Keep the crew checkpoint with its sortie. Only a fresh support handover can reclaim a provisional load. An active armed interceptor uses the movement target as its sole air battle participant. A reported support sector and visual confirmation gate remote releases. Do not let hourly turnaround service a guided aircraft. Preserve the departure field across a taxi checkpoint and restore the actual route and fuel allowance. Ground damage goes through the field impact queue. Keep the fleet and cargo in the balance exactly once. Test with test_sorties, test_sustainment and test_rebuild.
 
+[Moving column reports](air_battle/06_OPPORTUNITY.md#moving-column-reports-and-support-requests) cover pilot sightings, wingman calls, spare passes and support requests. Preserve legacy_reports_actions when resaving a campaign.
+
+[Rocket support](research/ROCKET_SUPPORT.md) covers the NPC brief, release counts, historical analogies and checks. Preserve legacy_rockets_actions for old campaign journals.
+
 [Aircraft jamming](research/AIRCRAFT_JAMMING.md) now uses the assigned emitter and
 the receiver at each encounter. A campaign replay retains its original decisions up to
 the old checkpoint. Keep `legacy_jamming_actions` on the next save. Use the new
