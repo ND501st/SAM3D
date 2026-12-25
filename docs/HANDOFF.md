@@ -1,22 +1,5 @@
 # SAM3D — Handoff for the next AI model
 
-## Ground warfare · 26 December 2026
-
-[Formation movement](fronts/GROUND_MANOEUVRE.md) ties the simcore vehicle
-pool to the ground front, local placements, aircraft sightings, F10 and
-objective review. New deployments use the saved ground_manoeuvre switch.
-Keep the earlier behaviour for absent keys, preserve the staff report
-boundary and reconcile aggregate losses once. The ground clock owns all
-decisions. Unreal reads tracks and presents them.
-
-The two seed 6 examples were run through supply_balance with coarse aircraft
-samples. The 24-hour Pact campaign recorded 5,674 vehicle identities. The
-96-hour Noric campaign recorded 2,376. In the latter, an advance to 17.925 km
-was reversed after the hour 49 counterattack. The recording audit and browser
-checks covered both. These examples describe one seed. For the
-next pass, measure more seeds and compare the strategic march with road
-geometry around crossings.
-
 ## Main integration · 26 December 2026
 
 Start with the [project index](../README.md#start-here). Use the same revision for
@@ -35,6 +18,31 @@ anchors failed the open-ground test after the scenery changes. Each moved to
 the nearest valid point on a 100 m grid, using the country map's rivers, woods
 and settlement radii. Regenerate all five district plans. Recordings made
 before this revision retain their recorded coordinates.
+
+### Ground warfare · 26 December 2026
+
+[Formation movement](fronts/GROUND_MANOEUVRE.md) ties the simcore vehicle
+pool to the ground front, local placements, aircraft sightings, F10 and
+objective review. New deployments use the saved ground_manoeuvre switch.
+Keep the earlier behaviour for absent keys, preserve the staff report
+boundary and reconcile aggregate losses once. The ground clock owns all
+decisions. Unreal reads tracks and presents them.
+
+The two seed 6 examples were run through supply_balance with coarse aircraft
+samples. The 24-hour Pact campaign recorded 5,674 vehicle identities. The
+96-hour Noric campaign recorded 2,376. In the latter, an advance to 17.925 km
+was reversed after the hour 49 counterattack. The recording audit and browser
+checks covered both. The longer ground-only check covered 12 seeds per
+opponent. A separate stress check produced orderly withdrawals in 14 of 18
+runs. The next pass should compare the strategic march with road geometry
+around crossings and test withdrawal frequency with normal campaign supply.
+
+Passed the strict header build and 63 focused simcore tests. The Unreal
+5.8 Development editor was rebuilt. Headless F10 checks on the Noric front
+showed 15 friendly and six hostile groups, then 15 and zero with the observer
+restricted. The Pact check showed 21 friendly groups, 24 hostile groups and
+ten exterior sites. The existing Cesium metadata startup error remains.
+No windowed graphics check was made.
 
 ### Earlier handoffs
 

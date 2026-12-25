@@ -92,6 +92,36 @@ rule. A value of **0** holds. The inspector reads recorded depths, never a
 future report. Newer review controls also work with old logs without
 inventing missing orders.
 
+## Week-long checks
+
+In a ground-only check, each opponent played seven days on the national
+theatre with seeds 1 through 12. Weather stayed clear and the vehicle
+service callback accepted all issues. The command and sector logic ran
+normally. The counts below are runs with at least one counterattack hour.
+
+| Opponent | Counterattack in 12 runs | Median maximum advance | Median depth at day 7 |
+| --- | ---: | ---: | ---: |
+| Warsaw Pact | 10 | 45.25 km | 45.25 km |
+| NATO | 2 | 38.71 km | 38.71 km |
+| Noric Republic | 12 | 17.93 km | 0 km |
+| Rava Front | 0 | 2.71 km | 2.29 km |
+
+Depth is the deepest active penetration across all axes. The raid model
+has no sustained counterattack. In all 48 runs the shoulders stayed
+between zero and the tip and no vehicle leg exceeded 24 km. Formations
+gave ground under counterattack. No whole formation entered the spent
+state and moved in this well-supplied sample. The separate forced-loss
+test verifies the movement of dispersed survivors.
+
+A deliberately severe follow-up used seeds 1–6 on the three conventional
+fronts. Pannonian supply was set to 15% before each hour and the service
+callback declined all issues. A synthetic damage pulse removed operational
+combat vehicles in slots 0–4 of each ten on the first axis's defending
+roster at hour 18 (hour 110 for the later NATO opening). Commanders ordered
+a withdrawal with survivors moving back in 14 of 18 runs. None dispersed.
+This is a check that the orders and movement work under stress. It does
+not estimate how often those conditions should occur.
+
 ## Verification
 
 Run the header check and the `ground manoeuvre` and `ground war (F3.3)`

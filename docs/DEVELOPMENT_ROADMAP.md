@@ -480,7 +480,7 @@ gets its own branch and is merged once reviewed.
 with separate flanks, marching formations, withdrawals and shared vehicle
 positions for both sides. F10 and Campaign Review use the same movement as
 the air campaign. Further work includes road-following strategic columns and
-measuring counterattack frequency across seeds.
+calibrating withdrawal frequency with ordinary campaign logistics.
 
 The project owner, 19 Nov 2026, on three gaps:
 
