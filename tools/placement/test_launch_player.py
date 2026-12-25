@@ -56,19 +56,20 @@ class PlayerLaunchTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, 'low memory'):
                     launcher.launch(root,'menu')
                 spawn.assert_not_called()
-            for mode in ('menu','capital','check'):
+            for mode in ('menu','review','capital','check'):
                 with patch.object(launcher, 'guarded_job', return_value=(unittest.mock.MagicMock(), 1)), \
                      patch.object(launcher.subprocess, 'Popen') as spawn:
                     spawn.return_value.__enter__.return_value.wait.return_value=0
                     self.assertEqual(launcher.launch(root,mode),0)
                     args=spawn.call_args.args[0]
+                    self.assertEqual('-SimReview' in args, mode == 'review')
                     self.assertIn('-SimLocalScenery',args)
                     self.assertEqual(launcher.startup_settings() in args, mode != 'check')
                     for switch in ['-binnedmalloc2', '-NoPython', '-EnablePlugins=GameFeatures']:
                         self.assertEqual(switch in args, mode != 'check')
                     self.assertNotIn('-SimPannoniaLegacy',args)
                     self.assertEqual('-nullrhi' in args, mode=='check')
-                    self.assertEqual(any('dynamic_campaign_test' in a for a in args),mode!='menu')
+                    self.assertEqual(any('dynamic_campaign_test' in a for a in args),mode in ('check','capital'))
                     self.assertEqual(any('SimSeat=driver' in a for a in args),mode=='check')
 
 

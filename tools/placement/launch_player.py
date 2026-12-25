@@ -125,6 +125,8 @@ def launch(root, mode):
         if not path.is_file():
             raise FileNotFoundError(path)
     args = [str(exe), str(project)]
+    if mode == 'review':
+        args.extend(['/Game/Maps/OsaPractice?SimMenu', '-SimReview'])
     if mode == 'capital':
         args.extend(['/Game/Maps/KesmarkRange', '-SimScenario=scenarios/dynamic_campaign_test.json'])
     if test:
@@ -157,7 +159,7 @@ def launch(root, mode):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=['menu', 'capital', 'check'], default='menu', nargs='?')
+    parser.add_argument('mode', choices=['menu', 'review', 'capital', 'check'], default='menu', nargs='?')
     try:
         sys.exit(launch(Path(__file__).resolve().parent, parser.parse_args().mode))
     except (OSError, RuntimeError) as exc:

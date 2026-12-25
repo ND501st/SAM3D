@@ -13,7 +13,11 @@ import wave
 
 if __package__:
     from .fleet import fleet_files
+    from tools.check_player_build import play_art
 else:
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from check_player_build import play_art
     from fleet import fleet_files
 
 LEVEL = '/Game/Maps/KesmarkRange'
@@ -37,6 +41,20 @@ def write(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
 
 
+def theatre_map(data, theatre):
+    seen = set()
+    while True:
+        theatre = theatre.resolve()
+        require(theatre.is_relative_to(data.resolve()) and theatre not in seen,
+                'Invalid theatre inheritance '+str(theatre))
+        seen.add(theatre)
+        doc = read(theatre)
+        if 'place_map' in doc:
+            return doc['place_map']
+        require(doc.get('extends'), 'No country map in '+str(theatre))
+        theatre = theatre.parent/doc['extends']
+
+
 def check_data(data):
     for district in DISTRICTS:
         doc = read(data/'maps'/(district + '.json'))
@@ -57,7 +75,7 @@ def check_data(data):
         require(len(maps) == 1, 'Campaign pair uses different maps')
         used.update(maps)
     require(used == {'maps/'+key+'.json' for key in DISTRICTS}, 'Missing campaign district')
-    require(read(theatre)['place_map'] == COUNTRY, 'Campaign country mismatch')
+    require(theatre_map(data, theatre) == COUNTRY, 'Campaign country mismatch')
     for take in ['crack', 'snap', 'peal', 'roll', 'rumble', 'rain', 'canopy']:
         with wave.open(str(data/'weather/recordings'/(take+'.wav'))) as wav:
             require(wav.getparams()[:3] == (1, 2, 24000), take + ' audio format')
@@ -109,6 +127,8 @@ def copy_asset(src, dst, kind):
     with src.open('rb') as f:
         head = f.read(48)
     require(len(head) == 48 and not head.startswith(b'version https://git-lfs'), str(src))
+    if kind == 'mesh':
+        require(head[:4] == b'PNM2', 'Invalid scenery mesh '+str(src))
     if kind == 'package':
         require(head[:4] == bytes.fromhex('c1832a9e'), 'Invalid Unreal package '+str(src))
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -137,7 +157,30 @@ def verify(output, installed):
         file = (output/name).resolve()
         require(file.is_relative_to(output), 'Invalid manifest path')
         require(hashlib.sha256(file.read_bytes()).hexdigest() == digest, 'Changed '+name)
+    for family, count in [('B', 100), ('P', 200)]:
+        for i in range(1, count+1):
+            key = f'build/placement/runtime/{family}{i:03}.mesh'
+            require(key in manifest['sha256'], 'Missing scenery mesh '+key)
+    for district in (*DISTRICTS, 'kesmark_range-wet'):
+        key = f'build/placement/{district}/assignments.txt'
+        require(key in manifest['sha256'], 'Missing district plan '+key)
+        inputs = [COUNTRY, BASE, 'maps/'+district.removesuffix('-wet')+'.json',
+                  'scenery/recipes/pannonia/assets.csv', 'scenery/recipes/pannonia/profiles.json']
+        for name in inputs:
+            require((output/key).stat().st_mtime_ns >= (output/'data'/name).stat().st_mtime_ns,
+                    'Stale plan '+key+' predates '+name)
+        with (output/key).open(encoding='utf8') as plan:
+            require(plan.readline().split()[:2] == ['PANNONIA4', district.removesuffix('-wet')], 'Wrong district '+key)
+            buildings = props = finished = False
+            for line in plan:
+                buildings |= line.startswith('M B')
+                props |= line.startswith('M P')
+                finished = line.strip() == 'END'
+            require(buildings and props and finished, 'Incomplete placement plan '+key)
     if installed:
+        report = play_art(installed)
+        require(not report['issues'], 'Incomplete player art: '+', '.join(report['issues']))
+        print('Verified', report['checked'], 'aircraft, paint, crew and ground packages')
         # Third-party ground arrays stay in the local installation. Do not redistribute them.
         for name in ('TA_GroundNormal', 'TA_GroundAlbedo', 'TA_GroundOrm'):
             asset = installed/CONTENT/'ThirdParty/Ground'/(name+'.uasset')
@@ -161,15 +204,44 @@ def verify(output, installed):
     print('Verified', len(manifest['sha256']), 'files,', sum(counts.values()), 'mapped menu entries')
 
 
-def stage(source, assets, output):
+def install(output, player):
+    """Add a verified overlay to a fresh runtime, refusing to overwrite differing files."""
+    require((player/CONTENT.parent/'SAM3D.uproject').is_file(), 'Missing Unreal project')
+    require(not (player/'data').exists(), 'Use a fresh player folder without a data directory')
+    verify(output, player)
+    names = list(read(output/'pannonia-stage.json')['sha256']) + ['pannonia-stage.json']
+    pending = []
+    for name in names:
+        target = player/name
+        require(target.resolve().is_relative_to(player), 'Invalid player path '+name)
+        if target.exists():
+            require(target.is_file() and (output/name).read_bytes() == target.read_bytes(),
+                    'Conflicting player asset '+name)
+        else:
+            pending.append(name)
+    # Copy plan files last so Unreal never rejects them as older than their inputs.
+    for name in sorted(pending, key=lambda n: n.endswith('assignments.txt')):
+        target = player/name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with (output/name).open('rb') as src, target.open('xb') as dst:
+            shutil.copyfileobj(src, dst)
+    verify(player, player)
+
+
+def stage(source, assets, output, plans=None):
+    # Mesh exports can be reused when map inputs have changed. District plans cannot.
+    plans = plans or assets
     require(not output.exists(), 'Choose a new output directory')
-    for folder in (source/'data', assets/CONTENT, assets/'build/placement'):
+    for folder in (source/'data', assets/CONTENT, assets/'build/placement', plans/'build/placement'):
         require(not output.is_relative_to(folder), 'Output overlaps input')
     check_data(source/'data')
     inputs = ['maps/pannonia.json', 'scenery/recipes/pannonia/assets.csv',
               'scenery/recipes/pannonia/profiles.json'] + ['maps/'+d+'.json' for d in DISTRICTS]
     for key in inputs:
-        require((assets/'data'/key).read_text(encoding='utf8') ==
+        if key.startswith('scenery/'):
+            require((assets/'data'/key).read_text(encoding='utf8') ==
+                    (source/'data'/key).read_text(encoding='utf8'), 'Mismatched assets '+key)
+        require((plans/'data'/key).read_text(encoding='utf8') ==
                 (source/'data'/key).read_text(encoding='utf8'), 'Mismatched input '+key)
     output.mkdir(parents=True)
     shutil.copytree(source/'data', output/'data')
@@ -193,16 +265,16 @@ def stage(source, assets, output):
             copy_asset(assets/path, output/path, 'mesh')
     for district in (*DISTRICTS, 'kesmark_range-wet'):
         path = cache/district/'assignments.txt'
-        with (assets/path).open(encoding='utf8') as plan:
+        with (plans/path).open(encoding='utf8') as plan:
             require(plan.readline().split()[:2] == ['PANNONIA4', district.removesuffix('-wet')],
                     'Wrong plan '+district)
         # Match the runtime freshness check and put the caches down last.
         for key in inputs:
-            if key.startswith('maps/kesmark_') and key not in (BASE, 'maps/'+district+'.json'):
+            if key.startswith('maps/kesmark_') and key not in (BASE, 'maps/'+district.removesuffix('-wet')+'.json'):
                 continue
-            require((assets/path).stat().st_mtime_ns >= (assets/'data'/key).stat().st_mtime_ns,
+            require((plans/path).stat().st_mtime_ns >= (plans/'data'/key).stat().st_mtime_ns,
                     'Regenerate stale plan '+district)
-        copy_asset(assets/path, output/path, 'plan')
+        copy_asset(plans/path, output/path, 'plan')
     hashes = {f.relative_to(output).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest()
               for f in sorted(output.rglob('*')) if f.is_file()}
     write(output/'pannonia-stage.json', dict(menu=counts, converted=converted, sha256=hashes))
@@ -213,10 +285,17 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument('--assets', type=Path, default=Path(__file__).resolve().parents[2])
+    parser.add_argument('--plans', type=Path, help='Checkout with current data and rebuilt district assignments')
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--verify', action='store_true', help='Check an existing overlay without copying')
-    parser.add_argument('--installed', type=Path, help='Verify locally installed map and ground arrays')
+    parser.add_argument('--installed', type=Path, help='Verify installed flight, crew, map and ground packages')
+    parser.add_argument('--install', type=Path, help='Also install into a new player with Unreal content and no data directory')
     args = parser.parse_args()
+    if args.install and args.installed:
+        parser.error('Choose --install or --installed')
     if not args.verify:
-        stage(args.source.resolve(), args.assets.resolve(), args.output.resolve())
-    verify(args.output.resolve(), args.installed)
+        stage(args.source.resolve(), args.assets.resolve(), args.output.resolve(), args.plans.resolve() if args.plans else None)
+    if args.install:
+        install(args.output.resolve(), args.install.resolve())
+    else:
+        verify(args.output.resolve(), args.installed)

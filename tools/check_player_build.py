@@ -79,7 +79,9 @@ def installation(root):
 def play_art(root):
     """Check the imported flight, character and terrain packages in this checkout."""
     content = root / "unreal/SAM3D/Content"
-    models = load(root / "tools/sketchfab/models.json")["models"]
+    registry = root / "tools/sketchfab/models.json"
+    # A staged player only contains runtime files. Use this checkout's register there.
+    models = load(registry if registry.is_file() else ROOT / "tools/sketchfab/models.json")["models"]
     packages = [f"ThirdParty/Sketchfab/{m['id']}/{m['mesh_name']}" for m in models if m.get("models")]
     issues = [] if packages else ["No aircraft entries"]
     packages.extend(["ThirdParty/Ground/MI_SimGround", "SAM3D/Vehicles/M_FlightPaint"])

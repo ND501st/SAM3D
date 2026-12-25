@@ -1,6 +1,49 @@
 # Pannonia play build
 
-This integration combines the local play revision `a0e01db` and the complete Pannonia environment from `cdc50b4`. The country and four districts share terrain, settlement, vegetation, water, civil lighting and weather systems. Keep the two parent revisions available for comparison.
+Start from `main` for the player, environment and [campaign review](../campaign/14_REVIEW.md). The country and four districts share terrain, settlement, vegetation, water, civil lighting and weather systems.
+
+## Build and launch from main
+
+Use a fresh runtime folder with the same directory layout as the repository. Build
+`SAM3DEditor` for UE 5.8 with this revision's `simcore/include` and
+`unreal/SAM3D` source, config, fonts, project file and LFS content. Include
+`art/crew_voices`. Keep local licensed packages under the player's
+`unreal/SAM3D/Content/ThirdParty`. See [local imports](ASSETS.md) and
+[flight art checks](../agents/notes/play-art.md).
+
+An editor build alone can load the practice map while missing the detailed
+buildings or aircraft. Generate [district plans and scenery](PANNONIA_RUNTIME.md#regenerate)
+and [fleet exports](GROUND_FLEET.md) before staging. In the example below,
+`$assets` is a checkout or installed player with matching mesh exports and
+materials. The current checkout provides the freshly generated plans and data.
+Use the same revision for all inputs on a fresh build.
+
+```powershell
+python -B tools/placement/prepare_play.py --assets $assets --plans . --output out/player-overlay --install $player
+python -B tools/check_player_build.py --installed --root $player
+python -B tools/placement/prepare_play.py --verify --output $player --installed $player
+```
+
+The installer requires an empty data destination and refuses conflicting files.
+Verification checks the staged hashes, fleet, five plans, map, terrain, crew and
+aircraft. An LFS pointer cannot substitute for a package. Rebuild district plans
+after map or recipe changes. Keep saves and review recordings outside disposable
+build directories.
+
+Set `UE_ROOT` to the local Unreal installation and run one of these from the
+player folder with 64-bit Python.
+
+| Command | Opens |
+| --- | --- |
+| `python -B launch_player.py menu` | Regular menu |
+| `python -B launch_player.py review` | Menu with campaign review recording enabled |
+| `python -B launch_player.py capital` | Capital scenery check |
+| `python -B launch_player.py check` | Unattended map load with a local log |
+
+The [offline viewer](../campaign/14_REVIEW.md#start-here) opens recordings separately.
+For an aircraft failure run `tools/ue_check_flight_art.py` against the player project
+to test the imports in Unreal. For buildings, check the game log for
+`Pannonia:` and verify the plan, replacement hosts and instance counts.
 
 ## Player data
 
@@ -10,7 +53,7 @@ The source catalogue explicitly selects the Kesmark level for the three addition
 | --- | ---: | ---: |
 | Lessons | 11 | 11 |
 | Missions | 17 | 17 |
-| Drills | 14 | 14 |
+| Drills | 15 | 15 |
 | Theatre examples | 7 | 7 |
 | Test range | 2 | 4 |
 | Historical and other ranges | 0 | 7 |
