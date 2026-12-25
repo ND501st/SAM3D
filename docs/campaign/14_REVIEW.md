@@ -1,6 +1,19 @@
 # Pannonia campaign review
 
-Choose **Ground** in objective view for [formation movement](../fronts/GROUND_MANOEUVRE.md).
+Choose **Objective truth → Ground** for [formation movement](../fronts/GROUND_MANOEUVRE.md).
+**All ground units** starts on. Both armies stay on the map during playback,
+scrubbing and zooming. At wide zoom each vehicle becomes a small dot at its
+recorded position. The counter covers vehicles in the viewport. Click a
+crowded spot to choose a unit, or zoom in to separate nearby positions.
+**Fit all** stops following and frames the full ground campaign for the recording.
+**Layers** filters sides, categories and wrecks. Clear **All ground units**
+to restore grouping. The viewer remembers this choice when local storage is
+available. **Copy view** includes the setting.
+
+Moving units interpolate between recorded samples. Equipment with only
+a site position shares its parent marker. Older recordings without vehicle
+tracks show only the units and sites they recorded.
+
 Use **Next manoeuvre** to follow a change of orders. The inspector shows the
 depth of both flanks and the centre where recorded. **Mix** combines this
 with **Air & air defence**. Restricted views use the reports available to that side.
@@ -153,8 +166,9 @@ aircraft retain their existing individual duty and assigned-leg records.
 The **Equipment & sections** layer shows the known vehicle roster where present.
 Other campaign targets use the number of aim points defined in their theatre profiles.
 Their sections represent functional capacity, including grouped vehicles and storage.
-The review draws these schematically around the parent. Select **Fit formation** for
-aircraft positions at true map scale.
+The grouped view draws these schematically around the parent. **All ground units**
+keeps site sections at their recorded coordinates when inspected. Select
+**Fit formation** for aircraft positions at true map scale.
 
 Use `tools/review/audit.py --aircraft aircraft.csv --damage damage.csv` with the recordings to export the
 individual campaign samples. Times are elapsed milliseconds from the recording origin.

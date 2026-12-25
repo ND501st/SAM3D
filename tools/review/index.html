@@ -31,6 +31,16 @@
       <button id="trackEye" hidden title="Keep observer centred">Follow</button>
       <button id="truth" title="Return to objective truth">×</button>
     </div>
+    <div id="groundOverview" hidden>
+      <div class="buttons">
+        <label title="Keep ground markers on their recorded positions at every zoom">
+          <input type="checkbox" id="groundAll" checked>All ground units
+        </label>
+        <small id="groundCount"></small>
+        <button id="groundFit" title="Fit both armies and stop following a single unit">Fit all</button>
+      </div>
+      <select id="groundStack" aria-label="Units at this point" hidden></select>
+    </div>
     <div id="flash" hidden></div>
     <div id="early" hidden>Earlier orders · Unit positions begin with the recording</div>
     <div id="sensorKey" hidden></div>
@@ -125,6 +135,7 @@
   <p>Open <b>Objective truth</b> to switch to a staff picture or find an observer. You can also select a symbol and choose <b>View from here</b>. The clock and camera stay in place. The × in the map caption returns to objective truth. Earlier recordings may have no awareness data.</p>
   <p>Staff pictures show reports available by the cursor. <b>Local contacts</b> adds individual sensors and field reports. An outline marks a recent contact change. Dimmer plots are older estimates. Select one to read the source, time and uncertainty. Choose <b>Contact changes</b> in Events for the full list. A lost contact can still be inspected from that list.</p>
   <p>Thin lines show search plots, tracking radar echoes, radar locks, optical tracks and visual sightings. Hover to read the source. Select an asset to emphasise its lines. Open <b>Layers → Sensor lines</b> to isolate a method or hide the lines. A short stroke without an endpoint gives a bearing only. The small ring marks the reported point, which can differ from the actual position. Older fixes fade. A gun pass shows the crew’s aim while firing.</p>
+  <p>In objective Ground view, All ground units keeps both armies visible at every zoom. Small dots mark individual vehicles. Fit all frames both sides. Click overlapping markers to choose a unit from the list. Equipment without its own position shares the recorded site location. Use Layers to filter sides, unit categories and wrecks.</p>
   <p>Ground reports may cover only a sector. A regiment can share reports with its formation. A vehicle with no recorded observations sees only its own state. A standalone mission has local observers and no national staff.</p>
   <p>Select an air defence for its equipment, nominal search (blue dashes) and engagement (amber) circles. Formation positions are estimated from recorded routes. Older recordings and aggregate sections use schematic spacing. <b>Fit ranges</b> shows the full extent. Select an aircraft to see opposing ranges as it crosses them. A circle alone cannot establish detection. The inspector lists recorded contacts, ground sightings, reports and defensive actions. Change these overlays in Layers.</p>
   <p>Missile paths show the portions flown by the cursor. Solid paths use recorded positions. Short dashes mark estimates between timed endpoints. Longer dashes show a campaign engagement with no simulated flight time. Click a path for its source and time. Use <b>Fit path</b> or <b>Replay at 1×</b> for a timed flight. Choose individual types under <b>Layers → Missile paths</b>.</p>

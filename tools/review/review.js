@@ -200,12 +200,23 @@ const eventLayers={
   signals:[...signals]
 };
 const topic=k=>!views.size||views.has(k);
+const positionKey='sam3d.review.groundAll';
+try{$('groundAll').checked=localStorage.getItem(positionKey)!=='off'}catch{}
+const groundOverview=()=>!!log&&views.has('ground')&&!knownView();
+const exactGround=()=>groundOverview()&&$('groundAll').checked;
+const onGround=o=>mapLayers.ground.includes(o.layer)||o.layer==='equipment'||o.layer==='freight';
+$('groundAll').onchange=()=>{
+  try{localStorage.setItem(positionKey,$('groundAll').checked?'on':'off')}catch{}
+  paintViews();refresh();
+};
+$('groundFit').onclick=fitMap;
 function visible(o){
   if(!o)return true;
   if(o.plot&&o.states[0]?.[11]?.[19]==='rwr'&&views.has('air'))return isOn('sense/rwr');
   if(o.path&&!isOn('path/'+o.path.family))return false;
   if(!isOn(o.side)||!isOn(o.layer))return false;
   if(o.layer==='equipment'&&o.parent&&o.parent!==o.id)return visible(log.objects.get(o.parent));
+  if(o.layer==='freight'&&exactGround())return true;
   if(!views.size||[...views].some(k=>mapLayers[k].includes(o.layer)))return true;
   if(views.has('air')&&o.layer==='vehicles'&&(o.ranges||o.id.includes('/launcher/')||o.id.endsWith('/post')||
      recording.observers.get(o.id)?.sensor))return true;
@@ -354,6 +365,13 @@ function paintViews(){
     for(const e of log.changes)if(e.visualRole)roles.add(e.visualRole);
     options('ownRole',[['all','All flights'],...[...roles].sort().map(k=>[k,k])],'all');
   }
+  $('groundOverview').hidden=!groundOverview();
+  if(!groundOverview()){
+    $('groundCount').textContent='';
+    $('groundStack').replaceChildren();
+  }
+  $('groundCount').hidden=!exactGround();
+  $('groundStack').hidden=true;
   const groundOnly=views.size===1&&views.has('ground');
   $('groundControls').hidden=!groundOnly||knownView()||!log?.movements?.length;
   $('ownControls').hidden=groundOnly||!log||knownView()||!ownFlightEvents().length;
@@ -374,6 +392,7 @@ document.querySelectorAll('[data-view]').forEach(b=>b.onclick=e=>{
     if(views.has(v))views.delete(v);else views.add(v);
   }
   paintViews();
+  if(v==='ground'&&!combine&&exactGround())fitMap();
   if(tab==='inspect'&&selected&&visible(log.objects.get(selected)))refresh();
   else setTab('events');
 });
@@ -519,6 +538,7 @@ function filterPanel(){
 }
 async function loadRecording(i){
   const ticket=++version;
+  const groundChapter=groundOverview()&&views.size===1;
   direction=1;
   pause();
   $('intro').hidden=false;$('intro').textContent='Reading recording…';
@@ -710,7 +730,7 @@ async function loadRecording(i){
       }
     }
     if(library[i][1].file){
-      views.clear();views.add('air');paintViews();selected='';focusEvent=null;follow=false;pinAsset('');fitMap();
+      views.clear();views.add(groundChapter?'ground':'air');paintViews();selected='';focusEvent=null;follow=false;pinAsset('');fitMap();
       span=log.end-log.m[6];left=log.m[6];$('window').value=String(span);$('speed').value='60';
       setTab('events');seek(log.m[6],true);
       $('meta').textContent=library[i][0]+' / Seed '+log.m[3]+' / 7 days';
@@ -729,6 +749,7 @@ async function loadRecording(i){
       const change=log.front.find(f=>f[1]>=advance[1]&&f[1]>log.front[0][1]);
       if(change)seek(Math.min(log.end,change[1]+H/2),true);
     }
+    if(exactGround())fitMap();
     if(armDemo){
       inspectWeapon(armDemo);seek(Math.round(armDemo.start+.8*(armDemo.stop-armDemo.start)));
     }
@@ -1218,6 +1239,27 @@ function canvas(id){
 function fitMap(){
   if(!log)return;
   const scene=log.scene;
+  if(exactGround()){
+    let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+    for(const o of log.objects.values()){
+      if(!onGround(o)||!visible(o))continue;
+      // Use one frame for the full recording so units moving at the edge
+      // remain in view on playback. Only current samples are actually drawn.
+      for(const s of o.states){
+        if(s[1]>log.end||s[3]==null||inactive(s)||isDead(s)&&!isOn('lost'))continue;
+        minX=Math.min(minX,s[3]);maxX=Math.max(maxX,s[3]);
+        minY=Math.min(minY,s[4]);maxY=Math.max(maxY,s[4]);
+      }
+    }
+    if(minX<=maxX){
+      const w=map.clientWidth,h=map.clientHeight;
+      const top=Math.min(h*.3,$('groundOverview').offsetTop+58),bottom=Math.min(94,h*.22);
+      const side=Math.min(w*.14,65);
+      z=fitZoom=Math.min((w-side*2)/Math.max(1000,maxX-minX),(h-top-bottom)/Math.max(1000,maxY-minY));
+      cx=(minX+maxX)/2;cy=(minY+maxY)/2+(top-bottom)/(2*z);
+      follow=false;followEye=false;current=null;details();drawMap();return;
+    }
+  }
   let west=-183000,east=146000,south=-180000,north=145000;
   // Fit only stations that exist in the selected picture.
   if(!scene)for(const o of log.objects.values()){
@@ -1531,7 +1573,9 @@ function drawMap(){
   baseMap(c,w,h,X,Y);
   navigationMap(c,X,Y);
   $('early').hidden=now>=log.m[6]||knownView();
-  const zoom=z/fitZoom, dense=zoom>4||!isOn('group');
+  const zoom=z/fitZoom, dense=zoom>4||!isOn('group'), exact=exactGround();
+  let vehicleCount=0;
+  $('groundStack').hidden=true;
   // The post and battery can each expose a tactical copy of a roster tail.
   // Keep their sensor/event IDs, but draw only one marker in objective truth.
   const roster=new Set();
@@ -1580,7 +1624,7 @@ function drawMap(){
     }))splitFlights.add(flight.id);
   }
   for(const o of log.objects.values()){
-    if(o.id.startsWith('gv/')&&isOn('group')&&zoom<12&&o.id!==selected&&o.id!==pinned&&
+    if(!exact&&o.id.startsWith('gv/')&&isOn('group')&&zoom<12&&o.id!==selected&&o.id!==pinned&&
        o.parent!==selected&&log.objects.get(o.parent)?.parent!==selected)continue;
     if(!visible(o)||o.id==='stores')continue;
     if(o.layer==='localAir'&&o.side==='own'&&o.id!==selected&&o.id!==pinned&&
@@ -1601,30 +1645,45 @@ function drawMap(){
        (chosen||formation?.slot&&formation.parent===o.id))continue;
     const part=o.layer==='equipment';
     const expanded=part&&(selected===o.parent||log.objects.get(selected)?.parent===o.parent||perspective===o.parent);
-    if(part&&!chosen&&!expanded&&(!dense||o.role==='section')&&o.id!==pinned)continue;
+    const fixed=exact&&onGround(o);
+    if(part&&!chosen&&!expanded&&(!dense||o.role==='section')&&o.id!==pinned&&(!fixed||o.role==='section'))continue;
     let x=X(s[3]),y=Y(s[4]);
     if(x< -110||y< -110||x>w+110||y>h+110)continue;
     const k=o.layer;
+    if(fixed&&k==='vehicles'&&x>=0&&y>=0&&x<w&&y<h)vehicleCount++;
+    if(fixed&&!chosen&&o.id!==pinned&&zoom<45&&
+       (k==='vehicles'||k==='equipment'||k==='freight'||k==='regiments'&&zoom<4)){
+      // At theatre scale the marker shrinks. Its centre never moves.
+      const size=k==='regiments'?5:k==='freight'?3:zoom<6?2:3;
+      c.fillStyle=isDead(s)?'#a78980':color(o);
+      c.fillRect(x-size/2,y-size/2,size,size);
+      hits.push({x,y,o,s});
+      continue;
+    }
     const atBase=k==='fleet'&&['Ready','Servicing','Lost','Recovery','Ferry'].includes(s[6])&&s[9]&&sample(log.objects.get(s[9]))?.[3]===s[3]&&sample(log.objects.get(s[9]))?.[4]===s[4];
     if(atBase&&!isDead(s))parked.set(s[9],1+(parked.get(s[9])||0));
-    if(o.id!==perspective&&!chosen&&!dense&&(atBase&&isOn('fields')&&log.objects.has(s[9])||k==='regiments'&&isOn('formations')&&!knownView()))continue;
-    if(o.id!==perspective&&!chosen&&k==='freight'&&!views.has('logistics')&&!dense&&s[6]==='Loading')continue;
+    if(!fixed&&o.id!==perspective&&!chosen&&!dense&&(atBase&&isOn('fields')&&log.objects.has(s[9])||k==='regiments'&&isOn('formations')&&!knownView()))continue;
+    if(!fixed&&o.id!==perspective&&!chosen&&k==='freight'&&!views.has('logistics')&&!dense&&s[6]==='Loading')continue;
     const cell=Math.round(x/10)+'/'+Math.round(y/10), n=placements.get(cell)||0;
     if(!chosen&&o.plot&&k==='freight'&&!dense){
       if(freightGroups.has(cell)){freightGroups.get(cell).count++;continue}
       freightGroups.set(cell,{count:1});
     }
     placements.set(cell,n+1);
-    if(part){
+    if(!fixed&&part){
       const pos=arrangeEquipment(o,s,x,y,c);
       if(pos)[x,y]=pos;
-    }else if(!chosen&&!o.slot&&(dense&&(n||atBase)||o.plot&&n)){
+    }else if(!exact&&!chosen&&!o.slot&&(dense&&(n||atBase)||o.plot&&n)){
       const a=n*2.4,r=Math.sqrt(n+1)*13;
       x+=r*Math.cos(a);y+=r*Math.sin(a);
       c.strokeStyle='#91abba47';c.lineWidth=1;c.beginPath();c.moveTo(X(s[3]),Y(s[4]));c.lineTo(x,y);c.stroke();
     }
     const priority=chosen?20:expandedFlight?17:o.id===perspective||o.id===pinned?18:expanded?15:['air','missiles','localAir'].includes(k)?9:k==='fields'?8:k==='formations'?7:k==='fleet'&&!isDead(s)&&!atBase?10:k==='fleet'?6:k==='civil'?0:3;
     units.push({o,s,x,y,priority,chosen,engagedMember,cluster:k==='freight'&&!chosen?freightGroups.get(cell):null});
+  }
+  if(exact){
+    const count=vehicleCount.toLocaleString()+' vehicles in view';
+    if($('groundCount').textContent!==count)$('groundCount').textContent=count;
   }
   units.sort((a,b)=>a.priority-b.priority);
   for(const {o,s,x,y,priority,chosen,engagedMember,cluster} of units){
@@ -1743,6 +1802,23 @@ map.onwheel=e=>{e.preventDefault();if(log)scaleAt(e.offsetX,e.offsetY,Math.exp(-
 $('plus').onclick=()=>scaleAt(map.clientWidth/2,map.clientHeight/2,1.6);
 $('minus').onclick=()=>scaleAt(map.clientWidth/2,map.clientHeight/2,1/1.6);
 $('fit').onclick=fitMap;
+// A native picker lets the user reach coincident serials without
+// displacing them or changing the camera. It lives only for this frame.
+function inspectAt(hit,x,y){
+  const stack=exactGround()?hits.filter(h=>h.o&&
+    (h===hit||Math.hypot(x-h.x,y-h.y)<=6)):[];
+  inspect(hit.o.id,null,false);
+  if(stack.length<2)return;
+  const select=$('groundStack');
+  stack.sort((a,b)=>Math.hypot(x-a.x,y-a.y)-Math.hypot(x-b.x,y-b.y));
+  select.replaceChildren(new Option(stack.length+' units here · Choose unit',''));
+  for(const h of stack)select.add(new Option(caption(h.o.side)+' · '+h.o.name+' · '+h.s[6],h.o.id));
+  select.hidden=false;
+}
+$('groundStack').onchange=()=>{
+  const id=$('groundStack').value;
+  if(exactGround()&&id&&log.objects.has(id))inspect(id,null,false);
+};
 function near(x,y){
   const badge=nearRadarBadge(x,y);if(badge)return badge;
   let closest=13, pick;
@@ -1770,6 +1846,11 @@ map.onpointermove=e=>{
   map.style.cursor=hit?'pointer':'grab';
   if(!hit)return;
   tip.textContent=hit.description||(hit.signal?hit.signal[4]+'\n'+signalText(hit.signal):hit.o.name+'\n'+caption(hit.o.layer)+'  ·  '+hit.s[6]+(hit.s[5]?'  ·  '+Math.round(hit.s[5])+' m':''));
+  if(exactGround()&&hit.o){
+    const count=hits.filter(h=>h.o&&Math.hypot(x-h.x,y-h.y)<=6).length;
+    if(count>1)tip.textContent+='\n'+count+' units here · click to choose';
+    if(hit.o.layer==='equipment'&&!hit.o.positioned)tip.textContent+='\nRecorded site location';
+  }
   if(hit.cluster?.count>1)tip.textContent+='\n'+hit.cluster.count+' transport reports here · zoom in to separate';
   tip.style.left=clamp(x+14,5,map.clientWidth-tip.offsetWidth-4)+'px';
   tip.style.top=clamp(y+14,5,map.clientHeight-tip.offsetHeight-4)+'px';
@@ -1778,7 +1859,7 @@ map.onpointerleave=()=>{$('tip').hidden=true;$('pointer').textContent=''};
 map.onpointerup=e=>{
   const hit=near(e.offsetX,e.offsetY);
   if(drag&&!drag.moved&&hit){
-    if(hit.p)inspectWeapon(hit.p);else if(hit.signal)showEvent(hit.signal);else inspect(hit.o.id,null,false);
+    if(hit.p)inspectWeapon(hit.p);else if(hit.signal)showEvent(hit.signal);else inspectAt(hit,e.offsetX,e.offsetY);
   }
   drag=null;
 };

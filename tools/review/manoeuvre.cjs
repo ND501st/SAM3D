@@ -11,6 +11,69 @@ const assert=require('node:assert/strict');
     page.on('pageerror',e=>errors.push(e.message));
     await page.goto(pathToFileURL(process.argv[2]).href,{timeout:120000});
     await page.waitForFunction(()=>$('intro').hidden&&log.index===0,null,{timeout:180000});
+    const overview=await page.evaluate(async()=>{
+      document.querySelector('[data-view="ground"]').click();
+      if(!exactGround()||$('groundOverview').hidden||follow)throw Error('Expected objective overview');
+      function checkMap(full){
+        const byId=new Map(hits.filter(h=>h.o).map(h=>[h.o.id,h]));
+        const w=map.clientWidth,h=map.clientHeight;
+        let total=0;
+        for(const o of log.objects.values()){
+          if(!onGround(o)||o.role==='section'||!visible(o))continue;
+          const s=sample(o);
+          if(s?.[3]==null||inactive(s)||isDead(s)&&!isOn('lost'))continue;
+          const x=w/2+(s[3]-cx)*z,y=h/2-(s[4]-cy)*z;
+          if(x<0||x>w||y<0||y>h){
+            if(full)throw Error('Fit excluded '+o.id);
+            continue;
+          }
+          const marker=byId.get(o.id);
+          if(!marker||Math.hypot(marker.x-x,marker.y-y)>.001)throw Error('Hidden or misplaced '+o.id);
+          if(o.layer==='vehicles')total++;
+        }
+        if(!total||!$('groundCount').textContent.startsWith(total.toLocaleString()+' '))throw Error('Vehicle count '+total);
+        return total;
+      }
+      seek(6.5*H,true);$('groundFit').click();
+      const start=checkMap(true);
+      for(const t of [log.m[6],12*H,log.end,6.5*H]){
+        seek(t,true);checkMap(true);
+      }
+      const h=hits.find(t=>t.o?.id.startsWith('gv/enemy/')&&t.s[10]===2);
+      if(start<1000||!h)throw Error('No moving opposing serials');
+      inspectAt(h,h.x,h.y);
+      const stack=$('groundStack');
+      if(stack.hidden||stack.options.length<3)throw Error('Missing stacked unit picker');
+      const other=[...stack.options].find(o=>o.value&&o.value!==h.o.id);
+      stack.value=other.value;stack.dispatchEvent(new Event('change'));
+      if(selected!==other.value||follow)throw Error('Picker lost selection or moved the camera');
+      checkMap(true);
+      const before=sample(h.o);
+      seek(6.75*H,true);
+      checkMap(true);
+      if(Math.hypot(before[3]-sample(h.o)[3],before[4]-sample(h.o)[4])<.001)throw Error('Vehicle froze');
+      scaleAt(h.x,h.y,14);checkMap(false);
+      disabled.add('group');drawMap();checkMap(false);disabled.delete('group');
+      $('groundFit').click();
+      const code=viewCode();
+      $('groundAll').click();
+      if(exactGround()||!$('groundCount').hidden)throw Error('Could not return to grouped view');
+      await restoreCode(code);
+      if(!exactGround())throw Error('View code lost placement preference');
+      $('groundAll').click();$('groundAll').click();
+      disabled.add('enemy');drawMap();
+      if(hits.some(hit=>hit.o?.side==='enemy'))throw Error('Ignored side filter');
+      disabled.delete('enemy');
+      views.add('air');paintViews();drawMap();checkMap(true);
+      if(hits.some(h=>h.o&&Math.hypot(h.x-map.clientWidth/2-(h.s[3]-cx)*z,
+         h.y-map.clientHeight/2+(h.s[4]-cy)*z)>.001))throw Error('Shifted a marker in mixed view');
+      changeView('own');
+      if(exactGround()||!$('groundOverview').hidden||hits.some(hit=>hit.o?.id.startsWith('gv/enemy/')))
+        throw Error('Roster visible in restricted view');
+      changeView('');views.delete('air');paintViews();$('groundFit').click();
+      return {start,after:checkMap(true)};
+    });
+    console.log(overview);
     const result=await page.evaluate(()=>{
       const requireThat=(ok,message)=>{if(!ok)throw Error(message)};
       views.clear();views.add('ground');paintViews();
@@ -77,6 +140,7 @@ const assert=require('node:assert/strict');
       await page.selectOption('#runs',String(index));
       await page.waitForFunction(i=>$('intro').hidden&&log.index===i,index,{timeout:180000});
       const reversal=await page.evaluate(()=>{
+        if(!exactGround()||$('groundOverview').hidden||follow)throw Error('Overview lost on recording switch');
         const counter=log.movements.find(e=>e[4]==='Counterattack');
         if(!counter||counter[1]!==now||counter[3]!==selected)throw Error('Missed counterattack');
         const retreat=log.movements.find(e=>e[4]==='Falling back'&&e[1]===counter[1]);

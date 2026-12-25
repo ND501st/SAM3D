@@ -30,6 +30,7 @@ function viewCode(){
     eastNorthAgl:position,
     run:library[recording.index][0],clock:clock(now,false,true),asset:selected,name:codeLabel(selected),
     pin:pinned,other:codeLabel(pinned),pov:perspective,field:$('field').checked,
+    groundMode:groundOverview()?($('groundAll').checked?'exact':'grouped'):undefined,
     map:[cx,cy,z,fitZoom],follow,followEye,window:[left,span],tab,scope:$('scope').value,
     query:$('search').value,cause,event,views:[...views],off:[...disabled],height:rangeHeight,
     hide:$('sidebar').hidden,speed:$('speed').value,direction,mix:$('mix').checked
@@ -101,6 +102,7 @@ async function restoreCode(input){
   direction=v.direction===-1?-1:1;showPlayback();
   rangeHeight=['low','high'].includes(v.height)?v.height:'auto';
   views.clear();for(const k of v.views||[])views.add(k);
+  if(v.groundMode)$('groundAll').checked=v.groundMode==='exact';
   disabled=new Set(v.off||[]);paintViews();filterPanel();
   selected=v.asset||'';pinAsset(v.pin||'');
   if(v.event){

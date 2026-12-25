@@ -95,6 +95,16 @@ dialog h2{margin-top:0}
 #flash button:hover{border-color:#ab92f0}
 @media(max-width:1050px){#key{bottom:45px;font-size:10px}#views button{padding:6px 7px;font-size:12px}}
 @media(max-width:655px){#views{left:55px;max-width:calc(100% - 65px)}#layers{display:block}#workspace:has(+ aside:not([hidden])) #layers{display:none}#workspace:has(+ aside[hidden]) #views{left:8px;max-width:calc(100% - 160px)}}
+#groundOverview{left:16px;top:60px;max-width:calc(100% - 32px);font-size:12px}
+#groundOverview .buttons{background:#202124ed;border:1px solid #45474a;border-radius:7px;padding:3px 4px 3px 10px;gap:12px;width:max-content}
+#groundOverview label{display:flex;align-items:center;gap:7px;cursor:pointer;font-weight:600}
+#groundOverview input{margin:0;accent-color:var(--mint)}
+#groundOverview small{font-variant-numeric:tabular-nums}
+#groundFit{padding:5px 9px;font-size:12px;color:var(--mint)}
+#groundStack{display:block;margin-top:5px;max-width:min(375px,100%);background:#202124}
+#groundOverview:not([hidden])~#early{top:110px}
+@media(max-width:1080px){#groundOverview{left:8px;top:103px}}
+@media(max-width:720px){#groundCount{display:none}#groundOverview{top:147px}}
 #early{top:72px;left:16px;border-radius:6px;background:#2a2b2eeb;color:#cccfd2;padding:7px 12px;font-size:12px;pointer-events:none}
 
 #perspective{display:flex;align-items:center;gap:8px;max-width:min(25vw,320px)}

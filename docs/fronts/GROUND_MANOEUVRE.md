@@ -14,8 +14,14 @@ individual vehicles in the viewport, including those outside the local scene.
 At level 1 the live map only shows friendlies. The crew's **M** map, staff
 reports and pilot observations retain their own sources, delays and errors.
 
-In objective Campaign Review select **Ground**. **Next manoeuvre** advances
-to a formation changing orders. Pick a movement type to narrow the list.
+In objective Campaign Review select **Ground**. Leave **All ground units**
+on to keep both armies and their individual vehicles visible at every zoom.
+Click a cluster to pick a unit without moving the camera. **Fit all** frames
+both armies again. The viewer interpolates movement between recorded points
+and keeps equipment at the site when only the site location is known.
+
+**Next manoeuvre** advances to a formation changing orders.
+Pick a movement type to narrow the list.
 Inspect the formation to follow it, see its readiness and compare the centre
 with the two flanks. A is toward lower station numbers along the original
 border and B toward higher ones. Each chart shares a scale within that axis.

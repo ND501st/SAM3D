@@ -21,6 +21,11 @@ before this revision retain their recorded coordinates.
 
 ### Ground warfare · 26 December 2026
 
+[Campaign Review](campaign/14_REVIEW.md) opens Ground with **All ground units**
+enabled in objective view. Keep marker centres at recorded map coordinates.
+Run `node tools/review/manoeuvre.cjs` with the bundled ground warfare and
+counterattack HTML to check positions, overlap selection and report limits.
+
 [Formation movement](fronts/GROUND_MANOEUVRE.md) ties the simcore vehicle
 pool to the ground front, local placements, aircraft sightings, F10 and
 objective review. New deployments use the saved ground_manoeuvre switch.
