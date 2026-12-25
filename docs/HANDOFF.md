@@ -1,5 +1,26 @@
 # SAM3D — Handoff for the next AI model
 
+## Main integration · 26 December 2026
+
+Start with the [project index](../README.md#start-here). Use the same revision for
+the editor, simcore headers, source data, staging and review tools. The
+[player guide](scenery/PANNONIA_PLAY.md#build-and-launch-from-main) explains the
+local dependencies. Check installation in the folder Unreal actually launches.
+
+This line includes the December play, logistics, sortie, pilot identification and
+review work. The [campaign index](campaign/README.md) separates current systems
+from proposals. The [offline viewer](campaign/14_REVIEW.md) supports campaign
+week chapters and audits gzip archives including friendly encounters. Recordings
+and locally licensed imports stay outside the repository.
+
+The district layout now follows the revised Bory airfield anchor. Nine country
+anchors failed the open-ground test after the scenery changes. Each moved to
+the nearest valid point on a 100 m grid, using the country map's rivers, woods
+and settlement radii. Regenerate all five district plans. Recordings made
+before this revision retain their recorded coordinates.
+
+### Earlier handoffs
+
 [Air stations and delivery results](campaign/32_AIR_STATIONS.md) covers border patrols, support aircraft, recovery, threat decisions and per-aircraft delivery review.
 
 [Individual sortie stores](campaign/31_INDIVIDUAL_STORES.md) documents the Hunter patrol and mixed delivery distinction, member-level inventory and reassessment in the campaign, and the recording and browser checks.

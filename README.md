@@ -8,9 +8,20 @@ Teamwork with the NPC crew is the heart of it. You either serve in the crew, lea
 your NPC crewmates depend on you and you on them, or you command: first one Osa, then the whole battery. The crew's
 design is in [`docs/crew/`](docs/crew/README.md).
 
-**Status:** early foundation. A tested sim core (radar, terrain line of sight, missile flight with proportional
-navigation, aircraft, procedures and NPC crew, Tacview export), a Python prototype of the same models, and a UE5 C++
-project that runs the sim and shows the entities in 3D.
+## Start here
+
+Use `main` for the combined simulator, Pannonia environment and campaign review.
+
+| Task | Entry point |
+| --- | --- |
+| Play or verify a complete local build | [Pannonia player](docs/scenery/PANNONIA_PLAY.md#build-and-launch-from-main) |
+| Load recordings or review a campaign week | [Offline review](docs/campaign/14_REVIEW.md#start-here) |
+| Find current campaign systems and design proposals | [Campaign index](docs/campaign/README.md) |
+| Restore aircraft, buildings or vehicles | [Local art](docs/scenery/ASSETS.md) · [District generation](docs/scenery/PANNONIA_RUNTIME.md#regenerate) · [Ground fleet](docs/scenery/GROUND_FLEET.md) |
+| Build and test the code | [Unreal](unreal/README.md) · [Handoff](docs/HANDOFF.md) · [Project guide](docs/agents/PROJECT.md) |
+
+Git LFS supplies tracked art. Local imports and generated placement files require
+separate setup. Run the installed player checks before using a build for visual review.
 
 ## Quick start
 

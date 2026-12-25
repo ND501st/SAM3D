@@ -1,10 +1,25 @@
 # The battery's war: missions, objectives, and the systems around the Osa and the PU-12M
 
+## Current implementation
+
+| Area | Read first |
+| --- | --- |
+| Campaign records, playback and bookmarks | [Review](14_REVIEW.md) |
+| Supply, aircraft and individual vehicles | [Logistics](13_LOGISTICS.md) · [Friendly sorties](15_FRIENDLY_SORTIES.md) · [Ground vehicles](16_GROUND_VEHICLES.md) |
+| Flight operations | [Dispatch](17_DISPATCH.md) · [Tasking](18_AIR_TASKING.md) · [Navigation](19_NAVIGATION.md) |
+| Reports and watch desks | [Radar](20_RADAR.md) · [Batteries](21_BATTERIES.md) · [Continuous defence](22_CONTINUOUS_DEFENCE.md) · [Air command](23_AIR_COMMAND.md) |
+| Communications | [Silent intercept](24_SILENT_INTERCEPT.md) · [Fishbed](25_FISHBED.md) · [Air lines](26_AIR_LINES.md) · [Vector orders](26_VECTOR_ORDERS.md) |
+| Pilot decisions | [Handoff](27_PILOT_HANDOFF.md) · [Identity](28_AIR_IDENTITY.md) · [Signal service](29_SIGNAL_SERVICE.md) |
+| National campaigns | [Outer theatre](30_OUTER_THEATRE.md) · [Individual stores](31_INDIVIDUAL_STORES.md) · [Air stations](32_AIR_STATIONS.md) |
+| Identification history | [Pilot identification](33_PILOT_IDENTIFICATION.md) · [Track association](34_TRACK_ASSOCIATION.md) |
+| Proposals awaiting review | [Gameplay proposals](13_GAMEPLAY_PROPOSALS.md) |
+
+## Original October plan
+
 Written 22 October 2026 and reworked the same day after the project owner's review. This folder plans the game logic of
 the wider war that the Osa's and the PU-12M's crews, vehicles and battery fit into: how a mission starts, what its
 objectives are and why, what is attacked, defended, ambushed, jammed and reconnoitred around the battery and why, and
-the game systems that make it run seamlessly. It is a plan, not yet code: the roadmap's phases 13-21
-(`docs/DEVELOPMENT_ROADMAP.md`), to start once the open items before them are done (`09_IMPLEMENTATION_PLAN.md` §1).
+the game systems that make it run seamlessly. The following sections preserve the original plan for phases 13–21. Use the implementation links above for current behaviour.
 
 It builds on the enemy air command (`docs/air_war/`), our side's chain of command and information pipeline
 (`docs/command/`), the battery and its tactics (`simcore/battery.hpp`, `data/command/battery_tactics.json`), the PU-12M
