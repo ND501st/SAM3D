@@ -375,6 +375,7 @@ struct LossRecord {
     double when_h = -1.0;
     bool own_fire = false; // shot down by its own side's ground air defence coming home (S1): `by` is its belt
     std::string mount{}; // individual weapon, while by stays the theatre unit for intelligence and scoring
+    bool abstract_guns=false; // area attrition only, no simulated weapon
 };
 
 // An order a played package's flight was given from outside it (roadmap B1, flights.hpp): retasked, diverted, held.

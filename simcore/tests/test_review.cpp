@@ -109,6 +109,46 @@ SC_TEST("identity: compare eligible radar and infrared stores with range in hand
     SC_EXPECT(!PilotFires(radar,chain,g));
 }
 
+SC_TEST("identity: a copied hostile call survives a short coast but cannot establish a track by itself") {
+    FlightCue call{"tail/43","wing",{0.,0.,6000.},0.};
+    DeclaredTrack copy;
+    copy.Copy(call);
+    SC_EXPECT(copy.issued<0.);
+    call.confirmed=true;
+    copy.Copy(call);
+    SC_EXPECT(!copy.Match(6./3600.,{0.,1200.,6000.},true,false));
+    SC_EXPECT(!copy.Match(18./3600.,{0.,3600.,6000.},false,false));
+    SC_EXPECT(copy.Match(20./3600.,{0.,4000.,6000.},false,false));
+    SC_EXPECT(!copy.Match(46./3600.,{0.,9200.,6000.},false,false));
+    SC_EXPECT(copy.Match(48./3600.,{0.,9600.,6000.},false,false));
+    SC_EXPECT(!copy.Match(50./3600.,{0.,10000.,6000.},false,true));
+    SC_EXPECT(copy.issued<0.);
+    copy.Copy(call);
+    SC_EXPECT(!copy.Match(2./3600.,{20000.,0.,6000.},false,false));
+    SC_EXPECT(copy.issued<0.);
+    copy.Copy(call);
+    SC_EXPECT(!copy.Match(31./3600.,call.point,false,false));
+    SC_EXPECT(copy.issued<0.);
+    copy.Copy(call);
+    for (int t=2;t<=180;t+=2) copy.Match(t/3600.,call.point,false,false);
+    SC_EXPECT(!copy.Match(182./3600.,call.point,false,false));
+}
+
+SC_TEST("identity: controller declaration requires local correlation and respects friendly veto") {
+    for (const auto side:{"ours","warsaw_pact"}) {
+        AirIdentity id;
+        id.Observe(2.,false,false,false,false,.7,.9,.9);
+        SC_EXPECT(id.Decide(side,2.,false,false,false,false,false,false,true)==AirLabel::Bandit);
+        id.Observe(4.,true,false,false,false,.7,.9,.9);
+        SC_EXPECT(id.Decide(side,4.,false,false,false,false,false,true)==AirLabel::Hostile);
+        SC_EXPECT(id.Decide(side,4.,false,false,false,false,true,true)==AirLabel::Bandit);
+        SC_EXPECT(id.Decide(side,6.,false,false,false,false,false,true)!=AirLabel::Hostile);
+        AirIdentity friendId;
+        friendId.Observe(2.,true,false,true,false,.7,.9,.9);
+        SC_EXPECT(friendId.Decide(side,2.,false,false,false,false,false,true)==AirLabel::Friendly);
+    }
+}
+
 SC_TEST("identity: independent evidence and controller rules differ across the five sides") {
     AirIdentity id;
     using L=AirLabel;
@@ -148,6 +188,246 @@ SC_TEST("identity: mistaken friend, positive reply veto, false friendly and corr
         contact.Observe(105.,false,true,false,true,.6,.99,.99);
         SC_EXPECT(contact.Decide(side,105.,false,false,false,false,false)==L::Hostile);
     }
+}
+
+SC_TEST("identity: controller motion survives radio transit without crossing tracks") {
+    FlightCue cue{"tail/1","AWACS",{0.,0.,4000.},0.};
+    cue.controllerTrack=true;cue.motion=.7;cue.course={0.,250.,0.};
+    SC_EXPECT(cue.Correlates("tail/1",30./3600.,{0.,7500.,4000.}));
+    SC_EXPECT(!cue.Correlates("tail/2",30./3600.,{0.,7500.,4000.}));
+    SC_EXPECT(!cue.Correlates("tail/1",30./3600.,cue.point));
+    SC_EXPECT(!cue.Correlates("tail/1",46./3600.,{0.,11500.,4000.}));
+    cue.point.z=0.;
+    SC_EXPECT(!cue.Correlates("tail/1",30./3600.,{0.,7500.,4000.}));
+    cue.unknownHeight=true;
+    SC_EXPECT(cue.Correlates("tail/1",30./3600.,{0.,7500.,4000.}));
+    cue.motion=0.;
+    SC_EXPECT(!cue.Correlates("tail/1",30./3600.,cue.point));
+}
+
+SC_TEST("identity: radar station keeps its own fixes even when its radio circuit is busy") {
+    FlightVoice net;net.selective=true;
+    net.nodes["post"]={"net",{},true,180000.,true,1};
+    FlightCue cue{"tail/2","sensor",{},0.};cue.local=true;
+    SC_EXPECT(net.Report(1,"post",cue));
+    cue.observed=30./3600.;cue.point.y=7500.;
+    SC_EXPECT(!net.Report(2,"post",cue));
+    const auto* plot=net.StationFix("post","tail/2");
+    SC_EXPECT(plot && VectorPolicy::Quality(*plot,cue.observed)>.14);
+    SC_EXPECT(!net.StationFix("other","tail/2") && net.confirmations.empty());
+}
+
+SC_TEST("identity: repeated glimpses improve recognition but a distant speck never suffices") {
+    VisualRecognition eye;
+    SC_EXPECT(!eye.Look(0.,6200.,10000.,.65,1.,true,true,false,.6));
+    bool known=false;
+    for (int t=2;t<=12;t+=2) known|=eye.Look(t,6200.,10000.,.65,1.,true,true,false,.99);
+    SC_EXPECT(known);
+    for (int t=14;t<=30;t+=2) SC_EXPECT(!eye.Look(t,9200.,10000.,.9,1.,true,true,false,0.));
+    SC_EXPECT(!eye.Look(52.,6200.,10000.,.65,1.,true,true,false,.6));
+    SC_EXPECT(eye.Look(54.,1300.,10000.,.65,1.,true,true,false,.99));
+    SC_EXPECT(AirLight(5.6,6.,20.)<AirLight(6.,6.,20.) && AirLight(6.,6.,20.)<AirLight(6.4,6.,20.));
+    SC_EXPECT(AirLight(20.,6.,20.)<AirLight(19.,6.,20.));
+}
+
+SC_TEST("identity: aged identification must be recovered on the same track and cannot outlive evidence") {
+    AirIdentity id;
+    id.Observe(0.,true,true,false,false,.7,.5,.5);
+    SC_EXPECT(id.Decide("ours",0.,false,false,false,false,false)==AirLabel::Hostile);
+    for (int t=12;t<=16;t+=2) {
+        id.Observe(t,true,false,false,false,.7,.5,.5);
+        const auto label=id.Decide("ours",t,false,false,false,false,false,false,false,t==16);
+        SC_EXPECT((label==AirLabel::Hostile)==(t==16));
+    }
+    SC_EXPECT(id.confirmedAt==0.);
+    id.BreakTrack();
+    id.Observe(18.,true,false,false,false,.7,.5,.5);
+    SC_EXPECT(id.Decide("ours",18.,false,false,false,false,false)!=AirLabel::Hostile);
+}
+
+SC_TEST("identity: intention alone cannot declare hostile and friend recognition vetoes an attack") {
+    AirBehaviour intent;
+    for (int t=0;t<=6;t+=2) intent.Observe(t,true,true);
+    SC_EXPECT(intent.threat && intent.Established());
+    for (bool friendly:{false,true}) {
+        AirIdentity id;
+        id.Observe(6.,true,false,friendly,false,.7,.9,.9);
+        const auto label=id.Decide("ours",6.,false,false,false,false,false,false,false,true,true);
+        SC_EXPECT(label==(friendly?AirLabel::Friendly:AirLabel::Suspect));
+        const auto confirmed=id.Decide("ours",6.,true,true,false,false,false,false,false,true,true,2.);
+        SC_EXPECT(confirmed==(friendly?AirLabel::Friendly:AirLabel::Hostile));
+    }
+    intent.Observe(8.,false,true);
+    SC_EXPECT(!intent.threat);
+}
+
+SC_TEST("identity: investigation times out without clearance and a new threat reopens it") {
+    IdentificationWatch watch;
+    for (int t=0;t<90;t+=2) SC_EXPECT(!watch.Monitor(t,true,false,false));
+    SC_EXPECT(watch.Monitor(90.,true,false,false));
+    SC_EXPECT(watch.Monitor(100.,false,false,false));
+    SC_EXPECT(!watch.Monitor(102.,false,false,true));
+    SC_EXPECT(!watch.Monitor(104.,true,false,false));
+}
+
+SC_TEST("identity: a received controller fix corroborates only after local association") {
+    for (const auto side:{"nato","ours","warsaw_pact"}) {
+        AirIdentity id;
+        for (int t=30;t<=34;t+=2) {
+            id.Observe(t,false,false,false,false,.6,.8,.8);
+            const auto result=id.Decide(side,t,false,false,true,false,false,false,false,t==34,false,0.);
+            SC_EXPECT((result==AirLabel::Hostile)==(t==34));
+        }
+        id.Observe(38.,false,false,false,false,.6,.8,.8);
+        SC_EXPECT(id.Decide(side,38.,false,false,false,false,false)==AirLabel::Hostile);
+        SC_EXPECT(id.confirmedAt==0.);
+        SC_EXPECT(id.Decide(side,38.,false,false,true,false,true)!=AirLabel::Hostile);
+    }
+}
+
+SC_TEST("identity: an observed attack persists without renewing the initial sighting") {
+    AirIdentity id;
+    for (int t=2;t<=24;t+=2) {
+        id.Observe(t,true,false,false,false,.7,.9,.9);
+        SC_EXPECT(id.Decide("ours",t,false,false,false,t<=10,false,false,false,true,false,1.)==AirLabel::Hostile);
+        SC_EXPECT(id.confirmedAt==1.);
+    }
+    id.Observe(50.,false,false,false,false,.7,.9,.9);
+    SC_EXPECT(id.Decide("ours",50.,false,false,false,false,false)!=AirLabel::Hostile);
+}
+
+SC_TEST("identity: AWACS and ground control delivery can corroborate after the thirty second circuit") {
+    for (bool awacs:{false,true}) {
+        FlightVoice radio;
+        radio.selective=true;
+        radio.nodes["post"]={"radar",{0.,0.,8000.},true,100000.,awacs,2};
+        radio.nodes["flight"]={"net",{0.,28000.,4000.},true};
+        FlightCue cue{"tail/42","watch",{0.,0.,4000.},0.};
+        cue.local=true;
+        bool copied=false;
+        const auto read=[](const std::string&){return 0.;};
+        const auto log=[&](const command::AirGroundMessage& m,bool){
+            if (m.received && m.to=="flight" && m.text.find("controller track")!=std::string::npos)
+                copied=m.title==(awacs?"AWACS warning":"Ground control warning");
+        };
+        SC_EXPECT(radio.Report(0,"post",cue));
+        radio.Deliver(1,30./3600.,read,log);
+        SC_EXPECT(!copied && radio.confirmations.empty());
+        cue.observed=90./3600.;cue.point.y=18000.;
+        SC_EXPECT(radio.Report(3,"post",cue));
+        radio.Deliver(4,120./3600.,read,log);
+        const auto note=radio.confirmations.find({"flight","tail/42"});
+        SC_EXPECT(copied && note!=radio.confirmations.end());
+        if (note==radio.confirmations.end()) continue;
+        AirIdentity id;
+        for (int t=120;t<=124;t+=2) {
+            const bool match=note->second.Correlates("tail/42",t/3600.,{0.,t*200.,4000.});
+            SC_EXPECT(match);
+            id.Observe(t,true,false,false,false,.7,.9,.9);
+            const auto label=id.Decide(awacs?"nato":"warsaw_pact",t,false,false,match,false,false,
+                                       false,false,false,false,note->second.observed*3600.);
+            SC_EXPECT((label==AirLabel::Hostile)==(t==124));
+        }
+        SC_EXPECT(std::abs(id.confirmedAt-90.)<.001);
+    }
+}
+
+SC_TEST("air association: wartime presumption follows the observer and expires on exit") {
+    auto map=LoadCountryMap(data,"maps/pannonia.json");
+    SC_EXPECT(map!=nullptr);
+    if (!map) return;
+    const Vec3 capital{0.,0.,3000.},west{-210000.,0.,3000.},north{0.,220000.,3000.};
+    SC_EXPECT(ObservedZone(map.get(),true,"nato",west,200.)==AirZone::Opposing);
+    SC_EXPECT(ObservedZone(map.get(),true,"warsaw_pact",{146618.,-5324.,1200.},400.)==AirZone::Uncertain);
+    SC_EXPECT(ObservedZone(map.get(),true,"warsaw_pact",north,200.)==AirZone::Opposing);
+    SC_EXPECT(ObservedZone(map.get(),true,"nato",north,200.)==AirZone::Other);
+    SC_EXPECT(ObservedZone(map.get(),false,"warsaw_pact",north,200.)==AirZone::Defended);
+    SC_EXPECT(ObservedZone(map.get(),true,"nato",capital,200.)==AirZone::Defended);
+    SC_EXPECT(ObservedZone(map.get(),false,"rebels",capital,200.)==AirZone::Uncertain);
+    SC_EXPECT(ObservedZone(map.get(),false,"nato",capital,300000.)==AirZone::Uncertain);
+    for (const auto* side:{"nato","warsaw_pact","neutral"}) {
+        const auto enemy=ObservedZone(map.get(),false,side,capital,200.);
+        SC_EXPECT(enemy==AirZone::Opposing);
+        AirIdentity id;
+        const auto assess=[&](int t,AirZone zone,bool established,bool mixed=false){
+            id.Observe(t,true,false,false,false,.8,.5,.9);
+            return id.Decide(side,t,false,false,false,false,mixed,false,false,established,
+                             false,-1.,nullptr,AirspaceIntent(zone,established));
+        };
+        SC_EXPECT(assess(0,enemy,false)!=AirLabel::Hostile);
+        SC_EXPECT(assess(2,enemy,true,true)!=AirLabel::Hostile);
+        SC_EXPECT(assess(4,enemy,true)==AirLabel::Hostile);
+        SC_EXPECT(assess(6,AirZone::Defended,true)!=AirLabel::Hostile);
+        SC_EXPECT(assess(8,AirZone::Uncertain,true)!=AirLabel::Hostile);
+        SC_EXPECT(assess(10,AirZone::Other,true)!=AirLabel::Hostile);
+    }
+}
+
+SC_TEST("air association: anonymous crossing retains two parents and withholds clearance through split") {
+    AirTrackBook book;
+    const auto pair=[](double x,double y){
+        return std::vector<AirPlot>{{{x,0.,1200.},90.},{{y,0.,1200.},90.}};
+    };
+    const auto start=book.Associate(0.,pair(-800.,800.));
+    book.Associate(2.,pair(-400.,400.));
+    const auto joined=book.Associate(4.,pair(0.,0.));
+    SC_EXPECT(joined[0].Hold() && joined[1].Hold() && joined[0].group==joined[1].group);
+    const auto split=book.Associate(6.,pair(-400.,400.));
+    SC_EXPECT(split[0].number==start[1].number && split[1].number==start[0].number);
+    SC_EXPECT(split[0].state==Association::Separating && split[1].Hold());
+    const auto again=book.Associate(8.,pair(800.,-800.));
+    SC_EXPECT(!again[0].Hold() && again[0].state==Association::Reacquired);
+    SC_EXPECT(again[0].number==start[0].number && again[1].number==start[1].number);
+    const auto stale=book.Associate(28.,pair(800.,-800.));
+    SC_EXPECT(stale[0].number!=again[0].number && stale[1].number!=again[1].number);
+}
+
+SC_TEST("air association: transitive group, altitude resolution and independent observers") {
+    AirTrackBook radar,eye;
+    std::vector<AirPlot> plots={{{0.,0.,600.},100.},{{85.,0.,600.},100.},
+                                {{170.,0.,600.},100.},{{0.,0.,1000.},100.}};
+    const auto merged=radar.Associate(1.,plots);
+    for (int i=0;i<3;++i) {
+        SC_EXPECT(merged[i].count==3 && merged[i].group==merged.front().number);
+        SC_EXPECT(merged[i].point.x==85. && merged[i].Hold());
+    }
+    SC_EXPECT(!merged[3].Hold());
+    for (auto& plot:plots) plot.resolution=20.;
+    for (const auto& b:eye.Associate(1.,plots)) SC_EXPECT(!b.Hold());
+}
+
+SC_TEST("air association: one ambiguous return cannot grant a declaration even in opposing territory") {
+    AirTrackBook book;
+    book.Associate(0.,{{{-300.,0.,0.},120.},{{300.,0.,0.},120.}});
+    const auto single=book.Associate(2.,{{{0.,0.,0.},120.}});
+    SC_EXPECT(single[0].state==Association::Confused);
+    for (const bool friendly:{false,true}) {
+        AirIdentity id;
+        id.Observe(2.,true,false,friendly,false,.9,.8,.9);
+        const auto label=id.Decide("ours",2.,true,true,true,true,false,true,true,true,true,
+                                    2.,nullptr,AirspaceIntent(AirZone::Opposing,true),single[0].Hold());
+        SC_EXPECT(label==(friendly?AirLabel::Friendly:AirLabel::Bogey));
+    }
+}
+
+SC_TEST("air association: controllers reject overlapping plots only on the same circuit") {
+    FlightVoice desk;
+    desk.selective=true;
+    desk.nodes["west"].reach=60000.;
+    desk.nodes["east"].reach=60000.;
+    FlightCue a{"one","",Vec3{100.,200.,1000.},1.,-1,false,false,true};
+    auto b=a;b.subject="two";b.point.x+=250.;
+    desk.Report(2,"west",a);desk.Report(2,"east",a);desk.Report(2,"west",b);
+    SC_EXPECT(!desk.StationFix("west","one") && !desk.StationFix("west","two"));
+    SC_EXPECT(desk.StationFix("east","one"));
+    b.observed+=10./3600.;b.point.z+=1000.;
+    desk.Report(3,"west",b);
+    SC_EXPECT(desk.StationFix("west","one"));
+    command::SectorReport left=*desk.StationFix("east","one");
+    auto right=left;right.subject="three";right.pos.z=0.;
+    SC_EXPECT(OverlappingReports(left,right));
+    right.observed+=20./3600.;
+    SC_EXPECT(!OverlappingReports(left,right));
 }
 
 SC_TEST("silent intercept needs credible support and reopens before local acquisition") {
@@ -401,6 +681,32 @@ SC_TEST("orbit pass: stations depart during the campaign and use actual fields")
         }
         SC_EXPECT(roles.count(FlightRole::Cap) && roles.count(FlightRole::Elint));
         SC_EXPECT(roles.count(FlightRole::Tanker)==(faction=="nato"?1u:0u));
+    }
+}
+
+SC_TEST("identity: continuous defence cannot lose a strike aircraft to an unarmed target roll") {
+    AirWarData d;std::string error;
+    SC_EXPECT(LoadAirWarData(data,theatre,kReviewFaction,d,&error));
+    auto campaign=std::make_unique<AirCampaign>();
+    SC_EXPECT(campaign->Init(d,6,&error));
+    d.tuning.values["attrition.target_guns_site"]=100.;
+    d.tuning.values["attrition.max_per_pass"]=1.;
+    for (bool continuous:{true,false}) {
+        auto truth=campaign->Truth();auto posture=campaign->Posture();
+        Package p;p.id=900;p.kind=MissionKind::Strike;p.tot_h=.01;p.target_object="javor_airbase";
+        Flight f;f.aircraft="f111f";f.count=1;f.weapon="durandal";f.weapons=2;
+        f.delivery=Delivery::Laydown;f.release_index=1;f.aim_pos=truth.at(d.theatre.IndexOf(p.target_object)).pos;
+        f.route={{{-408000.,0.,0.},200.,0.,"entry"},{f.aim_pos,200.,.01,"target"},{{-392000.,0.,0.},200.,.02,"exit"}};
+        p.flights.push_back(f);
+        ResolveContext rc;rc.data=&d;rc.posture=&posture;rc.staff=&campaign->Staff();rc.truth=&truth;
+        rc.continuous_surface=continuous;
+        for (auto& obj:truth) if (obj.id!=p.target_object) obj.function=0.;
+        Resolver resolver;PackageRun run;
+        resolver.Begin(p,rc,run,Rng(77));
+        resolver.StepTo(p,rc,run,.01001);
+        SC_EXPECT(run.out.losses.empty()==continuous);
+        SC_EXPECT(run.impacts.empty()!=continuous);
+        if (!run.out.losses.empty()) SC_EXPECT(run.out.losses.front().abstract_guns);
     }
 }
 
@@ -712,6 +1018,121 @@ SC_TEST("pilot warnings: bearings follow heading and external fuel cannot be rec
     SC_EXPECT(DropExternalFuel(capacity,fuel,2)==550. && fuel==2800. && capacity==2800.);
     fuel=300.;
     SC_EXPECT(DropExternalFuel(capacity,fuel,1)==0. && fuel==300.);
+}
+
+SC_TEST("pilot warnings: lock continuity holds GCI through a completed break and a search gap") {
+    RwrSetDisplay panel;
+    panel.range_class=false;panel.quadrant=true;panel.launch_indication=false;panel.shows_name=false;
+    const auto lock=ReadWarning(panel,"hidden","unknown",RwrState::Launch,-50.,3.,0.,0.,1.);
+    SC_EXPECT(lock.range.empty() && lock.state==RwrState::Lock);
+    WarningPressure pressure;
+    PilotIntent pilot;PilotInput in;PilotHandoff net;
+    pressure.Update(0.,&lock,false,false,true);
+    in.alarm=true;
+    SC_EXPECT(pilot.Update(in) && pilot.state==PilotState::Evasive);
+    SC_EXPECT(net.Due(0.,pilot.HoldsControl()));
+    net.Sent(0.,"post",true);
+    in.alarm=false;
+    in.bids={{PilotTask::Investigate,"other",1.,true}};
+    for (int t=2;t<=60;t+=2) {
+        pressure.Update(t,t==30?nullptr:&lock,false,false,false);
+        in.now=t;in.defensive=pressure.Active(t);
+        pilot.Update(in);
+        SC_EXPECT(pilot.state==PilotState::Defensive && pilot.owner==PilotTask::Avoid);
+        SC_EXPECT(pilot.HoldsControl() && net.Busy(t));
+        SC_EXPECT(net.Due(t,pilot.HoldsControl())==(t==60));
+    }
+    net.Sent(60.,"post",true);
+    in.guard=true;
+    SC_EXPECT(pilot.Update(in) && pilot.owner==PilotTask::Guard && pilot.HoldsControl());
+    SC_EXPECT(pilot.state==PilotState::Defensive && pilot.subject.empty());
+    in.now=70.;in.defensive=pressure.Active(in.now);in.bids.clear();
+    pilot.Update(in);
+    SC_EXPECT(!pilot.HoldsControl() && net.Due(in.now,false));
+    net.Sent(in.now,"post",true);
+    SC_EXPECT(!net.Busy(in.now));
+}
+
+SC_TEST("pilot warnings: sector jumps need confirmation but a launch or break is immediate") {
+    WarningPressure pressure;
+    WarningIndication w;
+    w.state=RwrState::Lock;w.bearing=6.2;
+    pressure.Update(0.,&w,false,true,false);
+    w.bearing=.1;
+    pressure.Update(2.,&w,false,true,false);
+    SC_EXPECT(pressure.bearing==.1);
+    w.bearing=2.1;
+    pressure.Update(4.,&w,true,true,false);
+    SC_EXPECT(pressure.urgent && pressure.bearing==.1);
+    w.bearing=.1;
+    pressure.Update(6.,&w,false,true,false);
+    w.bearing=2.1;
+    pressure.Update(8.,&w,false,true,false);
+    pressure.Update(10.,&w,false,true,false);
+    SC_EXPECT(pressure.bearing==.1);
+    pressure.Update(12.,&w,false,true,false);
+    SC_EXPECT(pressure.bearing==2.1);
+    w.bearing=4.;
+    pressure.Update(14.,&w,false,true,true);
+    SC_EXPECT(pressure.bearing==4.);
+    w.state=RwrState::Launch;w.bearing=1.;
+    pressure.Update(16.,&w,false,true,false);
+    SC_EXPECT(pressure.bearing==1. && !pressure.Guard(16.,1.,true,true));
+    w.state=RwrState::Lock;w.bearing=5.;
+    pressure.Update(40.,&w,false,true,false);
+    SC_EXPECT(pressure.bearing==5.);
+}
+
+SC_TEST("pilot warnings: blind sector scan does not demand a reversal or turn the long way around north") {
+    WarningPressure pressure;
+    pressure.bearing=3.;
+    const auto behind=pressure.WatchCourse({0.,1.,0.});
+    SC_EXPECT(behind.y>.99 && behind.x>0.);
+    pressure.bearing=6.25;
+    const auto left=pressure.WatchCourse({0.,1.,0.});
+    SC_EXPECT(left.y>.999 && left.x<0. && left.x>-.04);
+}
+
+SC_TEST("pilot cover: nearby wingman behind does not require a reversal through the formation") {
+    const Vec3 self{0.,0.,3000.},mate{100.,-1200.,3200.};
+    const auto point=CoverRendezvous(self,mate,{0.,1.,.2});
+    SC_EXPECT(point.y>self.y && point.x==mate.x && point.z==mate.z);
+    SC_EXPECT(CoverRendezvous(self,{0.,-15000.,3000.},{0.,1.,0.}).y<0.);
+}
+
+SC_TEST("pilot warnings: urgency uses displayed strength and local corroboration, never hidden power") {
+    WarningIndication w;
+    w.state=RwrState::Search;w.range="strong";w.bearing=1.;
+    WarningPressure pressure;
+    pressure.Update(0.,&w,true,true,false);
+    SC_EXPECT(!pressure.Active(0.));
+    w.state=RwrState::Lock;w.range="weak";
+    pressure.Update(1.,&w,false,false,false);
+    SC_EXPECT(!pressure.Active(1.));
+    pressure.Update(3.,&w,true,false,false);
+    SC_EXPECT(pressure.Active(3.) && pressure.urgent);
+    w.state=RwrState::Search;w.bearing=2.;
+    pressure.Update(5.,&w,true,true,false);
+    SC_EXPECT(pressure.bearing==1. && !pressure.Active(18.));
+    w.state=RwrState::Lock;w.range.clear();w.power=0.;
+    pressure.Update(20.,&w,false,false,false);
+    SC_EXPECT(!pressure.Active(20.));
+    w.range="strong";
+    pressure.Update(22.,&w,false,false,false);
+    SC_EXPECT(pressure.Active(22.) && pressure.urgent);
+    SC_EXPECT(!pressure.Guard(22.,-1.,true,true));
+    SC_EXPECT(!pressure.Guard(24.,1.,true,true));
+    pressure.Update(26.,&w,true,true,false);
+    pressure.Update(30.,&w,true,true,false);
+    SC_EXPECT(pressure.Guard(30.,-1.,true,true));
+    w.state=RwrState::Launch;
+    pressure.Update(32.,&w,true,true,false);
+    SC_EXPECT(!pressure.Guard(32.,1.,true,true));
+    PilotIntent pilot;PilotInput in;
+    in.defensive=true;in.returning=true;pilot.Update(in);
+    SC_EXPECT(pilot.state==PilotState::Recover);
+    in.alarm=true;pilot.Update(in);
+    SC_EXPECT(pilot.state==PilotState::Evasive);
 }
 
 SC_TEST("pilot handoff: a newer wingman fix replaces its nearer stale predecessor") {
@@ -1740,6 +2161,8 @@ SC_TEST("Continuous friendly duty uses the same roster with and without recordin
             SC_EXPECT((row.find(" m AGL")!=std::string::npos || row.find("height unknown")!=std::string::npos) && row.find("height 0 m")==std::string::npos);
         }
         SC_EXPECT(row.find("Last reported area")==std::string::npos);
+        if (row.rfind("[\"j\",",0)==0)
+            SC_EXPECT(row.find("RWR · check")==std::string::npos);
         SC_EXPECT(row.find("Search reported area · unconfirmed")==std::string::npos);
         ack|=row.find("Flight lead · readback")!=std::string::npos;
         vector|=row.find("CAP · Vector")!=std::string::npos;

@@ -6,6 +6,7 @@
 #include "simcore/air_war/silent_intercept.hpp"
 #include "simcore/air_war/pilot_intent.hpp"
 #include "simcore/air_war/air_identity.hpp"
+#include "simcore/air_war/track_association.hpp"
 #include <tuple>
 #include "simcore/air_war/combat_motion.hpp"
 #include "simcore/air_war/unit_moves.hpp"
@@ -208,7 +209,8 @@ class CampaignFlights {
         double boost_s=0.;
         bool boosting=false;
         std::string decision;
-        double dodge_until=-1.;
+        double dodge_until=-1.,resume_until=-1.;
+        Vec3 resume_course{};
         Vec3 dodge{};
         bool searching=false;
         Vec3 station{},direction{},previous{},anchor{};
@@ -270,7 +272,7 @@ class CampaignFlights {
     bool perception_=false, visual_errors_=false;
     std::map<std::string,command::VisualAssessment> assessments_;
     unsigned seed_=0;
-    double visibility_=1.;
+    double visibility_=1.,airVisibility_=1.;
     std::vector<std::pair<std::string,Vec3>> listeners_;
     std::vector<command::VisualReport> pending_sightings_;
     std::map<std::string,Plot> eye_reports_;
@@ -349,7 +351,8 @@ class CampaignFlights {
         sink->AirDecision(h,tail,goal,Dist2d(goal,r.pos)>1.?"Projected intercept":"Last reported area",
             r.controller+(orders_only_?" · "+r.Heading():"")+" · report age "+std::to_string(std::lround((h-r.observed)*3600.))+" s · motion confidence "+
             std::to_string(std::lround(r.confidence*100.))+"% · lead "+std::to_string(std::lround(Dist2d(goal,r.pos)))+" m");
-        if (f.wing || (!first && h<next_call_[r.raid])) return;
+        // Each applied correction is observable even inside the reminder cooldown.
+        if (f.wing || (!orders_only_ && !first && h<next_call_[r.raid])) return;
         next_call_[r.raid]=h+120./3600.;
         auto order=r;
         if (orders_only_) order.pos=goal;
@@ -474,8 +477,9 @@ class CampaignFlights {
     }
     bool Sight(double h,ReviewObserver* sink,const std::string& observer,const Vec3& here,
                const std::string& target,Vec3 at,bool enemy,bool aircraft,const std::string& type,
-               bool friendly=false,bool contested=false,double contrast=1.) {
-        const auto level=command::VisualLook((at-here).Length(),aircraft,visibility_*contrast);
+               bool friendly=false,bool contested=false,double contrast=1.,int resolved=-1) {
+        const auto level=resolved>=0?(resolved?command::VisualLevel::Identified:command::VisualLevel::Detected):
+            command::VisualLook((at-here).Length(),aircraft,visibility_*contrast);
         if (level==command::VisualLevel::None) return false;
         const bool id=level==command::VisualLevel::Identified;
         const auto key=observer+"/"+target+"/"+type;
@@ -1021,7 +1025,9 @@ public:
             const auto sky=weather(h);
             const auto hour=std::fmod(h+d.theatre.start_hour,24.);
             const bool dark=hour<d.own_air.duty.night_to_h || hour>=d.own_air.duty.night_from_h;
-            visibility_=(sky==Weather::Poor?.23:sky==Weather::Cloudy?.72:1.)*(dark?.17:1.);
+            const double weatherFactor=sky==Weather::Poor?.23:sky==Weather::Cloudy?.72:1.;
+            visibility_=weatherFactor*(dark?.17:1.);
+            airVisibility_=weatherFactor*AirLight(hour,d.own_air.duty.night_to_h,d.own_air.duty.night_from_h);
             Sweep(h,1.,airborne,packages,d,truth,sink,seed,rear,true);
             TickBoards(h,d,truth,sink);
         }
@@ -1481,8 +1487,15 @@ public:
             } else note("Monitor","Maintain assigned task");
             return;
         }
+        if (PilotFlying(self)) {note("Monitor","Pilot retains tactical control");return;}
         if (!InHome(cue.point)) {
             note("Monitor","Outside national airspace · no pursuit");return;
+        }
+        if (pilot!=crews_.end()) {
+            const auto contact=pilot->second.tracks.find(cue.subject);
+            if (contact!=pilot->second.tracks.end() && contact->second.watch.until>h*3600.) {
+                note("Monitor","Identification pending · maintain assignment");return;
+            }
         }
         const bool focused=f.pursuit.Fresh(h) && f.pursuit.subject==cue.subject;
         if (!direct) {
@@ -1806,7 +1819,9 @@ public:
                 const auto sky=weather(h);
                 const auto hour=std::fmod(h+d.theatre.start_hour,24.);
                 const bool dark=hour<d.own_air.duty.night_to_h || hour>=d.own_air.duty.night_from_h;
-                visibility_=(sky==Weather::Poor?.23:sky==Weather::Cloudy?.72:1.)*(dark?.17:1.);
+                const double weatherFactor=sky==Weather::Poor?.23:sky==Weather::Cloudy?.72:1.;
+                visibility_=weatherFactor*(dark?.17:1.);
+                airVisibility_=weatherFactor*AirLight(hour,d.own_air.duty.night_to_h,d.own_air.duty.night_from_h);
                 if (!d.recurrent_air) Picture(h,airborne,packages,d,truth,sink,seed,rear);
                 if (perception_ && sink) {
                     for (const auto& v:pending_sightings_) sink->VisualContact(h,v,true);
@@ -1912,6 +1927,11 @@ public:
                     f.pos.z=std::max(50.,f.pos.z);
                     f.since=h;
                     if (f.phase==Phase::Hold) f.phase=Phase::Out;
+                } else if (f.phase==Phase::Out && f.raid<0 && h<f.resume_until &&
+                           InHome(previous+f.resume_course*(speed*12.))) {
+                    const auto ahead=previous+f.resume_course*(speed*12.);
+                    order("Rejoin · steady pending guidance",ahead);
+                    f.pos=FlightNavigator::Step(previous,f.direction,ahead,seconds*speed,seconds);
                 } else if (orbit) {
                     const double radius=f.task==Task::Tanker?6000.:9000.;
                     const double angle=(age+12.)*speed/radius;
@@ -2035,7 +2055,8 @@ public:
                 if (commandTick && perception_ && (sink || visual_errors_) && ground && f.pos.z>0. && !(f.task==Task::Close && f.pos.x==f.goal.x && f.pos.y==f.goal.y))
                     ObserveGround(h,sink,*ground,line,f,i,a);
                 Emit(sink,i,a,f,h,f.phase==Phase::Home?"Return":f.phase==Phase::Combat?"Intercept":
-                    f.raid>=0?(f.searching?"Search":"Vector"):f.phase==Phase::Hold?Role(f.task):"Outbound");
+                    dodging && !f.manoeuvre.empty()?f.manoeuvre.c_str():dodging && f.evading?"Defensive break":
+                    f.raid>=0?(f.searching?"Search":f.pursuit.Fresh(h)?"Local pursuit":"Vector"):f.phase==Phase::Hold?Role(f.task):"Outbound");
                 ++it;
             }
             if (sink && !commandTick && slice_%3==0) sink->ExpireContacts(h);

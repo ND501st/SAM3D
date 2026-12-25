@@ -9,6 +9,25 @@
 #include <algorithm>
 
 namespace simcore::airwar {
+// A nearby wingman may be just astern. Cover ahead along the reported
+// course instead of reversing through the formation to reach a stale fix.
+inline Vec3 CoverRendezvous(Vec3 self,Vec3 wing,Vec3 course) {
+    course.z=0.;
+    return wing+course.Normalized()*std::clamp(5500.-(self-wing).HorizontalLength()*.5,1500.,5000.);
+}
+
+// Compare reports delivered to ONE desk, at a common observation time.
+// A second return inside the resolution cell is advisory only. A missing
+// height cannot distinguish an otherwise coincident pair.
+inline bool OverlappingReports(const command::SectorReport& a,const command::SectorReport& b) {
+    if (a.subject==b.subject || a.subject.empty() || b.subject.empty()) return false;
+    const double dt=(b.observed-a.observed)*3600.;
+    if (std::abs(dt)>12.01) return false;
+    const auto delta=dt>=0.?a.pos+a.estimated_velocity*dt-b.pos:a.pos-b.estimated_velocity*(-dt)-b.pos;
+    const auto cell=std::clamp(.6*std::hypot(a.sigma,b.sigma),350.,2000.);
+    return delta.HorizontalLength()<cell && (a.pos.z<=0. || b.pos.z<=0. || std::abs(delta.z)<600.);
+}
+
 struct FlightCue {
     std::string subject,source;
     Vec3 point{};
@@ -19,9 +38,21 @@ struct FlightCue {
     // Controller estimate carried by a copied warning, never a local fix.
     Vec3 course{};
     double motion=0.;
-    bool confirmed=false,controllerTrack=false;
+    bool confirmed=false,controllerTrack=false,unknownHeight=false;
     double Age(double h) const { return 3600.*(h-observed); }
     bool Valid(double h) const { return !subject.empty() && Age(h)>=-1.e-5 && Age(h)<=90.0001; }
+    // A controller call normally spends 30 seconds in the circuit.
+    // Match the original fix projected to the current observation, never
+    // the route or a whole package. A bare voice grid expires sooner.
+    bool Correlates(const std::string& id,double h,Vec3 localFix) const {
+        if (trail || relief || id!=subject || !Valid(h)) return false;
+        const bool motionFix=motion>=.20 && course.HorizontalLength()>=25.;
+        if (Age(h)>(motionFix?45.001:24.001)) return false;
+        const auto error=point+(motionFix?course*Age(h):Vec3{})-localFix;
+        return ((unknownHeight && controllerTrack && motionFix) || std::abs(error.z)<=2200.) &&
+            error.HorizontalLength()<=
+            (motionFix?std::min(6000.,2500.+Age(h)*100.):3000.);
+    }
     std::string Evidence() const {
         return !local?source:trail?"Possible contrail":identified?"Visual identification":visual?"Visual contact":"Onboard radar";
     }
@@ -48,6 +79,34 @@ struct FlightCue {
         if (!cue.Valid(h)) return;
         const double a=Priority(here,h,current),b=cue.Priority(here,h,current);
         if (b>a || (b==a && cue.subject<subject)) *this=cue;
+    }
+};
+
+// One successfully received declaration per pilot and subject. Positions
+// are in metres, times in campaign hours. Reports are never local fixes.
+struct DeclaredTrack {
+    double issued=-1.,last=-1.;
+    Vec3 point{};
+    int fixes=0;
+    void Copy(const FlightCue& cue) {
+        if (!cue.confirmed || cue.trail || cue.relief || cue.subject.empty() || cue.observed<=issued) return;
+        issued=last=cue.observed;point=cue.point;fixes=0;
+    }
+    bool Match(double h,const Vec3& observation,bool mixed,bool friendly) {
+        if (issued<0.) return false;
+        const double gap=(h-last)*3600.;
+        if (friendly || gap>30.0001 || (h-issued)*3600.>180.0001 ||
+            (observation-point).Length()>1500.+400.*std::max(0.,gap)) {
+            *this={};
+            return false;
+        }
+        if (gap<0.) return false;
+        // A merge or a short coast requires re-establishing local
+        // continuity. Neither can extend the original declaration time.
+        if (gap>10.0001 || mixed) fixes=0;
+        if (gap>0. && !mixed) ++fixes;
+        point=observation;last=h;
+        return fixes>=2;
     }
 };
 
@@ -124,7 +183,7 @@ public:
         if (cue.observed>old.observed) old=cue;
     }
 private:
-    std::map<std::string,command::SectorReport> control_,observations_;
+    std::map<std::string,command::SectorReport> control_,observations_,stationFixes_;
     std::map<std::string,double> warned_;
     bool Brief(const std::string& to,const VoiceStation& rx,const command::SectorReport& r,
                double h,FlightCue& cue) {
@@ -142,9 +201,31 @@ private:
     }
 public:
     std::map<std::string,FlightCue> copied,relief;
+    bool Distinct(const std::string& post,const command::SectorReport& fix) const {
+        const auto prefix=post+"|";
+        for (auto i=stationFixes_.lower_bound(prefix);i!=stationFixes_.end() &&
+             i->first.compare(0,prefix.size(),prefix)==0;++i)
+            if (OverlappingReports(fix,i->second)) return false;
+        return true;
+    }
+    const command::SectorReport* StationFix(const std::string& post,const std::string& subject) const {
+        const auto it=stationFixes_.find(post+"|"+subject);
+        return it==stationFixes_.end() || !Distinct(post,it->second)?nullptr:&it->second;
+    }
     bool Report(int tick,const std::string& id,const FlightCue& cue) {
         const auto node=nodes.find(id);
         if (!cue.local || cue.trail || node==nodes.end() || cue.subject.empty()) return false;
+        // Local surveillance exists even while the voice channel is busy.
+        // Pilot relays enter Accept(), never this independent record.
+        if (selective && node->second.reach>0. && !cue.relief) {
+            auto& track=stationFixes_[id+"|"+cue.subject];
+            if (track.subject.empty() || cue.observed>track.observed) {
+                command::SectorReport fix;
+                fix.subject=cue.subject;fix.source=id;fix.pos=cue.point;fix.observed=cue.observed;
+                fix.sigma=node->second.airborne?1000.:1500.;fix.manual=!node->second.airborne;
+                fix.MeasureCourse(track);
+            }
+        }
         const auto key=id+"/"+cue.subject;
         if (next_[key]>tick) return false;
         next_[key]=tick+3;
@@ -194,7 +275,7 @@ public:
         if (selective) {
             for (auto it=warned_.begin();it!=warned_.end();)
                 if (it->second<=h) it=warned_.erase(it);else ++it;
-            for (auto* history:{&control_,&observations_})
+            for (auto* history:{&control_,&observations_,&stationFixes_})
                 for (auto it=history->begin();it!=history->end();)
                     if ((h-it->second.observed)*3600.>180.) it=history->erase(it);else ++it;
         }
@@ -209,6 +290,7 @@ public:
             if (post==nodes.end() || (!relayed && post->second.net!=item.origin.net)) continue;
             const auto& origin=post->second;
             const auto circuit=origin.reach>0.?tx:origin.net;
+            bool distinct=true;
             const auto title=item.cue.relief?"Escort relief":origin.airborne?"AWACS warning":(relayed || origin.reach>0.)?"Ground control warning":"Flight net";
             if (++busy[circuit]>origin.capacity) {
                 if (item.cue.Age(h)<60.) later.push_back(item);
@@ -224,7 +306,7 @@ public:
                 if (item.cue.relief) text="Cover "+item.cue.subject+" · "+text;
                 if (selective && !item.cue.relief)
                     text+=" · "+(report.subject.empty()?command::CourseText(item.cue.course,item.cue.motion):report.Heading());
-                if (!report.subject.empty()) text+=origin.enemy && VectorPolicy::Quality(report,h)>=.14?
+                if (!report.subject.empty()) text+=distinct && !relayed && origin.enemy && VectorPolicy::Quality(report,h)>=.14?
                     " · controller track":" · advisory only · maintain course";
                 if (relayed) text+=" · via "+item.from;
                 command::AirGroundMessage m{h,tx,to,kind,text,origin.point,rx.point};
@@ -247,6 +329,7 @@ public:
                 report.estimated_velocity=command::ReportedCourse(report.estimated_velocity,report.confidence);
                 if (VectorPolicy::Quality(prior,h)>VectorPolicy::Quality(report,h)) continue;
                 prior=report;
+                distinct=Distinct(tx,report);
             }
             for (const auto& entry:nodes) {
                 const auto& to=entry.first;
@@ -259,7 +342,7 @@ public:
                 if (!report.subject.empty() && !Brief(to,rx,report,h,cue)) continue;
                 if ((cue.point-rx.point).Length()>80000. || !send(to,rx,title)) continue;
                 cue.local=cue.visual=cue.identified=false;
-                cue.controllerTrack=!report.subject.empty() && VectorPolicy::Quality(report,h)>=.14;
+                cue.controllerTrack=distinct && !relayed && !report.subject.empty() && VectorPolicy::Quality(report,h)>=.14;
                 cue.source=std::string(title)+" · "+tx+(!item.pilotFlight.empty()?" via "+item.from:"");
                 auto& p=cue.point;
                 p={1000.*std::round(p.x/1000.),1000.*std::round(p.y/1000.),500.*std::round(p.z/500.)};

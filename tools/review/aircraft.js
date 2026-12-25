@@ -285,12 +285,46 @@ function pilotPanel(box,o,s,open){
     const cleared=items.filter(row=>row[5].endsWith(' · Cleared')).length;
     const panel=airFold(box,'identity','Pilot ID · '+recent.size+(recent.size===1?' contact':' contacts')+' · '+cleared+' cleared',open);
     panel.classList.add('airIdentity');
-    el('small',panel,'Last assessment per contact · weapon limits still apply');
+    const token=row=>row[5].split(' · ').find(part=>/^Track [0-9]+/.test(part))||'';
+    const assessment=row=>{
+      const [,state,reason]=row[5].split(' · ');
+      return [state,reason,token(row)].filter(Boolean).join(' · ');
+    };
+    const linked=items.some(token);
+    el('small',panel,linked?'Pilot-local tracks · groups share a return · clearance still needs a fresh fix':'Latest assessments · firing still requires a current fix');
     for(const row of items){
       const [id,label,...rest]=row[5].split(' · ');
       const line=button(panel,label+' · '+pilotText(id)+' · '+clock(row[1]),()=>showEvent(row));
       line.dataset.contact=id;
-      el('small',panel,rest.join(' · '));
+      const track=token(row);
+      if(track){
+        const badge=el('small',panel,track.replace(' / group ',' · group ').replace(/ x(\d+)$/, ' · $1 returns'));
+        badge.className='associationStatus';
+        badge.dataset.phase=track.includes('reacquired')?'reacquired':
+          track.includes(' / group ')||['Competing associations','Separating returns','Track reassigned','Checking prior friendly'].includes(rest[0])?'uncertain':'tracking';
+        badge.title='This number belongs to the observing crew. It may change when contacts cross.';
+      }
+      el('small',panel,rest.filter(text=>text!==track).join(' · '));
+      // Review the pilot's recorded evidence only. A change of basis
+      // can matter even when the label itself did not change.
+      const changes=[];
+      let prior=assessment(row);
+      for(let j=upper(identity,row[1])-1;j>=0&&identity[j][1]>=Math.max(start,now-180000);j--){
+        const older=identity[j];
+        if(older[1]>=row[1]||!older[5].startsWith(id+' · '))continue;
+        const change=assessment(older);
+        if(prior===change)continue;
+        changes.push([older,change]);prior=change;
+        if(changes.length===4)break;
+      }
+      if(changes.length){
+        const history=airFold(panel,'identity/'+id,'Earlier assessments',open);
+        history.classList.add('identityHistory');
+        for(const [older,change] of changes){
+          const past=button(history,clock(older[1])+' · '+change,()=>showEvent(older));
+          past.title=older[5];past.dataset.stamp=older[1];
+        }
+      }
     }
   }
   if(!e)return;
@@ -409,6 +443,18 @@ function flightPanel(box,o,s){
     el('strong',row,airLabel(m.name.split(' · ')[0])+(own?' #'+m.id.split('/').at(-1):''));
     const status=dead?'Lost'+(at[8].includes('Crew captured')?' · crew captured':''):at[6]==='Exited'&&at[8]==='Damaged'?'Exited damaged':at[6];
     el('span',row,status,dead?'casualty':status.includes('Damaged')?'wounded':'');
+    if(dead&&!knownView()&&isOn('log/kills')&&m.loss&&m.loss[1]<=now){
+      const loss=m.loss,source=loss[6]?name(loss[6]):'Unknown source';
+      // Earlier logs assigned the target itself at the cancelled drop.
+      // Never infer a particular weapon from the site's equipment list.
+      const cancelled=recording.passDecisions.get(m.id)?.some(e=>
+        e[1]===loss[1]&&e[4]==='Pass cancelled'&&e[5]==='Lost before release');
+      const abstract=loss[10]==='abstract guns'||(cancelled&&loss[10]==='air defence'&&
+        loss[5].split('\n').includes('Credited to '+loss[6]));
+      const cause=abstract?'Abstract local gunfire near '+source+' · no individual weapon simulated':
+        (loss[5].split('\n').find(line=>line.startsWith('Credited to '))?.replace('Credited to '+loss[6],source)||source);
+      el('small',card,clock(loss[1])+' · '+cause,'lossCause');
+    }
     const state=live&&pilotAt(m);
     if(state&&m.id!==selected){
       const label=state[5].split(' · ')[0].split('\n')[0];
@@ -982,7 +1028,11 @@ function aircraftDetails(box,o,s,e){
       }
       if(warnings.length){
         const row=el('div',box,null,'observed rwr');
-        el('small',row,'RWR · '+warnings[0][8]+' · '+warnings.length);
+        const quadrant=warnings[0][8]==='SPO-10';
+        const header=el('small',row,'RWR · '+warnings[0][8]+' · '+warnings.length+
+          (quadrant?' · quadrant only, no range':' · signal strength'));
+        header.title=quadrant?'No emitter identification, range or separate launch indication.':
+          'Strength depends on transmitter power as well as distance. It is not a measured range.';
         const rank={Guidance:0,Lock:1,Search:2};
         for(const a of warnings.sort((x,y)=>rank[x[10]]-rank[y[10]])){
           const sector=a[8]==='SPO-10';
@@ -991,7 +1041,7 @@ function aircraftDetails(box,o,s,e){
           const label=a[16].slice(a[8].length+3)+' · '+direction;
           if(!knownView()&&a[4]&&log.objects.has(a[4])){
             const b=button(row,label+' → '+name(a[4]),()=>{pinAsset(o.id);inspect(a[4],null,false)});
-            b.title='Inspect emitter in objective truth';
+            b.title='Inspect emitter in objective truth. The pilot only receives the warning on the left.';
           }else el('div',row,!knownView()&&!a[4]?label+' · false alarm':label);
         }
       }

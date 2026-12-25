@@ -25,10 +25,17 @@ const fs=require('node:fs');
     };
 
     for(const e of [log.events.find(e=>e[4]==='Air identity'&&e[5].includes('Continuous track')),log.events.find(e=>e[10]==='AAM'&&e[4].endsWith(' · fired')&&e[3]==='raid/13/4/member/1'),log.events.find(e=>e[10]==='AAM'&&e[4].endsWith(' · fired')&&e[3].startsWith('tail/'))])if(e)await jump(e[1],e[3],e[4]+' · '+e[5].split('\n')[0]);
+    const declaration=log.events.find(e=>e[4]==='Air identity'&&e[5].includes('GCI declaration · local track correlated'));
+    if(declaration)await jump(declaration[1],declaration[3],declaration[5]);
     const drops=log.events.filter(e=>e[4]==='Release decision');
     for(const e of log.events.filter(e=>e[4]==='Pass cancelled'&&e[5]==='Lost before release')){
       if(log.events.some(a=>a[3]===e[3]&&a[1]>=e[1]&&a[4].startsWith('Release · ')))
         throw Error('Release after loss '+e[3]);
+      await jump(e[1],e[3],e[5]);
+      const cause=()=>document.querySelector('.selectedTail .lossCause')?.textContent;
+      if(!cause())throw Error('Missing loss attribution '+e[3]);
+      seek(e[1]-1,true);refresh();
+      if(cause())throw Error('Future loss '+e[3]);
     }
     for(const e of drops){
       const release=log.events.find(a=>a[3]===e[3]&&a[1]===e[1]&&a[4].startsWith('Release · '));

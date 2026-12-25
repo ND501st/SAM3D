@@ -2,6 +2,16 @@
 // A set may paint several members between transmissions. Send a single
 // measured fix per site and flight, retaining a height request if fulfilled.
     using Report=command::AirPlot;
+    // The display merges a formation. A controller checking a particular
+    // return still has the last delivered measurement of that member.
+    std::map<std::pair<std::string,std::string>,Plot> identificationPlots_;
+    bool DeskDistinct(const std::string& desk,const Plot& plot) const {
+        for (auto i=identificationPlots_.lower_bound({desk,""});i!=identificationPlots_.end() &&
+             i->first.first==desk;++i)
+            if (OverlappingReports(plot,i->second)) return false;
+        return true;
+    }
+    double pruneIdentification_=-1.;
     std::map<std::pair<std::size_t,std::string>,Report> collecting_;
     std::map<std::string,double> next_watch_;
     std::map<std::string,Vec3> watch_previous_;
@@ -87,6 +97,13 @@
             for (auto& item:collecting_) Submit(std::move(item.second),h,d,truth);
             collecting_.clear();
         }
+        if (h>=pruneIdentification_) {
+            pruneIdentification_=h+60./3600.;
+            for (auto it=identificationPlots_.begin();it!=identificationPlots_.end();) {
+                if ((h-it->second.observed)*3600.>45.01) it=identificationPlots_.erase(it);
+                else ++it;
+            }
+        }
         if (!desks_.Pending()) return;
         const auto up=[&](std::size_t i){return i<truth.size() && Working(truth[i]);};
         auto cp=static_cast<std::size_t>(d.theatre.IndexOf("nad_central_cp"));
@@ -94,6 +111,12 @@
         const bool auto_link=up(cp) && truth[cp].function>=.7 && d.own_air.gci.automated;
         if (!lines_.Enabled() && !up(cp)) cp=static_cast<std::size_t>(d.theatre.IndexOf("javor_cp"));
         desks_.Step(h,up(cp)?truth[cp].id:"",auto_link?10.:60.,up,[&](const Report& p,bool national,bool lost) {
+            if (d.dynamic_identity && !p.confidence_update) {
+                const auto key=std::make_pair(p.desk,p.fix.subject);
+                if (lost || p.withdrawn || p.fix.friendly) identificationPlots_.erase(key);
+                else if (p.Usable(h) && (p.kind==command::AirSource::Radar || p.kind==command::AirSource::Battery))
+                    identificationPlots_[key]=p.fix;
+            }
             if (!sink) return;
             sink->AirPictureUpdate(h,p,national,lost);
             if (national || lost || p.confidence_update || p.kind==command::AirSource::Pilot) return;

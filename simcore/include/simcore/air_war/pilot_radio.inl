@@ -84,20 +84,99 @@ private:
                 } else board_.Send(p);
             }
         }
-        if (!identified) return;
+        // Do not re-certify a remembered label through a radio echo.
+        if (!identified || (c.data->dynamic_identity && !cue.confirmed)) return;
         const auto key=net.post+"/"+cue.subject;
         if (declared_.count(key) && declared_.at(key)>h) return;
         declared_[key]=h+60./3600.;
         const auto* rules=c.data->air_combat.Doctrine(s.Own()?"ours":c.data->faction.id);
         const bool controlled=rules && rules->roe=="controller";
-        PilotVoice(s,c,h,net.post,net.station,controlled?"GCI · Hostile":"GCI · Bandit",
-                   VoiceGrid(cue.point)+(controlled?" · hostile on your report":
-                       c.data->dynamic_identity?" · check local clearance":" · maintain visual ID"),true);
+        const auto announce=[&](const Contact& receiver) {
+            const bool received=PilotVoice(receiver,c,h,net.post,net.station,controlled?"GCI · Hostile":"GCI · Bandit",
+                VoiceGrid(cue.point)+(controlled?" · hostile on report from "+s.key:
+                    c.data->dynamic_identity?" · check local clearance":" · maintain visual ID"),true);
+            if (received && controlled && c.data->dynamic_identity)
+                receiver.crew->tracks[cue.subject].declaration.Copy(cue);
+        };
+        announce(s);
+        // A controller call on the element frequency must actually reach
+        // each receiver. No implicit clearance for other flights in a raid.
+        if (controlled && c.data->dynamic_identity) for (const auto* peer:net.peers) {
+            if ((net.station-peer->pos).Length()<=voice_.nodes.at(net.post).reach) announce(*peer);
+        }
+    }
+    // A pilot can ask for a check without requesting another vector.
+    // The pilot's own call, even when relayed, cannot be its corroboration.
+    void CheckIdentity(Contact& s,ResolveContext& c,double h,const PilotNet& net,const FlightCue& request) {
+        const auto rx=voice_.nodes.find(net.post);
+        if (rx==voice_.nodes.end()) return;
+        const bool airborne=rx->second.airborne;
+        FlightCue answer;
+        std::string heading;
+        const auto consider=[&](const Plot& radar,const std::string& channel) {
+            if (radar.observed<=answer.observed || VectorPolicy::Quality(radar,h)<.14) return;
+            FlightCue result{radar.subject,channel,radar.pos,radar.observed,radar.raid};
+            result.course=radar.estimated_velocity;result.motion=radar.confidence;
+            result.controllerTrack=true;result.unknownHeight=radar.pos.z<=0.;
+            const auto estimate=request.point+(request.motion>=.2?request.course*request.Age(h):Vec3{});
+            if (!result.Correlates(request.subject,h,estimate)) return;
+            answer=result;heading=radar.Heading();
+        };
+        if (s.Own()) {
+            const auto local=identificationPlots_.find({net.post,request.subject});
+            if (local!=identificationPlots_.end() && lines_.Up(net.post,h) && DeskDistinct(net.post,local->second))
+                consider(local->second,"Sector radar");
+            // A crew may be working the alternate voice post while the
+            // sector's main desk is receiving the radar plots (or vice versa).
+            // Only consult that paired desk over an intact control circuit.
+            const auto suffix=net.post.find("_alt");
+            const auto paired=suffix==std::string::npos?net.post+"_alt":net.post.substr(0,suffix);
+            const auto other=identificationPlots_.find({paired,request.subject});
+            if (other!=identificationPlots_.end() && DeskDistinct(paired,other->second) && lines_.Enabled() && lines_.Up(paired,h) &&
+                lines_.Up(net.post,h) && voice_.nodes.count(paired) &&
+                lines_.Route(net.station,voice_.nodes.at(paired).point,h,true).by!=command::Bearer::Out)
+                consider(other->second,"Sector relay");
+            // National copies have already incurred the uplink delay. The
+            // answering post needs a live circuit back to that same HQ.
+            const auto hq=lines_.Enabled()?lines_.Headquarters(h):std::string("nad_central_cp");
+            const auto known=identificationPlots_.find({hq,request.subject});
+            const auto i=static_cast<std::size_t>(c.data->theatre.IndexOf(hq));
+            if (known!=identificationPlots_.end() && DeskDistinct(hq,known->second) && c.truth && i<c.truth->size() &&
+                Working((*c.truth)[i]) && lines_.Up(net.post,h) &&
+                lines_.Route(net.station,(*c.truth)[i].pos,h,true).by!=command::Bearer::Out)
+                consider(known->second,"Air HQ");
+        } else if (const auto* radar=voice_.StationFix(net.post,request.subject)) {
+            consider(*radar,airborne?"AWACS":"Ground control");
+        }
+        const std::string title=airborne?"AWACS · ID check":"GCI · ID check";
+        auto detail=std::string("No independent match · identification pending");
+        if (answer.controllerTrack) {
+            auto grid=VoiceGrid(answer.point);
+            if (answer.unknownHeight) grid=grid.substr(0,grid.find(" N · ")+2)+" · height unknown";
+            detail="Independent track · "+answer.source+" · "+grid+" · "+heading+" · "+
+                std::to_string(std::lround(answer.Age(h)))+" s old · verify locally";
+        }
+        if (PilotVoice(s,c,h,net.post,net.station,title,detail,true) && answer.controllerTrack)
+            s.crew->tracks.at(request.subject).assistance=answer;
     }
     void PilotCalls(Contact& s,std::map<std::string,Contact>& sky,ResolveContext& c,double h) {
         auto& crew=*s.crew;
         const auto& mind=crew.intent;
         const double t=h*3600.;
+        // The original grid and observation time survive the radio delay.
+        // A new association or loss of the answering station cancels the call.
+        if (crew.checkDue>=0. && t>=crew.checkDue) {
+            const auto& request=crew.pendingCheck;
+            const auto fix=crew.tracks.find(request.subject);
+            const auto post=voice_.nodes.find(crew.checkPost);
+            if (post!=voice_.nodes.end() && post->second.enemy!=s.Own() &&
+                (post->second.point-s.pos).Length()<=post->second.reach &&
+                fix!=crew.tracks.end() && fix->second.separated<request.observed &&
+                !fix->second.binding.Hold() && request.Age(h)<=18.01 &&
+                (h-fix->second.seen)*3600.<=10.01)
+                CheckIdentity(s,c,h,PilotNet{crew.checkPost,post->second.point,{}},request);
+            crew.checkDue=-1.;crew.pendingCheck={};
+        }
         const bool busy=mind.HoldsControl();
         const bool search=mind.state==PilotState::Searching;
         const bool wasSearching=crew.handoff.searching;
@@ -107,10 +186,13 @@ private:
         if (crew.emissions.listen_only && !firing && !status) return;
         const auto& subject=firing?crew.launchTarget:mind.attention.current.subject;
         const auto it=crew.tracks.find(subject);
-        const bool current=!subject.empty() && it!=crew.tracks.end() && it->second.seen>=0. && (h-it->second.seen)*3600.<=4.01;
+        const bool current=!subject.empty() && it!=crew.tracks.end() && !it->second.binding.Hold() && it->second.seen>=0. && (h-it->second.seen)*3600.<=4.01;
         const bool known=current && (h-it->second.id)*3600.<=20.;
         const auto key=subject+(known?"/id":"/unknown");
-        const bool report=current && (firing || (t>=crew.nextReport && (key!=crew.announced || t>=crew.nextUpdate)));
+        const bool ask=current && crew.checkDue<0. && !known && !firing && c.data->dynamic_identity &&
+            it->second.behaviour.Established() && t>=it->second.queryAfter &&
+            (it->second.behaviour.threat || t-it->second.behaviour.first>=8.);
+        const bool report=current && (firing || (t>=crew.nextReport && (ask || key!=crew.announced || t>=crew.nextUpdate)));
         if (!status && !report) return;
         const auto net=NetFor(s,sky);
         const bool nato=!s.Own() && c.data->faction.id=="nato";
@@ -125,7 +207,7 @@ private:
             if (tactical_handoff_) {
                 if (search) line+=" · searching, retain control";
                 else if (!busy) line+=mind.state==PilotState::Recover?" · returning":" · request control";
-                else if (mind.state==PilotState::Evasive) line+=" · defensive";
+                else if (mind.state==PilotState::Evasive || mind.state==PilotState::Defensive) line+=" · defensive";
                 else if (current && mind.owner==PilotTask::Investigate)
                     line+=nato?" · own intercept":" · target acquired, engaging";
             }
@@ -155,9 +237,22 @@ private:
             c.review->AirDecision(h,s.key,s.pos,title,line+" · no receiver");
         crew.launch.clear();
         crew.announced=key;crew.nextReport=t+8.;crew.nextUpdate=t+25.;
-        if (PilotVoice(s,c,h,net.post,net.station,title,line)) PostContact(s,c,h,net,cue,known);
+        const bool query=ask && !net.post.empty() && fix.identity.label!=AirLabel::Friendly;
+        if (ask) crew.tracks.at(subject).queryAfter=t+30.;
+        if (query) {
+            line+=" · request identification";
+        }
+        if (PilotVoice(s,c,h,net.post,net.station,title,line)) {
+            if (query) {
+                crew.pendingCheck=cue;crew.checkPost=net.post;
+                crew.checkDue=t+(voice_.nodes.at(net.post).airborne?4.:6.);
+            }
+            PostContact(s,c,h,net,cue,known);
+        }
         for (auto* peer:net.peers) {
             if (!PilotVoice(s,c,h,peer->key,peer->pos,title,line)) continue;
+            if (cue.confirmed && c.data->dynamic_identity)
+                peer->crew->tracks[subject].wingReport=cue;
             if (tactical_handoff_) peer->crew->inbox.ReceivePeer(cue,peer->pos,h,peer->crew->target);
             else peer->crew->inbox.Consider(cue,peer->pos,h,peer->crew->target);
             if (c.review) c.review->AirWarning(h,peer->key,subject,point,fix.seen,s.key,!s.Own(),command::CourseText(cue.course,cue.motion));

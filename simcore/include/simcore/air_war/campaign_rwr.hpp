@@ -47,6 +47,67 @@ struct WarningIndication {
     double bearing=0.,power=-300.,until=-1.;
 };
 
+// Seconds, on the pilot clock. An evasive turn can finish while the
+// pilot still has the controls. No emitter ID, true distance or hidden
+// power measurement enters the defensive decision.
+struct WarningPressure {
+    double since=-1.,last=-1.,until=-1.,bearing=0.;
+    bool urgent=false,launch=false;
+    double reassess=-1.,pendingSince=-1.,pendingBearing=0.;
+    // Only filter steering. The receiver, urgency, and initial evasive
+    // response always use the current indication. Times are in seconds.
+    void ObserveSector(double now,const WarningIndication& indication,bool reacted) {
+        const double az=indication.bearing;
+        if (!Active(now) || reacted || indication.state==RwrState::Launch ||
+            std::cos(az-bearing)>.5) {
+            bearing=az;
+            pendingSince=-1.;
+        } else if (pendingSince<0. || now-last>3.01 || std::cos(az-pendingBearing)<.70) {
+            pendingBearing=az;pendingSince=now;
+        } else if (now-pendingSince>=3.999) {
+            bearing=az;pendingSince=-1.;
+        }
+    }
+    bool guarding=false;
+    // A bearing alone warrants a scanning turn, not a hard reversal.
+    // This is an angular lead on the nose, not a replacement for the
+    // airframe turn limit. Breaks and local tracks bypass it.
+    Vec3 WatchCourse(Vec3 nose) const {
+        if (nose.HorizontalLength()<.01) return {std::sin(bearing),std::cos(bearing),0.};
+        const double course=std::atan2(nose.x,nose.y);
+        const double lead=std::remainder(bearing-course,6.283185307179586);
+        const double aim=course+std::clamp(lead,-.14,.14);
+        return {std::sin(aim),std::cos(aim),0.};
+    }
+    // The pilot can turn back to contest a persistent pursuit after the
+    // initial break. A lamp changing quadrant cannot flip that choice each scan.
+    bool Guard(double now,double forward,bool fighter,bool spareFuel) {
+        if (!Active(now) || !fighter || launch) {
+            guarding=false;reassess=-1.;return false;
+        }
+        if (now>=reassess) {
+            guarding=forward>(guarding?-.45:.1) || (spareFuel && now-since>=8.);
+            reassess=now+8.;
+        }
+        return guarding;
+    }
+    bool Active(double now) const {return now<until;}
+    void Update(double now,const WarningIndication* displayed,bool nearby,bool offAxis,bool reacted) {
+        if (!displayed || displayed->state<RwrState::Lock) return;
+        if (last<0. || now-last>6.001) {
+            since=now;
+            if (!Active(now)) {guarding=false;reassess=-1.;}
+        }
+        ObserveSector(now,*displayed,reacted);
+        last=now;
+        launch=displayed->state==RwrState::Launch;
+        urgent=launch || nearby || displayed->range=="strong";
+        const double delay=displayed->range=="weak"?8.:4.;
+        if (reacted || urgent || offAxis || now-since>=delay-.001 || Active(now))
+            until=std::max(until,now+(urgent?14.:10.));
+    }
+};
+
 inline double WarningBearing(const RwrSetDisplay& panel,double heading,double az,double error) {
     constexpr double quarter=1.5707963267948966;
     const double b=panel.quadrant?heading+quarter*std::round((az-heading)/quarter):az+error;

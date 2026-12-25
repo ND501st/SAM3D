@@ -11,7 +11,7 @@ private:
         std::vector<PilotBid> options;
         for (const auto& item:crew.tracks) {
             const auto& fix=item.second;
-            if (fix.identity.label==AirLabel::Friendly) continue;
+            if (fix.identity.label==AirLabel::Friendly || fix.watch.until>h*3600.) continue;
             const double age=(h-fix.seen)*3600.;
             if (item.first==crew.downContact && fix.seen<=crew.dropBefore) continue;
             if (fix.seen<0. || age<0. || age>=18.-1.e-6) continue;
@@ -147,7 +147,7 @@ private:
                 const auto group=[](const std::string& k){return k.substr(0,k.find("/member/"));};
                 supporting=report && !report->local && !report->trail && report->observed>fix.seen &&
                     group(report->subject)==group(id);
-                if (SearchWindow(searchAge,supporting)) {
+                if (fix.watch.until<=h*3600. && SearchWindow(searchAge,supporting)) {
                     auto velocity=fix.velocity;
                     if (velocity.Length()>450.) velocity=velocity.Normalized()*450.;
                     searchGoal=fix.point+velocity*std::min(30.,searchAge+4.);
@@ -156,6 +156,17 @@ private:
                     input.search=!s.Own() || (InHome(s.pos) && InHome(searchGoal));
                 }
             }
+        }
+        // Keep control between breaks. A fighter can contest a frontal lock
+        // using a local fix, without accepting a new task or identifying the emitter.
+        auto& warning=crew.pressure;
+        const Vec3 sector{std::sin(warning.bearing),std::cos(warning.bearing),0.};
+        if (live && warning.Active(input.now) && !input.returning) {
+            input.defensive=true;
+            input.guard=warning.Guard(input.now,Dot(s.nose,sector),patrol && armed && !damaged,
+                crew.fuel.Share()>.25 && Missiles(crew));
+            input.constraint=warning.launch?"Guidance warning · retain control":
+                warning.urgent?"Urgent lock · retain control":"Radar lock · retain control until clear";
         }
         const auto previous=mind.state;
         const bool controlled=mind.HoldsControl();
@@ -167,14 +178,52 @@ private:
             auto& f=active_.at(s.index);
             f.raid=-1;f.goal=f.station;f.vector_cue={};f.pursuit={};f.searching=false;
             f.local_h=-1.;f.via=false;f.phase=Phase::Out;f.since=h;
-            if (c.review) c.review->AirDecision(h,s.key,s.pos,"Release intercept",
+            // A short gap between locks must not command an immediate
+            // reversal to CAP. Fresh guidance, danger and recovery preempt.
+            const bool steady=(previous==PilotState::Defensive || previous==PilotState::Evasive) &&
+                s.nose.HorizontalLength()>.1 && InHome(s.pos);
+            f.resume_until=steady?h+12./3600.:-1.;
+            f.resume_course=Vec3{s.nose.x,s.nose.y,0.}.Normalized();
+            if (c.review) c.review->AirDecision(h,s.key,s.pos,"Release intercept",steady?
+                "Previous order retired · steady for up to 12 s pending guidance":
                 "Previous order retired · return to station pending fresh guidance");
         }
         // Keep the selected point tied to the selected task. A report cannot
         // provide local identification or enable a release.
+        if (mind.state!=PilotState::Defensive || !input.guard) crew.guardContact.clear();
         if (mind.Controls()) {
             crew.decisionAction=TaskLabel(mind.owner);
-            if (mind.state==PilotState::Searching) {
+            if (mind.state==PilotState::Defensive) {
+                contact.clear();
+                if (input.guard) {
+                    // Look for a compatible observation independently of the
+                    // prior investigation. Never use the receiver's emitter ID.
+                    crew.decisionGoal=s.pos+warning.WatchCourse(s.nose)*5000.;
+                    double best=-1.;
+                    for (const auto& item:crew.tracks) {
+                        const auto& fix=item.second;
+                        const double elapsed=(h-fix.seen)*3600.;
+                        // Retain a compatible local fix through a short scan
+                        // gap. This affects steering only, never clearance.
+                        const bool incumbent=item.first==crew.guardContact;
+                        if (fix.seen<0. || elapsed>(incumbent?10.01:4.01) || fix.identity.label==AirLabel::Friendly ||
+                            (item.first==crew.downContact && fix.seen<=crew.dropBefore)) continue;
+                        const auto delta=fix.point+fix.velocity*elapsed-s.pos;
+                        const double alignment=Dot(delta.Normalized(),sector);
+                        if (alignment<(incumbent?.45:.70)) continue;
+                        const double score=alignment+.35/(1.+delta.Length()/10000.)-.02*elapsed+(incumbent?.35:0.);
+                        if (score<=best) continue;
+                        best=score;contact=item.first;age=elapsed;source=fix.source;
+                        crew.decisionGoal=s.pos+delta+fix.velocity*std::min(5.,delta.Length()/500.);
+                    }
+                    crew.guardContact=contact;
+                    crew.decisionAction=contact.empty()?"Defensive · watch warning sector":"Defensive · contest local contact";
+                } else {
+                    crew.decisionGoal=s.pos-sector*5000.;
+                    crew.decisionAction="Defensive · separate from radar lock";
+                }
+                if (s.Own() && !InHome(crew.decisionGoal)) crew.decisionGoal=active_.at(s.index).station;
+            } else if (mind.state==PilotState::Searching) {
                 crew.decisionGoal=searchGoal;
                 crew.decisionAction="Reacquire · last local course";
                 contact=mind.subject;source=supporting?"Local estimate · supporting report":"Last local estimate";
@@ -209,6 +258,7 @@ private:
             " · "+source+" · "+std::to_string(std::lround(age))+" s old";
         if (live && !crew.clearance.empty()) detail+="\nWeapons at decision · "+crew.clearance;
         if (mind.state==PilotState::Searching) detail+="\nSearch only · no firing clearance";
+        else if (mind.state==PilotState::Defensive) detail+="\nRWR · "+std::to_string(int(std::lround(input.now-warning.last)))+" s since last lock";
         else if (mind.Controls()) detail+="\nPriority "+pct(mind.purpose.current.score);
         if (!rival.subject.empty()) detail+="\nAlternative "+std::string(TaskLabel(rival.task))+" · "+rival.subject+" · "+pct(rival.score);
         c.review->AirDecision(h,s.key,s.pos,live?"Pilot state":"Pilot proposal",detail);

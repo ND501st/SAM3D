@@ -3,6 +3,14 @@
 private:
     struct Fix {
         AirIdentity identity;
+        AirBinding binding;
+        double separated=-1.,friendlyUntil=-1.,dangerUntil=-1.;
+        VisualRecognition recognition;
+        AirBehaviour behaviour;
+        IdentificationWatch watch;
+        FlightCue assistance{},wingReport{};
+        double queryAfter=-1.;
+        DeclaredTrack declaration;
         double seen=-1.,id=-1.,radar=-1.,report=-1.;
         Vec3 point,velocity;
         const char* source="Local observation";
@@ -10,10 +18,14 @@ private:
     };
     struct Crew {
         std::map<std::string,Fix> tracks;
+        AirTrackBook book;
         std::map<std::string,double> witnessed;
         PilotIntent intent;
         PilotHandoff handoff;
         FlightCue inbox;
+        FlightCue pendingCheck;
+        std::string checkPost;
+        double checkDue=-1.;
         Loadout defensive;
         bool equipped=false,clean=false;
         double nextDispense=-1.,nextDrop=-1.,smokeUntil=-1.;
@@ -52,7 +64,9 @@ private:
         std::string screenContact;
         Vec3 guardGoal{};
         std::string guardReason;
-        Vec3 coverPoint;
+        Vec3 coverPoint,coverVelocity{};
+        double coverReport=-1.;
+        std::string guardContact;
         std::string coverPeer;
         double coverUntil=-1.,nextCoverCall=-1.;
         double requestAfter=-1.;
@@ -61,6 +75,7 @@ private:
         FightLoad ammo;
         bool loaded=false,warned=false;
         double alarm_ready=-1.;
+        WarningPressure pressure;
         Vec3 cue;
     };
     struct Contact {
@@ -329,6 +344,7 @@ private:
             }
             while (next.size()>static_cast<std::size_t>(face.max_display)) {
                 const auto weakest=std::min_element(next.begin(),next.end(),[](const auto& x,const auto& y){
+                    if (x.second.state!=y.second.state) return x.second.state<y.second.state;
                     return x.second.power<y.second.power;
                 });
                 next.erase(weakest);
@@ -359,6 +375,20 @@ private:
                     pilot.evading=h+(strongest->state==RwrState::Launch?8.:4.)/3600.;
                     if (c.review) c.review->AirDecision(h,s.key,s.pos,"Defensive break",
                         name+(strongest->state==RwrState::Launch?" · guidance warning":" · lock warning"));
+                }
+                if (pilot.warned && d.pilot_mode==2) {
+                    // A bearing can agree with a fresh onboard observation.
+                    // This increases urgency only. It cannot identify the source.
+                    bool nearby=false;
+                    for (const auto& track:pilot.tracks) {
+                        const auto& fix=track.second;
+                        if (fix.seen<0. || (h-fix.seen)*3600.>6.01 || fix.identity.label==AirLabel::Friendly) continue;
+                        const auto offset=fix.point-s.pos;
+                        if (offset.Length()<10000. && Dot(offset.Normalized(),pilot.cue)>(face.quadrant?.70:.90)) {
+                            nearby=true;break;
+                        }
+                    }
+                    pilot.pressure.Update(h*3600.,strongest,nearby,Dot(s.nose,pilot.cue)<.45,h<pilot.evading);
                 }
             } else pilot.cue={};
             if (next.empty()) panels_.erase(s.key);
@@ -393,9 +423,17 @@ private:
         ShotGeometry geometry;
         std::string why;
         const bool loaded=crew.ammo.gun_s>0. || std::any_of(crew.ammo.missiles.begin(),crew.ammo.missiles.end(),[](int n){return n>0;});
+        const bool dynamic=d.dynamic_identity && d.pilot_mode==2;
+        struct Sample {
+            Contact* target;
+            bool sweep,eye,heat,cued,forward;
+            double contrast,visualReach;
+            std::size_t slot;
+        };
+        std::vector<Sample> samples;
+        std::vector<AirPlot> returns;
         for (auto& entry:sky) {
             auto& t=entry.second;
-            const bool dynamic=d.dynamic_identity && d.pilot_mode==2;
             const bool friendly=s.Own()==t.Own();
             if (t.dead || t.pos.z<50. || (friendly && (!dynamic || &s==&t || SameElement(s,t)))) continue;
             const auto line=t.pos-s.pos;
@@ -412,18 +450,89 @@ private:
             double reach=radar && forward?(cued?std::max(radar->cued_m,radar->by_hand_m):radar->by_hand_m):0.;
             if (reach>0. && line.z< -300.) reach=radar->clutter_m>0.?radar->clutter_m:.5*reach;
             const double contrast=AirContrast(s.pos,t.pos)*(forward && !optics.empty()?std::max(1.,optics.front()->vid_m/5000.):1.);
-            const bool directed=Dot(crew.cue,line.Normalized())>.7;
-            const double glimpse=AirGlimpse(range,9500.*visibility_*contrast,focus || directed);
+            const bool directed=Dot(crew.cue,line.Normalized())>.7 ||
+                (h<crew.scanUntil && Dot(crew.scanDirection,line.Normalized())>.7);
+            const double visualReach=9500.*(dynamic?airVisibility_:visibility_)*contrast;
+            const double glimpse=AirGlimpse(range,visualReach,focus || directed);
             if (!glimpse && range>reach && ir.empty()) continue;
             if (terrain_ && !terrain_->LineOfSight(s.pos,s.pos.z,t.pos,t.pos.z)) continue;
             const bool sweep=range<reach && Roll(key,1)<(.25+.5*s.pilot.skill)*(1.-.65*range/reach);
             const bool eye=Roll(key,2)<glimpse*(.25+.55*s.pilot.skill)*(forward?1.:.45);
             const bool heat=forward && !ir.empty() && Dot(t.nose,line)>0. && range<ir.front()->rear_m && Roll(key,3)<.3;
+            samples.push_back({&t,sweep,eye,heat,cued,forward,contrast,visualReach,returns.size()});
+            if (dynamic && (sweep || eye || heat)) {
+                const double cell=eye?std::clamp(.003*range,20.,90.):
+                    sweep?std::clamp(.012*range,75.,580.):std::clamp(.019*range,100.,400.);
+                const Vec3 offset{Roll(key,140)-.5,Roll(key,141)-.5,Roll(key,142)-.5};
+                returns.push_back({t.pos+offset*(.36*cell),cell});
+            }
+        }
+        const auto bindings=crew.book.Associate(h*3600.,returns);
+        // A coasting contact must not continue to own a number that was
+        // just assigned to another return. Keys here route the result to
+        // the world actor only after anonymous association has finished.
+        if (dynamic && !bindings.empty()) {
+            for (auto& old:crew.tracks) {
+                auto& prior=old.second;
+                if (!prior.binding.number || (h-prior.seen)*3600.>18.01) continue;
+                for (const auto& obs:samples) {
+                    if (!(obs.eye || obs.sweep || obs.heat) || obs.target->key==old.first ||
+                        bindings[obs.slot].number!=prior.binding.number) continue;
+                    // Keep the original expiry. Reassigning a possible friendly
+                    // must neither erase the veto nor make it perpetual.
+                    const double protect=prior.friendlyUntil;
+                    if (protect>=h) {
+                        auto& next=crew.tracks[obs.target->key];
+                        next.friendlyUntil=std::max(next.friendlyUntil,std::min(protect,h+12./3600.));
+                    }
+                    const auto pursuit=prior.watch;
+                    prior={};prior.separated=h;prior.watch=pursuit;
+                    prior.friendlyUntil=protect;
+                    if (c.review) c.review->AirDecision(h,s.key,s.pos,"Air identity",old.first+
+                        " · Unknown · Track reassigned · Track "+std::to_string(bindings[obs.slot].number)+" · Hold");
+                    crew.witnessed.erase(old.first);
+                    break;
+                }
+            }
+        }
+        for (const auto& sample:samples) {
+            auto& t=*sample.target;
+            const bool sweep=sample.sweep,eye=sample.eye,heat=sample.heat,cued=sample.cued,forward=sample.forward;
+            const double contrast=sample.contrast,visualReach=sample.visualReach;
+            const bool friendly=s.Own()==t.Own(),focus=t.key==crew.target;
+            const auto key=s.key+"|"+t.key;
+            const auto line=t.pos-s.pos;
+            const double range=line.Length();
             auto& fix=crew.tracks[t.key];
             const bool report=h-fix.report>=10./3600. || (eye && fix.id<h-20./3600. && range<5000.);
             if (sweep || eye || heat) {
-                const bool visual=eye && (friendly?command::VisualLook(range,true,visibility_*contrast)==command::VisualLevel::Identified:Sight(h,report?c.review:nullptr,s.key,s.pos,t.key,t.pos,!s.Own(),true,
-                    (t.Own()?c.rear->fleet_[t.index].Rotary():t.package->flights[t.index].role==FlightRole::Helicopter)?"Helicopter":"Fixed-wing aircraft",false,false,contrast));
+                const bool rotary=t.Own()?c.rear->fleet_[t.index].Rotary():t.package->flights[t.index].role==FlightRole::Helicopter;
+                const double gap=fix.seen<0.?0.:(h-fix.seen)*3600.;
+                const auto link=dynamic?bindings[sample.slot]:AirBinding{};
+                const auto measured=dynamic?link.point:t.pos;
+                const bool changed=dynamic && fix.binding.number!=link.number;
+                const bool broken=fix.seen>=0. && (changed || gap>18.01 ||
+                    (measured-fix.point).Length()>1200.+gap*550.);
+                const bool heldPlot=link.Hold()!=nullptr;
+                const bool notice=changed || fix.binding.group!=link.group ||
+                    fix.binding.count!=link.count || fix.binding.Hold()!=link.Hold() ||
+                    link.state==Association::Reacquired;
+                if (dynamic && (broken || heldPlot)) {
+                    // A resolved friendly remains protected through a short
+                    // ambiguity. A prior hostile must be identified afresh.
+                    if (broken) fix.identity={};
+                    else fix.identity.BreakTrack();
+                    fix.id=fix.radar=-1.;fix.recognition={};fix.behaviour={};
+                    fix.declaration={};fix.velocity={};
+                    fix.assistance={};fix.wingReport={};fix.separated=h;
+                    crew.witnessed.erase(t.key);
+                }
+                fix.binding=link;
+                const double profile=1.-std::abs(Dot(t.nose.Normalized(),line.Normalized()));
+                const bool recognised=dynamic && !heldPlot && eye && fix.recognition.Look(h*3600.,range,
+                    visualReach,s.pilot.skill,profile,focus,forward,crew.warned,Roll(key,133));
+                const bool visual=eye && (friendly?(dynamic?recognised:command::VisualLook(range,true,visibility_*contrast)==command::VisualLevel::Identified):Sight(h,report?c.review:nullptr,s.key,s.pos,t.key,t.pos,!s.Own(),true,
+                    rotary?"Helicopter":"Fixed-wing aircraft",false,false,contrast,dynamic?int(recognised):-1));
                 if (!friendly && sweep && report && c.review) c.review->AirSearch(h,s.key,t.key,t.pos,!s.Own());
                 if (report) fix.report=h;
                 if (sweep) fix.radar=h;
@@ -436,7 +545,7 @@ private:
                     bool mixed=false;
                     for (const auto& other:crew.tracks) {
                         if (&other.second==&fix || (h-other.second.seen)*3600.>10.) continue;
-                        if ((other.second.point-t.pos).Length()<4000. &&
+                        if ((other.second.point-measured).Length()<4000. &&
                             (friendly || other.second.identity.label==AirLabel::Friendly)) {mixed=true;break;}
                     }
                     // A reply is a game abstraction of a recognised friendly. Without
@@ -444,33 +553,84 @@ private:
                     const auto* fit=ac.Fit(t.fit);
                     const double recognition=Roll(key,131)*(fit && fit->iff!="none"?1.:.5);
                     id.Observe(seconds,sweep,visual,friendly,mixed || crew.warned,s.pilot.skill,recognition,Roll(key,132));
-                    const auto matches=[&](const FlightCue& cue) {
-                        return !cue.trail && !cue.relief && cue.subject==t.key && cue.Valid(h) && cue.Age(h)<=24. &&
-                            (cue.point+cue.course*cue.Age(h)-t.pos).Length()<6000.;
+                    // Intent is inferred from successive measured positions.
+                    // A non-reply, parallel flight or search indication is not an attack.
+                    const bool approaching=gap>0. && gap<=10.01 && !broken &&
+                        Dot((measured-fix.point)*(1./gap),line.Normalized())< -80.;
+                    const bool aligned=crew.warned && Dot(crew.cue,line.Normalized())>.80;
+                    if (!heldPlot) fix.behaviour.Observe(seconds,approaching,aligned);
+                    const auto& addressed=voice_.confirmations;
+                    const auto copy=addressed.find({FlightId(s),t.key});
+                    const FlightCue* support=nullptr;
+                    const FlightCue* witness=nullptr;
+                    const auto accept=[&](const FlightCue& cue) {
+                        if (heldPlot || cue.observed<=fix.separated || !cue.Correlates(t.key,h,measured)) return;
+                        // A controller plot that fits two locally observed aircraft
+                        // equally well cannot certify either one by its simulator ID.
+                        const auto projected=cue.point+(cue.motion>=.2 && cue.course.HorizontalLength()>=25.?cue.course*cue.Age(h):Vec3{});
+                        auto error=[&](Vec3 at){
+                            auto diff=at-projected;
+                            if (cue.unknownHeight) diff.z=0.;
+                            return diff.Length();
+                        };
+                        for (const auto& other:bindings)
+                            if (other.number!=link.number && error(other.point)<=error(measured)+200.) return;
+                        if (cue.controllerTrack && (!support || cue.observed>support->observed)) support=&cue;
+                        if (cue.confirmed && (!witness || cue.observed>witness->observed)) witness=&cue;
                     };
-                    const bool peer=matches(crew.inbox) && (crew.inbox.confirmed || crew.inbox.motion>0.);
-                    const auto call=voice_.copied.find(FlightId(s));
-                    const auto addressed=voice_.confirmations.find({FlightId(s),t.key});
-                    const bool copied=addressed!=voice_.confirmations.end() && matches(addressed->second);
-                    const bool heard=call!=voice_.copied.end() && matches(call->second) &&
-                        (call->second.confirmed || call->second.controllerTrack || call->second.motion>0.);
-                    bool control=copied && addressed->second.controllerTrack;
+                    if (copy!=addressed.end()) accept(copy->second);
+                    accept(fix.assistance);accept(fix.wingReport);accept(crew.inbox);
+                    FlightCue vector;
                     if (s.Own()) {
                         const auto& plot=active_.at(s.index).vector_cue.report;
-                        control|=plot.subject==t.key && VectorPolicy::Quality(plot,h)>=.14 && (h-plot.observed)*3600.<=30.;
+                        if (plot.subject==t.key && plot.source!=s.key && DeskDistinct(plot.controller,plot) && VectorPolicy::Quality(plot,h)>=.14) {
+                            vector={plot.subject,plot.controller,plot.pos,plot.observed,plot.raid};
+                            vector.course=plot.estimated_velocity;vector.motion=plot.confidence;
+                            vector.controllerTrack=true;vector.unknownHeight=plot.pos.z<=0.;accept(vector);
+                        }
                     }
-                    const bool attack=crew.witnessed.count(t.key) && crew.witnessed.at(t.key)>=h;
-                    const bool verified=(peer && crew.inbox.confirmed) || (copied && addressed->second.confirmed);
-                    id.Decide(s.Own()?"ours":d.faction.id,seconds,peer || heard,verified,control,attack,mixed);
+                    const auto plume=crew.witnessed.find(t.key);
+                    const bool attack=plume!=crew.witnessed.end() && plume->second>=h;
+                    const bool verified=witness!=nullptr;
+                    const bool control=support!=nullptr;
+                    const double stamp=attack?plume->second*3600.-12.:
+                        control?support->observed*3600.:verified?witness->observed*3600.:-1.;
+                    const char* channel=control && support->source.find("AWACS")!=std::string::npos?
+                        "AWACS correlation":control && support->source=="Air HQ"?"Air HQ correlation":
+                        control && support->source=="Sector relay"?"Sector relay correlation":
+                        control && s.Own()?"Sector radar correlation":"Ground control correlation";
+                    const bool declared=!heldPlot && fix.declaration.issued>fix.separated &&
+                        fix.declaration.Match(h,measured,mixed,
+                        id.reply || (id.visualFriend && seconds<=id.visualUntil) || id.retained==AirLabel::Friendly);
+                    const auto zone=heldPlot?AirZone::Uncertain:ObservedZone(d.country.get(),s.Own(),
+                        d.faction.id,measured,returns[sample.slot].resolution);
+                    const auto* intent=AirspaceIntent(zone,fix.behaviour.Established());
+                    id.Decide(s.Own()?"ours":d.faction.id,seconds,verified,verified,control,attack,mixed,
+                        declared,fix.declaration.issued>=0.,fix.behaviour.Established(),fix.behaviour.threat,stamp,channel,intent,
+                        heldPlot?link.Hold():fix.friendlyUntil>=h?"Checking prior friendly":nullptr);
+                    if (id.label==AirLabel::Friendly && (id.reply || id.visualAt==seconds))
+                        fix.friendlyUntil=h+180./3600.;
                     fix.id=id.label==AirLabel::Hostile?h:-1.;
-                    if (c.review && (old!=id.label || priorBasis!=id.basis || seconds-id.lastNotice>=16.)) {
+                    if (attack || aligned || fix.behaviour.threat || (approaching && range<6000.))
+                        fix.dangerUntil=seconds+6.;
+                    if (id.label==AirLabel::Hostile || id.label==AirLabel::Friendly || seconds<fix.dangerUntil)
+                        fix.watch={};
+                    if (c.review && (notice || old!=id.label || priorBasis!=id.basis || seconds-id.lastNotice>=16.)) {
                         id.lastNotice=seconds;
                         c.review->AirDecision(h,s.key,s.pos,"Air identity",t.key+" · "+AirLabelText(id.label)+
-                            " · "+id.basis+(fix.id==h?" · Cleared":" · Hold"));
+                            " · "+id.basis+" · "+(eye?"Visual":sweep?"Radar":"IRST")+" "+
+                            std::to_string(std::lround(range))+" m · "+std::to_string(fix.behaviour.fixes)+(fix.behaviour.fixes==1?" fix":" fixes")+
+                            (fix.behaviour.threat?" · closing under lock":"")+
+                            (id.retained!=AirLabel::Unknown?" · ID age "+std::to_string(std::lround(seconds-id.confirmedAt))+" s":"")+
+                            " · "+link.Describe()+(broken?" · New association":"")+
+                            (intent && id.basis==intent?" · Plot "+std::to_string(std::lround(measured.x))+" E "+
+                                std::to_string(std::lround(measured.y))+" N":std::string{})+
+                            (fix.id==h?" · Cleared":" · Hold"));
                     }
                 }
-                if (fix.seen>=0. && h>fix.seen) fix.velocity=(t.pos-fix.point)/((h-fix.seen)*3600.);
-                fix.point=t.pos;fix.seen=h;
+                if (fix.seen>=0. && h>fix.seen && !broken && !heldPlot && fix.seen>fix.separated)
+                    fix.velocity=(measured-fix.point)/((h-fix.seen)*3600.);
+                fix.point=measured;fix.seen=h;
                 fix.raid=t.Own()?-1:t.package->id;
                 fix.source=eye?"Visual":sweep?"Radar":"IRST";
             }
@@ -529,6 +689,22 @@ private:
             if (crew.reason!=action+detail && c.review) c.review->AirDecision(h,s.key,s.pos,action,detail);
             crew.reason=action+detail;
         };
+        // The pilot knows how long they have been chasing even if a
+        // return was lost, reassigned or split. Count missed scans too.
+        if (dynamic && crew.intent.owner==PilotTask::Investigate) {
+            const auto item=crew.tracks.find(crew.intent.subject);
+            if (item!=crew.tracks.end()) {
+                auto& fix=item->second;
+                const double now=h*3600.;
+                const bool fresh=(h-fix.seen)*3600.<=4.01;
+                const bool resolved=fresh && (fix.identity.label==AirLabel::Hostile ||
+                    fix.identity.label==AirLabel::Friendly);
+                const bool held=fix.watch.until>now;
+                if (fix.watch.Monitor(now,true,resolved,now<fix.dangerUntil) && !held && c.review)
+                    c.review->AirDecision(h,s.key,s.pos,"Monitor contact",item->first+
+                        " · ID unresolved after pursuit · continue scanning");
+            }
+        }
         if (d.pilot_mode) ObservePilot(s,h);
         if (d.pilot_mode==2) {
             // The contact under investigation is independent of the instantaneous
@@ -822,9 +998,6 @@ public:
                         crew.scanUntil=h+7./3600.;crew.scanDirection=crew.cue;
                         if (c.review) c.review->AirDecision(h,key,at,"RWR correlation","Bearing near received plot · search only");
                     }
-                    if (h<crew.scanUntil && !free && !evade && !recovering) {
-                        goal=at+crew.scanDirection*5000.;action="RWR · check reported bearing";
-                    }
                     if (recovering && !evade) {
                         goal=fl.MemberPoint(fl.route.size()-1,slot);
                         if (fl.hasGate && !crew.gatePassed) {
@@ -985,6 +1158,12 @@ public:
                         model && !damaged && crew.fuel.Share()>model->bingo_share+.1);
                 }
             }
+            if (s.Own() && crew.coverReport>=0. && h<crew.coverUntil) {
+                const auto next=crew.coverPoint+crew.coverVelocity*((h-crew.coverReport)*3600.);
+                if (InHome(next)) {
+                    crew.coverPoint=next;crew.coverReport=h;
+                } else crew.coverUntil=h;
+            }
             if (s.Own() && active_.at(s.index).task==Task::Patrol && h>=crew.nextCoverCall &&
                 h>=crew.evading && !crew.warned && !Guiding(s,c)) {
                 const auto& self=active_.at(s.index);
@@ -1000,16 +1179,19 @@ public:
                     if (!mate.crew->warned && h>=mate.crew->evading &&
                         !(mate.crew->intent.committed && mate.crew->intent.owner==PilotTask::Investigate &&
                           !crew.intent.close && Dist2d(s.pos,mate.pos)>6500.)) continue;
-                    if (crew.coverPeer==mate.key && h<crew.coverUntil) {
-                        crew.coverPoint=mate.pos;
-                        continue;
-                    }
+                    // Use the course reported in the call, not a live trail
+                    // of the wingman's position between radio updates.
+                    const auto course=Vec3{mate.nose.x,mate.nose.y,0.}.Normalized();
+                    const auto cover=CoverRendezvous(s.pos,mate.pos,course);
+                    if (!InHome(cover)) continue;
                     crew.nextCoverCall=h+35./3600.;
                     command::AirGroundMessage call{h,mate.key,s.key,"Flight net · request cover","Regroup · cover my position",mate.pos,s.pos};
                     call.received=command::VoiceReadable(mate.pos,s.pos,Roll(mate.key+s.key,49));
                     Transmit(c.review,call);
                     if (call.received) {
-                        crew.coverPeer=mate.key;crew.coverUntil=h+45./3600.;crew.coverPoint=mate.pos;
+                        crew.coverPeer=mate.key;crew.coverUntil=h+45./3600.;crew.coverPoint=cover;
+                        crew.coverReport=h;
+                        crew.coverVelocity=course*std::clamp(wing.actualSpeed,150.,400.);
                         if (c.review) c.review->AirDecision(h,s.key,s.pos,"Cover wingman",mate.key);
                     }
                     break;
@@ -1024,17 +1206,13 @@ public:
             // Compare only the indicated bearing with the vector. An RWR
             // supplies neither identity nor target range. Keep the GCI order.
             if (managed && f.phase==Phase::Out && f.task==Task::Patrol && f.raid>=0 &&
-                !crew.intent.Controls() && h>=crew.evading && !f.pursuit.Fresh(h) && h>=crew.cueReady &&
+                !crew.intent.HoldsControl() && !crew.warned && h>=crew.evading && !f.pursuit.Fresh(h) && h>=crew.cueReady &&
                 f.vector_cue.Fresh(h) && crew.cue.HorizontalLength()>.5) {
                 auto expected=f.vector_cue.report.pos-s.pos;expected.z=0.;
                 const double agreement=Dot(expected.Normalized(),crew.cue);
                 if (agreement>.55 && Dot(s.nose,crew.cue)<.94) {
-                    const auto scan=s.pos+crew.cue*6000.;
-                    if (InHome(scan)) {
-                        f.dodge=crew.cue;f.dodge_until=h+8./3600.;f.evading=false;
-                        f.manoeuvre="RWR · check vector bearing";crew.cueReady=h+16./3600.;
-                        if (c.review) c.review->AirDecision(h,s.key,s.pos,"RWR correlation","Bearing near controller estimate · search only");
-                    }
+                    crew.scanDirection=crew.cue;crew.scanUntil=h+8./3600.;crew.cueReady=h+16./3600.;
+                    if (c.review) c.review->AirDecision(h,s.key,s.pos,"RWR correlation","Bearing near controller estimate · search only");
                 }
             }
             const bool pursuit=managed?crew.intent.Controls() && InHome(crew.decisionGoal):f.task==Task::Patrol && (tactical || (crew.steer.LengthSquared()>0. && crew.steer.Length()<22000.))
@@ -1043,7 +1221,8 @@ public:
                 auto aim=h<crew.evading?Vec3{-s.nose.y,s.nose.x,0.}:managed?crew.decisionGoal-s.pos:crew.tacticName.empty()?crew.steer:crew.tacticVector;
                 if (h<crew.evading && (crew.warned || h<crew.smokeUntil) && Dot(aim,crew.Danger(h))>0.) aim=-aim;
                 f.evading=h<crew.evading || (managed?crew.intent.owner==PilotTask::Avoid:crew.withdrawing);
-                f.manoeuvre=f.evading?"":managed?crew.decisionAction:crew.tacticName;
+                f.manoeuvre=managed && crew.intent.state==PilotState::Defensive?crew.decisionAction:
+                    f.evading?"":managed?crew.decisionAction:crew.tacticName;
                 f.dodge=aim.Normalized();
                 f.dodge.z=std::clamp(aim.z/2000.,-.32,.32);
                 f.dodge_until=h+(step/slices)/3600.;

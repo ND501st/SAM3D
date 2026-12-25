@@ -27,8 +27,8 @@ inline double DropExternalFuel(double& capacity,double& fuel,int count) {
     return discarded;
 }
 
-enum class PilotState { Mission, Cautious, Committed, CloseFight, Rejoin, Recover, Evasive, Searching };
-enum class PilotTask { Route, Investigate, Avoid, Screen, Assist, Support, Return, Break };
+enum class PilotState { Mission, Cautious, Committed, CloseFight, Rejoin, Recover, Evasive, Searching, Defensive };
+enum class PilotTask { Route, Investigate, Avoid, Screen, Assist, Support, Return, Break, Guard };
 inline const char* PilotLabel(PilotState state) {
     switch (state) {
     case PilotState::Searching:return "Reacquiring";
@@ -38,6 +38,7 @@ inline const char* PilotLabel(PilotState state) {
     case PilotState::Rejoin:return "Rejoining";
     case PilotState::Recover:return "Recovering";
     case PilotState::Evasive:return "Evasive";
+    case PilotState::Defensive:return "Defensive";
     default:return "Mission";
     }
 }
@@ -49,6 +50,7 @@ inline const char* TaskLabel(PilotTask task) {
     case PilotTask::Assist:return "Cover wingman";
     case PilotTask::Support:return "Support shot";
     case PilotTask::Return:return "Return";
+    case PilotTask::Guard:return "Watch threat sector";
     case PilotTask::Break:return "Defensive break";
     default:return "Route";
     }
@@ -113,7 +115,7 @@ struct PilotInput {
     double now=0.;
     bool alarm=false,returning=false,close=false,station=false,watch=false;
     std::string constraint;
-    bool search=false;
+    bool search=false,defensive=false,guard=false;
     std::vector<PilotBid> bids;
 };
 struct PilotIntent {
@@ -125,8 +127,8 @@ struct PilotIntent {
     bool committed=false,rejoining=false,close=false;
     int weak=0;
     double Margin() const {return .15+variation;}
-    bool Controls() const {return state==PilotState::Committed || state==PilotState::CloseFight || state==PilotState::Searching;}
-    bool HoldsControl() const {return committed || state==PilotState::Evasive;}
+    bool Controls() const {return state==PilotState::Defensive || state==PilotState::Committed || state==PilotState::CloseFight || state==PilotState::Searching;}
+    bool HoldsControl() const {return committed || state==PilotState::Evasive || state==PilotState::Defensive;}
     // Suspends one purpose. Repeated warnings do not stack old orders.
     // Re-evaluate the retained choice on clearance, including mission changes.
     bool Update(const PilotInput& in) {
@@ -144,6 +146,9 @@ struct PilotIntent {
             why=in.returning?"Warning during recovery":"Warning interrupts "+std::string(TaskLabel(committed?purpose.current.task:PilotTask::Route));
         } else if (in.returning) {
             state=PilotState::Recover;owner=PilotTask::Return;subject.clear();
+            why=in.constraint;
+        } else if (in.defensive) {
+            state=PilotState::Defensive;owner=in.guard?PilotTask::Guard:PilotTask::Avoid;subject.clear();
             why=in.constraint;
         } else {
             const auto last=purpose.current;
@@ -178,7 +183,7 @@ struct PilotIntent {
                     close?"Close contact":retain?"Continuing assignment":
                     chosen.urgent?"Immediate obligation":was?"Priority changed":"Sufficient evidence";
             } else {
-                if (was || previous==PilotState::Evasive) {rejoining=true;handoff=in.now;}
+                if (was || previous==PilotState::Evasive || previous==PilotState::Defensive) {rejoining=true;handoff=in.now;}
                 if (in.station) rejoining=false;
                 close=false;
                 owner=PilotTask::Route;

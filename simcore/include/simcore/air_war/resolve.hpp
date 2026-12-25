@@ -1248,7 +1248,8 @@ private:
                 }
                 const double before = st.function;
                 int lost = 0;
-                for (int n = 0; n < alive; ++n) {
+                // Continuous campaigns resolve actual fire against the aircraft.
+                for (int n = 0; !c.continuous_surface && n < alive; ++n) {
                     if (OppDraw(c.opportunity_seed, pkey, i + 1u, 51, static_cast<std::uint64_t>(n)) < tune.Get("opportunity.a0_column_guns")) ++lost;
                 }
                 st.function = std::max(0.0, st.function - tune.Get("opportunity.a0_column_hit") * alive);
@@ -1267,6 +1268,7 @@ private:
                     LossRecord lr;
                     lr.flight = static_cast<int>(oi);
                     lr.by = o.id;
+                    lr.abstract_guns = true;
                     lr.where = st.pos;
                     lr.officer = fl.officer >= 0 && fl.lost == 0;
                     lr.captured = OppDraw(c.opportunity_seed, pkey, i + 1u, 52, static_cast<std::uint64_t>(n)) < 0.5;
@@ -1621,6 +1623,9 @@ private:
     void AttackRun(const Package& p, Flight& fl, std::size_t flight_index, const AircraftType& a, int& alive,
                    double airmanship, PackageOutcome& out, double t_h, const TheatreObject& o, const ObjectState& st,int member) {
         const auto& tune = c_->data->tuning;
+        // Only abstract runs approximate local guns. A radar, bridge or
+        // column must never score an extra kill on the continuous clock.
+        if (c_->continuous_surface) return;
         // The guns around the target, on the attack run (not at a missile).
         if (!o.decoy && !o.defence.present && st.function > 0.05 && !a.missile) {
             double env = 1.0;
@@ -1634,6 +1639,7 @@ private:
                 LossRecord lr;
                 lr.flight = static_cast<int>(flight_index);
                 lr.by = o.id;
+                lr.abstract_guns = true;
                 lr.where = st.pos;
                 lr.officer = fl.officer >= 0 && fl.lost == 0;
                 lr.captured = R().Chance(0.5);

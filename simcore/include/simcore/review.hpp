@@ -575,9 +575,9 @@ class Recorder final : public Awareness {
         const auto& source=loss.fighter && air_killer_.count(member)?air_killer_.at(member):credited;
         Event(h, "kills", id, "Aircraft lost · " + (j < p.flights.size() ? p.flights[j].aircraft : p.name),
               (loss.slot ? "Flight member " + std::to_string(loss.slot) + "\n" : "") +
-              (loss.by.empty() ? "Unknown cause" : "Credited to " + credited) +
+              (loss.abstract_guns ? "Abstract local gunfire near " + credited : loss.by.empty() ? "Unknown cause" : "Credited to " + credited) +
               (loss.fighter && shot_.count(member) ? " · " + shot_[member] : loss.fighter && shot_.count(id) ? " · " + shot_[id] : systems_[loss.by].empty() ? "" : " · " + systems_[loss.by]) + std::string(loss.captured ? "\nCrew captured" : ""),
-              source, &loss.where, loss.own_fire ? "friendly fire" : loss.fighter ? "fighter" : "air defence");
+              source, &loss.where, loss.abstract_guns ? "abstract guns" : loss.own_fire ? "friendly fire" : loss.fighter ? "fighter" : "air defence");
     }
 
 public:
