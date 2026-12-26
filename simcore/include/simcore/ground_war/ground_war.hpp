@@ -97,6 +97,7 @@
 #include "simcore/ground_war/units.hpp"
 #include "simcore/ground_war/hull.hpp"
 #include "simcore/ground_war/vehicle_fire.hpp"
+#include "simcore/ground_war/field_state.hpp"
 #include "simcore/ground_war/march_terrain.hpp"
 #include "simcore/nav/anchors.hpp"
 #include "simcore/nav/routes.hpp"
@@ -776,6 +777,7 @@ public:
             if (manoeuvre_) CompleteLegs();
             now_h_ += 1.0;
             if (paths_) RefreshOverlay();
+            if (field_cycle_) FieldHour(line,env);
             if (!hulls_.empty()) for (std::size_t fi=0;fi<forms_.size();++fi) {
                 const bool fresh=fi>=hulls_.size();
                 if (fresh) { hulls_.emplace_back(); Muster(fi); }
@@ -790,6 +792,7 @@ public:
 #include "simcore/ground_war/formation_layout.inl"
 #include "simcore/ground_war/terrain_movement.inl"
 #include "simcore/ground_war/vehicle_park.inl"
+#include "simcore/ground_war/field_cycle.inl"
 
     // ---- reading it
 
@@ -1041,6 +1044,10 @@ public:
     Vec3 TroopsPlace(std::size_t k, const airwar::LineOfContact& line) const {
         const TroopsTie& t = ties_[k];
         const Formation& f = forms_[static_cast<std::size_t>(t.formation)];
+        if (field_cycle_ && (f.spent || f.free || f.unit.state==UnitState::March) &&
+            static_cast<std::size_t>(t.formation)<form_tracks_.size()) {
+            return FormationTrack(static_cast<std::size_t>(t.formation)).start;
+        }
         if (!line.Moved() && !f.arrived && !f.spent) return t.home;
         Vec3 p = f.arrived ? f.pos + (t.home - t.centre) : t.home;
         double need = std::min(std::max(t.home_depth_m, 0.0), kSecondEchelonDepthM);
@@ -1124,14 +1131,26 @@ public:
         const std::size_t fi = static_cast<std::size_t>(t.formation);
         Formation& f = forms_[fi];
         if (!(gain > 0.0) || !(f.unit.strength > 0.0)) return 0.0;
+        if (field_cycle_ && (cycle_[fi].cut || (f.spent && !cycle_[fi].gathered))) return 0.;
         Settle(fi, h);
         const double before = f.unit.strength;
         const double add = std::min(gain * t.share * t.unit_base, std::max(0.0, f.base_establishment - before));
         if (!(add > 0.0)) return 0.0;
         const double scale = 1.0 + add / before;
         ++strength_version_;
-        for (Holding& g : f.holdings) g.count *= scale;
-        f.personnel *= scale;
+        if (field_cycle_) {
+            const auto& r=cycle_[fi];
+            const auto jobs=WorkshopJobs(fi);
+            for (std::size_t j=0;j<f.holdings.size();++j) {
+                auto& hd=f.holdings[j];
+                const double room=std::max(0.,r.equipment[j]-hd.count-hd.repair-jobs[j]);
+                hd.count+=std::min(room,hd.count*(scale-1.));
+            }
+            f.personnel=std::min(r.initial_people,f.personnel*scale);
+        } else {
+            for (Holding& g : f.holdings) g.count *= scale;
+            f.personnel *= scale;
+        }
         f.unit.strength = Strength(f);
         f.unit.establishment = std::max(f.unit.establishment, f.unit.strength);
         if (t.regiment >= 0) {
@@ -1142,7 +1161,7 @@ public:
                 g.part = (g.part * before + (static_cast<int>(r) == t.regiment ? after - before : 0.0)) / after;
             }
         }
-        return add;
+        return field_cycle_?std::max(0.,f.unit.strength-before):add;
     }
 
     // A formation's supply (0-1) from its tied objects' stocks (the campaign's: F3.7); the combat reads it in its power.
@@ -3379,7 +3398,7 @@ private:
 
     int RelievedBy(std::size_t i) const {
         for (std::size_t k = 0; k < forms_.size(); ++k) {
-            if (forms_[k].relief_for == static_cast<int>(i) && forms_[k].task == Task::Relief) return static_cast<int>(k);
+            if (forms_[k].relief_for == static_cast<int>(i) && (forms_[k].task == Task::Relief || (field_cycle_ && forms_[k].task==Task::Echelon))) return static_cast<int>(k);
         }
         return -1;
     }
@@ -3408,7 +3427,7 @@ private:
     int FreeFormation() const {
         for (std::size_t k = 0; k < forms_.size(); ++k) {
             const Formation& f = forms_[k];
-            if (f.unit.side == Side::Ours && f.free && !f.front && !f.spent && f.task == Task::None) return static_cast<int>(k);
+            if (f.unit.side == Side::Ours && f.free && !f.front && !f.spent && f.task == Task::None && CanCommit(k)) return static_cast<int>(k);
         }
         return -1;
     }
@@ -3469,7 +3488,7 @@ private:
         const bool time_due = offensive_h_ >= 0.0 && h - offensive_h_ >= t.second_echelon_after_h - 1e-9;
         for (std::size_t i = 0; i < forms_.size(); ++i) {
             Formation& f = forms_[i];
-            if (f.unit.side != Side::Enemy || !f.second || f.spent || f.task != Task::None) continue;
+            if (f.unit.side != Side::Enemy || !f.second || f.spent || f.task != Task::None || !CanCommit(i)) continue;
             bool due = time_due;
             for (std::size_t a = 0; a < na && !due; ++a) due = !axes_[a].raid && axes_[a].status != AxisStatus::Waiting && AxisWorn(a);
             if (!due) continue;
@@ -3769,7 +3788,7 @@ private:
         const Formation& f = forms_[i];
         if (f.unit.side != Side::Ours || f.spent || f.task != Task::None) return false;
         if (f.role == DeployRole::Support) return false;
-        if (f.front && !front) return false;
+        if ((f.front && !front) || !CanCommit(i)) return false;
         if (f.free) return true;
         return std::find(x.depth_defenders.begin(), x.depth_defenders.end(), static_cast<int>(i)) != x.depth_defenders.end();
     }
@@ -3816,6 +3835,11 @@ private:
     // A march done: an echelon joins its axis's attack, a counterattack force goes in, a relief takes over.
     void Arrive(std::size_t i, int a, Task task, double h, const airwar::LineOfContact& line) {
         Formation& f = forms_[i];
+        if (field_cycle_ && (f.task!=task || f.task_axis!=a)) {
+            if (a>=0 && task==Task::Echelon) --axes_[static_cast<std::size_t>(a)].incoming;
+            if (a>=0 && task==Task::Counter) --axes_[static_cast<std::size_t>(a)].counter_incoming;
+            return;
+        }
         if (a < 0) {
             f.task = Task::None;
             return;
@@ -3849,6 +3873,15 @@ private:
                 f.pos = AxisPoint(x, line);
                 MoveAnchor(f, static_cast<std::size_t>(a));
                 if (std::find(x.first.begin(), x.first.end(), static_cast<int>(i)) == x.first.end()) x.first.push_back(static_cast<int>(i));
+                if (field_cycle_ && f.relief_for>=0) {
+                    const int old=f.relief_for;
+                    f.relief_for=-1;
+                    if (!forms_[static_cast<std::size_t>(old)].spent) {
+                        Order(h,GroundOrder::Relieved,f.cmdr,old,a,0.,static_cast<int>(i));
+                        ++cycle_[static_cast<std::size_t>(old)].handovers;
+                        Withdraw(static_cast<std::size_t>(old),h);
+                    }
+                }
                 if (x.status == AxisStatus::Halted && x.halted != HaltReason::Objective) {
                     Resume(static_cast<std::size_t>(a), h);
                     Order(h, GroundOrder::AttackResumed, top_[1], static_cast<int>(i), a, x.depth_m);
@@ -3914,7 +3947,10 @@ private:
                         }
                     }
                     Order(h, GroundOrder::Relieved, f.cmdr, old, a, 0.0, static_cast<int>(i));
-                    if (!o.spent) Withdraw(static_cast<std::size_t>(old), h);
+                    if (!o.spent) {
+                        if (field_cycle_) ++cycle_[static_cast<std::size_t>(old)].handovers;
+                        Withdraw(static_cast<std::size_t>(old), h);
+                    }
                 }
                 if (std::find(x.defenders.begin(), x.defenders.end(), static_cast<int>(i)) == x.defenders.end() &&
                     std::find(x.depth_defenders.begin(), x.depth_defenders.end(), static_cast<int>(i)) == x.depth_defenders.end()) {
@@ -3949,6 +3985,7 @@ private:
         f.rest = LossAction::Reserve;
         f.task = Task::None;
         f.relief_for = -1;
+        if (field_cycle_) {cycle_[i].retired_axis=on;cycle_[i].retired_h=h;}
         ++f.withdrawals;
         ++places_version_;
         ReportAtOnce(i, h, on, SitCause::Withdrawn);
@@ -3986,14 +4023,16 @@ private:
     void Reform(std::size_t i, double h) {
         Formation& f = forms_[i];
         if (!f.spent) return;
+        if (field_cycle_ && !cycle_[i].released) return; // only an actual refit can return this formation
         if (manoeuvre_ && i<form_tracks_.size() && form_tracks_[i].count) f.pos=form_tracks_[i].start;
         f.spent = false;
         ++places_version_;
         f.settled_h = h;
         f.unit.state = UnitState::Reserve;
         f.unit.posture = Posture::HastyDefence;
-        f.unit.establishment = std::min(f.base_establishment, std::max(f.unit.strength, 1e-9));
-        f.unit.cohesion = 1.0;
+        f.unit.establishment = field_cycle_ ? f.base_establishment :
+            std::min(f.base_establishment, std::max(f.unit.strength, 1e-9));
+        if (!field_cycle_) f.unit.cohesion = 1.0;
         for (int k = 0; k < f.regiment_count; ++k) {
             Regiment& r = regs_[static_cast<std::size_t>(f.first_regiment + k)];
             r.est_part = r.part;
@@ -4011,7 +4050,10 @@ private:
         Order(h, GroundOrder::Reformed, f.cmdr, static_cast<int>(i), -1, f.base_establishment > 0.0 ? f.unit.strength / f.base_establishment : 0.0);
         ReportAtOnce(i, h, -1, SitCause::Reformed);
         if (f.unit.side == Side::Enemy) {
-            if (f.raid_axis >= 0) return;  // a rebel group back on its line
+            if (f.raid_axis >= 0) {
+                if (field_cycle_) f.unit.state=UnitState::InLine;
+                return;  // a rebel group back on its line
+            }
             f.axis = -1;
             f.second = true;
             WakeAfterReaction(top_[1], h, 0x2EF1000000ull + i);
@@ -4038,18 +4080,25 @@ private:
         if (!(rate > 0.0)) return;
         for (std::size_t i = 0; i < forms_.size(); ++i) {
             Formation& f = forms_[i];
-            if (f.unit.state == UnitState::Dispersed) continue;
+            if (f.unit.state == UnitState::Dispersed || (field_cycle_ && cycle_[i].cut)) continue;
             bool any = false;
             for (const Holding& hd : f.holdings) any = any || hd.repair > 1e-9;
             if (!any) continue;
             Settle(i, h);
-            for (Holding& hd : f.holdings) {
-                const double back = hd.repair * rate;
+            for (std::size_t k=0;k<f.holdings.size();++k) {
+                auto& hd=f.holdings[k];
+                double available=hd.repair;
+                if (field_cycle_ && available>0.) for (const auto& v:hulls_[i]) {
+                    if (v.isolated_h && v.holding==static_cast<int>(k) && !v.direct &&
+                        v.state==HullState::Workshop) available-=1.;
+                }
+                const double back=std::max(0.,available)*rate*(field_cycle_?cycle_[i].work:1.);
                 hd.count += back;
                 hd.repair -= back;
                 f.tanks_returned += back;
             }
             f.unit.strength = Strength(f);
+            if (field_cycle_) ++strength_version_;
         }
     }
 

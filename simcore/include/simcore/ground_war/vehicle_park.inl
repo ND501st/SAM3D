@@ -45,12 +45,17 @@ private:
                 else if (v.state==HullState::Workshop && !v.direct) --repair;
             }
             if (model<0) continue;
+            // A cut-off workshop can neither send its vehicle home nor
+            // justify a free replacement. Only release paid overhaul jobs.
             for (auto& v:fleet) {
-                if (need<=0) break;
-                if (v.holding!=static_cast<int>(k) || v.direct || v.state!=HullState::Workshop) continue;
+                if (need<=0 || (field_cycle_ && repair>=0)) break;
+                if (v.holding!=static_cast<int>(k) || v.direct || v.state!=HullState::Workshop || v.isolated_h) continue;
                 v.state=HullState::Ready;v.changed=now_h_;v.cause="Returned from overhaul";
                 --need;++repair;
             }
+            // If only the holding's rounding changed, keep any excess
+            // isolated workshop job in place until it can be accounted for.
+            if (field_cycle_ && repair<0 && need>0) need=std::max(0,need+repair);
             // Whole reinforcements get a new serial. The old wreck stays on the map.
             const int arrivals=need;
             while (need>0) {
@@ -58,7 +63,12 @@ private:
                 v.id="gv/replacement/"+std::to_string(++replacements_);
                 v.slot=static_cast<int>(fleet.size());v.state=HullState::Ready;v.direct=false;
                 v.changed=now_h_;v.attacker.clear();v.cause="Reinforcement";v.ammo=v.fuel=100.;
-                if (frontages_ && v.enemy) {
+                if (field_cycle_) {
+                    v.moving=false;v.abandoned=false;v.isolated_h=0;v.assembled=false;
+                    v.ground_ready_h=v.aa_ready_h=0.;v.joining=true;
+                    v.travel_m=v.road_m=0.;v.blocked=v.bridge=false;
+                    v.pos=AssemblySlot(fi,v);
+                } else if (frontages_ && v.enemy) {
                     // A replacement joins behind the model hull, never on its wreck.
                     const Vec3 across{-v.facing.y,v.facing.x,0.};
                     v.pos=v.pos-v.facing*(90.+40.*((arrivals-need)/11))+across*(40.*((arrivals-need)%11-5));
@@ -190,7 +200,8 @@ private:
             const Vec3 along{-depth.y,depth.x,0.};
             auto goal=column?base-depth*(35.*slot):
                 base+along*((slot%31-15)*45.+(fi%5)*7.)+depth*((slot/31)*65.+(fi%7)*7.);
-            if (manoeuvre_ && f.spent && !line.Empty()) goal=RearGoal(f,v,line);
+            if (AtAssembly(fi)) goal=AssemblySlot(fi,v);
+            else if (manoeuvre_ && f.spent && !line.Empty()) goal=RearGoal(f,v,line);
             else if (layout.role!=FrontRole::None) {
                 goal=EnemyPlace(layout,f,v,line,v.facing);
                 if (column && !paths_) goal=v.pos+(goal-v.pos)*(1./std::max(1.,f.arrival_h-now_h_));
@@ -202,11 +213,24 @@ private:
                 v.ammo=std::max(0.,v.ammo-2.);
             if (paths_) {
                 v.bends.clear();v.road_m=v.travel_m=0.;v.bridge=v.blocked=v.moving=false;
-                goal=PositionOnLand(goal,v.facing,!column && !f.spent,!column && axis,line);
+                if (field_cycle_ && v.isolated_h>0) {v.assembled=false;v.blocked=true;continue;}
+                goal=PositionOnLand(goal,v.facing,!column && !f.spent && !AtAssembly(fi),!column && axis,line);
+                if (field_cycle_ && !AtAssembly(fi)) {
+                    // Keep the receiving end of a moving relief on the
+                    // friendly bank as the line changes during the march.
+                    const double sign=v.enemy?-1.:1.;
+                    const double behind=column?3200.:450.;
+                    const double gap=behind-sign*line.DistanceTo(goal);
+                    if (gap>0.) {
+                        const auto normal=line.InwardNormal(line.Place(goal).along_m);
+                        goal=PositionOnLand(goal+normal*(sign*gap),v.facing,false,true,line);
+                    }
+                }
                 if (initial) v.pos=goal;
                 v.shelter=terrain_->At(v.pos);
                 v.assembled=(goal-v.pos).HorizontalLength()<3000.;
-                if (!initial && v.fuel>0. && (goal-v.pos).Length()>1.) RouteHull(v,goal,f,cache,night);
+                if (!initial && v.fuel>0. && (goal-v.pos).Length()>1.) RouteHull(v,goal,f,cache,night,line);
+                if (v.assembled) v.joining=false;
                 continue;
             }
             const double dist=(goal-v.pos).Length();
@@ -225,7 +249,8 @@ private:
         }
     }
 public:
-    void StartVehicles(const airwar::LineOfContact& line,bool dispersed=true,bool manoeuvre=false,bool frontages=true,bool paths=false,bool combined=false) {
+    void StartVehicles(const airwar::LineOfContact& line,bool dispersed=true,bool manoeuvre=false,bool frontages=true,bool paths=false,bool combined=false,
+                       const airwar::TheatreDef* field_theatre=nullptr) {
         if (!hulls_.empty()) return;
         dispersed_=dispersed;
         manoeuvre_=manoeuvre && dispersed;
@@ -237,6 +262,7 @@ public:
             Muster(i);DeployFleet(i,line,true);Reconcile(i);
         }
         if (manoeuvre_) UpdateTracks();
+        if (combined_ && field_theatre) StartCycle(line,*field_theatre);
     }
     const std::vector<std::vector<Hull>>& MotorPool() const {return hulls_;}
     const Hull* NearestHull(std::size_t fi,const Vec3& at,double limit,double h=-1.) const {
@@ -329,7 +355,9 @@ public:
         bool recovered=false;
         for (auto& fleet:hulls_) for (auto& v:fleet) {
             auto& f=forms_[v.formation];
-            if (f.spent || f.unit.supply<.25 || v.state==HullState::Lost) continue;
+            if ((f.spent && !field_cycle_) || v.isolated_h || v.abandoned ||
+                f.unit.supply<.25 || v.state==HullState::Lost) continue;
+            if (field_cycle_ && (!CanService(v,h) || (f.spent && !cycle_[v.formation].gathered && !v.Operational()))) continue;
             if (v.Operational() && v.fuel<30. && issue(v,airwar::DieselL)) v.fuel=100.;
             if (v.Operational() && v.ammo<30. && issue(v,airwar::Stores)) v.ammo=100.;
             if (!v.direct || h-v.changed<4.) continue;

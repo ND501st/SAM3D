@@ -82,10 +82,11 @@ private:
     bool ColumnReady(std::size_t i) const {
         if (!paths_ || i>=hulls_.size()) return true;
         int assigned=0,assembled=0;
-        for (const auto& v:hulls_[i]) if (v.Operational() && v.holding>=0) {
+        for (const auto& v:hulls_[i]) if (v.Operational() && (v.holding>=0 || (field_cycle_ && forms_[i].holdings.empty()))) {
             ++assigned;
             if (v.assembled) ++assembled;
         }
+        if (field_cycle_ && (!assigned || cycle_[i].cut || !cycle_[i].ready)) return false;
         return assembled*2>=assigned;
     }
     // The sector tables rate the axis as a whole. Account for dispersion
@@ -97,19 +98,28 @@ private:
         for (const auto& v:hulls_[fi]) {
             if (!v.Operational() || v.holding<0) continue;
             const bool cover=v.shelter==Shelter::Town || v.shelter==Shelter::Woods;
-            total+=v.blocked?.25:!v.assembled?.7:holding && cover?1.12:1.;
+            total+=(v.isolated_h || v.joining)?0.:v.blocked?.25:!v.assembled?.7:holding && cover?1.12:1.;
             ++n;
+        }
+        if (field_cycle_) {
+            const auto& state=cycle_[fi];
+            return (n?total/n:state.cut?0.:1.)*(.5+.5*state.flow)*(.7+.3*state.command);
         }
         return n?total/n:1.;
     }
-    void RouteHull(Hull& v,Vec3 goal,Formation& f,MarchTerrain::Routes& cache,bool night) {
+    void RouteHull(Hull& v,Vec3 goal,Formation& f,MarchTerrain::Routes& cache,bool night,const airwar::LineOfContact& line) {
         const bool column=f.unit.state==UnitState::March;
         const auto plan=terrain_->Plan(v.pos,goal,*roads_,column_,f.observed,night,cache);
         const double remaining=column?std::max(1.,f.arrival_h-now_h_):1.;
         // Successive vehicles in each serial file through the same road
         // junction at different times, then fan out to their own endpoints.
         const double spacing=column && plan.hours>1.?35.*(v.slot%40)/24000.:0.;
-        const double budget=std::min(1.-spacing,plan.hours/remaining);
+        double budget=std::min(1.-spacing,plan.hours/remaining);
+        if (field_cycle_) {
+            const auto& state=cycle_[v.formation];
+            const double fit=std::clamp(f.unit.strength/std::max(.001,f.base_establishment),.0,1.);
+            budget=std::min(budget,(.45+.55*fit)*(.4+.6*state.flow)*(.7+.3*state.command));
+        }
         const double fuel=std::min(24000.,v.fuel*3500.);
         double elapsed=0.;
         v.leg_end=v.pos;
@@ -140,6 +150,10 @@ private:
                 }
                 fraction=std::max(0.,lo-10./std::max(1.,step.metres));
                 end=v.leg_end+delta*fraction;
+            }
+            if (field_cycle_ && !OpenLeg(v,v.leg_end,end,line)) {
+                v.blocked=true;
+                break;
             }
             if (step.metres*fraction>.001) {
                 if (elapsed>0.) v.bends.push_back({v.leg_end,elapsed});

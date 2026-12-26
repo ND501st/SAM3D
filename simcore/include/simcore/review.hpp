@@ -373,7 +373,7 @@ class Recorder final : public Awareness {
         const bool changed=first || prior->second!=v.state;
         const auto time=changed && !first?std::max(start_h_,v.changed):h;
         auto info=v.owner+" · "+v.type+"\nFuel "+N(v.fuel)+"% · Ammunition "+N(v.ammo)+"%"+(v.cause.empty()?"":"\n"+v.cause);
-        const double hp=v.state==H::Lost?0.:v.state==H::Ready?1.:v.state==H::Damaged?.65:.25;
+        const double hp=(v.state==H::Lost || v.abandoned)?0.:v.state==H::Ready?1.:v.state==H::Damaged?.65:.25;
         // A 2 denotes an outgoing ground leg, including its last interval
         // before a halt or a hit. Legacy motion requires two moving samples.
         if (g.TerrainMovement()) {
@@ -387,7 +387,9 @@ class Recorder final : public Awareness {
                 driven_.erase(old);
             }
             if (v.Operational()) {
-                if (v.blocked) info+="\nCrossing blocked";
+                if (v.isolated_h) info+="\nCut off · "+N(v.isolated_h)+" h without service";
+                else if (v.blocked) info+=g.FieldCycle()?"\nRoute blocked":"\nCrossing blocked";
+                if (v.joining) info+="\nReplacement en route";
                 if (v.moving && v.road_m>0.) info+=std::string("\n")+(v.bridge?"Bridge crossing":"Road march");
                 if (!v.moving && v.shelter==groundwar::Shelter::Town) info+="\nTown cover";
                 if (!v.moving && v.shelter==groundwar::Shelter::Woods) info+="\nForest cover";
@@ -402,7 +404,7 @@ class Recorder final : public Awareness {
         const auto point=g.VehiclePosition(v,time);
         State(time,v.id,point,v.Status(),hp,info,parent,v.moving?(g.Manoeuvre()?2:1):0);
         if (changed && (!first || v.changed>=start_h_) && v.state!=H::Ready) {
-            const bool lost=v.state==H::Lost;
+            const bool lost=v.state==H::Lost || v.abandoned;
             const bool service=v.state==H::Workshop;
             Event(time,lost?"kills":service?"service":"damage",v.id,std::string(v.Status())+" · "+v.type,
                   info,v.attacker,&point,lost?"ground vehicle":"");
@@ -417,8 +419,7 @@ class Recorder final : public Awareness {
             return;
         }
     }
-    void Ground(const War& game, double h) {
-        const auto& front = game.FrontLine();
+    void Ground(const groundwar::GroundWar* g, const airwar::LineOfContact& front, double h) {
         std::string line;
         for (std::size_t i = 0; i < front.StationCount(); ++i) {
             const auto p = front.ContactPoint(i);
@@ -429,7 +430,6 @@ class Recorder final : public Awareness {
             line_ = line;
             Row("\"f\"," + Ms(h) + ",[" + line + "]");
         }
-        const auto* g = game.Ground();
         if (!g) return;
         const auto& forms = g->Formations();
         if (vehicle_hour_!=g->Now()) {
@@ -470,6 +470,20 @@ class Recorder final : public Awareness {
                     movement+=std::string("\nApproach via flank ")+(f.approach<0?"A":"B");
                 if (g->CombinedArms() && f.flank!=groundwar::Formation::Flank::Hold)
                     movement+=std::string(" · ")+g->FlankOrder(f);
+                if (g->FieldCycle()) {
+                    const auto& r=g->Field(j);
+                    movement+="\nStrength vs establishment "+Pct(f.unit.strength/std::max(.001,f.base_establishment))+
+                        " · ground kills "+N(r.victories)+" · cut off "+N(r.separated)+" · abandoned "+N(r.abandoned);
+                    movement+="\nAssembly · "+(r.anchor.empty()?std::string("rear area"):r.anchor)+
+                        " · "+N(r.located)+"/"+N(r.present)+" present · muster "+Pct(r.muster);
+                    movement+="\nHandovers "+N(r.handovers)+" · refits "+N(r.tours)+
+                        " · replacements left "+Pct(r.replacements)+" of establishment";
+                    if (f.relief_for>=0) movement+="\nRelieving "+forms[static_cast<std::size_t>(f.relief_for)].name;
+                    if (f.unit.side==groundwar::Side::Ours) {
+                        movement+="\nCommand "+Pct(r.command)+" · freight "+Pct(r.flow)+" · industry "+Pct(r.industry)+
+                            "\nBarracks "+Pct(r.camp)+" · refit capacity "+Pct(r.work)+" · assembly losses "+Pct(r.damage);
+                    }
+                }
                 const auto order=g->Assignment(j,front);
                 if (order.name) movement+="\n"+std::string(order.name)+" · assigned width "+N(order.width_m*.001)+" km";
                 for (const auto& x:g->Axes()) {
@@ -668,6 +682,15 @@ public:
         closed_ = true;
         out_.close();
     }
+    // A ground-only balance run uses the same observer as the full war.
+    void GroundFrame(const groundwar::GroundWar& ground,const airwar::LineOfContact& front,
+                     const airwar::AirWarData& data,unsigned seed) {
+        if (closed_) return;
+        const double h=ground.Now();
+        Header(data.faction.id,seed,data.theatre.start_hour,data.theatre.origin,h);
+        Ground(&ground,front,h);
+        Mark(h);
+    }
     void Frame(const War& game, bool force) override {
         if (closed_) return;
         const double h = game.Now();
@@ -679,7 +702,7 @@ public:
         if (!staff_started_) Staff(game, h, {});
         Objects(game, h);
         Traffic(game, h);
-        Ground(game, h);
+        Ground(game.Ground(), game.FrontLine(), h);
         Plans(game, h);
         const auto& rear = game.Supply().Rear();
         if (rear.On()) {

@@ -104,12 +104,18 @@ public:
     // This is an objective map label, never a report to a commander.
     const char* Movement(std::size_t i) const {
         const auto& f=forms_[i];
+        if (field_cycle_) {
+            const auto& body=cycle_[i];
+            if (body.cut) return "Cut off";
+            if (f.spent) return body.gathered?"Rebuilding":"Withdrawing";
+            if (AtAssembly(i)) return !body.ready?"Mustering":body.tours?"Rebuilt reserve":"Reserve";
+        }
         if (f.spent) {
             if (f.unit.state==UnitState::Dispersed) return "Dispersed";
             return FormationTrack(i).Velocity().HorizontalLength()>.001?"Withdrawing":"Reforming";
         }
         if (f.unit.state==UnitState::March)
-            return f.task==Task::Relief?"Relief column":f.task==Task::Counter?"Reserve moving":"March column";
+            return (f.task==Task::Relief || (field_cycle_ && f.relief_for>=0))?"Relief column":f.task==Task::Counter?"Reserve moving":"March column";
         if (f.second || f.free) return "Reserve";
         const int a=AxisOfFormation(i);
         if (a<0) return "Holding";
@@ -157,7 +163,17 @@ private:
         reg_tracks_.assign(regs_.size(),Track{});
         for (const auto& fleet:hulls_) for (const auto& v:fleet) {
             if (!v.Operational()) continue;
+            if (field_cycle_ && v.isolated_h && !cycle_[v.formation].cut) continue;
             form_tracks_[v.formation].Add(v);
+            if (v.reg>=0) reg_tracks_[static_cast<std::size_t>(v.reg)].Add(v);
+        }
+        // Separated vehicles remain selectable and attackable at their
+        // real positions even when the formation centre follows the column.
+        if (field_cycle_) for (const auto& fleet:hulls_) for (const auto& v:fleet) {
+            if (!v.Operational() || !v.isolated_h || cycle_[v.formation].cut) continue;
+            auto& body=form_tracks_[v.formation];
+            body.low.x=std::min(body.low.x,v.pos.x);body.low.y=std::min(body.low.y,v.pos.y);
+            body.high.x=std::max(body.high.x,v.pos.x);body.high.y=std::max(body.high.y,v.pos.y);
             if (v.reg>=0) reg_tracks_[static_cast<std::size_t>(v.reg)].Add(v);
         }
         for (std::size_t i=0;i<forms_.size();++i) form_tracks_[i].Finish(forms_[i].pos);
@@ -190,7 +206,7 @@ private:
                 (DepthEngaged(x) && member(x.depth_defenders)))) continue;
             const double readiness=f.unit.supply*f.unit.cohesion;
             for (const auto& v:hulls_[fi]) {
-                if (!v.Operational() || v.holding<0 || v.ammo<=0.) continue;
+                if (!v.Operational() || v.holding<0 || v.ammo<=0. || v.isolated_h || v.joining) continue;
                 const Vec3 d=v.pos-origin;
                 const double reach=x.half_width_m+kSecondEchelonDepthM;
                 if (d.x*d.x+d.y*d.y>reach*reach) continue;
@@ -235,6 +251,10 @@ private:
         if (paths_ && f.task==Task::Counter) {
             const auto station=std::clamp(axis.along_m+f.approach*.85*axis.half_width_m,0.,line.Length());
             to=line.PointAt(station)+line.InwardNormal(station)*(line.Offset(station)+900.);
+        }
+        if (field_cycle_) {
+            const double sign=v.enemy?-1.:1.;
+            to=to+line.InwardNormal(axis.along_m)*(sign*std::max(0.,2000.-sign*line.DistanceTo(to)));
         }
         const Vec3 delta=to-f.pos;
         const Vec3 dir=delta*(1./std::max(1.,delta.HorizontalLength()));

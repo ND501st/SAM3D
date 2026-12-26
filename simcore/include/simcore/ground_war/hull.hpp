@@ -28,10 +28,14 @@ struct Hull {
     bool blocked=false, bridge=false, assembled=false;
     HullState state=HullState::Ready;
     double changed=0., fuel=100., ammo=100.;
-    double aa_ready_h=0.;
+    double aa_ready_h=0., ground_ready_h=0.;
     bool enemy=false, moving=false, direct=false;
+    int isolated_h=0; // no friendly route out until the line changes
+    bool abandoned=false, joining=false;
     bool Operational() const {return state==HullState::Ready || state==HullState::Damaged;}
     const char* Status() const {
+        if (abandoned) return "Abandoned";
+        if (isolated_h && Operational()) return "Cut off";
         switch (state) {
         case HullState::Lost:return "Destroyed";
         case HullState::Workshop:return "Repair";
