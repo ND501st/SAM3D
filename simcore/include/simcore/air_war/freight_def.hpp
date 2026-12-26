@@ -2,6 +2,8 @@
 #pragma once
 #include <array>
 #include <string>
+#include <map>
+#include <string_view>
 #include <vector>
 
 namespace simcore {
@@ -17,6 +19,20 @@ inline int GoodsIndex(const std::string& id) {
 }
 using Freight = std::array<int, GoodsCount>;
 
+// Sealed air defence stores are separate from the factories' fungible Parts.
+// The opening issue is in absolute items and has no production rate.
+using BatteryStock = std::map<std::string,int>;
+inline bool BatteryModule(std::string_view id) {
+    for (auto model:{"p14","p18","p15","prv11","p19","p40","s75_radar","s125_radar",
+                     "kub_radar","osa_9a33","zsu_23_4","son9_radar","son30_radar","pu12","pu12m"})
+        if (id==model) return true;
+    return false;
+}
+inline bool BatteryItem(const std::string& key) {
+    return key=="lots" || key=="unit_p18" || key=="unit_diesel_generator" ||
+           key=="unit_ural_truck" || BatteryModule(key);
+}
+
 struct StoreDef {
     std::string object;
     Freight capacity{};
@@ -28,6 +44,7 @@ struct StoreDef {
     std::string command;
     int establish_h = 0;
     int muster_h = 0;
+    BatteryStock battery_stock;
 };
 
 }  // namespace airwar

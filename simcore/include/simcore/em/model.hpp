@@ -628,6 +628,9 @@ struct LinkState {
 struct ArmDef {
     std::string id;
     std::string name;
+    std::string base_id;  // alternate seeker only, otherwise empty
+    std::string cue_receiver;  // optional store-only indication, separate from aircraft RWR
+    int available_from=0;      // earliest campaign briefing year for this alternate head
     double freq_min_hz = 0.0;  // the seeker head's band
     double freq_max_hz = 0.0;
     double tune_fraction = 0.0;  // heard only within this fraction of the frequency it was set to (0: its whole band)

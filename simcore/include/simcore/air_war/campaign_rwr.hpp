@@ -2,7 +2,9 @@
 // Detection opportunities, alert reaction and unknown ground powers are game estimates.
 #pragma once
 #include "simcore/air_war/perception.hpp"
+#include "simcore/air_war/ground_signals.hpp"
 #include "simcore/em/data.hpp"
+#include "simcore/em/esm_system.hpp"
 #include "simcore/em/detection.hpp"
 
 namespace simcore::airwar {
@@ -11,15 +13,59 @@ struct WarningLibrary {
     std::map<std::string,em::ArmDef> arms;
     std::map<std::string,em::EsmDef> receivers;
     std::map<std::string,RwrSetDisplay> displays;
+    std::map<std::string,em::ThreatLibrary> catalogues;
+
+    // Hearing, library association and seeker coverage are independent.
+    bool Covers(const std::string& weapon,const std::string& signal) const {
+        const auto tx=transmitters.find(signal);
+        const auto spec=arms.find(weapon);
+        if (tx==transmitters.end() || spec==arms.end()) return false;
+        const auto f=tx->second.waveform.freq_hz;
+        return f>0. && f>=spec->second.freq_min_hz && f<=spec->second.freq_max_hz;
+    }
+    bool CanReceive(const std::string& receiver,const std::string& signal) const {
+        const auto tx=transmitters.find(signal);
+        const auto rx=receivers.find(receiver);
+        if (tx==transmitters.end() || rx==receivers.end()) return false;
+        const auto f=tx->second.waveform.freq_hz;
+        return f>0. && f>=rx->second.freq_min_hz && f<=rx->second.freq_max_hz;
+    }
+    em::LibraryMatch Match(const em::EsmDef& receiver,const em::EmitterDef& tx) const {
+        const auto book=catalogues.find(receiver.threat_library);
+        if (book==catalogues.end()) return {};
+        const auto& wave=tx.waveform;
+        return em::MatchLibrary(book->second,wave.freq_hz,wave.prf_hz,wave.pulse_width_s);
+    }
+    // In the campaign EM scene, both visiting forces use Blue for their aircraft.
+    // Match the played receiver's unknown-signal fallback and reject conflicting IDs.
+    bool Compatible(const std::string& receiver,const std::string& weapon,const std::string& signal) const {
+        if (!receivers.count(receiver) || !Covers(weapon,signal)) return false;
+        const auto& cue=arms.at(weapon).cue_receiver;
+        const auto& sensor=cue.empty()?receiver:cue;
+        if (!CanReceive(sensor,signal)) return false;
+        const auto m=Match(receivers.at(sensor),transmitters.at(signal));
+        return !m.entry || (!m.conflict && m.entry->owner==em::Side::Red && em::IsRadarKind(m.entry->kind));
+    }
+    std::string Recognition(const em::EsmDef& receiver,const em::EmitterDef& tx) const {
+        const auto m=Match(receiver,tx);
+        if (!m.entry || m.conflict) return {};
+        if (m.confidence<.6) return "Ambiguous radar";
+        // The low-band entries describe entire families in the game.
+        if (m.entry->id=="spoon_rest_p12") return "VHF surveillance family";
+        if (m.entry->id=="flat_face_p15") return "UHF surveillance family";
+        return m.entry->name;
+    }
 
     bool Load(const std::string& dir,std::string* error) {
         PerceptionData picture;
         if (!LoadPerceptionData(dir,picture,error)) return false;
+        transmitters.insert(GroundSets().sets.begin(),GroundSets().sets.end());
         for (const auto& panel:picture.rwr_sets) displays.emplace(panel.em_esm,panel);
         for (const char* file:{"nato_1985","pact_1985","fighter_radars_1985","osa_ak"}) {
             em::EmLibrary lib;
             auto loaded=em::LoadEmLibraryFile(dir+"/em/"+file+".json",lib);
             if (!loaded.ok) {if (error) *error=loaded.error;return false;}
+            for (const auto& book:lib.threat_libraries) catalogues.emplace(book.id,book);
             for (const auto& weapon:lib.arms) arms.emplace(weapon.id,weapon);
             for (const auto& sensor:lib.esm) receivers.emplace(sensor.id,sensor);
             for (const auto& radar:lib.radars) transmitters.emplace(radar.id,radar.emitter);
@@ -28,21 +74,25 @@ struct WarningLibrary {
     }
 };
 
-// The two existing tactical waveforms are stand-ins for combined
-// search/track vehicles. Do not assign either to long-wave surveillance sets.
-inline std::string GroundSignal(const std::string& model,bool tracking) {
-    // Microwave height-finder proxy only. P-14/P-18 surveillance
-    // transmitters remain outside the fitted game seeker bands.
-    if (model=="prv11") return "osa_ak_soc";
-    if (model=="s75_radar" || model=="s125_radar") return tracking?"osa_ak_ssc":"";
-    if (model=="osa_9a33" || model=="kub_radar" || model=="zsu_23_4" ||
-        model=="son9_radar" || model=="son30_radar") return tracking?"osa_ak_ssc":"osa_ak_soc";
-    return {};
-}
-
 struct WarningIndication {
     std::string emitter; // Only the objective recorder and display correlation use this key.
     std::string label,range;
+    std::string channel; // Internal signal correlation, never displayed as a pilot ID.
+    std::string compatibility;
+    double sample_h=-1.;
+    bool Fresh(double h) const {
+        return sample_h>=0. && h>=sample_h && h<until && (h-sample_h)*3600.<=1.001;
+    }
+    void GroundReport(const WarningLibrary& lib,const em::EsmDef& receiver,const RwrSetDisplay& panel,
+                      const em::EmitterDef& tx,double h,const std::string& weapon) {
+        channel=tx.id;sample_h=h;compatibility.clear();
+        if (panel.shows_name) {
+            label=lib.Recognition(receiver,tx);
+            if (label.empty()) label="Unidentified radar";
+        } else label="Radar";
+        if (panel.shows_name && !weapon.empty())
+            compatibility=weapon+(lib.Covers(weapon,channel)?" · in seeker band":" · outside seeker band");
+    }
     RwrState state=RwrState::None;
     double bearing=0.,power=-300.,until=-1.;
 };

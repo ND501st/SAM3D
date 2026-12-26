@@ -13,6 +13,7 @@
 | Pilot decisions | [Handoff](27_PILOT_HANDOFF.md) · [Identity](28_AIR_IDENTITY.md) · [Signal service](29_SIGNAL_SERVICE.md) |
 | National campaigns | [Outer theatre](30_OUTER_THEATRE.md) · [Individual stores](31_INDIVIDUAL_STORES.md) · [Air stations](32_AIR_STATIONS.md) |
 | Identification history | [Pilot identification](33_PILOT_IDENTIFICATION.md) · [Track association](34_TRACK_ASSOCIATION.md) |
+| Site damage and component losses | [Strike damage](35_SITE_IMPACTS.md) · [Radar signals and Wild Weasel loads](36_RADAR_SIGNALS.md) · [Individual ARM stores](37_ARM_STORES.md) |
 | Proposals awaiting review | [Gameplay proposals](13_GAMEPLAY_PROPOSALS.md) |
 
 ## Original October plan

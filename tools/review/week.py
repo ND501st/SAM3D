@@ -51,7 +51,27 @@ def split(stream, writers):
             writers[day + 1].write(line)
         # Each chapter starts with the state immediately before its preroll.
         dest = max(1, (t + PREROLL) // DAY + 1)
-        if dest >= 7 or kind not in 'klasbrfjqd':
+        if dest >= 7:
+            continue
+        if kind == 'e' and len(row) >= 6:
+            # An aircraft that crosses the chapter boundary keeps its
+            # latest load and original brief. Keep the ledger by variant.
+            title = row[4]
+            if title == 'ARM inventory':
+                key = ('stock', row[5].split(' · ', 1)[0])
+            elif title in ('Ground weapons remaining', 'Air weapons remaining', 'ARM briefing'):
+                key = ('load', row[3], title)
+            elif row[2] == 'sorties' and 'Anti-radar missiles ' in row[5]:
+                key = ('load', row[3], 'departure')
+            elif title == 'ARM station fired' or (row[2] == 'missiles' and len(row) > 12 and
+                    row[10] == 'ARM' and row[12] and row[12][0] == 'launch'):
+                key = ('load', row[3], line)
+            else:
+                continue
+            if key not in changes[dest] or changes[dest][key][0] <= t:
+                changes[dest][key] = (t, line)
+            continue
+        if kind not in 'klasbrfjqd':
             continue
         key = snapshot_key(kind, row, line)
         if kind == 'j' and b',"Filed",' in line:
@@ -96,6 +116,8 @@ def pack(path, output):
                 dest.write(json.dumps(meta, separators=(',', ':')).encode() + b'\n')
                 dest.writelines(headers.values())
                 for key, line in carry.items():
+                    if key[0] == 'load' and json.loads(line)[1] < i * DAY - 12 * 3600000:
+                        continue
                     if key[0] != 'filed' or carry.get(('j', key[1])) != line:
                         dest.write(line)
                 shutil.copyfileobj(src, dest)

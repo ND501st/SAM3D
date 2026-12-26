@@ -49,6 +49,7 @@ struct Sortie {
     SortiePhase phase = SortiePhase::Ready;
     double elapsed = 0., fuel = 1., stores = 1., heading = 0.;
     Vec3 position, velocity, task, entry;
+    std::string support_store;
     bool emergency = false;
     std::string Tail() const { return base + "-" + std::to_string(slot + 1); }
     std::string Flight() const { return Tail() + "/" + std::to_string(launches) + (leg ? "." + std::to_string(leg) : ""); }

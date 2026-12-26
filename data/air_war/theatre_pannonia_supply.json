@@ -4,7 +4,7 @@
   "extends": "theatre_pannonia_nation.json",
   "source": "sam3d",
   "confidence": "estimate",
-  "notes": "Fictional additions for the 1985 campaign. See docs/campaign/13_LOGISTICS.md for historical sources, ownership, game values and units.",
+  "notes": "Fictional additions for the 1985 campaign. See docs/campaign/13_LOGISTICS.md for historical sources, ownership, game values and units. Battery stock is a conservative one-time game estimate in absolute items. See docs/campaign/41_BATTERY_SPARES.md.",
   "objects": [
     {"id": "javor_airbase", "name": "Javor Mountain air station, cavern hangars and buried fighter division HQ", "kind": "airfield", "at": "javor_airbase", "value": 0.66, "hardness": 0.95, "repair_h": 44, "prior_known": 0.55},
     {"id": "javor_cp", "name": "Javor underground National Air Defence HQ", "kind": "command_post", "at": "javor_cp", "value": 0.66, "hardness": 0.94, "repair_h": 96, "prior_known": 0.24},
@@ -40,15 +40,15 @@
       {"object": "rava_wharf", "capacity": {"rations": 5400, "stores": 660, "parts": 360, "diesel_l": 24000}, "daily": {"rations": 1800, "stores": 220, "parts": 120}, "initial_pct": 35},
       {"object": "capital_port", "capacity": {"parts": 700, "rations": 2800, "stores": 504, "diesel_l": 24000}, "initial_pct": 18},
       {"object": "central_missile_depot", "capacity": {"osa": 1728, "kub": 432, "strela1": 864, "s75m2": 432, "s125m1": 864, "manpads": 432, "diesel_l": 24000}, "initial_pct": 100},
-      {"object": "central_ammo_depot", "capacity": {"rounds": 5280, "air_loads": 528, "parts": 200, "rations": 800, "stores": 144, "diesel_l": 80000}},
-      {"object": "s75_tech_bn", "capacity": {"s75m2": 60, "parts": 50, "diesel_l": 12000}, "initial_pct": 40},
-      {"object": "s125_tech_bn", "capacity": {"s125m1": 120, "parts": 50, "diesel_l": 12000}, "initial_pct": 40},
-      {"object": "sam15_tech", "capacity": {"osa": 240, "parts": 50, "diesel_l": 12000}, "initial_pct": 40},
+      {"object": "central_ammo_depot", "battery_stock": {"lots": 7, "p14": 1, "p18": 2, "prv11": 1, "p19": 1, "p40": 1, "unit_p18": 1}, "capacity": {"rounds": 5280, "air_loads": 528, "parts": 200, "rations": 800, "stores": 144, "diesel_l": 80000}},
+      {"object": "s75_tech_bn", "battery_stock": {"lots": 4, "s75_radar": 1, "unit_diesel_generator": 1}, "capacity": {"s75m2": 60, "parts": 50, "diesel_l": 12000}, "initial_pct": 40},
+      {"object": "s125_tech_bn", "battery_stock": {"lots": 4, "s125_radar": 1, "p15": 1, "unit_diesel_generator": 1}, "capacity": {"s125m1": 120, "parts": 50, "diesel_l": 12000}, "initial_pct": 40},
+      {"object": "sam15_tech", "battery_stock": {"lots": 4, "osa_9a33": 2, "pu12m": 1, "kub_radar": 1}, "capacity": {"osa": 240, "parts": 50, "diesel_l": 12000}, "initial_pct": 40},
       {"object": "fuel_reserve_north", "capacity": {"diesel_l": 360000, "jet_kg": 576000, "rounds": 1200, "air_loads": 120}},
       {"object": "fuel_reserve_south", "capacity": {"diesel_l": 360000, "jet_kg": 576000, "rounds": 1200, "air_loads": 120}},
       {"object": "capital_rail_yard", "capacity": {"diesel_l": 180000, "jet_kg": 288000, "rounds": 1440, "air_loads": 144, "parts": 300, "rations": 1200, "stores": 216, "people": 300, "vehicles": 48}},
       {"object": "cegled_junction", "capacity": {"diesel_l": 180000, "jet_kg": 288000, "rounds": 1440, "air_loads": 144, "parts": 300, "rations": 1200, "stores": 216, "people": 300, "vehicles": 48}},
-      {"object": "army_rear_base", "capacity": {"diesel_l": 180000, "jet_kg": 288000, "rounds": 1440, "air_loads": 144, "parts": 300, "rations": 1200, "stores": 216, "people": 300, "vehicles": 48}},
+      {"object": "army_rear_base", "battery_stock": {"lots": 5, "pu12": 1, "zsu_23_4": 2, "son9_radar": 1, "son30_radar": 1, "unit_ural_truck": 20}, "capacity": {"diesel_l": 180000, "jet_kg": 288000, "rounds": 1440, "air_loads": 144, "parts": 300, "rations": 1200, "stores": 216, "people": 300, "vehicles": 48}},
       {"object": "kesmark_depot", "capacity": {"diesel_l": 180000, "jet_kg": 288000, "rounds": 1440, "air_loads": 144, "parts": 300, "rations": 1200, "stores": 216, "people": 300, "vehicles": 48}},
       {"object": "southern_depot", "capacity": {"diesel_l": 180000, "jet_kg": 288000, "rounds": 1440, "air_loads": 144, "parts": 300, "rations": 1200, "stores": 216, "people": 300, "vehicles": 48}},
       {"object": "sw_depot", "capacity": {"diesel_l": 180000, "jet_kg": 288000, "rounds": 1440, "air_loads": 144, "parts": 300, "rations": 1200, "stores": 216, "people": 300, "vehicles": 48}},
@@ -119,7 +119,17 @@
       {"object": "dam_manpads", "capacity": {"manpads": 6, "diesel_l": 4500, "parts": 18, "stores": 25}, "initial_pct": 65},
       {"object": "dubnik_barracks", "capacity": {"people": 450, "vehicles": 72, "parts": 100, "rations": 400, "stores": 72, "diesel_l": 60000}, "muster_h": 6, "command": "army_hq", "initial_pct": 85},
       {"object": "polna_barracks", "capacity": {"people": 450, "vehicles": 72, "parts": 100, "rations": 400, "stores": 72, "diesel_l": 60000}, "muster_h": 6, "command": "army_hq", "initial_pct": 85},
-      {"object": "hollos_barracks", "capacity": {"people": 450, "vehicles": 72, "parts": 100, "rations": 400, "stores": 72, "diesel_l": 60000}, "muster_h": 6, "command": "army_hq", "initial_pct": 85}
+      {"object": "hollos_barracks", "capacity": {"people": 450, "vehicles": 72, "parts": 100, "rations": 400, "stores": 72, "diesel_l": 60000}, "muster_h": 6, "command": "army_hq", "initial_pct": 85},
+      {"object": "rc_capital", "capacity": {"diesel_l": 2400}, "initial_pct": 65},
+      {"object": "rc_saldanj", "capacity": {"diesel_l": 2400}, "initial_pct": 65},
+      {"object": "rc_west_north", "capacity": {"diesel_l": 2400}, "initial_pct": 65},
+      {"object": "rc_kisvar", "capacity": {"diesel_l": 2400}, "initial_pct": 65},
+      {"object": "rc_west_south", "capacity": {"diesel_l": 2400}, "initial_pct": 65},
+      {"object": "rc_hradec", "capacity": {"diesel_l": 2400}, "initial_pct": 65},
+      {"object": "rc_north", "capacity": {"diesel_l": 2400}, "initial_pct": 65},
+      {"object": "rc_northeast", "capacity": {"diesel_l": 2400}, "initial_pct": 65},
+      {"object": "rc_east", "capacity": {"diesel_l": 2400}, "initial_pct": 65},
+      {"object": "rc_belozem", "capacity": {"diesel_l": 2400}, "initial_pct": 65}
     ],
     "routes": [
       {"id": "rava_wharf_to_capital_port", "from": "rava_wharf", "to": "capital_port", "net": "river", "load": {"parts": 300, "rations": 1200, "stores": 216}},
@@ -296,7 +306,17 @@
       {"id": "refinery_to_vehicle_works", "from": "refinery", "to": "vehicle_works", "net": "road", "load": {"diesel_l": 12000}},
       {"id": "army_rear_base_to_sam15_tech", "from": "army_rear_base", "to": "sam15_tech", "net": "road", "load": {"diesel_l": 6000, "parts": 15}},
       {"id": "army_rear_base_to_s75_tech_bn", "from": "army_rear_base", "to": "s75_tech_bn", "net": "road", "load": {"diesel_l": 6000, "parts": 15}},
-      {"id": "army_rear_base_to_s125_tech_bn", "from": "army_rear_base", "to": "s125_tech_bn", "net": "road", "load": {"diesel_l": 6000, "parts": 15}}
+      {"id": "army_rear_base_to_s125_tech_bn", "from": "army_rear_base", "to": "s125_tech_bn", "net": "road", "load": {"diesel_l": 6000, "parts": 15}},
+      {"id": "army_rear_base_to_rc_capital", "from": "army_rear_base", "to": "rc_capital", "net": "road", "load": {"diesel_l": 1200}},
+      {"id": "army_rear_base_to_rc_saldanj", "from": "army_rear_base", "to": "rc_saldanj", "net": "road", "load": {"diesel_l": 1200}},
+      {"id": "army_rear_base_to_rc_west_north", "from": "army_rear_base", "to": "rc_west_north", "net": "road", "load": {"diesel_l": 1200}},
+      {"id": "army_rear_base_to_rc_kisvar", "from": "army_rear_base", "to": "rc_kisvar", "net": "road", "load": {"diesel_l": 1200}},
+      {"id": "army_rear_base_to_rc_west_south", "from": "army_rear_base", "to": "rc_west_south", "net": "road", "load": {"diesel_l": 1200}},
+      {"id": "army_rear_base_to_rc_hradec", "from": "army_rear_base", "to": "rc_hradec", "net": "road", "load": {"diesel_l": 1200}},
+      {"id": "army_rear_base_to_rc_north", "from": "army_rear_base", "to": "rc_north", "net": "road", "load": {"diesel_l": 1200}},
+      {"id": "army_rear_base_to_rc_northeast", "from": "army_rear_base", "to": "rc_northeast", "net": "road", "load": {"diesel_l": 1200}},
+      {"id": "army_rear_base_to_rc_east", "from": "army_rear_base", "to": "rc_east", "net": "road", "load": {"diesel_l": 1200}},
+      {"id": "army_rear_base_to_rc_belozem", "from": "army_rear_base", "to": "rc_belozem", "net": "road", "load": {"diesel_l": 1200}}
     ]
   }
 }

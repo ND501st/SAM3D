@@ -3,12 +3,18 @@
 const catalog=geo.ranges;
 const models={
   p14:['P-14 search radar','search'],prv11:['PRV-11 height finder','height'],ural_truck:['Ural truck','support'],
+  tps43:['AN/TPS-43 search radar','search'],hawk_search:['I-HAWK search radar','search'],
+  hawk_director:['I-HAWK fire control','guidance'],hawk_launcher:['I-HAWK launcher','launcher'],
+  p19:['P-19 search radar','search'],p40:['P-40 search radar','search'],strela2:['Strela-2 team','launcher'],
   p18:['P-18 search radar','search'],p15:['P-15 search radar','search'],
   s75_radar:['S-75 guidance radar','guidance'],s125_radar:['S-125 guidance radar','guidance'],
   kub_radar:['Kub acquisition & guidance radar','guidance'],
   s75_launcher:['S-75 launcher','launcher'],s125_launcher:['5P73 launcher','launcher'],
   kub_launcher:['Kub launcher','launcher'],strela1_9p31:['Strela-1 launcher','launcher'],
   osa_9a33:['Osa TELAR','telar'],pu12m:['PU-12M command post','command'],
+  pu12:['PU-12 command post','command'],at_t_tractor:['AT-T tractor','tow'],
+  '9v210m3':['9V210M3 workshop','workshop'],zip2:['Spares vehicle','spares'],
+  atz_38:['Fuel truck','fuel'],uaz469:['UAZ-469 liaison','liaison'],
   s75_transloader:['Transloader','reload'],s125_transloader:['Transloader','reload'],
   kub_transloader:['Transloader','reload'],tzm_9t217:['9T217 transloader','reload'],
   diesel_generator:['Generator','power'],son9_radar:['SON-9 fire control','guidance'],
@@ -146,12 +152,55 @@ function airFuel(o,s,flight){
   const max=own?tanks[o.kind]:catalog.tanks?.[flight.name.split(' · ').at(-1)];
   return [+fuel[1],max,own?'Aircraft':'Flight estimate',from[1]];
 }
+const seekerNames={
+  agm45_class_7:'Shrike -7',agm45_class_ef:'Shrike E/F',agm45_class_g:'Shrike G',
+  agm45_class_i:'Shrike I',agm45_class_shrike:'Shrike broad',
+  agm78b_class_standard_arm:'AGM-78B',agm88a_class_harm:'AGM-88A',agm88a_class_legacy:'AGM-88A legacy',
+  kh58_class:'Kh-58 mid',kh58_class_low:'Kh-58 low',kh58_class_high:'Kh-58 high'
+};
+function seekerLabel(id){
+  const bands=catalog.armBands?.[id]||[];
+  const short=bands.length>3?'Broadband':bands.join('/');
+  if(/^agm45_class_(ef|g|i)$/.test(id)&&short)return 'Shrike · '+short;
+  return [seekerNames[id]||id,short].filter(Boolean).join(' · ');
+}
+function armDescription(text){
+  return text.replace(/\b(?:agm\d+[a-z]?|kh58)_class(?:_\w+)?\b/g,id=>seekerNames[id]?seekerLabel(id):id);
+}
+function armHistory(box,o,open){
+  if(knownView()||!isOn('log/sorties'))return;
+  const rows=recording.armNotes?.get(o.id);
+  if(!rows)return;
+  const end=upper(rows,now);
+  if(!end)return;
+  const last=rows[end-1];
+  const title=e=>e.armResult||e[4];
+  const summary=airFold(box,'armNotes','ARM · '+title(last).replace(/^ARM /,'')+' · '+clock(last[1]),open);
+  summary.classList.add('armHistory');
+  const shown=new Set();
+  const recent=rows.slice(0,end).reverse();
+  // Keep the brief and actual releases visible even after a noisy flight.
+  const pinnedRows=recent.filter(e=>e.armResult||e[4]==='ARM briefing'||e[4]==='ARM station fired');
+  const briefRows=recent.filter(e=>!pinnedRows.includes(e));
+  for(const e of [...pinnedRows,...briefRows]){
+    if(shown.size>=8)break;
+    const key=title(e)+'|'+e[5];
+    if(shown.has(key))continue;
+    shown.add(key);
+    const line=button(summary,'',()=>{pause();seek(e[1],true);inspect(o.id,e,false)});
+    line.disabled=e[1]<log.start;
+    line.title=line.disabled?'Earlier chapter · '+e[5]:e[5];
+    el('b',line,clock(e[1])+'  '+title(e)+(line.disabled?' · earlier chapter':''));
+    el('small',line,armDescription(e[5]).replaceAll('_',' '));
+  }
+  el('small',summary,'* Partial simulated band. An indication alone does not authorise a release.');
+}
 function loadChips(node,o,s,flight,start){
   if(!isOn('log/sorties'))return;
   const chips=el('span',node,null,'loadChips');
-  const chip=(icon,label,empty=false)=>{
+  const chip=(icon,label,empty=false,tooltip="")=>{
     const tag=el('span',chips,null,empty?'spent':'');
-    flightIcon(tag,icon);el('span',tag,label);
+    flightIcon(tag,icon);el('span',tag,label);if(tooltip)tag.title=tooltip;
   };
   const rows=recording.airStores.get(o.id),last=rows?.[upper(rows,now)-1];
   const active=airborne(o,s);
@@ -177,10 +226,18 @@ function loadChips(node,o,s,flight,start){
   const history=recording.groundStores.get(o.id)||[];
   const manifest=history[upper(history,now)-1];
   if(active&&manifest&&(o.slot||manifest[1]>=start)){
+    let station=0;
     for(const item of manifest[5].split(' · ')){
       const m=item.match(/^(.+) × (\d+)$/);
       if(!m)continue;
-      const label=m[1].replace(/_class(?=_|$)/,'').replaceAll('_',' ').toUpperCase()
+      if(seekerNames[m[1]]&&launch?.[5].includes('individual stations')){
+        const bands=catalog.armBands?.[m[1]]||[],spent=m[2]==='0';
+        chip('missile','#'+(++station)+'  '+seekerLabel(m[1])+(spent?' · fired':''),spent,
+          'ARM station '+station+' · '+(spent?'Expended':'Available')+' · '+seekerNames[m[1]]+'\nSimulated coverage · '+bands.join(' / ')+
+          (bands.some(b=>b.endsWith('*'))?'\n* Partial band':''));
+        continue;
+      }
+      const label=m[1].replace(/^agm45_class_7$/,'AGM-45 Shrike -7 (Mk 37)').replace(/^kh58_class$/,'kh58_middle').replace(/_class(?=_|$)/,'').replaceAll('_',' ').toUpperCase()
         .replace(/^(AGM|KH|GBU|KAB|FAB|RBK|MK)(\d+)/,'$1-$2');
       chip(/^(AGM|KH|ARM)/.test(label)?'missile':'bomb',label+' ×'+m[2],m[2]==='0');
     }
@@ -375,7 +432,7 @@ function pilotPanel(box,o,s,open){
   }
   button(fold,'Decision at '+clock(e[1]),()=>showEvent(e));
 }
-function flightPanel(box,o,s){
+function flightPanel(box,o,s,open=new Set()){
   const parent=o.slot?log.objects.get(o.parent):o;
   if(!parent)return;
   const filed=sortieRow(o),own=o.layer==='fleet';
@@ -426,12 +483,33 @@ function flightPanel(box,o,s){
   el('span',count,parent.members?flightStatus(parent):list.length+' aircraft'+(lost?' · '+lost+' lost':''));
   el('span',count,o.layer==='localAir'?'ALT · ENU':'ALT · AGL','altUnit');
   if(list[0]?.shared)el('small',panel,'Legacy recording · reconstructed roster, shared flight positions');
+  armHistory(panel,o,open);
   const arm=departure?.[1]<=now&&departure[5].match(/Anti-radar missiles (\d+)/);
   if(arm&&isOn('log/sorties')){
     const used=upper(recording.armLaunches.get(parent.id)||[],now);
     const recorded=list.some(m=>recording.groundStores.has(m.id));
     el('small',panel,(recorded?'Flight ARM load':'Legacy flight total · individual loads unknown')+
       ' · '+arm[1]+' at departure · '+used+' fired');
+  }
+  if(arm&&isOn('log/freight')&&!knownView()&&recording.armLedger?.size){
+    const ledger=airFold(panel,'armStock','Theatre ARM inventory',open);
+    const table=el('table',ledger,null,'armStock');
+    const header=el('tr',table);
+    for(const label of ['Weapon','Free','Out','Fired','Lost'])el('th',header,label);
+    for(const [id,rows] of recording.armLedger){
+      const r=rows[upper(rows,now)-1];if(!r)continue;
+      const amounts=r[5].split(' · ').slice(1).map(s=>s.split(' ').at(-1));
+      const tr=el('tr',table);
+      tr.title='As of '+clock(r[1])+' · '+amounts[0]+' delivered · '+amounts[5]+' returned';
+      el('td',tr,seekerNames[id]||id);
+      for(const n of amounts.slice(1,5))el('td',tr,n);
+    }
+    el('small',ledger,'Out includes reservations and flights awaiting debrief. Fired and lost settle at debrief.');
+    if($('armIndex')&&library[recording.index][1].file){
+      const link=$('armIndex').cloneNode(true);
+      link.removeAttribute('id');
+      ledger.append(link);
+    }
   }
   for(const m of list){
     const at=sample(m);if(!at)continue;
@@ -551,6 +629,35 @@ function altitudeLeg(o,s){
   return Math.abs(rate)<.05?'Level':(rate>0?'↑ ':'↓ ')+Math.abs(rate).toFixed(1)+' m/s';
 }
 const positionText=s=>s.slice(3,6).map((v,i)=>Number(v).toFixed(1)+[' m E',' m N',' m AGL'][i]).join(' · ');
+// The name row records the original owner. Later equipment state rows
+// carry the actual assignment, including in a recording sliced into days.
+function indexAssignments(raw){
+  raw.reassigned=[];
+  for(const part of raw.objects.values()){
+    if(part.layer!=='equipment'||part.roster)continue;
+    const origin=part.parent;
+    if(!part.states.some(s=>s[9]&&s[9]!==origin&&raw.objects.has(s[9])))continue;
+    raw.reassigned.push({part,origin});
+  }
+}
+function syncAssignments(raw,t){
+  let changed=false;
+  for(const {part,origin} of raw?.reassigned||[]){
+    const state=part.states[upper(part.states,t)-1];
+    const host=state?.[9]||origin;
+    if(host===part.parent||!raw.objects.has(host))continue;
+    const donor=raw.objects.get(part.parent), recipient=raw.objects.get(host);
+    if(donor?.parts){
+      donor.parts=donor.parts.filter(id=>id!==part.id);
+      if(!donor.parts.length)delete donor.parts;
+    }
+    (recipient.parts??=[]).push(part.id);
+    recipient.parts.sort();
+    part.parent=host;
+    changed=true;
+  }
+  return changed;
+}
 function indexAircraft(raw){
   indexFlights(raw);
   const scenes=new Map(), aircraft=new Map(), equipment=new Set();
@@ -582,6 +689,7 @@ function indexAircraft(raw){
     const sys=site.ranges[0], roster=getRef(catalog.roster,site.id);
     if(!roster)continue;
     for(const [model,count] of Object.entries(roster)){
+      if((model==='p19'||model==='p40')&&model!==sys||model==='strela2'&&sys!=='manpads')continue;
       if(!getRef(models,model)||model==='zsu_23_4'&&sys!=='zsu234'||model==='strela1_9p31'&&sys!=='strela1')continue;
       for(let n=1;n<=count;n++){
         const id=site.id+'/'+model+'/'+n;
@@ -605,12 +713,13 @@ function indexAircraft(raw){
     }
     o.positioned=o.states.some(s=>s[8]?.includes('Formation position'));
     if(!model){(site.parts??=[]).push(o.id);continue;}
-    o.role=model[1];
+    o.role=o.states[0]?.[8]?.split('\n',1)[0]==='tow'?'tow':model[1];
     o.number=Number(o.id.split('/').pop());
-    o.name=model[0]+(['launcher','telar','reload','gun','support','power'].includes(o.role)?' '+o.number:'');
+    o.name=(o.role==='tow'?model[0]+' · tow':model[0])+(['launcher','telar','reload','gun','support','power','tow'].includes(o.role)?' '+o.number:'');
     (site.parts??=[]).push(o.id);
   }
-  raw.groundStores=new Map();raw.airDepartures=new Map();raw.airReleases=new Map();raw.deliveryResults=new Map();raw.passDecisions=new Map();raw.armLaunches=new Map();raw.airPairs=new Map();
+  indexAssignments(raw);
+  raw.armLedger=new Map();raw.armNotes=new Map();raw.groundStores=new Map();raw.airDepartures=new Map();raw.airReleases=new Map();raw.deliveryResults=new Map();raw.passDecisions=new Map();raw.armLaunches=new Map();raw.airPairs=new Map();
   for(const [id,rows] of raw.navigation)if(id.startsWith('tail/')){
     let sortie=0;
     for(const row of rows)if(row[3]==='Filed'){
@@ -621,9 +730,24 @@ function indexAircraft(raw){
   raw.mountActions=new Map();
   raw.airIdentity=new Map();raw.friendlyLoss=new Map();
   raw.flightAdvice=new Map();raw.controlReports=new Map();
-  raw.groundRadar=new Map();raw.airRadar=new Map();raw.airHandoffs=new Map();
+  raw.watchOrders=new Map();raw.groundRadar=new Map();raw.airRadar=new Map();raw.airHandoffs=new Map();
   raw.airEmissions=new Map();raw.airDrops=new Map();raw.pilotStates=new Map();raw.airManoeuvres=new Map();raw.airStores=new Map();raw.airOrders=new Map();raw.airClearance=new Map();
+  const firedStations=new Map();
   for(const e of raw.events){
+    if(e[2]==='defence'&&(e[4]==='Intermittent watch'||e[4]==='Reserve watch'))
+      addTo(raw.watchOrders,e[3],e);
+    if(e[4]==='ARM inventory')addTo(raw.armLedger,e[5].split(' · ')[0],e);
+    if(e[4]==='ARM station fired'){
+      const [station,weapon,serial]=e[5].split(' · ');
+      firedStations.set(serial,{station,weapon,aircraft:e[3]});
+    }
+    if(e[10]==='ARM'&&e[12]?.[0]==='end'){
+      const round=firedStations.get(e[12][9]);
+      if(round&&round.aircraft===e[3]&&round.weapon===e[12][7]){
+        e.armResult='Station '+round.station+' · '+e[12][12];
+        addTo(raw.armNotes,e[3],e);
+      }
+    }
     // A missed transmission does not update the controller's knowledge.
     if(e[2]==='radio'&&/^Pilot · (Committed|Judy|Status|Contact lost|Reacquired|Disengaged)$/.test(e[4]))
       addTo(raw.controlReports,e[3],e);
@@ -642,6 +766,8 @@ function indexAircraft(raw){
       if(e[4]==='Fighter manoeuvre')addTo(raw.airManoeuvres,e[3],e);
       if(e[4]==='Release decision'||e[4]==='Pass cancelled')addTo(raw.passDecisions,e[3],e);
       if(e[4]==='Ground weapons remaining')addTo(raw.groundStores,e[3],e);
+      if(['ARM briefing','ARM station fired','ARM emission ceased','ARM emission resumed','Incompatible seeker',
+          'Compatible weapon expended','Signal differs from briefing'].includes(e[4]))addTo(raw.armNotes,e[3],e);
       if(e[4]==='Air weapons remaining')addTo(raw.airStores,e[3],e);
       if(['Screen package','End screen','Accept escort relief','Request escort relief','Return to base','Reassess','Emitter selected'].includes(e[4]))addTo(raw.airOrders,e[3],e);
       if(['Hold fire','Reacquire','Contact faded','Air encounter','Defensive break'].includes(e[4]))addTo(raw.airClearance,e[3],e);
@@ -883,17 +1009,17 @@ function activeJammers(events){
 // A pinned comparison never uses a hidden unit to identify a plot or resolve a measurement.
 function equipmentReadout(o,s){
   if(!o.parts||!s||!s[8].includes('Launcher stock'))return s[8];
-  let mounts=0,loaded=0,working=0,control=true;
+  let mounts=0,loaded=0,working=0,directors=0,active=0;
   for(const id of o.parts){
     const part=log.objects.get(id), at=sample(part);
     if(!at||part.roster)return s[8];
-    if(part.role==='guidance'&&at[6]==='Disabled')control=false;
+    if(part.role==='guidance'){directors++;if(at[6]==='In position')active++;}
     const rounds=at[8].match(/Ready (\d+)\//);
     if(!rounds)continue;
     mounts++;loaded+=Number(rounds[1]);
     if(at[6]==='In position')working+=Number(rounds[1]);
   }
-  return mounts?s[8].replace(/Launcher stock \d+/,'Launcher stock '+loaded+' · available '+(control?working:0)):s[8];
+  return mounts?s[8].replace(/Launcher stock \d+/,'Launcher stock '+loaded+' · available '+(!directors||active?working:0)):s[8];
 }
 function comparison(box,o,s){
   const pin=log.objects.get(pinned), ps=sample(pin);
@@ -1038,7 +1164,12 @@ function aircraftDetails(box,o,s,e){
           const sector=a[8]==='SPO-10';
           const bearing=(Math.round(a[20]/1000)+360)%360;
           const direction=(sector?'Sector centred on ':'Bearing ')+String(bearing).padStart(3,'0')+'°';
-          const label=a[16].slice(a[8].length+3)+' · '+direction;
+          const label=a[16].slice(a[8].length+3)
+            .replace('agm88a_class_harm','AGM-88A HARM').replace('agm78b_class_standard_arm','AGM-78B Standard ARM')
+            .replace('agm45_class_7','AGM-45 Shrike -7 (Mk 37)')
+            .replace('agm45_class_ef','AGM-45 Shrike (E/F)').replace('agm45_class_g','AGM-45 Shrike (G)').replace('agm45_class_i','AGM-45 Shrike (I)')
+            .replace('agm45_class_shrike','AGM-45 Shrike (broad)').replace('agm88a_class_legacy','AGM-88A HARM (legacy)')
+            .replace('kh58_class_low','Kh-58 (low)').replace('kh58_class_high','Kh-58 (high)').replace('kh58_class','Kh-58 (middle)')+' · '+direction;
           if(!knownView()&&a[4]&&log.objects.has(a[4])){
             const b=button(row,label+' → '+name(a[4]),()=>{pinAsset(o.id);inspect(a[4],null,false)});
             b.title='Inspect emitter in objective truth. The pilot only receives the warning on the left.';
@@ -1094,6 +1225,14 @@ function aircraftDetails(box,o,s,e){
     const item=action?.[upper(action,now)-1];
     if(item)button(box,(item[6]===o.id?'Incoming ARM':item[4])+' · '+clock(item[1],false,true),()=>{pause();showEvent(item)});
   }
+  if(!knownView()&&o&&isOn('equipment')&&(o.parts||o.layer==='equipment')){
+    const orders=recording.watchOrders?.get(o.layer==='equipment'?o.parent:o.id);
+    const order=orders?.[upper(orders,now)-1];
+    if(order){
+      const jump=button(box,order[4]+' · received '+clock(order[1]),()=>{pause();showEvent(order)});
+      jump.title=order[5];
+    }
+  }
   if(o?.parts&&isOn('equipment')){
     const panel=el('div',box,null,'parts');
     el('small',panel,(log.objects.get(o.parts[0])?.role==='section'?'Target sections':'Equipment')+' · '+o.parts.length+(log.objects.get(o.parts[0])?.positioned?' · estimated positions':' · schematic'));
@@ -1102,8 +1241,15 @@ function aircraftDetails(box,o,s,e){
       if(!state||!visible(part))continue;
       const load=state[8].match(/Ready (\d+\/\d+)/)?.[1];
       const bursts=state[8].match(/Bursts fired (\d+)/)?.[1];
+      const mode=['No diesel','No power','Local sights','No search cue','No fire control'].includes(state[6])?' · '+state[6]:
+        state[8].includes('Reload blocked')?' · reload blocked':state[8].includes('Command link down')?' · local only':'';
       const note=state[6]==='Disabled'?' · disabled':state[6]==='Site inactive'?' · inactive':load?' · '+load:bursts?' · '+bursts+' bursts':'';
-      button(panel,part.name+note+(state[6]==='Redeploying'?' · moving':''),()=>{
+      const history=!knownView()&&state[6]==='In position'&&isOn('log/sorties')?recording.groundRadar?.get(id):null;
+      const radar=history?.[upper(history,now)-1];
+      const duty=['Local reserve','Packing','Transferring','Checking in'].includes(state[6])?' · '+state[6]:
+        radar?' · '+radar[5].split(' · ')[0].toLowerCase():'';
+      const attachment=!knownView()&&state[8].includes('Attached from ')?' · attached':'';
+      button(panel,part.name+note+mode+duty+attachment+(state[6]==='Redeploying'?' · moving':''),()=>{
         if(part.positioned&&!knownView())z=Math.max(z,Math.min(map.clientWidth,map.clientHeight)/900);
         inspect(id,null,!!part.positioned);
       }).title=state[8];

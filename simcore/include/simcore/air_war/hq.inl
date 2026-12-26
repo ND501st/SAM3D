@@ -18,7 +18,19 @@
     double previous_watch_h_=-1.;
     void Collect(const Plot& r,command::AirSource kind) {
         auto& p=collecting_[{r.station,r.subject.substr(0,r.subject.find("/member/"))}];
-        const auto& prior=p.fix;
+        auto& prior=p.fix;
+        // Keep a separate clock for a height fix arriving after a newer sweep.
+        if (prior.raid>=0 && prior.subject==r.subject) {
+            if (r.height_observed_h>prior.height_observed_h) {
+                prior.height_observed_h=r.height_observed_h;prior.height_source=r.height_source;prior.pos.z=r.pos.z;
+            }
+            if (r.observed>prior.observed || (r.observed==prior.observed && r.sigma<prior.sigma)) {
+                auto merged=r;
+                merged.height_observed_h=prior.height_observed_h;merged.height_source=prior.height_source;merged.pos.z=prior.pos.z;
+                prior=std::move(merged);p.kind=kind;
+            }
+            return;
+        }
         if (prior.raid<0 || (r.height_source.empty()!=prior.height_source.empty()?
             !r.height_source.empty():r.observed>prior.observed ||
             (r.observed==prior.observed && r.sigma<prior.sigma))) {
@@ -27,6 +39,7 @@
     }
     void Submit(Report p,double h,const AirWarData& d,const std::vector<ObjectState>& truth) {
         auto& r=p.fix;
+        if (p.kind==command::AirSource::Battery && r.station<truth.size() && !truth[r.station].equipment.Linked()) return;
         const auto find=[&](const char* id){return static_cast<std::size_t>(d.theatre.IndexOf(id));};
         const auto up=[&](std::size_t i){return i<truth.size() && Working(truth[i]);};
         const auto one=find("sector1_cp"),two=find("sector2_cp");

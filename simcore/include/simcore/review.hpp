@@ -55,6 +55,7 @@ class Recorder final : public Awareness {
         std::map<std::string, std::pair<int, std::string>> inflight;
     };
     std::ofstream out_;
+    std::map<std::string,std::string> armLedger_;
     bool begun_ = false;
     std::string mode_;
     std::map<std::string, std::string> last_;
@@ -211,6 +212,11 @@ class Recorder final : public Awareness {
                 station.field?"":station.name,station.radius);
             State(h,station.id,station.pos,"Operating",1.,station.field?"Campaign air station":
                 station.battery?"Area air defence":"Early warning");
+            if (!station.field) {
+                const auto post=airwar::BorderStation(station,game.Data().faction.id=="nato");
+                engagement_[station.id]=station.battery?station.radius:0.;
+                for (const auto& part:post.equipment.parts) Equipment(post,part,h,nullptr,true);
+            }
         }
         sites_.resize(th.objects.size());
         names_.resize(sites_.size());
@@ -239,6 +245,7 @@ class Recorder final : public Awareness {
             else
                 Name(id, layer, "own", ob.name, type, line ? line->from : "", ob.regiment_radar);
             std::string info = "Protection " + Pct(ob.hardness);
+            if (const auto* duty=game.CurrentDuty(id)) info+="\nBattery duty · "+duty->title+"\n"+duty->detail;
             std::string status = "Operating";
             if (line) {
                 info = line->from + " → " + line->to + "\n" + line->net + " · " + std::to_string(line->vehicles) + " vehicles / wagons";
@@ -279,8 +286,43 @@ class Recorder final : public Awareness {
                 if (known && !line && old.active != active) Event(h, "depots", id, active ? "Site established" : "Site closed", info);
                 old.stock = node->stock;
             }
+            if (rear.LimitedSpares()) {
+                const auto bin=rear.BatteryStores().find(i);
+                if (bin!=rear.BatteryStores().end()) {
+                    info+="\nAir defence reserve · remaining / initial";
+                    for (const auto& row:bin->second) {
+                        const auto& item=row.second;
+                        const auto label=row.first=="lots"?std::string("Repair lots"):
+                            row.first.rfind("unit_",0)==0?"Whole "+row.first.substr(5):row.first+" modules";
+                        info+="\n"+label+" "+std::to_string(item.left)+"/"+std::to_string(item.opening);
+                        if (item.issued) info+=" · issued "+std::to_string(item.issued);
+                        if (item.lost) info+=" · lost in store "+std::to_string(item.lost);
+                    }
+                }
+                if (airwar::IsAirDefence(ob.kind) || ob.kind==airwar::ObjectKind::EwRadar) {
+                    std::set<std::string> shortages;
+                    const auto checkReserve=[&](const airwar::SiteRepair& work,const std::string& model,const std::string& key) {
+                        if (!work.Waiting()) return;
+                        for (const auto& job:game.Rebuilding().Teams())
+                            if (job.site==static_cast<int>(i) && job.battery.Covers(key,work.grade)) return;
+                        if (rear.Remaining("lots")<work.Lots()+airwar::BatteryLoad::FieldKits(st.equipment))
+                            shortages.insert("repair lots");
+                        if (airwar::BatteryModule(model) && !rear.Remaining(model)) shortages.insert(model+" module");
+                    };
+                    checkReserve(st.site_work,"",id);
+                    for (const auto& part:st.equipment.parts) if (part.disabled && !part.vacant)
+                        checkReserve(part.repair,part.model,part.id);
+                    for (const auto& item:shortages) info+="\nInsufficient national reserve · "+item;
+                }
+            }
             if (st.missiles >= 0) info += "\nLauncher stock " + std::to_string(st.missiles);
             if (layer == "army" || layer == "defence") info += "\nSupply " + Pct(st.supply);
+            info+=RepairInfo(st.site_work,h);
+            if (st.function<1.) {
+                for (const auto& job:game.Rebuilding().Teams()) if (job.site==static_cast<int>(i) && job.cargo>0)
+                    info+="\nRepair shipment · "+std::to_string(job.cargo)+(job.goods==airwar::Parts?" parts":" stores")+
+                        " from "+th.objects[static_cast<std::size_t>(job.materials)].name;
+            }
             if (ob.player && game.Marching()) status="On the road";
             if (st.march) status = st.march == 2 ? "On the road" : "Changing position";
             if (!active) status = node && node->requested ? "Under construction" : "Dormant";
@@ -327,15 +369,43 @@ class Recorder final : public Awareness {
         }
     }
 
-    void Equipment(const airwar::ObjectState& st, const airwar::FireEquipment& part, double h,const airwar::UnitMove* trip=nullptr) {
+    static std::string RepairInfo(const airwar::SiteRepair& repair,double h) {
+        using G=airwar::RepairGrade;
+        if (repair.grade==G::None) return {};
+        if (repair.grade==G::Heavy) return "\nHeavy damage · beyond repair";
+        const std::string label=repair.grade==G::Minor?"\nMinor damage":"\nModerate damage";
+        if (repair.Waiting()) return label+" · awaiting repair delivery";
+        return label+" · supplies received · "+std::to_string(static_cast<int>(std::ceil(std::max(0.,repair.due_h-h))))+" h left";
+    }
+    void Equipment(const airwar::ObjectState& st, const airwar::FireEquipment& part, double h,const airwar::UnitMove* trip=nullptr,bool enemy=false) {
+        if (part.vacant) return;
         const auto profile=airwar::WarningRadar::Type(part.model);
-        Name(part.id, "equipment", "own", part.model + " " + part.id.substr(part.id.rfind('/') + 1), part.model, st.id,
+        Name(part.id, "equipment", enemy?"enemy":"own", part.model + " " + part.id.substr(part.id.rfind('/') + 1), part.model, st.id,
              profile.period?part.model:"",profile.period && part.role!="search" && !profile.height?engagement_[st.id]:0.);
         const char* state = st.overrun ? "Overrun" : part.disabled ? "Disabled" : st.function <= 0.0 ? "Site inactive" :
                             trip || st.march ? "Redeploying" : part.capacity && !part.loaded ? "Empty" : "In position";
-        std::string info = part.role;
-        if (profile.period) info+="\n"+std::string(profile.height?"Cued height finder":part.role=="guidance"?"Fire control":part.role=="search"?"2D search":"Search and track")+" · "+
+        if (part.reserve && !part.disabled && !st.overrun) state="Local reserve";
+        std::string info = part.role+RepairInfo(part.repair,h);
+        if (part.id.rfind(st.id+"/",0)!=0) info+="\nAttached from "+part.id.substr(0,part.id.find('/'));
+        const auto& eq=st.equipment;
+        if (!part.disabled && !part.reserve && !st.overrun && !trip && !st.march && eq.Detailed()) {
+            if (!eq.generator_fed && (part.role=="power" || profile.period)) state="No diesel";
+            else if (profile.period && !eq.Powered()) state="No power";
+            else if (profile.height && !eq.CanSearch()) state="No search cue";
+            else if (part.role=="gun" && eq.LocalGuns()) state="Local sights";
+            else if (part.capacity && !eq.CanFire()) state=eq.Powered()?"No fire control":"No power";
+            if ((part.role=="gun" || part.role=="telar") && !eq.Linked()) info+="\nCommand link down · local control";
+            if (part.capacity && !eq.Supplied("reload")) info+="\nReload blocked · transloaders offline";
+            if (part.role=="power") info+="\nGenerators online "+N(eq.Count("power",true))+"/"+N(eq.Count("power"));
+            if (part.role=="search" && eq.RadarCompany() && !eq.CanMeasureHeight()) info+="\nHeight unavailable";
+            if (part.role=="search" && !eq.RadarCompany() && !eq.CanFire()) info+="\nSurveillance only";
+            if (!eq.CanMove()) info+="\nTransport unavailable";
+            else if (eq.MarchFactor()>1.) info+="\nReduced mobility";
+        }
+        if (profile.period) info+="\n"+std::string(profile.height?"Cued height finder":part.role=="guidance"?"Fire control":part.model=="tps43"?"3D search":part.role=="search"?"2D search":"Search and track")+" · "+
             N(profile.period)+" s cycle · "+N(profile.mast)+" m antenna";
+        if (profile.period && eq.watch.mode!=airwar::WatchOrder::Routine)
+            info+="\n"+std::string(eq.watch.Label())+" · received "+N(eq.watch.issued_h)+" h";
         if (part.role=="gun" || (part.role=="section" && part.model=="aaa")) info+="\nBursts fired "+N(part.fired);
         if (part.capacity) info += "\nReady " + N(part.loaded) + "/" + N(part.capacity) + " · fired " + N(part.fired);
         Vec3 at=st.pos;
@@ -700,6 +770,16 @@ public:
         if (!force && h + 1e-9 < next_h_) return;
         next_h_ = h + 1.0 / 60.0;
         if (!staff_started_) Staff(game, h, {});
+        for (const auto& row:game.ArmStores().stock) {
+            const auto& v=row.second;
+            const auto line=row.first+" · delivered "+std::to_string(v.delivered)+" · free "+std::to_string(v.free)+
+                " · outstanding "+std::to_string(v.issued)+" · fired "+std::to_string(v.fired)+
+                " · lost "+std::to_string(v.lost)+" · returned "+std::to_string(v.returned);
+            if (armLedger_[row.first]!=line) {
+                Event(h,"freight","","ARM inventory",line,{});
+                armLedger_[row.first]=line;
+            }
+        }
         Objects(game, h);
         Traffic(game, h);
         Ground(game.Ground(), game.FrontLine(), h);
@@ -864,7 +944,7 @@ public:
         if (result=="Destroyed" && target.rfind("tail/",0)==0) {
             air_killer_[target]=id;shot_[target]=id+" · "+weapon;
         }
-        if (launch && mount<eq.parts.size()) Equipment(site,eq.parts[mount],h);
+        if (launch && mount<eq.parts.size()) Equipment(site,eq.parts[mount],h,nullptr,target.rfind("tail/",0)==0);
         const auto detail="Fired by "+id+"\nTarget "+target+"\nFire control "+director+"\nRound "+N(serial);
         const auto path=Quote(launch?"launch":"end")+","+XYZ(start)+","+XYZ(pos)+","+Quote(weapon)+","+
             Ms(launch?h+(pos-start).Length()/700./3600.:h)+","+Quote("surface/"+std::to_string(serial))+","+
@@ -913,9 +993,23 @@ public:
         }
         const auto mode=w.state==airwar::RwrState::Launch?"Guidance":w.state==airwar::RwrState::Lock?"Lock":"Search";
         const auto direction=std::fmod(360.+w.bearing*57.29577951308232,360.);
-        const auto detail=set+" · "+mode+" · "+w.label+(w.range.empty()?"":" · "+w.range);
+        const auto detail=set+" · "+mode+" · "+w.label+(w.range.empty()?"":" · "+w.range)+
+            // The stores check also drives the objective decision journal.
+            // A generic warning display cannot present its result to a pilot.
+            (w.label=="Radar" || w.compatibility.empty()?"":" · "+w.compatibility);
         ContactAt(h,key,enemy?"enemy":"own",w.emitter,"elint","scene","RWR",set,h,mode,nullptr,
                   0.,.5,detail,"local",id,"rwr",direction);
+    }
+    void EquipmentTransit(double h,const std::string& origin,const airwar::FireEquipment& item,
+                          const Vec3& at,const std::string& state,const std::string& goal) override {
+        Name(item.id,"equipment","own",item.model,item.model,origin,
+             airwar::WarningRadar::Type(item.model).period?item.model:"");
+        std::string info=item.role+"\nAssignment · "+origin+" to "+goal;
+        if (item.capacity) info+="\nReady "+N(item.loaded)+"/"+N(item.capacity);
+        State(h,item.id,at,state,state=="Overrun"?0.:1.,info,origin,1);
+    }
+    void DefenceDecision(double h,const std::string& unit,const Vec3& at,const std::string& title,const std::string& detail) override {
+        Event(h,"defence",unit,title,detail,{},&at);
     }
     void AirDecision(double h,const std::string& flight,const Vec3& at,const std::string& decision,const std::string& detail) override {
         Event(h,"sorties",flight,decision,detail,{},&at);
@@ -998,7 +1092,7 @@ public:
         detail+="\n"+r.Heading()+" · "+N(r.sigma)+" m position error";
         detail+="\n"+height+(p.advisory?" · search only":"");
         ContactAt(h,key,"own",p.Group(),"air",r.friendly?"own":p.advisory?"scene":"enemy",label,r.source,
-                  r.observed,p.confidence_update?"Confidence update":national?"Warning report":local?"Sighting":"Board update",&r.pos,r.sigma,
+                  r.observed,p.height_expired?"Height expired":p.confidence_update?"Confidence update":national?"Warning report":local?"Sighting":"Board update",&r.pos,r.sigma,
                   p.Reliability(),detail,scope,p.desk);
         if (local) air_expiry_[key]=h+30./3600.;
     }
@@ -1014,7 +1108,7 @@ public:
         // the command interval to avoid flooding long recordings with own traffic.
         if (local && report.friendly && air_expiry_.count(key) && air_expiry_[key]>h+30./3600.) return;
         const auto src=local?viewer:stage=="Vector received"?report.controller:report.source;
-        const auto age=std::max(0.,3600.*(h-report.observed));
+        const auto age=std::max(0.,3600.*(h-(height && report.height_observed_h>=0.?report.height_observed_h:report.observed)));
         const auto label=report.friendly?std::string("Friendly return"):local?std::string("Air return"):
             "Air group "+std::to_string(report.raid);
         const auto detail=report.height_source.empty()?std::string("Height unknown"):
@@ -1114,12 +1208,26 @@ public:
         if (incoming || eq.salvo.empty()) send(receiver,rounds);
         else for (auto k:eq.salvo) send(k,1);
     }
+    void SiteImpact(const Package& p,std::size_t fi,int member,double h,const Vec3& at,int store,
+                    const std::string& aim,const std::vector<std::string>& losses,bool armed,
+                    const std::string& storeId={},bool section=false) override {
+        auto source=Element(p.id,fi);
+        if (member) source+="/member/"+std::to_string(member);
+        std::string detail="Aim · "+(aim.empty()?p.target_label:aim);
+        if (!armed) detail+="\nFailed to function";
+        else if (section) detail+="\nSection damaged";
+        else if (losses.empty()) detail+="\nNo equipment disabled";
+        for (const auto& id:losses) detail+="\nDisabled · "+id;
+        Event(h,"weapons",source,"Impact "+std::to_string(store)+" · "+(storeId.empty()?p.flights[fi].weapon:storeId),
+              detail,losses.empty()?aim:losses.front(),&at);
+    }
     void DeliveryEvent(const Package& p,std::size_t fi,int member,double h,const Vec3& at,
                        const std::string& result,const std::string& target) override {
         const auto& f=p.flights[fi];
         const int salvo=member>0 && std::size_t(member)<f.racks.size()?f.racks[member].salvo:0;
-        Event(h,"weapons",Element(p.id,fi)+"/member/"+std::to_string(member),result+" · "+f.weapon,
-              f.callsign+"-"+std::to_string(member)+" · "+std::to_string(salvo?salvo:f.weapons)+" × "+f.weapon+" · "+p.target_label,target,&at);
+        const auto& weapon=f.weapon.empty()?f.aircraft:f.weapon;
+        Event(h,"weapons",Element(p.id,fi)+"/member/"+std::to_string(member),result+" · "+weapon,
+              f.callsign+"-"+std::to_string(member)+" · "+std::to_string(salvo?salvo:std::max(1,f.weapons))+" × "+weapon+" · "+p.target_label,target,&at);
     }
     void RocketSalvo(const Package& p,std::size_t fi,int member,double h,double arrival,
                      const Vec3& release,const Vec3& aim) override {
@@ -1151,7 +1259,7 @@ public:
             Event(a.t_h,"sorties",a.feature,"Departure",f.callsign+" · "+f.aircraft+" × "+std::to_string(f.count),id,&a.pos);
         const std::string load = (f.weapon.empty() ? std::string(airwar::FlightRoleName(f.role)) :
                                   f.weapon + " × " + std::to_string(f.weapons) + " each") +
-                                  (f.arms ? "\nAnti-radar missiles " + std::to_string(f.arms) : "");
+                                  (f.arms ? "\nAnti-radar missiles " + std::to_string(f.arms) + (!f.arm_load.empty()?" · individual stations":f.arm_fit.empty()?"":" · "+f.arm_fit) : "");
         const auto group = Raid(p.id);
         Name(id, f.role == airwar::FlightRole::Missile ? "missiles" : "air", "enemy", f.callsign + " · " + f.aircraft, airwar::FlightRoleName(f.role), group);
         State(a.t_h, id, Vec3{a.pos.x, a.pos.y, a.agl_m}, "Airborne", 1.0, std::to_string(f.count) + " remaining · departure\n" + load, group, true);
@@ -1171,7 +1279,7 @@ public:
         const auto pt = [](const airwar::RoutePoint& v) { return Vec3{v.pos.x, v.pos.y, v.agl_m}; };
         const std::string load = (f.weapon.empty() ? std::string(airwar::FlightRoleName(f.role)) :
                                   f.weapon + " × " + std::to_string(f.weapons) + " each") +
-                                  (f.arms ? "\nAnti-radar missiles " + std::to_string(f.arms) : "");
+                                  (f.arms ? "\nAnti-radar missiles " + std::to_string(f.arms) + (!f.arm_load.empty()?" · individual stations":f.arm_fit.empty()?"":" · "+f.arm_fit) : "");
         const auto group = Raid(p.id);
         FlightStart(p,fi);
         const double h = b.t_h;

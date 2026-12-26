@@ -147,6 +147,34 @@ SC_TEST("weapons: the kill model: guided bombs miss by metres and dumb bombs fro
                 dumb, lgb, soft, light, armour, runway);
 }
 
+SC_TEST("weapons: all surface stores use bounded class effects and directional passes") {
+    const auto d=Load("nato");
+    std::set<std::string> kinds;
+    int cruise=0;
+    for (const auto& w:d.weapons.weapons) {
+        kinds.insert(w.kind);
+        const bool pass=w.kind=="gun" || w.kind=="rockets";
+        const SurfacePattern pattern{w,d.tuning,{1.,0.,0.},pass};
+        for (int i=0;i<kTargetClasses;++i) {
+            const auto cls=static_cast<TargetClass>(i);
+            const double edge=pattern.Radius(cls);
+            SC_EXPECT(edge>0. && pattern.ChanceAt(cls,edge+.001)==0.);
+            SC_EXPECT(pattern.ChanceAt(cls,0.)<=1. && pattern.ChanceAt(cls,edge)>=0.);
+            SC_EXPECT(pattern.ChanceAt(cls,0.)>=pattern.ChanceAt(cls,edge));
+        }
+        const auto along=pattern.Separation({},{10.,0.,0.});
+        const auto across=pattern.Separation({},{0.,10.,0.});
+        SC_EXPECT(pass?across>along:across==along);
+        if (w.kind=="cruise") {
+            ++cruise;
+            SC_EXPECT(w.deliveries.empty() && CruiseDispersion(w,.8)<CruiseDispersion(w,.2));
+        }
+    }
+    SC_EXPECT(cruise==3);
+    for (const char* kind:{"bomb","retarded_bomb","guided_bomb","cluster","runway","gun","rockets","atgm","missile"})
+        SC_EXPECT(kinds.count(kind)==1);
+}
+
 SC_TEST("weapons: the weaponeer picks what the type, the light and the weather allow") {
     const AirWarData nato = Load("nato");
     const AirWarData pact = Load("warsaw_pact");

@@ -70,7 +70,18 @@ def range_catalog():
              for side in ('nato', 'warsaw_pact', 'neutral', 'rebels')
              for a in data('air_war/faction_' + side + '.json')['aircraft']
              if not a.get('missile') and not a.get('drone')}
-    return dict(tanks=tanks, warningArcs=warning_arcs, sites=sites, scenarios=scenarios, nominal=nominal, radars=radars, roster=roster, guided=guided,
+    # UI labels describe the simulated coverage only. A partial band never
+    # grants coverage of the rest of it. Exact gates stay in the simulator.
+    band_edges = [('VHF', .03, .3), ('UHF', .3, 1), ('L', 1, 2), ('S', 2, 4),
+                  ('C', 4, 8), ('X', 8, 12), ('Ku', 12, 18), ('K', 18, 27)]
+    arm_bands = {}
+    for group in data('em/nato_1985.json')['arms']:
+        for item in [group, *group.get('seeker_variants', [])]:
+            low = item['freq_min_hz']['value'] / 1e9
+            high = item['freq_max_hz']['value'] / 1e9
+            arm_bands[item['id']] = [name + ('*' if low > a or high < b else '')
+                                     for name, a, b in band_edges if low < b and high > a]
+    return dict(armBands=arm_bands, tanks=tanks, warningArcs=warning_arcs, sites=sites, scenarios=scenarios, nominal=nominal, radars=radars, roster=roster, guided=guided,
                 osa=[osa['system_id'], osa['zone']['max_range_m'], osa['search']['detection_m']])
 
 
@@ -168,6 +179,7 @@ def main():
     parser.add_argument('--exporter', type=Path, help='Path to review_export for campaign saves')
     parser.add_argument('--open', action='store_true', help='Open a separate viewer in the default browser')
     parser.add_argument('--week', action='store_true', help='Use the local days folder beside the output')
+    parser.add_argument('--week-folder', help='Named subfolder for a new recording beside an archived week')
     args = parser.parse_args()
     if args.week and (args.logs or args.open):
         parser.error('Use --week with -o only')
@@ -178,7 +190,12 @@ def main():
         args.output = args.output.with_name('Opened review.html')
     if args.output.suffix.lower() != '.html' or args.output.resolve() in [p.resolve() for p in args.logs]:
         parser.error('Choose a separate .html output')
-    bundle = week_chapters(args.output.parent) if args.week else []
+    if args.week_folder and (not args.week or not re.fullmatch(r'[a-zA-Z0-9_-]+', args.week_folder)):
+        parser.error('Use --week-folder with --week and a single folder name')
+    bundle = week_chapters(args.output.parent / (args.week_folder or '')) if args.week else []
+    if args.week_folder:
+        for _, item in bundle:
+            item['file'] = args.week_folder + '/' + item['file']
     for path in args.logs:
         data = compressed(path, args.exporter)
         label = path.stem.replace('_', ' ')
@@ -189,6 +206,14 @@ def main():
     for component in ('awareness', 'sensors', 'aircraft', 'missiles', 'viewcode'):
         app = app.replace(f'/*{component.upper()}*/', (HERE / f'{component}.js').read_text(encoding='utf-8'))
     page = page.replace('/*APP*/', app)
+    # A published week may include a checked, offline release index. Do
+    # not advertise a file in standalone viewers or unindexed bundles.
+    if args.week and (args.output.parent / (args.week_folder or '') / 'ARM releases.html').is_file():
+        prefix = args.week_folder + '/' if args.week_folder else ''
+        index = (f'<p><a class="armIndex" id="armIndex" href="{prefix}ARM%20releases.html" '
+                 'target="_blank" rel="noopener">Browse ARM releases ↗</a> '
+                 'Select a launch time to inspect the aircraft and its pinned emitter.</p>')
+        page = page.replace('<h2>Reading a replay</h2>', '<h2>Reading a replay</h2>' + index)
     page = page.replace('/*MAP*/null', embed(geography())).replace('/*LOGS*/[]', embed(bundle))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(page, encoding='utf-8')

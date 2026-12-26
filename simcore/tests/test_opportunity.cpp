@@ -449,7 +449,20 @@ static void PlannedSupportPass(bool rockets, bool helicopter = false) {
         SC_EXPECT(slant <= d.Weapon(fl.weapon)->pass.open_fire_m + 0.1 * 250.0 + 1.0);
         SC_EXPECT(ev.number == (rockets ? 19 : 135));
     }
-    SC_EXPECT(OfKindOpp(runner.Fx().Since(0), fx::EventKind::WeaponImpact).size() >= 2);
+    // A fired salvo is still in flight until its end time.
+    for (const auto& effect:OfKindOpp(runner.Fx().Since(0),fx::EventKind::WeaponImpact))
+        SC_EXPECT(effect.t_s<=runner.Time()+1.e-9);
+    const double land=bridge.FallingUntil();
+    while (runner.Time()<land && !runner.Finished()) {
+        runner.Step(.1);
+        bridge.LandFalling(runner);
+    }
+    const auto impacts=OfKindOpp(runner.Fx().Since(0),fx::EventKind::WeaponImpact);
+    SC_EXPECT(impacts.size()>=2);
+    for (const auto& impact:impacts) {
+        SC_EXPECT(impact.t_s<=runner.Time()+1.e-9);
+        SC_EXPECT(impact.weapon==fl.weapon && impact.number==(rockets?19:135));
+    }
 }
 
 SC_TEST("opportunity (bridge): two A-10s fly their planned GAU-8 attack as passes and open fire within 1,115 m of the aim") {

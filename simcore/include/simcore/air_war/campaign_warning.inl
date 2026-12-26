@@ -5,9 +5,14 @@ private:
     struct RadarFix { double h; int raid; std::size_t flight; std::string subject; Vec3 origin; };
     std::map<std::string,std::vector<RadarFix>> fixes_;
     std::map<std::string,double> alerted_;
+    bool Guiding(const std::string& id) const {
+        return std::any_of(surface_.begin(),surface_.end(),[&](const auto& s){return s.guided && s.controller==id;});
+    }
     bool OnWatch(const ObjectState& site,std::size_t k,double h) const {
         const auto alert=alerted_.find(site.id);
-        return site.equipment.Watch(k,h*3600.,alert!=alerted_.end() && alert->second>=h);
+        const auto& eq=site.equipment;
+        const bool supporting=k<eq.parts.size() && Guiding(eq.parts[k].id);
+        return eq.Watch(k,h*3600.,alert!=alerted_.end() && alert->second>=h,supporting);
     }
     bool Tracking(const std::string& id,const std::string& subject,double h) const {
         auto it=fixes_.find(id);
@@ -18,18 +23,31 @@ private:
     std::map<std::string,std::string> ground_modes_;
     void RadarModes(double h,const AirWarData& d,const std::vector<ObjectState>& truth,ReviewObserver* sink,bool silent) {
         if (!sink) return;
+        for (const auto& pair:outerBatteries_) {
+            const auto& site=pair.second;
+            const auto& gear=site.equipment;
+            for (std::size_t k=0;k<gear.parts.size();++k) {
+                const auto& part=gear.parts[k];
+                if (!FireUnit::Radio(part)) continue;
+                const bool track=gear.CanSense(k) && Guiding(part.id);
+                const bool search=part.model!="hawk_director" && gear.Watch(k,h*3600.,false);
+                const char* mode=track?"Track":search?"Search":"Standby";
+                auto& last=ground_modes_[part.id];
+                if (last==mode) continue;
+                last=mode;
+                sink->AirDecision(h,part.id,gear.Place(site.pos,k),"Ground radar status",last+" · "+part.model);
+            }
+        }
         for (std::size_t j=0;j<truth.size();++j) {
             const auto& site=truth[j];
             const auto& obj=d.theatre.objects[j];
             if (!site.equipment.Detailed() || obj.decoy) continue;
             for (std::size_t k=0;k<site.equipment.parts.size();++k) {
                 const auto& part=site.equipment.parts[k];
-                if (!FireUnit::Radio(part) && part.role!="height") continue;
+                if (part.vacant || (!FireUnit::Radio(part) && part.role!="height")) continue;
                 const bool live=!(obj.player && silent) && !site.overrun && !site.march && site.travelling_until_h<=h &&
                     site.function>.05 && Emitting(site,k,h);
-                const auto it=fixes_.find(part.id);
-                const bool tracking=live && part.role!="search" && part.role!="height" && it!=fixes_.end() &&
-                    std::any_of(it->second.begin(),it->second.end(),[&](const RadarFix& fix){return h>=fix.h && (h-fix.h)*3600.<=12.;});
+                const bool tracking=live && GroundTrack(part,h);
                 const char* mode=!live?"Standby":tracking?"Track":"Search";
                 auto& last=ground_modes_[part.id];
                 if (last==mode) continue;
@@ -99,21 +117,26 @@ private:
         for (std::size_t j=0;j<truth.size();++j) {
             const auto& site=truth[j];
             const auto& obj=d.theatre.objects[j];
-            if (site.travelling_until_h>h || site.overrun || site.march || site.function<=.05 || (obj.player && silent) || obj.decoy || site.equipment.Segmented()) continue;
-            const auto& parts=site.equipment.parts;
-            if (parts.empty()) continue;
-            bool needsPower=false,powered=false;
-            for (const auto& part:parts) if (part.role=="power") {
-                needsPower=true;powered|=!part.disabled;
+            const auto& eq=site.equipment;
+            if (!eq.Detailed()) continue;
+            const auto& parts=eq.parts;
+            const bool offline=site.travelling_until_h>h || site.overrun || site.march || site.function<=.05 ||
+                               (obj.player && silent) || obj.decoy || !eq.Powered();
+            if (offline || !eq.CanSearch()) fixes_.erase(site.id);
+            if (offline || !eq.Linked()) alerted_.erase(site.id);
+            for (const auto& set:parts) {
+                if (set.vacant) continue;
+                if (set.role=="height" && (offline || !eq.CanMeasureHeight())) height_queue_.erase(set.id);
+                if ((offline || set.disabled) && FireUnit::Radio(set)) fixes_.erase(set.id);
             }
-            if (needsPower && !powered) continue;
+            if (offline) continue;
+            const bool linked=eq.Linked();
             std::vector<std::pair<Plot,const Mover*>> hits;
             for (std::size_t k=0;k<parts.size();++k) {
                 const auto& set=parts[k];
                 const bool tactical=set.role!="search";
                 if (set.disabled || !FireUnit::Radio(set)) continue;
                 const bool directed=set.model=="s75_radar" || set.model=="s125_radar";
-                if (tactical && !site.equipment.Operational()) continue;
                 const auto model=WarningRadar::Type(set.model);
                 if (!model.period) continue;
                 const auto origin=site.equipment.Place(site.pos,k);
@@ -121,11 +144,11 @@ private:
                 for (const auto& m:movers) {
                     const auto delta=m.pos-origin;
                     if (tactical && delta.Length()>model.limit) continue;
-                    const bool cue=tactical && m.package && plots_.count(m.package->id);
+                    const bool cue=tactical && linked && m.package && plots_.count(m.package->id);
                     if (tactical && cue && Dist2d(plots_.at(m.package->id).pos,site.pos)<=model.limit)
                         alerted_[site.id]=h+30./3600.;
                     if (!OnWatch(site,k,h)) continue;
-                    if (directed && !cue && !std::any_of(hits.begin(),hits.end(),[&](const auto& x){return x.second==&m;})
+                    if (directed && !cue && !(Guiding(set.id) && Tracking(set.id,m.id,h)) && !std::any_of(hits.begin(),hits.end(),[&](const auto& x){return x.second==&m;})
                         && !Tracking(site.id,m.id,h)) continue;
                     if (!model.Crossed(h*3600.,dt,std::atan2(delta.x,delta.y),phase)) continue;
                     const auto distance=delta.Length();
@@ -165,7 +188,7 @@ private:
                         list.push_back({h,m.package->id,m.flight,m.id,origin});
                     }
                     if (tactical) {
-                        if (reporting_ && !r.friendly) Collect(r,command::AirSource::Battery);
+                        if (reporting_ && linked && !r.friendly) Collect(r,command::AirSource::Battery);
                         const bool lock=m.package && distance<=obj.defence.radius_m;
                         if (sink) sink->SectorContact(h,r,set.id,lock?(cue?"Cued track":"Local track"):"Local sweep");
                         continue;
@@ -177,9 +200,9 @@ private:
             // One height request at a time. Prefer the least recently serviced aircraft.
             for (std::size_t k=0;k<parts.size();++k) {
                 const auto& set=parts[k];
-                if (set.role!="height") continue;
+                if (set.role!="height" || set.vacant) continue;
                 const auto model=WarningRadar::Type(set.model);
-                if (set.disabled || !model.height) {height_queue_.erase(set.id);continue;}
+                if (!eq.CanSense(k) || !model.height) {height_queue_.erase(set.id);continue;}
                 const auto pending=height_queue_.find(set.id);
                 if (pending!=height_queue_.end()) {
                     auto r=pending->second;
@@ -188,14 +211,14 @@ private:
                     const auto found=std::find_if(movers.begin(),movers.end(),[&](const Mover& m){return m.id==r.subject;});
                     if (found!=movers.end() && (h-r.observed)*3600.<=model.period+dt+.01) {
                         const auto& m=*found;
-                        const auto origin=UnitMove::Slot(site.pos,k);
+                        const auto origin=eq.Place(site.pos,k);
                         const auto key=em::StringKey(set.id+"|"+m.id);
                         const auto distance=(m.pos-origin).Length();
                         const auto effect=PassInterference(d,*m.package,m.flight,*m.type,origin,h);
                         if (em::Uniform01(em::DrawHash(seed,em::Stream::AirCombat,key,second,31u))<
                             model.Probability(distance,m.pos.z,m.area,effect.loss) &&
                             (!terrain_ || terrain_->LineOfSight(origin,model.mast,m.pos,m.pos.z))) {
-                            r.height_source=set.id;
+                            r.height_source=set.id;r.height_observed_h=h;
                             const double error=chain_detail::NormalOf(seed,key,second,32)*(.002*distance+60.);
                             r.pos.z=std::max(10.,std::round((m.pos.z+error)/10.)*10.);
                             r.due=std::max(r.due,h+d.own_air.gci.age_auto_s/3600.);
@@ -218,8 +241,20 @@ private:
     }
     std::map<std::string,double> jam_notice_;
 public:
+    bool Supporting(const FireUnit& eq) const {
+        return std::any_of(surface_.begin(),surface_.end(),[&](const auto& s){
+            return s.guided && eq.Controls(s.controller);
+        });
+    }
+    bool GroundTrack(const FireEquipment& part,double h) const {
+        if (part.role=="search" || part.role=="height") return false;
+        if (Guiding(part.id)) return true;
+        const auto it=fixes_.find(part.id);
+        return it!=fixes_.end() && std::any_of(it->second.begin(),it->second.end(),
+            [h](const RadarFix& fix){return h>=fix.h && (h-fix.h)*3600.<=12.;});
+    }
     bool Emitting(const ObjectState& site,std::size_t k,double h) const {
-        if (k>=site.equipment.parts.size() || !site.equipment.Operational()) return false;
+        if (!site.equipment.CanSense(k)) return false;
         const auto& set=site.equipment.parts[k];
         if (set.role=="height") {
             const auto pending=height_queue_.find(set.id);
@@ -229,20 +264,18 @@ public:
         if (!OnWatch(site,k,h)) return false;
         const auto& part=site.equipment.parts[k];
         if (part.model!="s75_radar" && part.model!="s125_radar") return true;
-        const auto it=fixes_.find(part.id);
-        if (it!=fixes_.end()) for (const auto& fix:it->second)
-            if (h>=fix.h && (h-fix.h)*3600.<=12.) return true;
-        return false;
+        return GroundTrack(part,h);
     }
     std::vector<std::size_t> Channels(const ObjectState& site,int raid,std::size_t fi,double h) const {
         std::vector<std::size_t> ready;
         const auto& eq=site.equipment;
+        if (!eq.CanFire()) return ready;
         for (std::size_t i=0;i<eq.parts.size();++i) {
             const auto k=(eq.cursor+i)%eq.parts.size();
             const auto& part=eq.parts[k];
             if (part.disabled || (part.role!="gun" && part.loaded<=0)) continue;
             const auto rx=eq.Director(k);
-            if (rx==FireUnit::none) continue;
+            if (rx==FireUnit::none || !OnWatch(site,rx,h)) continue;
             const auto it=fixes_.find(eq.parts[rx].id);
             if (it==fixes_.end()) continue;
             const auto at=eq.Place(site.pos,rx);

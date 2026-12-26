@@ -51,6 +51,7 @@ add_executable(simcore_tests
   tests/test_console.cpp
   tests/test_scenario.cpp
   tests/test_rebuild.cpp
+  tests/test_battery_recovery.cpp
   tests/test_engagement_model.cpp
   tests/test_kill_assessment.cpp
   tests/test_cabin.cpp

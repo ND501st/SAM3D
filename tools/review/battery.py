@@ -57,7 +57,7 @@ def check(path):
         asset = event[6] if family == 'ARM' else event[3]
         assert asset in names, event
         if family == 'ARM':
-            assert names[asset] in ('osa_9a33','zsu_23_4','kub_radar','p18','p15','s75_radar','s125_radar','son9_radar','son30_radar')
+            assert names[asset] in ('osa_9a33','zsu_23_4','kub_radar','p18','p15','prv11','s75_radar','s125_radar','son9_radar','son30_radar')
             point = event[12][4:7]
         elif family == 'SAM':
             point = event[12][1:4]

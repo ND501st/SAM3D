@@ -6,10 +6,12 @@
   "notes": "Used with data/em/osa_ak.json: the red ESM library 'red_esm_nato_view' is what the Warsaw Pact side believed about NATO emitters; the blue RWR library 'blue_rwr_nato_view' is what NATO believed about Soviet ones (including the SA-8). Both are beliefs, deliberately wider than the truth.",
 
   "sources": [
+    { "id": "libya_pvo_1986", "title": "V. S. Yaroshenko et al., Libyan air defence in March and April 1986, sections 3.3 and 3.4", "url": "https://militera.lib.ru/science/sb_libya1986/sb_libya1986.html", "tier": "2", "notes": "Soviet report in an online transcription. Names P-15 and P-19 in the HARM damage account. No specific seeker revision or band edge is given. See docs/campaign/36_RADAR_SIGNALS.md." },
+    { "id": "shrike_china_lake", "title": "Naval Air Warfare Center China Lake museum, Shrike variants display, photo Youngjim, 24 February 2007", "url": "https://commons.wikimedia.org/wiki/File:AGM-45_Shrike_seeker_display_2_of_2.jpg", "tier": "Museum exhibit", "notes": "AGM-45A-7 Flat Face production variant. AGM-45A-8 development only. See docs/campaign/36_RADAR_SIGNALS.md." },
     { "id": "arm_refs", "title": "A. Parsch, Directory of U.S. Military Rockets and Missiles: AGM-45 Shrike, AGM-88 HARM (designation-systems.net); Wikipedia AGM-88 HARM", "url": "https://www.designation-systems.net/dusrm/m-88.html", "tier": "4", "notes": "Read 20 Oct 2026. The directory says its figures may be inaccurate." },
     { "id": "usaf_harm_factsheet", "title": "US Air Force fact sheet AGM-88 HARM (range 30 plus miles)", "url": "https://www.af.mil/About-Us/Fact-Sheets/Display/Article/104574/agm-88-harm/", "tier": "1 (for what the USAF says of its own missile)", "notes": "Search excerpt only (the page refused a direct read, 20 Oct 2026)." },
     { "id": "agm78_refs", "title": "A. Parsch, Directory of U.S. Military Rockets and Missiles: AGM-78 Standard ARM (designation-systems.net); Wikipedia AGM-78 Standard ARM", "url": "https://www.designation-systems.net/dusrm/m-78.html", "tier": "4", "notes": "Read 27 Oct 2026. The directory says its figures may be inaccurate; the two disagree on speed (Mach 2.5 / 1.8)." },
-    { "id": "kh58_refs", "title": "Wikipedia Kh-58 (Mach 3.6, 120 km, four band heads); militarnyi.com on the Kh-58U (60 km launched from 100 m, 250 km from 10 km, after the state test institute)", "url": "https://en.wikipedia.org/wiki/Kh-58", "tier": "4", "notes": "Read 20 Oct 2026 (search excerpts)." },
+    { "id": "kh58_refs", "title": "Wikipedia Kh-58 (Mach 3.6, 120 km, no period seeker fit assigned from this source); militarnyi.com on the Kh-58U (60 km launched from 100 m, 250 km from 10 km, after the state test institute)", "url": "https://en.wikipedia.org/wiki/Kh-58", "tier": "4", "notes": "Read 20 Oct 2026 (search excerpts)." },
     { "id": "nato_radar_refs", "title": "Encyclopaedic pages: AN/APG-63 (X band, in service 1973 on the F-15A/B), AN/APG-66 (X band 6.2-10.9 GHz; mechanically scanned; ±10/30/60 deg; low PRF uplook, medium PRF downlook; 80 nmi), P-19 'Flat Face B' (UHF 830-875 MHz, 900 kW, 360 deg, 260 km, 1974)", "url": "https://en.wikipedia.org/wiki/AN/APG-66", "tier": "4", "notes": "Wikipedia. Read 11 Oct 2026; no power or PRF values are given for the APG-63/66, so those are estimates." },
     { "id": "nato_ew_refs", "title": "Encyclopaedic pages: AN/ALR-46 RWR (2-18 GHz; flown in Southeast Asia from January 1973), AN/ALQ-99 tactical jamming system (10 bands from 64 MHz to 20 GHz; band 8 4-7.8 GHz, band 9 7.8-11 GHz, band 10 11-20 GHz; three under-wing transmit pods and a tail receive pod; maximum output 10.8 kW older, 6.8 kW newer; AN/ALQ-99A 1972; EA-6B, EF-111A)", "url": "https://en.wikipedia.org/wiki/AN/ALQ-99", "tier": "4", "notes": "Wikipedia. Read 11 Oct 2026." },
     { "id": "fm100_2_3", "title": "US Army FM 100-2-3, The Soviet Army: Troops, Organization and Equipment, 6 June 1991 (distribution unlimited): SA-8 description p. 5-132, SAM-associated radar table p. 5-138", "tier": "1 (for what NATO believed)", "notes": "Local copy reference/sources/fm100-2-3(91).pdf (not in git). A statement of what the US Army believed, with 'probably' on the SA-8's bands; not evidence of the Soviet radars' real parameters. Never used for Osa values." },
@@ -40,6 +42,17 @@
   ],
 
   "esm": [
+    {
+      "id": "shrike_7_cue", "name": "Shrike -7 store indication (game abstraction)", "kind": "esm",
+      "freq_min_hz": { "value": 0.76e9, "source": "SAM3D channel separation only, China Lake museum exhibit documented in docs/campaign/36_RADAR_SIGNALS.md", "confidence": "estimate" },
+      "freq_max_hz": { "value": 0.83e9, "source": "SAM3D channel separation only, China Lake museum exhibit documented in docs/campaign/36_RADAR_SIGNALS.md", "confidence": "estimate" },
+      "sensitivity_dbw": { "value": -80, "source": "SAM3D inherited Shrike game estimate", "confidence": "estimate" },
+      "bearing_sigma_deg": { "value": 10, "source": "SAM3D warning display proxy", "confidence": "estimate" },
+      "freq_sigma_fraction": { "value": 0.01, "source": "SAM3D warning display proxy", "confidence": "estimate" },
+      "contact_timeout_s": { "value": 1.0, "source": "SAM3D existing freshness rule", "confidence": "estimate" },
+      "threat_library": "blue_rwr_nato_view",
+      "source": "SAM3D weapon cue only, separate from normal aircraft warning receiver", "confidence": "estimate"
+    },
     {
       "id": "nato_alr46_class_rwr", "name": "NATO radar warning receiver, 2-18 GHz (AN/ALR-46 class)", "kind": "rwr",
       "freq_min_hz": { "value": 2.0e9, "source": "nato_ew_refs", "confidence": "medium" },
@@ -87,7 +100,7 @@
     },
     {
       "id": "nato_apr38_class_rwr", "name": "AN/APR-38 class radar warning receiver", "kind": "rwr",
-      "freq_min_hz": { "value": 2.0e9, "source": "SAM3D estimate (NATO class proxy)", "confidence": "estimate" },
+      "freq_min_hz": { "value": 1.0e8, "source": "SAM3D assumed extended surveillance coverage for specialist aircraft only, docs/campaign/36_RADAR_SIGNALS.md", "confidence": "estimate" },
       "freq_max_hz": { "value": 18.0e9, "source": "SAM3D estimate (NATO class proxy)", "confidence": "estimate" },
       "sensitivity_dbw": { "value": -95, "source": "estimate (ew_textbooks): -65 dBm, crystal-video class", "confidence": "estimate" },
       "antenna_gain_db": { "value": 0, "source": "estimate", "confidence": "estimate" },
@@ -183,18 +196,20 @@
 
   "threat_libraries": [
     { "id": "blue_rwr_nato_view", "name": "What NATO RWRs believed about Soviet emitters (US Army FM 100-2-3, 1991)", "owner": "blue",
-      "notes": "From the US Army's own handbook of Soviet equipment: radar names, the old NATO/ECM letter bands and the ranges FM 100-2-3 gives (p. 5-138). The manual gives letters, not GHz; they are read here with the contemporary scheme (C 0.5-1, E 2-3, G 4-6, H 6-8, I 8-10, J 10-20 GHz; A below 0.25), which is the reader's conversion, not the manual's, so every window is low confidence. It is what NATO believed in 1991, not proof of what the Soviet radars did (the manual says 'probably' for the SA-8's bands): wider than the truth on purpose. PRF and pulse width are not given: not constrained. Do not treat these figures as gospel.",
+      "notes": "From the US Army's own handbook of Soviet equipment: radar names, the old NATO/ECM letter bands and the ranges FM 100-2-3 gives (p. 5-138). The manual gives letters, not GHz; they are read here with the contemporary scheme (C 0.5-1, E 2-3, G 4-6, H 6-8, I 8-10, J 10-20 GHz; A below 0.25), which is the reader's conversion, not the manual's, so every window is low confidence. It is what NATO believed in 1991, not proof of what the Soviet radars did (the manual says 'probably' for the SA-8's bands): wider than the truth on purpose. The handbook gives no pulse timing. The two Osa timing cues below are synthetic recognition aids based on the existing game profiles, with low confidence. Do not treat these figures as gospel.",
       "entries": [
         { "id": "pact_fighter_fcr_x", "name": "Pact fighter fire-control radar (Sapfir class, X band)", "kind": "fire_control", "owner": "red", "platform": "air",
           "freq_min_hz": 8.5e9, "freq_max_hz": 10.5e9, "prf_min_hz": 1000, "prf_max_hz": 300000,
-          "source": "estimate (B3, docs/air_battle/03_PERCEPTION.md 3.4): the X band of 1970s Soviet fighter radars (data/em/fighter_radars_1985.json, airwar_ru for the sets), the PRF window as for the NATO fighter set (ew_textbooks); listed first so a fighter radar with a PRF in its window is not read as a guidance link", "confidence": "low",
+          "source": "estimate (B3, docs/air_battle/03_PERCEPTION.md 3.4): the X band of 1970s Soviet fighter radars (data/em/fighter_radars_1985.json, airwar_ru for the sets), the PRF window as for the NATO fighter set (ew_textbooks)", "confidence": "low",
           "notes": "A fighter radar in single-target track is steady illumination from a fire_control entry: the target's RWR reads it as a lock (the same as for ground radars)." },
         { "id": "sa8_land_roll_search", "name": "SA-8 search (Land Roll, H band)", "kind": "search", "owner": "red", "platform": "ground",
-          "freq_min_hz": 6.0e9, "freq_max_hz": 8.0e9, "source": "fm100_2_3 p. 5-132 ('probably operates in the H band', ~30 km), p. 5-138 (H acquisition)", "confidence": "low" },
+          "freq_min_hz": 6.0e9, "freq_max_hz": 8.0e9, "prf_min_hz": 2200, "prf_max_hz": 3400,
+          "source": "SAM3D Osa search timing cue from pact_1985.json (game estimate), fm100_2_3 p. 5-132 ('probably operates in the H band', ~30 km), p. 5-138 (H acquisition)", "confidence": "low" },
         { "id": "sa8_land_roll_track", "name": "SA-8 track (Land Roll, J band)", "kind": "track", "owner": "red", "platform": "ground",
           "freq_min_hz": 10.0e9, "freq_max_hz": 20.0e9, "source": "fm100_2_3 p. 5-132 ('probably ... J band', 20-25 km), p. 5-138 (J tracking)", "confidence": "low" },
         { "id": "sa8_command_guidance", "name": "SA-8 command-guidance radars (two, I band, different frequencies)", "kind": "missile_guidance", "owner": "red", "platform": "ground",
-          "freq_min_hz": 8.0e9, "freq_max_hz": 10.0e9, "source": "fm100_2_3 p. 5-132 ('two I-band guidance radars ... each one responding to a different frequency to frustrate ECM')", "confidence": "low",
+          "freq_min_hz": 8.0e9, "freq_max_hz": 10.0e9, "prf_min_hz": 600, "prf_max_hz": 850,
+          "source": "SAM3D synthetic distinction between osa_ak.json uplinks and ground_signals.hpp radar profiles, fm100_2_3 p. 5-132 ('two I-band guidance radars ... each one responding to a different frequency to frustrate ECM')", "confidence": "low",
           "notes": "The Polish manual (mon_2112_80 p67) confirms two command-link frequencies per vehicle chosen from a grid." },
         { "id": "sa6_straight_flush_acq", "name": "SA-6 Straight Flush, acquisition (G/H)", "kind": "search", "owner": "red", "platform": "ground",
           "freq_min_hz": 4.0e9, "freq_max_hz": 8.0e9, "source": "fm100_2_3 p. 5-138", "confidence": "low" },
@@ -214,7 +229,7 @@
           "freq_min_hz": 2.0e9, "freq_max_hz": 3.0e9, "source": "fm100_2_3 p. 5-138 (E; 'in excess of 150 km, 30,000 m altitude')", "confidence": "low" },
         { "id": "thin_skin_height_finder", "name": "Thin Skin A/B height finder (H)", "kind": "search", "owner": "red", "platform": "ground",
           "freq_min_hz": 6.0e9, "freq_max_hz": 8.0e9, "source": "fm100_2_3 p. 5-138", "confidence": "low" },
-        { "id": "spoon_rest_p12", "name": "Spoon Rest (P-12) VHF early warning (A band and below)", "kind": "search", "owner": "red", "platform": "ground",
+        { "id": "spoon_rest_p12", "name": "VHF surveillance family", "kind": "search", "owner": "red", "platform": "ground",
           "freq_min_hz": 0.05e9, "freq_max_hz": 0.25e9, "source": "fm100_2_3 p. 5-138 (A (VHF); 'VHF below A band')", "confidence": "low" }
       ] },
     { "id": "red_esm_nato_view", "name": "What the Warsaw Pact side believed about NATO emitters", "owner": "red",
@@ -239,6 +254,25 @@
       "freq_min_hz": { "value": 2.0e9, "source": "arm_refs (designation-systems.net AGM-45: the A-10/B-10 head, broad E- to I-band)", "confidence": "medium",
         "notes": "The other heads are narrower (E/F, G, I alone): none of them covers the J band of the Osa's tracking radar. E 2-3, I 8-10 GHz on the contemporary letter scheme (EM_E1_NATO_DATA)." },
       "freq_max_hz": { "value": 10.0e9, "source": "arm_refs (A-10/B-10: E- to I-band)", "confidence": "medium" },
+      "seeker_variants": [
+        { "id": "agm45_class_7", "name": "AGM-45 Shrike -7 (Mk 37)", "cue_receiver": "shrike_7_cue", "available_from": 1968,
+          "freq_min_hz": { "value": 0.76e9, "source": "SAM3D channel separation only, China Lake museum exhibit documented in docs/campaign/36_RADAR_SIGNALS.md", "confidence": "estimate" },
+          "freq_max_hz": { "value": 0.83e9, "source": "SAM3D channel separation only, China Lake museum exhibit documented in docs/campaign/36_RADAR_SIGNALS.md", "confidence": "estimate" },
+          "source": "shrike_china_lake. First production year as a game estimate for issue. Game groups -7 loads. No -8 service issue.",
+          "confidence": "estimate" },
+        { "id": "agm45_class_ef", "name": "AGM-45 Shrike (E/F group)",
+          "freq_min_hz": { "value": 2.0e9, "source": "arm_refs, grouped game profile", "confidence": "estimate" },
+          "freq_max_hz": { "value": 4.0e9, "source": "arm_refs, grouped game profile", "confidence": "estimate" },
+          "source": "arm_refs, docs/campaign/36_RADAR_SIGNALS.md", "confidence": "estimate" },
+        { "id": "agm45_class_g", "name": "AGM-45 Shrike (G group)",
+          "freq_min_hz": { "value": 4.0e9, "source": "arm_refs, grouped game profile", "confidence": "estimate" },
+          "freq_max_hz": { "value": 6.0e9, "source": "arm_refs, grouped game profile", "confidence": "estimate" },
+          "source": "arm_refs, docs/campaign/36_RADAR_SIGNALS.md", "confidence": "estimate" },
+        { "id": "agm45_class_i", "name": "AGM-45 Shrike (I group)",
+          "freq_min_hz": { "value": 8.0e9, "source": "arm_refs, grouped game profile", "confidence": "estimate" },
+          "freq_max_hz": { "value": 10.0e9, "source": "arm_refs, grouped game profile", "confidence": "estimate" },
+          "source": "arm_refs, docs/campaign/36_RADAR_SIGNALS.md", "confidence": "estimate" }
+      ],
       "tune_fraction": { "value": 0, "source": "arm_refs (the seeker tuned to a fixed frequency range: the head's whole band)", "confidence": "medium" },
       "prf_fraction": { "value": 0, "source": "estimate: a crystal-video head with angle gating, no signal sorting", "confidence": "estimate" },
       "sensitivity_dbw": { "value": -80, "source": "estimate (ew_textbooks: crystal video with preamplification, -50 dBm)", "confidence": "estimate",
@@ -262,8 +296,14 @@
     },
     {
       "id": "agm88a_class_harm", "name": "AGM-88A HARM class anti-radiation missile",
-      "freq_min_hz": { "value": 2.0e9, "source": "estimate: the band of the launch aircraft's warning receiver (nato_ew_refs, ALR-46 2-18 GHz); arm_refs gives no band for the WGU-2/B head", "confidence": "estimate" },
-      "freq_max_hz": { "value": 20.0e9, "source": "estimate (as freq_min_hz); covers the J band", "confidence": "estimate" },
+      "freq_min_hz": { "value": 0.5e9, "source": "SAM3D estimate including the UHF surveillance group based on libya_pvo_1986. The 1985 fit and boundary are game assumptions.", "confidence": "estimate" },
+      "freq_max_hz": { "value": 20.0e9, "source": "SAM3D original game coverage estimate", "confidence": "estimate" },
+      "seeker_variants": [
+        { "id": "agm88a_class_legacy", "name": "AGM-88A HARM (legacy game coverage)",
+          "freq_min_hz": { "value": 2.0e9, "source": "SAM3D prior profile for comparison, docs/campaign/36_RADAR_SIGNALS.md", "confidence": "estimate" },
+          "freq_max_hz": { "value": 20.0e9, "source": "SAM3D original game coverage estimate", "confidence": "estimate" },
+          "source": "SAM3D comparison profile only", "confidence": "estimate" }
+      ],
       "tune_fraction": { "value": 0.1, "source": "estimate; arm_refs (the seeker pre-tuned to the likely threats; the launch computer selects the target)", "confidence": "estimate",
         "notes": "It homes on the signal the launch computer gave it: a decoy on the radar's own parameters is the same signal to it." },
       "prf_fraction": { "value": 0.1, "source": "estimate (as tune_fraction)", "confidence": "estimate" },
@@ -285,11 +325,11 @@
       "max_range_m": { "value": 25000, "source": "arm_refs (Wikipedia AGM-88: 25 km in a low-level launch; usaf_harm_factsheet 48 km and more from altitude)", "confidence": "low",
         "notes": "The raids against the battery fly low; a launch from altitude reaches further (set the carrier's own range in the scenario)." },
       "source": "arm_refs; usaf_harm_factsheet; estimates as marked", "confidence": "low",
-      "notes": "Memory: 'an internal inertial system keeps the missile heading toward the target after it has locked on once, though CEP is larger' (arm_refs, designation-systems.net). First delivered 1983; US Navy IOC 1985, USAF 1987; first used April 1986."
+      "notes": "Memory: 'an internal inertial system keeps the missile heading toward the target after it has locked on once, though CEP is larger' (arm_refs, designation-systems.net). The service table gives Navy IOC in 1985 and USAF in 1987. Limited F-4G deliveries and operational reports are discussed in docs/campaign/36_RADAR_SIGNALS.md."
     },
     {
       "id": "agm78b_class_standard_arm", "name": "AGM-78B Standard ARM class anti-radiation missile (Maxson broadband head, memory)",
-      "freq_min_hz": { "value": 2.0e9, "source": "estimate: agm78_refs give the Maxson head as broadband with no band; taken as the band of the carrier's warning receiver (nato_ew_refs, ALR-46 2-18 GHz)", "confidence": "estimate",
+      "freq_min_hz": { "value": 2.0e9, "source": "SAM3D conservative baseline, docs/campaign/36_RADAR_SIGNALS.md. The agm78_refs broadband description supplies no cutoff. This is independent of the aircraft receiver.", "confidence": "estimate",
         "notes": "Broadband so that 'the seeker need not be selected before the mission' (agm78_refs), unlike the Shrike's and the AGM-78A's narrow heads." },
       "freq_max_hz": { "value": 18.0e9, "source": "estimate (as freq_min_hz); covers the J band of the Osa's tracking radar", "confidence": "estimate" },
       "tune_fraction": { "value": 0.15, "source": "estimate: the carrier's system (TIAS on the F-105G, APR-38 on the F-4G) hands the head the emitter it has picked; a 1960s head holds that signal more loosely than the HARM's", "confidence": "estimate" },
@@ -311,11 +351,21 @@
       "max_range_m": { "value": 90000, "source": "agm78_refs (90 km; Wikipedia's text also says 'as much as 50 miles (80 km)')", "confidence": "low",
         "notes": "From altitude. No low-level figure is given: the raids against the battery fly low, so set the carrier's own launch range in the scenario (the F-4G's arm_range_km)." },
       "source": "agm78_refs; estimates as marked", "confidence": "low",
-      "notes": "Memory: 'a simple memory circuit' homes on a target it has locked even after the emitter shuts down (agm78_refs). The B (STARM Mod 1) in production from 1969; one of the F-4G's main weapons; in service 1968-1988, replaced by the HARM in the late 1980s; over 3000 of all versions built. 620 kg. In a war of 1985 it is the USAF Wild Weasel's long-range ARM (the HARM's USAF service from 1987: faction_nato.json's arm_em_by_year)."
+      "notes": "Memory: 'a simple memory circuit' homes on a target it has locked even after the emitter shuts down (agm78_refs). The B (STARM Mod 1) in production from 1969; one of the F-4G's main weapons; in service 1968-1988, replaced by the HARM in the late 1980s; over 3000 of all versions built. 620 kg. Retained during the F-4G transition to HARM in 1985-86, per faction_nato.json."
     },
     {
-      "id": "kh58_class", "name": "Kh-58 class anti-radiation missile (one band head)",
-      "freq_min_hz": { "value": 6.0e9, "source": "estimate: one of its band heads (kh58_refs: four variants of passive head, each in its own band), here the H band", "confidence": "estimate" },
+      "id": "kh58_class", "name": "Kh-58 (middle group)",
+      "seeker_variants": [
+        { "id": "kh58_class_low", "name": "Kh-58 (low group)",
+          "freq_min_hz": { "value": 2.0e9, "source": "SAM3D interchangeable head game assumption, docs/campaign/36_RADAR_SIGNALS.md", "confidence": "estimate" },
+          "freq_max_hz": { "value": 6.0e9, "source": "SAM3D interchangeable head game assumption, docs/campaign/36_RADAR_SIGNALS.md", "confidence": "estimate" },
+          "source": "SAM3D interchangeable head game assumption, docs/campaign/36_RADAR_SIGNALS.md", "confidence": "estimate" },
+        { "id": "kh58_class_high", "name": "Kh-58 (high group)",
+          "freq_min_hz": { "value": 10.0e9, "source": "SAM3D interchangeable head game assumption, docs/campaign/36_RADAR_SIGNALS.md", "confidence": "estimate" },
+          "freq_max_hz": { "value": 18.0e9, "source": "SAM3D interchangeable head game assumption, docs/campaign/36_RADAR_SIGNALS.md", "confidence": "estimate" },
+          "source": "SAM3D interchangeable head game assumption, docs/campaign/36_RADAR_SIGNALS.md", "confidence": "estimate" }
+      ],
+      "freq_min_hz": { "value": 6.0e9, "source": "SAM3D interchangeable head game assumption, docs/campaign/36_RADAR_SIGNALS.md", "confidence": "estimate" },
       "freq_max_hz": { "value": 10.0e9, "source": "estimate (as freq_min_hz)", "confidence": "estimate" },
       "tune_fraction": { "value": 0, "source": "estimate (a band head: its whole band)", "confidence": "estimate" },
       "prf_fraction": { "value": 0, "source": "estimate", "confidence": "estimate" },

@@ -42,9 +42,33 @@ inline double ParamMatch(double v, double lo, double hi, double tol_frac) {
     return std::exp(-0.5 * z * z);
 }
 
+inline bool IsRadarKind(const std::string& kind) {
+    return kind == "search" || kind == "track" || kind == "fire_control";
+}
+
 struct LibraryMatch {
     const ThreatEntry* entry = nullptr;
     double confidence = 0.0;
+    bool tied = false, mixed_kind = false, conflict = false;
+
+    void Apply(EmitterSignature& sig, Side listener) const {
+        if (!entry || conflict) {
+            // Keep a contradiction distinct from the normal unknown-signal fallback.
+            sig.library_id = conflict ? "unresolved" : "";
+            sig.library_name = conflict ? "Conflicting signals" : "";
+            sig.library_kind.clear();
+            sig.library_confidence = 0.0;
+            sig.hostile = false;
+            sig.max_speed_mps = 0.0;
+            return;
+        }
+        sig.library_id = tied ? "ambiguous_radar" : entry->id;
+        sig.library_name = tied ? "Ambiguous radar" : entry->name;
+        sig.library_kind = mixed_kind ? "search" : entry->kind;
+        sig.library_confidence = confidence;
+        sig.hostile = entry->owner != Side::Neutral && entry->owner != listener;
+        sig.max_speed_mps = tied ? 0.0 : entry->max_speed_mps;
+    }
 };
 
 // Score every entry and normalise against an "unknown emitter" prior, so a signal that fits
@@ -53,6 +77,7 @@ inline LibraryMatch MatchLibrary(const ThreatLibrary& lib, double freq_hz, doubl
     LibraryMatch m;
     constexpr double kUnknownPrior = 0.05;
     double sum = 0.0, best = 0.0;
+    int evidence = -1;
     for (const ThreatEntry& e : lib.entries) {
         double sc = ParamMatch(freq_hz, e.freq_min_hz, e.freq_max_hz, 0.02);
         if (e.cw && prf_hz > 0.0) sc *= 0.01;                               // pulses heard, CW/noise expected
@@ -60,15 +85,24 @@ inline LibraryMatch MatchLibrary(const ThreatLibrary& lib, double freq_hz, doubl
         else sc *= ParamMatch(prf_hz, e.prf_min_hz, e.prf_max_hz, 0.05);
         sc *= ParamMatch(pw_s, e.pw_min_s, e.pw_max_s, 0.25);
         sum += sc;
-        if (sc > best) {
+        // Prefer an equally good fit supported by more measured features.
+        // A broad band alone must not win simply because it was listed first.
+        const int cues = int(e.cw || (prf_hz > 0.0 && e.prf_max_hz > 0.0)) +
+                         int(pw_s > 0.0 && e.pw_max_s > 0.0);
+        if (sc > best || (sc == best && cues > evidence)) {
             best = sc;
+            evidence = cues;
+            m = LibraryMatch{};
             m.entry = &e;
+        } else if (sc == best && cues == evidence && m.entry) {
+            m.tied = true;
+            m.mixed_kind |= m.entry->kind != e.kind;
+            m.conflict |= m.entry->owner != e.owner || !IsRadarKind(e.kind) || !IsRadarKind(m.entry->kind);
+            if (e.id < m.entry->id) m.entry = &e;
         }
     }
     if (m.entry == nullptr || best < 0.3) {
-        m.entry = nullptr;
-        m.confidence = 0.0;
-        return m;
+        return {};
     }
     m.confidence = best / (sum + kUnknownPrior);
     return m;
@@ -78,21 +112,7 @@ inline void Identify(const EmScene& s, const EsmDef& def, Side my_side, EsmConta
     const ThreatLibrary* lib = s.lib.Library(def.threat_library);
     if (lib == nullptr) return;
     const LibraryMatch m = MatchLibrary(*lib, c.sig.freq_hz, c.sig.prf_hz, c.sig.pulse_width_s);
-    if (m.entry == nullptr) {
-        c.sig.library_id.clear();
-        c.sig.library_name.clear();
-        c.sig.library_kind.clear();
-        c.sig.library_confidence = 0.0;
-        c.sig.hostile = false;
-        c.sig.max_speed_mps = 0.0;
-        return;
-    }
-    c.sig.library_id = m.entry->id;
-    c.sig.library_name = m.entry->name;
-    c.sig.library_kind = m.entry->kind;
-    c.sig.library_confidence = m.confidence;
-    c.sig.hostile = m.entry->owner != Side::Neutral && m.entry->owner != my_side;
-    c.sig.max_speed_mps = m.entry->max_speed_mps;
+    m.Apply(c.sig, my_side);
 }
 
 // Where the emitter's antenna points relative to the receiver, and whether that is its main beam.
@@ -450,11 +470,7 @@ inline void RunTdoa(EmScene& s) {
             if (lib != nullptr) {
                 const LibraryMatch m = MatchLibrary(*lib, c.sig.freq_hz, c.sig.prf_hz, 0.0);
                 if (m.entry != nullptr) {
-                    k.emitter.library_id = m.entry->id;
-                    k.emitter.library_name = m.entry->name;
-                    k.emitter.library_confidence = m.confidence;
-                    k.emitter.hostile = m.entry->owner != Side::Neutral && m.entry->owner != node->side;
-                    k.emitter.max_speed_mps = m.entry->max_speed_mps;
+                    m.Apply(k.emitter, node->side);
                     if (k.emitter.hostile) {
                         k.identity = Identity::Hostile;
                         k.identity_confidence = 0.8 * m.confidence;

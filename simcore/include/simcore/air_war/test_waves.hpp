@@ -693,12 +693,34 @@ private:
             t.seats = a.seats;
             if (s.em != nullptr && !a.RwrEm(def_->theatre.year).empty() && s.em->Esm(a.RwrEm(def_->theatre.year)) >= 0) {
                 t.rwr = a.RwrEm(def_->theatre.year);
-                const std::string& arm = a.ArmEm(def_->theatre.year);
+                const std::string& arm = a.ArmEm(def_->theatre.year,flight_id);
                 if (a.arms > 0 && (role == FlightRole::Sead || role == FlightRole::Hunter) && !arm.empty() && s.em->Arm(arm) >= 0) {
                     t.arms.weapon = arm;
                     t.arms.count = a.arms;
-                    t.arms.launch_range_m = a.arm_range_m;
-                    t.arms.min_range_m = std::min(3000.0, 0.5 * a.arm_range_m);
+                    const auto& spec=s.em->arms[static_cast<std::size_t>(s.em->Arm(arm))];
+                    t.arms.launch_range_m = a.ArmReachAt(spec,mid_h);
+                    t.arms.min_range_m = spec.min_range_m;
+                    // The standalone training generator has no campaign depot.
+                    // Issue the normal fit first and choose the other round
+                    // once from the scenario's available, dated alternatives.
+                    for (int station=0;station<a.arms;++station) {
+                        std::string idFit=arm;
+                        if (station>0) {
+                            const auto& options=arm=="agm78b_class_standard_arm"?a.arm_alternates:a.arm_seeker_fits;
+                            if (!options.empty()) {
+                                const auto first=em::StringKey(t.id+"/"+std::to_string(station))%options.size();
+                                for (std::size_t j=0;j<options.size();++j) {
+                                    const auto& other=options[(first+j)%options.size()];
+                                    const int item=s.em->Arm(other);
+                                    if (other==arm || item<0 || s.em->arms[static_cast<std::size_t>(item)].available_from>def_->theatre.year) continue;
+                                    idFit=other;break;
+                                }
+                            }
+                        }
+                        const auto& chosen=s.em->arms[static_cast<std::size_t>(s.em->Arm(idFit))];
+                        if (!chosen.cue_receiver.empty()) t.arms.cue_weapon=idFit;
+                        t.arms.stores.push_back({idFit,a.ArmReachAt(chosen,mid_h),chosen.min_range_m});
+                    }
                     t.arms.has_aim = true;
                     t.arms.aim = aim;
                 }

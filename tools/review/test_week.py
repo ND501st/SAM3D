@@ -30,6 +30,10 @@ class WeekTests(unittest.TestCase):
                 ['l', 120, 8],
                 ['e', DAY-PREROLL-1, 'earlier'],
                 ['e', DAY-PREROLL, 'included'],
+                ['e', 200, 'freight', '', 'ARM inventory', 'sample · free 5'],
+                ['e', 300, 'freight', '', 'ARM inventory', 'sample · free 4'],
+                ['e', DAY-PREROLL-11000, 'sorties', 'pilot', 'Ground weapons remaining', 'a × 1 · b × 1'],
+                ['e', DAY-PREROLL-10000, 'sorties', 'pilot', 'Ground weapons remaining', 'a × 1 · b × 0'],
                 ['t', DAY],
                 ['t', 7*DAY],
                 ['end', end],
@@ -52,6 +56,9 @@ class WeekTests(unittest.TestCase):
         for day in (first, second):
             self.assertIn(['t', DAY], day)
         self.assertIn(['a', 27, 'pilot', 'current'], second)
+        self.assertEqual([r[5] for r in second if len(r)>5 and r[4]=='ARM inventory'], ['sample · free 4'])
+        self.assertEqual([r[5] for r in second if len(r)>5 and r[4]=='Ground weapons remaining'], ['a × 1 · b × 0'])
+        self.assertFalse(any(len(r)>5 and r[4]=='Ground weapons remaining' for r in self.read(chapters[2])))
         self.assertNotIn(['a', 15, 'pilot', 'old'], second)
         self.assertNotIn(['k', 42, 'desk', 8], second)
         self.assertIn(['e', DAY-PREROLL, 'included'], second)

@@ -49,7 +49,12 @@ struct MoveClassDef {
     double FixedHours() const { return pack_h + setup_h + checks_h; }
 };
 
+struct DefenceCommander {
+    std::string name;
+    Traits traits;
+};
 struct UnitMoveRules {
+    DefenceCommander national{"National air defence",{}},army{"Army air defence",{}};
     std::vector<MoveClassDef> classes;
     int moves_per_review = 1;   // cover and offence moves a commander orders at one decision hour (withdrawals besides)
     double spacing_m = 10000.0; // units sent into one sector stand this far apart along it
@@ -361,6 +366,18 @@ inline bool LoadUnitMoveRules(const std::string& data_dir, const std::string& re
     if (!loader.Load(*m, r)) {
         if (error != nullptr) *error = "unit moves: " + loader.Message();
         return false;
+    }
+    if (const auto* people=root.Find("commanders")) for (const auto& person:people->items) {
+        const auto* id=person.Find("id");
+        if (!id || (id->string!="sector_commander" && id->string!="army_ad_chief")) continue;
+        auto& leader=id->string=="sector_commander"?r.national:r.army;
+        if (const auto* name=person.Find("name")) leader.name=name->string;
+        detail::AirWarLoader staff;
+        const auto* traits=person.Find("traits");
+        if (traits && !staff.LoadTraits(*traits,"moves.commander.traits",leader.traits)) {
+            if (error) *error=staff.Message();
+            return false;
+        }
     }
     out = r;
     return true;
