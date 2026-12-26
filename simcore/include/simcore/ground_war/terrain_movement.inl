@@ -151,7 +151,7 @@ private:
                 fraction=std::max(0.,lo-10./std::max(1.,step.metres));
                 end=v.leg_end+delta*fraction;
             }
-            if (field_cycle_ && !OpenLeg(v,v.leg_end,end,line)) {
+            if (field_cycle_ && !FriendlyLeg(line,screen_,v.enemy,v.leg_end,end)) {
                 v.blocked=true;
                 break;
             }

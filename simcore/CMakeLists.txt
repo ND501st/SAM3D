@@ -271,6 +271,8 @@ simcore_configure_target(mission_balance)
 # Campaign diagnostics only. The player has no access to the combined stock and aircraft returns.
 add_executable(supply_balance examples/supply_balance.cpp)
 simcore_configure_target(supply_balance)
+add_executable(ground_rotation examples/ground_rotation.cpp)
+simcore_configure_target(ground_rotation)
 add_executable(review_export examples/review_export.cpp)
 simcore_configure_target(review_export)
 

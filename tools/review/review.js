@@ -25,6 +25,9 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const pad=n=>String(Math.floor(n)).padStart(2,'0');
 const faction={nato:'NATO',warsaw_pact:'Warsaw Pact',rebels:'Rebels',neutral:'Neutral',scenario:'Local action',world:'World'};
 const runNames={
+  'field-cycle':'Relief and rebuilding · 7 days',
+  'rear-outage':'Rear outage drill · 7 days',
+  'rear-pressure':'Pact · relief under fire · day 2',
   'ground-warfare':'Pact advance · 24 h','counterattack':'Noric front · 96 h',
   'nato-screen':'NATO covering force · 24 h','nato-advance':'NATO advance · day 5',
   'rava-line':'Rava Front · 24 h','pact-support':'Pact air support · day 2',
@@ -198,7 +201,7 @@ function reconcileImpacts(raw){
     }else if(e[4].startsWith('Strike · '))e[2]='reports';
   }
 }
-const isDead=s=>['Lost','Destroyed','Overrun','Assessed destroyed'].includes(s[6]);
+const isDead=s=>['Lost','Destroyed','Abandoned','Overrun','Assessed destroyed'].includes(s[6]);
 const inactive=s=>['Exited','Aborted','Dormant','Contact lost'].includes(s[6]);
 const views=new Set();
 const signals=new Set(['intercepts','jamming','elint','radio']);
@@ -424,7 +427,15 @@ $('nextMovement').onclick=()=>{
     inspect(unit.id,e);
     follow=false;
     z=Math.max(fitZoom,Math.min(map.clientWidth,map.clientHeight)/6200);
-    frameSupportPath(unit.id,e[1]);
+    if(e[2]==='kills'&&disabled.delete('lost'))filterPanel();
+    if(e.groundKill){
+      const source=sample(log.objects.get(e[6]),e[1]);
+      if(source?.[3]!=null){
+        cx=(source[3]+e[7])/2;cy=(source[4]+e[8])/2;
+        z=Math.max(fitZoom,Math.min(map.clientWidth/(Math.abs(source[3]-e[7])+1500),
+          map.clientHeight/(Math.abs(source[4]-e[8])+1500)));
+      }
+    }else frameSupportPath(unit.id,e[1]);
     seek(e[1],true);
     return;
   }
@@ -436,6 +447,10 @@ $('nextMovement').onclick=()=>{
 };
 function supportVisible(e){
   const unit=log.objects.get(e[3]);
+  if(e.groundKill){
+    const other=log.objects.get(e[6]);
+    if(knownView()||!other||!isOn(other.side)||!isOn(other.layer))return false;
+  }
   return unit&&isOn(unit.side)&&isOn(unit.layer)&&isOn('log/'+e[2])&&
     (!e.path||isOn('missiles')&&isOn('weaponPaths')&&isOn('path/'+e.path.family)&&
       (!e.path.target||isOn(log.objects.get(e.path.target)?.side)));
@@ -471,6 +486,13 @@ function paintViews(){
     $('groundStatus').textContent='';
     for(const e of log.events){
       if(e[1]>log.end||e[1]<log.start||!log.objects.has(e[3]))continue;
+      if(e[2]==='kills'&&e[3].startsWith('gv/')){
+        if(e[6]?.startsWith('gv/')&&e[5].includes('Ground fire · ')){
+          e.groundKill=true;
+          addTo(log.groundSupport,'Ground fire',e);
+        }else if(e[4].startsWith('Abandoned · '))addTo(log.groundSupport,'Abandoned vehicles',e);
+        else if(e[5].includes('Assembly area hit · '))addTo(log.groundSupport,'Assembly losses',e);
+      }
       if(e[2]==='plans'&&e[3].startsWith('raid/'))log.supportPlans.set(e[3],e);
       if(e[2]==='weapons'&&e[4].startsWith('Vehicle AA · ')&&e[3].startsWith('gv/')){
         addTo(log.groundSupport,'Vehicle AA',e);
@@ -902,6 +924,20 @@ async function loadRecording(i){
       if(change)seek(Math.min(log.end,change[1]+H/2),true);
     }
     const example=library[i]?.[0];
+    if(example==='rear-outage'){
+      views.clear();views.add('ground');paintViews();pinAsset('');
+      $('speed').value='1800';
+      const muster=log.movements.find(e=>e[4]==='Mustering'&&e[3]==='force/tank_brigade');
+      if(muster)openMovement(muster);else fitMap();
+      if(log.groundSupport.has('Assembly losses'))$('movementType').value='Assembly losses';
+    }
+    if(example==='field-cycle'||example==='rear-pressure'){
+      views.clear();views.add('ground');paintViews();pinAsset('');
+      $('speed').value='1800';
+      const relief=log.movements.find(e=>e[4]===(example==='rear-pressure'?'Withdrawing':'Relief column'));
+      if(relief)openMovement(relief);else fitMap();
+      if(log.groundSupport.has('Ground fire'))$('movementType').value='Ground fire';
+    }
     if(['pact-support','rava-aa','nato-cas','pact-cas','rocket-support'].includes(example)){
       views.clear();views.add('ground');paintViews();pinAsset('');
       $('speed').value='60';
@@ -1260,6 +1296,10 @@ function details(){
   if(e){
     el('h4',box,caption(e[2])+'    '+clock(e[1],false,true));
     if(!knownView()&&e[7]!=null)el('small',box,positionText(['',0,'',e[7],e[8],e[9]]),'position');
+    if(e.groundKill&&supportVisible(e)){
+      const shooter=log.objects.get(e[6]);
+      button(box,'Firing vehicle · '+shooter.name,()=>inspect(shooter.id));
+    }
     if(e[11])el('div',box,signalText(e),'detail mint');
     if(!knownView()&&['Misidentifications','Corrected IDs','Uncertain CAS','Friendly fire'].includes(dutyRole(e))){
       const target=e[6]||e[5].split(' · ')[0];
@@ -2012,6 +2052,19 @@ function drawMap(){
     }
   }
   drawAircraftActivity(c,X,Y,tag);
+  // The link represents a recorded loss at this instant, never a live track.
+  if(exact&&focusEvent?.groundKill&&focusEvent[1]===now&&isOn('lost')&&supportVisible(focusEvent)){
+    const shooter=log.objects.get(focusEvent[6]);
+    const at=sample(shooter,now);
+    if(at?.[3]!=null){
+      const sx=X(at[3]),sy=Y(at[4]),tx=X(focusEvent[7]),ty=Y(focusEvent[8]);
+      c.save();c.strokeStyle=gold;c.lineWidth=2;c.setLineDash([6,4]);
+      c.beginPath();c.moveTo(sx,sy);c.lineTo(tx,ty);c.stroke();c.setLineDash([]);
+      c.beginPath();c.arc(sx,sy,9,0,2*Math.PI);c.stroke();c.restore();
+      tag(sx+12,sy-13,'Fired · '+shooter.name,gold,40);
+      tag(tx+12,ty+18,'Destroyed',red,40);
+    }
+  }
   drawContactLosses(c,X,Y);
   drawSignals(c,X,Y,tag);
   if(isOn('activity')){

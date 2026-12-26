@@ -3,7 +3,9 @@
 // sector model with the same inputs, the line's penetration drawn over its stations and the distances that follow it; a
 // river that holds the attack at its bank until crossed; the order the axes are resolved in changing nothing; the
 // campaign at ground.mode 0 and on the district theatre unchanged; the save's key; the nation's war moving its line.
+#include <array>
 #include <chrono>
+#include <map>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -1130,4 +1132,173 @@ SC_TEST("combined arms: a strength update cannot renew a six-hour contact grid")
     SC_EXPECT(p.Merge(0,unit));
     unit.observed_h=10.;unit.located=false;unit.out=true;
     SC_EXPECT(p.Merge(0,unit) && !p.units[0].located);
+}
+
+namespace {
+struct FieldExercise {
+    AirWarData data;
+    std::shared_ptr<GroundWarData> tables=std::make_shared<GroundWarData>();
+    std::unique_ptr<GroundWar> game=std::make_unique<GroundWar>();
+    LineOfContact line;
+    std::vector<ObjectState> truth;
+    std::vector<airwar::Weather> weather=std::vector<airwar::Weather>(30,airwar::Weather::Clear);
+    GroundEnv env;
+    bool Init() {
+        std::string error;
+        if (!LoadAirWarData(kData,"air_war/theatre_pannonia_supply.json","air_war/faction_warsaw_pact.json",data,&error) ||
+            !LoadGroundWarData(kData,"warsaw_pact",*tables,&error)) return false;
+        line.Build(*data.theatre.FrontFor(data.faction.front),data.tuning.Get("air_front.station_m"));
+        if (!game->Build(tables,line,data.theatre,data.country.get(),6,&error)) return false;
+        game->StartVehicles(line,true,true,true,true,true,&data.theatre);
+        truth.resize(data.theatre.objects.size());
+        env.theatre=&data.theatre;env.truth=&truth;env.weather=&weather;
+        return game->FieldCycle();
+    }
+    void Step(int hour) {
+        game->Step(hour,env,line);
+        game->ServiceVehicles(hour,[](const Hull&,int){return true;});
+    }
+    std::size_t Unit(const std::string& id) const {
+        std::size_t i=0;
+        for (const auto& f:game->Formations()) {if (f.unit.id==id) return i;++i;}
+        return i;
+    }
+};
+}
+
+SC_TEST("field cycle: a road cannot leave a pocket or cut through an enemy screen") {
+    LineOfContact line;
+    const auto front=StraightFront();
+    line.Build(front,1000.);
+    FieldScreen screen;
+    const Vec3 start=Km(40,2),end=Km(60,2);
+    SC_EXPECT(GroundWar::FriendlyLeg(line,screen,false,start,end));
+    SC_EXPECT(!GroundWar::FriendlyLeg(line,screen,false,Km(40,-2),end));
+    SC_EXPECT(!GroundWar::FriendlyLeg(line,screen,true,start,Km(40,-2)));
+    for (std::size_t i=0;i<line.StationCount();++i)
+        if (std::abs(line.StationAlong(i)-50000.)<2000.) line.SetStationOffset(i,4000.);
+    SC_EXPECT(!GroundWar::FriendlyLeg(line,screen,false,start,end));
+    for (std::size_t i=0;i<line.StationCount();++i) line.SetStationOffset(i,0.);
+    Hull post;post.pos=Km(50,2);post.holding=0;post.enemy=true;
+    screen.Build({{post}});
+    SC_EXPECT(!GroundWar::FriendlyLeg(line,screen,false,start,end));
+    SC_EXPECT(GroundWar::FriendlyLeg(line,screen,false,start,Km(40,5)));
+    post.state=HullState::Lost;
+    screen.Build({{post}});
+    SC_EXPECT(GroundWar::FriendlyLeg(line,screen,false,start,end));
+}
+
+SC_TEST("field cycle: ground fire, isolated survivors and physical handovers on both sides") {
+    auto ex=std::make_unique<FieldExercise>();
+    SC_EXPECT(ex->Init());
+    auto& war=*ex->game;
+    std::map<std::string,Vec3> stranded;
+    std::map<std::string,bool> side;
+    std::map<std::string,Vec3> wrecks;
+    std::array<int,2> credit{},returns{},handovers{};
+    int isolated=0,abandoned=0,losses=0;
+    bool met=false,replacement=false;
+    for (int h=1;h<=168;++h) {
+        ex->Step(h);
+        for (std::size_t i=0;i<war.Formations().size();++i) {
+            const auto& r=war.Field(i);
+            const auto& f=war.Formations()[i];
+            const int team=f.unit.side==Side::Enemy?1:0;
+            SC_EXPECT_NEAR(f.unit.establishment,f.base_establishment,1.e-6);
+            SC_EXPECT(r.replacements>=0. && r.restored<=.200001*f.base_establishment);
+            if (r.tours && f.unit.state==UnitState::March && r.restored>0.) ++returns[team];
+            if (r.handovers) ++handovers[team];
+            if (r.retiring && r.gathered && r.rebuild_h>0.) met=true;
+            if (h==168) credit[team]+=r.victories;
+            for (const auto& v:war.MotorPool()[i]) {
+                if (h==1 || v.changed==h) side.emplace(v.id,v.enemy);
+                if (v.isolated_h && v.Operational()) {
+                    ++isolated;
+                    SC_EXPECT(!v.moving && !v.assembled);
+                    if (v.isolated_h==1) stranded[v.id]=v.pos;
+                    SC_EXPECT((stranded.at(v.id)-v.pos).HorizontalLength()<.001);
+                }
+                if (v.abandoned && h==168) {
+                    ++abandoned;
+                    SC_EXPECT(!v.moving && !v.Operational() && !v.direct);
+                }
+                if (v.id.find("gv/replacement/")==0 && v.changed==h && v.cause=="Reinforcement") {
+                    replacement=true;
+                    SC_EXPECT((v.pos-r.rally).HorizontalLength()<3500.);
+                }
+                if (v.state!=HullState::Lost || v.attacker.empty()) continue;
+                const auto prior=wrecks.emplace(v.id,v.pos);
+                SC_EXPECT((prior.first->second-v.pos).HorizontalLength()<.001 && !v.moving);
+                if (h!=168) continue;
+                ++losses;
+                SC_EXPECT(v.cause.find("Ground fire")==0 && side.count(v.attacker) && side.at(v.attacker)!=v.enemy);
+            }
+        }
+    }
+    SC_EXPECT(credit[0]>0 && credit[1]>0 && losses==credit[0]+credit[1]);
+    SC_EXPECT(isolated>0 && abandoned>0 && met && replacement);
+    SC_EXPECT(handovers[0] && handovers[1] && returns[0] && returns[1]);
+}
+
+SC_TEST("field cycle: rear damage delays muster, costs vehicles once and leaves hostile supply intact") {
+    auto ex=std::make_unique<FieldExercise>();
+    SC_EXPECT(ex->Init());
+    auto& war=*ex->game;
+    const auto tank=ex->Unit("tank_brigade");
+    const auto hostile=ex->Unit("pact_td_9");
+    SC_EXPECT(tank<war.Formations().size() && hostile<war.Formations().size());
+    for (int h=1;h<=10;++h) ex->Step(h);
+    const auto& r=war.Field(tank);
+    SC_EXPECT(r.ready && r.gathered && r.site>=0 && r.work>.99);
+    const auto prior=war.Formations()[tank].unit.strength;
+    for (std::size_t j=0;j<ex->truth.size();++j) {
+        using K=ObjectKind;
+        switch (ex->data.theatre.objects[j].kind) {
+            case K::Depot:case K::MaterialsDepot:case K::Refinery:
+            case K::Headquarters:case K::CommandPost:
+            case K::Factory:ex->truth[j].function=.5;break;
+            default:break;
+        }
+    }
+    ex->truth[static_cast<std::size_t>(r.site)].function=.5;
+    ex->Step(11);
+    SC_EXPECT_NEAR(r.flow,.5,1.e-6);
+    SC_EXPECT_NEAR(r.industry,.5,1.e-6);
+    SC_EXPECT_NEAR(r.command,.5,1.e-6);
+    SC_EXPECT_NEAR(r.work,.0625,1.e-6);
+    SC_EXPECT(!r.ready && r.delay>0. && r.damage>.08 && war.Formations()[tank].unit.strength<.93*prior);
+    SC_EXPECT(war.Field(hostile).work==1.);
+    int hits=0;
+    for (const auto& v:war.MotorPool()[tank]) if (v.cause.find("Assembly area hit")==0) {
+        ++hits;
+        SC_EXPECT(v.state==HullState::Lost && (v.pos-r.rally).HorizontalLength()<=3500.);
+    }
+    SC_EXPECT(hits>0);
+    const auto loss=r.damage;
+    ex->Step(12);
+    SC_EXPECT_NEAR(r.damage,loss,1.e-9);
+    for (auto& obj:ex->truth) obj.function=1.;
+    ex->Step(13);
+    SC_EXPECT_NEAR(r.work,1.,1.e-6);
+    SC_EXPECT(!r.ready);
+}
+
+SC_TEST("field cycle: save flag enables the new rules only for opted in mapped wars") {
+    AirWarData d;std::string error;
+    const char* map="air_war/theatre_pannonia_supply.json";
+    const char* faction="air_war/faction_warsaw_pact.json";
+    SC_EXPECT(LoadAirWarData(kData,map,faction,d,&error));
+    d.tuning.values["ground.mode"]=1.;
+    auto original=std::make_unique<AirCampaign>();
+    SC_EXPECT(original->Init(d,6,&error) && original->Ground() && original->Ground()->FieldCycle());
+    auto snapshot=SaveCampaignJson(*original,map,faction);
+    auto fresh=std::make_unique<AirCampaign>();
+    SC_EXPECT(LoadCampaignJson(snapshot,kData,*fresh,&error) && fresh->Ground()->FieldCycle());
+    const auto key=snapshot.find("\"field_cycle\"");
+    const auto next=snapshot.find(',',key);
+    SC_EXPECT(next!=std::string::npos);
+    if (next!=std::string::npos) snapshot.erase(key,next-key+1);
+    auto restored=std::make_unique<AirCampaign>();
+    SC_EXPECT(LoadCampaignJson(snapshot,kData,*restored,&error));
+    SC_EXPECT(restored->Ground() && restored->Ground()->CombinedArms() && !restored->Ground()->FieldCycle());
 }

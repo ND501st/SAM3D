@@ -39,9 +39,6 @@ private:
         const auto& r=cycle_[i];
         return r.ready && !r.cut && forms_[i].unit.Fraction()>=.55 && r.command>.15;
     }
-    bool OpenLeg(const Hull& v,Vec3 a,Vec3 b,const airwar::LineOfContact& line) const {
-        return FriendlyLeg(line,screen_,v.enemy,a,b);
-    }
     Vec3 AssemblySlot(std::size_t i,const Hull& v) const {
         // Disperse company packets around the same depot or garrison.
         const double spacing=65.;
@@ -71,6 +68,11 @@ private:
         // The hostile order of battle already names assembly areas beyond
         // the border. Never assign its reserve to a Pannonian supply point.
         if (enemy) return;
+        // A divisional reserve regiment musters at its assigned local
+        // garrison. Its own tied troop site already handles air damage.
+        // Sending it to the army barracks would uncover the local sector.
+        if (f.role==DeployRole::Reserve && f.kind=="regiment" &&
+            !f.anchor.empty() && line.DistanceTo(f.pos)>=10000.) return;
         double best=1.e9;
         for (std::size_t j=0;j<th.objects.size();++j) {
             const auto& obj=th.objects[j];
@@ -156,6 +158,8 @@ private:
             Note(now_h_,GroundNote::AirAttack,-1,static_cast<int>(i),-1,loss);
             log_.back().other=r.site;
             f.unit.cohesion*=1.-loss;
+            // Recheck the quorum without advancing isolation twice.
+            CountAssembly(i);
             r.damage+=loss;
             r.delay+=12.*(r.camp-camp);
         }
@@ -228,8 +232,6 @@ private:
 
     void AccountForPocket(std::size_t i,const airwar::LineOfContact& line) {
         auto& r=cycle_[i];
-        const bool support=forms_[i].holdings.empty();
-        r.separated=r.located=r.present=0;
         for (auto& v:hulls_[i]) {
             if (v.abandoned || v.state==HullState::Lost) continue;
             const double depth=line.DistanceTo(v.pos)*(v.enemy?-1.:1.);
@@ -250,6 +252,14 @@ private:
                     ++r.abandoned;
                 }
             } else v.isolated_h=0;
+        }
+        CountAssembly(i);
+    }
+    void CountAssembly(std::size_t i) {
+        const bool support=forms_[i].holdings.empty();
+        auto& r=cycle_[i];
+        r.separated=r.located=r.present=0;
+        for (const auto& v:hulls_[i]) {
             if (!v.Operational() || (!support && v.holding<0)) continue;
             ++r.present;
             if (v.isolated_h) ++r.separated;

@@ -32,6 +32,25 @@ for the finer track. Turn on **Mix** and **Air & air defence** to see the
 sorties in the same interval. A staff perspective switches to the reports
 then available to that side.
 
+### Following relief and losses
+
+Choose **Ground fire** and **Next manoeuvre** in an objective recording.
+The map frames the firing vehicle and wreck together. The dashed line
+identifies the credited pair at the hour of loss. Click **Firing vehicle**
+in the inspector to follow the other end. The option needs both sides,
+ground vehicles and the kills log enabled. **Abandoned vehicles** jumps
+to losses after isolation. **Assembly losses** appears when a recorded
+barracks strike destroys equipment that had actually gathered there.
+
+Choose **Relief column**, then follow the replacement to the front.
+The outgoing formation changes to **Withdrawing** on handover.
+**Rebuilding**, **Mustering** and **Rebuilt reserve** show the return
+journey and the preparation for another order. A formation's inspector
+shows its assembly area, the share of its original establishment still
+available, vehicles separated and abandoned, and the remaining pool.
+For Pannonia, check command, freight, industrial capacity and barracks
+condition separately when refit slows. These are objective diagnostics.
+
 ### Following a low pass
 
 In **Ground** choose **Vehicle AA** and click **Next manoeuvre**. The
@@ -90,7 +109,8 @@ An interval slides along the border to fit at its ends. Each group uses
 stable vehicle slots, so losses leave holes. Guns and transport stand
 behind the combat groups. Movement uses the existing time, fuel and travel
 limits. Enemy reserves head for the assigned positions during the march.
-The sector model still resolves combat and losses at formation level.
+The sector model still resolves each formation’s share of the battle.
+Individual vehicle exchanges are described below.
 A raid party represents the visible movement of part of that formation.
 Changing the layout can affect the local balance on each flank, sightings
 from aircraft and which vehicles are exposed to an air attack.
@@ -119,6 +139,8 @@ from aircraft and which vehicles are exposed to an air attack.
 4. A surviving vehicle samples its current path. A disabling or fatal
    hit fixes its location immediately. Aggregate markers are the mean of
    operational hulls at that time, with a unit anchor for empty groups.
+   A split formation follows its connected body while that body is the
+   majority. The separated hulls retain their own map points.
    A casualty or reinforcement can shift that mean. The nearest-vehicle
    search first rejects formations outside the swept bounds of their legs.
 5. Aircraft identification and close support, local mission placement,
@@ -273,7 +295,61 @@ air defence continues on its own clock. Vehicle fire applies to SimCore
 campaign passes, with individual moving vehicles in Unreal. There is
 no separate actor-level gun simulation or barrage against general overflights.
 
+## Losses, isolation and reserves
+
+The rates below are game estimates. They apply to a new mapped campaign
+with combined arms. There is no additional firing loop in Unreal.
+
+- Each hour both sides use the same snapshot of fighting vehicles.
+  Simcore matches whole write-offs from sector combat to nearby opponents
+  with ammunition. It applies the casualties after choosing both sets of
+  shots. A staggered five-hour opportunity allows a local loss even when
+  aggregate wear has yet to produce a whole write-off. Only an extra
+  loss debits the holding again. Unmatched aggregate losses retain an
+  unknown cause. A wreck keeps its ID and a replacement gets a new one.
+- The line and a local screen of opposing vehicles guard each bend of
+  every driven road or cross-country leg. A vehicle overtaken by the
+  front stays where it is and loses access to servicing. It can reconnect
+  if control returns with a 350 m margin. After 36–59 hours stranded,
+  surviving vehicles are abandoned. A formation with at least half its
+  operational fighting vehicles separated cannot be dispatched.
+  The model samples territory along the front and local occupied roads.
+  It does not compute a continuous territorial ownership map.
+- Reserves gather around friendly barracks or their faction's rear
+  assembly areas. A local reserve regiment keeps its assigned garrison
+  while it remains safely behind the line. Two thirds must be within 3.5 km. Preparation takes
+  six effective hours for a normal formation or twelve for a front
+  reserve. A local commander can request relief below 92% of original
+  strength, or at 98% or less after sustained fighting. The senior uses
+  the reported picture, staff delay and spare availability. An arrival
+  time is a lower bound. At least half the column must reach its positions.
+  A co-holder can cover a retirement if the other fronts remain manned.
+  The staff space planned handovers on the same axis by twelve hours.
+- The outgoing unit must get back to its assembly area. Rebuilding takes
+  at least twelve effective hours, with a finite replacement allowance of
+  20% of original strength. Each hour can restore up to 0.6% of original
+  personnel and each equipment type at full capacity. Vehicles in repair
+  occupy their existing slots. The unit needs 60% strength and 70%
+  cohesion to reform, then must complete muster again. The original
+  establishment stays fixed across tours. A shattered formation can
+  exhaust its pool without returning. Air defence battery spares have
+  their own [stock balance](../campaign/41_BATTERY_SPARES.md).
+- Pannonian headquarters and command posts affect orders and work.
+  Depot and transport service affect movement and distribution. Power
+  and factories affect industrial output. Each provider group weighs
+  its nearest facility at 55% and the national mean at 45%. Barracks
+  condition, freight, industry and command multiply for refit capacity.
+  A fresh drop at a barracks also damages the share physically assembled
+  there and interrupts work. Continuing damage reduces output every
+  hour without repeating the initial loss. The opposing army uses its
+  existing aggregate supplies and individual vehicle losses.
+
 ## Save and recording contract
+
+New mapped campaigns store `field_cycle`. Restoring a save without this
+flag keeps its prior loss, movement and reorganisation rules. Start a new
+campaign to use the new rules. Older recordings have no inferred shooters.
+
 
 New mapped campaigns use `support_runs` with `combined_arms`.
 A save without the new key retains the prior flight and alert rules.
@@ -299,6 +375,49 @@ endpoint within one hour. A value of **1** keeps the previous two-endpoint
 rule. A value of **0** holds. The inspector reads recorded depths, never a
 future report. Newer review controls also work with old logs without
 inventing missing orders.
+
+## Repeating the ground exercise
+
+Build `ground_rotation` and run the following from the repository root.
+The recorder uses seed 6, clear weather and normal vehicle servicing.
+The second exercise imposes a controlled rear outage, with no aircraft.
+From hours 11 through 72, Polna barracks, command facilities, depots,
+refineries and factories run at half capacity. At hour 73 the exercise
+restores their function. Compare the printed CSVs with a full campaign
+from `supply_balance`, which flies missions and accounts for stocks.
+
+```text
+ground_rotation data warsaw_pact field-cycle.samlog
+ground_rotation data warsaw_pact rear-outage.samlog --rear-outage
+python tools/review/build.py -o exercise.html field-cycle.samlog rear-outage.samlog
+```
+
+In the intact Pact exercise the tank brigade left at hour 22. The 7th
+Division withdrew at 33, began rebuilding at 51 and was ready again at
+91. It marched out at 109 and defended again at 121. The exercise
+recorded 231 individual ground kills and 188 abandonments across both
+sides. These counts exclude unmatched sector losses.
+
+In the outage exercise the brigade dropped to 91% strength at hour 11
+and its rear capacity fell to 6.25%. It left at hour 24. The division
+withdrew at 37, began rebuilding at 58 and was ready for dispatch at 112.
+These examples show the effect in one game scenario. They do not estimate
+historical casualty rates.
+
+### Air and supply campaign check
+
+In the seven-day Pact supply campaign at seed 6, the brigade held the
+sector when the 7th Division withdrew at hour 33. At hour 96 the 7th
+was back in reserve at 93% strength and 51% supply. The 9th was still
+rebuilding at 58% strength and 9% supply. By hour 168 both the Pact
+35th and 39th divisions had completed refits. The two armies recorded
+110 credited ground kills, 194 abandonments, four handovers and three
+completed refits. The rear stock balance passed at every six-hour sample.
+
+The Rava dam was overrun at hour 13. Power loss reduced industrial
+capacity to 96.1% in this run. This example shows the effect of capture.
+The paired exercise above isolates damage at facilities independently
+of aircraft tasking and damage attribution.
 
 ## Week-long checks
 

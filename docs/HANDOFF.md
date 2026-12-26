@@ -1,5 +1,18 @@
 # SAM3D — Handoff for the next AI model
 
+## Ground combat and relief
+
+[Ground Warfare](fronts/GROUND_MANOEUVRE.md#losses-isolation-and-reserves)
+covers the hourly exchange, isolation, physically arriving relief,
+muster and rear damage. Keep the `field_cycle` replay switch. The
+authoritative positions and serials live in the motor pool. Staff and
+crew keep their own delayed observations. Use `ground_rotation` to
+compare the intact and damaged rear exercises, then `supply_balance`
+for a campaign with the air war. Ground replacements draw on formation
+allowances independently of finite air defence spares. In the civil war,
+the 73rd Tank Regiment musters at its assigned garrison in Kesmark.
+Preserve this local reserve when changing rear area selection.
+
 ## Damaged battery assignments
 
 [Finite air defence stores](campaign/41_BATTERY_SPARES.md) lists opening balances and explains how repairs and replacements draw them down. Preserve the separate depot balance and the save flag when changing freight production or replay.

@@ -314,6 +314,80 @@ const assert=require('node:assert/strict');
         return {shooter:selected,target:e[6],loss:kills[0][4]};
       }));
     }
+    const campaign=await page.evaluate(()=>library.findIndex(([label])=>label==='rear-pressure'));
+    if(campaign>=0){
+      await page.selectOption('#runs',String(campaign));
+      await page.waitForFunction(i=>$('intro').hidden&&log.index===i,campaign,{timeout:180000});
+      console.log(await page.evaluate(()=>{
+        if(!exactGround()||!log.objects.get(selected)||!log.groundSupport.get('Ground fire')?.length)
+          throw Error('Missing campaign ground engagement');
+        const out=sample(log.objects.get(selected));
+        const line=sample(log.objects.get('force/tank_brigade'));
+        if(out[6]!=='Withdrawing'||!out[8].includes('Handovers 1')||!line||line[6]==='Relief column')
+          throw Error('Missing campaign handover');
+        return {handover:now/H,retiring:selected,replacement:line[6],groundKills:log.groundSupport.get('Ground fire').length};
+      }));
+    }
+    const field=await page.evaluate(()=>library.findIndex(([label])=>label==='field-cycle'));
+    if(field>=0){
+      await page.selectOption('#runs',String(field));
+      await page.waitForFunction(i=>$('intro').hidden&&log.index===i,field,{timeout:180000});
+      console.log(await page.evaluate(()=>{
+        if(!exactGround()||log.end!==168*H)throw Error('Missing field exercise');
+        const kinds=new Set(log.movements.map(e=>e[4]));
+        for(const kind of ['Relief column','Withdrawing','Rebuilding','Rebuilt reserve','Mustering']){
+          if(!kinds.has(kind))throw Error('No '+kind);
+        }
+        const rows=log.groundSupport.get('Ground fire');
+        const abandoned=log.groundSupport.get('Abandoned vehicles');
+        if(!rows?.length||!abandoned?.length)throw Error('Missing losses');
+        for(const e of rows){
+          const victim=log.objects.get(e[3]),shooter=log.objects.get(e[6]);
+          const a=sample(victim,e[1]),b=sample(shooter,e[1]);
+          if(!a||!b||a[6]!=='Destroyed'||victim.side===shooter.side||
+              Math.hypot(a[3]-b[3],a[4]-b[4])>3703)throw Error('Inconsistent ground exchange '+e[3]);
+        }
+        $('movementType').value='Ground fire';$('nextMovement').click();
+        const e=focusEvent;
+        if(!e?.groundKill||selected!==e[3]||now!==e[1])throw Error('Failed to jump to wreck');
+        if(![e[3],e[6]].every(id=>hits.some(h=>h.o?.id===id)))throw Error('Pair not in frame');
+        const source=[...$('summary').querySelectorAll('button')].find(b=>b.textContent.startsWith('Firing vehicle'));
+        if(!source)throw Error('Missing firing vehicle');
+        source.click();
+        if(selected!==e[6])throw Error('Shooter link');
+        disabled.add('enemy');groundOptions();
+        if([...$('movementType').options].some(o=>o.value==='Ground fire'))throw Error('Hidden opponent');
+        disabled.delete('enemy');groundOptions();
+        const rebuilt=log.movements.find(e=>e[4]==='Rebuilt reserve'&&log.objects.get(e[3]).side==='own');
+        openMovement(rebuilt);
+        const info=sample(log.objects.get(selected))[8];
+        if(!info.includes('refit capacity')||!info.includes('Handovers')||!info.includes('replacements left'))
+          throw Error('Missing rear capacity');
+        if(personalObject(log.objects.get(selected)).states.some(s=>s[8].includes('refit capacity')))
+          throw Error('Objective capacity in restricted report');
+        changeView('own');
+        if($('movementType').options.length||$('groundStatus').textContent)throw Error('Ground loss leak');
+        changeView('');
+        return {groundFire:rows.length,abandoned:abandoned.length,reformed:rebuilt[3],hour:rebuilt[1]/H};
+      }));
+    }
+    const outage=await page.evaluate(()=>library.findIndex(([label])=>label==='rear-outage'));
+    if(outage>=0){
+      await page.selectOption('#runs',String(outage));
+      await page.waitForFunction(i=>$('intro').hidden&&log.index===i,outage,{timeout:180000});
+      console.log(await page.evaluate(()=>{
+        const losses=log.groundSupport.get('Assembly losses');
+        if(selected!=='force/tank_brigade'||now!==11*H||!losses?.length)throw Error('Missing exercise outage');
+        const brigade=log.objects.get(selected);
+        const hit=sample(brigade);
+        if(hit[7]>920||hit[7]<900||!hit[8].includes('refit capacity 6%')||
+          !sample(brigade,73*H)[8].includes('refit capacity 100%'))throw Error('Missing outage or restoration '+hit[8]);
+        $('movementType').value='Assembly losses';$('nextMovement').click();
+        if(!losses.includes(focusEvent)||!focusEvent[5].includes('polna_barracks')||!isDead(sample(log.objects.get(selected))))
+          throw Error('Assembly loss jump');
+        return {assembly:losses.length,vehicle:selected,hour:now/H};
+      }));
+    }
     assert.deepEqual(errors,[]);
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
