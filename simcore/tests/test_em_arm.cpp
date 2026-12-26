@@ -4,6 +4,8 @@
 // test numbers; the missiles are the library's classes (data/em/nato_1985.json, estimates as marked there).
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 #include <string>
 
 #include "simcore/em/data.hpp"
@@ -106,6 +108,44 @@ SC_TEST("em arm: the library's ARM classes load with their bands, memory and ran
     // The Shrike's broadest head ends in the I band: the Osa's tracking radar (J band) is out of its reach.
     SC_EXPECT(lib.arms[static_cast<std::size_t>(shrike)].freq_max_hz < 14.5e9);
     SC_EXPECT(lib.arms[static_cast<std::size_t>(harm)].freq_max_hz > 14.5e9);
+}
+
+SC_TEST("em arm: alternate heads inherit one missile and malformed variants fail atomically") {
+    EmLibrary lib;
+    std::ifstream file(kData + "/em/nato_1985.json");
+    std::ostringstream source;
+    source << file.rdbuf();
+    const std::string json_text = source.str();
+    SC_EXPECT(LoadEmLibraryText(json_text, lib).ok);
+    for (const char* id : {"kh58_class_low", "kh58_class_high", "agm88a_class_legacy", "agm45_class_ef", "agm45_class_g", "agm45_class_i", "agm45_class_7"}) {
+        SC_EXPECT(lib.Arm(id) >= 0);
+        if (lib.Arm(id) < 0) continue;
+        const auto& head = lib.arms.at(static_cast<std::size_t>(lib.Arm(id)));
+        SC_EXPECT(lib.Arm(head.base_id) >= 0);
+        if (lib.Arm(head.base_id) < 0) continue;
+        const auto& base = lib.arms.at(static_cast<std::size_t>(lib.Arm(head.base_id)));
+        SC_EXPECT(head.memory == base.memory && head.speed_mps == base.speed_mps &&
+                  head.max_range_m == base.max_range_m && head.lethal_radius_m == base.lethal_radius_m);
+        SC_EXPECT(head.freq_min_hz != base.freq_min_hz || head.freq_max_hz != base.freq_max_hz);
+    }
+    const auto malformed = [&](const std::string& from, const std::string& to) {
+        std::string input = json_text;
+        const auto pos = input.find(from, input.find(from=="shrike_7_cue"?"agm45_class_7":"kh58_class_low"));
+        SC_EXPECT(pos != std::string::npos);
+        if (pos == std::string::npos) return;
+        input.replace(pos, from.size(), to);
+        EmLibrary staged;
+        const auto result = LoadEmLibraryText(input, staged);
+        SC_EXPECT(!result.ok && result.error.find("seeker_variants") != std::string::npos);
+        SC_EXPECT(staged.arms.empty() && staged.esm.empty());
+    };
+    SC_EXPECT(lib.Arm("agm45_class_8")<0);
+    malformed("shrike_7_cue","missing");
+    malformed("shrike_7_cue","nato_alr46_class_rwr");
+    malformed("kh58_class_low", "kh58_class");
+    malformed("kh58_class_high", "kh58_class_low");
+    malformed("freq_max_hz", "speed_mps");
+    malformed("6.0e9", "1.0e9");
 }
 
 SC_TEST("em arm: the seeker's one-way power, its tuning and the memory point match hand calculations") {

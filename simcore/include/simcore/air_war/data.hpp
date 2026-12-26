@@ -12,6 +12,7 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -21,6 +22,7 @@
 #include "simcore/air_radio_def.hpp"
 #include "simcore/air_war/air_combat_types.hpp"
 #include "simcore/air_war/campaign_rwr.hpp"
+#include "simcore/em/random.hpp"
 #include "simcore/air_war/air_front_def.hpp"
 #include "simcore/air_war/c2_def.hpp"
 #include "simcore/air_war/counter_c2.hpp"
@@ -436,9 +438,12 @@ struct AircraftType {
     // receiver the raid's scenario fires it as an EM missile; otherwise the mission bridge's gameplay model does. Default:
     // the HARM class with a memory, else the Shrike class.
     std::string arm_em;
+    std::vector<std::string> arm_alternates; // dated carrier's optional second family
+    std::vector<std::string> arm_seeker_fits;  // optional pre-flight choices for arm_em
     // The ARM it carries by the war's year, when that changed: (EM library ARM, the year from which it is the one it
-    // fires), in order. The F-4G fired the AGM-78 Standard ARM until the HARM reached the USAF (1987). ArmEm(year).
+    // fires), in order. The final entry can have a limited issue period before general issue.
     std::vector<std::pair<std::string, int>> arm_em_by_year;
+    int arm_transition_year = 0;
     double strike_power = 0.0;     // effect of one aircraft's load on a target (game value, 0..1 of a "standard" target);
                                    // the weapons model's fallback for a type without loads
     // The weapons it can carry: (weapon id, how many on one aircraft) (docs/air_war/10_WEAPONS.md); the planner picks
@@ -470,13 +475,32 @@ struct AircraftType {
     std::string notes;
 
     bool InService(int year) const { return in_service_year <= 0 || in_service_year <= year; }
-    // The ARM it fires in a war of `year`: the latest of arm_em_by_year in service by then, else arm_em.
-    const std::string& ArmEm(int year) const {
-        const std::string* pick = &arm_em;
-        for (const auto& e : arm_em_by_year) {
-            if (e.second <= year) pick = &e.first;
+    // Keep generated test waves and campaign missions on the same game curve.
+    double ArmReachAt(const em::ArmDef& spec,double agl) const {
+        const double low=std::min(arm_range_m,spec.max_range_m);
+        return low+(spec.max_range_m-low)*std::clamp((agl-300.)/5700.,0.,1.);
+    }
+    // The normal fit when no flight is specified. Limited allocations stay
+    // with one sortie, including its played segment and any subsequent replay.
+    const std::string& ArmEm(int year, const std::string& flight = {}) const {
+        if (arm_em_by_year.empty()) {
+            // Including the base fit in the pool requests a mixed fallback inventory.
+            // Otherwise the base is the standard load for an unknown threat.
+            if (!flight.empty() && std::find(arm_seeker_fits.begin(),arm_seeker_fits.end(),arm_em)!=arm_seeker_fits.end())
+                return arm_seeker_fits[em::StringKey(flight) % arm_seeker_fits.size()];
+            return arm_em;
         }
-        return *pick;
+        static const std::string unavailable;
+        if (year < arm_em_by_year.front().second) return unavailable;
+        if (arm_transition_year && year >= arm_transition_year && year < arm_em_by_year.back().second && !flight.empty()) {
+            // Stable per-flight draw. The first two years get 1/4 and 1/2 of flights.
+            const auto draw=em::StringKey(flight);
+            if ((draw>>62) < static_cast<unsigned>(std::min(3,year-arm_transition_year+1)))
+                return arm_em_by_year.back().first;
+        }
+        for (auto e=arm_em_by_year.rbegin();e!=arm_em_by_year.rend();++e)
+            if (e->second<=year) return e->first;
+        return unavailable;
     }
     // The warning receiver it carries in a war of `year`: the latest of rwr_by_year in service by then, else rwr_em (and
     // before the first of them, rwr_em).
@@ -632,6 +656,7 @@ struct IntelDef {
 struct LogisticsDef {
     double replacements_per_day = 0.0;  // aircraft
     double arm_stock = 0.0;
+    std::vector<std::string> arm_supply_cycle; // repeated entries weight the delivered mix
     double arm_resupply_per_day = 0.0;
     double damaged_return_h = 48.0;     // a damaged aircraft back in service after
     // The force build-up (docs/air_war/12_FORCES.md): the share of every squadron in theatre on day 1, and the day
@@ -1587,7 +1612,7 @@ public:
             const auto& v = stores->items[i];
             const std::string p = Index("sustainment.stores", i);
             StoreDef s;
-            if (!Keys(v, p, {"object", "capacity", "initial_pct", "daily", "stands", "shelters", "regiment", "command", "establish_h", "muster_h"}) ||
+            if (!Keys(v, p, {"object", "capacity", "initial_pct", "daily", "stands", "shelters", "regiment", "command", "establish_h", "muster_h", "battery_stock"}) ||
                 !RequireString(v, p, "object", s.object) || !OptionalString(v, p, "regiment", s.regiment) ||
                 !OptionalString(v, p, "command", s.command) || !Int(v, p, "initial_pct", s.initial_pct, 0, 100) ||
                 !Int(v, p, "stands", s.stands, 0, 200) || !Int(v, p, "shelters", s.shelters, 0, s.stands) ||
@@ -1598,6 +1623,18 @@ public:
                 (s.establish_h && s.initial_pct)) return Fail(p, "invalid store, command, airfield or initial dump");
             if (!v.Find("capacity")) return Fail(p, "missing capacity");
             if (!ReadFreight(*v.Find("capacity"), Join(p, "capacity"), s.capacity)) return false;
+            if (const auto* stock=v.Find("battery_stock")) {
+                const auto path=Join(p,"battery_stock");
+                if (ob->kind!=ObjectKind::Depot || s.establish_h || !s.capacity[DieselL] ||
+                    !stock->Is(json::Type::Object) || stock->keys.empty())
+                    return Fail(path,"expected a fixed, fuelled depot with an opening reserve");
+                for (const auto& key:stock->keys) {
+                    if (!BatteryItem(key) || s.battery_stock.count(key))
+                        return Fail(Join(path,key),"unknown or repeated battery reserve item");
+                    if (!Int(*stock,path,key.c_str(),s.battery_stock[key],1,1000)) return false;
+                }
+                if (s.battery_stock.count("lots") && !s.capacity[Parts]) return Fail(path,"repair lots require parts storage");
+            }
             if (const auto* rate = v.Find("daily")) {
                 if (!ReadFreight(*rate, Join(p, "daily"), s.daily)) return false;
                 for (int g = 0; g < GoodsCount; ++g) if (s.daily[g] && !s.capacity[g]) return Fail(p, "no output storage");
@@ -2426,7 +2463,7 @@ public:
             std::vector<std::string> roles;
             if (!Keys(a, p, {"id", "name", "roles", "class", "helicopter", "drone", "rcs_m2", "cruise_mps", "attack_mps",
                              "low_agl_m", "medium_alt_m", "max_turn_deg_s", "night", "all_weather", "rwr_em", "rwr_by_year", "seats",
-                             "self_jammer_em", "standoff_jammer_em", "arms", "arm_range_km", "arm_memory", "arm_em", "arm_em_by_year", "strike_power",
+                             "self_jammer_em", "standoff_jammer_em", "arms", "arm_range_km", "arm_memory", "arm_em", "arm_seeker_fits", "arm_alternates", "arm_em_by_year", "arm_transition_year", "strike_power",
                              "recce_quality", "evasion", "in_service_year", "missile", "launch", "range_km",
                              "hit_chance", "stock", "resupply_per_day", "loads", "designator", "computing", "radius_km", "flight",
                              "low_level", "opportunity", "source", "confidence", "notes"}) ||
@@ -2441,6 +2478,8 @@ public:
                 !OptionalString(a, p, "self_jammer_em", t.self_jammer_em) ||
                 !OptionalString(a, p, "standoff_jammer_em", t.standoff_jammer_em) || !Int(a, p, "arms", t.arms, 0, 8) ||
                 !OptionalBool(a, p, "arm_memory", t.arm_memory) || !OptionalString(a, p, "arm_em", t.arm_em) ||
+                !StringList(a, p, "arm_seeker_fits", t.arm_seeker_fits) ||
+                !StringList(a, p, "arm_alternates", t.arm_alternates) ||
                 !Num(a, p, "strike_power", t.strike_power, 0.0, 2.0) ||
                 !Num(a, p, "recce_quality", t.recce_quality, 0.0, 1.0) ||
                 !Num(a, p, "evasion", t.evasion, 0.0, 1.0) || !Int(a, p, "in_service_year", t.in_service_year, 0, 2050) ||
@@ -2454,7 +2493,8 @@ public:
             double arm_km = 0.0, range_km = 0.0, radius_km = 0.0;
             if (!Num(a, p, "arm_range_km", arm_km, 0.0, 300.0) || !Num(a, p, "range_km", range_km, 0.0, 5000.0) ||
                 !Num(a, p, "radius_km", radius_km, 0.0, 5000.0) || !Num(a, p, "computing", t.computing, 0.0, 1.0) ||
-                !OptionalString(a, p, "designator", t.designator) || !Loads(a, p, t.loads) || !ArmsByYear(a, p, t.arm_em_by_year) || !ReceiversByYear(a, p, t.rwr_by_year) || !Int(a, p, "seats", t.seats, 1, 2) ||
+                !OptionalString(a, p, "designator", t.designator) || !Loads(a, p, t.loads) || !ArmsByYear(a, p, t.arm_em_by_year) ||
+                !Int(a, p, "arm_transition_year", t.arm_transition_year, 1950, 2050) || !ReceiversByYear(a, p, t.rwr_by_year) || !Int(a, p, "seats", t.seats, 1, 2) ||
                 !Flight(a, p, t) || !LowLevel(a, p, t) || !OpportunityOf(a, p, t)) {
                 return false;
             }
@@ -2479,6 +2519,20 @@ public:
                 return Fail(Join(p, "class"), "a class of the gameplay tuning: default, drone, helicopter, fighter, bomber, cruise_missile");
             }
             if (t.arms > 0 && t.arm_range_m <= 0.0) return Fail(Join(p, "arm_range_km"), "an ARM carrier needs its range");
+            if (t.arm_transition_year && (t.arm_em_by_year.size()<2 ||
+                t.arm_transition_year<=t.arm_em_by_year[t.arm_em_by_year.size()-2].second ||
+                t.arm_transition_year>=t.arm_em_by_year.back().second))
+                return Fail(Join(p,"arm_transition_year"),"must be between the final two general issue years");
+            if (a.Find("arm_alternates") && (t.arms<2 || t.arm_alternates.empty() || t.arm_em_by_year.empty()))
+                return Fail(Join(p,"arm_alternates"),"requires a dated, multi-store ARM carrier");
+            if (a.Find("arm_seeker_fits")) {
+                if (t.arms <= 0 || !t.arm_em_by_year.empty() || t.arm_seeker_fits.empty())
+                    return Fail(Join(p,"arm_seeker_fits"),"expected choices for one fixed ARM family");
+                std::set<std::string> distinct;
+                for (const auto& fit : t.arm_seeker_fits)
+                    if (fit.empty() || !distinct.insert(fit).second)
+                        return Fail(Join(p,"arm_seeker_fits"),"empty or duplicate seeker id");
+            }
             if (!t.arm_em_by_year.empty() && t.arms <= 0) return Fail(Join(p, "arm_em_by_year"), "only an ARM carrier (arms > 0)");
             if (out.Aircraft(t.id) != nullptr) return Fail(p, "duplicate aircraft id '" + t.id + "'");
             out.aircraft.push_back(std::move(t));
@@ -2863,7 +2917,8 @@ public:
         if (d == nullptr) return Fail("logistics", "required");
         const std::string p = "logistics";
         LogisticsDef& l = out.logistics;
-        return Keys(*d, p, {"replacements_per_day", "arm_stock", "arm_resupply_per_day", "damaged_return_h", "buildup_initial",
+        return StringList(*d,p,"arm_supply_cycle",l.arm_supply_cycle) &&
+               Keys(*d, p, {"replacements_per_day", "arm_stock", "arm_supply_cycle", "arm_resupply_per_day", "damaged_return_h", "buildup_initial",
                             "buildup_full_by_day", "source", "confidence", "notes"}) &&
                Provenance(*d, p) && Num(*d, p, "replacements_per_day", l.replacements_per_day, 0.0, 100.0) &&
                Num(*d, p, "arm_stock", l.arm_stock, 0.0, 10000.0) &&
@@ -3135,9 +3190,9 @@ public:
                 return false;
             }
             w.standoff_m = standoff_km * 1000.0;
-            static const char* kKinds[] = {"bomb", "retarded_bomb", "cluster", "runway", "guided_bomb", "missile", "rockets", "atgm", "gun"};
+            static const char* kKinds[] = {"bomb", "retarded_bomb", "cluster", "runway", "guided_bomb", "missile", "rockets", "atgm", "gun", "cruise"};
             if (std::find_if(std::begin(kKinds), std::end(kKinds), [&](const char* k) { return w.kind == k; }) == std::end(kKinds)) {
-                return Fail(Join(p, "kind"), "bomb, retarded_bomb, cluster, runway, guided_bomb, missile, rockets, atgm or gun");
+                return Fail(Join(p, "kind"), "bomb, retarded_bomb, cluster, runway, guided_bomb, missile, rockets, atgm, gun or cruise");
             }
             if (w.guidance != "none" && w.guidance != "laser" && w.guidance != "tv" && w.guidance != "ir" && w.guidance != "wire") {
                 return Fail(Join(p, "guidance"), "none, laser, tv, ir or wire");
@@ -3152,7 +3207,8 @@ public:
                 }
                 w.effect[static_cast<int>(c)] = eff->items[k].number;
             }
-            if (deliveries.empty()) return Fail(Join(p, "deliveries"), "at least one");
+            if (w.kind=="cruise" && !deliveries.empty()) return Fail(Join(p,"deliveries"),"a terminal warhead is not an aircraft load");
+            if (w.kind!="cruise" && deliveries.empty()) return Fail(Join(p, "deliveries"), "at least one");
             for (const std::string& ds : deliveries) {
                 Delivery dl;
                 if (!ParseDelivery(ds, dl)) return Fail(Join(p, "deliveries"), "unknown delivery '" + ds + "'");
@@ -3388,15 +3444,14 @@ struct AirWarData {
     std::shared_ptr<const WarningLibrary> warning_library;
     // Carrier setting represents low-level reach. The fitted weapon supplies
     // the ceiling. Linear interpolation to 6 km AGL is a campaign estimate.
-    double ArmReach(const AircraftType& plane,double agl,double* minimum=nullptr) const {
+    double ArmReach(const AircraftType& plane,double agl,double* minimum=nullptr,const std::string& fit={}) const {
         if (minimum) *minimum=std::min(3000.,plane.arm_range_m*.5);
         if (!warning_library || plane.arm_range_m<=0.) return plane.arm_range_m;
-        const auto it=warning_library->arms.find(plane.ArmEm(theatre.year));
+        const auto it=warning_library->arms.find(fit.empty()?plane.ArmEm(theatre.year):fit);
         if (it==warning_library->arms.end()) return plane.arm_range_m;
         const auto& spec=it->second;
         if (minimum) *minimum=spec.min_range_m;
-        const double low=std::min(plane.arm_range_m,spec.max_range_m);
-        return low+(spec.max_range_m-low)*Clamp01((agl-300.)/5700.);
+        return plane.ArmReachAt(spec,agl);
     }
     SensorsDef sensors;       // the airborne sensors by type and year (data/air_war/sensors.json)
     ReactionTable reactions;  // the pilots' reactions and the countermeasure fits (S3: the strikers' flares and chaff at A0; empty: none)
@@ -3409,6 +3464,7 @@ struct AirWarData {
     bool fighter_coordination = true;  // home vectors and pair support, saved with the revised fighter roster
     bool reactive_flights = true;
     bool dispersed_fleets = true;
+    bool individual_arms = true;
     bool ground_paths = true;  // Route vehicles over the country map in new campaigns.
     bool support_runs = true; // mapped support flight profiles and repeat tasking, versioned separately
     bool combined_arms = true;  // report-driven flanks, close support and vehicle defensive fire
@@ -3417,6 +3473,9 @@ struct AirWarData {
     bool ground_vehicles = true; // per-hull campaign state
     bool visual_errors = true; // versioned recognition model
     bool field_perception = true; // visual observations and voice reception
+    bool finite_battery_stock = true; // recorded separately for older action logs
+    bool defence_recovery = true; // rotation, reserve and loan orders in new detailed campaigns
+    bool adaptive_defence = true; // new campaigns with a detailed site roster
     bool outer_air = true; // extended strategic campaign
     bool dynamic_identity = true; // continuous campaign aircraft
     bool tactical_handoff = true; // local search retains control until explicit release
@@ -3532,9 +3591,29 @@ inline bool LoadAirWarData(const std::string& data_dir, const std::string& theat
             if (unit.service == "air_force" && !unit.equipment.empty() && !d.theatre.stores.empty()) d.aviation.push_back(unit);
             for (const auto& id : unit.objects) {
                 const int index = d.theatre.IndexOf(id);
-                if (index >= 0 && (d.theatre.objects[static_cast<std::size_t>(index)].defence.present ||
-                    d.theatre.objects[static_cast<std::size_t>(index)].kind == ObjectKind::EwRadar))
-                    d.fire_units.emplace(id, unit);
+                if (index<0) continue;
+                const auto& site=d.theatre.objects[static_cast<std::size_t>(index)];
+                if (site.decoy || (!site.defence.present && site.kind!=ObjectKind::EwRadar)) continue;
+                auto& assigned=d.fire_units.emplace(id,unit).first->second;
+                // A single regiment or militia manifest can own several sites.
+                // Divide common transport or like detachments in stable OOB order.
+                const auto& system=site.defence.system;
+                const bool posts=!site.regiment_radar.empty();
+                if (!posts && system!="zu23" && system!="manpads") continue;
+                int peers=0,slot=0;
+                for (const auto& other:unit.objects) {
+                    const int ix=d.theatre.IndexOf(other);
+                    if (ix<0) continue;
+                    const auto& obj=d.theatre.objects[static_cast<std::size_t>(ix)];
+                    if (obj.decoy || (posts?obj.regiment_radar.empty():obj.defence.system!=system)) continue;
+                    if (id==other) slot=peers;
+                    ++peers;
+                }
+                if (peers>1) for (auto& item:assigned.equipment) {
+                    if (posts?(item.first!="ural_truck" && item.first!="uaz469"):
+                        item.first!=(system=="zu23"?"zu23":"strela2")) continue;
+                    item.second=item.second/peers+(slot<item.second%peers?1:0);
+                }
             }
         }
     }
@@ -3553,6 +3632,37 @@ inline bool LoadAirWarData(const std::string& data_dir, const std::string& theat
     if (!FillLookDown(d.sensors, data_dir, error)) return false;
     auto warnings=std::make_shared<WarningLibrary>();
     if (!warnings->Load(data_dir,error)) return false;
+    for (const auto& type : d.faction.aircraft) {
+        if (type.arms <= 0) continue;
+        const auto known = [&](const std::string& id) {
+            if (warnings->arms.count(id)) return true;
+            if (error) *error = type.id + ": unknown ARM " + id;
+            return false;
+        };
+        if (!known(type.arm_em)) return false;
+        for (const auto& id:type.arm_alternates) if (!known(id)) return false;
+        for (const auto& fit : type.arm_em_by_year) if (!known(fit.first)) return false;
+        for (const auto& id : type.arm_seeker_fits) {
+            if (!known(id)) return false;
+            if (id != type.arm_em && warnings->arms.at(id).base_id != type.arm_em) {
+                if (error) *error = type.id + ": seeker " + id + " does not belong to " + type.arm_em;
+                return false;
+            }
+        }
+    }
+    for (const auto& id:d.faction.logistics.arm_supply_cycle) {
+        bool mounted=false;
+        for (const auto& type:d.faction.aircraft) if (type.arms>0) {
+            mounted=mounted || type.arm_em==id ||
+                std::find(type.arm_alternates.begin(),type.arm_alternates.end(),id)!=type.arm_alternates.end() ||
+                std::find(type.arm_seeker_fits.begin(),type.arm_seeker_fits.end(),id)!=type.arm_seeker_fits.end();
+            for (const auto& dated:type.arm_em_by_year) if (dated.first==id) mounted=true;
+        }
+        if (!mounted || !warnings->arms.count(id)) {
+            if (error) *error="Unusable ARM in delivery cycle "+id;
+            return false;
+        }
+    }
     d.warning_library=std::move(warnings);
     // The strikers' flares and chaff in the abstract fight (roadmap S3): the reaction table, where the data has it.
     if (std::ifstream(data_dir + "/gameplay/reactions.json").good() && !LoadReactionTable(data_dir, d.reactions, error)) return false;

@@ -1280,3 +1280,8 @@ The three exchanges, cable and radio dependencies, role assignments, handling ti
 
 
 [Aircraft reconnaissance](research/AIRCRAFT_RECCE.md) documents photo, radar, infrared and downlink evidence. All numerical envelopes, timing, equipment allocation and planning preferences are game estimates.
+
+## Campaign seeker inventory
+
+* `usaf_561st_1984` · US Air Force photograph, 561st Tactical Fighter Squadron, 1984, [US National Archives catalogue mirror](https://nara.getarchive.net/media/an-air-to-air-right-side-view-of-an-f-4g-advanced-wild-weasel-phantom-ii-aircraft-0b4b49). Official caption evidence for mixed carriage. Confidence in exact issue shares is low.
+* `seeker_stores` · [Period evidence, scenario estimates and display notation](campaign/37_ARM_STORES.md). Supply cycles are fictional balance values. Technical evidence for the individual signal groups is collected in [ground signals](campaign/36_RADAR_SIGNALS.md).

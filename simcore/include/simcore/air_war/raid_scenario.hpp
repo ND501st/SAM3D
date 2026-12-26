@@ -33,12 +33,14 @@
 #include <vector>
 
 #include "simcore/air_war/campaign.hpp"
+#include "simcore/air_war/site_impact.hpp"
 #include "simcore/air_war/hot_phase.hpp"
 #include "simcore/air_war/opportunity.hpp"
 #include "simcore/air_war/types.hpp"
 #include "simcore/flights.hpp"
 #include "simcore/geo.hpp"
 #include "simcore/json.hpp"
+#include "simcore/scenario.hpp"
 #include "simcore/air_war/air_radio.hpp"
 #include "simcore/session_deliveries.hpp"
 #include "simcore/terrain_map.hpp"
@@ -243,6 +245,7 @@ struct RaidAircraft {
     Vec3 aim_enu;      // where they are aimed
     int arms = 0;
     double arm_range_m = 0.0;
+    double arm_min_m = 0.0;
     bool arm_memory = false;
     bool em_arms = false;  // its ARMs are EM missiles the scenario fires (the target's "arms"); else the bridge's model
     double strike_power = 0.0;
@@ -256,9 +259,12 @@ struct RaidAircraft {
     // Its flight's weapons (Flight::weapon, weapons, delivery: the planner's weaponeering, docs/air_war/10_WEAPONS.md):
     // a weapons.json id ("" none: the type's strike_power), how many on it, how it puts them on the target. The bridge
     // times their fall by them (weapon_flight.hpp) and the presentation feed shows them (fx/events.hpp).
+    std::string site_aim;
     std::string weapon;
     int weapons = 0;
     Delivery delivery = Delivery::Count;
+    std::vector<ArmCarrierDef::Store> arm_stores;
+    std::vector<int> arm_indices;
     std::string arm_weapon;          // the EM library's ARM it carries (AircraftType::ArmEm): the feed's name for it
     // Its flight's hot phase in the air fight (roadmap S5, hot_phase.mode 2; < 0: the doctrine's): its air combat skill
     // moved by its officer and its pilots' sorties and currency, and its turn back once its controller is lost.
@@ -296,6 +302,8 @@ struct RaidManifest {
     std::vector<double> flight_exit_h;   // per flight: when it leaves the scenario's circle (-1e18: never in it)
     std::vector<bool> flight_in;         // per flight: some of it is in the scenario
     std::vector<RaidNeighbour> neighbours;
+    // Includes non-firing radar companies and out-of-ammunition sites.
+    std::map<std::string,ObjectState> site_rosters;
     // The package against the neighbours' radars and optics (resolve.hpp's rule).
     double sead_supp = 0.0;    // PackageSuppression
     double jam = 0.0;          // upper bound for a neighbour, legacy saves keep the flat modifier
@@ -839,9 +847,17 @@ public:
                 }
                 if (fmt.target_decoy && a->drone) Put(t, "decoy", Bool(true));
                 const int arms = fl.racks.empty()?fl.AssignedArms(k+1):fl.racks[k+1].antiRadar;
-                const std::string& arm_em = a->ArmEm(d.theatre.year);
+                std::vector<ArmCarrierDef::Store> stores;
+                std::vector<int> indices;
+                for (int j=0;j<fl.AssignedArms(k+1);++j) if (fl.Aboard(k+1,j)) {
+                    const auto& idFit=fl.Round(k+1,j,fl.ArmFit(*a,d.theatre.year));
+                    double lower=0.;
+                    const double upper=d.ArmReach(*a,cl.agl.front(),&lower,idFit);
+                    stores.push_back({idFit,upper,lower});indices.push_back(j);
+                }
+                const std::string& arm_em = stores.empty()?fl.ArmFit(*a,d.theatre.year):stores.front().weapon;
                 double arm_min=0.;
-                const double arm_range=d.ArmReach(*a,cl.agl.front(),&arm_min);
+                const double arm_range=d.ArmReach(*a,cl.agl.front(),&arm_min,arm_em);
                 const bool em_arms = fmt.em && fmt.target_rwr && fmt.target_arms && has_rwr && arms > 0 && !arm_em.empty();
                 if (fmt.em && fmt.target_rwr && has_rwr) {
                     Put(t, "rwr", Str(rwr_em));
@@ -855,6 +871,15 @@ public:
                     json::Value ar = Obj();
                     Put(ar, "weapon", Str(arm_em));
                     Put(ar, "count", Num(arms));
+                    if (!fl.arm_load.empty()) {
+                        auto list=Arr();
+                        for (const auto& store:stores) {
+                            auto row=Obj();Put(row,"weapon",Str(store.weapon));
+                            Put(row,"maximum_m",Num(store.maximum));Put(row,"minimum_m",Num(store.minimum));
+                            Push(list,row);
+                        }
+                        Put(ar,"stores",list);
+                    }
                     Put(ar, "launch_range_km", Num(std::round(arm_range / 100.0) / 10.0));
                     Put(ar, "min_range_km", Num(arm_min / 1000.0));
                     Put(ar, "aim", Pos(to_scen(fl.aim_pos + moved_by(fl.aim_key))));
@@ -905,9 +930,14 @@ public:
                     const Vec3 sh = shift_at(static_cast<std::size_t>(cl.release_i), false);
                     ra.release_enu = cl.release_pt + Vec3{sh.x, sh.y, 0.0};
                 }
-                ra.aim_enu = to_scen(fl.aim_pos + moved_by(fl.aim_key));
+                const auto assigned=AssignSiteAim(d,c.Truth(),fl,p.target_object,k+1);
+                const bool component=ra.has_release && fl.role!=FlightRole::Recce &&
+                    !assigned.part.empty() && assigned.part.find(bst.id+"/")!=0;
+                if (component) ra.site_aim=assigned.part;
+                ra.aim_enu = to_scen((component?assigned.point:fl.aim_pos) + moved_by(fl.aim_key));
                 ra.arms = arms;
                 ra.arm_range_m = arm_range;
+                ra.arm_min_m = arm_min;
                 ra.arm_memory = a->arm_memory;
                 ra.em_arms = em_arms;
                 ra.strike_power = a->strike_power * p.load_factor;
@@ -922,6 +952,7 @@ public:
                 ra.weapons = fl.racks.empty()?fl.weapons:fl.racks[k+1].payload;
                 ra.delivery = fl.delivery;
                 ra.arm_weapon = arm_em;
+                if (!fl.arm_load.empty()) {ra.arm_stores=stores;ra.arm_indices=indices;}
                 if (hot5) {
                     ra.hot_skill = HotPhase(f, HotParam::AirCombat, fl.role, f.pool, who5);
                     HotWho lost = who5;
@@ -1044,8 +1075,22 @@ public:
                 Push(sources, s);
                 Push(fallback, Str(o.id));
             }
-            if (o.kind != ObjectKind::City && !o.player && !o.decoy && e.HorizontalLength() < clip) m.objects.push_back({o.id, e});
-            if (o.defence.present && !o.player && !o.decoy && st.function > 0.05 && st.missiles != 0 && st.march == 0 &&
+            if (o.kind != ObjectKind::City && !o.player && !o.decoy && e.HorizontalLength() < clip) {
+                m.objects.push_back({o.id,e});
+                if (st.equipment.Detailed() && st.march!=2) {
+                    auto& site=m.site_rosters[o.id];
+                    site.id=o.id;
+                    site.pos=e;
+                    site.function=st.function;
+                    site.equipment=st.equipment;
+                    site.overrun=st.overrun;
+                    site.march=st.march;
+                    site.travelling_until_h=st.travelling_until_h;
+                    site.cover=1.-st.LossShare();
+                    site.works_at=e;
+                }
+            }
+            if (o.defence.present && !o.player && !o.decoy && st.function > 0.05 && st.missiles != 0 && st.march == 0 && !st.overrun && st.travelling_until_h<=m.start_h &&
                 e.HorizontalLength() < clip + o.defence.radius_m) {
                 RaidNeighbour nb;
                 nb.id = o.id;

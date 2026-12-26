@@ -78,6 +78,7 @@ public:
         bool asked_tzm = false;
         double reload_clock_s = 0.0;
         bool external = false;      // simulated elsewhere (the player's own Osa, battery_link.hpp): set, not stepped
+        bool radar_ready = true;     // campaign-controlled NPC watch, independent of deployment
         bool on_own = false;        // off the battery net (jammed, a missed frequency change): searches and fires on its own
         bool has_sector = false;    // its sector of fire (true azimuth from its position, clockwise from..to)
         double sector_from_deg = 0.0;
@@ -265,6 +266,10 @@ public:
             if (s.external) continue;  // its own crew fights it
             Reload(s, t, battery);
             if (!s.deployed) continue;
+            if (!s.radar_ready && s.phase!=Phase::InFlight) {
+                s.phase=Phase::Idle;s.target.clear();s.sight.clear();
+                continue;
+            }
             if (s.target.empty() && (autonomous_ || s.on_own) && s.missiles > 0) TakeNearest(s, targets, t);
             const BatteryFireTarget* tg = FindTarget(targets, s.target);
             if (s.phase == Phase::InFlight) {

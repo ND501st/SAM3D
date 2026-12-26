@@ -107,6 +107,20 @@ Outcome Play(const std::string& text, unsigned seed, double max_s = 1200.0) {
 
 }  // namespace
 
+SC_TEST("arm drill: mixed stations fire the independently eligible round and ignore exhausted slots") {
+    const auto s=Replace(FightOnly(Untrained(Harm())),R"("weapon": "agm88a_class_harm", "count": 1, "launch_range_km": 22, "notes")",
+        R"("weapon": "agm45_class_7", "count": 2, "stores": [{"weapon":"agm45_class_7","maximum_m":16000,"minimum_m":5000},{"weapon":"agm88a_class_harm","maximum_m":22000,"minimum_m":3000}], "notes")");
+    auto r=Runner(s,1);
+    SC_EXPECT(r!=nullptr);
+    if (!r) return;
+    SC_EXPECT(r->Def().targets.front().arms.Cue()=="agm45_class_7");
+    r->RunToEnd(.1,400.);
+    const auto& stations=r->ArmStationsFired("w1");
+    SC_EXPECT(stations.size()==1 && stations.front()==1);
+    std::string error;
+    SC_EXPECT(!Runner(Replace(s,"\"count\": 2, \"stores\"","\"count\": 1, \"stores\""),1,&error));
+}
+
 SC_TEST("arm drill: a target's arms load, and need the EM layer, a warning receiver and a library ARM") {
     std::string err;
     auto r = Runner(Harm(), 1, &err);

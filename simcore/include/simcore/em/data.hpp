@@ -379,7 +379,7 @@ private:
         if (!Keys(v, path, {"id", "name", "freq_min_hz", "freq_max_hz", "tune_fraction", "prf_fraction", "sensitivity_dbw",
                             "antenna_gain_db", "fov_deg", "angle_sigma_deg", "resolution_deg", "smoothing", "memory",
                             "speed_mps", "max_flight_s", "max_accel_mps2", "loft_deg", "lethal_radius_m", "rcs_m2",
-                            "min_range_m", "max_range_m", "source", "confidence", "notes"})) {
+                            "min_range_m", "max_range_m", "source", "confidence", "notes", "seeker_variants"})) {
             return false;
         }
         ArmDef d;
@@ -399,7 +399,35 @@ private:
         if (d.freq_max_hz <= d.freq_min_hz) return Fail(Join(path, "freq_max_hz"), "must be above freq_min_hz");
         if (d.speed_mps <= 0.0 || d.max_accel_mps2 <= 0.0) return Fail(Join(path, "speed_mps"), "speed and steering must be > 0");
         if (d.smoothing <= 0.0 || d.smoothing > 1.0) return Fail(Join(path, "smoothing"), "must be in (0, 1]");
+        if (d.id.empty() || lib.Arm(d.id) >= 0) return Fail(Join(path, "id"), "empty or duplicate ARM id");
         lib.arms.push_back(d);
+        // Variants share the parent's flight dynamics, damage and guidance behaviour.
+        const auto* options = OptionalArray(v, path, "seeker_variants");
+        if (!options) return message_.empty();
+        for (std::size_t i = 0; i < options->items.size(); ++i) {
+            const auto& option = options->items[i];
+            const auto p = Index(Join(path, "seeker_variants"), i);
+            ArmDef head = d;
+            head.base_id = d.id;
+            if (!Keys(option, p, {"id", "name", "cue_receiver", "available_from", "freq_min_hz", "freq_max_hz", "source", "confidence", "notes"}) ||
+                !Item(option, p, head.id, head.name, head.source, head.confidence) ||
+                !OptionalString(option, p, "cue_receiver", head.cue_receiver) ||
+                !OptionalInt(option, p, "available_from", head.available_from) ||
+                !Val(option, p, "freq_min_hz", head.freq_min_hz, true) ||
+                !Val(option, p, "freq_max_hz", head.freq_max_hz, true)) return false;
+            if (head.id.empty() || lib.Arm(head.id) >= 0) return Fail(Join(p, "id"), "empty or duplicate ARM id");
+            if (head.freq_min_hz <= 0.0 || head.freq_max_hz <= head.freq_min_hz)
+                return Fail(p, "expected a positive, increasing seeker interval");
+            if (head.available_from<0) return Fail(Join(p,"available_from"),"expected a non-negative year");
+            if (!head.cue_receiver.empty()) {
+                const auto index=lib.Esm(head.cue_receiver);
+                if (index<0) return Fail(Join(p,"cue_receiver"),"unknown store receiver");
+                const auto& cue=lib.esm[static_cast<std::size_t>(index)];
+                if (cue.kind!=EsmKind::Esm || cue.freq_min_hz!=head.freq_min_hz || cue.freq_max_hz!=head.freq_max_hz)
+                    return Fail(Join(p,"cue_receiver"),"expected an ESM channel matching the carried head");
+            }
+            lib.arms.push_back(std::move(head));
+        }
         return true;
     }
 

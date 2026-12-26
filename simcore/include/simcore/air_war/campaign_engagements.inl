@@ -199,6 +199,10 @@ private:
     // aircraft track, supplies an identification or enters the sector board.
     using Panel=std::map<std::string,WarningIndication>;
     std::map<std::string,Panel> panels_;
+    // Store indications are sampled on the same tick as AntiRadar. They
+    // never enter the warning panel or cause a defensive reaction by themselves.
+    std::map<std::string,Panel> store_cues_;
+    std::map<std::string,double> arm_notice_;
     static const WarningIndication* Urgent(const Panel& panel) {
         const WarningIndication* best=nullptr;
         for (const auto& item:panel) {
@@ -218,6 +222,7 @@ private:
         panels_.erase(it);
     }
     void Listen(std::map<std::string,Contact>& sky,ResolveContext& c,double h) {
+        store_cues_.clear();
         const auto& d=*c.data;
         if (!d.warning_library) return;
         const auto& lib=*d.warning_library;
@@ -260,6 +265,24 @@ private:
             if (rx==lib.receivers.end() || display==lib.displays.end()) continue;
             const auto& receiver=rx->second;
             const auto& face=display->second;
+            const auto* stores=type && s.package?&s.package->flights[s.index]:nullptr;
+            std::string carried;
+            if (stores && s.slot>0 && static_cast<std::size_t>(s.slot)<stores->racks.size()) {
+                for (int k=0;k<stores->AssignedArms(s.slot);++k) if (stores->Aboard(s.slot,k)) {
+                    const auto& fitId=stores->Round(s.slot,k,stores->ArmFit(*type,d.theatre.year));
+                    if (carried.empty()) carried=fitId;
+                    const auto item=lib.arms.find(fitId);
+                    if (item!=lib.arms.end() && !item->second.cue_receiver.empty()) {carried=fitId;break;}
+                }
+            }
+            const em::EsmDef* cue=nullptr;
+            if (!carried.empty()) {
+                const auto head=lib.arms.find(carried);
+                if (head!=lib.arms.end() && !head->second.cue_receiver.empty()) {
+                    const auto sensor=lib.receivers.find(head->second.cue_receiver);
+                    if (sensor!=lib.receivers.end()) cue=&sensor->second;
+                }
+            }
             const std::string name=face.quadrant?"SPO-10":!face.shows_name?"SPO-15L":
                 fit=="nato_alr46_class_rwr"?"ALR-46/69 class":face.name;
             const auto heading=std::atan2(s.nose.x,s.nose.y);
@@ -268,9 +291,20 @@ private:
             if (old!=panels_.end()) for (const auto& held:old->second)
                 if (held.second.until>h+1.e-10) next.insert(held);
             const auto hear=[&](const std::string& id,const std::string& label,const Vec3& at,
-                                RwrState mode,const std::string& radar,double nominal) {
+                                RwrState mode,const std::string& radar,double nominal,bool ground=false) {
                 const auto delta=at-s.pos;
                 const auto found=lib.transmitters.find(radar);
+                if (cue && ground && found!=lib.transmitters.end() && lib.Compatible(fit,carried,radar)) {
+                    const double strength=WarningPower(*cue,found->second,delta.Length());
+                    const double chance=.32*std::clamp((strength-cue->sensitivity_dbw)/10.,.15,1.);
+                    if (strength>=cue->sensitivity_dbw && Roll("store/"+s.key+"|"+id,21)<chance &&
+                        (!terrain_ || terrain_->LineOfSight(s.pos,s.pos.z,at,at.z))) {
+                        auto& indication=store_cues_[s.key][id];
+                        indication.channel=radar;indication.sample_h=h;indication.power=strength;
+                        indication.until=h+cue->contact_timeout_s/3600.;
+                        indication.state=RwrState::Search;
+                    }
+                }
                 double power=-300.;
                 if (found!=lib.transmitters.end()) power=WarningPower(receiver,found->second,delta.Length());
                 else if (nominal>0.) {
@@ -286,6 +320,22 @@ private:
                 const double noise=chain_detail::NormalOf(seed_,em::StringKey(key),slice_,22);
                 auto hit=ReadWarning(face,id,label,mode,power,std::atan2(delta.x,delta.y),heading,noise,
                                      h+receiver.contact_timeout_s/3600.);
+                if (ground && found!=lib.transmitters.end()) {
+                    hit.GroundReport(lib,receiver,face,found->second,h,carried);
+                    if (stores && !stores->arm_load.empty()) {
+                        bool issued=false,remaining=false;
+                        for (int k=0;k<stores->AssignedArms(s.slot);++k) {
+                            const auto& idFit=stores->arm_load[s.slot][k];
+                            if (!lib.Covers(idFit,radar)) continue;
+                            issued=true;
+                            if (stores->Aboard(s.slot,k)) {
+                                remaining=true;
+                                hit.compatibility=idFit+" · in seeker band";break;
+                            }
+                        }
+                        if (!remaining) hit.compatibility=issued?"Compatible weapon expended":"Incompatible seeker";
+                    }
+                }
                 // An intermittent scan does not clear a still-live lock.
                 const auto kept=next.find(id);
                 if (kept==next.end() || kept->second.state<=hit.state) next[id]=hit;
@@ -320,12 +370,15 @@ private:
                         if (!Emitting(site,n,h)) continue;
                         const auto model=WarningRadar::Type(part.model);
                         auto at=eq.Place(site.pos,n);at.z=model.mast;
-                        const bool lock=Tracking(part.id,s.key,h) && Dist2d(at,s.pos)<=ad.radius_m;
+                        const bool lock=part.role!="search" && part.role!="height" &&
+                            Tracking(part.id,s.key,h) && Dist2d(at,s.pos)<=ad.radius_m;
                         if (!lock && (part.model=="s75_radar" || part.model=="s125_radar")) continue;
                         if (Dist2d(at,s.pos)>model.limit) continue;
-                        if (GroundSignal(part.model,lock).empty()) continue;
-                        hear(part.id,part.model,at,lock?RwrState::Lock:RwrState::Search,
-                             GroundSignal(part.model,lock),model.reference);
+                        // A lock on somebody else changes a combined set's signal,
+                        // but does not turn on this aircraft's lock lamp.
+                        const auto channel=GroundSignal(part.model,GroundTrack(part,h));
+                        if (channel.empty()) continue;
+                        hear(part.id,"Radar",at,lock?RwrState::Lock:RwrState::Search,channel,0.,true);
                     }
                     continue;
                 }
@@ -360,9 +413,24 @@ private:
                     if (old!=panels_.end() && old->second.count(item.first)) {
                         const auto& before=old->second.at(item.first);
                         if (before.until==w.until || (before.state==w.state && before.range==w.range &&
+                            before.label==w.label && before.compatibility==w.compatibility &&
                             std::abs(before.bearing-w.bearing)<.001)) continue;
                     }
                     c.review->RadarWarning(h,s.key,!s.Own(),name,w);
+                    if (stores && !stores->arm_load.empty() && !w.compatibility.empty()) {
+                        const auto notice=[&](const std::string& reason) {
+                            auto& when=arm_notice_[s.key+"|"+item.first+"|"+reason];
+                            if (when>h) return;
+                            c.review->AirDecision(h,s.key,s.pos,reason,w.label+" · "+item.first);
+                            when=h+180./3600.;
+                        };
+                        if (w.compatibility=="Incompatible seeker" || w.compatibility=="Compatible weapon expended")
+                            notice(w.compatibility);
+                        if (!stores->arm_report.empty() && !stores->aim_key.empty() &&
+                            (item.first==stores->aim_key || item.first.find(stores->aim_key+"/")==0) &&
+                            w.channel!=stores->arm_report && w.channel!=stores->arm_secondary)
+                            notice("Signal differs from briefing");
+                    }
                 }
             }
             const auto* strongest=Urgent(next);
@@ -912,7 +980,11 @@ public:
                     if (crew.last<0. && aircraft) {
                         if (c.review && (fl.arms || fl.weapons))
                             c.review->AirDecision(fl.route.front().t_h,key,fl.MemberPoint(0,slot),"Ground weapons remaining",
-                                fl.GroundManifest(slot,aircraft->ArmEm(d.theatre.year)));
+                                fl.GroundManifest(slot,fl.ArmFit(*aircraft,d.theatre.year)));
+                        if (c.review && !fl.arm_load.empty())
+                            c.review->AirDecision(fl.route.front().t_h,key,fl.MemberPoint(0,slot),"ARM briefing",
+                                fl.arm_report.empty()?"No reliable emitter report":fl.arm_report+
+                                (fl.arm_secondary.empty()?"":" · alternate "+fl.arm_secondary));
                         crew.fuel.Start(*aircraft);
                         crew.fuel.offload_kg=fl.tanker_kg;
                     }

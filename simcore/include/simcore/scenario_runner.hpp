@@ -51,6 +51,7 @@
 #include "simcore/air_war/test_waves.hpp"
 #include "simcore/air_war/fire_unit.hpp"
 #include "simcore/air_war/warning_radar.hpp"
+#include "simcore/air_war/ground_signals.hpp"
 #include "simcore/fx/air.hpp"
 #include "simcore/console_data.hpp"
 #include "simcore/crew_comms.hpp"
@@ -222,7 +223,7 @@ public:
                 engagement_.SetEmLink(em_link_.get());
                 if (levels_.On() && levels_.Values().mode >= 2 && levels_.Values().receiver_bound > 0.0) em_link_->SetEsmSidelobeBound(true);  // S7
                 for (const ScenarioTarget& t : def_.targets) {
-                    if (!t.rwr.empty()) em_link_->SetTargetRwr(t.id, t.rwr);  // made with the target's platform
+                    if (!t.rwr.empty()) em_link_->SetTargetRwr(t.id,t.rwr,t.arms.count>0?t.arms.Cue():std::string{});  // made with the target's platform
                 }
             } else {
                 em_link_.reset();  // the loader checked the radars; fall back to the gameplay rules rather than crash
@@ -2300,9 +2301,9 @@ public:
     }
     // Existing game impact footprint, no extra ballistic model. People are resolved
     // independently before changing either copy of the site. Vehicle losses use VehicleLossShare.
-    void FieldImpact(const Vec3& where, double reach) {
+    void FieldImpact(const Vec3& where, double reach, bool affectTraffic=true) {
         if (reach<=0.) return;
-        if (persistent_air_) line_impacts_.emplace_back(where,reach);
+        if (affectTraffic && persistent_air_) line_impacts_.emplace_back(where,reach);
         auto affect=[&](ScenarioRunner& unit) {
             auto& f=unit.party_;
             if (!f.site.marked) return;
@@ -4023,7 +4024,7 @@ private:
         eng_targets_.push_back(e);
         targets_.emplace_back();
         rwr_warned_.push_back(0);
-        if (em_link_ && !t.rwr.empty()) em_link_->SetTargetRwr(t.id, t.rwr);
+        if (em_link_ && !t.rwr.empty()) em_link_->SetTargetRwr(t.id,t.rwr,t.arms.count>0?t.arms.Cue():std::string{});
         def_.targets.push_back(std::move(t));
     }
 
@@ -4779,15 +4780,45 @@ private:
     static constexpr unsigned kDefenceSeed = 0xDEF5u;
 public:
     struct LiveBattery {
-        struct Return { double time; Vec3 point; bool track; };
+        struct Return { double time; Vec3 point; bool track; double height_agl=-1.; };
         Vec3 centre;
         airwar::FireUnit equipment;
         std::map<std::pair<std::size_t,std::string>,Return> picture;
         std::map<std::pair<std::size_t,std::string>,double> next;
         std::map<std::string,double> emissions;
         std::map<std::size_t,double> radiated;
-        double alert_until=-1.;
+        double alert_until=-1.,epoch_s=0.;
+        std::map<std::size_t,double> support_until;
+        bool Supporting(std::size_t k,double now) const {
+            auto it=support_until.find(k);
+            return it!=support_until.end() && now<=it->second;
+        }
+        bool OnWatch(std::size_t k,double now) const {
+            if (!equipment.CanSense(k)) return false;
+            if (equipment.parts[k].role=="height") return true;
+            return equipment.Watch(k,epoch_s+now,now<=alert_until,Supporting(k,now));
+        }
         std::size_t firing=airwar::FireUnit::none;
+        void DropReceiver(std::size_t k) {
+            // Retain a negative emission marker so the EM bridge switches it off.
+            auto tx=radiated.find(k);
+            if (tx==radiated.end() || tx->second<0.) return;
+            tx->second=-1.;
+            for (auto it=picture.lower_bound({k,{}});it!=picture.end() && it->first.first==k;) it=picture.erase(it);
+            for (auto it=next.lower_bound({k,{}});it!=next.end() && it->first.first==k;) it=next.erase(it);
+        }
+        bool Holds(std::size_t receiver,const std::string& target,double now) const {
+            if (!equipment.CanSense(receiver)) return false;
+            const auto it=picture.find({receiver,target});
+            return it!=picture.end() && it->second.track && now>=it->second.time && now-it->second.time<=12.;
+        }
+        bool Tracking(std::size_t k,double now) const {
+            if (!equipment.CanSense(k)) return false;
+            const double hold=2.*airwar::WarningRadar::Type(equipment.parts[k].model).period;
+            for (auto it=picture.lower_bound({k,{}});it!=picture.end() && it->first.first==k;++it)
+                if (it->second.track && now>=it->second.time && now-it->second.time<=hold) return true;
+            return false;
+        }
         Vec3 At(std::size_t k) const { return equipment.Place(centre,k); }
         std::string Id(const std::string& fallback,std::size_t k) const {
             return k<equipment.parts.size()?equipment.parts[k].id:fallback;
@@ -4795,7 +4826,7 @@ public:
     };
     LiveBattery& BindExistingBattery(const std::string& id) { return live_batteries_.at(id); }
     // A casualty in the middle of a four-vehicle line must not renumber its peers.
-    void SetRoster(const std::string& id,const airwar::FireUnit& eq,bool stocked) {
+    void SetRoster(const std::string& id,const airwar::FireUnit& eq,bool stocked,double campaign_h=-1.) {
         if (!neighbour_fire_ || !eq.Detailed() || std::find(merged_.begin(),merged_.end(),id)!=merged_.end()) return;
         std::size_t j=0;
         while (j<def_.neighbours.size() && def_.neighbours[j].id!=id) ++j;
@@ -4805,6 +4836,14 @@ public:
             if (part.role!="telar") continue;
             const auto call=id+"/"+std::to_string(++slot);
             auto* shooter=neighbour_fire_->Find(call);
+            if (eq.watch.mode==airwar::WatchOrder::Routine) {
+                neighbour_watch_.erase(call);
+                if (shooter) shooter->radar_ready=true;
+            } else {
+                auto& order=neighbour_watch_[call];
+                order.plan=eq.watch;order.part=part;order.slot=slot;
+                if (campaign_h>=0.) order.epoch_s=campaign_h*3600.-time_;
+            }
             if (part.disabled) {if (shooter && shooter->deployed) neighbour_fire_->Withdraw(call);continue;}
             if (!shooter) {
                 auto pos=def_.neighbours[j].position+airwar::UnitMove::Pair(slot-1);
@@ -4823,15 +4862,21 @@ public:
     }
     // Search observations are separate from authorisation to fire. Player console
     // sensors continue to be stepped by the high fidelity console simulation.
+    bool VisualGunSight(const Vec3& site,const Vec3& target) const {
+        return (target-site).Length()<=9500. &&
+            SearchAntennaSees(world_.GetTerrain(),world_.Frame(),GroundEnu(site.x,site.y),4.,target);
+    }
     bool ScanBattery(LiveBattery& b,const std::string& target,const Vec3& point,double area,double radius) {
         const auto& eq=b.equipment;
         if (!eq.Detailed()) return true;
-        if (!eq.Operational()) return false;
         const auto agl=world_.Frame().AltitudeOf(point)-world_.GetTerrain().HeightAt(point.x,point.y);
         bool cue=false,ready=false;
         for (std::size_t k=0;k<eq.parts.size();++k) {
             const auto& part=eq.parts[k];
-            if (!eq.Watch(k,time_,time_<=b.alert_until)) continue;
+            const bool height=part.role=="height";
+            if (!eq.CanSense(k)) {b.DropReceiver(k);continue;}
+            if (height?!cue:!b.OnWatch(k,time_)) continue;
+            if (height && b.radiated.count(k) && b.radiated.at(k)>time_) continue;
             const auto model=airwar::WarningRadar::Type(part.model);
             const auto pos=b.At(k);
             const auto range=(point-pos).Length();
@@ -4839,7 +4884,7 @@ public:
             const auto key=std::make_pair(k,target);
             auto& due=b.next[key];
             const bool directed=part.model=="s75_radar" || part.model=="s125_radar";
-            if (directed && !cue) continue;
+            if (directed && !cue && !b.Supporting(k,time_)) continue;
             if (time_>=due) {
                 due=time_+model.period;
                 b.radiated[k]=due;
@@ -4848,15 +4893,18 @@ public:
                 if (draw<model.Probability(range,agl,std::max(.01,area),0.) &&
                     SearchAntennaSees(world_.GetTerrain(),world_.Frame(),GroundEnu(pos.x,pos.y),model.mast,point)) {
                     b.alert_until=time_+30.;
-                    b.picture[key]={time_,point,part.role!="search" && range<=radius};
+                    auto measured=point;
+                    const bool search=part.role=="search";
+                    if (search) measured.z=0.;
+                    b.picture[key]={time_,measured,!search && !height && range<=radius,search?-1.:agl};
                 }
             }
             const auto hit=b.picture.find(key);
             if (hit==b.picture.end() || time_-hit->second.time>2.*model.period) continue;
             if (part.role=="search") cue=true;
-            else if (eq.Director(eq.NextMount())==k) ready=true;
+            else if (hit->second.track && eq.Director(eq.NextMount())==k) ready=true;
         }
-        return ready;
+        return ready && eq.CanFire();
     }
 private:
     std::map<std::string,LiveBattery> live_batteries_;
@@ -4868,6 +4916,7 @@ private:
         bool missile = false;
         int number = 0;
         std::size_t mount=airwar::FireUnit::none;
+        std::size_t controller=airwar::FireUnit::none;
     };
     struct NeighbourDefenceState {
         int missiles = -1;              // ready (-1: guns)
@@ -4944,16 +4993,17 @@ private:
             const bool guns = d->missiles < 0;
             const double rpm = GunRoundsPerMin(nb.system);
             if (guns && rpm <= 0.0) continue;
-            if (!guns && st.missiles == 0) {
-                if (time_ < st.reload_s) continue;
-                st.missiles = d->missiles;
-                Event(nb.id, "reloaded");
-            }
             auto& group=live_batteries_[nb.id];
             group.centre=nb.position;
             auto& gear=group.equipment;
             gear.Reconcile(st.missiles);
-            if (!gear.Ready(st.missiles)) continue;
+            if (!guns && !st.missiles && time_>=st.reload_s) {
+                st.missiles=gear.ReloadRoom(d->missiles);
+                gear.Reconcile(st.missiles);
+                if (st.missiles) Event(nb.id,"reloaded");
+            }
+            const bool armed=gear.Ready(st.missiles);
+            const bool visual=gear.LocalGuns();
             const auto mount=st.passing?group.firing:gear.NextMount();
             const auto at=group.At(mount);
             const auto site=GroundEnu(at.x,at.y);
@@ -4977,12 +5027,13 @@ private:
                 const double dx = a->position.x - site.x, dy = a->position.y - site.y;
 
                 const double dist = std::sqrt(dx * dx + dy * dy);
-                const bool seen=!d->radar || ScanBattery(group,t.id,a->position,3.,reach_m);
+                const bool seen=visual?VisualGunSight(site,a->position):
+                    !d->radar || ScanBattery(group,t.id,a->position,3.,reach_m);
                 if (dist >= reach_m) {
                     st.engaged.erase(i);
                     continue;
                 }
-                if (!seen) continue;
+                if (!armed || !seen) continue;
                 if (dist < near_d) {
                     near_d = dist;
                     near_a = a;
@@ -5057,7 +5108,10 @@ private:
             ++nb_launches_;
             st.next_s = time_ + kNbLaunchGapS;
             if (st.missiles == 0) st.reload_s = time_ + kNbReloadS;
-            nb_shots_.push_back({j, fresh_i, time_ + flight_s, hit, true, st.launches,mount});
+            const auto controller=d->radar?gear.Director(mount):airwar::FireUnit::none;
+            if (controller!=airwar::FireUnit::none)
+                group.support_until[controller]=std::max(group.support_until[controller],time_+flight_s);
+            nb_shots_.push_back({j, fresh_i, time_ + flight_s, hit, true, st.launches,mount,controller});
             Event(nb.id, "launches at " + def_.targets[fresh_i].id);
             PerceiveSiteLaunch(group.Id(nb.id,mount), st.launches, at, fresh_a->position, flight_s, EyeSamWord(*d));
             if (fx_on_) {
@@ -5105,6 +5159,7 @@ private:
             const ScenarioNeighbour& nb = def_.neighbours[s.neighbour];
             const std::string id = def_.targets[s.target].id;
             const Aircraft* a = targets_[s.target].spawned ? world_.FindAircraft(targets_[s.target].world_id) : nullptr;
+            if (s.controller!=airwar::FireUnit::none && !live_batteries_.at(nb.id).Holds(s.controller,id,time_)) s.hit=false;
             if (s.missile && s.hit && IrDefence(def_.waves->Defence(nb.system)) &&
                 FlaresDecoy(id, (static_cast<std::uint64_t>(s.neighbour) << 32) ^ static_cast<std::uint64_t>(s.number))) {
                 s.hit = false;  // roadmap B4: its flares, out in time, took the IR missile
@@ -5704,8 +5759,8 @@ private:
                 if (s.external) continue;
                 const bool engaging = s.phase == BatteryFire::Phase::Acquiring || s.phase == BatteryFire::Phase::Tracking ||
                                       s.phase == BatteryFire::Phase::Preparing || s.phase == BatteryFire::Phase::InFlight;
-                em_link_->SetOsaSite(std::string(prefix) + s.callsign, GroundEnu(s.position.x, s.position.y), s.deployed && !silent,
-                                     !silent && s.deployed && engaging && !s.target.empty(), s.target, !silent && s.deployed && s.phase == BatteryFire::Phase::InFlight);
+                em_link_->SetOsaSite(std::string(prefix) + s.callsign, GroundEnu(s.position.x, s.position.y), s.deployed && s.radar_ready && !silent,
+                                     !silent && s.radar_ready && s.deployed && engaging && !s.target.empty(), s.target, !silent && s.deployed && s.phase == BatteryFire::Phase::InFlight);
             }
         };
         sync(battery_fire_.get(), "b:");
@@ -5717,9 +5772,12 @@ private:
                 if (k>=b.equipment.parts.size()) continue;
                 const auto& part=b.equipment.parts[k];
                 const auto at=b.At(k);
-                const auto* spec=part.role=="search"?em_link_->SearchEmitterDef():em_link_->TrackEmitterDef();
+                const bool tracking=b.Tracking(k,time_);
+                const auto* spec=part.model=="osa_9a33"?
+                    (tracking?em_link_->TrackEmitterDef():em_link_->SearchEmitterDef()):
+                    airwar::GroundProfile(part.model,tracking);
                 if (spec) em_link_->SetForeignEmitter("mount:"+part.id,GroundEnu(at.x,at.y),*spec,
-                    tx.second>=time_ && !part.disabled && b.equipment.Operational());
+                    tx.second>=time_ && b.OnWatch(k,time_));
             }
         }
         if (post_em_ && post_em_->Ok()) {
@@ -7382,6 +7440,7 @@ private:
     // voenizdat_osa_1991 p262). The ARM itself is no scenario target: on the scope it is a ghost mark. Each one's end is
     // logged; one that bursts on the vehicle ends the scenario.
     struct ArmCarrierState {
+        std::vector<int> stations;
         int fired = 0;
         double last_s = -1e9;
         bool turned = false;
@@ -7451,29 +7510,54 @@ private:
             const ScenarioTarget& t = def_.targets[i];
             if (t.arms.count <= 0 || !targets_[i].spawned || targets_[i].gone) continue;
             Aircraft* a = world_.FindAircraft(targets_[i].world_id);
-            const int w = lib.Arm(t.arms.weapon);
-            if (a == nullptr || !a->alive || w < 0) continue;
-            const em::ArmDef& weapon = lib.arms[static_cast<std::size_t>(w)];
+            if (a == nullptr || !a->alive) continue;
             ArmCarrierState& c = arm_carriers_[i];
-            Vec3 aim = t.arms.has_aim ? t.arms.aim : def_.unit_position;
+            const Vec3 aim = t.arms.has_aim ? t.arms.aim : def_.unit_position;
             if (c.fired < t.arms.count) {
                 if (time_ - c.last_s < t.arms.interval_s) continue;
-                EmSensorLink::RwrSignal sig;
-                if (!em_link_->RwrRadarInBand(t.id, weapon.freq_min_hz, weapon.freq_max_hz, AzimuthOf(aim - a->position), kArmBearingTolRad, sig)) {
-                    if (t.arms.has_aim || live_batteries_.empty() || !em_link_->RwrRadarInBand(t.id,weapon.freq_min_hz,weapon.freq_max_hz,0.,kPi,sig)) continue;
-                    const double range_est=(aim-a->position).HorizontalLength();
-                    aim={a->position.x+range_est*std::sin(sig.bearing_rad),a->position.y+range_est*std::cos(sig.bearing_rad),aim.z};
+                const auto& stores=t.arms.stores;
+                const auto spent=[&](int index){return std::find(c.stations.begin(),c.stations.end(),index)!=c.stations.end();};
+                for (int index=stores.empty()?c.fired:0;index<t.arms.count;++index) {
+                    if (spent(index)) continue;
+                    const auto& id=stores.empty()?t.arms.weapon:stores[index].weapon;
+                    const int w=lib.Arm(id);
+                    if (w<0) break;
+                    const auto& weapon=lib.arms[static_cast<std::size_t>(w)];
+                    const bool cue=!weapon.cue_receiver.empty();
+                    EmSensorLink::RwrSignal sig;
+                    auto point=aim;
+                    if (!em_link_->RwrRadarInBand(t.id,weapon.freq_min_hz,weapon.freq_max_hz,AzimuthOf(aim-a->position),kArmBearingTolRad,sig,cue)) {
+                        if (t.arms.has_aim || live_batteries_.empty() ||
+                            !em_link_->RwrRadarInBand(t.id,weapon.freq_min_hz,weapon.freq_max_hz,0.,kPi,sig,cue)) {
+                            if (stores.empty()) break;
+                            continue;
+                        }
+                        const double range_est=(aim-a->position).HorizontalLength();
+                        point={a->position.x+range_est*std::sin(sig.bearing_rad),a->position.y+range_est*std::cos(sig.bearing_rad),aim.z};
+                    }
+                    const double range=(point-a->position).Length();
+                    if (range>(stores.empty()?t.arms.launch_range_m:stores[index].maximum) ||
+                        range<(stores.empty()?t.arms.min_range_m:stores[index].minimum) ||
+                        em_link_->LaunchArmFrom(t.id,id,point,sig)==0) {
+                        if (stores.empty()) break;
+                        continue;
+                    }
+                    c.stations.push_back(index);
+                    ++c.fired;
+                    if (cue) {
+                        bool more=stores.empty() && c.fired<t.arms.count;
+                        for (std::size_t j=0;j<stores.size();++j)
+                            if (!spent(static_cast<int>(j)) && stores[j].weapon==id) more=true;
+                        if (!more) em_link_->ExpendArmCue(t.id);
+                    }
+                    ++arms_fired_;
+                    c.last_s=time_;
+                    char km[32];
+                    std::snprintf(km,sizeof(km),"%.1f",range/1000.);
+                    Event(t.id,"fires an anti-radiation missile ("+weapon.name+") at "+(sig.name.empty()?std::string("a radar"):sig.name)+
+                        ", "+km+" km");
+                    break;
                 }
-                const double range = (aim - a->position).Length();
-                if (range > t.arms.launch_range_m || range < t.arms.min_range_m) continue;
-                if (em_link_->LaunchArmFrom(t.id, t.arms.weapon, aim, sig) == 0) continue;
-                ++c.fired;
-                ++arms_fired_;
-                c.last_s = time_;
-                char km[32];
-                std::snprintf(km, sizeof(km), "%.1f", range / 1000.0);
-                Event(t.id, "fires an anti-radiation missile (" + weapon.name + ") at " + (sig.name.empty() ? std::string("a radar") : sig.name) +
-                                ", " + km + " km");
             } else if (t.arms.turn_away && !c.turned && time_ - c.last_s >= 1.0) {
                 // Its missiles gone, a hard turn away from the radar and out, 40 km off: the pilot's own (an override
                 // that ends there; a leader's flight goes home behind him).
@@ -7503,6 +7587,12 @@ public:
     // Every ARM that has ended, in order (hit or missed, by how far, what was hit); and how many the carriers fired.
     const std::vector<EmSensorLink::ArmResult>& ArmResults() const { return arm_results_; }
     int ArmsFired() const { return arms_fired_; }
+    const std::vector<int>& ArmStationsFired(const std::string& id) const {
+        static const std::vector<int> empty;
+        for (std::size_t i=0;i<arm_carriers_.size() && i<def_.targets.size();++i)
+            if (def_.targets[i].id==id) return arm_carriers_[i].stations;
+        return empty;
+    }
 
 private:
     void WriteArmsAcmi() {
@@ -19121,6 +19211,13 @@ private:
     double next_distribution_s_ = 0.0;
 
     // ---- The regiment's other Osa batteries beside the scenario (neighbours that fight; the nation on the map N4).
+    struct NeighbourWatch {
+        airwar::WatchOrder plan;
+        airwar::FireEquipment part;
+        std::size_t slot=0;
+        double epoch_s=0.;
+    };
+    std::map<std::string,NeighbourWatch> neighbour_watch_;
     std::unique_ptr<BatteryFire> neighbour_fire_;
     std::mt19937 neighbour_fire_rng_{6151u};
     bool neighbour_fire_built_ = false;
@@ -19215,6 +19312,11 @@ private:
             targets.push_back(t);
         }
 
+        for (const auto& pair:neighbour_watch_) if (auto* sh=neighbour_fire_->Find(pair.first)) {
+            const auto& order=pair.second;
+            sh->radar_ready=sh->phase==BatteryFire::Phase::InFlight || sh->phase==BatteryFire::Phase::Tracking ||
+                sh->phase==BatteryFire::Phase::Preparing || order.plan.Open(order.part,order.slot,time_+order.epoch_s);
+        }
         neighbour_fire_->Step(time_, targets, neighbour_fire_rng_, nullptr, [](const std::string&) {});
         const std::vector<BatteryFire::Shooter>& shooters = neighbour_fire_->Shooters();
         for (std::size_t k = 0; k < shooters.size(); ++k) {

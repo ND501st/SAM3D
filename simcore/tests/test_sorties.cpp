@@ -95,7 +95,8 @@ SC_TEST("Campaign duty pairs depart, fly, land, service and launch again") {
         for (const auto& tail:dispatch.Planes()) if (tail.phase==P::Unload) landed=true;
         for (const auto& pass : dispatch.Passes()) {
             served = pass.stores==0.;
-            replay.SupportPass(request,pass.Flight());
+            SC_EXPECT(!pass.support_store.empty());
+            replay.SupportPass(request,pass.Flight(),pass.support_store,{100.,250.,0.});
         }
     }
     SC_EXPECT(landed && served && replay.Supply().Rear().Balanced());
@@ -103,6 +104,10 @@ SC_TEST("Campaign duty pairs depart, fly, land, service and launch again") {
     airwar::AirCampaign after_pass;
     SC_EXPECT(airwar::LoadCampaignJson(with_pass,data,after_pass,&error));
     SC_EXPECT(!after_pass.Actions().empty() && after_pass.Actions().back().kind==airwar::CampaignAction::Kind::SupportPass);
+    if (!after_pass.Actions().empty()) {
+        SC_EXPECT(after_pass.Actions().back().what==replay.Actions().back().what);
+        SC_EXPECT(after_pass.Actions().back().from.y==250.);
+    }
     if (!loaded.battery.sorties.empty()) {
         const auto& a = loaded.battery.sorties.front();
         SC_EXPECT(a.Flight() == line.Planes().front().Flight());

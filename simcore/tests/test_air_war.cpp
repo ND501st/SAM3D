@@ -105,7 +105,7 @@ SC_TEST("air war: an ARM carrier fires the missile in service by the war's year 
     const AircraftType* f4g = d.faction.Aircraft("f4g");
     SC_EXPECT(f4g != nullptr);
     if (f4g == nullptr) return;
-    SC_EXPECT(f4g->ArmEm(1968) == "agm88a_class_harm");  // before its first entry: the type's arm_em
+    SC_EXPECT(f4g->ArmEm(1968).empty());  // before first issue
     SC_EXPECT(f4g->ArmEm(1985) == "agm78b_class_standard_arm");
     SC_EXPECT(f4g->ArmEm(1986) == "agm78b_class_standard_arm");
     SC_EXPECT(f4g->ArmEm(1987) == "agm88a_class_harm");
@@ -800,7 +800,9 @@ SC_TEST("air war: SEAD aircraft with a warning receiver carry EM anti-radiation 
     for (const char* adversary : {"nato", "warsaw_pact"}) {
         const AirWarData d = Load(adversary);
         AirCampaign c;
-        SC_EXPECT(c.Init(d, 2));
+        // Pact seed 2 still has armed packages but none enter this
+        // sector. Seed 1 brings two carriers through it in the second day.
+        SC_EXPECT(c.Init(d, std::string(adversary)=="warsaw_pact"?1u:2u));
         c.Posture().emission = 0.9;  // a radiating battery draws the suppression
         int raids = 0, with_arms = 0, em_fired = 0, abstract_fired = 0, unit_hit = 0;
         while (c.Now() < 10.0 * 24.0 && with_arms < 2) {
@@ -825,8 +827,22 @@ SC_TEST("air war: SEAD aircraft with a warning receiver carry EM anti-radiation 
             bool written = false;
             for (const ScenarioTarget& t : def.targets) {
                 written = written || t.arms.count > 0;
-                // A war of 1985: NATO's Weasels fire the Standard ARM and the Shrike, the HARM not yet (USAF from 1987).
-                if (t.arms.count > 0 && std::string(adversary) == "nato") SC_EXPECT(t.arms.weapon != "agm88a_class_harm");
+                if (t.arms.count > 0) {
+                    SC_EXPECT(def.em.library.Arm(t.arms.weapon) >= 0);
+                    bool same=false;
+                    for (const auto& carrier:rs.manifest.aircraft) if (carrier.target_id==t.id) {
+                        const auto& flight=p->flights.at(static_cast<std::size_t>(carrier.flight));
+                        const int slot=carrier.index+1;
+                        same=t.arms.weapon==carrier.arm_weapon &&
+                            carrier.arm_weapon==flight.Round(slot,0,flight.arm_fit);
+                        if (!flight.arm_load.empty()) {
+                            SC_EXPECT(t.arms.stores.size()==flight.arm_load[slot].size());
+                            for (std::size_t j=0;j<t.arms.stores.size();++j)
+                                SC_EXPECT(t.arms.stores[j].weapon==flight.arm_load[slot][j]);
+                        }
+                    }
+                    SC_EXPECT(same);
+                }
             }
             SC_EXPECT(written);
             SC_EXPECT(def.em.library.Arm(std::string(adversary) == "nato" ? "agm78b_class_standard_arm" : "kh58_class") >= 0);
@@ -838,6 +854,7 @@ SC_TEST("air war: SEAD aircraft with a warning receiver carry EM anti-radiation 
                 bridge.Step(runner);
             }
             const PackageOutcome o = bridge.Finish(runner);
+            SC_EXPECT(o.arm_use.size()==static_cast<std::size_t>(o.arms_fired));
             em_fired += runner.ArmsFired();
             abstract_fired += o.arms_fired - runner.ArmsFired();
             for (const auto& a : runner.ArmResults()) unit_hit += a.hit && a.hit_what == "unit" ? 1 : 0;

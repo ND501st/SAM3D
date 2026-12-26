@@ -42,6 +42,7 @@
 #include "simcore/air_war/photography.hpp"
 
 #include <algorithm>
+#include <set>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -73,6 +74,15 @@ class MissionBridge {
 public:
     MissionBridge(const RaidManifest& m, const AirWarData& d, unsigned seed)
         : m_(m), d_(&d), rng_(seed * 2654435761u + 99u), fx_rng_(seed + kFxSeed) {
+        // Include surveillance companies and the sensors left behind when
+        // a battery is omitted from the firing roster (e.g. no ammunition).
+        for (const auto& entry:m_.site_rosters) {
+            const auto& site=entry.second;
+            if (site.equipment.Emitter()!=FireUnit::none && site.function>.05 && !site.overrun &&
+                !site.march && site.travelling_until_h<=m_.start_h &&
+                std::none_of(m_.neighbours.begin(),m_.neighbours.end(),[&](const auto& n){return n.id==site.id;}))
+                watch_sites_.insert(site.id);
+        }
         state_.assign(m_.aircraft.size(), AircraftState{});
         for (std::size_t i = 0; i < m_.aircraft.size(); ++i) state_[i].arms_left = m_.aircraft[i].arms;
         passes_.assign(m_.aircraft.size() * m_.neighbours.size(), Pass{});
@@ -91,6 +101,18 @@ public:
         const double t = r.Time();
         const double dt = t - last_t_;
         last_t_ = t;
+        if (!watch_bound_) {
+            watch_bound_=true;
+            for (const auto& id:watch_sites_) {
+                const auto& site=m_.site_rosters.at(id);
+                auto& b=r.BindBattery(id,site.pos,site.equipment);
+                b.equipment=site.equipment;
+                b.epoch_s=m_.start_h*3600.-t;b.support_until.clear();
+                b.picture.clear();
+                b.next.clear();
+                for (auto& tx:b.radiated) tx.second=-1.;
+            }
+        }
         if (nb_launches0_.size() != m_.neighbours.size()) {
             // The fighting neighbours' launches and radar time so far in the session (a package entering a running
             // mission session, 15.3): this package's are those after.
@@ -98,12 +120,14 @@ public:
             nb_radar0_.assign(m_.neighbours.size(), 0.0);
             for (std::size_t j = 0; j < m_.neighbours.size(); ++j) {
                 const auto& nb=m_.neighbours[j];
-                if (r.NeighbourFights(nb.id)) r.SetRoster(nb.id,nb.equipment,false);
+                if (r.NeighbourFights(nb.id)) r.SetRoster(nb.id,nb.equipment,false,m_.start_h);
                 else {
                     auto& live=r.BindBattery(nb.id,nb.enu,nb.equipment);
                     live.equipment=nb.equipment;
+                    live.epoch_s=m_.start_h*3600.-t;live.support_until.clear();
                     live.emissions.clear();
-                    live.radiated.clear();
+                    // Let the next EM sync turn existing mount emitters off.
+                    for (auto& tx:live.radiated) tx.second=-1.;
                     live.picture.clear();
                     live.next.clear();
                 }
@@ -118,7 +142,8 @@ public:
         const bool radiating = search || track;
         if (radiating && dt > 0.0) {
             emitted_s_ += dt;
-            last_radiating_t_ = t;
+            if (search) last_search_t_=t;
+            if (track) last_track_t_=t;
         }
         // Launches the enemy sees: a launch is seen when some pilot's picture holds its dust and flash or its smoke trail
         // (roadmap B3: the eyes, the light, the weather and the line of sight; never a distance rule).
@@ -142,6 +167,10 @@ public:
             AircraftState& s = state_[i];
             if (!r.TargetAlive(a.target_id)) continue;
             const Vec3 pos = r.TargetPosition(a.target_id);
+            for (const auto& id:watch_sites_) {
+                const auto* type=d_->faction.Aircraft(a.aircraft);
+                r.ScanBattery(r.BindExistingBattery(id),a.target_id,pos,type?type->rcs_m2:3.,0.);
+            }
             s.prev_pos = s.seen ? s.last_pos : pos;
             s.last_pos = pos;
             s.last_t = t;
@@ -156,13 +185,18 @@ public:
                 imp.t = t;
                 imp.aircraft = static_cast<int>(i);
                 const double hit = a.hit_chance > 0.0 ? a.hit_chance : tune.Get("strike.hit_chance");
-                const double scatter = 20.0 + 300.0 * (1.0 - hit) * rng_.Uniform();
-                const double ang = rng_.Uniform(0.0, 6.283185307179586);
-                imp.where = a.aim_enu + Vec3{std::cos(ang) * scatter, std::sin(ang) * scatter, 0.0};
+                if (const auto* store=d_->Weapon(a.aircraft)) {
+                    imp.where=SiteFall(a.aim_enu,CruiseDispersion(*store,hit),rng_);
+                    imp.cruise_armed=rng_.Chance(store->reliability);
+                } else {
+                    const double scatter = 20.0 + 300.0 * (1.0 - hit) * rng_.Uniform();
+                    const double ang = rng_.Uniform(0.0, 6.283185307179586);
+                    imp.where = a.aim_enu + Vec3{std::cos(ang) * scatter, std::sin(ang) * scatter, 0.0};
+                }
                 impacts_.push_back(imp);
-                FxCruiseImpact(r, a, pos, imp.where);
+                FxCruiseImpact(r, a, pos, imp.where, imp.cruise_armed);
                 r.DestroyTarget(a.target_id, "its own warhead", false);  // no wreck: its warhead is the CruiseImpact
-                Log(r, a.target_id, "strikes its target");
+                Log(r, a.target_id, "reaches its impact point");
                 continue;
             }
             // A fixed-wing aircraft's planned gun or rocket attack: flown as passes from run_in_m out (roadmap B6); its
@@ -184,9 +218,20 @@ public:
                 } else {
                     Impact imp;
                     imp.aircraft = static_cast<int>(i);
-                    const double scatter = 120.0 + 200.0 * rng_.Uniform();
-                    const double ang = rng_.Uniform(0.0, 6.283185307179586);
-                    imp.where = a.aim_enu + Vec3{std::cos(ang) * scatter, std::sin(ang) * scatter, 0.0};
+                    const auto* store=d_->Weapon(a.weapon);
+                    const auto* type=d_->faction.Aircraft(a.aircraft);
+                    imp.direction=a.aim_enu-pos;
+                    if (store && type) {
+                        const auto sky=m_.poor_weather?Weather::Poor:m_.cloudy?Weather::Cloudy:Weather::Clear;
+                        const double cep=DeliveryCep(*store,a.delivery,*type,m_.night?DayPart::Night:DayPart::Day,
+                                                     sky,m_.airmanship,tune);
+                        imp.cep=cep;
+                        imp.where=SiteFall(a.aim_enu,cep,rng_);
+                    } else {
+                        const double scatter = 120.0 + 200.0 * rng_.Uniform();
+                        const double ang = rng_.Uniform(0.0, 6.283185307179586);
+                        imp.where = a.aim_enu + Vec3{std::cos(ang) * scatter, std::sin(ang) * scatter, 0.0};
+                    }
                     // It lands after its weapon's own flight from here (weapon_flight.hpp): from the aircraft's height over
                     // the ground where it lands, its speed and its own path angle; an unknown weapon after the scenario's
                     // fixed fall.
@@ -201,7 +246,6 @@ public:
                     imp.t = t + (flight > 0.0 ? flight : tune.Get("scenario.weapon_fall_s"));
                     impacts_.push_back(imp);
                     FxRelease(r, a, pos, vel, ground, imp.t);
-                    const WeaponDef* store = d_->Weapon(a.weapon);
                     if (store && store->kind == "rockets") Log(r, a.target_id, "fires rocket salvo: " + a.weapon);
                     else if (store && (store->kind == "atgm" || store->kind == "missile")) Log(r, a.target_id, "fires missile: " + a.weapon);
                     else Log(r, a.target_id, a.helicopter ? "fires its weapons" : "releases its bombs");
@@ -209,34 +253,58 @@ public:
             }
             // Anti-radiation missiles at a radiating radar.
             if (!a.em_arms && s.arms_left > 0 && t - s.last_arm_t > 10.0) {
-                double range=radiating?Dist2d(pos,m_.own_enu):a.arm_range_m;
-                Arm arm;
-                for (const auto& nb:m_.neighbours) {
-                    const auto it=r.LiveBatteries().find(nb.id);
-                    if (it==r.LiveBatteries().end()) continue;
-                    const auto& b=it->second;
-                    for (const auto& signal:b.radiated) {
-                        if (signal.second<t || b.equipment.parts[signal.first].disabled) continue;
-                        const auto at=b.At(signal.first);
-                        const auto d=Dist2d(pos,at);
-                        if (d>=range) continue;
-                        range=d;
-                        arm.site=nb.id;
-                        arm.receiver=signal.first;
-                        arm.point=r.GroundEnu(at.x,at.y);
-                        arm.source=b.equipment.parts[signal.first].id;
+                const auto* plane=d_->faction.Aircraft(a.aircraft);
+                for (int station=0;station<a.arms;++station) {
+                    if (std::find(s.used.begin(),s.used.end(),station)!=s.used.end()) continue;
+                    const auto& idFit=a.arm_stores.empty()?a.arm_weapon:a.arm_stores[station].weapon;
+                    const double lower=a.arm_stores.empty()?a.arm_min_m:a.arm_stores[station].minimum;
+                    const double upper=a.arm_stores.empty()?a.arm_range_m:a.arm_stores[station].maximum;
+                    const auto eligible=[&](const std::string& channel) {
+                        if (!d_->warning_library) return true;
+                        return plane && d_->warning_library->Compatible(plane->RwrEm(d_->theatre.year),idFit,channel);
+                    };
+                    const bool ownSearch=search && eligible("osa_ak_soc");
+                    const bool own=ownSearch || (track && eligible("osa_ak_ssc"));
+                    const auto local=Dist2d(pos,m_.own_enu);
+                    double range=own && local>=lower?std::min(local,upper):upper;
+                    Arm arm;
+                    arm.channel=ownSearch?"osa_ak_soc":"osa_ak_ssc";
+                    for (const auto& live:r.LiveBatteries()) {
+                        if (!watch_sites_.count(live.first) && std::none_of(m_.neighbours.begin(),m_.neighbours.end(),
+                            [&](const auto& n){return n.id==live.first;})) continue;
+                        const auto& b=live.second;
+                        for (const auto& signal:b.radiated) {
+                            if (signal.second<t || !b.OnWatch(signal.first,t)) continue;
+                            const auto& part=b.equipment.parts[signal.first];
+                            const auto channel=GroundSignal(part.model,b.Tracking(signal.first,t));
+                            if (part.disabled || !eligible(channel)) continue;
+                            const auto at=b.At(signal.first);
+                            const auto d=Dist2d(pos,at);
+                            if (d<lower || d>=range) continue;
+                            range=d;
+                            arm.site=live.first;
+                            arm.channel=channel;
+                            arm.receiver=signal.first;
+                            arm.point=r.GroundEnu(at.x,at.y);
+                            arm.source=b.equipment.parts[signal.first].id;
+                        }
                     }
-                }
-                if (range < a.arm_range_m) {
-                    --s.arms_left;
-                    s.last_arm_t = t;
-                    arm.t = t + range / tune.Get("scenario.arm_speed_mps");
-                    arm.aircraft = static_cast<int>(i);
-                    arm.memory = a.arm_memory;
-                    arms_.push_back(arm);
-                    FxArmLaunch(r,a,pos,arm);
-                    ++arms_fired_;
-                    Log(r, a.target_id, "fires an anti-radiation missile at the radar (" + std::to_string(static_cast<int>(range / 1000.0 + 0.5)) + " km)");
+                    if (range < upper) {
+                        --s.arms_left;
+                        arm.fit=idFit;
+                        s.used.push_back(station);
+                        s.last_arm_t = t;
+                        arm.t = t + range / tune.Get("scenario.arm_speed_mps");
+                        arm.aircraft = static_cast<int>(i);
+                        arm.memory = d_->warning_library && d_->warning_library->arms.count(idFit)?
+                            d_->warning_library->arms.at(idFit).memory:a.arm_memory;
+                        arm.last_signal=t;
+                        arms_.push_back(arm);
+                        FxArmLaunch(r,a,pos,arm);
+                        ++arms_fired_;
+                        Log(r, a.target_id, "fires an anti-radiation missile at the radar (" + std::to_string(static_cast<int>(range / 1000.0 + 0.5)) + " km)");
+                        break;
+                    }
                 }
             }
         }
@@ -258,27 +326,36 @@ public:
         LandDue(r, t);
         if (unit_destroyed_) return;
         for (Arm& arm : arms_) {
-            if (arm.done || arm.t > t) continue;
+            if (arm.done) continue;
+            if (arm.t>t) {
+                if (arm.memory && !arm.site.empty()) {
+                    const auto& b=r.BindExistingBattery(arm.site);
+                    const auto tx=b.radiated.find(arm.receiver);
+                    if (tx!=b.radiated.end() && tx->second>=t && b.OnWatch(arm.receiver,t) &&
+                        GroundSignal(b.equipment.parts[arm.receiver].model,b.Tracking(arm.receiver,t))==arm.channel)
+                        arm.last_signal=t;
+                }
+                continue;
+            }
             arm.done = true;
-            const bool on = radiating || (arm.memory && t - last_radiating_t_ < tune.Get("scenario.arm_memory_s"));
+            const bool searchChannel=arm.channel=="osa_ak_soc";
+            const double seen=searchChannel?last_search_t_:last_track_t_;
+            const bool on=(searchChannel?search:track) || (arm.memory && t-seen<tune.Get("scenario.arm_memory_s"));
             const RaidAircraft& carrier = m_.aircraft[static_cast<std::size_t>(arm.aircraft)];
             const std::string who = carrier.target_id;
             if (!arm.site.empty()) {
                 auto& group=r.BindExistingBattery(arm.site);
                 auto& eq=group.equipment;
                 const auto last=group.radiated.find(arm.receiver);
-                const bool active=last!=group.radiated.end() &&
-                    last->second+(arm.memory?tune.Get("scenario.arm_memory_s"):0.)>=t;
+                const bool same=group.OnWatch(arm.receiver,t) &&
+                    GroundSignal(eq.parts[arm.receiver].model,group.Tracking(arm.receiver,t))==arm.channel;
+                const bool active=last!=group.radiated.end() && last->second>=0. &&
+                    ((same && last->second>=t) || (arm.memory && t-arm.last_signal<=tune.Get("scenario.arm_memory_s")));
                 const bool hit=active && arm.receiver<eq.parts.size() && eq.parts[arm.receiver].id==arm.source &&
                     Dist2d(group.At(arm.receiver),arm.point)<5. && rng_.Chance(tune.Get("scenario.arm_pk")) && eq.Hit(arm.receiver);
                 if (hit) {
                     killed_sets_.push_back(arm.source);
-                    const auto station=std::find_if(m_.neighbours.begin(),m_.neighbours.end(),[&](const auto& nb){return nb.id==arm.site;});
-                    if (station!=m_.neighbours.end()) {
-                        const double loss=eq.Operational()?station->function/(eq.Working()+1.):station->function;
-                        AddDamage(arm.site,loss);
-                        station->function-=loss;
-                    }
+                    MountLoss(arm.site,eq);
                 }
                 FxArmBurst(r,carrier,hit,&arm);
                 Log(r,who,(hit?"ARM hit ":"ARM missed ")+arm.source);
@@ -286,17 +363,17 @@ public:
             }
             if (!on) {
                 radar_silenced_ = true;
-                FxArmBurst(r, carrier, false);  // wide of where the radar was when it went silent
+                FxArmBurst(r, carrier, false,&arm);  // wide of where the radar was when it went silent
                 Log(r, who, "ARM: the radar went silent, the missile lost it");
                 continue;
             }
             if (rng_.Chance(tune.Get("scenario.arm_pk"))) {
                 radar_killed_ = true;
                 unit_destroyed_ = true;
-                FxArmBurst(r, carrier, true);
+                FxArmBurst(r, carrier, true,&arm);
                 Log(r, who, "ARM: hit the vehicle's radar - our vehicle is out of action");
             } else {
-                FxArmBurst(r, carrier, false);
+                FxArmBurst(r, carrier, false,&arm);
                 Log(r, who, "ARM: missed");
             }
         }
@@ -392,6 +469,7 @@ public:
             if (a.has_release) {
                 a.release_enu = aim;
                 a.aim_enu = aim;
+                a.site_aim.clear();
             }
         }
         return true;
@@ -416,6 +494,17 @@ public:
             Explode(r, *imp, imp->t);
         }
         ReadNeighbourKills(r);
+        // Ending the played session can leave a neighbour's round between
+        // its release and the next guidance tick. Close that visual track
+        // without inventing another casualty after control has ended.
+        if (unit_destroyed_) {
+            for (std::size_t i=0;i<m_.aircraft.size();++i) for (std::size_t j=0;j<m_.neighbours.size();++j) {
+                auto& pending=passes_[i*m_.neighbours.size()+j];
+                if (pending.arrival<0. || m_.neighbours[j].defence.missiles<0) continue;
+                FxSamEnd(r,i,j,false);
+                pending.arrival=-1.;
+            }
+        }
         // Our fighters' kills in the air battle (roadmap B8): written with the regiment, counted apart.
         std::vector<bool> by_fighter(m_.aircraft.size(), false);
         if (const AirFightSession* af = r.AirFight()) {
@@ -488,6 +577,7 @@ public:
             }
             LossRecord l;
             l.flight = a.flight;
+            l.slot = a.index+1;
             l.by = kill_by_[i].empty() ? m_.own_object : kill_by_[i];
             l.fighter = by_fighter[i];
             l.where = state_[i].last_pos;
@@ -564,10 +654,23 @@ public:
         ReadEmArms(r);
         o.damage = damage_;
         o.radars_killed=killed_sets_;
+        o.equipment_disabled=disabled_parts_;
+        o.equipment_minor=minor_parts_;
+        o.equipment_heavy=heavy_parts_;
         o.decoys_hit = decoys_hit_;
         o.destroyed = destroyed_;
         o.missiles_spent = r.Launches();
         o.arms_fired = arms_fired_ + em_arms_fired_;
+        for (std::size_t i=0;i<m_.aircraft.size();++i) {
+            const auto& carrier=m_.aircraft[i];
+            if (!carrier.arms) continue;
+            const auto& used=carrier.em_arms?r.ArmStationsFired(carrier.target_id):state_[i].used;
+            for (int ix:used) {
+                if (ix<0 || ix>=carrier.arms) continue;
+                o.arm_use.push_back({carrier.flight,carrier.index+1,carrier.arm_indices.empty()?ix:carrier.arm_indices[ix],
+                    carrier.arm_stores.empty()?carrier.arm_weapon:carrier.arm_stores[ix].weapon});
+            }
+        }
         if (emitted_s_ > 0.0) o.AddEmission(m_.own_object, emitted_s_);
         if (launch_seen_) o.fired.push_back(m_.own_object);
         o.sightings = sightings_;
@@ -740,6 +843,7 @@ private:
         bool released = false;
         bool seen = false;
         int arms_left = 0;
+        std::vector<int> used;
         double last_arm_t = -1e9;
         Vec3 last_pos;
         Vec3 prev_pos;  // where it was the step before
@@ -749,7 +853,7 @@ private:
         double release_fit = std::numeric_limits<double>::quiet_NaN();  // ln(aim ahead / throw) the step before (Releases)
     };
     struct Pass {
-        std::size_t mount=FireUnit::none;
+        std::size_t mount=FireUnit::none,controller=FireUnit::none;
         double arrival=-1.,next=0.;
     };
     struct NeighbourState {
@@ -762,14 +866,17 @@ private:
     struct Impact {
         double t = 0.0;
         int aircraft = -1;
-        Vec3 where;
+        Vec3 where, direction{};
+        double cep=0.;
+        bool cruise_armed=true;  // drawn once at arrival for both damage and effects
         bool done = false;
         int opp = 0;                 // a dive-bombing pass's (roadmap S4): its pass number, its draws keyed; 0 a release
         OpportunityRun::Fire fire;   // that pass
     };
-    std::vector<std::string> killed_sets_;
+    std::vector<std::string> killed_sets_,disabled_parts_,minor_parts_,heavy_parts_;
     struct Arm {
-        std::string site,source;
+        std::string site,source,channel,fit;
+        double last_signal=-1.e9;
         std::size_t receiver=FireUnit::none;
         Vec3 point;
         double t = 0.0;
@@ -779,6 +886,8 @@ private:
     };
 
     RaidManifest m_;
+    bool watch_bound_=false;
+    std::set<std::string> watch_sites_;
     const AirWarData* d_;
     Rng rng_;
     std::mt19937 fx_rng_;  // the presentation feed's own draws (never rng_: the bridge's chances fall as without it)
@@ -787,7 +896,7 @@ private:
     std::vector<Arm> arms_;
     double last_t_ = 0.0;
     double emitted_s_ = 0.0;
-    double last_radiating_t_ = -1e9;
+    double last_search_t_=-1.e9,last_track_t_=-1.e9;
     bool launch_seen_ = false;
     std::vector<PackageOutcome::LaunchSighting> sightings_;
     std::size_t sightings_taken_ = 0;
@@ -921,17 +1030,16 @@ private:
                 }
                 const auto& pos=state_[i].last_pos;
                 const auto* plane=d_->faction.Aircraft(a.aircraft);
-                const bool seen=!ad.radar || r.ScanBattery(group,a.target_id,pos,plane?plane->rcs_m2:3.,ad.radius_m);
+                const bool visual=gear.LocalGuns();
+                const bool seen=visual?r.VisualGunSight(group.At(gear.NextMount()),pos):
+                    !ad.radar || r.ScanBattery(group,a.target_id,pos,plane?plane->rcs_m2:3.,ad.radius_m);
                 if (ps.arrival>=0.) {
                     if (now<ps.arrival) continue;
-                    const auto rx=gear.Director(ps.mount);
-                    const auto fix=group.picture.find({rx,a.target_id});
-                    const bool held=!ad.radar || !gear.Detailed() || (gear.Operational() &&
-                        fix!=group.picture.end() && now-fix->second.time<=12.);
+                    const bool held=ps.controller==FireUnit::none || group.Holds(ps.controller,a.target_id,now);
                     const auto shot=static_cast<std::uint64_t>(ps.arrival*1000.)+j*1000003ull+i;
                     ps.arrival=-1.;
-                    const auto chance=ad.lethality*nb.function*(gun?.35:.85)*(1.-Clamp01(a.evasion))*
-                        (ad.radar?1.-NeighbourInterference(r,i,nb):1.);
+                    const auto chance=ad.lethality*gear.CrewCondition(nb.function)*(gun?.35:.85)*(1.-Clamp01(a.evasion))*
+                        (ad.radar && !visual?1.-NeighbourInterference(r,i,nb):1.);
                     const bool hit=held && rng_.Chance(Clamp01(chance)) &&
                         (ad.radar || gun || !r.FlaresDecoy(a.target_id,shot));
                     if (!gun) FxSamEnd(r,i,j,hit);
@@ -949,10 +1057,13 @@ private:
                 const double distance=(pos-group.At(mount)).Length();
                 if (distance>ad.radius_m || now<channel_ready_[channel]) continue;
                 ps.mount=mount;
+                ps.controller=ad.radar && !gun?rx:FireUnit::none;
                 const double duration=gun?1.5:std::max(.1,distance/700.);
                 ps.arrival=now+duration;
+                if (ps.controller!=FireUnit::none)
+                    group.support_until[ps.controller]=std::max(group.support_until[ps.controller],ps.arrival);
                 ps.next=channel_ready_[channel]=now+std::max(duration,gun?6.:16.);
-                if (ad.radar) {ns.emitted_s+=duration;group.emissions[channel]+=duration;}
+                if (ad.radar && !visual) {ns.emitted_s+=duration;group.emissions[channel]+=duration;}
                 ns.fired=true;
                 Spend(ns,gear,1);
                 if (gun) FxGunPass(r,i,j,duration);
@@ -994,8 +1105,16 @@ private:
         ns.spent+=before-ns.missiles;
     }
 
-    // The EM ARMs' ends (the runner logs each itself): on our vehicle, the radar is killed and the vehicle out of
-    // action; on a dummy, that dummy is destroyed; a miss means the crew beat it (silent in time, or a decoy).
+    // Use the same condition ledger for direct hits and conventional bursts.
+    void MountLoss(const std::string& id,const FireUnit& eq) {
+        const auto apply=[&](double& condition) {
+            const auto loss=eq.InService()?condition/(eq.Working()+1.):condition;
+            AddDamage(id,loss);
+            condition-=loss;
+        };
+        if (watch_sites_.count(id)) apply(m_.site_rosters.at(id).function);
+        else for (auto& nb:m_.neighbours) if (nb.id==id) apply(nb.function);
+    }
     void ReadEmArms(ScenarioRunner& r) {
         em_arms_fired_ = r.ArmsFired();
         const std::vector<EmSensorLink::ArmResult>& res = r.ArmResults();
@@ -1017,9 +1136,10 @@ private:
                     for (std::size_t k=0;k<gear.parts.size();++k) {
                         const auto& part=gear.parts[k];
                         if (part.role!="telar" || call!=nb.id+"/"+std::to_string(++slot) || part.disabled) continue;
-                        const double loss=nb.function/std::max(1,static_cast<int>(gear.Working()));
+                        const int before=gear.Working();
                         killed_sets_.push_back(part.id);
                         gear.Hit(k);
+                        const double loss=nb.function-gear.AfterLoss(nb.function,before);
                         AddDamage(nb.id,loss);
                         nb.function-=loss;
                         break;
@@ -1032,11 +1152,8 @@ private:
                 if (std::find(killed_sets_.begin(),killed_sets_.end(),id)!=killed_sets_.end()) continue;
                 killed_sets_.push_back(id);
                 const auto parent=id.substr(0,id.find('/'));
-                for (auto& nb:m_.neighbours) if (nb.id==parent) {
-                    const auto& eq=r.LiveBatteries().at(parent).equipment;
-                    const double loss=eq.Operational()?nb.function/(eq.Working()+1.):nb.function;
-                    AddDamage(parent,loss);nb.function-=loss;
-                }
+                const auto live=r.LiveBatteries().find(parent);
+                if (live!=r.LiveBatteries().end()) MountLoss(parent,live->second.equipment);
                 continue;
             }
             if (a.hit && a.hit_what == "unit") {
@@ -1088,7 +1205,7 @@ private:
         for (Impact& imp : impacts_) {
             if (imp.done || imp.t > t) continue;
             imp.done = true;
-            Explode(r, imp, t);
+            Explode(r, imp, imp.t);
             if (unit_destroyed_) return;
         }
     }
@@ -1098,7 +1215,20 @@ private:
     void Explode(ScenarioRunner& r, const Impact& imp, double at_t) {
         const bool burnt = Blast(r, imp, at_t);
         const RaidAircraft& a = m_.aircraft[static_cast<std::size_t>(imp.aircraft)];
-        if (!a.missile) FxImpact(r, a, imp.where, burnt, at_t);
+        if (imp.opp>0 && !imp.fire.bombs) {
+            if (r.FxOn()) {
+                fx::Event end=FxEvent(fx::EventKind::WeaponImpact,at_t);
+                end.position=end.aim=imp.where;
+                end.source=a.target_id;
+                end.world_id=r.TargetWorldId(a.target_id);
+                end.number=imp.fire.pass.rounds;
+                end.weapon=imp.fire.weapon;
+                end.delivery=IsRocketPass(imp.fire)?"gentle_dive":"strafe";
+                end.end=fx::BurstEnd::Ground;
+                end.fire=burnt;
+                r.Fx().Push(end);
+            }
+        } else if (!a.missile) FxImpact(r, a, imp.where, burnt, at_t);
         if (imp.opp > 0) opp_.NoteResult(imp.fire, blast_kills_, blast_what_);  // the pilots' claims from what it did
     }
     int blast_kills_ = 0;
@@ -1122,6 +1252,7 @@ private:
         const double miss = cep * std::sqrt(-std::log(std::max(1e-12, 1.0 - u1)) / std::log(2.0));  // half within the CEP
         Impact imp;
         imp.aircraft = static_cast<int>(f.aircraft);
+        imp.cep=cep;
         imp.opp = n;
         imp.fire = f;
         imp.where = Vec3{f.aim.x + std::cos(6.283185307179586 * u2) * miss, f.aim.y + std::sin(6.283185307179586 * u2) * miss, 0.0};
@@ -1139,6 +1270,35 @@ private:
     }
 
     // What the load hurts; true if it hit something (a vehicle, an object; not a near miss or a dummy).
+    // Keep the runner's firing roster and the played outcome in step. A radar
+    // company can be present in the scenario without being a firing neighbour.
+    template<class Chance>
+    int StrikeSite(ScenarioRunner& r,ObjectState& site,const Vec3& at,double radius,double effect,
+                   Chance&& chance,const std::string& source,double when,const SurfacePattern& pattern) {
+        auto station=std::find_if(m_.neighbours.begin(),m_.neighbours.end(),[&](const auto& n){return n.id==site.id;});
+        auto& condition=station==m_.neighbours.end()?site.function:station->function;
+        const bool separate=r.NeighbourFights(site.id);
+        auto& roster=watch_sites_.count(site.id)?r.BindExistingBattery(site.id).equipment:
+            station==m_.neighbours.end()?site.equipment:separate?station->equipment:
+            r.BindBattery(site.id,site.pos,station->equipment).equipment;
+        const int working=roster.Working();
+        const auto losses=SiteBurst(roster,site.pos,at,radius,effect*site.LossShare(),chance,&pattern);
+        if (losses.empty()) return 0;
+        const double after=roster.AfterLoss(condition,working);
+        if (condition>after) AddDamage(site.id,condition-after);
+        condition=after;
+        if (separate) r.SetRoster(site.id,roster,false);
+        for (const auto& id:losses) {
+            disabled_parts_.push_back(id);
+            for (const auto& part:roster.parts) if (part.id==id) {
+                if (part.repair.grade==RepairGrade::Minor) minor_parts_.push_back(id);
+                if (part.repair.grade==RepairGrade::Heavy) heavy_parts_.push_back(id);
+            }
+            Log(r,source,"Disabled "+id,when);
+        }
+        return static_cast<int>(losses.size());
+    }
+
     bool Blast(ScenarioRunner& r, const Impact& imp, double at_t) {
         const TuningTable& tune = d_->tuning;
         const RaidAircraft& a = m_.aircraft[static_cast<std::size_t>(imp.aircraft)];
@@ -1151,186 +1311,130 @@ private:
         };
         blast_kills_ = 0;
         blast_what_.clear();
-        const double lethal = tune.Get("scenario.bomb_lethal_m") * (a.helicopter ? 0.6 : 1.0);
-        const double pk = (a.helicopter ? tune.Get("scenario.rocket_pk_vehicle") : tune.Get("scenario.bomb_pk_vehicle")) *
-                          std::min(1.5, std::max(0.2, a.strike_power * 2.0));
-        r.FieldImpact(imp.where,lethal);
-        if (imp.opp <= 0 || imp.fire.contact < 0) delivered_ = true;
-        bool hit = false;
-        bool burnt = false;
-        // Our vehicle.
-        if (Dist2d(imp.where, m_.own_enu) < lethal) {
-            hit = true;
-            if (chance(pk*r.VehicleLossShare(m_.own_enu))) {
-                ++blast_kills_;
-                blast_what_ = m_.own_object;
-                unit_destroyed_ = true;
-                AddDamage(m_.own_object, 0.25);
-                Log(r, a.target_id, "bombs: our vehicle is hit and out of action", at_t);
-                hit_something_ = true;
-                return true;
-            }
-            Log(r, a.target_id, "bombs: near miss on our vehicle", at_t);
+        const bool pass=imp.opp>0 && !imp.fire.bombs;
+        const auto& id=a.missile?a.aircraft:imp.opp>0?imp.fire.weapon:a.weapon;
+        const auto* store=d_->Weapon(id);
+        const auto* type=d_->faction.Aircraft(a.aircraft);
+        // Hand-authored scenarios can still have an untyped load.
+        WeaponDef fallback;
+        if (!store) {
+            fallback.footprint_m=tune.Get("scenario.bomb_lethal_m")*(a.helicopter?.6:1.);
+            fallback.reliability=1.;
+            for (auto& effect:fallback.effect)
+                effect=tune.Get(a.helicopter?"scenario.rocket_pk_vehicle":"scenario.bomb_pk_vehicle");
+            if (pass) fallback.pass=imp.fire.pass;
         }
-        // The battery's other vehicles: each one lost costs the battery a quarter of its strength.
-        for (const auto& v : m_.battery) {
-            if (Dist2d(imp.where, v.second) < lethal && chance(pk*r.VehicleLossShare(v.second))) {
-                hit = true;
-                ++blast_kills_;
-                if (blast_what_.empty()) blast_what_ = v.first;
-                hit_something_ = true;
-                burnt = true;
-                AddDamage(m_.own_object, v.first == "PU-12" ? 0.15 : 0.2);
-                Log(r, a.target_id, "bombs: vehicle " + v.first + " of the battery is hit", at_t);
-                r.StrikeBatteryVehicle(v.first, a.target_id, a.helicopter ? "rockets" : "bombs");  // 21.6: out of action in the session
-            }
-        }
-        // Dummies.
-        for (const auto& dm : m_.dummies) {
-            if (Dist2d(imp.where, dm.second) < tune.Get("strike.decoy_area_m") * 0.4) {
-                hit = true;
-                if (std::find(decoys_hit_.begin(), decoys_hit_.end(), dm.first) == decoys_hit_.end()) {
-                    decoys_hit_.push_back(dm.first);
-                    destroyed_.push_back(dm.first);
-                    Log(r, a.target_id, "bombs: a dummy position is destroyed", at_t);
+        const auto& weapon=store?*store:fallback;
+        const SurfacePattern pattern{weapon,tune,imp.direction,pass,imp.fire.under_fire,m_.night && (!type || !type->night)};
+        if (!imp.opp || imp.fire.contact<0) delivered_=true;
+        const auto note=[&](const std::string& what,int count=1) {
+            if (blast_what_.empty()) blast_what_=what;
+            blast_kills_+=count;
+            hit_something_=true;
+        };
+        const std::string label=pass?(IsRocketPass(imp.fire)?"rockets":"guns"):a.missile?"warhead":"bombs";
+        // One visual release per load. The strikes and fuze checks are per
+        // store. A strafe or rocket salvo is already a whole pass.
+        const int count=pass || a.missile || !store?1:std::max(1,a.weapons);
+        for (int n=0;n<count;++n) {
+            Vec3 where=imp.where;
+            if (n && imp.cep>0.) {
+                if (!imp.opp) where=SiteFall(a.aim_enu,imp.cep,rng_);
+                else {
+                    const auto u=[&](int key){return OppDraw(opp_seed_,imp.fire.aircraft,imp.opp,key,n);};
+                    const double miss=imp.cep*std::sqrt(-std::log(std::max(1e-12,1.-u(42)))/std::log(2.));
+                    const double angle=6.283185307179586*u(43);
+                    where=imp.fire.aim+Vec3{miss*std::cos(angle),miss*std::sin(angle),0.};
                 }
             }
-        }
-        for (const auto& item : r.LineGround()) {
-            if (!item.active || Dist2d(item.at,imp.where)>lethal) continue;
-            // FieldImpact has already queued the actual roster/cargo loss.
-            if (blast_what_.empty()) blast_what_=item.owner;
-            ++blast_kills_;
-            hit=hit_something_=burnt=true;
-        }
-        // Other objects (a bridge, a depot) inside the scenario.
-        for (const auto& ob : m_.objects) {
-            if (Dist2d(imp.where, ob.second) > tune.Get("strike.stale_miss_m") * 0.5) continue;
-            const TheatreObject* def = d_->theatre.Find(ob.first);
-            const double hard = def != nullptr ? def->hardness : 0.5;
-            if (chance(tune.Get("strike.hit_chance"))) {
-                ++blast_kills_;
-                if (blast_what_.empty()) blast_what_ = ob.first;
-                const double x = a.strike_power * (1.0 - 0.7 * hard);
-                AddDamage(ob.first, x);
-                hit = true;
-                hit_something_ = true;
-                burnt = true;
-                Log(r, a.target_id, "bombs: " + (def != nullptr ? def->name : ob.first) + " hit", at_t);
+            if (a.missile?!imp.cruise_armed:!chance(WeaponReliability(weapon,imp.opp?Delivery::Dive:a.delivery))) {
+                Log(r,a.target_id,label+": "+id+" dud",at_t);
+                continue;
+            }
+            const auto hits=[&](const Vec3& at,TargetClass cls,double exposure=1.,bool moving=false) {
+                const double p=pattern.ChanceAt(cls,pattern.Separation(where,at),moving)*exposure;
+                return p>0. && chance(Clamp01(p));
+            };
+            // Crew shock is separate from the per-vehicle traffic rolls.
+            r.FieldImpact(where,pattern.Radius(TargetClass::Soft),false);
+            if (!unit_destroyed_ && hits(m_.own_enu,TargetClass::Light,r.VehicleLossShare(m_.own_enu))) {
+                unit_destroyed_=true;
+                AddDamage(m_.own_object,.25);
+                note(m_.own_object);
+                Log(r,a.target_id,label+": our vehicle is hit and out of action",at_t);
+            }
+            for (const auto& v:m_.battery) {
+                if (!hits(v.second,TargetClass::Light,r.VehicleLossShare(v.second)) ||
+                    !r.StrikeBatteryVehicle(v.first,a.target_id,id)) continue;
+                note(v.first);
+                AddDamage(m_.own_object,v.first=="PU-12"?.15:.2);
+                Log(r,a.target_id,label+": vehicle "+v.first+" of the battery is hit",at_t);
+            }
+            for (const auto& dm:m_.dummies) {
+                if (std::find(decoys_hit_.begin(),decoys_hit_.end(),dm.first)!=decoys_hit_.end() ||
+                    !hits(dm.second,TargetClass::Soft)) continue;
+                decoys_hit_.push_back(dm.first);
+                destroyed_.push_back(dm.first);
+                Log(r,a.target_id,label+": a dummy position is destroyed",at_t);
+            }
+            for (const auto& item:r.LineGround()) {
+                if (!item.active || !hits(item.at,TargetClass::Soft,1.,item.moving)) continue;
+                r.FieldImpact(item.at,1.);
+                note(item.owner);
+            }
+            if (const auto* roads=r.Nav()) {
+                std::vector<std::string> struck;
+                for (const auto& mv:roads->GetMovers().All()) {
+                    if (mv.state==nav::MoverState::Waiting || mv.state==nav::MoverState::BrokenDown || mv.route.path.empty() ||
+                        (mv.state==nav::MoverState::Arrived && !mv.IsHull()) || (mv.ground_war && !mv.AirTarget())) continue;
+                    const auto point=nav::PointAlong(mv.route,mv.IsHull()?nav::DisplayArc(mv):mv.arc_m);
+                    const auto cls=mv.kind=="combat_vehicle"?TargetClass::Armour:TargetClass::Soft;
+                    if (hits({point.east_m,point.north_m,0.},cls,1.,mv.state==nav::MoverState::Moving)) struck.push_back(mv.id);
+                }
+                for (const auto& mover:struck) if (r.StrikeMover(mover,a.target_id)) note("mover:"+mover);
+            }
+            for (auto& entry:m_.site_rosters) {
+                auto& site=entry.second;
+                if (Dist2d(where,site.pos)>pattern.Radius(TargetClass::Soft)+2000.) continue;
+                const int losses=StrikeSite(r,site,where,weapon.footprint_m,1.,chance,a.target_id,at_t,pattern);
+                if (losses) note(site.id,losses);
+            }
+            for (const auto& ob:m_.objects) {
+                if (m_.site_rosters.count(ob.first)) continue;
+                const auto* def=d_->theatre.Find(ob.first);
+                const auto profile=def?d_->TargetOf(*def):TargetProfileDef{};
+                if (!hits(ob.second,profile.target_class)) continue;
+                note(ob.first);
+                AddDamage(ob.first,1./std::max(1,profile.aim_points));
+                Log(r,a.target_id,label+": "+(def?def->name:ob.first)+" hit",at_t);
             }
         }
-        if (!hit) Log(r, a.target_id, "bombs fall on empty ground", at_t);
-        return burnt;
+        if (!blast_kills_) Log(r,a.target_id,label+": no effective hit",at_t);
+        return blast_kills_>0;
     }
 
-    // ---- Passes (roadmap B6). A pass that opened fire: on his run the pilot lines up on what is really there within
-    // opportunity.find_m of where he believed it (the nearest of our vehicle, the battery's vehicles, a dummy, an object,
-    // a mover on the roads); nothing there, it hits nothing. One keyed draw against the weapon's per_pass for its class
-    // (attack_pass.hpp GunPassEffect: moving, under fire, by eye at night). Its first planned pass is its load's release.
+    // A burst is committed at release. Resolve against positions at arrival.
     void PassFired(ScenarioRunner& r, const OpportunityRun::Fire& f) {
         if (f.bombs) {
             BombsFired(r, f);
             return;
         }
-        const TuningTable& tune = d_->tuning;
-        const RaidAircraft& a = m_.aircraft[f.aircraft];
-        AircraftState& s = state_[f.aircraft];
+        const auto& a=m_.aircraft[f.aircraft];
+        auto& s=state_[f.aircraft];
         if (f.first_planned && !s.released) {
-            s.released = true;
+            s.released=true;
             r.NoteReleased(a.target_id);
         }
-        if (f.contact < 0) delivered_ = true;
-        const int n = ++pass_fires_;
-        // What is really near the aim.
-        std::string what;
-        int kind = -1;  // 0 our vehicle, 1 a battery vehicle, 2 a dummy, 3 an object, 4 a mover, 5 airfield traffic
-        TargetClass cls = TargetClass::Light;
-        bool moving = false;
-        double best = tune.Get("opportunity.find_m");
-        double exposure=1.;
-        const auto consider = [&](const Vec3& at, const std::string& id, int k, TargetClass c, bool mv) {
-            const double dist = Dist2d(at, f.aim);
-            if (dist >= best) return;
-            best = dist;
-            what = id;
-            kind = k;
-            exposure=k<=1 && !mv ? r.VehicleLossShare(at) : 1.;
-            cls = c;
-            moving = mv;
-        };
-        consider(m_.own_enu, m_.own_object, 0, TargetClass::Light, false);
-        for (const auto& v : m_.battery) consider(v.second, v.first, 1, TargetClass::Light, false);
-        for (const auto& dm : m_.dummies) consider(dm.second, dm.first, 2, TargetClass::Light, false);
-        for (const auto& ob : m_.objects) {
-            const TheatreObject* def = d_->theatre.Find(ob.first);
-            consider(ob.second, ob.first, 3, def != nullptr && def->hardness > 0.6 ? TargetClass::Hard : TargetClass::Light, false);
-        }
-        if (const nav::SessionNav* nav = r.Nav()) {
-            for (const nav::Mover& mv : nav->GetMovers().All()) {
-                if (mv.state==nav::MoverState::Waiting || mv.state==nav::MoverState::BrokenDown || mv.route.path.empty() ||
-                    (mv.state==nav::MoverState::Arrived && !mv.IsHull()) || (mv.ground_war && !mv.AirTarget())) continue;
-                const MapPoint p=nav::PointAlong(mv.route,mv.IsHull()?nav::DisplayArc(mv):mv.arc_m);
-                const auto armour=mv.kind=="combat_vehicle"?TargetClass::Armour:TargetClass::Soft;
-                consider(Vec3{p.east_m, p.north_m, 0.0}, "mover:" + mv.id, 4, armour, mv.state == nav::MoverState::Moving);
-            }
-        }
-        const AircraftType* type = d_->faction.Aircraft(a.aircraft);
-        Vec3 line_hit;
-        for (const auto& item : r.LineGround()) if (item.active && Dist2d(item.at,f.aim)<best) {
-            consider(item.at,item.owner,5,TargetClass::Soft,item.moving);
-            line_hit=item.at;
-        }
-        const bool night_eye = m_.night && (type == nullptr || !type->night);
-        const PassEffect eff = GunPassEffect(f.pass, cls, moving, f.under_fire, night_eye, tune);
-        const double u = OppDraw(opp_seed_, f.aircraft, static_cast<std::uint64_t>(n), 40, 0);
-        const bool hit = kind >= 0 && u < eff.kill*exposure;
-        if (hit && kind==5) r.FieldImpact(line_hit,1.);
-        else if (hit) r.FieldImpact(f.aim,tune.Get("scenario.bomb_lethal_m")*.5);
-        const bool burnt = hit && OppDraw(opp_seed_, f.aircraft, static_cast<std::uint64_t>(n), 41, 0) < eff.catastrophic;
-        const std::string how = IsRocketPass(f) ? "rocket pass" : "gun run";
-        int kills = 0;
-        if (kind < 0) {
-            Log(r, a.target_id, how + ": nothing there");
-        } else if (!hit) {
-            Log(r, a.target_id, how + ": misses " + (kind == 0 ? std::string("our vehicle") : what));
-        } else {
-            kills = 1;
-            hit_something_ = true;
-            switch (kind) {
-                case 0:
-                    unit_destroyed_ = true;
-                    AddDamage(m_.own_object, 0.25);
-                    Log(r, a.target_id, how + ": our vehicle is hit and out of action");
-                    break;
-                case 1:
-                    AddDamage(m_.own_object, what == "PU-12" ? 0.15 : 0.2);
-                    Log(r, a.target_id, how + ": vehicle " + what + " of the battery is hit");
-                    r.StrikeBatteryVehicle(what, a.target_id, how);  // 21.6: out of action in the session
-                    break;
-                case 2:
-                    if (std::find(decoys_hit_.begin(), decoys_hit_.end(), what) == decoys_hit_.end()) {
-                        decoys_hit_.push_back(what);
-                        destroyed_.push_back(what);
-                    }
-                    Log(r, a.target_id, how + ": a dummy position is wrecked");
-                    break;
-                case 3: {
-                    const TheatreObject* def = d_->theatre.Find(what);
-                    AddDamage(what, 0.3 * a.strike_power * (1.0 - 0.7 * (def != nullptr ? def->hardness : 0.5)));
-                    Log(r, a.target_id, how + ": " + (def != nullptr ? def->name : what) + " hit");
-                    break;
-                }
-                case 5:
-                    Log(r,a.target_id,how+": airfield traffic hit");
-                    break;
-                default:
-                    r.StrikeMover(what.substr(6), a.target_id);
-                    Log(r, a.target_id, how + ": " + what.substr(6) + " put out of action on the road");
-                    break;
-            }
-        }
-        opp_.NoteResult(f, kills, what);
-        FxPass(r, a, f, burnt || (hit && kind != 2));
+        if (f.contact<0) delivered_=true;
+        Impact imp;
+        imp.opp=++pass_fires_;
+        imp.aircraft=static_cast<int>(f.aircraft);
+        imp.fire=f;
+        imp.where=f.aim;
+        imp.direction=f.aim-r.TargetPosition(a.target_id);
+        imp.t=r.Time()+imp.direction.Length()/(IsRocketPass(f)?kFxRocketMps:kFxRoundMps);
+        impacts_.push_back(imp);
+        FxPass(r,a,f);
     }
     // Rockets (a salvo of a few) or a gun (a burst of many rounds).
     bool IsRocketPass(const OpportunityRun::Fire& f) const {
@@ -1373,7 +1477,7 @@ private:
     }
 
     // A pass in the feed: its burst or salvo leaving the aircraft, and landing at the aim.
-    void FxPass(ScenarioRunner& r, const RaidAircraft& a, const OpportunityRun::Fire& f, bool burnt) {
+    void FxPass(ScenarioRunner& r, const RaidAircraft& a, const OpportunityRun::Fire& f) {
         if (!r.FxOn()) return;
         const Vec3 pos = r.TargetPosition(a.target_id);
         const Vec3 vel = r.TargetVelocity(a.target_id);
@@ -1390,16 +1494,6 @@ private:
         e.weapon = f.weapon;
         e.delivery = rockets ? "gentle_dive" : "strafe";
         r.Fx().Push(e);
-        fx::Event i = FxEvent(fx::EventKind::WeaponImpact, arrive);
-        i.position = i.aim = f.aim;
-        i.source = a.target_id;
-        i.world_id = e.world_id;
-        i.number = f.pass.rounds;
-        i.weapon = f.weapon;
-        i.delivery = e.delivery;
-        i.end = fx::BurstEnd::Ground;
-        i.fire = burnt;
-        r.Fx().Push(i);
     }
     static constexpr double kFxRoundMps = 1000.0;   // sam3d: a cannon round's mean speed to the aim
     static constexpr double kFxRocketMps = 600.0;   // sam3d: a rocket's
@@ -1448,7 +1542,7 @@ private:
         return r.GroundEnu(at.x + std::cos(ang) * d, at.y + std::sin(ang) * d);
     }
 
-    void FxCruiseImpact(ScenarioRunner& r, const RaidAircraft& a, const Vec3& pos, const Vec3& where) {
+    void FxCruiseImpact(ScenarioRunner& r, const RaidAircraft& a, const Vec3& pos, const Vec3& where, bool armed) {
         if (!r.FxOn()) return;
         fx::Event e = FxEvent(fx::EventKind::CruiseImpact, r.Time());
         e.position = pos;
@@ -1459,7 +1553,7 @@ private:
         e.world_id = r.TargetWorldId(a.target_id);
         e.number = 1;
         e.weapon = a.aircraft;
-        e.fire = true;
+        e.fire = armed;
         r.Fx().Push(e);
     }
 
@@ -1510,18 +1604,18 @@ private:
         e.target=arm.site.empty()?m_.own_object:arm.source;
         e.world_id = r.TargetWorldId(a.target_id);
         e.number = 1;
-        e.weapon = a.arm_weapon;
+        e.weapon = arm.fit.empty()?a.arm_weapon:arm.fit;
         r.Fx().Push(e);
     }
     void FxArmBurst(ScenarioRunner& r, const RaidAircraft& a, bool hit,const Arm* arm=nullptr) {
         if (!r.FxOn()) return;
         fx::Event e = FxEvent(fx::EventKind::ArmBurst, r.Time());
-        e.position=e.aim=hit?(arm?arm->point:FxRadar(r)):FxWide(r,arm?arm->point:r.UnitPosition(),kFxArmWideMinM,kFxArmWideMaxM);
+        e.position=e.aim=hit?(arm && !arm->site.empty()?arm->point:FxRadar(r)):FxWide(r,arm && !arm->site.empty()?arm->point:r.UnitPosition(),kFxArmWideMinM,kFxArmWideMaxM);
         e.end = hit ? fx::BurstEnd::Hit : fx::BurstEnd::Ground;
         e.source = a.target_id;
-        e.target=arm?arm->source:m_.own_object;
+        e.target=arm && !arm->site.empty()?arm->source:m_.own_object;
         e.number = 1;
-        e.weapon = a.arm_weapon;
+        e.weapon = arm && !arm->fit.empty()?arm->fit:a.arm_weapon;
         r.Fx().Push(e);
     }
 

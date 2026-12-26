@@ -487,6 +487,7 @@ private:
         if (t.function <= 0.0) return;  // nobody left to take it
         const double brought = l.delivery * function;
         if (l.column == ObjectKind::Column) {
+            if (d.theatre.objects[static_cast<std::size_t>(to)].kind!=ObjectKind::Troops) return;
             const double room = std::max(0.0, 1.0 - t.function);
             t.function += std::min(room, brought);
             ledger_.strength += std::min(room, brought);

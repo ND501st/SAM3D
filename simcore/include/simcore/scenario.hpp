@@ -86,6 +86,10 @@ struct ScenarioCrew {
 // (its intelligence: "aim", by default the unit's position, a pre-briefed launch) within the launch range. Each ARM is
 // set to the signal heard. After its last one it turns away from the radar (the ARM sign: voenizdat_osa_1991 p262).
 struct ArmCarrierDef {
+    struct Store {std::string weapon;double maximum,minimum;};
+    std::vector<Store> stores;
+    std::string cue_weapon;
+    const std::string& Cue() const {return cue_weapon.empty()?weapon:cue_weapon;}
     std::string weapon;           // the EM library's ARM id
     int count = 0;
     double launch_range_m = 0.0;  // 0: the weapon's max_range_m
@@ -1446,7 +1450,7 @@ private:
         ArmCarrierDef& d = tg.arms;
         double launch_km = 0.0, min_km = -1.0;
         d.count = 1;
-        if (!Keys(*a, p, {"weapon", "count", "launch_range_km", "min_range_km", "interval_s", "aim", "turn_away", "notes"}) ||
+        if (!Keys(*a, p, {"weapon", "count", "stores", "launch_range_km", "min_range_km", "interval_s", "aim", "turn_away", "notes"}) ||
             !RequireString(*a, p, "weapon", d.weapon) || !OptionalInt(*a, p, "count", d.count) ||
             !OptionalNumber(*a, p, "launch_range_km", launch_km) || !OptionalNumber(*a, p, "min_range_km", min_km) ||
             !OptionalNumber(*a, p, "interval_s", d.interval_s) || !OptionalBool(*a, p, "turn_away", d.turn_away)) {
@@ -1462,6 +1466,23 @@ private:
         d.launch_range_m = launch_km > 0.0 ? launch_km * 1000.0 : def.max_range_m;
         d.min_range_m = min_km >= 0.0 ? min_km * 1000.0 : def.min_range_m;
         if (d.min_range_m >= d.launch_range_m) return Fail(Join(p, "min_range_km"), "must be below the launch range");
+        if (a->Find("stores")) {
+            const auto* list=OptionalArray(*a,p,"stores");
+            if (!list || list->items.size()!=static_cast<std::size_t>(d.count) || d.count>8)
+                return Fail(p,"expected one store per occupied station (up to eight)");
+            for (const auto& row:list->items) {
+                ArmCarrierDef::Store store{};
+                if (!Keys(row,p,{"weapon","maximum_m","minimum_m"}) || !RequireString(row,p,"weapon",store.weapon) ||
+                    !OptionalNumber(row,p,"maximum_m",store.maximum) || !OptionalNumber(row,p,"minimum_m",store.minimum)) return false;
+                const int ix=out.em.library.Arm(store.weapon);
+                if (ix<0 || store.minimum<0. || store.maximum<=store.minimum) return Fail(p,"invalid ARM station");
+                const auto& item=out.em.library.arms[static_cast<std::size_t>(ix)];
+                if (store.minimum<item.min_range_m || store.maximum>item.max_range_m+.01) return Fail(p,"ARM station outside profile");
+                if (!item.cue_receiver.empty()) d.cue_weapon=store.weapon;
+                d.stores.push_back(store);
+            }
+            if (d.weapon!=d.stores.front().weapon) return Fail(p,"first station must match the lead store");
+        }
         if (const json::Value* aim = a->Find("aim")) {
             if (!LoadPosition(*aim, Join(p, "aim"), frame_, d.aim)) return false;
             d.has_aim = true;

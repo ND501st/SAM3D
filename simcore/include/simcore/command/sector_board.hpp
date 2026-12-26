@@ -46,6 +46,13 @@ struct SectorReport {
     bool friendly=false;
     Vec3 estimated_velocity{};
     double confidence=0.;
+    double height_observed_h=-1.;  // Independent of horizontal observation time.
+    static constexpr double height_lifetime_h=40./3600.;
+    void AgeHeight(double h) {
+        if (height_observed_h>=0. && h+1.e-10>=height_observed_h+height_lifetime_h) {
+            height_source.clear();pos.z=0.;height_observed_h=-1.;
+        }
+    }
     void UpdateMotion(const SectorReport& old) {
         const double dt=(observed-old.observed)*3600.;
         if (dt<9.999 || dt>120.001 || raid!=old.raid || subject!=old.subject) return;
@@ -209,6 +216,7 @@ public:
     template<class Available,class Received>
     void Step(double h,Available available,Received received) {
         // A controller can pass on only the picture from the previous update.
+        for (auto& item:board_) item.second.AgeHeight(h);
         guidance_=board_;
         for (auto it=guidance_.begin();it!=guidance_.end();) {
             if (!available(it->second.receiver) || h-it->second.due>90./3600.) it=guidance_.erase(it);
@@ -226,6 +234,7 @@ public:
             const auto prior=fixes_.find(key);
             if (prior!=fixes_.end()) r.UpdateMotion(prior->second);
             if (prior==fixes_.end() || (r.observed-prior->second.observed)*3600.>=9.999) fixes_[key]=r;
+            r.AgeHeight(h);
             latest_[r.raid]=r.observed;
             board_[r.raid]=r;
             received(r);

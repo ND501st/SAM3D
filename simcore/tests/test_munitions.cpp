@@ -139,8 +139,9 @@ SC_TEST("munitions: the file loads and every weapon, system, model and alias res
     // Our missile under its short name, and the EM library's anti-radiation missiles.
     SC_EXPECT(lib.Resolve("9m33") != nullptr && lib.Resolve("9m33")->id == "9m33m2");
     SC_EXPECT(lib.Resolve("9m33m3") != nullptr);
-    const char* const arms[][2] = {{"agm45_class_shrike", "agm45"}, {"agm88a_class_harm", "agm88a"}, {"agm78b_class_standard_arm", "agm78b"},
-                                   {"kh58_class", "kh58"}, {"kh25mp", "kh25mp"}};
+    const char* const arms[][2] = {{"agm45_class_shrike", "agm45"}, {"agm45_class_7", "agm45"}, {"agm45_class_ef", "agm45"}, {"agm45_class_g", "agm45"}, {"agm45_class_i", "agm45"}, {"agm88a_class_harm", "agm88a"}, {"agm78b_class_standard_arm", "agm78b"},
+                                   {"agm88a_class_legacy", "agm88a"}, {"kh58_class", "kh58"}, {"kh58_class_low", "kh58"},
+                                   {"kh58_class_high", "kh58"}, {"kh25mp", "kh25mp"}};
     for (const auto& a : arms) {
         const MunitionSpec* m = lib.Resolve(a[0]);
         SC_EXPECT(m != nullptr && m->id == a[1] && m->kind == "arm");
