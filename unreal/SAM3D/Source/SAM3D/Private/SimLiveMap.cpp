@@ -421,7 +421,7 @@ void FSimLiveMap::Collect(USimWorldSubsystem& Sim)
 				{
 					const Vec3 Point=Track.At(Hour-Ground->Now());
 					if (!Track.count && Point.HorizontalLength()<.01) return;
-					const Vec3 Velocity=Track.Velocity();
+					const Vec3 Velocity=Track.VelocityAt(Hour-Ground->Now());
 					Add(Key,TextOf(Name),Detail,EKind::Formation,Friend,MoveFrame(Theatre,Local,Point),
 						FMath::RadiansToDegrees(std::atan2(Velocity.x,Velocity.y)),Velocity.HorizontalLength());
 				};
@@ -460,10 +460,10 @@ void FSimLiveMap::Collect(USimWorldSubsystem& Sim)
 						if (Delta.x*Delta.x+Delta.y*Delta.y>Radius*Radius && (Selected.IsEmpty() || Selected!=TextOf(Vehicle.id))) continue;
 						const FString Id=TextOf(Vehicle.id);
 						if (LocalHulls.Contains(Id)) continue;
-						const Vec3 Dir=Vehicle.moving?Vehicle.leg_end-Vehicle.pos:Vehicle.facing;
+						const Vec3 Dir=Vehicle.moving?Ground->VehicleVelocity(Vehicle,Hour):Vehicle.facing;
 						Add(Id,TextOf(Vehicle.type),TextOf(Vehicle.Status())+TEXT(" | ")+TextOf(Vehicle.owner),
 							EKind::Ground,!Vehicle.enemy,MoveFrame(Theatre,Local,Point),
-							FMath::RadiansToDegrees(std::atan2(Dir.x,Dir.y)),Vehicle.moving?Dir.HorizontalLength()/3600.:0.);
+							FMath::RadiansToDegrees(std::atan2(Dir.x,Dir.y)),Vehicle.moving?Dir.HorizontalLength():0.);
 					}
 				}
 			}

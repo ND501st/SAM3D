@@ -607,6 +607,7 @@ SC_TEST("ground manoeuvre: an air campaign restored mid-leg retains orders and o
     if (!a->Ground() || !b->Ground()) {SC_EXPECT(false);return;}
     SC_EXPECT(a->Ground()->Manoeuvre() && b->Ground()->Manoeuvre());
     SC_EXPECT(a->Ground()->FactionFrontages() && b->Ground()->FactionFrontages());
+    SC_EXPECT(a->Ground()->TerrainMovement() && b->Ground()->TerrainMovement());
     const auto same=[&] {
         const auto& g=*a->Ground();
         const auto& restored=*b->Ground();
@@ -781,25 +782,28 @@ SC_TEST("ground manoeuvre: faction frontages persist across commitment, raids an
     }
 }
 
-SC_TEST("ground manoeuvre: pre-frontage saves retain every vehicle position") {
+// Restore the deployment model that produced the original positions.
+static void ReplayDeployment(bool frontages) {
     AirWarData d;
     std::string error;
     const char* map="air_war/theatre_pannonia_nation.json";
     const char* faction="air_war/faction_warsaw_pact.json";
     SC_EXPECT(LoadAirWarData(kData,map,faction,d,&error));
     d.tuning.values["ground.mode"]=1.;
-    d.ground_frontages=false;
+    d.ground_frontages=frontages;
+    d.ground_paths=false;
     auto previous=std::make_unique<AirCampaign>();
     SC_EXPECT(previous->Init(d,6,&error));
     RunTo(*previous,1.5);
     auto snapshot=SaveCampaignJson(*previous,map,faction);
-    const auto key=snapshot.find("\"ground_frontages\"");
+    const auto key=snapshot.find(frontages?"\"ground_paths\"":"\"ground_frontages\"");
     const auto next=snapshot.find(',',key);
     SC_EXPECT(next!=std::string::npos);
     if (next!=std::string::npos) snapshot.erase(key,next-key+1);
     auto restored=std::make_unique<AirCampaign>();
     SC_EXPECT(LoadCampaignJson(snapshot,kData,*restored,&error));
-    SC_EXPECT(restored->Ground() && restored->Ground()->Manoeuvre() && !restored->Ground()->FactionFrontages());
+    SC_EXPECT(restored->Ground() && restored->Ground()->Manoeuvre() &&
+              restored->Ground()->FactionFrontages()==frontages && !restored->Ground()->TerrainMovement());
     SC_EXPECT(JournalHash(*previous)==JournalHash(*restored));
     if (previous->Ground() && restored->Ground()) {
         const auto& expected=previous->Ground()->MotorPool();
@@ -815,4 +819,171 @@ SC_TEST("ground manoeuvre: pre-frontage saves retain every vehicle position") {
             }
         }
     }
+}
+
+SC_TEST("ground manoeuvre: pre-frontage saves retain every vehicle position") {
+    ReplayDeployment(false);
+}
+
+SC_TEST("ground terrain: a pre-routing save retains the original straight legs") {
+    ReplayDeployment(true);
+}
+
+SC_TEST("ground terrain: bends, real bridge decks, damaged crossings and separated banks") {
+    CountryDef country;
+    auto& ground=country.ground;
+    ground.west_m=ground.south_m=-8000.;
+    ground.east_m=ground.north_m=8000.;
+    const auto line=[](const char* id,std::vector<MapPoint> pts) {
+        MapLineDef r;
+        r.id=id;r.points=std::move(pts);r.width_m=80.;r.line_class="main";
+        return r;
+    };
+    ground.rivers.push_back(line("water",{{0.,-10000.},{0.,10000.}}));
+    ground.roads.push_back(line("north",{{-6000.,0.},{-3000.,1200.},{3000.,1200.},{6000.,0.}}));
+    ground.roads.push_back(line("south",{{-6000.,0.},{-3000.,-3500.},{3000.,-3500.},{6000.,0.}}));
+    MapPolygonDef forest;
+    forest.points={{-7100.,100.},{-6800.,100.},{-6800.,700.},{-7100.,700.}};
+    ground.forests.push_back(forest);
+    CountrySettlementDef town;
+    town.centre={7000.,300.};town.radius_m=300.;
+    country.settlements.push_back(town);
+    MapLakeDef lake;
+    lake.points={{1300.,5200.},{3300.,5200.},{3300.,6700.},{1300.,6700.}};
+    ground.lakes.push_back(lake);
+    const auto roads=nav::RoadGraph::ForCountry(country);
+    const MarchTerrain map(country,roads);
+    nav::Mobility column;
+    column.cross_country_mps=2.;column.road_mps={6.,6.,6.};column.night_factor=.7;
+    const Vec3 start{-6000.,0.,0.},end{6000.,0.,0.};
+    SC_EXPECT(map.At({-7000.,300.,0.})==Shelter::Woods);
+    SC_EXPECT(map.At({7000.,300.,0.})==Shelter::Town);
+    SC_EXPECT(!map.Dry({1000.,6000.,0.},{4000.,6000.,0.}));
+    SC_EXPECT(!map.Dry(start,end));
+    SC_EXPECT(!map.Dry(start,{-30.,0.,0.}));
+    SC_EXPECT(map.Dry(start,{-45.,0.,0.}));
+    nav::Overlay known;
+    const auto march=[&](bool night) {
+        MarchTerrain::Routes cache;
+        return map.Plan(start,end,roads,column,known,night,cache);
+    };
+    const auto route=march(false);
+    SC_EXPECT(!route.blocked && route.steps.size()>3 && route.hours<march(true).hours);
+    const auto bridge=[&](const MarchTerrain::Path& path) {
+        std::string name;
+        Vec3 prior=start;
+        for (const auto& step:path.steps) {
+            if (step.crossing>=0) {
+                SC_EXPECT(step.road && name.empty());
+                const auto& deck=roads.Crossings()[static_cast<std::size_t>(step.crossing)];
+                name=deck.id;
+                SC_EXPECT_NEAR(step.point.y,deck.at.north_m,.01);
+            }
+            if (!step.road) SC_EXPECT(map.Dry(prior,step.point));
+            prior=step.point;
+        }
+        return name;
+    };
+    SC_EXPECT(bridge(route)=="north@water");
+    known.Cut("strike","north@water",0.);
+    SC_EXPECT(bridge(march(false))=="south@water");
+    known.Cut("strike2","south@water",0.);
+    const auto wait=march(false);
+    SC_EXPECT(wait.blocked && bridge(wait).empty() && !wait.steps.empty());
+    if (!wait.steps.empty()) SC_EXPECT(wait.steps.back().point.x < -40.);
+    known.Clear();
+    SC_EXPECT(bridge(march(false))=="north@water");
+    MarchTerrain::Routes cache;
+    const Vec3 bank{-120.,0.,0.};
+    const auto across=map.Plan(bank,{120.,0.,0.},roads,column,known,false,cache);
+    const auto same=map.Plan(bank,{-120.,200.,0.},roads,column,known,false,cache);
+    SC_EXPECT(!across.blocked && across.steps.size()>2);
+    SC_EXPECT(!same.blocked && same.steps.size()==1);
+}
+
+SC_TEST("ground terrain: national march keeps road bends, cover, fuel and moving centres in sync") {
+    std::string error;
+    AirWarData d;
+    auto gd=std::make_shared<GroundWarData>();
+    SC_EXPECT(LoadAirWarData(kData,"air_war/theatre_pannonia_nation.json","air_war/faction_neutral.json",d,&error));
+    SC_EXPECT(LoadGroundWarData(kData,"neutral",*gd,&error));
+    LineOfContact line;
+    line.Build(*d.theatre.FrontFor(d.faction.front),d.tuning.Get("air_front.station_m"));
+    auto war=std::make_unique<GroundWar>();
+    SC_EXPECT(war->Build(gd,line,d.theatre,d.country.get(),6,&error));
+    war->StartVehicles(line,true,true,true,true);
+    SC_EXPECT(war->TerrainMovement());
+    std::vector<ObjectState> truth(d.theatre.objects.size());
+    std::vector<airwar::Weather> weather(5,airwar::Weather::Clear);
+    GroundEnv env;
+    env.theatre=&d.theatre;env.truth=&truth;env.weather=&weather;
+    const auto network=nav::RoadGraph::ForCountry(d.country->Def());
+    const MarchTerrain terrain(d.country->Def(),network);
+    int intersections=0;
+    // Inspect each stretch, including the approach from the assembly area.
+    // Both endpoints can be on land with a river in between.
+    const auto onMap=[&](Vec3 from,Vec3 to) {
+        if (terrain.Dry(from,to)) return;
+        for (const auto& river:d.country->Def().ground.rivers) {
+            for (std::size_t j=1;j<river.points.size();++j) {
+                double t=0.,u=0.;
+                if (!mapgeo::Intersect({from.x,from.y},{to.x,to.y},river.points[j-1],river.points[j],t,u)) continue;
+                const auto point=from+(to-from)*t;
+                double gap=0.;
+                SC_EXPECT(network.NearestCrossing({point.x,point.y},&gap)!=nullptr);
+                SC_EXPECT(gap<=52.);  // graph junction merge tolerance and map rounding
+                ++intersections;
+            }
+        }
+    };
+    bool road=false,crossing=false,counter=false,attack=false,hidden=false,charged=false;
+    std::size_t sampleForm=0,sampleHull=0;
+    double expected=0.;
+    for (int h=0;h<=96;++h) {
+        war->Step(h,env,line);
+        if (road && !charged) {
+            SC_EXPECT_NEAR(war->MotorPool()[sampleForm][sampleHull].fuel,expected,1e-6);
+            charged=true;
+        }
+        war->ServiceVehicles(h,[](const Hull&,int){return true;});
+        for (std::size_t fi=0;fi<war->Formations().size();++fi) {
+            const auto& f=war->Formations()[fi];
+            if (f.approach && f.unit.side==Side::Enemy && f.unit.posture==Posture::Attack) attack=true;
+            if (f.approach && f.task==Task::Counter && f.unit.state==UnitState::InLine) counter=true;
+            const auto track=war->FormationTrack(fi);
+            Vec3 sum{};
+            for (const auto& v:war->MotorPool()[fi]) {
+                if (!v.Operational()) continue;
+                SC_EXPECT(v.shelter!=Shelter::Water);
+                if (!hidden && (v.shelter==Shelter::Woods || v.shelter==Shelter::Town)) {
+                    const std::string cover=d.country->LandCoverAt(v.pos.x,v.pos.y);
+                    SC_EXPECT(cover=="forest" || cover=="town");
+                    hidden=true;
+                }
+                sum+=war->VehiclePosition(v,h+.37);
+                if (!v.moving) continue;
+                SC_EXPECT(v.travel_m<=24000.01 && v.travel_m<=v.fuel*3500.+.01);
+                double length=0.,t=0.;
+                auto prior=v.pos;
+                for (const auto& bend:v.bends) {
+                    SC_EXPECT(bend.fraction>t && bend.fraction<1.);
+                    SC_EXPECT_NEAR((war->VehiclePosition(v,h+bend.fraction)-bend.at).Length(),0.,.001);
+                    SC_EXPECT(track.InRange(bend.at,1.));
+                    onMap(prior,bend.at);
+                    length+=(bend.at-prior).Length();prior=bend.at;t=bend.fraction;
+                }
+                onMap(prior,v.leg_end);
+                length+=(v.leg_end-prior).Length();
+                SC_EXPECT_NEAR(length,v.travel_m,.01);
+                if (v.bridge && !v.bends.empty()) crossing=true;
+                if (!road && h<96 && v.road_m>1. && length>(v.pos-v.leg_end).Length()+50.) {
+                    road=true;sampleForm=fi;sampleHull=static_cast<std::size_t>(v.slot);
+                    expected=v.fuel-length/3500.;
+                }
+            }
+            if (track.count) SC_EXPECT_NEAR((track.At(.37)-sum*(1./track.count)).Length(),0.,.01);
+        }
+    }
+    SC_EXPECT(road && charged && crossing && intersections>0 && hidden);
+    SC_EXPECT(attack && counter);
 }

@@ -150,6 +150,11 @@ inline std::vector<U2Unit> U2Near(const GroundWar& w, const airwar::LineOfContac
             u.side=v.enemy?Side::Enemy:Side::Ours;
             u.type=v.type;u.model=U2Model(v.type,u.side,d.faction,our_types);
             u.place=vehicle_at;u.along=v.facing;
+            if (w.TerrainMovement() && v.moving) {
+                const auto velocity=w.VehicleVelocity(v,hour);
+                const auto speed=velocity.HorizontalLength();
+                if (speed>.0001) u.along=velocity*(1./speed);
+            }
             u.kind=v.state==HullState::Lost?"wreck":v.state==HullState::Workshop?"workshop":
                    v.state==HullState::Disabled?"disabled":v.state==HullState::Damaged?"damaged":
                    v.holding<0?"transport":"combat_vehicle";

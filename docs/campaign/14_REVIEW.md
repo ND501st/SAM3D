@@ -22,6 +22,13 @@ Use **Next manoeuvre** to follow a change of orders. The inspector shows the
 depth of both flanks and the centre where recorded. **Mix** combines this
 with **Air & air defence**. Restricted views use the reports available to that side.
 
+In new terrain recordings the movement menu also lists **Bridge crossing**,
+**Road march**, **Town cover**, **Forest cover** and **Crossing blocked** when
+available. Select one and press **Next manoeuvre** to follow a recorded
+vehicle. At close zoom a bridge symbol marks a road crossing. Its presence
+alone does not indicate that the bridge is open. **State** steps through the
+recorded bends and stops. Select **Fit all** to return to the overview.
+
 For [individual ground vehicles](16_GROUND_VEHICLES.md), choose **Ground** and
 inspect a formation or regiment in objective view. Use its vehicle dropdown
 to centre the map and follow a serial. The count includes wrecks. Condition

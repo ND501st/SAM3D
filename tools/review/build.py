@@ -80,10 +80,36 @@ def geography():
     def points(shape):
         return [round(coord * 1000) for p in shape['points'] for coord in p]
 
-    return dict(ranges=range_catalog(), land=points(country['outline']),
+    # Map symbols describe the deck geometry only. Traffic and damage
+    # come from observed states. Match the road graph's shared bridge radius.
+    import math
+    decks = []
+    rivers = [pair for river in country['rivers'] for pair in zip(river['points'], river['points'][1:])]
+    for road in country['roads']:
+        for (x, y), (x1, y1) in zip(road['points'], road['points'][1:]):
+            dx, dy = x1 - x, y1 - y
+            left, right = sorted((x, x1))
+            bottom, top = sorted((y, y1))
+            for (a, b), (a1, b1) in rivers:
+                if (a < left and a1 < left or a > right and a1 > right or
+                        b < bottom and b1 < bottom or b > top and b1 > top):
+                    continue
+                rx, ry = a1 - a, b1 - b
+                det = dx * ry - dy * rx
+                if abs(det) < 1e-12:
+                    continue
+                t = ((a-x)*ry - (b-y)*rx) / det
+                u = ((a-x)*dy - (b-y)*dx) / det
+                if 0 <= t <= 1 and 0 <= u <= 1:
+                    e, n = round((x + t*dx)*1000), round((y + t*dy)*1000)
+                    if all(math.hypot(e-i, n-j) > 30 for i, j, _ in decks):
+                        decks.append((e, n, math.atan2(dy, dx)))
+
+    return dict(ranges=range_catalog(), land=points(country['outline']), decks=decks,
+                riverWidths=[r['width_m'] for r in country['rivers']],
                 borders={s['neighbour']: points(s) for s in country['borders']},
                 ridges=[[points(s), s['half_width_km'] * 1000] for s in country['terrain']['ridges']],
-                towns=[[s['east_km'] * 1000, s['north_km'] * 1000, s['name'], s.get('population', 0)]
+                towns=[[s['east_km'] * 1000, s['north_km'] * 1000, s['name'], s.get('population', 0), s['radius_km'] * 1000]
                        for s in country['settlements']],
                 **{key: [points(s) for s in country[key]]
                    for key in ['regions', 'rivers', 'railways', 'pipelines', 'roads', 'forests', 'lakes']})

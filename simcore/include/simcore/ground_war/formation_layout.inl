@@ -151,7 +151,9 @@ private:
             strip=Strip{0.,line.Length()}.Around(x.along_m,2.*x.half_width_m);
         }
         const double span=std::min(strip.Width()*.18,loose?340.:650.);
-        const double along=strip.At(t)+span*(.5-t+rank);
+        double along=strip.At(t)+span*(.5-t+rank);
+        if (paths_ && !irregular && !guns && f.axis>=0 && (!reg || reg->first))
+            along=TurnStation(f,axes_[static_cast<std::size_t>(f.axis)],v,along,strip.lo,strip.hi);
         if (role==FrontRole::Camp) {
             const double base=line.Place(f.pos).along_m;
             facing=line.InwardNormal(base);

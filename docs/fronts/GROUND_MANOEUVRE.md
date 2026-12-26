@@ -32,6 +32,17 @@ for the finer track. Turn on **Mix** and **Air & air defence** to see the
 sorties in the same interval. A staff perspective switches to the reports
 then available to that side.
 
+### Finding a crossing
+
+In **Ground**, choose **Bridge crossing** in the movement menu and press
+**Next manoeuvre**. The viewer follows a vehicle recorded on a road deck.
+Use the state buttons to inspect the approach and exit. **Road march**,
+**Forest cover**, **Town cover** and **Crossing blocked** are available
+when the recording contains examples. At close zoom the map shows woodland,
+the town footprint, river widths and road decks. A deck symbol marks the
+map location. Traffic and bridge condition can change during the campaign.
+**Fit all** returns to the overview.
+
 ## Historical basis and interpretation
 
 | Evidence | Design consequence |
@@ -92,7 +103,7 @@ from aircraft and which vehicles are exposed to an air attack.
    follow-on regiments, artillery and transport in depth. March packets head
    for the existing assigned axis and arrival time. A broken unit's survivors
    withdraw toward their own rear. The 24 km hourly cap and fuel still bind.
-4. A surviving vehicle samples its own start and end. A disabling or fatal
+4. A surviving vehicle samples its current path. A disabling or fatal
    hit fixes its location immediately. Aggregate markers are the mean of
    operational hulls at that time, with a unit anchor for empty groups.
    A casualty or reinforcement can shift that mean. The nearest-vehicle
@@ -103,12 +114,53 @@ from aircraft and which vehicles are exposed to an air attack.
    supply. Combat runs in simcore. The local navigation system retains
    authority over visible movers, which are drawn only once.
 
-The campaign layers still use hour-long orders. Strategic movement between
-points is linear and does not trace every road bend. Static enemy installations
-stay fixed. This change does not add an independent path planner for each
-vehicle, automatic encirclement or ground combat AI to Unreal.
+## Terrain and counterattacks
+
+Mixed columns use the day, night and cross-country speeds in
+[the ground tables](../../data/gameplay/ground_war.json), which cite
+FM 100-2-1, p. 5-2. The counterattack decision retains the commander's
+reported strength, momentum and planning delay. The rules below translate
+those orders into play. All dimensions, weights and thresholds below are
+SAM3D estimates for the fictional country.
+
+* The country road graph supplies the junctions, bends and named bridge
+  crossings. [MarchTerrain](../../simcore/include/simcore/ground_war/march_terrain.hpp)
+  connects it to dry ground on a 2.4 km mesh. Every off-road segment is
+  checked against river widths and lake edges. A short dry move can go
+  directly. On longer moves a shared search compares road and field time.
+  The vehicles take their own entry and exit links, using their own fuel.
+  The speed and fuel limits apply to distance driven around bends.
+* The air war's bridge state physically stops traffic. A formation encountering
+  a cut records it for rerouting. Without a route it waits on its own bank.
+  Repairs reopen the crossing at a ground tick. Bridge cuts during a leg are
+  checked when the next hourly order is issued. The strategic axis still
+  uses its existing river crossing delays. The map does not add a pontoon
+  bridge or model individual vehicle collisions.
+* Positions use forest polygons and settlement radii within 800 m of the
+  assigned place. Neighbours search in the same order. Marsh, woodland
+  and built-up ground slow field travel. Holding under cover adds 12% to
+  the local contribution of an assembled fighting vehicle. A late vehicle
+  contributes 70%, one held up at a crossing 25%. These are adjustments
+  to the existing sector resolution, with losses still reconciled once.
+* Commands compare the approaches to both shoulders at the reported depth.
+  Cover, the way across water, distance and road access influence the choice.
+  One leading packet in three can turn within its frontage while the centre
+  holds. Counterattack reserves march to a shoulder and turn inward as the
+  penetration shrinks. The scheduled arrival is the earliest commitment.
+  Half of each ordered formation's operational fighting vehicles must be
+  within a 3 km approach on dry ground. A coordinated counterattack waits
+  for the other formations committed to the same axis.
+* Ground orders remain hourly. SimCore samples each vehicle between route
+  corners and computes the moving mean for each regiment and formation.
+  A mean can lie over a river while the formation straddles its banks.
+  F10 uses the current segment for direction. Objective review writes
+  traversed vehicle turns up to the next observation or hit. Group symbols
+  interpolate between recorded samples. Unreal still presents the simulation.
 
 ## Save and recording contract
+
+New campaigns enable `ground_paths`. Saves lacking this key continue to use
+straight hourly legs. Start a new campaign for the terrain rules.
 
 New campaigns use `ground_frontages` with deployed fleets and manoeuvre.
 Without this key a save replays its original narrow deployment. Existing
@@ -130,7 +182,7 @@ inventing missing orders.
 
 ## Week-long checks
 
-The following results include faction frontages. The seed 6 national
+The following results include terrain movement and faction frontages. The seed 6 national
 ground test measured each opening span by projecting operational vehicles
 onto the original border and taking the distance between the extremes.
 
@@ -150,8 +202,8 @@ normally. The counts below are runs with at least one counterattack hour.
 
 | Opponent | Counterattack in 12 runs | Median maximum advance | Median depth at day 7 |
 | --- | ---: | ---: | ---: |
-| Warsaw Pact | 10 | 44.91 km | 44.91 km |
-| NATO | 2 | 38.71 km | 38.71 km |
+| Warsaw Pact | 11 | 42.38 km | 42.38 km |
+| NATO | 2 | 38.11 km | 38.11 km |
 | Noric Republic | 12 | 17.93 km | 0 km |
 | Rava Front | 0 | 2.71 km | 2.29 km |
 
@@ -167,13 +219,20 @@ fronts. Pannonian supply was set to 15% before each hour and the service
 callback declined all issues. A synthetic damage pulse removed operational
 combat vehicles in slots 0–4 of each ten on the first axis's defending
 roster at hour 18 (hour 110 for the later NATO opening). Commanders ordered
-a withdrawal with survivors moving back in 14 of 18 runs. None dispersed.
+a withdrawal with survivors moving back in 12 of 18 runs. None dispersed.
 This is a check that the orders and movement work under stress. It does
 not estimate how often those conditions should occur.
 
+A separate seed 6 check ran all four ground campaigns for fourteen days.
+It intersected the actual motion segments with river centre lines. All
+27,386 segment intersections fell within 52 m of a road crossing, allowing
+for the graph's 50 m junction merging and coordinate rounding. Entering
+and leaving a deck can produce two intersections. The Rava raid groups
+did not cross a river in that sample.
+
 ## Verification
 
-Run the header check and the `ground manoeuvre` and `ground war (F3.3)`
+Run the header check and the `ground terrain`, `ground manoeuvre` and `ground war (F3.3)`
 cases in `test_ground_war.cpp`. The hand cases cover unequal pressure,
 regrouping, a mid-move hit and repair, withdrawal, reverse resolution order,
 save restoration and both legacy modes. Also run the ground vehicle test

@@ -64,6 +64,10 @@ private:
                     v.pos=v.pos-v.facing*(90.+40.*((arrivals-need)/11))+across*(40.*((arrivals-need)%11-5));
                     v.moving=false;
                 }
+                if (paths_) {
+                    v.pos=PositionOnLand(v.pos,v.facing,false,false,airwar::LineOfContact{});
+                    v.shelter=terrain_->At(v.pos);v.bends.clear();v.moving=false;
+                }
                 fleet.push_back(v);--need;
             }
             if (need>=0 || fleet.empty()) continue;
@@ -110,8 +114,9 @@ private:
         const unsigned group=slot/10u;
         const double centre=std::fmod(fraction(seed)+group*.61803398875,1.);
         const double span=std::min(500.,(hi-lo)*.15);
-        const double station=std::clamp(lo+span*.5+centre*(hi-lo-span)+
+        double station=std::clamp(lo+span*.5+centre*(hi-lo-span)+
             ((slot%10u)+.2+.6*fraction(seed+slot+7u)-5.)*.1*span,0.,line.Length());
+        if (paths_ && counter) station=TurnStation(f,*axis,v,station,lo,hi);
         const bool rear=f.second || f.role==DeployRole::SecondEchelon || (reg && !reg->first);
         const bool guns=(reg && reg->support) || f.role==DeployRole::Support ||
             v.type=="d30" || v.type=="bm21" || v.type=="2s1" || v.type=="2s3" ||
@@ -136,7 +141,7 @@ private:
         return true;
     }
     void DeployFleet(std::size_t fi,const airwar::LineOfContact& line,bool initial) {
-        const auto& f=forms_[fi];
+        auto& f=forms_[fi];
         const bool ours=f.unit.side==Side::Ours;
         const Axis* axis=nullptr;
         for (const auto& x:axes_) {
@@ -156,6 +161,17 @@ private:
         if (manoeuvre_ && !column && !f.spent && f.task==Task::None && !ours && f.axis<0 && f.raid_axis<0)
             axis=nullptr;
         const auto layout=EnemyLayout(fi,axis,line);
+        MarchTerrain::Routes cache;
+        const bool night=paths_ && env_ && env_->theatre && NightAt(*env_,now_h_);
+        if (paths_) {
+            if (axis && !axis->raid && !ours && !f.approach && !line.Empty())
+                f.approach=PickShoulder(*axis,Side::Enemy,f.pos,line);
+            // An observed cut is rechecked at the next ground tick.
+            auto& known=f.observed.entries;
+            known.erase(std::remove_if(known.begin(),known.end(),[&](const auto& entry){
+                return !overlay_.Down(entry.crossing,0.);
+            }),known.end());
+        }
         for (auto& v:hulls_[fi]) {
             if (!v.Operational()) continue;
             Vec3 base=f.pos;
@@ -176,13 +192,22 @@ private:
             if (manoeuvre_ && f.spent && !line.Empty()) goal=RearGoal(f,v,line);
             else if (layout.role!=FrontRole::None) {
                 goal=EnemyPlace(layout,f,v,line,v.facing);
-                if (column) goal=v.pos+(goal-v.pos)*(1./std::max(1.,f.arrival_h-now_h_));
+                if (column && !paths_) goal=v.pos+(goal-v.pos)*(1./std::max(1.,f.arrival_h-now_h_));
             }
             else if (manoeuvre_ && column && axis && !line.Empty()) goal=MarchGoal(f,*axis,v,line);
             else if (!column) CombatPlace(f,axis,line,v,goal,v.facing);
             if (!initial && axis && !column && v.holding>=0 &&
                 (axis->status==AxisStatus::Attacking || axis->status==AxisStatus::Counterattacked))
                 v.ammo=std::max(0.,v.ammo-2.);
+            if (paths_) {
+                v.bends.clear();v.road_m=v.travel_m=0.;v.bridge=v.blocked=v.moving=false;
+                goal=PositionOnLand(goal,v.facing,!column && !f.spent,!column && axis,line);
+                if (initial) v.pos=goal;
+                v.shelter=terrain_->At(v.pos);
+                v.assembled=(goal-v.pos).HorizontalLength()<3000.;
+                if (!initial && v.fuel>0. && (goal-v.pos).Length()>1.) RouteHull(v,goal,f,cache,night);
+                continue;
+            }
             const double dist=(goal-v.pos).Length();
             v.moving=!initial && dist>1. && v.fuel>0.;
             if (initial) v.pos=goal;
@@ -199,11 +224,12 @@ private:
         }
     }
 public:
-    void StartVehicles(const airwar::LineOfContact& line,bool dispersed=true,bool manoeuvre=false,bool frontages=true) {
+    void StartVehicles(const airwar::LineOfContact& line,bool dispersed=true,bool manoeuvre=false,bool frontages=true,bool paths=false) {
         if (!hulls_.empty()) return;
         dispersed_=dispersed;
         manoeuvre_=manoeuvre && dispersed;
         frontages_=manoeuvre_ && frontages;
+        paths_=frontages_ && paths && terrain_ && roads_;
         hulls_.resize(forms_.size());
         for (std::size_t i=0;i<forms_.size();++i) {
             Muster(i);DeployFleet(i,line,true);Reconcile(i);
@@ -226,7 +252,10 @@ public:
         for (auto& fleet:hulls_) for (auto& v:fleet) {
             if (v.id!=id || !v.Operational()) continue;
             auto& f=forms_[v.formation];
-            if (impact) v.pos=*impact;
+            if (impact) {
+                v.pos=*impact;
+                if (paths_) {v.bends.clear();v.moving=false;v.shelter=terrain_->At(v.pos);}
+            }
             v.attacker=by;v.cause=weapon;v.direct=true;v.changed=h;
             if (draw<.30 && v.state==HullState::Ready) {
                 v.state=HullState::Damaged;
@@ -234,6 +263,7 @@ public:
                 return true;
             }
             if (manoeuvre_ && !impact) v.pos=VehiclePosition(v,h);
+            if (paths_) {v.bends.clear();v.shelter=terrain_->At(v.pos);}
             v.state=draw<.65?HullState::Disabled:HullState::Lost;
             v.moving=false;
             if (v.holding>=0) {

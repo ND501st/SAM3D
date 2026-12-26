@@ -96,6 +96,7 @@
 #include "simcore/ground_war/picture.hpp"
 #include "simcore/ground_war/units.hpp"
 #include "simcore/ground_war/hull.hpp"
+#include "simcore/ground_war/march_terrain.hpp"
 #include "simcore/nav/anchors.hpp"
 #include "simcore/nav/routes.hpp"
 
@@ -180,6 +181,8 @@ struct Formation {
     int relief_for = -1;     // a relief: the formation it relieves
     Vec3 pos;                // order anchor used to time a march, distinct from the moving body
     double arrival_h = 0.;
+    int approach = 0;  // ordered shoulder, -1 lower stations, +1 higher
+    nav::Overlay observed;  // cuts encountered by this formation on the march
     double base_establishment = 0.0;  // its war establishment before any re-forming
     int withdrawals = 0;
     int dispersals = 0;
@@ -768,6 +771,7 @@ public:
             Hour(now_h_, env, line);
             if (manoeuvre_) CompleteLegs();
             now_h_ += 1.0;
+            if (paths_) RefreshOverlay();
             if (!hulls_.empty()) for (std::size_t fi=0;fi<forms_.size();++fi) {
                 const bool fresh=fi>=hulls_.size();
                 if (fresh) { hulls_.emplace_back(); Muster(fi); }
@@ -780,6 +784,7 @@ public:
 
 #include "simcore/ground_war/manoeuvre.inl"
 #include "simcore/ground_war/formation_layout.inl"
+#include "simcore/ground_war/terrain_movement.inl"
 #include "simcore/ground_war/vehicle_park.inl"
 
     // ---- reading it
@@ -1628,6 +1633,7 @@ private:
         column_.night_factor = t.road_day_kmh.Mid() > 0.0 ? std::min(1.0, t.road_night_kmh.Mid() / t.road_day_kmh.Mid()) : 1.0;
         if (country == nullptr) return;
         roads_ = std::make_shared<const nav::RoadGraph>(nav::RoadGraph::ForCountry(country->Def()));
+        terrain_=std::make_shared<const MarchTerrain>(country->Def(),*roads_);
         anchors_.AddCountry(country->Def());
         anchors_.AddTheatre(theatre);
         for (std::size_t o = 0; o < theatre.objects.size(); ++o) {
@@ -2841,7 +2847,7 @@ private:
         double p = 0.0;
         for (int fi : x.first) {
             const Formation& f = forms_[static_cast<std::size_t>(fi)];
-            if (Attacks(f)) p += UnitPower(t, f.unit.strength, f.unit.supply, f.unit.cohesion);
+            if (Attacks(f)) p += UnitPower(t, f.unit.strength, f.unit.supply, f.unit.cohesion)*LocalPower(static_cast<std::size_t>(fi),false);
         }
         return p;
     }
@@ -2866,7 +2872,7 @@ private:
             const Formation& f = forms_[i];
             if (f.spent || shares_[i] <= 0.0) return;
             const double share = (1.0 / shares_[i]) * (x.raid ? x.raid_share : zone == 1 ? t.security_zone_share : 1.0);
-            def.power += UnitPower(t, f.unit.strength, f.unit.supply, f.unit.cohesion) * share;
+            def.power += UnitPower(t, f.unit.strength, f.unit.supply, f.unit.cohesion) * share * LocalPower(i,true);
             engaged_[i * na + a] = zone;
             part_[i * na + a] = share;
             thin = thin || f.thin;
@@ -2908,7 +2914,7 @@ private:
             const std::size_t i = static_cast<std::size_t>(fi);
             const Formation& f = forms_[i];
             if (f.spent) continue;
-            att.power += UnitPower(t, f.unit.strength, f.unit.supply, f.unit.cohesion);
+            att.power += UnitPower(t, f.unit.strength, f.unit.supply, f.unit.cohesion)*LocalPower(i,false);
             engaged_[i * na + a] = 3;
         }
         SectorSide def;
@@ -2923,7 +2929,7 @@ private:
             const Formation& f = forms_[i];
             if (f.spent || shares_[i] <= 0.0 || (screen >= 0 && fi != screen)) continue;
             const double share = (tip ? TipShareOf(i) * tip_fraction : 1.0) / shares_[i];
-            def.power += UnitPower(t, f.unit.strength, f.unit.supply, f.unit.cohesion) * share;
+            def.power += UnitPower(t, f.unit.strength, f.unit.supply, f.unit.cohesion) * share * LocalPower(i,true);
             engaged_[i * na + a] = 2;
             part_[i * na + a] = share;
         }
@@ -3627,6 +3633,7 @@ private:
             Formation& f = forms_[i];
             f.free = false;
             f.task = Task::Counter;
+            if (paths_) f.approach=PickShoulder(x,Side::Ours,FormationTrack(i).start,line);
             f.task_axis = best;
             f.unit.state = UnitState::March;
             ++x.counter_incoming;
@@ -3754,6 +3761,7 @@ private:
         Axis& x = axes_[a];
         for (int fi : x.counter) {
             Formation& f = forms_[static_cast<std::size_t>(fi)];
+            if (paths_) f.approach=0;
             f.task = Task::None;
             f.task_axis = -1;
             if (f.spent) continue;
@@ -3787,6 +3795,23 @@ private:
             return;
         }
         Axis& x = axes_[static_cast<std::size_t>(a)];
+        // An ETA is the earliest commitment time. Do not apply the power
+        // of a reserve still on the other bank. Check again next hour.
+        const auto ready=[&]() {
+            if (!ColumnReady(i)) return false;
+            if (task==Task::Counter && data_->tables.counter_at_tip) {
+                for (std::size_t j=0;j<forms_.size();++j) {
+                    const auto& peer=forms_[j];
+                    if (peer.task==task && peer.task_axis==a && peer.unit.state==UnitState::March &&
+                        !peer.spent && !ColumnReady(j)) return false;
+                }
+            }
+            return true;
+        };
+        if (paths_ && !f.spent && f.task==task && f.unit.state==UnitState::March && !ready()) {
+            Push(h+1.,EventKind::Arrive,a,static_cast<int>(i),0,task);
+            return;
+        }
         switch (task) {
             case Task::None:
                 break;

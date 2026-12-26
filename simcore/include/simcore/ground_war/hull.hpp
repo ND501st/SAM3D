@@ -9,12 +9,23 @@
 
 namespace simcore::groundwar {
 enum class HullState { Ready, Damaged, Disabled, Workshop, Lost };
+// Interior points of the current ground hour, in time order. The usual
+// straight leg needs no allocation. Stops and hits discard the outgoing leg.
+struct HullBend {
+    Vec3 at{};
+    double fraction=0.;
+};
+enum class Shelter { Exposed, Woods, Town, Marsh, Water };
 struct Hull {
     std::string id, owner, regiment, type, cause, attacker;
     std::size_t formation=0;
     int holding=-1, slot=0, reg=-1;
     Vec3 pos{}, facing{1.,0.,0.};
     Vec3 leg_end{};  // destination at the next ground tick, in theatre ENU
+    std::vector<HullBend> bends;
+    double travel_m=0., road_m=0.;
+    Shelter shelter=Shelter::Exposed;
+    bool blocked=false, bridge=false, assembled=false;
     HullState state=HullState::Ready;
     double changed=0., fuel=100., ammo=100.;
     bool enemy=false, moving=false, direct=false;

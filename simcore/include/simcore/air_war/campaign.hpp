@@ -2746,7 +2746,7 @@ private:
         }
         ground_on_ = true;
         ground_war_.ScheduledRelief(data_.routine_relief && data_.ground_vehicles);
-        if (data_.ground_vehicles) ground_war_.StartVehicles(front_line_,data_.dispersed_fleets,data_.ground_manoeuvre,data_.ground_frontages);
+        if (data_.ground_vehicles) ground_war_.StartVehicles(front_line_,data_.dispersed_fleets,data_.ground_manoeuvre,data_.ground_frontages,data_.ground_paths);
         // The air war follows the units (F3.7): the tied troops at their homes and whole, what the enemy can overrun (ours
         // at home), NATO's FSCL as first drawn.
         const std::vector<groundwar::TroopsTie>& ties = ground_war_.Ties();

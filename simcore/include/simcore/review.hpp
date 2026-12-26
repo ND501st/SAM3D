@@ -352,6 +352,16 @@ class Recorder final : public Awareness {
     }
     std::map<std::string,double> engagement_;
     std::map<std::string,Vec3> disabled_at_;
+    // Hold corners until the next observation confirms travel. A strike
+    // closes only the part actually driven. No future orders in a recording.
+    struct Driven {
+        struct Corner {Vec3 at;double hour;};
+        std::vector<Corner> turns;
+        std::string status;
+        std::string info;
+        double health=0.;
+    };
+    std::map<std::string,Driven> driven_;
     double vehicle_hour_=-1.;
     std::map<std::string,groundwar::HullState> vehicle_state_;
     void Vehicle(const groundwar::GroundWar& g,const groundwar::Hull& v,const std::string& parent,double h) {
@@ -362,10 +372,33 @@ class Recorder final : public Awareness {
         if (first) Name(v.id,"vehicles",v.enemy?"enemy":"own",v.type+" · "+v.id.substr(v.id.rfind('/')+1)+" · "+v.owner,v.type,parent);
         const bool changed=first || prior->second!=v.state;
         const auto time=changed && !first?std::max(start_h_,v.changed):h;
-        const auto info=v.owner+" · "+v.type+"\nFuel "+N(v.fuel)+"% · Ammunition "+N(v.ammo)+"%"+(v.cause.empty()?"":"\n"+v.cause);
+        auto info=v.owner+" · "+v.type+"\nFuel "+N(v.fuel)+"% · Ammunition "+N(v.ammo)+"%"+(v.cause.empty()?"":"\n"+v.cause);
         const double hp=v.state==H::Lost?0.:v.state==H::Ready?1.:v.state==H::Damaged?.65:.25;
         // A 2 denotes an outgoing ground leg, including its last interval
         // before a halt or a hit. Legacy motion requires two moving samples.
+        if (g.TerrainMovement()) {
+            const auto old=driven_.find(v.id);
+            if (old!=driven_.end()) {
+                for (const auto& turn:old->second.turns) {
+                    if (turn.hour>=time) break;
+                    State(turn.hour,v.id,turn.at,old->second.status,
+                          old->second.health,old->second.info,parent,2);
+                }
+                driven_.erase(old);
+            }
+            if (v.Operational()) {
+                if (v.blocked) info+="\nCrossing blocked";
+                if (v.moving && v.road_m>0.) info+=std::string("\n")+(v.bridge?"Bridge crossing":"Road march");
+                if (!v.moving && v.shelter==groundwar::Shelter::Town) info+="\nTown cover";
+                if (!v.moving && v.shelter==groundwar::Shelter::Woods) info+="\nForest cover";
+            }
+            if (v.moving && !v.bends.empty()) {
+                auto& path=driven_[v.id];
+                path.info=info;path.health=hp;path.status=v.Status();
+                for (const auto& bend:v.bends)
+                    if (g.Now()+bend.fraction>time) path.turns.push_back({bend.at,g.Now()+bend.fraction});
+            }
+        }
         const auto point=g.VehiclePosition(v,time);
         State(time,v.id,point,v.Status(),hp,info,parent,v.moving?(g.Manoeuvre()?2:1):0);
         if (changed && (!first || v.changed>=start_h_) && v.state!=H::Ready) {
@@ -432,6 +465,9 @@ class Recorder final : public Awareness {
             std::string movement;
             if (g->Manoeuvre()) {
                 movement="\nMoving body · "+N(track.Velocity().HorizontalLength()*3.6)+" km/h";
+                if (g->TerrainMovement() && f.approach && (f.task==groundwar::Task::Counter ||
+                    (f.unit.side==groundwar::Side::Enemy && f.unit.posture==groundwar::Posture::Attack)))
+                    movement+=std::string("\nApproach via flank ")+(f.approach<0?"A":"B");
                 const auto order=g->Assignment(j,front);
                 if (order.name) movement+="\n"+std::string(order.name)+" · assigned width "+N(order.width_m*.001)+" km";
                 for (const auto& x:g->Axes()) {

@@ -21,6 +21,13 @@ before this revision retain their recorded coordinates.
 
 ### Ground warfare · 26 December 2026
 
+New campaigns enable `ground_paths`. Keep the save default off on read.
+See [Ground Warfare](fronts/GROUND_MANOEUVRE.md#terrain-and-counterattacks)
+for the road graph, dry links, bridge cuts and reinforcement timing.
+Keep vehicle bends in SimCore and flush only driven sections to the recorder.
+Run the ground terrain tests and exercise **Bridge crossing** in the Noric
+recording. Check both the unrestricted and restricted map.
+
 The four enemy deployments use each plan's doctrine in formation_layout.inl.
 Keep the new ground_frontages save key separate from ground_manoeuvre.
 Older campaigns must reproduce their original vehicle positions. Check the

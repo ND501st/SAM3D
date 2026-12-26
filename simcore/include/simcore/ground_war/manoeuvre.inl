@@ -10,8 +10,27 @@ public:
             return count && p.x>=low.x-radius && p.x<=high.x+radius &&
                 p.y>=low.y-radius && p.y<=high.y+radius;
         }
-        Vec3 At(double fraction) const {return start+(end-start)*std::clamp(fraction,0.,1.);}
+        // The average of bent paths also bends. Sum changes in velocity at
+        // the actual turn times once, so all map and pilot queries are cheap.
+        struct Turn {double time; Vec3 point,rate;};
+        std::shared_ptr<std::vector<Turn>> turns{};
+        Vec3 initial_rate{};
+        Vec3 At(double fraction) const {
+            const double t=std::clamp(fraction,0.,1.);
+            if (!turns || t>=1.) return start+(end-start)*t;
+            const auto it=std::upper_bound(turns->begin(),turns->end(),t,
+                [](double f,const Turn& turn){return f<turn.time;});
+            if (it==turns->begin()) return start+initial_rate*t;
+            const auto& last=*(it-1);
+            return last.point+last.rate*(t-last.time);
+        }
         Vec3 Velocity() const {return (end-start)*(1./3600.);}
+        Vec3 VelocityAt(double t) const {
+            if (!turns) return Velocity();
+            const auto it=std::upper_bound(turns->begin(),turns->end(),t,
+                [](double f,const Turn& turn){return f<turn.time;});
+            return (it==turns->begin()?initial_rate:(it-1)->rate)*(1./3600.);
+        }
         void Add(const Hull& v) {
             start+=v.pos;
             const Vec3 to=v.moving?v.leg_end:v.pos;
@@ -21,18 +40,58 @@ public:
             low.y=std::min({low.y,v.pos.y,to.y});
             high.x=std::max({high.x,v.pos.x,to.x});
             high.y=std::max({high.y,v.pos.y,to.y});
+            if (!v.moving || v.bends.empty()) initial_rate+=to-v.pos;
+            else {
+                if (!turns) turns=std::make_shared<std::vector<Turn>>();
+                Vec3 rate=(v.bends.front().at-v.pos)*(1./v.bends.front().fraction);
+                initial_rate+=rate;
+                for (std::size_t j=0;j<v.bends.size();++j) {
+                    const auto& p=v.bends[j];
+                    const auto next=j+1<v.bends.size()?v.bends[j+1]:HullBend{to,1.};
+                    const Vec3 after=(next.at-p.at)*(1./(next.fraction-p.fraction));
+                    turns->push_back({p.fraction,{},after-rate});
+                    rate=after;
+                    low.x=std::min(low.x,p.at.x);low.y=std::min(low.y,p.at.y);
+                    high.x=std::max(high.x,p.at.x);high.y=std::max(high.y,p.at.y);
+                }
+            }
             ++count;
         }
         void Finish(Vec3 fallback) {
             if (!count) {start=end=fallback;return;}
             start=start*(1./count);
             end=end*(1./count);
+            if (!turns) return;
+            initial_rate=initial_rate*(1./count);
+            std::stable_sort(turns->begin(),turns->end(),[](const Turn& a,const Turn& b){return a.time<b.time;});
+            Vec3 at=start,rate=initial_rate;
+            double prior=0.;
+            for (auto& turn:*turns) {
+                at+=rate*(turn.time-prior);prior=turn.time;
+                rate+=turn.rate*(1./count);
+                turn.point=at;turn.rate=rate;
+            }
         }
     };
     bool Manoeuvre() const {return manoeuvre_;}
     Vec3 VehiclePosition(const Hull& v,double h) const {
         if (!manoeuvre_ || !v.moving || !v.Operational()) return v.pos;
-        return v.pos+(v.leg_end-v.pos)*std::clamp(h-now_h_,0.,1.);
+        const double t=std::clamp(h-now_h_,0.,1.);
+        HullBend last{v.pos,0.};
+        for (const auto& bend:v.bends) {
+            if (t<=bend.fraction) return last.at+(bend.at-last.at)*((t-last.fraction)/(bend.fraction-last.fraction));
+            last=bend;
+        }
+        return last.at+(v.leg_end-last.at)*((t-last.fraction)/(1.-last.fraction));
+    }
+    Vec3 VehicleVelocity(const Hull& v,double h) const {
+        if (!v.moving || !v.Operational()) return {};
+        HullBend last{v.pos,0.};
+        for (const auto& bend:v.bends) {
+            if (h-now_h_<bend.fraction) return (bend.at-last.at)*(1./(3600.*(bend.fraction-last.fraction)));
+            last=bend;
+        }
+        return (v.leg_end-last.at)*(1./(3600.*(1.-last.fraction)));
     }
     Track FormationTrack(std::size_t i) const {
         if (i<form_tracks_.size()) return form_tracks_[i];
@@ -107,9 +166,10 @@ private:
     void CompleteLegs() {
         for (auto& fleet:hulls_) for (auto& v:fleet) {
             if (!v.Operational() || !v.moving) continue;
-            v.fuel=std::max(0.,v.fuel-(v.leg_end-v.pos).Length()/3500.);
+            v.fuel=std::max(0.,v.fuel-(paths_?v.travel_m:(v.leg_end-v.pos).Length())/3500.);
             v.pos=v.leg_end;
             v.moving=false;
+            if (paths_) {v.bends.clear();v.shelter=terrain_->At(v.pos);}
         }
     }
     void ReadWings(Axis& x,const airwar::LineOfContact& line) const {
@@ -137,7 +197,10 @@ private:
                 const double offset=(d.x*tangent.x+d.y*tangent.y)*scale;
                 const double lateral=std::abs(offset)/std::max(1.,x.half_width_m);
                 if (lateral>2.) continue;
-                weight[enemy?1:0][offset<0.?0:1]+=readiness*(v.state==HullState::Damaged?.65:1.)*
+                const bool defending=enemy==(x.status==AxisStatus::Counterattacked);
+                const bool hidden=v.shelter==Shelter::Woods || v.shelter==Shelter::Town;
+                const double position=paths_?(v.blocked?.4:defending && hidden?1.25:1.):1.;
+                weight[enemy?1:0][offset<0.?0:1]+=position*readiness*(v.state==HullState::Damaged?.65:1.)*
                     (v.fuel>0.?1.:.5)*std::min(1.,2.-lateral);
             }
         }
@@ -168,7 +231,11 @@ private:
         hi=lo+width;
     }
     Vec3 MarchGoal(const Formation& f,const Axis& axis,const Hull& v,const airwar::LineOfContact& line) const {
-        const Vec3 to=AxisPoint(axis,line);
+        Vec3 to=AxisPoint(axis,line);
+        if (paths_ && f.task==Task::Counter) {
+            const auto station=std::clamp(axis.along_m+f.approach*.85*axis.half_width_m,0.,line.Length());
+            to=line.PointAt(station)+line.InwardNormal(station)*(line.Offset(station)+900.);
+        }
         const Vec3 delta=to-f.pos;
         const Vec3 dir=delta*(1./std::max(1.,delta.HorizontalLength()));
         const Vec3 cross{-dir.y,dir.x,0.};
@@ -176,6 +243,7 @@ private:
         // of kilometres long by multiplying the entire division's serial.
         const double lane=static_cast<double>((v.slot/40)%7-3)*90.;
         const Vec3 target=to-dir*(100.+35.*(v.slot%40)+1700.*((v.slot/280)%4))+cross*lane;
+        if (paths_) return target;
         return v.pos+(target-v.pos)*(1./std::max(1.,f.arrival_h-now_h_));
     }
     Vec3 RearGoal(const Formation& f,const Hull& v,const airwar::LineOfContact& line) const {

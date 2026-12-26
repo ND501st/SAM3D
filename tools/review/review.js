@@ -336,6 +336,40 @@ function dutyRole(e){
   if(phase==='Takeoff'||phase==='Lift'||e[5].includes('Strategic estimate'))return order;
   return '';
 }
+// One example per hour, parent and location. Visit a bridge only when
+// the recorder actually saw a vehicle on the deck. A cut or a hit on
+// the approach must never manufacture a successful crossing.
+function groundExamples(){
+  const rows=new Map(),seen=new Set();
+  for(const o of log.objects.values()){
+    if(!o.id.startsWith('gv/'))continue;
+    for(let j=0;j<o.states.length;j++){
+      const s=o.states[j];
+      if(s[1]>log.end||s[3]==null||isDead(s)||inactive(s))continue;
+      const kind=s[8]?.slice(s[8].lastIndexOf('\n')+1);
+      if(!['Bridge crossing','Road march','Forest cover','Town cover','Crossing blocked'].includes(kind))continue;
+      if(kind==='Bridge crossing'&&!geo?.decks?.some(([x,y])=>Math.hypot(x-s[3],y-s[4])<=52))continue;
+      if(kind==='Road march'&&(!(s[1]%H)||!groundLeg(o,s,o.states[j+1])))continue;
+      const key=[kind,Math.floor(s[1]/H),o.parent,Math.floor(s[3]/5000),Math.floor(s[4]/5000)].join('/');
+      if(seen.has(key))continue;
+      seen.add(key);
+      if(!rows.has(kind))rows.set(kind,[]);
+      rows.get(kind).push(s);
+    }
+  }
+  for(const entries of rows.values())entries.sort((a,b)=>a[1]-b[1]);
+  return rows;
+}
+function nextGroundExample(entries){
+  const row=entries.find(s=>s[1]>now)||entries[0];
+  const unit=log.objects.get(row[2]);
+  for(const layer of ['terrain','water','roads','towns','trails','vehicles',unit.side])disabled.delete(layer);
+  filterPanel();
+  now=row[1];
+  inspect(unit.id);
+  z=Math.max(fitZoom,Math.min(map.clientWidth,map.clientHeight)/4800);
+  seek(now,true);
+}
 let dutyRecording;
 function openMovement(e){
   disabled.delete('formations');
@@ -349,6 +383,7 @@ function openMovement(e){
 $('nextMovement').onclick=()=>{
   if(!log||knownView())return;
   const kind=$('movementType').value;
+  if(log.groundExamples?.has(kind))return nextGroundExample(log.groundExamples.get(kind));
   const rows=log.movements.filter(e=>kind==='all'||e[4]===kind);
   const current=rows.findIndex(e=>e[1]===now&&e[3]===selected);
   const next=rows[current<0?rows.findIndex(e=>e[1]>=now):current+1]||rows[0];
@@ -360,7 +395,9 @@ function paintViews(){
     log.movements=log.events.filter(e=>e[2]==='operations'&&e[1]<=log.end&&
       log.objects.get(e[3])?.layer==='formations'&&e[5]?.includes(' → '));
     const kinds=[...new Set(log.movements.map(e=>e[4]))].sort();
-    options('movementType',[['all','All movements'],...kinds.map(k=>[k,k])],'all');
+    log.groundExamples=groundExamples();
+    const terrain=[...log.groundExamples.keys()].sort();
+    options('movementType',[['all','All movements'],...kinds.map(k=>[k,k]),...terrain.map(k=>[k,k])],'all');
     const roles=new Set(log.events.map(dutyRole).filter(Boolean));
     for(const e of log.events)if(e.assignment)roles.add(e.assignment);
     if(log.events.some(migDeparture))roles.add('MiG-23ML departures');
@@ -375,7 +412,7 @@ function paintViews(){
   $('groundCount').hidden=!exactGround();
   $('groundStack').hidden=true;
   const groundOnly=views.size===1&&views.has('ground');
-  $('groundControls').hidden=!groundOnly||knownView()||!log?.movements?.length;
+  $('groundControls').hidden=!groundOnly||knownView()||(!log?.movements?.length&&!log?.groundExamples?.size);
   $('ownControls').hidden=groundOnly||!log||knownView()||!ownFlightEvents().length;
   $('key').innerHTML=log?.obs||log?.side?
     '<span>● Pannonia</span><span>◆ Opponent</span><span style="color:#c5b2ff">◇ Unclassified</span><span style="color:#adc9d0">◌ Report</span>':
@@ -1328,7 +1365,12 @@ function baseMap(c,w,h,X,Y){
       for(let i=6;i>=1;i--)line(p,'#c2c1bc09',r*z*i/3);
     }
     line(geo.land,null,0);c.save();c.clip();
-    for(const p of geo.forests)line(p,'#6a746a55',.7,'#40493f70');
+    const detail=groundOverview()&&z>.012;
+    for(const p of geo.forests)line(p,detail?'#639879':'#6a746a55',.7,detail?'#365e49a0':'#40493f70');
+    if(detail&&isOn('towns'))for(const [x,y,,,radius] of geo.towns){
+      if(!radius)continue;
+      c.fillStyle='#b5a58a26';c.beginPath();c.arc(X(x),Y(y),radius*z,0,Math.PI*2);c.fill();
+    }
     c.setLineDash([3,4]);
     for(const p of geo.regions)line(p,'#a4a7aa45',1);
     c.restore();
@@ -1353,10 +1395,23 @@ function baseMap(c,w,h,X,Y){
   $('scale').textContent=grid>=1000?grid/1000+' km':grid+' m';$('scale').style.width=grid*z+'px';
   if(!log.scene&&geo){
     if(isOn('water')){
-      for(const p of geo.rivers)line(p,'#567b92',clamp(110*z,1.7,14));
+      geo.rivers.forEach((p,i)=>{
+        const width=groundOverview()?geo.riverWidths?.[i]||110:110;
+        line(p,'#567b92',clamp(width*z,1.7,groundOverview()?50:14));
+      });
       for(const p of geo.lakes)line(p,'#577d92',1,'#3c5869');
     }
-    if(isOn('roads'))for(const p of geo.roads)line(p,'#88888588',clamp(16*z,1,6));
+    if(isOn('roads')){
+      const detail=groundOverview()&&z>.012;
+      for(const p of geo.roads)line(p,detail?'#c6b79eb5':'#88888588',clamp(16*z,1,6));
+      if(detail&&isOn('water'))for(const [x,y,angle] of geo.decks||[]){
+        c.save();c.translate(X(x),Y(y));c.rotate(-angle);
+        const r=clamp(155*z,8,36);
+        c.fillStyle='#222628';c.fillRect(-r,-5,2*r,10);
+        c.fillStyle='#e2c384';c.fillRect(-r,-3,2*r,6);
+        c.fillStyle='#655e52';c.fillRect(-r,-1.5,2*r,3);c.restore();
+      }
+    }
     if(isOn('pipe')&&topic('logistics')){
       c.setLineDash([2,5]);
       for(const p of geo.pipelines)line(p,'#b08b6190',1.4);
@@ -1716,7 +1771,8 @@ function drawMap(){
     const from=prev&&!away(prev)&&prev[3]!=null?prev:s,to=!knownView()&&next&&next[1]<=log.end&&!isDead(s)?next:s;
     const angle=o.plot&&Number.isFinite(s.reportedCourse)?(s.reportedCourse-90)*Math.PI/180:
       s.yaw??Math.atan2(from[4]-to[4],to[3]-from[3]);
-    if(isOn('trails')&&!(chosen&&navigationAt(o))&&k!=='freight'&&!(k==='missiles'&&o.path&&!knownView())&&(chosen||s[10]&&!isDead(s))){
+    const focusHull=exact&&selected?.startsWith('gv/')&&o.id.startsWith('gv/')&&!chosen;
+    if(!focusHull&&isOn('trails')&&!(chosen&&navigationAt(o))&&k!=='freight'&&!(k==='missiles'&&o.path&&!knownView())&&(chosen||s[10]&&!isDead(s))){
       const air=airAsset(o);
       const age=log.scene?35000:air?(chosen?300000:90000):chosen?12*H:H;
       let band=-1;

@@ -179,6 +179,21 @@ const assert=require('node:assert/strict');
         return out;
       });
       console.log(reversal);
+      console.log(await page.evaluate(()=>{
+        if(!log.groundExamples.has('Bridge crossing'))throw Error('No recorded bridge crossings');
+        const visited=[];
+        for(const kind of ['Road march','Forest cover','Bridge crossing']){
+          $('movementType').value=kind;
+          $('nextMovement').click();
+          const unit=log.objects.get(selected),s=sample(unit);
+          if(!unit.id.startsWith('gv/')||!s[8].includes(kind)||!follow||!hits.some(h=>h.o?.id===selected))
+            throw Error('Failed to frame '+kind);
+          if(kind==='Bridge crossing'&&!geo.decks.some(([x,y])=>Math.hypot(x-s[3],y-s[4])<52))
+            throw Error('Selected a crossing away from the road deck');
+          visited.push([kind,unit.id,now/H]);
+        }
+        return visited;
+      }));
     }
     for(const [record,role] of [['nato-screen','Cavalry screen'],['nato-advance','Brigades in depth'],['rava-line','Line groups with raiding party']]){
       const i=await page.evaluate(name=>library.findIndex(([label])=>label===name),record);
