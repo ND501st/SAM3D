@@ -17,6 +17,7 @@ private:
         int raid=-1;
     };
     struct Crew {
+        SupportProfile support;
         std::map<std::string,Fix> tracks;
         AirTrackBook book;
         std::map<std::string,double> witnessed;
@@ -939,6 +940,13 @@ public:
                         }
                     }
                     const bool recovering=fl.breakOff || crew.reserve || crew.winchester || crew.clean;
+                    if (p.support_run && !crew.passReviewed && payloadDue && (recovering || fl.aborted) &&
+                        (fl.role==FlightRole::Strike || fl.role==FlightRole::Helicopter)) {
+                        crew.passReviewed=true;
+                        if (c.review) c.review->AirDecision(h,key,at,"Pass cancelled",
+                            fl.aborted?"Recalled before release":crew.reserve?"Recovery reserve reached":
+                            crew.clean?"Stores jettisoned":"Flight withdrew before release");
+                    }
                     const bool guard=crew.guarding && !damaged && !fl.aborted && !recovering;
                     const bool cover=h<crew.coverUntil && !damaged && !fl.aborted && !recovering;
                     const bool fighter=d.fighter_coordination && (fl.role==FlightRole::Sweep || fl.role==FlightRole::Cap ||
@@ -1022,7 +1030,8 @@ public:
                             (suppressor?"Recover · mission weapons depleted":"Recover · missiles depleted"):"Recover · fuel reserve";
                         fl.withdrawn.insert(slot);
                     }
-                    const bool onPass=rack.approaching && !rack.busy && fl.OnTask(slot);
+                    const bool onPass=rack.approaching && !rack.busy && fl.OnTask(slot) &&
+                        (!p.support_run || (!evade && !free && !recovering));
                     if (onPass) {
                         goal=rack.extending?rack.outbound:rack.releasePoint;
                         action=rack.extending?"Reposition for second pass":rack.second?"Second pass":"Complete individual pass";
@@ -1047,6 +1056,17 @@ public:
                     }
                     if (performance && evade && !aircraft->helicopter)
                         goal.z=std::clamp(at.z+(at.z>1200.?-1.:1.)*profile.climb*9.,120.,11500.);
+                    // Keep the filed hide and weapon height. Only begin the
+                    // short rise when this member reaches its own final leg.
+                    const bool pop=p.support_run && fl.role==FlightRole::Helicopter && !evade && !free &&
+                        (recovering || fl.released || leg.tag=="target" || leg.tag=="hide");
+                    if (pop) {
+                        const auto phase=SupportProfile::Order(recovering || (fl.released && !rack.approaching),
+                            leg.tag=="target" || rack.approaching,Dist2d(at,goal),slot%2==0);
+                        crew.support.Change(phase,c.review,h,key,at);
+                        if (phase==SupportProfile::Low) goal.z=std::min(goal.z,d.tuning.Get("route.helo_hide_agl_m"));
+                        if (phase==SupportProfile::Mask && !landing) goal.z=std::min(goal.z,20.);
+                    }
                     if (crew.nav.Changed(h,action,lead,static_cast<int>(next),goal)) {
                         if (c.review && !crew.nav.leader.empty() && crew.nav.leader!=lead)
                             c.review->AirDecision(h,key,at,"Succession","Surviving lead · "+lead);
@@ -1082,7 +1102,7 @@ public:
                             performance?&profile:nullptr,performance?crew.actualSpeed:0.):
                         FlightNavigator::Step(at,crew.heading,goal,dt*commanded,dt);
                     if (performance && !manoeuvring && crew.last>=0.) {
-                        const double verticalTime=onPass?dt:recovering && !evade && fl.route.back().tag=="land"?
+                        const double verticalTime=onPass || pop?dt:recovering && !evade && fl.route.back().tag=="land"?
                             std::max(dt,std::min(10.,Dist2d(at,goal)/std::max(1.,commanded))):remaining;
                         const double desired=(goal.z-at.z)/std::max(dt,verticalTime);
                         pos.z=at.z+dt*std::clamp(desired,-profile.climb,profile.climb);

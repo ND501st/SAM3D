@@ -240,6 +240,7 @@ struct AlertPool {
     double cycle_end_h = 0.0;  // stands down for good then
     int shift = 0;
     bool stood_down = false;
+    bool close_support = false;  // a pair held for ground calls within this pool allocation
     bool Ready(double now_h) const { return !stood_down && now_h >= begin_h && now_h < until_h && aircraft > 0; }
 };
 
@@ -408,7 +409,7 @@ public:
     // in whole flights, from `begin_h` to `end_h`; in all no more than on_call_fraction/(1 - on_call_fraction) of the
     // sorties the plan flies (`planned`), so the share flown on call never passes on_call_fraction.
     void BuildPools(const std::vector<SquadronState>& squadrons, const std::vector<double>& held_per_squadron, int planned, double begin_h,
-                    double end_h, int phase) {
+                    double end_h, int phase, bool joint_support = false) {
         if (!On()) return;
         const FactionDef& f = d_->faction;
         const double ocf = f.doctrine.on_call_fraction;
@@ -429,15 +430,32 @@ public:
         }
         // Each pool kind's share of the whole, its fraction of a flight carried to the next cycle (a squadron alone holds
         // back less than a flight); whole flights from the squadrons with the most held back.
+        const auto& cas = f.doctrine.packages[static_cast<int>(MissionKind::Cas)];
+        bool pair_due = joint_support && cas.allowed;
         for (const C2AlertDef& al : f.c2.alert) {
             const double scale = phase < static_cast<int>(al.phase_scale.size()) ? al.phase_scale[static_cast<std::size_t>(phase)] : 1.0;
             double& carry = carry_[al.id];
             carry += total * al.share * scale;
             std::map<std::size_t, int> got;  // squadron -> aircraft
+            // Largest-reserve first otherwise crowds smaller specialist squadrons out of every shift.
+            // Hold at most one airborne pair, paid from this cycle's real squadron and alert budgets.
+            std::size_t support = left.size();
+            if (pair_due && al.airborne && carry + 1e-9 >= 2 && cap >= 2) {
+                for (std::size_t si = 0; si < left.size(); ++si) {
+                    if (left[si] + 1e-9 < 2 || std::find(cas.aircraft.begin(), cas.aircraft.end(), squadrons[si].aircraft) == cas.aircraft.end()) continue;
+                    support = si;
+                    pair_due = false;
+                    carry -= 2;
+                    cap -= 2;
+                    left[si] -= 2;
+                    got[si] = 2;
+                    break;
+                }
+            }
             for (;;) {
                 int best = -1;
                 for (std::size_t si = 0; si < left.size(); ++si) {
-                    if (fsize[si] <= 0 || left[si] <= 0.0) continue;
+                    if (si == support || fsize[si] <= 0 || left[si] <= 0.0) continue;
                     if (best < 0 || left[si] > left[static_cast<std::size_t>(best)]) best = static_cast<int>(si);
                 }
                 if (best < 0) break;
@@ -456,6 +474,7 @@ public:
                 p.squadron = squadrons[g.first].id;
                 p.aircraft = g.second;
                 p.airborne = al.airborne;
+                p.close_support = g.first == support;
                 Rng r = Draw(0xA1E47000ull + static_cast<std::uint64_t>(p.id), 0);
                 p.takeoff_s = al.airborne ? 0.0 : r.Uniform(al.takeoff_s.lo, al.takeoff_s.hi);
                 p.begin_h = begin_h;
@@ -1571,16 +1590,20 @@ private:
     }
 
     // 3. An alert pool within authority: approved (where the faction approves within an allocation) and scrambled. The
-    // pool quickest to take off first.
+    // specialist pair gets first call for troops, otherwise quickest to take off first.
     bool ScrambleFor(const C2Message& m, C2Context& c, double now) {
         std::vector<std::size_t> order;
         for (std::size_t i = 0; i < pools_.size(); ++i) {
             if (pools_[i].Ready(now)) order.push_back(i);
         }
-        std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return pools_[a].takeoff_s < pools_[b].takeoff_s; });
+        std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+            if ((m.what == "troops" || m.needs_help) && pools_[a].close_support != pools_[b].close_support) return pools_[a].close_support;
+            return pools_[a].takeoff_s < pools_[b].takeoff_s;
+        });
         for (std::size_t i : order) {
             const AlertPool& pool = pools_[i];
             const MissionKind mk = OnCallKind(m, pool);
+            if (pool.close_support && mk != MissionKind::Cas) continue;
             const std::string mission = MissionName(mk, m.where);
             const int scrambler = Authorizer("scramble", mission, m.where, c.phase);
             if (scrambler < 0) continue;

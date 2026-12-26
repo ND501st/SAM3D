@@ -87,6 +87,7 @@ struct ReviewObserver {
                          const Vec3& aircraft, const std::string& weapon,std::size_t receiver=FireUnit::none) = 0;
     virtual void Wounded(const Package&, std::size_t, int, double, const Vec3&, const std::string&) {}
     virtual void DeliveryEvent(const Package&,std::size_t,int,double,const Vec3&,const std::string&,const std::string&) {}
+    virtual void RocketSalvo(const Package&,std::size_t,int,double,double,const Vec3&,const Vec3&) {}
     virtual void AirGround(const Package&, std::size_t, int, double, int, const Vec3&, const Vec3&) {}
     virtual void Intercept(const Package& p, const RearServices& rear, const ScrambleOffer& offer, const AbstractFightResult& fight, const Vec3& at, double h) = 0;
     virtual void Strike(const Package&, std::size_t, const ObjectState&, double, const std::string&, double) = 0;
@@ -1190,6 +1191,9 @@ private:
         // Reserve the primary pass and count only members that still carry a load.
         const auto available = [&](int slot) {
             if (!fl.OnTask(slot)) return false;
+            // The timed pass is still pending after the scheduled leg ends.
+            // A local opportunity must not take its committed stores.
+            if (p.support_run && fl.racks[slot].approaching) return false;
             const auto rounds = fl.racks[slot].payload;
             return rounds > 0 && (fl.released || (!d.legacy_reports && SparePass(p.kind, rounds, due)));
         };
@@ -1447,7 +1451,12 @@ private:
         // Wait while still converging. Accept a poorer height only near
         // the crossing or at the end of the available time.
         const bool alternate=bomb && !risk && (distance<=650. || pass.time>=pass.end);
-        if (rack.CanDrop(at,alternate || (!bomb && height<=500.))) {
+        // A late inbound member can still finish the first approach after
+        // rejoining. It must actually be closing, with fuel and recovery
+        // time left. A fresh threat or diversion ends this extra window.
+        const bool clear=!rack.late || (rack.spareFuel && !risk && !rack.busy);
+        const bool raised=!p.support_run || !a->helicopter || height<=std::max(3.,.25*rack.releasePoint.z);
+        if (clear && raised && rack.CanDrop(at,alternate || (!bomb && height<=500.))) {
             rack.approaching=false;
             if (Repelled(p,pass.flight,pass.slot,pass.time,at,a->helicopter,true)) return;
             rack.aimError=.25*distance/1500.+.25*height/500.;
@@ -1463,17 +1472,26 @@ private:
                 return;
             }
             if (c_->review) c_->review->AirDecision(pass.time,key,at,"Release decision",
-                std::string(rack.second?"Second pass":"First pass")+(height>150.?" · alternate altitude · reduced accuracy":" · on profile")+
+                std::string(rack.second?"Second pass":rack.late?"Late first pass":"First pass")+(height>150.?" · alternate altitude · reduced accuracy":" · on profile")+
                 " · "+std::to_string(int(at.z))+" m AGL · planned "+std::to_string(int(rack.releasePoint.z))+" m");
             rack.payload=0;
             if (c_->review) c_->review->AirDecision(pass.time,key,at,"Ground weapons remaining",
                 fl.GroundManifest(pass.slot,a->ArmEm(c_->data->theatre.year)));
-        } else if (!cancelled && pass.time<pass.end) {
+        } else if (!cancelled && pass.time<pass.end && (!rack.late || (rack.spareFuel && !rack.busy))) {
             if (rack.extending && (Dist2d(at,rack.outbound)<900. || (pass.end-pass.time)*3600.<65.))
                 rack.extending=false;
             pass.time=std::min(pass.end,pass.time+2./3600.);
             run_->passes.push_back(pass);
-        } else if (!cancelled && bomb && !rack.second && rack.canRetry && distance<9000. &&
+        } else if (!cancelled && p.support_run && p.kind==MissionKind::Cas && !rack.late && !rack.second &&
+                   !rack.busy && rack.spareFuel && distance>1500. &&
+                   Dist2d(fl.FlownAt(pass.time-6./3600.,pass.slot),rack.releasePoint)>distance+150. &&
+                   (fl.route.back().t_h-pass.time)*3600.>180.) {
+            rack.late=true;
+            if (c_->review) c_->review->AirDecision(pass.time,key,at,"Reassess","Late inbound · finish first approach");
+            pass.end=pass.time+90./3600.;
+            pass.time+=2./3600.;
+            run_->passes.push_back(pass);
+        } else if (!cancelled && bomb && !rack.second && !rack.late && rack.canRetry && distance<9000. &&
                    (fl.route.back().t_h-pass.time)*3600.>150.) {
             rack.second=rack.extending=true;
             auto away=at-rack.releasePoint;
@@ -1522,20 +1540,24 @@ private:
         // Bombs released alongside an ATGM must not get a zero-time hit by construction.
         const bool falling = wd && fl.weapons > 0 && (wd->kind == "bomb" || wd->kind == "guided_bomb" ||
             wd->kind == "retarded_bomb" || wd->kind == "cluster" || wd->kind == "runway");
+        const bool salvo=p.support_run && wd && wd->kind=="rockets" && member>0 &&
+            static_cast<std::size_t>(member)<fl.racks.size() && !legacy_;
         if (!impact) {
             if (hit_obj >= 0) {
                 const auto j = static_cast<std::size_t>(hit_obj);
                 AttackRun(p, fl, flight_index, a, alive, airmanship, out, t_h, d.theatre.objects[j], (*c_->truth)[j],member);
             }
             if (alive <= 0) return;
+            if (salvo) fl.racks[member].salvo=fl.racks[member].payload;
             record("Release",p.target_object);
         }
-        if ((guided || falling) && !impact && !legacy_) {
+        if ((guided || falling || salvo) && !impact && !legacy_) {
             out.delivered = true;
             const double fall = std::sqrt(2.0 * std::max(1.0, release.z) / 9.81) / 3600.0;
             const double arrival = t_h + (falling ? fall : FlightHours(release, fl.aim_pos, StoreSpeed(fl.weapon)));
             run_->impacts.push_back({arrival, flight_index, alive, fl.aim_pos});
             run_->impacts.back().member=member;
+            if (salvo && c_->review) c_->review->RocketSalvo(p,flight_index,member,t_h,arrival,release,fl.aim_pos);
             if (guided && c_->review) c_->review->AirGround(p, flight_index, member, t_h, alive * fl.weapons, release, fl.aim_pos);
             return;
         }
@@ -1623,7 +1645,8 @@ private:
             const bool roster = !st.equipment.parts.empty() && !st.equipment.Segmented();
             int working = roster ? st.equipment.Working() : static_cast<int>(std::ceil(st.function * aim - 1e-9));
             double remaining = st.function;
-            const int per_aircraft = std::max(0, static_cast<int>(std::lround(fl.weapons * p.load_factor)));
+            const int units=salvo?fl.racks[member].salvo:fl.weapons;
+            const int per_aircraft = std::max(0, static_cast<int>(std::lround(units * p.load_factor)));
             int killed = 0;
             const auto seed=member>0 && static_cast<std::size_t>(member)<fl.racks.size()?fl.racks[member].draw:0;
             Rng personal(seed);

@@ -8,7 +8,7 @@ const assert=require('node:assert/strict');
   try{
     const page=await browser.newPage({viewport:{width:1500,height:900}});
     const errors=[];
-    page.on('pageerror',e=>errors.push(e.message));
+    page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
     page.on('console',message=>{if(message.type()==='error')console.error(message.text().slice(0,250))});
     await page.goto(pathToFileURL(process.argv[2]).href,{timeout:120000});
     await page.waitForFunction(()=>$('intro').hidden&&log.index===0,null,{timeout:180000});
@@ -169,6 +169,7 @@ const assert=require('node:assert/strict');
                   'Stalled before a halt or drifted across a missing hour');
       changeView('own');
       requireThat($('groundControls').hidden,'Movement timeline leaked');
+      requireThat(!$('movementType').options.length&&!$('groundStatus').textContent,'Objective passes leaked');
       requireThat(!log.objects.has(o.id)&&!outer.some(site=>log.objects.has(site.id)),'Revealed enemy roster');
       requireThat(sample(fake,H/2)[3]===0,'Objective interpolation in report view');
       changeView('');
@@ -243,6 +244,62 @@ const assert=require('node:assert/strict');
         }
         return results;
       }));
+    }
+    const chapters=[['nato-cas','A-10A releases'],['pact-cas','Su-25 releases'],['rocket-support','Rocket salvos']];
+    if(support>=0 && await page.evaluate(()=>log.groundSupport.has('Su-25 releases')))
+      chapters.push(['pact-support','Su-25 releases']);
+    for(const [chapter,kind] of chapters){
+      const index=await page.evaluate(name=>library.findIndex(([label])=>label===name),chapter);
+      if(index<0)continue;
+      if(!await page.evaluate(i=>log.index===i,index)){
+        await page.selectOption('#runs',String(index));
+        await page.waitForFunction(i=>$('intro').hidden&&log.index===i,index,{timeout:180000});
+      }else{
+        await page.selectOption('#movementType',kind);
+        await page.click('#nextMovement');
+      }
+      console.log(await page.evaluate(key=>{
+        const events=log.groundSupport.get(key);
+        if(!events?.length||!events.includes(focusEvent))throw Error('Missing '+key);
+        const e=focusEvent,unit=log.objects.get(e[3]);
+        const release=log.supportWeapons.get(unit.id)?.find(r=>r[4].startsWith('Release · ')&&r[1]===e[1]);
+        const hit=log.supportWeapons.get(unit.id)?.find(r=>/^(Hit|Miss|No effect) · /.test(r[4])&&r[1]>=e[1]);
+        if(!release||!hit||!unit.motion?.length||!visible(unit))throw Error('Unverified release '+unit.id);
+        if($('speed').value!=='1')throw Error('Release would play too fast to inspect');
+        const plan=log.events.find(r=>r[2]==='plans'&&r[3]===log.objects.get(unit.parent)?.parent);
+        if(plan?.[5].includes('Ground contact · reported grid')&&!$('summary').textContent.includes('old when the mission was planned'))
+          throw Error('Missing age of filed ground report');
+        if(key==='Rocket salvos'&&(!e.path||e.path.family!=='Rocket'||!pathVisible(e.path)||
+          e.path.stop!==hit[1]||hit[1]<=release[1]))throw Error('Missing salvo path or wrong impact clock');
+        const path=recording.byWeapon.get(unit.id)?.find(p=>p.start===e[1]&&p.source===unit.id);
+        if(path&&['Rocket','AGM'].includes(path.family)){
+          if(!pathVisible(path))throw Error('Selected weapon hidden in Ground');
+          for(const [x,y] of [path.from,path.to])
+            if(Math.abs(x-cx)*z>map.clientWidth/2||Math.abs(y-cy)*z>map.clientHeight/2)
+              throw Error('Delivery endpoint off screen');
+        }
+        if(hit[1]>e[1]){
+          const go=[...document.querySelectorAll('.supportPass button')].find(b=>b.textContent.startsWith('Go to impact'));
+          if(!go)throw Error('Missing impact control');
+          go.click();
+          if(now!==hit[1]||focusEvent!==hit)throw Error('Wrong impact');
+          const back=[...document.querySelectorAll('.supportPass button')].find(b=>b.textContent==='Back to release');
+          if(!back)throw Error('No return to launch');
+          back.click();
+          if(now!==e[1])throw Error('Wrong release time');
+          $('nextMovement').click();
+          if(focusEvent!==events[(events.indexOf(e)+1)%events.length])throw Error('Lost place after impact');
+        }
+        disabled.add(unit.side);groundOptions();
+        if([...$('movementType').options].some(o=>o.value===key))throw Error('Filtered side in menu');
+        disabled.delete(unit.side);groundOptions();
+        const result={key,releases:events.length,unit:unit.id,load:release[5],result:hit[4],delay:hit[1]-e[1]};
+        changeView('own');
+        if($('movementType').options.length||$('summary').querySelector('.supportPass')||$('groundStatus').textContent)
+          throw Error('Objective release leaked into restricted view');
+        changeView('');
+        return result;
+      },kind));
     }
     const loss=await page.evaluate(()=>library.findIndex(([label])=>label==='rava-aa'));
     if(loss>=0){

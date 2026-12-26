@@ -21,6 +21,12 @@ before this revision retain their recorded coordinates.
 
 ### Ground warfare · 26 December 2026
 
+For [support passes](fronts/GROUND_MANOEUVRE.md#support-passes), keep
+`support_runs` off for saves missing that key. Run the `support runs`
+tests and the Ground browser check. Verify the individual release,
+remaining load and later outcome. A flight can close its window with
+all stores still aboard. Test a cancelled pass and restricted views too.
+
 Keep `combined_arms` off when loading a save without the key. The
 [ground tactics and air support](fronts/GROUND_MANOEUVRE.md#ground-tactics-and-air-support)
 tests use the `combined arms` filter. Check actual releases separately

@@ -37,6 +37,7 @@
 #include "simcore/air_war/officers.hpp"
 #include "simcore/air_war/photography.hpp"
 #include "simcore/air_war/route_planner.hpp"
+#include "simcore/air_war/air_profile.hpp"
 #include "simcore/air_war/state.hpp"
 #include "simcore/air_war/types.hpp"
 
@@ -299,6 +300,32 @@ inline Weaponeering Weaponeer(const AirWarData& d, const AircraftType& a, Target
     return best;
 }
 
+// Keep the booked release instant. Work backwards at the loaded pace
+// available to the recurrent pilot, before gate allocation and staging.
+// This adds time to short legs with large height changes too. Actual fuel,
+// weather, damage, evasions and formation errors are still flown separately.
+inline void TimeSupportApproach(Flight& flight,const AircraftType& type) {
+    if (flight.release_index<=0 || flight.release_index>=int(flight.route.size())) return;
+    auto& route=flight.route;
+    double original=route[flight.release_index].t_h;
+    for (int i=flight.release_index;i>0;--i) {
+        auto& a=route[i-1];
+        const auto& b=route[i];
+        const double filed=(original-a.t_h)*3600.;
+        original=a.t_h;
+        const auto profile=AirProfile::At(std::max({type.max_mps,type.cruise_mps,type.attack_mps}),
+            type.accel_mps2,type.climb_mps,std::max(a.agl_m,b.agl_m),1.,1.,type.helicopter);
+        // Allow a little for turns and terrain elevation. Never speed up a
+        // slower filed leg or shift a later fix while changing an earlier one.
+        const double pace=std::max(1.,.95*profile.ceiling);
+        const double span=Dist2d(a.pos,b.pos);
+        const double duration=std::max({filed,span/pace,
+            std::abs(b.agl_m-a.agl_m)/(.90*profile.climb)});
+        if (duration>0. && span>0.) a.leg_mps=span/duration;
+        a.t_h=b.t_h-duration/3600.;
+    }
+}
+
 // One support brief per package, stable while comparing routes. Fractions are game
 // variety settings, not measured usage rates. An armour column retains its normal load.
 inline bool SalvoBrief(const AirWarData& d, MissionKind mission, ObjectKind target, const AircraftType& a,
@@ -381,8 +408,12 @@ public:
         for (SquadronState& s : *c.squadrons) {
             const double per_cycle = s.Serviceable(c.now_h, f.doctrine.serviceability) * f.doctrine.sortie_rate_per_day * phase.tempo *
                                      std::min(1.0, cycle / 24.0);
-            s.sorties_left = per_cycle;
-            available += per_cycle;
+            // A forward support detachment can turn some airframes again.
+            // Still charge serviceability, losses, tempo and every departure.
+            const bool support=c.joint_support && d.support_runs && !fields_.empty() &&
+                (SupportBase(s.aircraft) || (TypeOf(s) && TypeOf(s)->helicopter));
+            s.sorties_left = per_cycle*(support?1.20:1.);
+            available += s.sorties_left;
         }
         const Traits& ct = cdr->def.traits;
         double tempo = 0.7 + 0.3 * ct.boldness + 0.3 * c.politics->pressure - 0.4 * cdr->stress;
@@ -440,7 +471,13 @@ public:
                                      MissionKind::Bda};
         // Give budgeted support requests a turn before strike flights can use all slots.
         // Alternate the first claim, retaining the existing quotas and approval checks.
-        if (!d.legacy_rockets && cycle > 0 && (!c.support_marks.empty() || static_cast<int>(std::floor(c.now_h / cycle)) % 2 == 0)) {
+        const bool sustained=c.joint_support && d.support_runs && !fields_.empty();
+        if (sustained) {
+            // Give both support desks a slot before a strike can draw the
+            // specialist squadron down for a general task.
+            std::rotate(order+3,order+8,order+9);
+            std::rotate(order+4,order+6,order+7);
+        } else if (!d.legacy_rockets && cycle > 0 && (!c.support_marks.empty() || static_cast<int>(std::floor(c.now_h / cycle)) % 2 == 0)) {
             std::rotate(order + 6, order + 8, order + 10);
         }
         const int max_packages = static_cast<int>(f.doctrine.max_packages_per_cycle * phase.tempo * ClampTo(tempo, 0.3, 1.2) + 0.5);
@@ -458,8 +495,15 @@ public:
                  ++guard) {
                 Package p;
                 if (!(mk == MissionKind::Missile ? BestMissilePackage(used, p) : BestPackage(mk, used, p))) break;
-                used.insert(p.target_key);
+                // One later visit to a reported ground battle is permissible.
+                // A rejected proposal stays closed for the rest of the cycle.
+                const bool repeat=sustained && (mk==MissionKind::Cas || mk==MissionKind::HeloRaid) &&
+                    c.support_marks.count(p.target_key) && std::none_of(out_.begin(),out_.end(),[&](const Package& old) {
+                        return old.kind==mk && old.target_key==p.target_key;
+                    });
+                if (!repeat) used.insert(p.target_key);
                 if (!Approve(p, *cdr)) {
+                    used.insert(p.target_key);
                     if (++rejected >= 2) break;  // the planner stops offering what the commander won't take
                     continue;
                 }
@@ -534,7 +578,10 @@ public:
         o.profile = t.profiles.empty() ? Profile::Low : t.profiles.front();
         o.tot_h = takeoff_h + 0.5;
         o.part = TheatrePartAt(d.theatre, d.theatre.start_hour + o.tot_h);
-        o.size = 0.01;  // one main flight
+        // A call requests one flight. Use the full authorised formation when
+        // already held on alert. Keep smaller allocations down to a pair.
+        o.size = c.joint_support && d.support_runs && !fields_.empty() && mk==MissionKind::Cas &&
+                 aircraft>=t.flight_size ? 1.0 : 0.01;
         std::vector<double> saved;
         for (SquadronState& s : *c.squadrons) {
             saved.push_back(s.sorties_left);
@@ -753,7 +800,11 @@ private:
                     r[k].t_h-=advance;
                 }
             }
-            if (fl.release_index>2 && fl.role==FlightRole::Strike && !type->helicopter) {
+            // A low CAS route already includes the delivery manoeuvre. The
+            // generic strike variation used to lift its IP and pull-up fixes
+            // towards medium altitude after the planner priced a low route.
+            if (fl.release_index>2 && fl.role==FlightRole::Strike && !type->helicopter &&
+                !(p.support_run && low)) {
                 // Hold the delivery solution fixed. Vary transit and approach
                 // heights only inside the reachable climb/descent corridor.
                 const auto ip=static_cast<std::size_t>(fl.release_index);
@@ -1293,8 +1344,10 @@ private:
         p.target_object = e.object_id;
         p.target_label = e.label;
         p.target_pos = e.pos;
-        if (c_->joint_support && (mk==MissionKind::Cas || mk==MissionKind::HeloRaid))
+        if (c_->joint_support && (mk==MissionKind::Cas || mk==MissionKind::HeloRaid)) {
             p.support_observed_h=e.observed_h;
+            p.support_run=d.support_runs && !fields_.empty();
+        }
         p.tot_h = o.tot_h;
         p.part = o.part;
         p.profile = o.profile;
@@ -1320,6 +1373,12 @@ private:
         // before sizing escorts, including the last available solo sortie.
         const bool small_photo = d.fighter_coordination && f.id == "nato" && main_role == FlightRole::Recce;
         int fsize = small_photo ? std::min(t.flight_size, mk == MissionKind::Bda ? 1 : 2) : t.flight_size;
+        // Send a flight at a time against a reported group. A pair is a
+        // real option for a smaller request or a depleted support squadron.
+        if (p.support_run && mk==MissionKind::Cas) {
+            main_flights=1;
+            if (o.size<1.) fsize=std::min(fsize,2);
+        }
         const auto* preferred = t.aircraft.empty() ? nullptr : &t.aircraft;
         int sq_main = PickSquadron(main_role, fsize, o.profile, o.part, w, reserved, preferred);
         if (small_photo && fsize == 2 && sq_main < 0) {
@@ -1476,6 +1535,7 @@ private:
                 fl.oblique_photo = true;
             }
             fl.release_index = ReleaseIndex(fl.route);
+            if (p.support_run) TimeSupportApproach(fl,ma);
             fl.aim_key = e.key;
             fl.aim_pos = e.pos;
             p.flights.push_back(fl);
@@ -1719,7 +1779,16 @@ private:
                 fl.tanker_kg = 0.0;
                 if (a == nullptr || a->radius_m <= 0.0 || a->missile || a->drone) continue;
                 // The route planner's routes: their own length (route.mode 1).
-                const double dist = a->helicopter && !fields_.empty()?in+14000.:routed ? RadiusNeeded(fl, *a) : in + (a->helicopter ? 0.0 : depth);
+                double dist = a->helicopter && !fields_.empty()?in+14000.:routed ? RadiusNeeded(fl, *a) : in + (a->helicopter ? 0.0 : depth);
+                if (routed && p.support_run && fl.role==FlightRole::Strike) {
+                    // The stage step replaces the generic exit. Charge the
+                    // same complete round trip that this member would fly.
+                    Package staged;
+                    staged.support_run=true;
+                    staged.flights.push_back(fl);
+                    Stage(staged);
+                    dist=.5*RouteLength(staged.flights.front().route);
+                }
                 const double radius = a->radius_m * (fl.profile == Profile::Low ? d.tuning.Get("support.low_radius_share") : 1.0);
                 if (dist <= radius) continue;
                 if (dist > radius * d.tuning.Get("support.refuelled_radius")) return false;
@@ -1927,7 +1996,11 @@ private:
             if (wd == nullptr || a == nullptr) return -1.0;
             double kill = WeaponKill(*wd, fl.delivery, tp.target_class, DeliveryCep(*wd, fl.delivery, *a, p.part, w, 0.5, d.tuning), d.tuning);
             if (wd->guidance == "laser" && w == Weather::Cloudy) kill *= d.tuning.Get("delivery.cloudy_laser");
-            survive *= 1.0 - ExpectedShare(kill, static_cast<double>(fl.count) * fl.weapons * p.load_factor, tp.aim_points);
+            // A support request asks for disruption at one part of a
+            // formation. Value a useful pass over that local group, while
+            // the resolver still accounts for individual dispersed hulls.
+            const int points=p.support_run && target.kind==ObjectKind::Troops ? std::min(3,tp.aim_points) : tp.aim_points;
+            survive *= 1.0 - ExpectedShare(kill, static_cast<double>(fl.count) * fl.weapons * p.load_factor, points);
             any = true;
         }
         return any ? 1.0 - survive : -1.0;
@@ -2060,6 +2133,11 @@ private:
                 o.part = part;
                 o.size = size;
                 if (!NextTot(part, o.tot_h)) return false;
+                if (c_->joint_support && d.support_runs && c_->support_marks.count(e->key) &&
+                    (mk==MissionKind::Cas || mk==MissionKind::HeloRaid)) {
+                    for (const auto& old:out_) if (old.kind==mk && old.target_key==e->key &&
+                        o.tot_h<old.tot_h+1.) return false;
+                }
                 Package p;
                 std::vector<std::string> why;
                 if (!Build(mk, *e, o, p, why)) return false;
@@ -2142,7 +2220,12 @@ private:
                     BeyondHeloUmbrella(e->pos, front_->entries[ei].pos, c_->air_front, tune.Get("route.helo_umbrella_m"))) {
                     umbrella = tune.Get("route.helo_beyond_umbrella");
                 }
-                const double ev = v * live * p_loc * p_deliver * effect * umbrella;
+                // The army values relief of a reported contact independently
+                // of the strategic value of the parent logistics object.
+                const bool requested=p.support_run && c_->support_marks.count(e->key);
+                const double value=requested?v+1.25*Clamp01(1.-age/8.):v;
+                const double ev = value * live * p_loc * p_deliver * effect * umbrella;
+                if (requested) why.push_back("Ground contact · reported grid · "+Num1(age)+" h old");
                 double u = tune.Get("utility.value_weight") * ev - tune.Get("utility.loss_cost") * eloss * loss_aversion -
                            tune.Get("utility.sortie_cost") * p.Aircraft();
                 const bool photo=mk==MissionKind::Recce || mk==MissionKind::Bda;

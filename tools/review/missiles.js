@@ -2,7 +2,7 @@
 // Local tracks have either samples, or just timed endpoints from the presentation feed.
 let weaponLines=[];
 const pathLink=(item,path)=>Object.defineProperty(item,'path',{value:path,configurable:true});
-const pathColour={ARM:'#ff966f',SAM:'#9ed9fc',AGM:'#ffc67c',AAM:'#d4bbff',Missile:'#efdc97'};
+const pathColour={ARM:'#ff966f',SAM:'#9ed9fc',AGM:'#ffc67c',Rocket:'#ffaf62',AAM:'#d4bbff',Missile:'#efdc97'};
 function indexWeapons(raw){
   const paths=raw.paths=[], open=new Map(), sampled=new Map();
   const key=(channel,kind,source,n)=>JSON.stringify([channel,kind,source,n]);
@@ -60,7 +60,7 @@ function indexWeapons(raw){
     const shots=own?(sampled.get(k)||[]).filter(p=>Math.abs(p.start-t)<300):[];
     let p=shots.length===1?shots[0]:null;
     if(!p){p={family};paths.push(p)}
-    p.mode=p.points?'Sampled flight':pass?'Campaign engagement':'Reconstructed flight';
+    p.mode=family==='Rocket'?'Unguided salvo · timed endpoints':p.points?'Sampled flight':pass?'Campaign engagement':'Reconstructed flight';
     Object.assign(p,{weapon,label:weapon||family,event:e,source:e[3],target:e[6],from:point,to:aim,start:t,
       stop:p.points?p.stop:pass?t:Math.max(t,end)});
     // Strategic fights resolve at a tick. Reconstruct travel backwards from
@@ -116,7 +116,9 @@ function indexWeapons(raw){
   }
 }
 function pathVisible(p){
-  return !knownView()&&isOn('missiles')&&isOn('weaponPaths')&&isOn('path/'+p.family)&&topic('air')&&
+  return !knownView()&&isOn('missiles')&&isOn('weaponPaths')&&isOn('path/'+p.family)&&
+    (topic('air')||groundOverview()&&p.source===selected&&log.supportTails?.has(selected)&&
+      (p.family==='Rocket'||p.family==='AGM')&&isOn(log.objects.get(selected)?.layer))&&
     (!p.event||isOn('log/missiles'))&&(!p.o||visible(p.o))&&
     [p.source,p.target].every(id=>!id||isOn(log.objects.get(id)?.side));
 }
@@ -136,7 +138,7 @@ function weaponShape(p,t){
 }
 function drawWeaponPaths(c,X,Y,tag){
   weaponLines=[];
-  if(knownView()||!topic('air')||!isOn('weaponPaths')||!isOn('missiles'))return;
+  if(knownView()||(!topic('air')&&!groundOverview())||!isOn('weaponPaths')||!isOn('missiles'))return;
   c.save();
   for(const p of recording.paths){
     if(p.start>now)break;
@@ -167,7 +169,8 @@ function drawWeaponPaths(c,X,Y,tag){
     c.beginPath();c.moveTo(5,0);c.lineTo(-5,-3.5);c.lineTo(-3,0);c.lineTo(-5,3.5);c.closePath();c.fill();
     c.restore();
     if(isOn('names')&&(focus||p.family==='ARM'))
-      tag(x+9,y-9,p.family+(pass?' · pass':p.points?'':' · est.'),col,focus?30:14);
+      tag(x+9,y-9,p.family==='Rocket'?p.label.toUpperCase()+' salvo · est.':
+        p.family+(pass?' · pass':p.points?'':' · est.'),col,focus?30:14);
     weaponLines.push({p,xy,description:p.family+' · '+p.label+'\n'+p.mode+' · '+clock(p.start,false,true)});
   }
   c.restore();

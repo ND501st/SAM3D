@@ -102,16 +102,19 @@ struct Flight {
     // one-based and never renumbered after casualties or changes of lead.
     struct GroundStores {
         int antiRadar=0,payload=0;
+        int salvo=0; // rocket load units actually released by this member
         bool approaching=false;
         Vec3 releasePoint{};
         double aimError=0.;
         Vec3 outbound{};
         bool busy=false,canRetry=false,second=false,extending=false;
+        bool late=false,spareFuel=false;
         std::uint64_t draw=0;
         double dangerUntil=-1.;
         void AssessRisk(double h,bool immediate,bool caution,bool occupied,bool reserveForRetry) {
             if (immediate || caution) dangerUntil=h+30./3600.;
             busy=occupied || immediate || (second && h<dangerUntil);
+            spareFuel=reserveForRetry;
             canRetry=!busy && h>=dangerUntil && reserveForRetry;
         }
         bool CanDrop(const Vec3& at,bool alternate=false) const {
@@ -222,6 +225,7 @@ struct Package {
     std::string target_object;  // the real object behind it ("" for a ghost)
     std::string target_label;
     Vec3 target_pos;            // believed
+    bool support_run=false; // set by the mapped ground support desk at planning time
     double support_observed_h=-1e9;  // reject older changes to a reported grid
     double tot_h = 0.0;
     DayPart part = DayPart::Day;

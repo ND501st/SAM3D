@@ -621,6 +621,8 @@ class Recorder final : public Awareness {
         if (slot < 1 || flight.role == airwar::FlightRole::Missile) return;
         const auto parent = Element(p.id, fi);
         const auto id = parent + "/member/" + std::to_string(slot);
+        if (!precise_air_ && p.support_run && (flight.role==airwar::FlightRole::Strike || flight.role==airwar::FlightRole::Helicopter))
+            support_motion_.insert(id);
         if (status=="Lost") FlushMotion(id,h);
         Name(id, "air", "enemy", flight.callsign + "-" + std::to_string(slot) + " · " + flight.aircraft, "member", parent);
         State(h, id, at, status, status == "Lost" ? 0.0 : 1.0, note, parent, true);
@@ -775,6 +777,9 @@ public:
         for (const auto& row:it->second) if (row.first<=until) Row(row.second);
         legMotion_.erase(it);
     }
+    // Even compact ground chapters need real pass heights and movement.
+    // A filed leg cannot show an evasion, a late arrival or a pop-up.
+    std::set<std::string> support_motion_;
     bool precise_air_=true;
     void RecordAirMotion(bool enabled) {precise_air_=enabled;}
     void Navigation(double h,const std::string& id,const std::string& action,const std::string& lead,
@@ -788,7 +793,7 @@ public:
         Row("\"j\","+Ms(h)+","+Quote(id)+","+Quote(action)+","+Quote(lead)+",["+points+"]");
     }
     void AirMotion(double h,const std::string& key,const Vec3& pos,const Vec3& nose,double fuel=0.,double capacity=0.) override {
-        if (!precise_air_ || closed_) return;
+        if (closed_ || (!precise_air_ && !support_motion_.count(key))) return;
         auto& old=motion_[key];
         const double dt=(h-old.h)*3600.;
         const auto velocity=dt>0.?(pos-old.pos)/dt:Vec3{};
@@ -1010,6 +1015,7 @@ public:
                    const std::string& role,bool change) override {
         if (closed_ || i>=wings_.size() || wings_[i].lost || a.field>=names_.size()) return;
         const auto id=Wing(i);
+        if (!precise_air_ && role.rfind("CAS",0)==0) support_motion_.insert(id);
         if (a.duty==Duty::Lost) { Aircraft(i,a,h,&pos);return; }
         auto& w=wings_[i];
         w.duty=static_cast<int>(a.duty); w.field=a.field;
@@ -1088,8 +1094,17 @@ public:
     void DeliveryEvent(const Package& p,std::size_t fi,int member,double h,const Vec3& at,
                        const std::string& result,const std::string& target) override {
         const auto& f=p.flights[fi];
+        const int salvo=member>0 && std::size_t(member)<f.racks.size()?f.racks[member].salvo:0;
         Event(h,"weapons",Element(p.id,fi)+"/member/"+std::to_string(member),result+" · "+f.weapon,
-              f.callsign+"-"+std::to_string(member)+" · "+std::to_string(f.weapons)+" × "+f.weapon+" · "+p.target_label,target,&at);
+              f.callsign+"-"+std::to_string(member)+" · "+std::to_string(salvo?salvo:f.weapons)+" × "+f.weapon+" · "+p.target_label,target,&at);
+    }
+    void RocketSalvo(const Package& p,std::size_t fi,int member,double h,double arrival,
+                     const Vec3& release,const Vec3& aim) override {
+        const auto& f=p.flights[fi];
+        Event(h,"missiles",Element(p.id,fi)+"/member/"+std::to_string(member),"Rocket salvo · "+f.weapon,
+              f.callsign+"-"+std::to_string(member)+" · "+std::to_string(f.racks[member].salvo)+
+              " × "+f.weapon+" load units · unguided · "+p.target_label,p.target_object,&release,"Rocket",
+              Quote("launch")+","+XYZ(release)+","+XYZ(aim)+","+Quote(f.weapon)+","+Ms(arrival));
     }
     void AirGround(const Package& p, std::size_t fi, int member, double h, int count, const Vec3& release, const Vec3& aim) override {
         if (closed_) return;

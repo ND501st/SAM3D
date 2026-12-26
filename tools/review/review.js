@@ -29,6 +29,8 @@ const runNames={
   'nato-screen':'NATO covering force · 24 h','nato-advance':'NATO advance · day 5',
   'rava-line':'Rava Front · 24 h','pact-support':'Pact air support · day 2',
   'rava-aa':'Rava · vehicle AA · seed 13',
+  'nato-cas':'NATO · A-10A support','pact-cas':'Pact · Su-25 support',
+  'rocket-support':'Rocket attacks',
   'stores-nato':'NATO · Individual stores · 24 h','stores-warsaw pact':'Warsaw Pact · Individual stores · 24 h',
   'stores-neutral':'Noric Republic · Individual stores · 24 h','stores-rebels':'Rava Front · Individual stores · 24 h',
   'theatre-nato':'NATO · Outer theatre · 24 h','theatre-warsaw pact':'Warsaw Pact · Outer theatre · 24 h',
@@ -49,7 +51,7 @@ const runNames={
 const labels={
   otherRadar:'All radar links',friendlyRadar:'Friendly radar returns',navOrders:'Flight orders',filedAir:'Filed route',intentAir:'Current route',nextAir:'Next fix',pastAir:'Flown track',
   briefAir:'Planning picture',pilotAir:'Pilot contacts',
-  weaponPaths:'Show paths','path/ARM':'Anti-radiation','path/SAM':'Surface-to-air','path/AGM':'Air-to-ground','path/AAM':'Air-to-air','path/Missile':'Other missiles',
+  weaponPaths:'Show paths','path/ARM':'Anti-radiation','path/SAM':'Surface-to-air','path/AGM':'Air-to-ground','path/Rocket':'Rocket salvos','path/AAM':'Air-to-air','path/Missile':'Other missiles',
   equipment:'Equipment & sections',searchRing:'Search range',fireRing:'Engagement range',autoRings:'Aircraft in range',allRings:'All visible sites',
   countermeasures:'Chaff & flares',sightings:'Ground sightings',alerts:'Aircrew reports',airNotes:'Aircraft activity',radarTx:'Aircraft radar emissions',groundTx:'Ground radar emissions',
   sensors:'Show lines',unselected:'Unselected units',contacts:'Contact changes',outlines:'Contact outlines',jamming:'Jamming',intercepts:'Intercepts',elint:'Emissions',signals:'Signal paths',notices:'Notifications',
@@ -221,6 +223,7 @@ function visible(o){
   if(views.has('ground')&&focusEvent&&
      ((o.id===focusEvent[6]&&focusEvent[4].startsWith('Vehicle AA · '))||
       (o.id===focusEvent[3]&&focusEvent.groundRelease))&&!knownView())return true;
+  if(groundOverview()&&selected===o.id&&log.supportTails?.has(o.id))return true;
   if(o.layer==='equipment'&&o.parent&&o.parent!==o.id)return visible(log.objects.get(o.parent));
   if(o.layer==='freight'&&exactGround())return true;
   if(!views.size||[...views].some(k=>mapLayers[k].includes(o.layer)))return true;
@@ -366,7 +369,8 @@ function groundExamples(){
   return rows;
 }
 function nextGroundExample(entries){
-  const row=entries.find(s=>s[1]>now)||entries[0];
+  const current=entries.findIndex(s=>s[1]===now&&s[2]===selected);
+  const row=entries[current>=0?current+1:entries.findIndex(s=>s[1]>=now)]||entries[0];
   const unit=log.objects.get(row[2]);
   for(const layer of ['terrain','water','roads','towns','trails','vehicles',unit.side])disabled.delete(layer);
   filterPanel();
@@ -375,7 +379,7 @@ function nextGroundExample(entries){
   z=Math.max(fitZoom,Math.min(map.clientWidth,map.clientHeight)/4800);
   seek(now,true);
 }
-let dutyRecording;
+let dutyRecording,passOrigin=null;
 function openMovement(e){
   disabled.delete('formations');
   disabled.delete(log.objects.get(e[3]).side);
@@ -385,29 +389,62 @@ function openMovement(e){
   z=Math.max(z,fitZoom*3);
   seek(now,true);
 }
+// Centre the actual member's delivery, including a stand-off weapon's endpoint.
+function frameSupportPath(id,time){
+  const path=recording.byWeapon.get(id)?.find(p=>p.start===time&&p.source===id&&
+    (p.family==='Rocket'||p.family==='AGM')&&pathVisible(p));
+  if(!path)return;
+  const [x,y]=path.from,[u,v]=path.to;
+  cx=(x+u)/2;cy=(y+v)/2;
+  z=Math.max(fitZoom,Math.min(z,map.clientWidth/(Math.abs(x-u)+1800),map.clientHeight/(Math.abs(y-v)+1800)));
+}
 $('nextMovement').onclick=()=>{
   if(!log||knownView())return;
+  $('groundStatus').textContent='';
   const kind=$('movementType').value;
   if(log.groundExamples?.has(kind))return nextGroundExample(log.groundExamples.get(kind));
-  const encounters=log.groundSupport?.get(kind);
+  const encounters=log.groundSupport?.get(kind)?.filter(supportVisible);
   if(encounters?.length){
-    const current=focusEvent?.[1]===now?encounters.indexOf(focusEvent):-1;
+    const current=focusEvent?.[1]===now?encounters.indexOf(passOrigin||focusEvent):-1;
     const e=encounters[current>=0?current+1:encounters.findIndex(row=>row[1]>=now)]||encounters[0];
     const unit=log.objects.get(e[3]);
     if(!unit)return;
-    for(const layer of [unit.layer,unit.side,'activity','log/'+e[2]])disabled.delete(layer);
-    filterPanel();
+    $('groundStatus').textContent=kind+' · '+(encounters.indexOf(e)+1)+' of '+encounters.length+' · '+unit.name+' · '+clock(e[1]);
+    if(e[10]==='Rocket'||e[4]==='Helicopter profile'||e[4]==='Release decision')$('speed').value='1';
     inspect(unit.id,e);
     follow=false;
     z=Math.max(fitZoom,Math.min(map.clientWidth,map.clientHeight)/6200);
+    frameSupportPath(unit.id,e[1]);
     seek(e[1],true);
     return;
   }
+  if(log.groundSupport?.has(kind))return;
   const rows=log.movements.filter(e=>kind==='all'||e[4]===kind);
   const current=rows.findIndex(e=>e[1]===now&&e[3]===selected);
   const next=rows[current<0?rows.findIndex(e=>e[1]>=now):current+1]||rows[0];
   if(next)openMovement(next);
 };
+function supportVisible(e){
+  const unit=log.objects.get(e[3]);
+  return unit&&isOn(unit.side)&&isOn(unit.layer)&&isOn('log/'+e[2])&&
+    (!e.path||isOn('missiles')&&isOn('weaponPaths')&&isOn('path/'+e.path.family)&&
+      (!e.path.target||isOn(log.objects.get(e.path.target)?.side)));
+}
+function groundOptions(){
+  if(!log||knownView()){
+    passOrigin=null;$('movementType').replaceChildren();$('groundStatus').textContent='';
+    return;
+  }
+  if(!log.groundSupport)return;
+  const active=$('movementType').value;
+  const support=[];
+  for(const [kind,events] of log.groundSupport){
+    const count=events.filter(supportVisible).length;
+    if(count)support.push([kind,kind+' ('+count+')']);
+  }
+  options('movementType',[...log.groundOptions,...support],active);
+}
+$('groundControls').addEventListener('focusin',()=>pause());
 function paintViews(){
   if(log&&!knownView()&&dutyRecording!==log){
     dutyRecording=log;
@@ -416,32 +453,56 @@ function paintViews(){
     const kinds=[...new Set(log.movements.map(e=>e[4]))].sort();
     log.groundExamples=groundExamples();
     const terrain=[...log.groundExamples.keys()].sort();
+    passOrigin=null;
     log.groundSupport=new Map();
+    log.supportTails=new Set();
+    log.supportWeapons=new Map();
+    log.supportPlans=new Map();
+    $('groundStatus').textContent='';
     for(const e of log.events){
       if(e[1]>log.end||e[1]<log.start||!log.objects.has(e[3]))continue;
+      if(e[2]==='plans'&&e[3].startsWith('raid/'))log.supportPlans.set(e[3],e);
       if(e[2]==='weapons'&&e[4].startsWith('Vehicle AA · ')&&e[3].startsWith('gv/')){
         addTo(log.groundSupport,'Vehicle AA',e);
         if(e[4].endsWith('Pass broken off'))addTo(log.groundSupport,'Pass broken off',e);
         if(e[4].endsWith('Aircraft lost'))addTo(log.groundSupport,'Aircraft lost to vehicles',e);
       }
+      if(e[2]==='weapons'&&e[3].startsWith('raid/')&&/^(Release|Hit|Miss|No effect) · /.test(e[4]))
+        addTo(log.supportWeapons,e[3],e);
+      if(e[2]==='missiles'&&e[10]==='Rocket'){
+        e.groundRelease='Rocket salvos';
+        addTo(log.groundSupport,e.groundRelease,e);
+        log.supportTails.add(e[3]);
+      }
       if(e[2]!=='sorties')continue;
+      if(e[4]==='Helicopter profile')e.groundRelease=e[5].split(' · ')[0];
       if(e[4].startsWith('CAS · CAS pass · '))e.groundRelease='Pannonian CAS';
       if(e[4]==='Release decision'||e[4]==='Pass cancelled'){
         const flight=log.objects.get(log.objects.get(e[3]).parent);
         const task=log.objects.get(flight?.parent)?.kind;
-        if(task==='cas'&&flight.kind==='strike')e.groundRelease=e[4]==='Release decision'?'Opposing CAS':'Cancelled CAS';
+        if(task==='cas'&&flight.kind==='strike'){
+          const fired=e[4]==='Release decision';
+          e.groundRelease=fired?'Opposing CAS':'Cancelled CAS';
+          const type=flight.name.split(' · ').at(-1);
+          const model=type==='su25'?'Su-25':type==='a10a'?'A-10A':'';
+          if(model)addTo(log.groundSupport,model+(fired?' releases':' cancellations'),e);
+        }
         if(task==='helo_raid'&&flight.kind==='helicopter'&&e[4]==='Release decision')e.groundRelease='Helicopter raid';
       }
-      if(e.groundRelease)addTo(log.groundSupport,e.groundRelease,e);
+      if(e.groundRelease){
+        addTo(log.groundSupport,e.groundRelease,e);
+        log.supportTails.add(e[3]);
+      }
     }
-    options('movementType',[['all','All movements'],...kinds.map(k=>[k,k]),...terrain.map(k=>[k,k]),
-      ...[...log.groundSupport].map(([k,events])=>[k,k+' ('+events.length+')'])],'all');
+    log.groundOptions=[['all','All movements'],...kinds.map(k=>[k,k]),...terrain.map(k=>[k,k])];
+    $('movementType').replaceChildren();
     const roles=new Set(log.events.map(dutyRole).filter(Boolean));
     for(const e of log.events)if(e.assignment)roles.add(e.assignment);
     if(log.events.some(migDeparture))roles.add('MiG-23ML departures');
     for(const e of log.changes)if(e.visualRole)roles.add(e.visualRole);
     options('ownRole',[['all','All flights'],...[...roles].sort().map(k=>[k,k])],'all');
   }
+  groundOptions();
   $('groundOverview').hidden=!groundOverview();
   if(!groundOverview()){
     $('groundCount').textContent='';
@@ -595,14 +656,14 @@ function filterPanel(){
     for(const k of keys){
       const id=events?'log/'+k:k, label=el('label',list);
       const cb=el('input',label);cb.type='checkbox';cb.checked=isOn(id);
-      cb.onchange=()=>{if(cb.checked)disabled.delete(id);else disabled.add(id);refresh()};
+      cb.onchange=()=>{if(cb.checked)disabled.delete(id);else disabled.add(id);groundOptions();refresh()};
       if(k.startsWith('sense/'))swatch(label,k.slice(6),false);
       else el('span',label,caption(k));
     }
   };
   button(box,'Show all',()=>{disabled.clear();views.clear();paintViews();filterPanel();refresh()});
   button(box,'Reset',()=>{disabled=new Set(['routes','allRings','briefAir','pilotAir','otherRadar','friendlyRadar']);views.clear();paintViews();filterPanel();refresh()});
-  button(box,'Hide events',()=>{for(const k of matrix)disabled.add('log/'+k);filterPanel();refresh()});
+  button(box,'Hide events',()=>{for(const k of matrix)disabled.add('log/'+k);groundOptions();filterPanel();refresh()});
   group('Sides',['own','enemy','scene']);
   group('Map symbols',[...new Set([...log.objects.values()].map(o=>o.layer))].filter(k=>k!=='plans').sort());
   group('Missile paths',['weaponPaths',...Object.keys(pathColour).map(k=>'path/'+k)]);
@@ -827,11 +888,12 @@ async function loadRecording(i){
       if(change)seek(Math.min(log.end,change[1]+H/2),true);
     }
     const example=library[i]?.[0];
-    if(example==='pact-support'||example==='rava-aa'){
+    if(['pact-support','rava-aa','nato-cas','pact-cas','rocket-support'].includes(example)){
       views.clear();views.add('ground');paintViews();pinAsset('');
       $('speed').value='60';
       const choices=example==='rava-aa'?['Aircraft lost to vehicles','Vehicle AA']:
-        ['Opposing CAS','Cancelled CAS','Vehicle AA','Helicopter raid','Pannonian CAS'];
+        example==='rocket-support'?['Rocket salvos']:
+        [example==='nato-cas'?'A-10A releases':'Su-25 releases','Opposing CAS','Cancelled CAS','Vehicle AA','Helicopter raid','Pannonian CAS'];
       const kind=choices.find(k=>log.groundSupport.has(k));
       if(kind){
         $('movementType').value=kind;
@@ -938,7 +1000,7 @@ function setTab(k,scope){
 }
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
 $('scope').onchange=$('search').oninput=()=>{cause='';if(tab==='inspect')clearSelection();refresh()};
-function clearSelection(){selected='';focusEvent=null;follow=false}
+function clearSelection(){selected='';focusEvent=null;passOrigin=null;follow=false}
 function related(e,id){
   if(id&&(e.member===id||e.path?.o?.id===id))return true;
   const member=log.objects.get(id);
@@ -1037,6 +1099,38 @@ function showEvent(e){
 $('summary').addEventListener('pointerdown',e=>{
   if(e.target.closest('button,summary'))pause();
 });
+// Each enemy member ID belongs to a single sortie. Match its actual
+// weapons events, never the package result or a neighbour's impact.
+function passDetails(box,o,e){
+  if(!groundOverview()||!e?.groundRelease||e[3]!==o.id||!supportVisible(e))return;
+  const row=el('div',box,null,'observed weapon supportPass');
+  el('div',row,e[4]+' · '+clock(e[1],false,true));
+  el('small',row,e[5]);
+  if(!o.id.startsWith('raid/')||!isOn('log/weapons')||e[4]==='Pass cancelled'||e[4]==='Helicopter profile')return;
+  const events=log.supportWeapons.get(o.id)||[];
+  const fired=events.find(r=>r[2]==='weapons'&&r[4].startsWith('Release · '));
+  if(!fired)return;
+  const impact=events.find(r=>r[2]==='weapons'&&r[1]>=fired[1]&&r[1]<=log.end&&/^(Hit|Miss|No effect) · /.test(r[4]));
+  el('small',row,fired[5]);
+  // The filed report can predate both the sortie and the start of this recording.
+  // Only describe the report at planning time. A later FAC call may change the aim.
+  if(isOn('log/plans')){
+    const raid=log.objects.get(o.parent)?.parent;
+    const plan=log.supportPlans.get(raid);
+    const age=plan&&plan[1]<=e[1]&&plan[5].match(/Ground contact · reported grid · ([\d.]+) h old/);
+    if(age)el('small',row,'Ground report was '+age[1]+' h old when the mission was planned.');
+  }
+  const link=(label,r)=>button(row,label,()=>{
+    const origin=passOrigin||e;
+    r.groundRelease=e.groundRelease;
+    inspect(o.id,r);passOrigin=origin;follow=false;
+    frameSupportPath(o.id,fired[1]);seek(r[1],true);
+  });
+  if(now>fired[1])link('Back to release',fired);
+  if(!impact)el('small',row,'Outcome outside this recording');
+  else if(impact[1]>now)link('Go to impact · +'+((impact[1]-fired[1])/1000).toFixed(1)+' s',impact);
+  else if(impact!==e)el('small',row,impact[4]);
+}
 function details(){
   if(tab==='losses'||tab==='damage')return;
   const box=$('summary');
@@ -1073,6 +1167,7 @@ function details(){
     title.className='airTitle';
     el('span',title,caption(o.side));
   }
+  if(showFlight)passDetails(box,o,e);
   const actions=showFlight?flightPanel(box,o,s):null;
   if(showFlight)pilotPanel(box,o,s,open);
   const technical=showFlight?airFold(box,'data','Telemetry & condition',open):box;
@@ -2034,7 +2129,7 @@ function seek(t,force=false){
   now=clamp(Math.round(t),log.start,log.end);
   if(now<left||now>left+span)centreTime();
   if(focusEvent&&focusEvent[1]!==now){
-    focusEvent=null;
+    focusEvent=null;passOrigin=null;
     if(!selected&&tab==='inspect'){setTab('events');return}
   }
   if(syncPicture()){refresh();return}
@@ -2131,6 +2226,7 @@ $('reverse').onclick=()=>play(-1);
 $('play').onclick=()=>play(1);
 window.onkeydown=e=>{
   if(!log||$('viewCode').open||$('guide').open||$('chooseView').open||$('goTime').open||['INPUT','SELECT'].includes(e.target.tagName))return;
+  if(e.key===' '&&e.target.tagName==='BUTTON')return;
   if(e.key===' '){e.preventDefault();if(!e.repeat)play(direction)}
   else if(e.key.toLowerCase()==='r'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){if(!e.repeat)play(-1)}
   else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();jump(e.key==='ArrowRight'?1:-1)}

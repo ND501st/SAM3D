@@ -1075,6 +1075,26 @@ SC_TEST("combined arms: moving screens fire once per pass and issue delayed orde
     }
 }
 
+SC_TEST("support runs: mapped saves without a flight version retain the earlier combined arms policy") {
+    AirWarData d;std::string error;
+    const char* map="air_war/theatre_pannonia_nation.json";
+    const char* faction="air_war/faction_warsaw_pact.json";
+    SC_EXPECT(LoadAirWarData(kData,map,faction,d,&error));
+    SC_EXPECT(d.support_runs);
+    d.tuning.values["ground.mode"]=1.;d.support_runs=false;
+    auto original=std::make_unique<AirCampaign>();
+    SC_EXPECT(original->Init(d,6,&error));
+    auto snapshot=SaveCampaignJson(*original,map,faction);
+    const auto key=snapshot.find("\"support_runs\"");
+    const auto next=snapshot.find(',',key);
+    SC_EXPECT(next!=std::string::npos);
+    if (next!=std::string::npos) snapshot.erase(key,next-key+1);
+    auto restored=std::make_unique<AirCampaign>();
+    SC_EXPECT(LoadCampaignJson(snapshot,kData,*restored,&error));
+    SC_EXPECT(restored->Ground() && restored->Ground()->CombinedArms() && !restored->Data().support_runs);
+    SC_EXPECT(JournalHash(*original)==JournalHash(*restored));
+}
+
 SC_TEST("combined arms: legacy mapped saves keep their original dispatch policy") {
     AirWarData d;std::string error;
     const char* map="air_war/theatre_pannonia_nation.json";

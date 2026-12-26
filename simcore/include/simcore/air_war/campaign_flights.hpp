@@ -112,6 +112,25 @@ struct PursuitFix {
     }
 };
 
+// Discrete orders, continuous height. Distances and heights are game
+// estimates. A change of order never moves a helicopter or grants a sighting.
+struct SupportProfile {
+    enum Phase { Transit, Low, Rise, Mask };
+    Phase phase=Transit;
+
+    static Phase Order(bool returning,bool finalLeg,double metres,bool wing) {
+        if (returning) return Mask;
+        // The two crews take a look in succession, each at its own fix.
+        return finalLeg && metres<=(wing?900.:1500.) ? Rise : Low;
+    }
+    void Change(Phase next,ReviewObserver* sink,double h,const std::string& key,const Vec3& at) {
+        if (next==phase) return;
+        phase=next;
+        if (sink) sink->AirDecision(h,key,at,"Helicopter profile",
+            next==Rise?"Pop-up · observe":next==Mask?"Remask · depart":"Low approach · terrain follow");
+    }
+};
+
 // One integrator for the two campaign controllers. Coordinates are ENU, z is AGL.
 // Nominal route times are guidance, never a substitute for the last position.
 struct FlightNavigator {
@@ -224,6 +243,7 @@ class CampaignFlights {
         double last_plot = -1., last_observed = -1.;
         int sector = -1;
         bool wing = false;
+        SupportProfile support;
         PatrolOrbit orbit;
         std::string last;
     };
@@ -908,8 +928,8 @@ class CampaignFlights {
                     }
                     mark.z=700.;
                     if (!launch(Task::Close,sector,mark,false,nullptr,-1,desk)) continue;
-                    covered_[sector]=h+.20;
-                    support_due_[desk]=h+(desk?.30:.25);
+                    covered_[sector]=h+(d.support_runs?.14:.20);
+                    support_due_[desk]=h+(d.support_runs?(desk?.20:.16):(desk?.30:.25));
                     helicopter_first_=desk==0;
                     break;
                 }
@@ -2020,16 +2040,23 @@ public:
                     else if (Dist2d(assigned,f.planned)>100.) f.Course(terrain_,assigned,a.Rotary()?250.:std::max(700.,previous.z));
                     const bool stationLeg=f.task==Task::Patrol && !returning && Dist2d(assigned,f.station)<=1.;
                     if (stationLeg && f.via && d.country && !d.country->Inside(f.fix.x,f.fix.y)) f.via=false;
-                    const auto dest=f.via?f.fix:assigned;
+                    auto dest=f.via?f.fix:assigned;
+                    const bool pop=d.support_runs && ground && ground->CombinedArms() && a.Rotary() && f.task==Task::Close;
+                    if (pop) {
+                        const auto phase=SupportProfile::Order(returning,!f.via,Dist2d(previous,dest),f.wing);
+                        f.support.Change(phase,sink,h,Tail(i),previous);
+                        if (!returning || f.via) dest.z=phase==SupportProfile::Rise?80.:25.;
+                    }
                     order(f.via?(returning?"Recover via ":"Proceed via ")+f.feature:
                           returning?"Recover · assigned airfield":stationLeg && f.raid>=0?"Regroup · home patrol":f.searching?"Search · estimated course":
                           f.pursuit.Fresh(h)?"Pursue · pilot fix":f.raid>=0?"Intercept · current estimate":
                           f.wing?"Regroup · assigned station":"Proceed · assignment",dest);
                     const double distance=Dist2d(f.pos,dest);
-                    const double cruise=a.Rotary()?250.:f.task==Task::Ferry?2500.:std::max(700.,f.goal.z);
+                    const double cruise=pop?std::max(25.,dest.z):a.Rotary()?250.:f.task==Task::Ferry?2500.:std::max(700.,f.goal.z);
+                    const double vertical=seconds*(pop?std::min(8.,profile.climb):25.);
                     const double travel=seconds*speed;
                     const double old_z=f.pos.z;
-                    if (distance<=travel && std::abs(dest.z-old_z)<=seconds*25.) {
+                    if (distance<=travel && std::abs(dest.z-old_z)<=vertical) {
                         f.pos=dest;
                         if (f.raid>=0 && !returning) f.pos.z=std::clamp(dest.z,old_z-seconds*25.,old_z+seconds*25.);
                         if (f.via) {
@@ -2120,7 +2147,7 @@ public:
                     } else {
                         f.pos=FlightNavigator::Step(previous,f.direction,dest,travel,seconds);
                         const double target_z=distance<=travel?dest.z:std::min(cruise,dest.z+std::max(0.,distance-travel)*.12);
-                        f.pos.z=std::clamp(target_z,old_z-seconds*25.,old_z+seconds*25.);
+                        f.pos.z=std::clamp(target_z,old_z-vertical,old_z+vertical);
                     }
                 }
                 if (!dodging && d.recurrent_air && f.task==Task::Patrol)

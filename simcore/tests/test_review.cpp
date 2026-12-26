@@ -710,6 +710,112 @@ SC_TEST("identity: continuous defence cannot lose a strike aircraft to an unarme
     }
 }
 
+SC_TEST("support runs: the airborne CAS pair uses the designated squadron and existing reserves") {
+    AirWarData d;std::string error;
+    SC_EXPECT(LoadAirWarData(data,theatre,kReviewFaction,d,&error));
+    d.tuning.values["ground.mode"]=1.;
+    auto campaign=std::make_unique<AirCampaign>();
+    SC_EXPECT(campaign->Init(d,6,&error));
+    auto check=[](const AirC2& c2,int pairs,int budget) {
+        int found=0,total=0;
+        for (const auto& pool:c2.Pools()) {
+            total+=pool.aircraft;
+            if (!pool.close_support) continue;
+            ++found;
+            SC_EXPECT(pool.airborne && pool.aircraft==2 && pool.squadron=="a10_sqn");
+        }
+        SC_EXPECT(found==pairs && total<=budget);
+    };
+    check(campaign->C2(),1,1000);
+    for (int k=0;k<4;++k) {
+        AirC2 alert;
+        // A fresh pool allocation with a larger general squadron than the designated one.
+        AirStaff staff=campaign->Staff();
+        Rng rng(70);
+        alert.Init(d,staff,rng,Rng(71),0.);
+        const auto& squadrons=campaign->Squadrons();
+        std::vector<double> held;
+        for (const auto& squadron:squadrons) held.push_back(squadron.aircraft=="a10a"?(k==1?1.9:2.):4.);
+        alert.BuildPools(squadrons,held,k==2?9:90,0.,24.,0,k!=3);
+        check(alert,k==0?1:0,k==2?1:10);
+    }
+}
+
+SC_TEST("support runs: loaded approach keeps the release booking and respects the flight envelope") {
+    AircraftType type;
+    type.max_mps=200.;type.cruise_mps=170.;type.attack_mps=180.;
+    type.accel_mps2=2.5;type.climb_mps=30.;
+    Flight flight;flight.release_index=2;
+    flight.route={{{0.,0.,0.},25.,.95,"ip"},{{20000.,0.,0.},25.,.99,"pull_up"},
+                  {{21000.,0.,0.},900.,1.,"target"},{{31000.,0.,0.},80.,1.1,"egress"}};
+    TimeSupportApproach(flight,type);
+    const auto& r=flight.route;
+    SC_EXPECT(r[2].t_h==1. && r[3].t_h==1.1 && r[1].agl_m==25. && r[2].agl_m==900.);
+    SC_EXPECT((r[2].t_h-r[1].t_h)*3600.>48. && (r[1].t_h-r[0].t_h)*3600.>=144.-1.e-6);
+    SC_EXPECT(r[0].leg_mps>0. && r[0].leg_mps<145.);
+    const double start=r.front().t_h;
+    TimeSupportApproach(flight,type);
+    SC_EXPECT(std::abs(start-r.front().t_h)<1.e-10);
+}
+
+SC_TEST("support runs: a helicopter pair staggers the rise and remasks on recall") {
+    using Profile=SupportProfile;
+    SC_EXPECT(Profile::Order(false,false,300.,false)==Profile::Low);
+    SC_EXPECT(Profile::Order(false,true,1200.,false)==Profile::Rise);
+    SC_EXPECT(Profile::Order(false,true,1200.,true)==Profile::Low);
+    SC_EXPECT(Profile::Order(false,true,400.,true)==Profile::Rise);
+    SC_EXPECT(Profile::Order(true,true,400.,true)==Profile::Mask);
+}
+
+SC_TEST("support runs: Su-25 and A-10 releases, threat retention and delayed rocket impacts are per aircraft") {
+    for (const bool pact:{false,true}) {
+        AirWarData d;std::string error;
+        SC_EXPECT(LoadAirWarData(data,theatre,pact?"air_war/faction_warsaw_pact.json":kReviewFaction,d,&error));
+        auto campaign=std::make_unique<AirCampaign>();
+        SC_EXPECT(campaign->Init(d,6,&error));
+        Package p;p.id=901;p.kind=MissionKind::Cas;p.tot_h=.01;p.support_run=true;
+        Flight f;f.role=FlightRole::Strike;f.aircraft=pact?"su25":"a10a";f.count=3;
+        f.weapon=pact?"s8":"hydra70";f.weapons=2;f.delivery=Delivery::GentleDive;f.release_index=1;
+        f.aim_pos={-400000.,0.,0.};
+        const Vec3 fix{-401800.,0.,200.};
+        f.route={{{-408000.,0.,0.},200.,0.,"ip"},{fix,200.,.01,"target"},{{-392000.,0.,0.},200.,.05,"egress"},
+                 {{-356000.,0.,0.},100.,.15,"exit"}};
+        p.flights.push_back(f);
+        auto truth=campaign->Truth();auto posture=campaign->Posture();
+        ResolveContext rc;rc.data=&d;rc.posture=&posture;rc.staff=&campaign->Staff();rc.truth=&truth;
+        rc.continuous_surface=true;
+        Resolver resolver;PackageRun run;
+        resolver.Begin(p,rc,run,Rng(77));
+        auto& fl=p.flights[0];
+        // A spare load has already gone. The pending salvo can use only what remains.
+        fl.racks[1].payload=1;
+        fl.racks[2].AssessRisk(.01,true,false,false,true);
+        fl.racks[3].AssessRisk(.01,false,false,false,true);
+        for (int i=1;i<=2;++i) fl.flown[i].emplace_back(.01,fix);
+        fl.flown[3]={{.01,fix-Vec3{8000.,0.,0.}},{.01+50./3600.,fix}};
+        resolver.StepTo(p,rc,run,.01+2./3600.);
+        SC_EXPECT(fl.racks[1].payload==0 && fl.racks[1].salvo==1 && run.impacts.size()==1);
+        if (run.impacts.size()!=1) continue;
+        const auto hit=run.impacts.front();
+        SC_EXPECT(hit.member==1 && hit.time>.01+6./3600. && hit.time<.01+9./3600.);
+        SC_EXPECT(fl.racks[2].payload==2 && fl.racks[3].payload==2);
+        fl.aim_pos.x+=4000.;
+        resolver.StepTo(p,rc,run,.01+26./3600.);
+        SC_EXPECT(run.impacts.empty() && run.out.last_target_impact_h==hit.time);
+        SC_EXPECT(hit.aim.x==-400000. && fl.aim_pos.x==-396000.);
+        SC_EXPECT(!fl.racks[2].approaching && !fl.racks[2].salvo && fl.racks[2].payload==2);
+        SC_EXPECT(fl.racks[3].late && fl.racks[3].approaching);
+        resolver.StepTo(p,rc,run,.01+55./3600.);
+        SC_EXPECT(run.impacts.size()==1);
+        if (run.impacts.size()!=1) continue;
+        const auto later=run.impacts.front();
+        SC_EXPECT(later.member==3 && later.aim.x==-396000. && later.time>hit.time);
+        resolver.StepTo(p,rc,run,later.time+1.e-7);
+        SC_EXPECT(fl.racks[3].salvo==2 && !fl.racks[3].payload && run.impacts.empty());
+        SC_EXPECT(run.out.last_target_impact_h>hit.time && fl.racks[2].payload==2);
+    }
+}
+
 SC_TEST("combined arms: a repelled pilot retains stores and a vehicle kill removes only its victim") {
     AirWarData d;std::string error;
     SC_EXPECT(LoadAirWarData(data,theatre,kReviewFaction,d,&error));

@@ -1739,12 +1739,19 @@ private:
             std::set<int> assigned;
             for (const auto& tie:ground_war_.Ties()) {
                 const auto& b=reports[static_cast<std::size_t>(tie.formation)];
-                if (tie.artillery || b.out || !b.located || b.source!=groundwar::PictureSource::GroundRecon ||
+                // A later strength estimate can change the report source
+                // without replacing the separately dated contact grid.
+                if (tie.artillery || b.out || !b.located ||
+                    (!data_.support_runs && b.source!=groundwar::PictureSource::GroundRecon) ||
                     b.contact_h>now_h_ || now_h_-b.contact_h>6.) continue;
                 const auto* known=intel_.Find(data_.theatre.objects[static_cast<std::size_t>(tie.object)].id);
                 if (!known || known->ghost || known->observed_h>=b.contact_h || !assigned.insert(tie.formation).second) continue;
                 auto& fix=pc.support_marks[known->key];
                 fix=*known;fix.pos=b.contact;fix.sigma_m=1100.;fix.observed_h=b.contact_h;
+                if (data_.support_runs) {
+                    fix.exists=1.;
+                    fix.function=Clamp01(b.fraction);
+                }
             }
         }
         pc.fighters = BelievedFighterView();  // our fighters by sector as its staff believes them (F4.3; off: the front's number)
@@ -1779,7 +1786,8 @@ private:
         }
         c2_.Bind(data_, staff_, FrontView());
         const double begin = now_h_ + data_.faction.doctrine.lead_time_h;
-        c2_.BuildPools(squadrons_, held, planned, begin, begin + data_.faction.doctrine.planning_cycle_h, phase_);
+        c2_.BuildPools(squadrons_, held, planned, begin, begin + data_.faction.doctrine.planning_cycle_h, phase_,
+                       pc.joint_support && data_.support_runs && data_.OuterAir());
     }
 
     // ------------------------------------------------------------------ our fighters' corridors (roadmap S1)

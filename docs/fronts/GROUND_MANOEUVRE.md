@@ -207,6 +207,56 @@ replace a newer grid. A pass may find a real dispersed vehicle well away
 from the supply anchor. A direct hit debits that hull once, without also
 charging the anchor.
 
+### Support passes
+
+Start a new mapped campaign with ground warfare enabled. In objective
+Ground review, select **Su-25 releases**, **A-10A releases**, **Rocket
+salvos**, **Pop-up** or **Remask**, then **Next manoeuvre**. A choice
+appears only when the recording contains a visible example. In Inspect,
+use **Go to impact** and **Back to release**. The movement button resumes
+from that aircraft even if two crews fired at the same time. The report
+age describes what went into the original plan. The impact can be on
+empty ground after a formation has moved.
+
+The earlier flight flag marked the end of a scheduled pass. Count a
+release from the aircraft's own weapons event. For a planned low pass the
+planner preserves the delivery heights through staging, prices the route
+to the actual field and works back from the booked time at loaded speed
+and climb limits. An aircraft still converging on its first pass with
+fuel and recovery time can have one short extension. It keeps the same
+load reserved during the approach. A withdrawal, evasion or loss can
+still prevent delivery. The recorded decision and result belong to the
+individual aircraft.
+
+Ground liaison can use a dated contact grid after a newer strength
+report. A later request against the same grid must be separated by at
+least an hour. A single flight can answer a small request. A faction
+with airborne alert can reserve one pair from an eligible CAS squadron
+before filling the rest from the largest reserves. Both the squadron and
+the existing alert allowance must cover the pair. This gives NATO's A-10A
+squadron a chance to answer a call. A general alert with a whole flight
+available can still send that full flight. Ground-only alert schedules
+retain their original allocation rules. A 20% increase in planned support aircraft turnaround capacity
+and shorter Pannonian dispatch intervals are game balance estimates.
+They do not guarantee that a crew, a fresh request or stores are available.
+
+Helicopter crews approach low and rise in succession, then descend as
+they leave or break off. An order changes the aircraft's goal. Actual
+movement follows the flight model. The period references are the
+[16 September 1971 Congressional Record, p. 32265](https://www.govinfo.gov/content/pkg/GPO-CRECB-1971-pt24/pdf/GPO-CRECB-1971-pt24-6-3.pdf#page=48)
+on masking, brief exposure and visibility limits, and
+[Air Force Magazine, September 1980, pp. 46–47](https://www.airandspaceforces.com/app/uploads/2024/08/AFmag_1980_09.pdf#page=49)
+on cooperation between scouts and attack helicopters. These are qualitative
+influences. The stagger, heights and timing are low-confidence game
+estimates. Changing profile gives no automatic sighting or immunity.
+
+An opposing rocket pass in this model expends the remaining rack once.
+SimCore holds the aim point fixed from release and resolves the impact
+after the store's estimated travel time. Review draws a single interpolated
+salvo between recorded endpoints. There is no individual rocket tracking.
+Existing Pannonian CAS load events do not identify individual rockets.
+Coarse recordings retain motion samples for support aircraft.
+
 ### Vehicle fire
 
 SimCore checks for one local response per attacking aircraft at the pass.
@@ -224,6 +274,10 @@ campaign passes, with individual moving vehicles in Unreal. There is
 no separate actor-level gun simulation or barrage against general overflights.
 
 ## Save and recording contract
+
+New mapped campaigns use `support_runs` with `combined_arms`.
+A save without the new key retains the prior flight and alert rules.
+Old recordings cannot acquire inferred launches or timed rocket paths.
 
 New campaigns enable `ground_paths`. Saves lacking this key continue to use
 straight hourly legs. Start a new campaign for the terrain rules.
@@ -331,13 +385,19 @@ NATO opens on the first recorded movement after the attack order.
 supply_balance data nato 5 6 out/nato-advance.samlog --review-last-day --coarse-review
 ~~~
 
-Two optional recordings exercise the air support controls. The first
-picks up a mission filed the previous evening. The second is a separate
-example selected for a vehicle shootdown. Keep the file stems when
-building the viewer.
+For the air support chapters, keep the following file stems. The first
+Pact chapter opens on a day-two Su-25 rocket pass. The next opens on
+day three and includes a cancellation. The NATO examples show the
+A-10A pair on day one and an AH-1S rocket pass on day two. The A-10A
+bookmark uses the same campaign as the covering force. The first six
+hours suffice for the pair. The last chapter uses a different seed
+to exercise vehicle fire.
 
 ~~~text
 supply_balance data warsaw_pact 2 6 out/pact-support.samlog --review-last-day --coarse-review
+supply_balance data warsaw_pact 3 6 out/pact-cas.samlog --review-last-day --coarse-review
+supply_balance data nato 1 6 out/nato-cas.samlog --coarse-review
+supply_balance data nato 2 6 out/rocket-support.samlog --review-last-day --coarse-review
 supply_balance data rebels 1 13 out/rava-aa.samlog --coarse-review
 ~~~
 
@@ -354,7 +414,48 @@ Compare `GroundMapCheck` at `sam3d.Views 2` and `1`. Expect no hostile
 groups, exterior sites or front vertices at level 1. A quiet hour can have
 zero moving groups.
 
-### Campaign comparison
+### Support flight comparison
+
+Seed 6 on the supply theatre, against `47a7915`, with both sides under
+simulation control. The same windows were recorded on both builds.
+Count each departing Pannonian CAS aircraft and each opposing CAS strike
+or helicopter raid aircraft in a logged departure. Exclude escorts and
+ground units. Count an aircraft expending its load once, even when the
+load has several stores or misses. A flight entering at the map edge
+without a departure record is outside the departure count. The Rava
+vehicle-fire example at seed 13 and the short A-10A bookmark do not
+add extra departures.
+
+| Opponent and window | Aircraft departures | Aircraft releasing |
+| --- | ---: | ---: |
+| Pact days 1–3 | 158 → 160 | 82 → 103 |
+| NATO days 1–5 | 146 → 158 | 108 → 118 |
+| Noric days 1–4 | 50 → 62 | 19 → 22 |
+| Rava day 1 | 16 → 18 | 5 → 8 |
+| Total | 370 → 398 | 214 → 251 |
+
+Opposing fixed-wing CAS went from 6 releases in 32 departures to 29
+in 34. The earlier NATO calls went to F-4Es and F-16As. In the new
+day-one recording, both A-10As in Hammer 40 released AGM-65Bs. Their
+hits registered 17.208 and 21.379 seconds later. A hit in the theatre
+ledger does not establish an individual vehicle kill.
+
+The earlier Pact Su-25s had 12 departures and zero releases. In the new
+recordings, eight aircraft fired S-8 salvos on day two. Ground vehicles
+had vacated the grid from the six-hour-old report used at planning.
+All eight missed. Three more Su-25s released RBK-500s on day three and
+one broke off under threat. Across the two northern campaigns, all 26
+S-8 and six Hydra 70 salvo events matched a release by the same aircraft
+and a later result at the recorded arrival time. Six were hits, eighteen
+missed and eight reached a wreck.
+
+Helicopter departures across the four campaigns rose from 144 to 148,
+but releases fell from 94 to 90. Pannonian helicopter releases rose from
+53 to 57, while opposing releases fell from 41 to 33. The new profile
+allows crews to withdraw before reaching release height. Treat the
+figures as one seed with different subsequent combat histories.
+
+### Earlier campaign comparison through `47a7915`
 
 These are observed results in five fixed windows at seed 6 against
 revision `945456e`. Each aircraft counts separately. A release counts
@@ -376,9 +477,8 @@ jets. No opposing fixed-wing CAS release or vehicle kill occurred in
 these five windows. Do not count a plan, departure or clearance as a
 successful attack.
 
-Two further recordings are outside the comparison. In **Pact air
-support** three flights of four Su-25s depart, but the attack does not
-deliver. Review the cancelled passes to see the threat and position
-checks. In **Rava · vehicle AA · seed 13** the firing T-55 is credited
+Two further recordings were outside the comparison. On Pact day two at
+`47a7915`, three flights of four Su-25s departed and none released.
+In **Rava · vehicle AA · seed 13** the firing T-55 is credited
 with a single Mi-24D loss. The browser check verifies both ends of the
 event and rejects a subsequent CAS release by that aircraft.
