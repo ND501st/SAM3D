@@ -32,6 +32,19 @@ for the finer track. Turn on **Mix** and **Air & air defence** to see the
 sorties in the same interval. A staff perspective switches to the reports
 then available to that side.
 
+### Following a low pass
+
+In **Ground** choose **Vehicle AA** and click **Next manoeuvre**. The
+inspector opens at the firing vehicle and lists its weapon, the aircraft
+and the outcome. The **Pass broken off** and **Aircraft lost to vehicles**
+filters appear when the recording contains those outcomes. **Pannonian CAS**,
+**Opposing CAS** and **Helicopter raid** jump to recorded releases.
+**Cancelled CAS** shows where an opposing attack run ended without
+a release. Check the pilot's reason before attributing it to a vehicle. Counts are events per aircraft, so a
+pair can produce two. Enable **Mix** and **Air & air defence** for the rest
+of the flight. Coarse recordings interpolate aircraft between samples.
+The burst event records the actual hull position and the aircraft height.
+
 ### Finding a crossing
 
 In **Ground**, choose **Bridge crossing** in the movement menu and press
@@ -157,6 +170,59 @@ SAM3D estimates for the fictional country.
   traversed vehicle turns up to the next observation or hit. Group symbols
   interpolate between recorded samples. Unreal still presents the simulation.
 
+## Ground tactics and air support
+
+New national campaigns with mapped movement enable `combined_arms`.
+A save without this field continues under its previous rules. All timings,
+grid sizes, mount classes, probabilities and sortie weights below are
+fictional balance choices. They use the vehicles and aircraft already
+present in the campaign. They are not historical performance data.
+
+While an axis is contested its forward elements update both wings every
+three campaign hours. A contact can include a 1.5 km grid occupied at
+observation time. The normal reporting delays apply. The strength report
+can later replace a fix, and a pilot still has to find the target.
+
+A covering unit probes. A committed formation can reinforce the probe
+after a **new** report shows progress. A thin, exposed flank takes
+priority over continuing the push. Fatigue, an active crossing, a
+counterattack report or stale information can interrupt the manoeuvre.
+A halt allows nearby supplied vehicles to close a gap up to the current
+tip. The counterattack commander compares reported wing depths and the
+approach terrain. Only lead packets turn inside their assigned frontage.
+Pact divisions, NATO screens and brigades, and Noric units have different
+review intervals. Irregular raids retain their shorter local attacks.
+
+Pannonian ground liaison dispatches helicopter and jet pairs independently.
+A sector with a pair on the way waits. An unavailable pair leaves the
+request open for other aircraft. Clearance, visual recognition, weather,
+serviceability, fuel and rearm still matter. The opposing staff weights
+permitted helicopter and support missions before normalising its cycle
+budget. For aircraft designated for close support, the permanent base
+minimises total distance to the front's entry gates. Flight plans, range
+checks and staging use the same base. A line group can still be identified
+in daylight when a night raid has ended, at its actual occupied positions. A fresh ground reconnaissance report can refine a known troop
+target for these two mission types. An older controller sighting cannot
+replace a newer grid. A pass may find a real dispersed vehicle well away
+from the supply anchor. A direct hit debits that hull once, without also
+charging the anchor.
+
+### Vehicle fire
+
+SimCore checks for one local response per attacking aircraft at the pass.
+The current vehicle track, visibility, readiness, movement and ammunition
+determine the best available mount. For example, a BMP-2 uses the
+autocannon group, a BTR-60 the heavy machine gun group and a BMP-1 the
+mounted machine gun group. Unlisted types, support trucks, depleted hulls
+and immobilised vehicles cannot fire. A burst takes three percentage
+points of the hull's ammunition and imposes a one-minute cooldown.
+
+A harassed pilot can continue. A repelled pilot keeps the load and
+withdraws. A kill enters the existing aircraft loss ledger. Dedicated
+air defence continues on its own clock. Vehicle fire applies to SimCore
+campaign passes, with individual moving vehicles in Unreal. There is
+no separate actor-level gun simulation or barrage against general overflights.
+
 ## Save and recording contract
 
 New campaigns enable `ground_paths`. Saves lacking this key continue to use
@@ -265,6 +331,16 @@ NATO opens on the first recorded movement after the attack order.
 supply_balance data nato 5 6 out/nato-advance.samlog --review-last-day --coarse-review
 ~~~
 
+Two optional recordings exercise the air support controls. The first
+picks up a mission filed the previous evening. The second is a separate
+example selected for a vehicle shootdown. Keep the file stems when
+building the viewer.
+
+~~~text
+supply_balance data warsaw_pact 2 6 out/pact-support.samlog --review-last-day --coarse-review
+supply_balance data rebels 1 13 out/rava-aa.samlog --coarse-review
+~~~
+
 Pass the recordings to the viewer builder with the Pact first. Run the same
 browser check on the combined page to verify deployment labels and framing.
 
@@ -277,3 +353,32 @@ For the live test use a disposable campaign and `-unattended -SimLiveMapCheck`.
 Compare `GroundMapCheck` at `sam3d.Views 2` and `1`. Expect no hostile
 groups, exterior sites or front vertices at level 1. A quiet hour can have
 zero moving groups.
+
+### Campaign comparison
+
+These are observed results in five fixed windows at seed 6 against
+revision `945456e`. Each aircraft counts separately. A release counts
+a pass that expended stores, regardless of whether a vehicle was hit.
+Old → new figures use matching factions, hours and observer settings.
+
+| Recording | Pannonian CAS departures | Pannonian CAS releases | Opposing helicopter releases | Vehicle bursts | Passes stopped by vehicles |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Pact day 1 | 24 → 32 | 2 → 9 | 4 → 10 | 10 | 0 |
+| NATO day 1 | 24 → 32 | 8 → 30 | 0 → 4 | 32 | 1 |
+| NATO day 5 | 24 → 26 | 11 → 21 | 0 → 0 | 25 | 1 |
+| Noric days 1–4 | 48 → 50 | 6 → 19 | 0 → 0 | 22 | 2 |
+| Rava day 1 | 12 → 16 | 0 → 5 | 0 → 0 | 6 | 1 |
+| Total | 132 → 156 | 27 → 84 | 4 → 14 | 95 | 5 |
+
+Pannonian helicopter departures rose from 42 to 56 overall. The southern
+fronts gained service while the two northern opening days used more
+jets. No opposing fixed-wing CAS release or vehicle kill occurred in
+these five windows. Do not count a plan, departure or clearance as a
+successful attack.
+
+Two further recordings are outside the comparison. In **Pact air
+support** three flights of four Su-25s depart, but the attack does not
+deliver. Review the cancelled passes to see the threat and position
+checks. In **Rava · vehicle AA · seed 13** the firing T-55 is credited
+with a single Mi-24D loss. The browser check verifies both ends of the
+event and rejects a subsequent CAS release by that aircraft.

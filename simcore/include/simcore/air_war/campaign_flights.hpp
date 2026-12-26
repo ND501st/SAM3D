@@ -424,6 +424,8 @@ class CampaignFlights {
     std::map<std::string,int> patrol_duty_;
     std::map<std::size_t,int> tail_duty_;
     double next_pair_ = 0., next_close_ = 0.;
+    double support_due_[2]={};
+    bool helicopter_first_=true;
     std::map<int,double> covered_;
     static constexpr double step = 30.;
     static const char* Role(Task t) {
@@ -570,7 +572,17 @@ class CampaignFlights {
         for (const auto& axis:ground.Axes()) {
             // GroundWar::EnemyAtLine includes the screen before the offensive.
             // A dormant raiding axis, in contrast, has no troops at the crossing.
-            if (axis.raid && axis.status==groundwar::AxisStatus::Waiting) continue;
+            if (axis.raid && axis.status==groundwar::AxisStatus::Waiting) {
+                // Daylight ends the raid, not the line group's occupation
+                // of its sector. Only actual hulls can be seen here.
+                if (ground.CombinedArms()) for (std::size_t i=0;i<forms.size();++i) {
+                    const auto& unit=forms[i];
+                    if (unit.spent || unit.raid_axis<0 ||
+                        &ground.Axes()[static_cast<std::size_t>(unit.raid_axis)]!=&axis) continue;
+                    consider(static_cast<int>(i),unit.pos,false,axis.sector);
+                }
+                continue;
+            }
             const auto point=line.PointAt(axis.along_m)+line.InwardNormal(axis.along_m)*axis.depth_m;
             if (!ground.Manoeuvre() && (point-flight.pos).Length()>9500.*visibility_) continue;
             for (int index:axis.first) {
@@ -727,7 +739,8 @@ class CampaignFlights {
         std::string orders;
         double patrolAngle=0.,patrolScale=1.;
         auto watch=Rng(seed).Fork(Fnv1a("watch/"+std::to_string(tick_)));
-        const auto launch=[&](Task task,int sector,Vec3 goal,bool alert=false,const Plot* order=nullptr,int from=-1) {
+        const bool joint=ground && ground->CombinedArms() && perception_;
+        const auto launch=[&](Task task,int sector,Vec3 goal,bool alert=false,const Plot* order=nullptr,int from=-1,int lift=-1) {
             const bool pair=task!=Task::Tanker;
             Vec3 stationGate=goal;
             PatrolOrbit shape;
@@ -754,6 +767,7 @@ class CampaignFlights {
                 if (from>=0 && static_cast<int>(a.field)!=from) continue;
                 if (task==Task::Patrol && !a.interceptor) continue;
                 if (task==Task::Close && a.regiment!="fb_regiment" && a.type!="mi24d") continue;
+                if (lift>=0 && a.Rotary()!=(lift==1)) continue;
                 if (task==Task::Tanker && a.type!="an26") continue;
                 if (a.available_h>h || !rear.Dispatchable(d,a,truth) || (pair && !a.armed)) continue;
                 const auto& stock=rear.Node(a.field).stock;
@@ -856,7 +870,51 @@ class CampaignFlights {
                 if (need>urgent) {urgent=need;request=sector;}
             }
         }
-        if (request>=0 && h>=next_close_ && (!network_ || !army_.empty())) {
+        if (joint && request>=0 && (!network_ || !army_.empty()) && visibility_>=.3) {
+            // The two desks compete for fresh requests, not aircraft.
+            // A pair already outbound owns its sector until it clears.
+            std::vector<std::pair<double,int>> queue;
+            for (std::size_t k=0;k<line.SectorCount();++k) {
+                const int sector=static_cast<int>(k);
+                if (h<covered_[sector]) continue;
+                const double need=Request(*pic,sector,h);
+                if (need<=0.) continue;
+                const bool busy=std::any_of(active_.begin(),active_.end(),[&](const auto& item) {
+                    const auto& flight=item.second;
+                    return flight.task==Task::Close && flight.phase!=Phase::Home && flight.sector==sector;
+                });
+                if (!busy) queue.emplace_back(-need*(1.+(k<shares.size()?shares[k]:0.)),sector);
+            }
+            std::sort(queue.begin(),queue.end());
+            const int first=helicopter_first_?1:0;
+            for (int desk:{first,1-first}) {
+                if (h<support_due_[desk]) continue;
+                for (const auto& entry:queue) {
+                    const int sector=entry.second;
+                    if (h<covered_[sector]) continue;
+                    auto mark=SectorPoint(line,pic,static_cast<std::size_t>(sector));
+                    double latest=-1.;
+                    for (const auto& report:pic->axes) {
+                        if (report.sector!=sector || report.observed_h<=latest || report.observed_h>h || h-report.observed_h>6.) continue;
+                        mark=line.PointAt(report.along_m)+line.InwardNormal(report.along_m)*report.depth_m;
+                        latest=report.observed_h;
+                    }
+                    double priority=-1.;
+                    for (const auto& unit:pic->units) {
+                        if (unit.out || !unit.located || unit.sector!=sector || unit.source!=groundwar::PictureSource::Contact ||
+                            unit.contact_h>h || h-unit.contact_h>6.) continue;
+                        const double value=unit.power/(1.+h-unit.contact_h);
+                        if (value>priority) {priority=value;mark=unit.contact;}
+                    }
+                    mark.z=700.;
+                    if (!launch(Task::Close,sector,mark,false,nullptr,-1,desk)) continue;
+                    covered_[sector]=h+.20;
+                    support_due_[desk]=h+(desk?.30:.25);
+                    helicopter_first_=desk==0;
+                    break;
+                }
+            }
+        } else if (!joint && request>=0 && h>=next_close_ && (!network_ || !army_.empty())) {
             Vec3 mark=SectorPoint(line,pic,static_cast<std::size_t>(request));
             if (perception_ && ground && pic) {
                 double recent=0.;
@@ -2008,6 +2066,22 @@ public:
                                 bool uncertain=false;
                                 std::string target_id;
                                 const int seen=perception_ && ground?ObserveGround(h,sink,*ground,line,f,i,a,&aim,authorised,&uncertain,&target_id):-1;
+                                const bool joint=ground && ground->CombinedArms() && perception_;
+                                if (joint && a.armed) {
+                                    const auto shot=ground->DefendPass(groundwar::Side::Enemy,f.pos,h,visibility_,a.Rotary(),
+                                        Fnv1a(Tail(i)+"/"+std::to_string(std::llround(f.started*3600.))));
+                                    using Effect=groundwar::VehicleFire::Effect;
+                                    if (sink && shot.effect!=Effect::None) sink->GroundBurst(h,shot,Tail(i),f.pos);
+                                    if (shot.effect==Effect::Down) {
+                                        a.loss_h=h;rear.Lose(a,Airframe::Loss::Combat);
+                                        if (sink) sink->DutyPoint(i,a,h,f.pos,"Lost","Vehicle fire · "+shot.shooter,true);
+                                        it=active_.erase(it);continue;
+                                    }
+                                    if (shot.effect==Effect::Repel) {
+                                        Emit(sink,i,a,f,h,"Recall","Vehicle fire · stores retained");
+                                        home();++it;continue;
+                                    }
+                                }
                                 const bool cleared=!perception_ || seen>=0;
                                 const bool fire=cleared && authorised &&
                                     rear.ApplyLine(d,truth,i,LineEvent::Expend,0,h);
@@ -2026,7 +2100,8 @@ public:
                                     if (hullHit && sink)
                                         sink->VehicleChanged(*ground,target_id,h);
                                 }
-                                if (fire && sink) sink->AirDecision(h,Tail(i),aim,effect || hullHit?"Hit · CAS load":"Miss · CAS load",target_id);
+                                if (fire && sink) sink->AirDecision(h,Tail(i),aim,hullHit || (!joint && effect)?"Hit · CAS load":
+                                    effect?"Disrupted · no vehicle hit":"Miss · CAS load",target_id);
                                 if (visual_errors_ && effect && sink && seen>=0)
                                     sink->SupportImpact(h,Tail(i),target_id,aim,friendly);
                                 if (network_ && !f.wing && !army_.empty())

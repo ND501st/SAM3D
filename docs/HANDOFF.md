@@ -21,6 +21,13 @@ before this revision retain their recorded coordinates.
 
 ### Ground warfare · 26 December 2026
 
+Keep `combined_arms` off when loading a save without the key. The
+[ground tactics and air support](fronts/GROUND_MANOEUVRE.md#ground-tactics-and-air-support)
+tests use the `combined arms` filter. Check actual releases separately
+from departures, and confirm that a vehicle kill cancels only its victim's
+release. In objective Ground review select **Vehicle AA**, then **Next
+manoeuvre**. These shortcuts must stay hidden in observer views.
+
 New campaigns enable `ground_paths`. Keep the save default off on read.
 See [Ground Warfare](fronts/GROUND_MANOEUVRE.md#terrain-and-counterattacks)
 for the road graph, dry links, bridge cuts and reinforcement timing.

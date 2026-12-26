@@ -222,6 +222,7 @@ struct Package {
     std::string target_object;  // the real object behind it ("" for a ghost)
     std::string target_label;
     Vec3 target_pos;            // believed
+    double support_observed_h=-1e9;  // reject older changes to a reported grid
     double tot_h = 0.0;
     DayPart part = DayPart::Day;
     Profile profile = Profile::Low;
@@ -445,6 +446,7 @@ struct PackageOutcome {
     std::vector<std::pair<std::string, double>> damage;   // truth object id -> working share removed
     std::vector<std::string> destroyed;                   // truth object ids wrecked by it
     std::vector<std::string> decoys_hit;
+    int vehicle_hits=0, vehicle_passes=0;  // separate from theatre-object damage
     bool hit_nothing = false;                             // the aim point was empty (stale or a ghost)
     std::vector<std::string> radars_killed;
     std::vector<std::string> radars_suppressed;           // switched off under ARM attack

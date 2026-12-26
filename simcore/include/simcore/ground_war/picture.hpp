@@ -101,6 +101,9 @@ struct UnitBelief {
     int sector = -1;           // where it was seen (-1 behind the line, or not known)
     Posture posture = Posture::HastyDefence;
     PictureSource source = PictureSource::None;
+    Vec3 contact{};              // coarse reported grid, no vehicle identity
+    bool located=false;
+    double contact_h=-1.;
     bool out = false;          // believed out of the fight (withdrawn or dispersed when it was reported)
 };
 
@@ -110,6 +113,9 @@ struct AxisBelief {
     double pace_km_day = 0.0;
     double observed_h = 0.0;
     bool counterattacked = false;  // our counterattack on it
+    double wing_m[2]={};          // at observation, never live
+    double along_m=0.;            // reported crossing
+    int sector=-1;
 };
 
 // One side's picture: by formation and axis (the war's own indices), the line by station, and, for the enemy's picture,
@@ -141,7 +147,15 @@ struct GroundPicture {
     bool Merge(std::size_t i, const UnitBelief& b) {
         UnitBelief& u = units[i];
         if (b.observed_h < u.observed_h - 1e-9) return false;
+        const auto previous=u;
         u = b;
+        // A strength-only return from the same source can carry the
+        // previous grid forward, but does not refresh its age.
+        if (u.located) u.contact_h=b.observed_h;
+        else if (!u.out && previous.located && previous.source==u.source && previous.sector==u.sector &&
+                 b.observed_h-previous.contact_h<=6.) {
+            u.contact=previous.contact;u.located=true;u.contact_h=previous.contact_h;
+        }
         ++reports;
         return true;
     }

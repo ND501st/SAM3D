@@ -75,6 +75,10 @@ struct PlanContext {
     // battlefield interdiction's nomination reach its fixed-wing depth further, helicopter raids its helicopters' depth,
     // the Pact's helicopter umbrella and the routes' let-down move with it. Off (air_front.mode 0): every depth 0.
     AirFrontView air_front;
+    bool joint_support=false;
+    // Copies visible only to close support desks. Other missions retain
+    // their own intelligence and no fix survives into the next cycle.
+    std::map<std::string,IntelEntry> support_marks;
     // Our fighters by sector as the enemy's staff believes them (track F, F4.3; the campaign's BelievedFighterView()):
     // the escort's need, the expected losses to our fighters and the routes' fighter threats at a point. Off: the front's
     // number everywhere, as before.
@@ -407,7 +411,12 @@ public:
             if (mk == MissionKind::Recce || mk == MissionKind::Bda) m *= 1.0 + 0.6 * (0.5 - coverage) + 0.3 * cdr->Quirk("recce_first");
             if (mk == MissionKind::Strike || mk == MissionKind::Cas) m *= 1.0 + 0.4 * (ct.boldness - 0.5) + 0.5 * c.politics->pressure;
             if (mk == MissionKind::Deception) m *= 1.0 + 0.6 * (ct.creativity - 0.5) + 0.5 * cdr->Quirk("decoys");
-            if (mk==MissionKind::HeloRaid && !fields_.empty()) m=std::max(.075,m);
+            // Allocate within the existing cycle, before normalisation.
+            // Do not create a mission disallowed by the faction.
+            if (c.joint_support && !fields_.empty()) {
+                if (mk==MissionKind::HeloRaid) s=std::max(.10,s*1.6);
+                if (mk==MissionKind::Cas) s=std::max(c.support_marks.empty()?.10:.20,s*1.45);
+            }
             if (mk == MissionKind::HeloRaid) m *= std::max(0.0, 1.0 + 0.5 * cdr->Quirk("helicopter_use"));
             share[k] = s * (doctrine_weight + (1.0 - doctrine_weight) * m);
         }
@@ -431,7 +440,7 @@ public:
                                      MissionKind::Bda};
         // Give budgeted support requests a turn before strike flights can use all slots.
         // Alternate the first claim, retaining the existing quotas and approval checks.
-        if (!d.legacy_rockets && cycle > 0 && static_cast<int>(std::floor(c.now_h / cycle)) % 2 == 0) {
+        if (!d.legacy_rockets && cycle > 0 && (!c.support_marks.empty() || static_cast<int>(std::floor(c.now_h / cycle)) % 2 == 0)) {
             std::rotate(order + 6, order + 8, order + 10);
         }
         const int max_packages = static_cast<int>(f.doctrine.max_packages_per_cycle * phase.tempo * ClampTo(tempo, 0.3, 1.2) + 0.5);
@@ -568,7 +577,24 @@ private:
         fields_.clear();
         for (const auto& station:d.OuterSites()) if (station.field) fields_.push_back(station);
     }
+    // Assign the doctrine's designated support aircraft a permanent
+    // station serving this front. This depends only on the map and roster,
+    // never the current target. Use it for routing, fuel and actual staging.
+    const AirWarData::OuterSite* SupportBase(const std::string& type) const {
+        if (!c_->joint_support || fields_.empty() || !front_ || front_->entries.empty()) return nullptr;
+        const auto& types=c_->data->faction.doctrine.packages[static_cast<int>(MissionKind::Cas)].aircraft;
+        if (std::find(types.begin(),types.end(),type)==types.end()) return nullptr;
+        const AirWarData::OuterSite* result=nullptr;
+        double best=1e30;
+        for (const auto& field:fields_) {
+            double total=0.;
+            for (const auto& gate:front_->entries) total+=Dist2d(field.pos,gate.pos);
+            if (total<best) {best=total;result=&field;}
+        }
+        return result;
+    }
     const AirWarData::OuterSite& BaseFor(const Flight& fl) const {
+        if (const auto* base=SupportBase(fl.aircraft)) return *base;
         return fields_[Fnv1a(fl.squadron)%fields_.size()];
     }
     // Build standing missions from the same roster as the strike planner.
@@ -893,7 +919,8 @@ private:
         const auto it = routes_.find(key);
         if (it != routes_.end()) return it->second;
         RouteRequest rq;
-        rq.bases = front_->bases;
+        const auto* home=SupportBase(a.id);
+        rq.bases = home?home->pos:front_->bases;
         rq.gate_in = &gate;
         rq.exits = exits;
         rq.target = target;
@@ -1055,7 +1082,10 @@ private:
         std::vector<const IntelEntry*> out;
         const double now = c_->now_h;
         const bool air_front_on = c_->air_front.On();
-        for (const IntelEntry& e : c_->intel->entries) {
+        for (const IntelEntry& seen : c_->intel->entries) {
+            const auto mark=(mk==MissionKind::Cas || mk==MissionKind::HeloRaid) ?
+                c_->support_marks.find(seen.key):c_->support_marks.end();
+            const auto& e=mark==c_->support_marks.end()?seen:mark->second;
             // An armed reconnaissance searches the road whatever the last sighting says.
             if (e.Live() < 0.15 && mk != MissionKind::Recce && mk != MissionKind::Bda && mk != MissionKind::ArmedRecce) continue;
             // A column on the move is found by searching its road, not struck where it was seen.
@@ -1263,6 +1293,8 @@ private:
         p.target_object = e.object_id;
         p.target_label = e.label;
         p.target_pos = e.pos;
+        if (c_->joint_support && (mk==MissionKind::Cas || mk==MissionKind::HeloRaid))
+            p.support_observed_h=e.observed_h;
         p.tot_h = o.tot_h;
         p.part = o.part;
         p.profile = o.profile;
@@ -2137,7 +2169,8 @@ private:
                             jam?"jammer assigned":nearby?"objective inside zone":"uncovered transit · residual risk"));
                     }
                     const double care=.52+.48*task_.judgement;
-                    const double transit=Dist2d(BaseFor(primary).pos,primary.route.front().pos)/300000.;
+                    const double transit=(c_->joint_support && mk==MissionKind::HeloRaid?14000.:
+                        Dist2d(BaseFor(primary).pos,primary.route.front().pos))/300000.;
                     u-=tune.Get("utility.value_weight")*care*(exposure*(photo?.66:.28)+.13*transit);
                     if (photo && !escort) u-=tune.Get("utility.value_weight")*.21*care;
                 }

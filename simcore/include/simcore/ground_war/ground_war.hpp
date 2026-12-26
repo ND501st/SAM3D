@@ -96,6 +96,7 @@
 #include "simcore/ground_war/picture.hpp"
 #include "simcore/ground_war/units.hpp"
 #include "simcore/ground_war/hull.hpp"
+#include "simcore/ground_war/vehicle_fire.hpp"
 #include "simcore/ground_war/march_terrain.hpp"
 #include "simcore/nav/anchors.hpp"
 #include "simcore/nav/routes.hpp"
@@ -182,6 +183,9 @@ struct Formation {
     Vec3 pos;                // order anchor used to time a march, distinct from the moving body
     double arrival_h = 0.;
     int approach = 0;  // ordered shoulder, -1 lower stations, +1 higher
+    enum class Flank { Hold, Probe, Press, Secure };
+    Flank flank=Flank::Hold;
+    double flank_due_h=0., flank_observed_h=-1.;
     nav::Overlay observed;  // cuts encountered by this formation on the march
     double base_establishment = 0.0;  // its war establishment before any re-forming
     int withdrawals = 0;
@@ -1172,6 +1176,9 @@ private:
         // A report (F3.5): who = the formation (UnitReport) or the picture's side (AxisReport, LineReport, ReportsDue);
         // axis = the picture's side (UnitReport) or the axis (AxisReport); what it says, compiled at obs_h.
         double obs_h = 0.0;
+        Vec3 contact{};
+        bool located=false;
+        double wing_m[2]={}, station_m=0.;
         double v0 = 0.0;   // UnitReport: the believed fraction; AxisReport: the depth
         double v1 = 0.0;   // UnitReport: the believed power; AxisReport: the pace
         double factor = 1.0;
@@ -2658,6 +2665,21 @@ private:
             AfterHour(h0 + 1.0);
             Lap(GroundProfile::Decisions);
         }
+        // During fighting the forward elements update their wings and
+        // contact grids between full staff returns, with normal transit time.
+        if (combined_ && any && static_cast<int>(h0+1.)%3==0 && !data_->tables.picture.truth)
+            ContactUpdate(h0+1.,line);
+        // On a halt a supplied screen can close an existing gap. A halt
+        // does not give an axis new ground, or bypass a pending crossing.
+        if (combined_) for (std::size_t a=0;a<na;++a) {
+            auto& x=axes_[a];
+            if (x.status!=AxisStatus::Halted || !x.shaped || x.crossing_until_h>=0.) continue;
+            for (int j=0;j<2;++j) {
+                if (x.wing_m[j]>=x.depth_m || !CanRegroup(x,j,line)) continue;
+                x.wing_m[j]=std::min(x.depth_m,x.wing_m[j]+140.);
+                moved_[a]=1;
+            }
+        }
         // The line where an axis moved.
         for (std::size_t a = 0; a < na; ++a) {
             if (moved_[a] == 0) continue;
@@ -2784,6 +2806,7 @@ private:
                 b.power = e.v1;
                 b.observed_h = e.obs_h;
                 b.factor = e.factor;
+                b.contact=e.contact;b.located=e.located;
                 b.sector = e.sector;
                 b.posture = static_cast<Posture>(e.posture);
                 b.source = static_cast<PictureSource>(e.src);
@@ -2800,6 +2823,8 @@ private:
                 b.pace_km_day = e.v1;
                 b.observed_h = e.obs_h;
                 b.counterattacked = e.flag != 0;
+                b.sector=e.sector;b.along_m=e.station_m;
+                for (int j=0;j<2;++j) b.wing_m[j]=e.wing_m[j];
                 if (pictures_[e.who].MergeAxis(static_cast<std::size_t>(e.axis), b) && e.who == 1) crisis_dirty_ = true;
                 break;
             }
@@ -3469,6 +3494,7 @@ private:
                 std::vector<int>& sec = axes_[static_cast<std::size_t>(f.plan_axis)].second;
                 sec.erase(std::remove(sec.begin(), sec.end(), static_cast<int>(i)), sec.end());
             }
+            if (combined_) StandDown(f);
             f.task = Task::Echelon;
             f.task_axis = target;
             f.second = false;
@@ -3981,6 +4007,7 @@ private:
         f.asked_h = -1.0;
         f.zone = -1;
         f.commitment = -1;
+        if (combined_) StandDown(f);
         Order(h, GroundOrder::Reformed, f.cmdr, static_cast<int>(i), -1, f.base_establishment > 0.0 ? f.unit.strength / f.base_establishment : 0.0);
         ReportAtOnce(i, h, -1, SitCause::Reformed);
         if (f.unit.side == Side::Enemy) {
@@ -4346,6 +4373,7 @@ private:
         e.v0 = b.fraction;
         e.v1 = b.power;
         e.factor = b.factor;
+        e.contact=b.contact;e.located=b.located;
         e.sector = b.sector;
         e.src = static_cast<std::uint8_t>(b.source);
         e.posture = static_cast<std::uint8_t>(b.posture);
@@ -4363,6 +4391,10 @@ private:
         e.obs_h = obs_h;
         e.v0 = x.depth_m;
         e.v1 = x.pace_km_day;
+        if (combined_) {
+            e.sector=x.sector;e.station_m=x.along_m;
+            for (int j=0;j<2;++j) e.wing_m[j]=x.wing_m[j];
+        }
         e.flag = x.status == AxisStatus::Counterattacked ? 1 : 0;
         PushEvent(e);
     }
@@ -4437,6 +4469,40 @@ private:
         return false;
     }
 
+    void Locate(UnitBelief& b,std::size_t i,double h,const airwar::LineOfContact& line) const {
+        if (b.out) return;
+        // A local report identifies an occupied grid near contact.
+        // Select at observation time. It travels with the same delay
+        // as the strength report, even if the vehicles have moved.
+        double best=6000.;
+        for (const auto& v:hulls_[i]) {
+            if (!v.Operational() || v.holding<0) continue;
+            const auto p=VehiclePosition(v,h);
+            const double distance=std::abs(line.DistanceTo(p));
+            if (distance>=best) continue;
+            best=distance;b.located=true;
+            b.contact={1500.*std::round(p.x/1500.),1500.*std::round(p.y/1500.),0.};
+        }
+    }
+    void ContactUpdate(double h,const airwar::LineOfContact& line) {
+        const auto& pt=data_->tables.picture;
+        for (std::size_t a=0;a<axes_.size();++a) {
+            const auto& x=axes_[a];
+            if (x.status!=AxisStatus::Attacking && x.status!=AxisStatus::Counterattacked) continue;
+            for (auto by:{Side::Enemy,Side::Ours}) {
+                PushAxisReport(by,a,h,h+pt.own_delay_h);
+                const auto src=by==Side::Enemy?PictureSource::GroundRecon:PictureSource::Contact;
+                for (int index:by==Side::Enemy?x.defenders:x.first) {
+                    const auto i=static_cast<std::size_t>(index);
+                    if (by==Side::Enemy?!OursAtLine(i):!EnemyAtLine(i)) continue;
+                    auto b=Observe(i,by,src,h);
+                    Locate(b,i,h,line);
+                    if (b.located) PushUnitReport(by,i,b,h+SourceDelayHours(pt,src));
+                }
+            }
+        }
+    }
+
     // A side's scheduled reports, compiled now: its own units' returns, the other side's units it sees (ours: those in
     // contact; the enemy's: those its air has seen, else those at the line), every axis's depth and pace, the line.
     void ReportsDue(Side by, double h, const GroundEnv& env, const airwar::LineOfContact& line) {
@@ -4454,7 +4520,11 @@ private:
             } else if (OursAtLine(i)) {
                 src = PictureSource::GroundRecon;
             }
-            if (src != PictureSource::None) PushUnitReport(by, i, Observe(i, by, src, h), h + SourceDelayHours(pt, src));
+            if (src==PictureSource::None) continue;
+            auto b=Observe(i,by,src,h);
+            if (combined_ && (src==PictureSource::Contact || src==PictureSource::GroundRecon))
+                Locate(b,i,h,line);
+            PushUnitReport(by,i,b,h+SourceDelayHours(pt,src));
         }
         GroundPicture& p = pictures_[k];
         for (std::size_t a = 0; a < axes_.size(); ++a) {

@@ -2,6 +2,10 @@
 // the army commander's reported strength, pace and decision to commit.
 public:
     bool TerrainMovement() const {return paths_;}
+    bool CombinedArms() const {return combined_;}
+private:
+    bool combined_=false;
+#include "simcore/ground_war/flanks.inl"
 private:
     std::shared_ptr<const MarchTerrain> terrain_;
     bool paths_=false;
@@ -17,6 +21,7 @@ private:
             const auto direction=line.InwardNormal(station)*(side==Side::Enemy?1.:-1.);
             const auto tip=line.PointAt(station)+line.InwardNormal(station)*depth;
             double value=-.00008*(tip-from).HorizontalLength();
+            if (combined_) value+=FlankBias(x,side,sign);
             for (double m:{600.,1500.,3000.}) {
                 const auto p=tip-direction*m;
                 const auto cover=terrain_->At(p);
@@ -31,9 +36,20 @@ private:
     }
     // Displace only leading packets. Leave the rest pinning the centre,
     // and preserve the intervals of adjacent attacking regiments.
-    static double TurnStation(const Formation& f,const Axis& x,const Hull& v,double station,double lo,double hi) {
+    double TurnStation(const Formation& f,const Axis& x,const Hull& v,double station,double lo,double hi,unsigned packet=0) const {
         if (!f.approach || v.holding<0 || f.spent || f.attack_stopped) return station;
         const bool counter=f.task==Task::Counter;
+        if (combined_ && !counter) {
+            const auto mode=f.flank;
+            if (mode==Formation::Flank::Hold || x.status!=AxisStatus::Attacking) return station;
+            const auto flank=x.along_m+f.approach*.85*x.half_width_m;
+            // Only the selected flank's strips turn. Interleaved packets
+            // maintain contact in the centre and on the opposite wing.
+            if ((f.approach<0?lo>=x.along_m:hi<=x.along_m) ||
+                packet%(mode==Formation::Flank::Probe?4u:2u)!=0) return station;
+            const double weight=mode==Formation::Flank::Press?.55:mode==Formation::Flank::Secure?.38:.25;
+            return station+weight*(std::clamp(flank,lo,hi)-station);
+        }
         if (!counter && (x.status!=AxisStatus::Attacking || (v.slot/10)%3!=0)) return station;
         const double weight=counter?.60*std::clamp(x.depth_m/std::max(1.,x.half_width_m),.15,1.):.42;
         const double shoulder=std::clamp(x.along_m+f.approach*.85*x.half_width_m,lo,hi);

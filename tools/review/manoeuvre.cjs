@@ -145,6 +145,20 @@ const assert=require('node:assert/strict');
       requireThat(groups.some(unit=>unit.states.some(s=>s[8].includes(flank))),'Missing flank depths');
       requireThat(!personalObject(o).states.some(s=>s[8].includes(flank)||s[8].includes('assigned width')||s[10]),
                   'Exact front or deployment in unit view');
+      const bursts=log.events.filter(e=>e[2]==='weapons'&&e[4].startsWith('Vehicle AA · '));
+      if(bursts.length){
+        $('movementType').value='Vehicle AA';
+        $('nextMovement').click();
+        requireThat(bursts.includes(focusEvent)&&selected===focusEvent[3]&&now===focusEvent[1],
+                    'Vehicle fire did not select the firing hull and time');
+        requireThat(visible(log.objects.get(selected))&&log.objects.has(focusEvent[6]),'Missing vehicle fire participants');
+        if(bursts.length>1){
+          const first=focusEvent;
+          $('nextMovement').click();
+          requireThat(focusEvent!==first,'Stuck on one burst');
+        }
+        $('movementType').value='all';
+      }
       // Synthetic stop and communication gap, independent of the chosen seed.
       const fake={id:'gv/test',layer:'vehicles',states:[
         ['s',0,'gv/test',0,0,0,'March',1000,'','',2],
@@ -213,6 +227,35 @@ const assert=require('node:assert/strict');
         if(personalObject(obj).states.some(s=>s[8].includes('assigned width')))throw Error('Assignment exposed');
         return {role,selected,vehicles:live.length,hour:now/H};
       },role));
+    }
+    const support=await page.evaluate(()=>library.findIndex(([label])=>label==='pact-support'));
+    if(support>=0){
+      await page.selectOption('#runs',String(support));
+      await page.waitForFunction(i=>$('intro').hidden&&log.index===i,support,{timeout:180000});
+      console.log(await page.evaluate(()=>{
+        if(!exactGround()||!focusEvent?.groundRelease||!visible(log.objects.get(selected)))throw Error('Missing attack pass');
+        const results={};
+        for(const [kind,rows] of log.groundSupport){
+          $('movementType').value=kind;
+          $('nextMovement').click();
+          if(!rows.includes(focusEvent)||selected!==focusEvent[3]||now!==focusEvent[1])throw Error('Support filter '+kind);
+          results[kind]=rows.length;
+        }
+        return results;
+      }));
+    }
+    const loss=await page.evaluate(()=>library.findIndex(([label])=>label==='rava-aa'));
+    if(loss>=0){
+      await page.selectOption('#runs',String(loss));
+      await page.waitForFunction(i=>$('intro').hidden&&log.index===i,loss,{timeout:180000});
+      console.log(await page.evaluate(()=>{
+        const e=focusEvent;
+        if(!exactGround()||!e||e[4]!=='Vehicle AA · Aircraft lost'||selected!==e[3])throw Error('Missing lethal burst');
+        const kills=log.events.filter(k=>k[2]==='kills'&&k[3]===e[6]&&k[6]===e[3]);
+        if(kills.length!==1||log.events.some(r=>r[3]===e[6]&&r[1]>=e[1]&&r[4]==='Release · CAS load'))
+          throw Error('Incorrect loss or release after death');
+        return {shooter:selected,target:e[6],loss:kills[0][4]};
+      }));
     }
     assert.deepEqual(errors,[]);
   }finally{await browser.close()}

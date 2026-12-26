@@ -608,6 +608,7 @@ SC_TEST("ground manoeuvre: an air campaign restored mid-leg retains orders and o
     SC_EXPECT(a->Ground()->Manoeuvre() && b->Ground()->Manoeuvre());
     SC_EXPECT(a->Ground()->FactionFrontages() && b->Ground()->FactionFrontages());
     SC_EXPECT(a->Ground()->TerrainMovement() && b->Ground()->TerrainMovement());
+    SC_EXPECT(a->Ground()->CombinedArms() && b->Ground()->CombinedArms());
     const auto same=[&] {
         const auto& g=*a->Ground();
         const auto& restored=*b->Ground();
@@ -986,4 +987,127 @@ SC_TEST("ground terrain: national march keeps road bends, cover, fuel and moving
     }
     SC_EXPECT(road && charged && crossing && intersections>0 && hidden);
     SC_EXPECT(attack && counter);
+}
+
+SC_TEST("combined arms: only loaded, serviceable mounts with visual contact can answer a pass") {
+    using Fire=VehicleFire;
+    Hull gun;gun.holding=0;gun.type="bmp2";
+    SC_EXPECT(Fire::Fit(gun.type)==Fire::Mount::Cannon);
+    SC_EXPECT(Fire::Fit("btr60")==Fire::Mount::Heavy);
+    SC_EXPECT(Fire::Fit("bmp1")==Fire::Mount::MachineGun);
+    SC_EXPECT(Fire::Fit("ural_truck")==Fire::Mount::None);
+    SC_EXPECT(Fire::Fit("d30")==Fire::Mount::None);
+    const double q=Fire::Quality(gun,1200.,1.,1.);
+    SC_EXPECT(q>0. && Fire::Quality(gun,1200.,.15,1.)==0.);
+    SC_EXPECT(Fire::Quality(gun,3500.,1.,1.)==0.);
+    gun.moving=true;
+    SC_EXPECT(Fire::Quality(gun,1200.,1.,1.)<q);
+    gun.holding=-1;
+    SC_EXPECT(Fire::Quality(gun,500.,1.,1.)==0.);
+    gun.holding=0;gun.state=HullState::Disabled;
+    SC_EXPECT(Fire::Quality(gun,500.,1.,1.)==0.);
+    gun.state=HullState::Ready;gun.ammo=2.;
+    SC_EXPECT(Fire::Quality(gun,500.,1.,1.)==0.);
+    gun.ammo=100.;gun.aa_ready_h=2.;
+    SC_EXPECT(Fire::Quality(gun,500.,1.,1.)==0.);
+    SC_EXPECT(Fire::Resolve(0.,false,0.)==Fire::Effect::None);
+    SC_EXPECT(Fire::Resolve(q,false,0.)==Fire::Effect::Down);
+    SC_EXPECT(Fire::Resolve(q,true,.15)==Fire::Effect::Repel);
+    SC_EXPECT(Fire::Resolve(q,false,.99)==Fire::Effect::Harass);
+}
+
+SC_TEST("combined arms: moving screens fire once per pass and issue delayed orders") {
+    std::string error;
+    AirWarData d;
+    auto gd=std::make_shared<GroundWarData>();
+    SC_EXPECT(LoadAirWarData(kData,"air_war/theatre_pannonia_nation.json","air_war/faction_warsaw_pact.json",d,&error));
+    SC_EXPECT(LoadGroundWarData(kData,"warsaw_pact",*gd,&error));
+    LineOfContact line;
+    line.Build(*d.theatre.FrontFor(d.faction.front),d.tuning.Get("air_front.station_m"));
+    auto war=std::make_unique<GroundWar>();
+    SC_EXPECT(war->Build(gd,line,d.theatre,d.country.get(),6,&error));
+    war->StartVehicles(line,true,true,true,true,true);
+    SC_EXPECT(war->CombinedArms());
+    std::vector<ObjectState> truth(d.theatre.objects.size());
+    std::vector<airwar::Weather> weather(3,airwar::Weather::Clear);
+    GroundEnv env;
+    env.theatre=&d.theatre;env.truth=&truth;env.weather=&weather;
+    bool probe=false,follow=false,mark=false;
+    for (int h=1;h<=24;++h) {
+        war->Step(h,env,line);
+        for (const auto& report:war->Picture(Side::Ours).units) if (report.located) {
+            SC_EXPECT(report.source==PictureSource::Contact && report.observed_h<h);
+            SC_EXPECT_NEAR(std::remainder(report.contact.x,1500.),0.,1e-6);
+            mark=true;
+        }
+        for (const auto& form:war->Formations()) {
+            if (form.flank==Formation::Flank::Hold) continue;
+            SC_EXPECT(!form.spent && form.approach!=0 && form.axis>=0);
+            if (form.flank==Formation::Flank::Probe) probe=true;
+            else follow=true;
+        }
+    }
+    SC_EXPECT(probe && follow && mark);
+    for (auto side:{Side::Enemy,Side::Ours}) {
+        const auto ammo=[&](Side by) {
+            double sum=0.;
+            for (const auto& fleet:war->MotorPool()) for (const auto& v:fleet)
+                if (war->Formations()[v.formation].unit.side==by) sum+=v.ammo;
+            return sum;
+        };
+        const auto before=ammo(side);
+        const auto other=side==Side::Ours?Side::Enemy:Side::Ours;
+        const auto untouched=ammo(other);
+        bool fired=false;
+        for (const auto& fleet:war->MotorPool()) for (const auto& v:fleet) {
+            if (fired || war->Formations()[v.formation].unit.side!=side || !v.Operational() ||
+                VehicleFire::Fit(v.type)==VehicleFire::Mount::None || v.ammo<3.) continue;
+            const auto at=war->VehiclePosition(v,24.5)+Vec3{0.,0.,250.};
+            SC_EXPECT(war->DefendPass(side,at,24.5,0.,true,42).shooter.empty());
+            const auto shot=war->DefendPass(side,at,24.5,1.,true,42);
+            if (shot.shooter.empty()) continue;
+            fired=true;
+            SC_EXPECT((shot.from-at).Length()<2700.);
+            SC_EXPECT_NEAR(ammo(side),before-3.,1e-6);
+            SC_EXPECT_NEAR(ammo(other),untouched,1e-6);
+        }
+        SC_EXPECT(fired);
+    }
+}
+
+SC_TEST("combined arms: legacy mapped saves keep their original dispatch policy") {
+    AirWarData d;std::string error;
+    const char* map="air_war/theatre_pannonia_nation.json";
+    const char* faction="air_war/faction_warsaw_pact.json";
+    SC_EXPECT(LoadAirWarData(kData,map,faction,d,&error));
+    d.tuning.values["ground.mode"]=1.;d.combined_arms=false;
+    auto original=std::make_unique<AirCampaign>();
+    SC_EXPECT(original->Init(d,6,&error));
+    auto snapshot=SaveCampaignJson(*original,map,faction);
+    const auto key=snapshot.find("\"combined_arms\"");
+    const auto next=snapshot.find(',',key);
+    SC_EXPECT(next!=std::string::npos);
+    if (next!=std::string::npos) snapshot.erase(key,next-key+1);
+    auto restored=std::make_unique<AirCampaign>();
+    SC_EXPECT(LoadCampaignJson(snapshot,kData,*restored,&error));
+    SC_EXPECT(restored->Ground() && restored->Ground()->TerrainMovement() && !restored->Ground()->CombinedArms());
+    SC_EXPECT(JournalHash(*original)==JournalHash(*restored));
+}
+
+SC_TEST("combined arms: a strength update cannot renew a six-hour contact grid") {
+    GroundPicture p;p.Size(Side::Ours,1,0,0,1);
+    UnitBelief unit;
+    unit.source=PictureSource::Contact;unit.sector=0;unit.located=true;
+    unit.observed_h=2.;unit.contact={3000.,4500.,0.};
+    SC_EXPECT(p.Merge(0,unit));
+    unit.observed_h=5.;unit.located=false;unit.contact={};
+    SC_EXPECT(p.Merge(0,unit));
+    SC_EXPECT(p.units[0].located && p.units[0].contact_h==2. && p.units[0].contact.x==3000.);
+    unit.observed_h=8.5;
+    SC_EXPECT(p.Merge(0,unit));
+    SC_EXPECT(!p.units[0].located);
+    unit.observed_h=9.;unit.located=true;
+    SC_EXPECT(p.Merge(0,unit));
+    unit.observed_h=10.;unit.located=false;unit.out=true;
+    SC_EXPECT(p.Merge(0,unit) && !p.units[0].located);
 }

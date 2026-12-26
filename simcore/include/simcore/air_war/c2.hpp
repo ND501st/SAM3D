@@ -519,7 +519,7 @@ public:
         if (!On() || (p.kind != MissionKind::Cas && p.kind != MissionKind::HeloRaid) || p.target_object.empty()) return false;
         const FacSighting* best = nullptr;
         for (const FacSighting& s : sightings_) {
-            if (s.object_id != p.target_object || s.observed_h > now_h) continue;
+            if (s.object_id != p.target_object || s.observed_h > now_h || s.observed_h<p.support_observed_h) continue;
             if (best == nullptr || s.observed_h > best->observed_h) best = &s;
         }
         if (best == nullptr) return false;

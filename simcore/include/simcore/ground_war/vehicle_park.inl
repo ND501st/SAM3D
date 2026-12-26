@@ -164,7 +164,8 @@ private:
         MarchTerrain::Routes cache;
         const bool night=paths_ && env_ && env_->theatre && NightAt(*env_,now_h_);
         if (paths_) {
-            if (axis && !axis->raid && !ours && !f.approach && !line.Empty())
+            if (combined_ && !ours) ReviewFlank(fi,axis,layout.role,line);
+            else if (axis && !axis->raid && !ours && !f.approach && !line.Empty())
                 f.approach=PickShoulder(*axis,Side::Enemy,f.pos,line);
             // An observed cut is rechecked at the next ground tick.
             auto& known=f.observed.entries;
@@ -224,12 +225,13 @@ private:
         }
     }
 public:
-    void StartVehicles(const airwar::LineOfContact& line,bool dispersed=true,bool manoeuvre=false,bool frontages=true,bool paths=false) {
+    void StartVehicles(const airwar::LineOfContact& line,bool dispersed=true,bool manoeuvre=false,bool frontages=true,bool paths=false,bool combined=false) {
         if (!hulls_.empty()) return;
         dispersed_=dispersed;
         manoeuvre_=manoeuvre && dispersed;
         frontages_=manoeuvre_ && frontages;
         paths_=frontages_ && paths && terrain_ && roads_;
+        combined_=paths_ && combined;
         hulls_.resize(forms_.size());
         for (std::size_t i=0;i<forms_.size();++i) {
             Muster(i);DeployFleet(i,line,true);Reconcile(i);
@@ -247,6 +249,29 @@ public:
             if (d<limit) {limit=d;result=&v;}
         }
         return result;
+    }
+    // One response from the local screen per committed pass. A convoy
+    // cannot multiply its odds by the number of hulls or rendering frames.
+    VehicleFire DefendPass(Side defender,const Vec3& at,double h,double visibility,bool rotary,std::uint64_t pass) {
+        VehicleFire shot;
+        if (!combined_ || at.z<=0. || at.z>2700. || visibility<=0.) return shot;
+        Hull* gun=nullptr;
+        double best=0.;
+        for (std::size_t i=0;i<hulls_.size();++i) {
+            const auto& f=forms_[i];
+            if (f.unit.side!=defender || f.spent || !form_tracks_[i].InRange(at,2700.)) continue;
+            for (auto& v:hulls_[i]) {
+                const auto from=VehiclePosition(v,h);
+                const double value=VehicleFire::Quality(v,(from-at).Length(),visibility,h);
+                if (value<=best) continue;
+                best=value;gun=&v;shot.from=from;
+            }
+        }
+        if (!gun) return shot;
+        gun->ammo-=3.;gun->aa_ready_h=h+1./60.;
+        shot.shooter=gun->id;shot.type=gun->type;shot.mount=VehicleFire::Fit(gun->type);
+        shot.effect=VehicleFire::Resolve(best,rotary,root_.Fork(pass^0xBF6F1A5CAull).Uniform());
+        return shot;
     }
     bool StrikeHull(const std::string& id,double h,const std::string& by,const std::string& weapon,double draw,const Vec3* impact=nullptr) {
         for (auto& fleet:hulls_) for (auto& v:fleet) {
@@ -273,6 +298,13 @@ public:
                 if (hd.tank) ++f.tanks_lost;
                 f.unit.strength=Strength(f);
                 f.lost_air+=std::max(0.,before-f.unit.strength);
+                if (combined_ && f.unit.side==Side::Ours) {
+                    for (const auto& tie:ties_) if (tie.formation==static_cast<int>(v.formation) &&
+                        (tie.regiment<0 || tie.regiment==v.reg)) {
+                        SitStruck(v.formation,tie,std::max(0.,before-f.unit.strength),h,v.pos);
+                        break;
+                    }
+                }
                 ++strength_version_;
                 if (!f.spent) WakeAfterReaction(f.cmdr,h,0xA1B0000ull+v.formation);
             }

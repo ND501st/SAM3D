@@ -27,7 +27,8 @@ const faction={nato:'NATO',warsaw_pact:'Warsaw Pact',rebels:'Rebels',neutral:'Ne
 const runNames={
   'ground-warfare':'Pact advance · 24 h','counterattack':'Noric front · 96 h',
   'nato-screen':'NATO covering force · 24 h','nato-advance':'NATO advance · day 5',
-  'rava-line':'Rava Front · 24 h',
+  'rava-line':'Rava Front · 24 h','pact-support':'Pact air support · day 2',
+  'rava-aa':'Rava · vehicle AA · seed 13',
   'stores-nato':'NATO · Individual stores · 24 h','stores-warsaw pact':'Warsaw Pact · Individual stores · 24 h',
   'stores-neutral':'Noric Republic · Individual stores · 24 h','stores-rebels':'Rava Front · Individual stores · 24 h',
   'theatre-nato':'NATO · Outer theatre · 24 h','theatre-warsaw pact':'Warsaw Pact · Outer theatre · 24 h',
@@ -217,6 +218,9 @@ function visible(o){
   if(o.plot&&o.states[0]?.[11]?.[19]==='rwr'&&views.has('air'))return isOn('sense/rwr');
   if(o.path&&!isOn('path/'+o.path.family))return false;
   if(!isOn(o.side)||!isOn(o.layer))return false;
+  if(views.has('ground')&&focusEvent&&
+     ((o.id===focusEvent[6]&&focusEvent[4].startsWith('Vehicle AA · '))||
+      (o.id===focusEvent[3]&&focusEvent.groundRelease))&&!knownView())return true;
   if(o.layer==='equipment'&&o.parent&&o.parent!==o.id)return visible(log.objects.get(o.parent));
   if(o.layer==='freight'&&exactGround())return true;
   if(!views.size||[...views].some(k=>mapLayers[k].includes(o.layer)))return true;
@@ -233,6 +237,7 @@ function relevant(e){
     if(k==='air'&&e[2]==='radio'&&(isAirCall(e)||/^(Sent|Received) · (Pilot|GCI) · /.test(e[4])))return true;
     if(k==='signals'&&e[2]==='contacts'&&/ELINT|RWR|radio intercept/i.test(e[5]))return true;
     if(signals.has(e[2])||k==='signals')continue;
+    if(k==='ground'&&e.groundRelease&&!knownView())return true;
     const layers=mapLayers[k];
     if(layers.includes(a?.layer)||layers.includes(b?.layer))return true;
   }
@@ -384,6 +389,20 @@ $('nextMovement').onclick=()=>{
   if(!log||knownView())return;
   const kind=$('movementType').value;
   if(log.groundExamples?.has(kind))return nextGroundExample(log.groundExamples.get(kind));
+  const encounters=log.groundSupport?.get(kind);
+  if(encounters?.length){
+    const current=focusEvent?.[1]===now?encounters.indexOf(focusEvent):-1;
+    const e=encounters[current>=0?current+1:encounters.findIndex(row=>row[1]>=now)]||encounters[0];
+    const unit=log.objects.get(e[3]);
+    if(!unit)return;
+    for(const layer of [unit.layer,unit.side,'activity','log/'+e[2]])disabled.delete(layer);
+    filterPanel();
+    inspect(unit.id,e);
+    follow=false;
+    z=Math.max(fitZoom,Math.min(map.clientWidth,map.clientHeight)/6200);
+    seek(e[1],true);
+    return;
+  }
   const rows=log.movements.filter(e=>kind==='all'||e[4]===kind);
   const current=rows.findIndex(e=>e[1]===now&&e[3]===selected);
   const next=rows[current<0?rows.findIndex(e=>e[1]>=now):current+1]||rows[0];
@@ -397,7 +416,26 @@ function paintViews(){
     const kinds=[...new Set(log.movements.map(e=>e[4]))].sort();
     log.groundExamples=groundExamples();
     const terrain=[...log.groundExamples.keys()].sort();
-    options('movementType',[['all','All movements'],...kinds.map(k=>[k,k]),...terrain.map(k=>[k,k])],'all');
+    log.groundSupport=new Map();
+    for(const e of log.events){
+      if(e[1]>log.end||e[1]<log.start||!log.objects.has(e[3]))continue;
+      if(e[2]==='weapons'&&e[4].startsWith('Vehicle AA · ')&&e[3].startsWith('gv/')){
+        addTo(log.groundSupport,'Vehicle AA',e);
+        if(e[4].endsWith('Pass broken off'))addTo(log.groundSupport,'Pass broken off',e);
+        if(e[4].endsWith('Aircraft lost'))addTo(log.groundSupport,'Aircraft lost to vehicles',e);
+      }
+      if(e[2]!=='sorties')continue;
+      if(e[4].startsWith('CAS · CAS pass · '))e.groundRelease='Pannonian CAS';
+      if(e[4]==='Release decision'||e[4]==='Pass cancelled'){
+        const flight=log.objects.get(log.objects.get(e[3]).parent);
+        const task=log.objects.get(flight?.parent)?.kind;
+        if(task==='cas'&&flight.kind==='strike')e.groundRelease=e[4]==='Release decision'?'Opposing CAS':'Cancelled CAS';
+        if(task==='helo_raid'&&flight.kind==='helicopter'&&e[4]==='Release decision')e.groundRelease='Helicopter raid';
+      }
+      if(e.groundRelease)addTo(log.groundSupport,e.groundRelease,e);
+    }
+    options('movementType',[['all','All movements'],...kinds.map(k=>[k,k]),...terrain.map(k=>[k,k]),
+      ...[...log.groundSupport].map(([k,events])=>[k,k+' ('+events.length+')'])],'all');
     const roles=new Set(log.events.map(dutyRole).filter(Boolean));
     for(const e of log.events)if(e.assignment)roles.add(e.assignment);
     if(log.events.some(migDeparture))roles.add('MiG-23ML departures');
@@ -412,7 +450,7 @@ function paintViews(){
   $('groundCount').hidden=!exactGround();
   $('groundStack').hidden=true;
   const groundOnly=views.size===1&&views.has('ground');
-  $('groundControls').hidden=!groundOnly||knownView()||(!log?.movements?.length&&!log?.groundExamples?.size);
+  $('groundControls').hidden=!groundOnly||knownView()||(!log?.movements?.length&&!log?.groundExamples?.size&&!log?.groundSupport?.size);
   $('ownControls').hidden=groundOnly||!log||knownView()||!ownFlightEvents().length;
   $('key').innerHTML=log?.obs||log?.side?
     '<span>● Pannonia</span><span>◆ Opponent</span><span style="color:#c5b2ff">◇ Unclassified</span><span style="color:#adc9d0">◌ Report</span>':
@@ -789,6 +827,17 @@ async function loadRecording(i){
       if(change)seek(Math.min(log.end,change[1]+H/2),true);
     }
     const example=library[i]?.[0];
+    if(example==='pact-support'||example==='rava-aa'){
+      views.clear();views.add('ground');paintViews();pinAsset('');
+      $('speed').value='60';
+      const choices=example==='rava-aa'?['Aircraft lost to vehicles','Vehicle AA']:
+        ['Opposing CAS','Cancelled CAS','Vehicle AA','Helicopter raid','Pannonian CAS'];
+      const kind=choices.find(k=>log.groundSupport.has(k));
+      if(kind){
+        $('movementType').value=kind;
+        $('nextMovement').click();
+      }else fitMap();
+    }
     if(['nato-screen','nato-advance','rava-line'].includes(example)){
       views.clear();views.add('ground');paintViews();pinAsset('');
       $('speed').value='900';

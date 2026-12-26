@@ -710,6 +710,39 @@ SC_TEST("identity: continuous defence cannot lose a strike aircraft to an unarme
     }
 }
 
+SC_TEST("combined arms: a repelled pilot retains stores and a vehicle kill removes only its victim") {
+    AirWarData d;std::string error;
+    SC_EXPECT(LoadAirWarData(data,theatre,kReviewFaction,d,&error));
+    auto campaign=std::make_unique<AirCampaign>();
+    SC_EXPECT(campaign->Init(d,6,&error));
+    Package p;p.id=900;p.kind=MissionKind::Cas;p.tot_h=.01;
+    Flight f;f.aircraft="f111f";f.count=3;f.weapon="durandal";f.weapons=2;
+    f.delivery=Delivery::Laydown;f.release_index=1;f.aim_pos={-400000.,0.,0.};
+    f.route={{{-408000.,0.,0.},200.,0.,"entry"},{f.aim_pos,200.,.01,"target"},{{-392000.,0.,0.},200.,.02,"exit"}};
+    p.flights.push_back(f);
+    auto truth=campaign->Truth();auto posture=campaign->Posture();
+    ResolveContext rc;rc.data=&d;rc.posture=&posture;rc.staff=&campaign->Staff();rc.truth=&truth;
+    int calls=0;
+    rc.continuous_surface=true;
+    rc.defend_pass=[&](const Vec3&,double,bool,std::uint64_t) {
+        using Fire=simcore::groundwar::VehicleFire;
+        Fire shot;shot.shooter="gv/own/test";
+        ++calls;
+        shot.effect=calls==1?Fire::Effect::Repel:calls==2?Fire::Effect::Down:Fire::Effect::Harass;
+        return shot;
+    };
+    Resolver resolver;PackageRun run;
+    resolver.Begin(p,rc,run,Rng(77));
+    resolver.StepTo(p,rc,run,.01001);
+    const auto& fl=p.flights.front();
+    SC_EXPECT(calls==3 && fl.lost==1 && run.out.losses.size()==1);
+    if (!run.out.losses.empty()) SC_EXPECT(run.out.losses.front().slot==2 && run.out.losses.front().mount=="gv/own/test" && !run.out.losses.front().officer);
+    SC_EXPECT(fl.withdrawn.count(1)==1 && fl.racks[1].payload>0 && fl.racks[3].payload==0);
+    SC_EXPECT(run.impacts.size()==1 && run.impacts.front().member==3);
+    resolver.StepTo(p,rc,run,.019);
+    SC_EXPECT(calls==3 && run.impacts.empty() && run.out.losses.size()==1);
+}
+
 SC_TEST("orbit pass: four Durandal carriers receive independent timed outcomes on empty ground") {
     AirWarData d;std::string error;
     SC_EXPECT(LoadAirWarData(data,theatre,kReviewFaction,d,&error));

@@ -1733,6 +1733,20 @@ private:
         pc.ground = RouteGroundPtr();
         pc.front_line = &front_line_;
         pc.air_front = FrontView();
+        if (ground_on_ && ground_war_.CombinedArms()) {
+            pc.joint_support=true;
+            const auto& reports=ground_war_.Picture(groundwar::Side::Enemy).units;
+            std::set<int> assigned;
+            for (const auto& tie:ground_war_.Ties()) {
+                const auto& b=reports[static_cast<std::size_t>(tie.formation)];
+                if (tie.artillery || b.out || !b.located || b.source!=groundwar::PictureSource::GroundRecon ||
+                    b.contact_h>now_h_ || now_h_-b.contact_h>6.) continue;
+                const auto* known=intel_.Find(data_.theatre.objects[static_cast<std::size_t>(tie.object)].id);
+                if (!known || known->ghost || known->observed_h>=b.contact_h || !assigned.insert(tie.formation).second) continue;
+                auto& fix=pc.support_marks[known->key];
+                fix=*known;fix.pos=b.contact;fix.sigma_m=1100.;fix.observed_h=b.contact_h;
+            }
+        }
         pc.fighters = BelievedFighterView();  // our fighters by sector as its staff believes them (F4.3; off: the front's number)
         // The sorties the plan holds back for on-call work (doctrine.on_call_fraction), squadron by squadron, before the
         // planner spends the rest (roadmap B5: the alert pools fly them).
@@ -2166,6 +2180,33 @@ private:
             rc.weather = first->weather;
             rc.emitting=[this](const ObjectState& site,std::size_t k,double h){return flights_.Emitting(site,k,h);};
             rc.continuous_surface=static_cast<bool>(rc.channels);
+            // Only committed passes, never planning copies or abstract target guns.
+            if (rc.continuous_surface && ground_on_ && ground_war_.CombinedArms())
+            {
+                rc.ground_impact=[this](const Vec3& aim,double h,double radius,const std::string& member,
+                                        const std::string& weapon,double accuracy,bool& hit) {
+                    const groundwar::Hull* target=nullptr;
+                    for (std::size_t i=0;i<ground_war_.Formations().size();++i) {
+                        if (ground_war_.Formations()[i].unit.side!=groundwar::Side::Ours) continue;
+                        const auto* v=ground_war_.NearestHull(i,aim,radius,h);
+                        if (!v) continue;
+                        target=v;radius=(ground_war_.VehiclePosition(*v,h)-aim).Length();
+                    }
+                    if (!target) return std::string{};
+                    const auto id=target->id;
+                    const double draw=Rng(seed_).Fork(Fnv1a(member+"/impact/"+id)).Uniform();
+                    hit=draw<accuracy && ground_war_.StrikeHull(id,h,member,weapon,draw/accuracy);
+                    if (hit && review_) review_->VehicleChanged(ground_war_,id,h);
+                    return id;
+                };
+                rc.defend_pass=[this](const Vec3& at,double h,bool rotary,std::uint64_t pass) {
+                    const double hour=std::fmod(h+data_.theatre.start_hour,24.);
+                    const bool dark=hour<data_.own_air.duty.night_to_h || hour>=data_.own_air.duty.night_from_h;
+                    const auto sky=WeatherAt(h);
+                    const double vis=(sky==Weather::Poor?.23:sky==Weather::Cloudy?.72:1.)*(dark?.17:1.);
+                    return ground_war_.DefendPass(groundwar::Side::Ours,at,h,vis,rotary,pass);
+                };
+            }
             Resolver().StepTo(packages_[static_cast<std::size_t>(first->package)], rc, first->run, when);
             for (const auto& id : first->run.out.image_reports)
                 ReceiveImage(packages_[static_cast<std::size_t>(first->package)].id, id, when);
@@ -2262,6 +2303,7 @@ private:
         c.battery = truth_[static_cast<std::size_t>(player_)].pos;
         c.on_call = [this](MissionKind mk, const IntelEntry& e, const AlertPool& pool, double takeoff_h, Package& out) {
             PlanContext pc;
+            pc.joint_support=ground_on_ && ground_war_.CombinedArms();
             pc.data = &data_;
             pc.staff = &staff_;
             pc.intel = &intel_;
@@ -2500,6 +2542,9 @@ private:
             double inflate = in.bda_overclaim * rng_.Uniform(0.5, 1.5) * (1.0 - 0.5 * skeptic);
             if (cdr != nullptr) inflate += 0.3 * cdr->Quirk("report_inflation");
             double claim = o.hit_nothing ? Clamp01(0.3 + inflate * 0.4) : Clamp01(true_d * (1.0 + inflate) + 0.1 * inflate);
+            // A hull's actual loss was already taken from the ground unit.
+            // Only a modest pilot claim feeds back to air intelligence.
+            if (o.vehicle_passes>0) claim=Clamp01((true_d+.025*o.vehicle_hits)*(1.+inflate));
             const IntelEntry* e = intel_.Find(p.target_key);
             const double before = e != nullptr ? e->function : 1.0;
             IntelReport r;
@@ -2746,7 +2791,7 @@ private:
         }
         ground_on_ = true;
         ground_war_.ScheduledRelief(data_.routine_relief && data_.ground_vehicles);
-        if (data_.ground_vehicles) ground_war_.StartVehicles(front_line_,data_.dispersed_fleets,data_.ground_manoeuvre,data_.ground_frontages,data_.ground_paths);
+        if (data_.ground_vehicles) ground_war_.StartVehicles(front_line_,data_.dispersed_fleets,data_.ground_manoeuvre,data_.ground_frontages,data_.ground_paths,data_.combined_arms);
         // The air war follows the units (F3.7): the tied troops at their homes and whole, what the enemy can overrun (ours
         // at home), NATO's FSCL as first drawn.
         const std::vector<groundwar::TroopsTie>& ties = ground_war_.Ties();

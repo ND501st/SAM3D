@@ -3410,6 +3410,7 @@ struct AirWarData {
     bool reactive_flights = true;
     bool dispersed_fleets = true;
     bool ground_paths = true;  // Route vehicles over the country map in new campaigns.
+    bool combined_arms = true;  // report-driven flanks, close support and vehicle defensive fire
     bool ground_frontages = true;  // Faction deployment widths independent of breach width.
     bool ground_manoeuvre = true;  // Continuous ground orders and contested flanks. Older saves retain hourly jumps.
     bool ground_vehicles = true; // per-hull campaign state

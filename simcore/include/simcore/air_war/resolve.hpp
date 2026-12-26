@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include "simcore/em/world.hpp"
+#include "simcore/ground_war/vehicle_fire.hpp"
 #include <cmath>
 #include <cstddef>
 #include <string>
@@ -59,6 +60,7 @@ struct ReviewObserver {
     virtual void AirCasualty(const Package&,const LossRecord&) {}
     virtual void AirBreak(double,const std::string&,const Vec3&,const std::string&,bool) {}
     virtual void AirDecision(double,const std::string&,const Vec3&,const std::string&,const std::string&) {}
+    virtual void GroundBurst(double,const groundwar::VehicleFire&,const std::string&,const Vec3&) {}
     virtual void VehicleChanged(const groundwar::GroundWar&,const std::string&,double) {}
     virtual void SupportImpact(double,const std::string&,const std::string&,const Vec3&,bool) {}
     virtual void ReportedDown(double,const std::string&,const std::string&) {}
@@ -96,6 +98,8 @@ struct ReviewObserver {
 struct ResolveContext {
     std::function<bool(const ObjectState&,std::size_t,double)> emitting;
     bool continuous_surface=false;
+    std::function<groundwar::VehicleFire(const Vec3&,double,bool,std::uint64_t)> defend_pass;
+    std::function<std::string(const Vec3&,double,double,const std::string&,const std::string&,double,bool&)> ground_impact;
     ReviewObserver* review = nullptr;
     RearServices* rear = nullptr;
     std::function<std::vector<std::size_t>(const ObjectState&,int,std::size_t,double)> channels;
@@ -1124,6 +1128,8 @@ private:
                     }
                     if (present && (p.kind!=MissionKind::ArmedRecce || a->missile || FindColumn(p,fl,oi,*a,out,r1.t_h))) {
                         for (const int slot:releasing) if (fl.weapons>0) {
+                            if (c.defend_pass && Repelled(p,oi,slot,r1.t_h,
+                                fl.flown.empty()?fl.MemberPoint(si+1,slot):fl.FlownAt(r1.t_h,slot),a->helicopter,false)) continue;
                             fl.racks[slot].payload=0;
                             if (c.review) c.review->AirDecision(r1.t_h,"raid/"+std::to_string(p.id)+"/"+
                                 std::to_string(oi+1)+"/member/"+std::to_string(slot),fl.FlownAt(r1.t_h,slot),
@@ -1396,6 +1402,31 @@ private:
         }
     }
 
+    bool Repelled(Package& p,std::size_t fi,int slot,double h,const Vec3& at,bool rotary,bool betweenLegs) {
+        if (!c_->defend_pass || (p.kind!=MissionKind::Cas && p.kind!=MissionKind::HeloRaid)) return false;
+        auto& fl=p.flights[fi];
+        const auto target="raid/"+std::to_string(p.id)+"/"+std::to_string(fi+1)+"/member/"+std::to_string(slot);
+        const auto shot=c_->defend_pass(at,h,rotary,Fnv1a(target));
+        using Effect=groundwar::VehicleFire::Effect;
+        if (shot.effect==Effect::None) return false;
+        if (c_->review) c_->review->GroundBurst(h,shot,target,at);
+        if (shot.effect==Effect::Harass) return false;
+        if (shot.effect==Effect::Down) {
+            auto& out=run_->out;
+            LossRecord loss;
+            loss.mount=shot.shooter;loss.flight=static_cast<int>(fi);loss.where=at;loss.when_h=h;
+            loss.officer=fl.officer>=0 && slot==1;
+            loss.captured=Rng(c_->fit_seed).Fork(Fnv1a(target+"/capture")).Chance(.5);
+            loss.slot=out.LoseAircraft(fl,loss.flight,false,slot);
+            ++fl.lost;out.losses.push_back(loss);
+            Event(AirEvent::Kind::Loss,h,fi,loss.by,at,fl.count-fl.lost);
+            if (betweenLegs && c_->review) c_->review->AirCasualty(p,loss);
+        } else fl.withdrawn.insert(slot);
+        if (c_->review) c_->review->AirDecision(h,target,at,"Pass cancelled",
+            shot.effect==Effect::Down?"Lost to vehicle fire":"Vehicle fire · stores retained");
+        return true;
+    }
+
     void CheckPass(Package& p,PackageRun::Pass pass) {
         auto& fl=p.flights[pass.flight];
         auto& rack=fl.racks[pass.slot];
@@ -1418,6 +1449,7 @@ private:
         const bool alternate=bomb && !risk && (distance<=650. || pass.time>=pass.end);
         if (rack.CanDrop(at,alternate || (!bomb && height<=500.))) {
             rack.approaching=false;
+            if (Repelled(p,pass.flight,pass.slot,pass.time,at,a->helicopter,true)) return;
             rack.aimError=.25*distance/1500.+.25*height/500.;
             // Target defences can still stop this member before the release.
             // This check runs between legs, outside the normal Leg review callback.
@@ -1537,6 +1569,21 @@ private:
         for (const TheatreObject& o : d.theatre.objects) {
             if (o.kind == ObjectKind::City && Dist2d(o.pos, fl.aim_pos) < o.radius_m + tune.Get("strike.collateral_m")) {
                 out.collateral += alive * (1.0 - acc) * 0.5;
+            }
+        }
+        // A dispersed formation can be many km from its strategic
+        // logistics anchor. Resolve one actual impact, never both.
+        const auto* troopTarget=d.theatre.Find(p.target_object);
+        if (c_->ground_impact && member>0 && troopTarget && troopTarget->kind==ObjectKind::Troops &&
+            (p.kind==MissionKind::Cas || p.kind==MissionKind::HeloRaid)) {
+            const auto key="raid/"+std::to_string(p.id)+"/"+std::to_string(flight_index+1)+"/member/"+std::to_string(member);
+            bool hit=false;
+            const auto vehicle=c_->ground_impact(fl.aim_pos,t_h,std::min(best,stale),key,fl.weapon,acc,hit);
+            if (!vehicle.empty()) {
+                record(hit?"Hit · combat vehicle":"Miss · combat vehicle",vehicle);
+                ++out.vehicle_passes;
+                if (hit) ++out.vehicle_hits;
+                return;
             }
         }
         if (hit_obj < 0) {

@@ -28,6 +28,7 @@ struct Hull {
     bool blocked=false, bridge=false, assembled=false;
     HullState state=HullState::Ready;
     double changed=0., fuel=100., ammo=100.;
+    double aa_ready_h=0.;
     bool enemy=false, moving=false, direct=false;
     bool Operational() const {return state==HullState::Ready || state==HullState::Damaged;}
     const char* Status() const {

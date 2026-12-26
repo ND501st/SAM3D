@@ -468,6 +468,8 @@ class Recorder final : public Awareness {
                 if (g->TerrainMovement() && f.approach && (f.task==groundwar::Task::Counter ||
                     (f.unit.side==groundwar::Side::Enemy && f.unit.posture==groundwar::Posture::Attack)))
                     movement+=std::string("\nApproach via flank ")+(f.approach<0?"A":"B");
+                if (g->CombinedArms() && f.flank!=groundwar::Formation::Flank::Hold)
+                    movement+=std::string(" · ")+g->FlankOrder(f);
                 const auto order=g->Assignment(j,front);
                 if (order.name) movement+="\n"+std::string(order.name)+" · assigned width "+N(order.width_m*.001)+" km";
                 for (const auto& x:g->Axes()) {
@@ -505,7 +507,8 @@ class Recorder final : public Awareness {
         const auto label = (bis_l_ && f.type=="mig21bis" ? "MiG-21bis-L" : f.type) + " · " + std::to_string(i + 1);
         const char* states[] = {"Ready", "Ferry", "Intercept", "Support", "Servicing", "Lost"};
         const char* causes[] = {"unclassified", "air combat", "open parking", "sheltered parking", "overrun", "no alternate", "diversion fuel"};
-        const std::string cause = causes[static_cast<int>(f.loss)];
+        const bool vehicle=f.loss==Loss::Combat && air_killer_.count(id) && air_killer_.at(id).rfind("gv/",0)==0;
+        const std::string cause = vehicle?"vehicle fire":causes[static_cast<int>(f.loss)];
         Name(id, "fleet", "own", label, f.type, f.regiment);
         std::string info = f.regiment + "\n" + base + "\n" + std::to_string(f.fuel_kg) + " kg fuel" + (f.armed ? " · armed" : "");
         Vec3 position = at ? *at : places_[f.field];
@@ -638,7 +641,7 @@ class Recorder final : public Awareness {
         const auto& source=loss.fighter && air_killer_.count(member)?air_killer_.at(member):credited;
         Event(h, "kills", id, "Aircraft lost · " + (j < p.flights.size() ? p.flights[j].aircraft : p.name),
               (loss.slot ? "Flight member " + std::to_string(loss.slot) + "\n" : "") +
-              (loss.abstract_guns ? "Abstract local gunfire near " + credited : loss.by.empty() ? "Unknown cause" : "Credited to " + credited) +
+              (loss.abstract_guns ? "Abstract local gunfire near " + credited : credited.empty() ? "Unknown cause" : "Credited to " + credited) +
               (loss.fighter && shot_.count(member) ? " · " + shot_[member] : loss.fighter && shot_.count(id) ? " · " + shot_[id] : systems_[loss.by].empty() ? "" : " · " + systems_[loss.by]) + std::string(loss.captured ? "\nCrew captured" : ""),
               source, &loss.where, loss.abstract_guns ? "abstract guns" : loss.own_fire ? "friendly fire" : loss.fighter ? "fighter" : "air defence");
     }
@@ -855,6 +858,13 @@ public:
             std::to_string(number)+","+Quote(outcome):"";
         Event(h,speed>0.?"missiles":"weapons",source,weapon+" · "+(launch?"fired":outcome),detail,target,
               launch?&from:&to,speed>0.?"AAM":"gun",path);
+    }
+    void GroundBurst(double h,const groundwar::VehicleFire& shot,const std::string& target,const Vec3& at) override {
+        if (shot.effect==groundwar::VehicleFire::Effect::Down) {
+            air_killer_[target]=shot.shooter;shot_[target]=shot.shooter+" · "+shot.Weapon();
+        }
+        Event(h,"weapons",shot.shooter,std::string("Vehicle AA · ")+shot.Result(),
+              shot.type+" · "+shot.Weapon()+"\n"+target+" · "+N(at.z)+" m AGL",target,&shot.from,"gun");
     }
     void AirCasualty(const Package& p,const airwar::LossRecord& loss) override {
         Down(p,loss,loss.when_h);
