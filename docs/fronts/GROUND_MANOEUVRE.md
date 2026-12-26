@@ -16,8 +16,10 @@ reports and pilot observations retain their own sources, delays and errors.
 
 In objective Campaign Review select **Ground**. Leave **All ground units**
 on to keep both armies and their individual vehicles visible at every zoom.
-Click a cluster to pick a unit without moving the camera. **Fit all** frames
-both armies again. The viewer interpolates movement between recorded points
+Click a cluster to pick a unit without moving the camera. **Fit formation**
+frames a selected formation or regiment at the current time. At close zoom,
+lighter dots identify its vehicles. **Fit all** frames both armies again.
+The viewer interpolates movement between recorded points
 and keeps equipment at the site when only the site location is known.
 
 **Next manoeuvre** advances to a formation changing orders.
@@ -44,6 +46,30 @@ speed limits and response coefficients are game estimates**. Existing
 [orders and doctrine](03_GROUND_WAR.md) decide when to attack, halt, commit
 a reserve, break off or counterattack. No phase is triggered just because the
 map has been static for a while.
+
+## How opposing formations occupy the front
+
+The line of contact still has an 8 km breakthrough in the conventional
+campaigns. The breakthrough controls where the front moves. The ground
+orders of battle and doctrine determine how much ground the troops occupy.
+Widths below are distances along the original border. A width in the
+inspector describes an order. Vehicles take time to reach their stations.
+
+| Opponent | Deployment in the national scenario |
+| --- | --- |
+| [Warsaw Pact](../../data/air_war/ground_warsaw_pact.json) | Neighbouring motor rifle divisions each take a 20 km strip. First-echelon regiments divide their strip. The tank division assembles in depth and, when committed, follows the selected penetration on an 8 km frontage. |
+| [NATO](../../data/air_war/ground_nato.json) | The cavalry screen covers both 15 km main divisions. Their brigades alternate forward and supporting groups behind the screen. The supporting division has its own 15 km approach. |
+| [Neutral Noric Republic](../../data/air_war/ground_neutral.json) | Two brigades lead on a 15 km road axis with the third behind. Territorial regiments assemble separately and take opposite shoulders when released. Their orders follow the route crossing even where it projects outside the named sector. |
+| [Rava Front in the civil war](../../data/air_war/ground_rebels.json) | Line brigades divide shared sectors in geographic order and hold dispersed positions. The groups nearest the raid crossing move out and back. The rest remain on the line. The reserve assembles around its own garrison. |
+
+An interval slides along the border to fit at its ends. Each group uses
+stable vehicle slots, so losses leave holes. Guns and transport stand
+behind the combat groups. Movement uses the existing time, fuel and travel
+limits. Enemy reserves head for the assigned positions during the march.
+The sector model still resolves combat and losses at formation level.
+A raid party represents the visible movement of part of that formation.
+Changing the layout can affect the local balance on each flank, sightings
+from aircraft and which vehicles are exposed to an air attack.
 
 ## One clock, several views
 
@@ -84,6 +110,10 @@ vehicle, automatic encirclement or ground combat AI to Unreal.
 
 ## Save and recording contract
 
+New campaigns use `ground_frontages` with deployed fleets and manoeuvre.
+Without this key a save replays its original narrow deployment. Existing
+recordings always display their original positions.
+
 New campaigns use `ground_manoeuvre` with deployed fleets. A save lacking
 this key replays the prior hourly model. An older save without `ground_mode`
 keeps the entire ground war off. Exercise these as different histories.
@@ -100,6 +130,19 @@ inventing missing orders.
 
 ## Week-long checks
 
+The following results include faction frontages. The seed 6 national
+ground test measured each opening span by projecting operational vehicles
+onto the original border and taking the distance between the extremes.
+
+| Formation | Previous span | New span |
+| --- | ---: | ---: |
+| Pact 35th Motor Rifle Division | 3.9 km | 19.8 km |
+| Pact 39th Motor Rifle Division | 3.9 km | 19.6 km |
+| NATO 2nd Armoured Cavalry Regiment | 7.6 km | 29.3 km |
+| NATO 1st Armoured Division | 3.8 km | 14.4 km |
+| Noric mechanised division | 7.9 km | 14.8 km |
+| Rava Front 2nd Brigade | 0.2 km | 18.5 km |
+
 In a ground-only check, each opponent played seven days on the national
 theatre with seeds 1 through 12. Weather stayed clear and the vehicle
 service callback accepted all issues. The command and sector logic ran
@@ -107,7 +150,7 @@ normally. The counts below are runs with at least one counterattack hour.
 
 | Opponent | Counterattack in 12 runs | Median maximum advance | Median depth at day 7 |
 | --- | ---: | ---: | ---: |
-| Warsaw Pact | 10 | 45.25 km | 45.25 km |
+| Warsaw Pact | 10 | 44.91 km | 44.91 km |
 | NATO | 2 | 38.71 km | 38.71 km |
 | Noric Republic | 12 | 17.93 km | 0 km |
 | Rava Front | 0 | 2.71 km | 2.29 km |
@@ -151,6 +194,20 @@ For the second example, run the same command with the arguments
 recordings to the viewer builder in that order. The run picker then opens
 the Noric campaign on the first counterattack. The browser test checks that
 both armies reverse roles and that the front returns to the border.
+
+For the covering force and the civil war, record one day each with the same
+seed and coarse review option. Use faction **nato** with file stem
+**nato-screen** and **rebels** with **rava-line**. Rava opens during a
+night raid. NATO holds until hour 96. To see the advance too, simulate all
+five days and attach the observer for the last 24 hours.
+NATO opens on the first recorded movement after the attack order.
+
+~~~text
+supply_balance data nato 5 6 out/nato-advance.samlog --review-last-day --coarse-review
+~~~
+
+Pass the recordings to the viewer builder with the Pact first. Run the same
+browser check on the combined page to verify deployment labels and framing.
 
 The example uses coarse aircraft samples to keep file size down. Vehicle
 sampling is unchanged. The browser check needs Playwright and Chrome. It

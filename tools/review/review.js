@@ -26,6 +26,8 @@ const pad=n=>String(Math.floor(n)).padStart(2,'0');
 const faction={nato:'NATO',warsaw_pact:'Warsaw Pact',rebels:'Rebels',neutral:'Neutral',scenario:'Local action',world:'World'};
 const runNames={
   'ground-warfare':'Pact advance · 24 h','counterattack':'Noric front · 96 h',
+  'nato-screen':'NATO covering force · 24 h','nato-advance':'NATO advance · day 5',
+  'rava-line':'Rava Front · 24 h',
   'stores-nato':'NATO · Individual stores · 24 h','stores-warsaw pact':'Warsaw Pact · Individual stores · 24 h',
   'stores-neutral':'Noric Republic · Individual stores · 24 h','stores-rebels':'Rava Front · Individual stores · 24 h',
   'theatre-nato':'NATO · Outer theatre · 24 h','theatre-warsaw pact':'Warsaw Pact · Outer theatre · 24 h',
@@ -749,6 +751,23 @@ async function loadRecording(i){
       const change=log.front.find(f=>f[1]>=advance[1]&&f[1]>log.front[0][1]);
       if(change)seek(Math.min(log.end,change[1]+H/2),true);
     }
+    const example=library[i]?.[0];
+    if(['nato-screen','nato-advance','rava-line'].includes(example)){
+      views.clear();views.add('ground');paintViews();pinAsset('');
+      $('speed').value='900';
+      const id=example==='nato-screen'?'force/nato_acr_2':example==='nato-advance'?'force/nato_ad_1':'force/rlf_bde_1';
+      const change=log.movements.find(e=>e[4]==='Advancing'&&e[1]>=log.m[6]&&
+        (example==='rava-line'?log.objects.get(e[3])?.side==='enemy':e[3]===id));
+      if(change){
+        openMovement(change);
+        // The attack order can precede movement at a defended crossing.
+        const motion=example==='nato-advance'&&log.objects.get(id)?.states.find(s=>s[1]>=change[1]&&s[10]===2);
+        seek(Math.min(log.end,motion?motion[1]+H/2:change[1]+H),true);
+      }else if(log.objects.has(id)){
+        seek(log.m[6],true);
+        inspect(id,null,false);
+      }
+    }
     if(exactGround())fitMap();
     if(armDemo){
       inspectWeapon(armDemo);seek(Math.round(armDemo.start+.8*(armDemo.stop-armDemo.start)));
@@ -1087,6 +1106,8 @@ function details(){
   if(s?.[3]!=null){
     button(actions||box,follow?'Following':'Follow',()=>{followEye=false;follow=!follow;seek(now)},follow?'active':'');
     button(actions||box,'Zoom in',()=>{cx=s[3];cy=s[4];z=Math.min(8,Math.max(z*2,fitZoom*10));drawMap()});
+    if(exactGround()&&log.hulls.has(o.id)&&isOn('vehicles')&&isOn(o.side))
+      button(box,'Fit formation',()=>frameMap(log.hulls.get(o.id))).title='Frame this unit’s vehicles at the current time';
     const i=upper(o.states,now);
     if(i>1)button(box,'‹ State',()=>{pause();seek(o.states[i-2][1])});
     if(!knownView()&&i<o.states.length&&o.states[i][1]<=log.end)button(box,'State ›',()=>{pause();seek(o.states[i][1])});
@@ -1236,17 +1257,18 @@ function canvas(id){
   ctx.clearRect(0,0,w,h);
   return [ctx,w,h];
 }
-function fitMap(){
+function fitMap(){frameMap()}
+function frameMap(members){
   if(!log)return;
   const scene=log.scene;
   if(exactGround()){
     let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
-    for(const o of log.objects.values()){
+    for(const o of members||log.objects.values()){
       if(!onGround(o)||!visible(o))continue;
-      // Use one frame for the full recording so units moving at the edge
-      // remain in view on playback. Only current samples are actually drawn.
-      for(const s of o.states){
-        if(s[1]>log.end||s[3]==null||inactive(s)||isDead(s)&&!isOn('lost'))continue;
+      // Fit all uses one frame for playback. Fit formation uses current
+      // samples and leaves the theatre zoom reference unchanged.
+      for(const s of members?[sample(o)]:o.states){
+        if(!s||s[1]>log.end||s[3]==null||inactive(s)||isDead(s)&&!isOn('lost'))continue;
         minX=Math.min(minX,s[3]);maxX=Math.max(maxX,s[3]);
         minY=Math.min(minY,s[4]);maxY=Math.max(maxY,s[4]);
       }
@@ -1255,11 +1277,13 @@ function fitMap(){
       const w=map.clientWidth,h=map.clientHeight;
       const top=Math.min(h*.3,$('groundOverview').offsetTop+58),bottom=Math.min(94,h*.22);
       const side=Math.min(w*.14,65);
-      z=fitZoom=Math.min((w-side*2)/Math.max(1000,maxX-minX),(h-top-bottom)/Math.max(1000,maxY-minY));
+      z=Math.min((w-side*2)/Math.max(1000,maxX-minX),(h-top-bottom)/Math.max(1000,maxY-minY));
+      if(!members)fitZoom=z;
       cx=(minX+maxX)/2;cy=(minY+maxY)/2+(top-bottom)/(2*z);
       follow=false;followEye=false;current=null;details();drawMap();return;
     }
   }
+  if(members)return;
   let west=-183000,east=146000,south=-180000,north=145000;
   // Fit only stations that exist in the selected picture.
   if(!scene)for(const o of log.objects.values()){
@@ -1654,8 +1678,9 @@ function drawMap(){
     if(fixed&&!chosen&&o.id!==pinned&&zoom<45&&
        (k==='vehicles'||k==='equipment'||k==='freight'||k==='regiments'&&zoom<4)){
       // At theatre scale the marker shrinks. Its centre never moves.
-      const size=k==='regiments'?5:k==='freight'?3:zoom<6?2:3;
-      c.fillStyle=isDead(s)?'#a78980':color(o);
+      const member=o.id.startsWith('gv/')&&selected&&(o.parent===selected||log.objects.get(o.parent)?.parent===selected);
+      const size=k==='regiments'?5:k==='freight'?3:zoom<6?2:member?4:3;
+      c.fillStyle=isDead(s)?'#a78980':member&&zoom>=6?(o.side==='enemy'?'#ffb196':'#adfff0'):color(o);
       c.fillRect(x-size/2,y-size/2,size,size);
       hits.push({x,y,o,s});
       continue;

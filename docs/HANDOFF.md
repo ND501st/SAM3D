@@ -21,6 +21,12 @@ before this revision retain their recorded coordinates.
 
 ### Ground warfare · 26 December 2026
 
+The four enemy deployments use each plan's doctrine in formation_layout.inl.
+Keep the new ground_frontages save key separate from ground_manoeuvre.
+Older campaigns must reproduce their original vehicle positions. Check the
+faction frontages test on the national map, including the Noric road outside
+its named sector and two Rava brigades sharing a sector.
+
 [Campaign Review](campaign/14_REVIEW.md) opens Ground with **All ground units**
 enabled in objective view. Keep marker centres at recorded map coordinates.
 Run `node tools/review/manoeuvre.cjs` with the bundled ground warfare and

@@ -9,6 +9,7 @@ const assert=require('node:assert/strict');
     const page=await browser.newPage({viewport:{width:1500,height:900}});
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
+    page.on('console',message=>{if(message.type()==='error')console.error(message.text().slice(0,250))});
     await page.goto(pathToFileURL(process.argv[2]).href,{timeout:120000});
     await page.waitForFunction(()=>$('intro').hidden&&log.index===0,null,{timeout:180000});
     const overview=await page.evaluate(async()=>{
@@ -36,6 +37,30 @@ const assert=require('node:assert/strict');
       }
       seek(6.5*H,true);$('groundFit').click();
       const start=checkMap(true);
+      const division=log.objects.get('force/pact_mrd_35');
+      function fitSelected(o){
+        inspect(o.id,null,false);
+        const control=[...$('summary').querySelectorAll('button')].find(b=>b.textContent==='Fit formation');
+        if(!control)throw Error('Missing Fit formation for '+o.name);
+        const reference=fitZoom;
+        control.click();
+        if(follow||fitZoom!==reference||z<reference*2)throw Error('Unexpected formation camera');
+        const markers=new Map(hits.filter(h=>h.o).map(h=>[h.o.id,h]));
+        for(const v of log.hulls.get(o.id)){
+          const s=sample(v);
+          if(!s||inactive(s)||!visible(v)||isDead(s)&&!isOn('lost'))continue;
+          const h=markers.get(v.id);
+          if(!h||h.x<0||h.y<0||h.x>map.clientWidth||h.y>map.clientHeight)
+            throw Error('Formation framing excluded '+v.id);
+        }
+        checkMap(false);
+        $('groundFit').click();
+      }
+      if(division){
+        fitSelected(division);
+        const child=log.objects.get(log.hulls.get(division.id).find(v=>v.parent!==division.id).parent);
+        fitSelected(child);
+      }
       for(const t of [log.m[6],12*H,log.end,6.5*H]){
         seek(t,true);checkMap(true);
       }
@@ -118,7 +143,8 @@ const assert=require('node:assert/strict');
       requireThat($('summary').querySelectorAll('.groundDepth i').length>=3,'Missing depth comparison');
       const flank='flank / centre / flank';
       requireThat(groups.some(unit=>unit.states.some(s=>s[8].includes(flank))),'Missing flank depths');
-      requireThat(!personalObject(o).states.some(s=>s[8].includes(flank)||s[10]),'Exact front in unit view');
+      requireThat(!personalObject(o).states.some(s=>s[8].includes(flank)||s[8].includes('assigned width')||s[10]),
+                  'Exact front or deployment in unit view');
       // Synthetic stop and communication gap, independent of the chosen seed.
       const fake={id:'gv/test',layer:'vehicles',states:[
         ['s',0,'gv/test',0,0,0,'March',1000,'','',2],
@@ -153,6 +179,25 @@ const assert=require('node:assert/strict');
         return out;
       });
       console.log(reversal);
+    }
+    for(const [record,role] of [['nato-screen','Cavalry screen'],['nato-advance','Brigades in depth'],['rava-line','Line groups with raiding party']]){
+      const i=await page.evaluate(name=>library.findIndex(([label])=>label===name),record);
+      if(i<0)continue;
+      await page.selectOption('#runs',String(i));
+      await page.waitForFunction(i=>$('intro').hidden&&log.index===i,i,{timeout:180000});
+      console.log(await page.evaluate(role=>{
+        const obj=log.objects.get(selected);
+        if(!exactGround()||obj?.side!=='enemy'||!$('summary').textContent.includes(role+' · assigned width'))
+          throw Error('Missing deployment in Ground '+role);
+        if(library[log.index][0]==='nato-advance'&&(log.m[6]!==96*H||log.end!==120*H||
+            !obj.states.some(s=>s[6]==='Advancing'&&s[10]===2)))throw Error('No day-five NATO advance');
+        const fleet=log.hulls.get(selected);
+        const live=fleet.filter(o=>sample(o)&&!isDead(sample(o)));
+        const placed=new Set(hits.filter(h=>h.o).map(h=>h.o.id));
+        if(live.some(o=>!placed.has(o.id)))throw Error('Missing '+role+' vehicles');
+        if(personalObject(obj).states.some(s=>s[8].includes('assigned width')))throw Error('Assignment exposed');
+        return {role,selected,vehicles:live.length,hour:now/H};
+      },role));
     }
     assert.deepEqual(errors,[]);
   }finally{await browser.close()}

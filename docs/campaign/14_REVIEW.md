@@ -5,6 +5,10 @@ Choose **Objective truth → Ground** for [formation movement](../fronts/GROUND_
 scrubbing and zooming. At wide zoom each vehicle becomes a small dot at its
 recorded position. The counter covers vehicles in the viewport. Click a
 crowded spot to choose a unit, or zoom in to separate nearby positions.
+Use **Fit formation** in the inspector to frame a division or regiment's
+vehicles at the current time. At close zoom the selected unit's vehicles
+appear lighter. New recordings include the opposing formation's role and
+assigned width. Actual positions can lag orders during a march.
 **Fit all** stops following and frames the full ground campaign for the recording.
 **Layers** filters sides, categories and wrecks. Clear **All ground units**
 to restore grouping. The viewer remembers this choice when local storage is

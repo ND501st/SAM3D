@@ -1,5 +1,5 @@
 // Offline balance runs. The opponent and the crew never receive this view of the war.
-// supply_balance [data directory] [rebels|neutral|warsaw_pact|nato] [days 1..14] [seed] [recording.samlog] [--legacy-parking] [--coarse-review] [--shadow-pilots|--legacy-pilots]
+// supply_balance [data directory] [rebels|neutral|warsaw_pact|nato] [days 1..14] [seed] [recording.samlog] [--legacy-parking] [--review-last-day] [--coarse-review] [--shadow-pilots|--legacy-pilots]
 #include <charconv>
 #include <cstdio>
 #include <cstring>
@@ -58,15 +58,17 @@ int main(int argc, char** argv) {
     if (shadow_pilots || legacy_pilots) --argc;
     const bool coarse = argc > 1 && !std::strcmp(argv[argc-1],"--coarse-review");
     if (coarse) --argc;
+    const bool last_day = argc > 1 && !std::strcmp(argv[argc-1],"--review-last-day");
+    if (last_day) --argc;
     const bool legacy = argc > 1 && !std::strcmp(argv[argc - 1], "--legacy-parking");
     if (legacy) --argc;
     using namespace simcore::airwar;
     const std::string data = argc > 1 ? argv[1] : "data";
     const std::string enemy = argc > 2 ? argv[2] : "rebels";
     unsigned days = 1, seed = 6;
-    if (argc > 6 || (enemy != "rebels" && enemy != "neutral" && enemy != "warsaw_pact" && enemy != "nato") ||
+    if ((last_day && argc!=6) || argc > 6 || (enemy != "rebels" && enemy != "neutral" && enemy != "warsaw_pact" && enemy != "nato") ||
         (argc > 3 && !Number(argv[3], days)) || !days || days > 14 || (argc > 4 && !Number(argv[4], seed))) {
-        std::fprintf(stderr, "supply_balance [data directory] [rebels|neutral|warsaw_pact|nato] [days 1..14] [seed] [recording.samlog] [--legacy-parking]\n");
+        std::fprintf(stderr, "supply_balance [data directory] [rebels|neutral|warsaw_pact|nato] [days 1..14] [seed] [recording.samlog] [--legacy-parking] [--review-last-day] [--coarse-review]\n");
         return 2;
     }
     AirWarData d;
@@ -100,13 +102,18 @@ int main(int argc, char** argv) {
         war->SetOrderSource(feed.OrderSource());
     }
     std::shared_ptr<simcore::review::Recorder> review;
-    if (argc > 5) {
-        if (std::filesystem::path(argv[5]).extension() != ".samlog") return 2;
+    // Run the lead-in normally. Delay only the observer so later ground
+    // offensives can be inspected without bundling days of earlier air tracks.
+    const unsigned begin=last_day?24*(days-1):0;
+    if (argc>5 && std::filesystem::path(argv[5]).extension()!=".samlog") return 2;
+    const auto start_review=[&](){
         review = std::make_shared<simcore::review::Recorder>(argv[5], legacy ? "Legacy parking" : "Campaign");
-        if (!review->Good()) { std::fprintf(stderr, "Cannot open recording\n"); return 1; }
+        if (!review->Good()) { std::fprintf(stderr, "Cannot open recording\n"); return false; }
         review->RecordAirMotion(!coarse);
         war->Observe(review);
-    }
+        return true;
+    };
+    if (argc>5 && !begin && !start_review()) return 1;
     std::puts("hour,good,opening,produced,on_hand,freight,aircraft_stores,issued,lost,delivered,field_sites,cut_routes,"
               "ready_fighters,aircraft_lost,fighter_sorties,support_sorties,transfers,replacements,repairs,packages");
     simcore::campaign::ReliefWatch watch;
@@ -118,12 +125,14 @@ int main(int argc, char** argv) {
             if (mission) war->SkipPlayerMission();
             if (!legacy) feed.Pump(*war);
         } while (mission);
+        if (begin==h && war->Now()+1.e-6>=begin && !start_review()) return 1;
         if (!legacy && h<24*days)
             watch.Review(*war,feed.Ad(),chain.PositionIndex("rgt_commander"),review.get());
         if (!Report(*war)) return 1;
         if (war->Now() + 1e-6 < h) break;
     }
     std::fprintf(stderr,"Ordered moves %zu\n",war->UnitMoves().size());
+    if (last_day && !review) { std::fprintf(stderr,"Campaign ended before the final day\n"); return 1; }
     if (review) {
         review->Frame(*war, true);
         review->Close();
