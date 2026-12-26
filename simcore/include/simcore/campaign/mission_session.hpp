@@ -387,7 +387,10 @@ public:
                 const bool moving=EngineerTruck(j,point,heading);
                 runner_->SetLineGround(line_.Planes().size()+j,point,moving,true,true);
             }
-            for (const auto& pass : line_.Passes()) campaign_->SupportPass(ToTheatre(pass.task),pass.Flight());
+            for (const auto& pass : line_.Passes()) {
+                const auto aim=ToTheatre(pass.task);
+                campaign_->SupportPass(aim,pass.Flight(),pass.support_store,aim-ToTheatre(pass.position));
+            }
         }
         if (osa_) SyncOsa();
         StepBriefings();
@@ -2417,20 +2420,15 @@ private:
         p.missiles_reported = r.LastReportMissiles();
         radar_word_.Fill(p, p.now_h);  // our radars off the air as their reports and their silence told the regiment
     }
-    // 14.6: the session's road bridges down and being rebuilt, as the regiment has them: the word that one is down reaches
-    // it as the word it passes to the battery does (kRegimentTellsS after), and the engineers' expected end is the war's
-    // repair rule with full means (air_war/campaign.hpp's Repair: a wreck back at repair.restored_function after its
-    // repair_h, then 1 / repair_h an hour) to the supply lines' bridge_open. One the war never repairs is no rebuild.
+    // The regiment can only estimate completion once materials arrived.
+    // Closed crossings waiting for delivery or written off have no ETA.
     void FillRebuilds(RegimentPicture& p) const {
         if (!campaign_) return;
-        const airwar::AirWarData& d = campaign_->Data();
-        const double open_at = d.tuning.Get("logistics.bridge_open");
-        const double restored = d.tuning.Get("repair.restored_function");
         for (const OurBridge& b : bridges_) {
             if (b.open || b.down_s < 0.0) continue;
-            const airwar::TheatreObject& o = d.theatre.objects[b.index];
-            const airwar::ObjectState& st = campaign_->Truth()[b.index];
-            if (o.repair_h <= 0.0) continue;
+            const auto& st=campaign_->Truth()[b.index];
+            const auto& work=st.site_work;
+            if (work.due_h<0. || work.grade==airwar::RepairGrade::Heavy) continue;
             RegimentPicture::Rebuild x;
             x.object = b.object;
             x.name = b.name;
@@ -2443,12 +2441,7 @@ private:
             x.down_h = h0_ + b.down_s / 3600.0;
             x.reached_h = x.down_h + kRegimentTellsS / 3600.0;
             if (x.reached_h > p.now_h + 1e-9) continue;  // the word not at the regiment yet
-            double f = st.function, done = p.now_h;
-            if (f <= 0.0 && st.wrecked_h >= 0.0) {
-                done = std::max(p.now_h, st.wrecked_h + o.repair_h);
-                f = restored;
-            }
-            x.done_h = done + std::max(0.0, open_at - f) * o.repair_h;
+            x.done_h=work.due_h;
             p.rebuilds.push_back(x);
         }
     }
@@ -2861,7 +2854,7 @@ private:
             const Vec3 now = FromTheatre(st.pos);
             const bool gone = travelling || st.march != 0 || std::hypot(now.x - n.at.x, now.y - n.at.y) > kNeighbourMovedM;
             if (fit == n.launchers && !restock) {
-                if (fit) runner_->SetRoster(n.object,st.equipment,quiet);
+                if (fit) runner_->SetRoster(n.object,st.equipment,quiet,h);
                 n.gone = gone;
                 continue;
             }
@@ -2869,7 +2862,7 @@ private:
                                     : fit > n.launchers ? (n.gone && !gone ? "back at its position" : "repaired")
                                                         : "its missiles as the war's stocks have them";
             if (!runner_->SetNeighbourStrength(n.object, fit, restock ? stock : -1, why)) continue;
-            if (fit) runner_->SetRoster(n.object,st.equipment,quiet);
+            if (fit) runner_->SetRoster(n.object,st.equipment,quiet,h);
             if (fit != n.launchers) Note(n.name + ": " + std::to_string(fit) + " launchers fit (" + why + ")");
             n.launchers = fit;
             n.gone = gone;

@@ -266,3 +266,17 @@ dialog h2{margin-top:0}
 .airIdentity .associationStatus[data-phase="reacquired"]{color:var(--mint)}
 .airFold>small,.memberOrders small{display:block;line-height:1.45;margin:3px 0}
 .airFold[open]{padding-bottom:8px}
+
+.armHistory{margin:6px 0 9px;border-left:2px solid #86a4bb;padding:2px 8px;font-size:12px}
+.armHistory summary{color:#bdcfdb;cursor:pointer}
+.armHistory button{display:block;width:100%;text-align:left;padding:6px 2px;background:transparent;border:0}
+.armHistory button:hover{background:#ffffff0a}
+.armHistory small{display:block;overflow-wrap:anywhere;color:#acbeca;margin:3px 0}
+
+.armStock{width:100%;font-size:11px;font-variant-numeric:tabular-nums;border-collapse:collapse}
+.armIndex{color:#88d4c9;text-underline-offset:3px}
+.airFold .armIndex{display:block;margin:6px 0}
+.armStock tr{border-bottom:1px solid #ffffff10}
+.armStock th{color:#9db4ca;font-weight:500}
+.armStock td,.armStock th{padding:4px 2px;text-align:right}
+.armStock :is(th,td):first-child{text-align:left}

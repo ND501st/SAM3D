@@ -51,7 +51,7 @@ private:
             fl.racks[s.slot].payload=0;
             const auto* model=d.faction.Aircraft(fl.aircraft);
             if (c.review && model) c.review->AirDecision(h,s.key,s.pos,"Ground weapons remaining",
-                fl.GroundManifest(s.slot,model->ArmEm(d.theatre.year)));
+                fl.GroundManifest(s.slot,fl.ArmFit(*model,d.theatre.year)));
             fl.withdrawn.insert(s.slot);
             ++s.run->out.stores_dropped;
             load=fl.weapon+" × "+std::to_string(fl.weapons);

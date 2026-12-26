@@ -23,6 +23,13 @@ struct AirPlot {
     // Confidence in the presence of traffic, separate from motion or affiliation.
     bool checked=false,confidence_update=false;
     bool course_reported=false;
+    bool height_expired=false;
+    double HeightExpiry() const {return height_h<0.?1.e18:height_h+SectorReport::height_lifetime_h;}
+    bool AgeHeight(double h) {
+        if (height_h<0. || h+1.e-10<HeightExpiry()) return false;
+        fix.height_source.clear();fix.pos.z=0.;height_h=fix.height_observed_h=-1.;
+        return true;
+    }
     std::string witnesses;
     unsigned observers=0;
     bool other_intel=false;
@@ -200,15 +207,21 @@ private:
             const auto& prior=it->second;
             const auto& old=prior.fix;
             auto& r=p.fix;
-            if ((old.observed>r.observed && (!prior.advisory || p.advisory)) || (p.advisory && !prior.advisory)) return false;
-            if (old.observed==r.observed && prior.advisory==p.advisory &&
-                old.sigma<=r.sigma && (!old.height_source.empty() || r.height_source.empty())) return false;
-            p.number=prior.number;
-            if (!prior.advisory && !p.advisory) {
-                if (r.height_source.empty() && prior.height_h>=0. && (h-prior.height_h)*3600.<=40.) {
-                    r.height_source=old.height_source;r.pos.z=old.pos.z;p.height_h=prior.height_h;
-                }
+            if (p.advisory && !prior.advisory) return false;
+            const bool same=!prior.advisory && !p.advisory && old.subject==r.subject;
+            const bool older=old.observed>r.observed || (old.observed==r.observed && old.sigma<=r.sigma);
+            if (prior.advisory==p.advisory && older) {
+                // A late height measurement can improve this aircraft's plot
+                // without rewinding its position or supplying another course fix.
+                if (!same || p.height_h<=prior.height_h || h+1.e-10>=p.HeightExpiry()) return false;
+                auto merged=old;
+                merged.height_source=r.height_source;merged.height_observed_h=p.height_h;merged.pos.z=r.pos.z;
+                r=std::move(merged);
+            } else if (same && prior.height_h>p.height_h) {
+                r.height_source=old.height_source;r.pos.z=old.pos.z;
+                r.height_observed_h=p.height_h=prior.height_h;
             }
+            p.number=prior.number;
         } else p.number=++serial;
         if (!p.advisory) {
             auto& r=p.fix;
@@ -230,10 +243,8 @@ private:
             }
             if (prev==history.end() || (r.observed-prev->second.observed)*3600.>=9.999)
                 history[r.subject]=r;
-            if (p.height_h>=0. && (h-p.height_h)*3600.>40.0001) {
-                r.height_source.clear();r.pos.z=0.;p.height_h=-1.;
-            }
         }
+        p.AgeHeight(h);
         p.received=h;
         board[key]=p;
         return true;
@@ -276,15 +287,18 @@ public:
         double h=1.e18;
         if (!incoming_.empty()) h=incoming_.begin()->first;
         if (!upstream_.empty()) h=std::min(h,upstream_.begin()->first);
-        for (const auto& item:sectors_) h=std::min(h,item.second.Expiry());
-        for (const auto& item:national_) h=std::min(h,item.second.Expiry());
+        for (const auto* board:{&sectors_,&national_}) for (const auto& item:*board)
+            h=std::min(h,std::min(item.second.Expiry(),item.second.HeightExpiry()));
         return h;
     }
     bool Pending() const {return !incoming_.empty() || !upstream_.empty() || !national_.empty() || !sectors_.empty();}
     void Send(AirPlot p) {
         if (p.fix.controller.empty() || p.fix.subject.empty() || p.fix.due<p.fix.observed) return;
         if (p.kind==AirSource::Observer) p.advisory=true;
-        if (!p.fix.height_source.empty()) p.height_h=p.fix.observed;
+        if (!p.fix.height_source.empty()) {
+            if (p.fix.height_observed_h<0.) p.fix.height_observed_h=p.fix.observed;
+            p.height_h=p.fix.height_observed_h;
+        }
         incoming_.emplace(p.fix.due,std::move(p));
     }
     void ReportLoss(const std::string& post,const std::string& subject,double h) {
@@ -322,10 +336,16 @@ public:
         }
         const auto expire=[&](Board& board,bool top) {
             for (auto it=board.begin();it!=board.end();) {
-                const auto& p=it->second;
+                auto& p=it->second;
                 if (p.withdrawn || h+1.e-10>=p.Expiry() || (top?p.desk!=hq:!available(p.fix.receiver))) {
                     notify(p,top,true);motion_.erase(it->first);it=board.erase(it);
-                } else ++it;
+                } else {
+                    if (p.AgeHeight(h)) {
+                        auto update=p;update.confidence_update=true;update.height_expired=true;
+                        notify(update,top,false);
+                    }
+                    ++it;
+                }
             }
         };
         expire(sectors_,false);expire(national_,true);

@@ -217,7 +217,8 @@
     "confidence": "low"
   },
   "logistics": {
-    "replacements_per_day": 3, "arm_stock": 40, "arm_resupply_per_day": 4, "damaged_return_h": 48, "buildup_initial": 0.7, "buildup_full_by_day": 7, "notes": "buildup: the Group of Forces' air army is in place; reinforcements from the interior military districts rebase within days (a game value; the front's air forces are tailored to the operation, fm100_2_3 p. 4-127)",
+    "arm_supply_cycle": ["kh58_class", "kh58_class_high", "kh58_class_low", "kh58_class"],
+    "replacements_per_day": 3, "arm_stock": 40, "arm_resupply_per_day": 4, "damaged_return_h": 48, "buildup_initial": 0.7, "buildup_full_by_day": 7, "notes": "ARM delivery cycle is a game estimate (seeker_stores). buildup: the Group of Forces' air army is in place; reinforcements from the interior military districts rebase within days (a game value; the front's air forces are tailored to the operation, fm100_2_3 p. 4-127)",
     "source": "game values: the second echelon's aircraft; Kh-58 and Kh-25MP stocks are not known",
     "confidence": "estimate"
   },
@@ -304,9 +305,10 @@
       "low_agl_m": 1000, "medium_alt_m": 12000, "max_turn_deg_s": 4, "night": true, "all_weather": true, "rwr_em": "pact_spo10_class_rwr",
       "flight": { "max_load_g": 4.5, "sustained_turn_deg_s": 2.5, "roll_rate_deg_s": 60, "max_mps": 830, "accel_mps2": 6, "climb_mps": 200, "source": "game values held to lambeth_1985's ordering (docs/air_battle/02_FLIGHTS_AND_PILOTS.md 3.2)", "confidence": "estimate" },
       "arms": 2, "arm_range_km": 40, "arm_em": "kh58_class", "evasion": 0.75,
+      "arm_seeker_fits": ["kh58_class", "kh58_class_low", "kh58_class_high"],
       "opportunity": {"ease": 0.1, "bingo_share": 0.35, "source": "SAM3D estimate ordered by docs/air_battle/06_OPPORTUNITY.md section 4 (bush_a10_simhq, tradoc_jaat_1983, agard_cp267_1979, schoeck_1987_ai_retasking, markovsky_afghan_sky, fm_100_2_1_1984)", "confidence": "low", "notes": "the defence suppression variant: its work is the emitters"},
       "radius_km": 900,
-      "source": "mig25bm_refs (accepted 1981, 40 built 1982-85, the Kh-58 anti-radiation missile, meant to stay outside the air defence's lethal zone); numbers placeholders", "confidence": "low" },
+      "source": "mig25bm_refs (accepted 1981, 40 built 1982-85, the Kh-58 anti-radiation missile, meant to stay outside the air defence's lethal zone). The three equal shares are a SAM3D gameplay estimate per docs/campaign/36_RADAR_SIGNALS.md", "confidence": "low" },
     { "id": "yak28pp", "name": "Yak-28PP", "roles": [ "jammer" ], "class": "bomber", "rcs_m2": 7, "cruise_mps": 220, "attack_mps": 240,
       "low_agl_m": 300, "medium_alt_m": 6000, "max_turn_deg_s": 5, "standoff_jammer_em": "generic_soj_barrage_c", "evasion": 0.4,
       "flight": { "max_load_g": 5, "sustained_turn_deg_s": 3, "roll_rate_deg_s": 60, "max_mps": 330, "accel_mps2": 3.5, "climb_mps": 100, "source": "game values held to lambeth_1985's ordering (docs/air_battle/02_FLIGHTS_AND_PILOTS.md 3.2)", "confidence": "estimate" },

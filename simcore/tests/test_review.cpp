@@ -863,6 +863,139 @@ SC_TEST("outer air: national campaigns have only their own exterior stations") {
     }
 }
 
+SC_TEST("watch policy: independent decisions require distinct qualifying casualties") {
+    DefenceWatch w;
+    FireEquipment item;
+    item.role="power";item.id="spare";SC_EXPECT(!w.Confirm("A",item));
+    item.role="search";item.id="one";SC_EXPECT(w.Confirm("A",item));
+    SC_EXPECT(!w.Confirm("A",item) && !w.Threshold());
+    item.role="height";item.id="two";SC_EXPECT(w.Confirm("B",item) && w.Threshold());
+    DefenceWatch armed;
+    item.role="telar";
+    for (int i=0;i<3;++i) {
+        SC_EXPECT(!armed.Threshold());
+        item.id=std::to_string(i);SC_EXPECT(armed.Confirm("C",item));
+    }
+    SC_EXPECT(armed.Threshold());
+    DefenceWatch::Desk eager,slow;
+    eager.officer.def.traits.creativity=1.;
+    slow.officer.def.traits.creativity=0.;
+    SC_EXPECT(eager.Willingness(3)>slow.Willingness(3));
+    int calls=0,yes=0;
+    auto emit=[&](const std::string&,const std::string&,const std::string&) {++calls;};
+    for (unsigned seed=0;seed<100;++seed) {
+        auto first=slow,again=slow;
+        w.Review(first,3,seed,emit);
+        w.Review(first,4,seed,emit);
+        w.Review(again,3,seed,emit);
+        SC_EXPECT(first.adopted==again.adopted);
+        if (first.adopted) ++yes;
+    }
+    SC_EXPECT(yes>0 && yes<100 && calls==200);
+}
+
+SC_TEST("watch policy: restricted sweeps retain support and respect disabled components on both sides") {
+    for (bool nato:{true,false}) {
+        AirWarData::OuterSite site;
+        site.id="fixture";site.battery=false;site.field=false;
+        auto gear=BorderStation(site,nato).equipment;
+        auto k=gear.Emitter();
+        SC_EXPECT(k<gear.parts.size());
+        if (k>=gear.parts.size()) continue;
+        const double period=WarningRadar::Type(gear.parts[k].model).period;
+        SC_EXPECT(period>0.);
+        for (auto mode:{WatchOrder::Routine,WatchOrder::Intermittent,WatchOrder::Reserve}) {
+            gear.watch.mode=mode;
+            int open=0;
+            for (int i=0;i<12;++i) {
+                if (gear.Watch(k,(i+.25)*period,true)) ++open;
+                SC_EXPECT(gear.Watch(k,(i+.25)*period,true,true));
+            }
+            SC_EXPECT(open==(mode==WatchOrder::Routine?12:mode==WatchOrder::Reserve?4:6));
+        }
+        gear.parts[k].DisableFor();
+        SC_EXPECT(!gear.Watch(k,0.,true,true));
+        site.battery=true;gear=BorderStation(site,nato).equipment;
+        SC_EXPECT(gear.Ready(12) && gear.Count("launcher")==4);
+        for (auto& part:gear.parts) if (part.role=="guidance" || part.role=="search") part.DisableFor();
+        SC_EXPECT(!gear.Ready(12));
+    }
+}
+
+void CheckWatchCampaign(const std::string& faction) {
+    AirWarData d;std::string error;
+    const bool loaded=LoadAirWarData(data,theatre,"air_war/faction_"+faction+".json",d,&error);
+    SC_EXPECT(loaded);
+    if (!loaded) {std::fprintf(stderr,"%s\n",error.c_str());return;}
+    d.tuning.values["ground.mode"]=1.;
+    d.tuning.values["ad_strategy.mode"]=1.;
+    d.tuning.values["air_front.mode"]=2.;
+    auto game=std::make_unique<AirCampaign>();
+    const bool ready=game->Init(d,6,&error);
+    SC_EXPECT(ready);
+    if (!ready) {std::fprintf(stderr,"%s\n",error.c_str());return;}
+    for (const auto* id:{"rc_hradec","rc_north"}) {
+        const int idx=d.theatre.IndexOf(id);
+        SC_EXPECT(idx>=0);
+        if (idx<0) return;
+        // Inject two independent hardware failures into this test instance.
+        auto& site=const_cast<ObjectState&>(game->Truth().at(static_cast<std::size_t>(idx)));
+        const auto k=site.equipment.Emitter();
+        SC_EXPECT(k<site.equipment.parts.size());
+        if (k>=site.equipment.parts.size()) return;
+        site.equipment.parts[k].DisableFor(RepairGrade::Heavy);
+        site.function=site.equipment.Capacity();
+    }
+    auto count=[&]() {
+        int active=0;
+        for (std::size_t i=0;i<game->Truth().size();++i)
+            if (game->Truth()[i].equipment.watch.mode!=WatchOrder::Routine) {
+                SC_EXPECT(!d.theatre.objects[i].player);
+                ++active;
+            }
+        return active;
+    };
+    while (game->Advance(2.)) game->SkipPlayerMission();
+    SC_EXPECT(count()==0);
+    while (game->Advance(18.)) game->SkipPlayerMission();
+    SC_EXPECT(count()>0);
+    int shifts=0,returns=0,ordered=0;
+    for (const auto& m:game->UnitMoves()) if (m.key.find("watch/")==0) {
+        ++shifts;
+        SC_EXPECT(m.ready_h>m.arrive_h && m.arrive_h>m.depart_h && m.depart_h>=m.start_h);
+        std::fprintf(stderr,"Move %s, start %.1f h, ready %.2f h\n",m.key.c_str(),m.start_h,m.ready_h);
+    }
+    for (const auto& e:game->Journal()) if (e.kind=="defence_watch") {
+        if (e.text.find("Equipment loss received")==0) {++returns;SC_EXPECT(e.h>=2.);}
+        if (e.text.find("Restricted watch ordered")==0) {++ordered;SC_EXPECT(returns>=2);}
+    }
+    std::fprintf(stderr,"%s restricted sites %d, displacements %d, reports %d, commands %d\n",
+                 faction.c_str(),count(),shifts,returns,ordered);
+    SC_EXPECT(shifts>0 && returns>=2 && ordered>0);
+    // Record just a short sample to check the review export without saving the preceding hours.
+    const std::filesystem::path file="test-watch-"+faction+".samlog";
+    game->Observe(std::make_shared<review::Recorder>(file));
+    while (game->Advance(18.+30./3600.)) game->SkipPlayerMission();
+    game->Observe(nullptr);
+    std::ifstream in(file);
+    std::string line;
+    bool duty=false,quiet=false,active=false;
+    while (std::getline(in,line)) {
+        if (line.find("watch · received")!=std::string::npos) duty=true;
+        if (line.find("Ground radar status")==std::string::npos) continue;
+        if (line.find("Standby")!=std::string::npos) quiet=true;
+        if (line.find("Search")!=std::string::npos) active=true;
+    }
+    SC_EXPECT(duty && quiet && active);
+    in.close();std::filesystem::remove(file);
+}
+SC_TEST("watch policy: NATO campaign HQ receives losses and dispatches watch and movement orders") {
+    CheckWatchCampaign("nato");
+}
+SC_TEST("watch policy: Pact campaign HQ receives losses and dispatches watch and movement orders") {
+    CheckWatchCampaign("warsaw_pact");
+}
+
 SC_TEST("outer air: a border battery in contact fires and resolves finite rounds") {
     AirWarData d;std::string error;
     SC_EXPECT(LoadAirWarData(data,theatre,kReviewFaction,d,&error));
@@ -889,12 +1022,18 @@ SC_TEST("outer air: a border battery in contact fires and resolves finite rounds
     std::ifstream in(file);
     std::string line;
     int fired=0,ended=0;
+    bool acquired=false,tracking=false;
     while (std::getline(in,line)) {
+        if (line.find("Ground radar status")!=std::string::npos) {
+            if (line.find("Search · hawk_search")!=std::string::npos) acquired=true;
+            if (line.find("Track · hawk_director")!=std::string::npos) tracking=true;
+        }
         if (line.find("[\"e\",")!=0 || line.find("\"missiles\",\"nato_battery_")==std::string::npos) continue;
         if (line.find("\"launch\"")!=std::string::npos) ++fired;
         if (line.find("\"end\"")!=std::string::npos) ++ended;
     }
     SC_EXPECT(fired>0 && fired<=24 && ended>0 && ended<=fired);
+    SC_EXPECT(acquired && tracking);
     in.close();std::filesystem::remove(file);
 }
 
@@ -1593,6 +1732,252 @@ SC_TEST("review: radar companies lose individual vehicles and restore redundant 
     SC_EXPECT(company.Disable(3) == 0.0 && company.Working() == 6);
 }
 
+SC_TEST("site impacts: nominate only combat equipment, keep the intel error and spread the aircraft") {
+    command::OobUnit unit;
+    unit.equipment={{"p14",1},{"p18",1},{"prv11",1},{"diesel_generator",2},{"ural_truck",3}};
+    FireUnit company;
+    company.Muster(unit,"bor","",-1);
+    for (int member=1;member<=12;++member) {
+        const auto k=company.StrikeSlot(member);
+        SC_EXPECT(k<3);
+        // Hidden truth cannot update the assignment.
+        company.parts[k].disabled=true;
+        SC_EXPECT(company.StrikeSlot(member)==k);
+    }
+    FireUnit battery;
+    battery.Scenario("site","s75",6,1);
+    SC_EXPECT(battery.parts[battery.StrikeSlot(1)].role=="guidance");
+    SC_EXPECT(battery.parts[battery.StrikeSlot(2)].role=="search");
+    SC_EXPECT(battery.parts[battery.StrikeSlot(3)].role=="launcher");
+    battery.Scenario("site","osa",8,2);
+    SC_EXPECT(battery.StrikeSlot(1)!=battery.StrikeSlot(2));
+    SC_EXPECT(battery.parts[battery.StrikeSlot(1)].role=="telar");
+    FireUnit sections;
+    sections.Sections("bridge","bridge",2);
+    SC_EXPECT(sections.StrikeSlot(1)==FireUnit::none);
+}
+
+SC_TEST("site impacts: one burst tests the whole footprint, spares distant parts and cannot count a wreck twice") {
+    command::OobUnit unit;
+    unit.equipment={{"p14",1},{"p18",1},{"prv11",1},{"diesel_generator",2},{"ural_truck",3}};
+    FireUnit company;
+    company.Muster(unit,"bor","",-1);
+    const auto impact=company.Place({},0);
+    int calls=0;
+    const auto certain=[&](double p){ ++calls;return p>=1.; };
+    const auto result=SiteBurst(company,{},impact,80.,1.,certain);
+    SC_EXPECT(result.size()>1 && calls==static_cast<int>(result.size()));
+    SC_EXPECT(company.parts[0].disabled);
+    SC_EXPECT(company.Working()>0);
+    for (std::size_t k=0;k<company.parts.size();++k)
+        SC_EXPECT(company.parts[k].disabled==(Dist2d(company.Place({},k),impact)<=80.));
+    calls=0;
+    SC_EXPECT(SiteBurst(company,{},impact,80.,1.,certain).empty() && !calls);
+    SC_EXPECT(SiteBurst(company,{},impact,500.,0.,certain).empty());
+    SC_EXPECT(!SiteBurst(company,{},impact,500.,1.,certain).empty());
+    SC_EXPECT(!company.Operational() && company.AfterLoss(.6,8)==0.);
+    FireUnit guns;
+    guns.Scenario("site","s60",-1,1);
+    const int n=guns.Working();
+    SC_EXPECT(SiteBurst(guns,{},guns.Place({},0),1.,1.,certain).size()==1);
+    SC_EXPECT(guns.Working()==n-1 && guns.LocalGuns() && guns.AfterLoss(1.,n)>0.);
+}
+
+SC_TEST("site impacts: played cruise duds cannot hit the player, station or a nearby depot") {
+    for (bool armed:{false,true}) {
+        auto scenario=std::make_unique<ScenarioDef>();
+        auto console=std::make_unique<ConsoleData>();
+        std::string error;
+        const bool loaded=LoadScenarioFile(data+"/scenarios/osa_emcon_tv.json",data,*scenario,*console,&error);
+        SC_EXPECT(loaded);
+        if (!loaded) return;
+        scenario->targets.at(0).appear_at_s=0.;
+        auto runner=std::make_unique<ScenarioRunner>(std::move(*scenario),std::move(*console));
+        runner->Step(.1);
+        AirWarData d;
+        WeaponDef weapon;
+        weapon.kind="cruise";
+        weapon.id="typed";
+        weapon.reliability=armed?1.:0.;
+        weapon.footprint_m=500.;
+        for (auto& value:weapon.effect) value=1.;
+        d.weapons.weapons.push_back(weapon);
+        RaidManifest m;
+        m.package_id=51;
+        m.flight_in={true};
+        m.flight_exit_h={0.};
+        m.own_object="player";
+        m.own_enu={7000.,5000.,0.};
+        auto& station=m.site_rosters["bor"];
+        station.id="bor";
+        station.pos=m.own_enu;
+        command::OobUnit unit;
+        unit.equipment={{"p14",1},{"ural_truck",1}};
+        SC_EXPECT(station.function>0.);
+        station.equipment.Muster(unit,station.id,"",-1);
+        m.objects.push_back({"depot",station.pos});
+        RaidAircraft plane;
+        plane.target_id="t1";plane.flight=0;plane.missile=true;plane.has_release=true;
+        plane.aircraft=weapon.id;plane.hit_chance=1.;
+        plane.release_enu=runner->TargetPosition(plane.target_id);plane.aim_enu=station.pos;
+        m.aircraft.push_back(plane);
+        MissionBridge bridge(m,d,1);
+        bridge.Step(*runner);
+        const auto result=bridge.Finish(*runner);
+        SC_EXPECT(result.equipment_disabled.size()==(armed?2u:0u));
+        SC_EXPECT(result.damage.size()==(armed?3u:0u));
+        int terminal=0;
+        for (const auto& event:runner->Fx().Since(0)) if (event.kind==fx::EventKind::CruiseImpact) {
+            ++terminal;
+            SC_EXPECT(event.fire==armed);
+        }
+        SC_EXPECT(terminal==1);
+    }
+}
+
+SC_TEST("site impacts: played raid records individual station losses once and preserves them on save") {
+    auto def=std::make_unique<ScenarioDef>();
+    auto console=std::make_unique<ConsoleData>();
+    std::string error;
+    const bool loaded=LoadScenarioFile(data+"/scenarios/osa_emcon_tv.json",data,*def,*console,&error);
+    SC_EXPECT(loaded);
+    if (!loaded) return;
+    def->targets.at(0).appear_at_s=0.;
+    auto runner=std::make_unique<ScenarioRunner>(std::move(*def),std::move(*console));
+    runner->Step(.1);
+    SC_EXPECT(runner->TargetAlive("t1"));
+    AirWarData d;
+    d.tuning.values["scenario.bomb_pk_vehicle"]=1.;
+    RaidManifest m;
+    m.package_id=51;
+    m.flight_in={true};
+    m.flight_exit_h={0.};
+    m.own_object="player";
+    auto& station=m.site_rosters["bor"];
+    station.id="bor";
+    station.pos={7000.,5000.,0.};
+    command::OobUnit unit;
+    unit.equipment={{"p14",1},{"p18",1},{"prv11",1},{"diesel_generator",2},{"ural_truck",3}};
+    station.equipment.Muster(unit,station.id,"",-1);
+    m.objects.push_back({station.id,station.pos});
+    // Force a single deterministic burst across the full formation.
+    RaidAircraft plane;
+    plane.target_id="t1";plane.flight=0;plane.missile=true;plane.has_release=true;
+    plane.release_enu=runner->TargetPosition(plane.target_id);plane.aim_enu=station.pos;
+    plane.strike_power=.5;plane.hit_chance=1.;
+    m.aircraft.push_back(plane);
+    MissionBridge bridge(m,d,1);
+    bridge.Step(*runner);
+    const auto result=bridge.Finish(*runner);
+    SC_EXPECT(result.equipment_disabled.size()==8);
+    const auto& live=runner->LiveBatteries().at(station.id);
+    SC_EXPECT(live.radiated.count(0) && live.radiated.count(1));
+    SC_EXPECT(!live.equipment.Operational() && !live.equipment.Working());
+    SC_EXPECT(result.damage.size()==1 && result.damage.front().first==station.id && result.damage.front().second==1.);
+    save_detail::Reader reader;
+    const auto restored=reader.Outcome(save_detail::OutcomeJson(result));
+    SC_EXPECT(reader.error.empty() && restored.equipment_disabled==result.equipment_disabled);
+    SC_EXPECT(!result.equipment_minor.empty() || !result.equipment_heavy.empty());
+    PackageOutcome mixed;
+    mixed.equipment_minor={"site/p18/1"};mixed.equipment_heavy={"site/p14/1"};
+    mixed.equipment_disabled={"site/p18/1","site/p14/1"};
+    const auto saved=reader.Outcome(save_detail::OutcomeJson(mixed));
+    SC_EXPECT(saved.equipment_heavy==mixed.equipment_heavy && saved.equipment_minor==mixed.equipment_minor);
+    SC_EXPECT(restored.equipment_minor==result.equipment_minor && restored.equipment_heavy==result.equipment_heavy);
+    SC_EXPECT(reader.Outcome(save_detail::OutcomeJson(PackageOutcome{})).equipment_disabled.empty());
+    SC_EXPECT(reader.error.empty());
+}
+
+SC_TEST("site impacts: campaign review distinguishes assigned equipment from collateral and failed stores") {
+    const std::filesystem::path file="test-site-impacts.samlog";
+    {
+        review::Recorder log(file);
+        Package p;p.id=9;p.flights.resize(1);p.flights.front().weapon="rockeye";
+        log.SiteImpact(p,0,2,.1,{500.,-100.,0.},1,"bor/p14/1",{"bor/p18/1","bor/ural_truck/1"},true);
+        log.SiteImpact(p,0,2,.1,{510.,-125.,0.},2,"bor/p14/1",{},false);
+    }
+    std::ifstream in(file);
+    std::string line;
+    SC_EXPECT(static_cast<bool>(std::getline(in,line)));
+    SC_EXPECT(line.find("raid/9/1/member/2")!=std::string::npos && line.find("bor/p14/1")!=std::string::npos);
+    SC_EXPECT(line.find("bor/p18/1")!=std::string::npos && line.find("bor/ural_truck/1")!=std::string::npos);
+    SC_EXPECT(static_cast<bool>(std::getline(in,line)) && line.find("Failed to function")!=std::string::npos);
+    in.close();
+    std::filesystem::remove(file);
+}
+
+SC_TEST("site impacts: both campaign resolvers freeze individual aim points at release and honor stale fixes and duds") {
+    for (bool pact:{false,true}) {
+        AirWarData d;std::string error;
+        SC_EXPECT(LoadAirWarData(data,theatre,pact?"air_war/faction_warsaw_pact.json":kReviewFaction,d,&error));
+        auto base=std::make_unique<AirCampaign>();
+        SC_EXPECT(base->Init(d,6,&error));
+        auto posture=base->Posture();
+        const std::string weapon=pact?"kab500l":"gbu10";
+        d.tuning.values["delivery.cep_laser_m"]=.1;
+        for (int mode=0;mode<4;++mode) {
+            auto truth=base->Truth();
+            auto& target=truth.at(d.theatre.IndexOf("rc_hradec"));
+            for (auto& item:d.weapons.weapons) if (item.id==weapon) {
+                item.reliability=mode==1?0.:1.;
+                item.effect[static_cast<int>(TargetClass::Light)]=1.;
+            }
+            target.cover=0.;
+            Package p;p.id=900;p.tot_h=.01;p.kind=MissionKind::Strike;p.target_object=target.id;p.part=DayPart::Day;
+            Flight f;f.aircraft=pact?"su24":"f4e";f.count=2;f.weapon=weapon;f.weapons=1;
+            f.aim_key=target.id;f.aim_pos=target.pos;f.delivery=Delivery::Standoff;f.release_index=1;
+            if (mode==2) f.aim_pos.x+=600.;
+            f.route={{f.aim_pos+Vec3{-8000.,0.,0.},1500.,0.,"entry"},{f.aim_pos,1500.,.01,"target"},
+                     {f.aim_pos+Vec3{8000.,0.,0.},1500.,.02,"exit"}};
+            p.flights.push_back(f);
+            ResolveContext rc;rc.data=&d;rc.posture=&posture;rc.staff=&base->Staff();rc.truth=&truth;rc.continuous_surface=true;
+            Resolver resolver;PackageRun run;
+            resolver.Begin(p,rc,run,Rng(77));
+            resolver.StepTo(p,rc,run,.01001);
+            SC_EXPECT(run.impacts.size()==2 && target.equipment.Working()==8);
+            for (const auto& hit:run.impacts) {
+                const auto slot=static_cast<std::size_t>(hit.member-1);
+                SC_EXPECT(hit.assigned.part==target.equipment.parts.at(slot).id);
+                SC_EXPECT(Dist2d(hit.assigned.point,target.equipment.Place(f.aim_pos,slot))<.01);
+            }
+            p.flights[0].aim_pos.x+=6000.;
+            p.flights[0].aim_key="rc_kisvar";
+            if (mode==3) target.pos.y+=600.;
+            resolver.StepTo(p,rc,run,.019);
+            SC_EXPECT(run.impacts.empty());
+            SC_EXPECT(target.equipment.Working()==(mode==0?6:8));
+            SC_EXPECT((target.function==0.)==(mode==0));
+            SC_EXPECT(run.out.damage.empty()==(mode!=0));
+            if (mode==0) {
+                SC_EXPECT(target.equipment.parts[0].repair.grade==RepairGrade::Heavy);
+                SC_EXPECT(target.equipment.parts[1].repair.grade==RepairGrade::Heavy);
+                RearServices rear;rear.Init(d,truth);
+                RebuildWorks works;
+                std::vector<RebuildNews> news;
+                works.Service(500.,d.theatre.objects,truth,d.tuning,news,rear);
+                SC_EXPECT(target.function==0. && !target.equipment.Operational() && rear.WorksLoad(Parts)==0);
+            }
+            if (mode==1) {
+                // The supply theatre must have an actual stocked source outside the station.
+                target.equipment.parts[0].DisableFor(RepairGrade::Minor);
+                target.function=.875;
+                RearServices rear;rear.Init(d,truth);
+                RebuildWorks works;
+                std::vector<RebuildNews> news;
+                works.Service(1.,d.theatre.objects,truth,d.tuning,news,rear);
+                SC_EXPECT(rear.WorksLoad(Parts)==1 && rear.Balanced());
+                const auto& truck=works.Teams().front();
+                SC_EXPECT(truck.materials>=0 && truck.site==d.theatre.IndexOf(target.id));
+                const double arrive=truck.start_h;
+                works.Service(arrive,d.theatre.objects,truth,d.tuning,news,rear);
+                SC_EXPECT(target.function==.875 && rear.Account().delivered[Parts]==1);
+                works.Service(arrive+48.,d.theatre.objects,truth,d.tuning,news,rear);
+                SC_EXPECT(target.function==1. && !target.equipment.parts[0].disabled && rear.Balanced());
+            }
+        }
+    }
+}
+
 SC_TEST("review: pending weapons survive flight exit and stop at the impact boundary") {
     PackageRun run;
     Package p;
@@ -1739,6 +2124,417 @@ SC_TEST("controller: visiting ground and airborne posts deliver uncertain, dated
         SC_EXPECT(!cue.identified && !cue.local && cue.observed==0.);
     }
 }
+SC_TEST("ground signals: every game set has a channel and receiver coverage is separate from weapon fit") {
+    WarningLibrary lib;
+    std::string error;
+    SC_EXPECT(lib.Load(data,&error));
+    const auto specialist="nato_apr38_class_rwr";
+    const auto ordinary="nato_alr46_class_rwr";
+    std::set<std::string> keys;
+    for (const auto* model:{"p14","p18","p15","p19","p40","prv11","s75_radar","s125_radar","kub_radar","osa_9a33","son9_radar","son30_radar","zsu_23_4"}) {
+        const auto channel=GroundSignal(model,false);
+        SC_EXPECT(!channel.empty() && keys.insert(channel).second);
+        SC_EXPECT(lib.transmitters.count(channel)==1);
+        SC_EXPECT(lib.transmitters.count(GroundSignal(model,true))==1);
+        SC_EXPECT(lib.CanReceive(specialist,channel));
+    }
+    for (const auto* model:{"ural_truck","zu23","strela1_9p31","unknown"}) SC_EXPECT(GroundSignal(model,false).empty());
+    for (const auto* model:{"p14","p18","p15"}) {
+        const auto signal=GroundSignal(model,false);
+        SC_EXPECT(!lib.CanReceive(ordinary,signal));
+        SC_EXPECT(WarningPower(lib.receivers.at(ordinary),lib.transmitters.at(signal),4000.)==-300.);
+        for (const auto& spec:lib.arms) {
+            const bool dedicated=signal=="p15_search" && spec.first=="agm45_class_7";
+            const bool extension=signal=="p15_search" && spec.first=="agm88a_class_harm";
+            SC_EXPECT(lib.Covers(spec.first,signal)==(dedicated || extension));
+            SC_EXPECT(lib.Compatible(specialist,spec.first,signal)==(dedicated || extension));
+            SC_EXPECT(lib.Compatible(ordinary,spec.first,signal)==dedicated);
+        }
+    }
+    SC_EXPECT(!lib.Covers("unknown",GroundSignal("prv11",false)));
+    SC_EXPECT(!lib.Covers("agm78b_class_standard_arm","unknown"));
+    SC_EXPECT(lib.Covers("agm78b_class_standard_arm",GroundSignal("prv11",false)));
+    SC_EXPECT(lib.Covers("agm88a_class_harm",GroundSignal("s75_radar",true)));
+    SC_EXPECT(!lib.Covers("kh58_class",GroundSignal("kub_radar",false)));
+    SC_EXPECT(lib.Covers("kh58_class",GroundSignal("kub_radar",true)));
+    CampaignSeeker missile(6);
+    missile.weapon="kh58_class";
+    SC_EXPECT(missile.Start(lib,{14000.,0.,2100.},{},GroundSignal("kub_radar",true)));
+    if (!missile.world.Scene().arms.empty()) {
+        const auto& scene=missile.world.Scene();
+        SC_EXPECT(em::ArmTunedTo(lib.arms.at(missile.weapon),scene.arms.front(),scene.emitters.front()));
+        missile.Advance(true,true,1./1800.,nullptr,GroundProfile("kub_radar",false));
+        SC_EXPECT(!em::ArmTunedTo(lib.arms.at(missile.weapon),scene.arms.front(),scene.emitters.front()));
+    }
+    SC_EXPECT(!lib.Covers("agm45_class_shrike",GroundSignal("osa_9a33",true)));
+    SC_EXPECT(lib.Covers("agm45_class_shrike",GroundSignal("osa_9a33",false)));
+}
+
+SC_TEST("ground signals: review separates bearing, uncertain recognition, expiry and seeker coverage") {
+    WarningLibrary lib;
+    std::string error;
+    SC_EXPECT(lib.Load(data,&error));
+    const auto& rx=lib.receivers.at("nato_apr38_class_rwr");
+    const auto& panel=lib.displays.at(rx.id);
+    const auto& tx=lib.transmitters.at(GroundSignal("p18",false));
+    auto hit=ReadWarning(panel,"site/p18/1","Radar",RwrState::Search,-70.,.75,0.,0.,1.01);
+    hit.GroundReport(lib,rx,panel,tx,1.,"agm88a_class_harm");
+    SC_EXPECT(hit.Fresh(1.) && !hit.Fresh(1.+2./3600.) && !hit.Fresh(.99));
+    SC_EXPECT(hit.label=="VHF surveillance family" && hit.compatibility.find("outside seeker band")!=std::string::npos);
+    const std::filesystem::path file="test-ground-warning.samlog";
+    {
+        review::Recorder log(file);
+        log.RadarWarning(1.,"jet",true,"APR",hit);
+        WarningIndication expired;expired.emitter=hit.emitter;
+        log.RadarWarning(1.01,"jet",true,"APR",expired);
+        auto lamp=hit;
+        lamp.label="Radar";lamp.range.clear();
+        lamp.compatibility="kh58_class_low · in seeker band";
+        log.RadarWarning(1.02,"lamp",true,"SPO-10",lamp);
+    }
+    std::ifstream in(file);
+    std::string line;
+    SC_EXPECT(static_cast<bool>(std::getline(in,line)) && line.find("null,null,null")!=std::string::npos &&
+        line.find("VHF surveillance family")!=std::string::npos && line.find("outside seeker band")!=std::string::npos &&
+        line.find("p18_search")==std::string::npos && line.find("\"rwr\",42972")!=std::string::npos);
+    SC_EXPECT(static_cast<bool>(std::getline(in,line)) && line.find("[\"l\",")==0);
+    SC_EXPECT(static_cast<bool>(std::getline(in,line)) && line.find("SPO-10 · Search · Radar\"")!=std::string::npos &&
+        line.find("kh58")==std::string::npos && line.find("seeker")==std::string::npos);
+    in.close();
+    std::filesystem::remove(file);
+    auto blank=rx;blank.threat_library="unknown";
+    hit.GroundReport(lib,blank,panel,tx,1.,"");
+    SC_EXPECT(hit.label=="Unidentified radar" && hit.compatibility.empty());
+    auto basic=panel;basic.shows_name=false;
+    hit.GroundReport(lib,rx,basic,tx,1.,"kh58_class");
+    SC_EXPECT(hit.label=="Radar" && hit.compatibility.empty());
+}
+
+SC_TEST("individual ARM inventory: mixed issue, isolated loss, recovery and resupply balance on both sides") {
+    for (const std::string side:{"nato","warsaw_pact"}) {
+        AirWarData d;std::string error;
+        SC_EXPECT(LoadAirWarData(data,theatre,"air_war/faction_"+side+".json",d,&error));
+        const auto& plane=*d.faction.Aircraft(side=="nato"?"f4e":"mig25bm");
+        ArmInventory ledger;
+        ledger.Init(d);
+        const int initial=ledger.Free();
+        SC_EXPECT(initial==d.faction.logistics.arm_stock);
+        Package p;
+        Flight f;f.count=2;f.aircraft=plane.id;f.callsign="Unknown";f.role=FlightRole::Hunter;
+        BriefArmFit(f,plane,d,nullptr);
+        p.flights.push_back(f);
+        auto& fl=p.flights[0];
+        SC_EXPECT(ledger.Reserve(p,d));
+        SC_EXPECT(ledger.Free()==initial-4);
+        fl.IssueStores();
+        const auto load=fl.arm_load;
+        SC_EXPECT(load.size()==3 && load[1].size()==2 && load[1][0]!=load[1][1]);
+        SC_EXPECT(fl.SpendArm(1,false,1) && !fl.SpendArm(1,false,1) && fl.Aboard(1,0));
+        SC_EXPECT(fl.RecordAircraft(true,false,2)==2);
+        ++fl.lost;
+        fl.aborted=true;
+        SC_EXPECT(!fl.SpendArm(2,true,0));
+        ledger.Recover(p);ledger.Recover(p);
+        SC_EXPECT(ledger.Free()==initial-3);
+        SC_EXPECT(ledger.stock.at(load[1][1]).fired==1 && ledger.stock.at(load[1][0]).returned==1);
+        SC_EXPECT(ledger.stock.at(load[2][0]).lost>=1 && ledger.stock.at(load[2][1]).lost>=1);
+        ledger.Deliver(.5);ledger.Deliver(2.5);
+        SC_EXPECT(ledger.Free()==initial);
+        for (const auto& row:ledger.stock) SC_EXPECT(row.second.Balanced() && !row.second.issued);
+        ArmInventory scarce;
+        d.faction.logistics.arm_stock=1.;
+        d.faction.logistics.arm_supply_cycle={load[1][1]};
+        scarce.Init(d);
+        Package reject;reject.flights.push_back(f);
+        SC_EXPECT(!scarce.Reserve(reject,d) && scarce.Free()==1);
+        scarce.Deliver(1.);
+        SC_EXPECT(scarce.Reserve(reject,d) && scarce.Free()==0 && reject.flights[0].arms==2);
+        scarce.Recover(reject);
+        SC_EXPECT(scarce.Free()==2);
+    }
+}
+
+SC_TEST("individual ARM inventory: period issue, incomplete intelligence and no imaginary alternate") {
+    AirWarData d;std::string error;
+    SC_EXPECT(LoadAirWarData(data,theatre,"air_war/faction_nato.json",d,&error));
+    const auto& plane=*d.faction.Aircraft("f4g");
+    d.theatre.year=1984;
+    ArmInventory ledger;ledger.Init(d);
+    SC_EXPECT(!ledger.stock.count("agm88a_class_harm"));
+    Package p;Flight f;f.aircraft=plane.id;f.count=2;
+    IntelEntry report;report.threat_radar=true;report.system="s125";report.key="brief";report.exists=report.function=1.;
+    BriefArmFit(f,plane,d,&report);
+    SC_EXPECT(!f.arm_report.empty() && !f.arm_secondary.empty());
+    p.flights.push_back(f);
+    SC_EXPECT(ledger.Reserve(p,d));
+    const auto& load=p.flights[0].arm_load;
+    SC_EXPECT(load[1][0]=="agm78b_class_standard_arm" && load[1][1]=="agm45_class_7");
+    report.suspected_decoy=1.;
+    BriefArmFit(f,plane,d,&report);
+    SC_EXPECT(f.arm_report.empty() && f.arm_secondary.empty());
+    d.theatre.year=1987;
+    ledger.Init(d);
+    SC_EXPECT(!ledger.stock.count("agm78b_class_standard_arm"));
+    d.individual_arms=false;
+    ledger.Init(d);
+    SC_EXPECT(!ledger.Enabled());
+}
+
+SC_TEST("individual ARM inventory: a played loss and non-leading station survive a save") {
+    PackageOutcome o;o.arms_fired=1;
+    o.arm_use.push_back({1,2,1,"kh58_class"});
+    LossRecord loss;loss.flight=1;loss.slot=2;o.losses.push_back(loss);
+    save_detail::Reader reader;
+    const auto restored=reader.Outcome(save_detail::OutcomeJson(o));
+    SC_EXPECT(reader.error.empty() && restored.losses.size()==1 && restored.losses[0].slot==2);
+    SC_EXPECT(restored.arm_use.size()==1 && restored.arm_use[0].flight==1 && restored.arm_use[0].slot==2 &&
+              restored.arm_use[0].station==1 && restored.arm_use[0].weapon=="kh58_class");
+}
+
+SC_TEST("ground signals: phased equipment stays with a flight and respects individual stores") {
+    AirWarData d;
+    std::string error;
+    SC_EXPECT(LoadFactionFile(data+"/air_war/faction_nato.json",d.faction,&error));
+    const auto& plane=*d.faction.Aircraft("f4g");
+    const auto lib=std::make_shared<WarningLibrary>();
+    SC_EXPECT(lib->Load(data,&error));d.warning_library=lib;
+    d.theatre.year=1985;
+    int first=0,second=0;
+    for (int n=0;n<512;++n) {
+        Flight f;f.callsign="Flight "+std::to_string(n);f.count=2;f.aircraft=plane.id;
+        f.AssignArms(plane,1985);f.IssueStores();
+        SC_EXPECT(f.arm_fit==plane.ArmEm(1985,f.callsign));
+        SC_EXPECT(plane.ArmEm(1968,f.callsign).empty());
+        SC_EXPECT(plane.ArmEm(1984,f.callsign)=="agm78b_class_standard_arm");
+        SC_EXPECT(plane.ArmEm(1987,f.callsign)=="agm88a_class_harm");
+        if (f.arm_fit=="agm88a_class_harm") {
+            ++first;
+            SC_EXPECT(plane.ArmEm(1986,f.callsign)==f.arm_fit);
+        } else SC_EXPECT(f.arm_fit=="agm78b_class_standard_arm");
+        if (plane.ArmEm(1986,f.callsign)=="agm88a_class_harm") ++second;
+        SC_EXPECT(d.ArmReach(plane,7000.,nullptr,f.arm_fit)==lib->arms.at(f.arm_fit).max_range_m);
+        const auto selected=f.arm_fit;
+        f.callsign="Reassigned";
+        SC_EXPECT(f.ArmFit(plane,1987)==selected && f.ArmFit(plane,1984)==selected);
+        SC_EXPECT(f.SpendArm(1) && f.racks[1].antiRadar==1 && f.racks[2].antiRadar==2);
+        SC_EXPECT(f.GroundManifest(2,selected).find(selected)!=std::string::npos);
+    }
+    std::printf("    HARM allocation over 512 flights: %d in 1985 and %d in 1986\n",first,second);
+    SC_EXPECT(first>75 && first<180 && second>190 && second<320);
+    const auto& phantom=*d.faction.Aircraft("f4e");
+    Flight briefed;
+    briefed.callsign="Flight 42";
+    IntelEntry report;
+    report.system="s75";
+    BriefArmFit(briefed,phantom,d,&report);
+    SC_EXPECT(briefed.arm_fit=="agm45_class_ef");
+    report.system="s125";
+    SC_EXPECT(!d.warning_library->Covers(briefed.arm_fit,GroundSignal("s125_radar",true)));
+    BriefArmFit(briefed,phantom,d,&report);
+    SC_EXPECT(briefed.arm_fit=="agm45_class_i");
+    report.exists=.1;
+    BriefArmFit(briefed,phantom,d,&report);
+    SC_EXPECT(briefed.arm_fit=="agm45_class_shrike");
+    SC_EXPECT(phantom.ArmEm(1985,"Flight 42")=="agm45_class_shrike");
+    report.exists=1.;report.system="p15";briefed.role=FlightRole::Hunter;briefed.count=2;
+    BriefArmFit(briefed,phantom,d,&report);
+    SC_EXPECT(briefed.arm_fit=="agm45_class_7" && briefed.arms==2*phantom.arms);
+    const auto& receiver=phantom.RwrEm(1985);
+    SC_EXPECT(lib->Compatible(receiver,briefed.arm_fit,GroundSignal("p15",false)));
+    for (const auto* radar:{"p14","p18"}) {
+        SC_EXPECT(!lib->Compatible(receiver,briefed.arm_fit,GroundSignal(radar,false)));
+        SC_EXPECT(!lib->Covers(briefed.arm_fit,GroundSignal(radar,false)));
+    }
+    SC_EXPECT(!lib->Compatible(receiver,"agm45_class_shrike",GroundSignal("p15",false)));
+    d.theatre.year=1967;
+    BriefArmFit(briefed,phantom,d,&report);
+    SC_EXPECT(briefed.arm_fit=="agm45_class_shrike");
+    d.theatre.year=1985;
+    report.system="s125";report.key="test";
+    std::set<std::string> planned;
+    for (int i=0;i<64;++i) {
+        briefed.callsign="Test "+std::to_string(i);
+        BriefArmFit(briefed,phantom,d,&report);
+        planned.insert(briefed.arm_fit);
+    }
+    SC_EXPECT(planned.size()==2 && planned.count("agm45_class_i") && planned.count("agm45_class_7"));
+}
+
+SC_TEST("ground signals: preflight seeker issue survives re-tasking without combining the heads") {
+    FactionDef pact;
+    WarningLibrary lib;
+    std::string error;
+    SC_EXPECT(lib.Load(data,&error) && LoadFactionFile(data+"/air_war/faction_warsaw_pact.json",pact,&error));
+    const auto* hunter=pact.Aircraft("mig25bm");
+    SC_EXPECT(hunter!=nullptr);
+    if (!hunter) return;
+    std::set<std::string> fits;
+    for (int n=0;n<128;++n) {
+        Flight flight;
+        flight.callsign="Flight "+std::to_string(n);
+        flight.count=2;
+        flight.AssignArms(*hunter,1985);
+        flight.IssueStores();
+        const auto fit=flight.arm_fit;
+        fits.insert(fit);
+        SC_EXPECT(hunter->ArmEm(1985,flight.callsign)==fit && lib.arms.count(fit));
+        flight.callsign="Reassigned";
+        SC_EXPECT(flight.ArmFit(*hunter,1985)==fit && flight.SpendArm(2));
+        SC_EXPECT(flight.GroundManifest(2,fit).find(fit)!=std::string::npos);
+        SC_EXPECT(flight.racks[1].antiRadar==2 && flight.racks[2].antiRadar==1);
+    }
+    SC_EXPECT(fits.size()==3 && hunter->ArmEm(1985)=="kh58_class");
+    for (const auto* model:{"s75_radar","s125_radar","zsu_23_4"}) {
+        int compatible=0;
+        for (const auto& fit:fits) compatible+=lib.Compatible(hunter->RwrEm(1985),fit,GroundSignal(model,true));
+        SC_EXPECT(compatible==1);
+    }
+}
+
+SC_TEST("ground signals: classification uses measured cues and retains only common evidence on ties") {
+    WarningLibrary lib;
+    std::string error;
+    SC_EXPECT(lib.Load(data,&error));
+    const auto& rx=lib.receivers.at("nato_apr38_class_rwr");
+    auto& book=lib.catalogues.at(rx.threat_library);
+    for (int order=0;order<2;++order) {
+        for (const auto* id:{"s125_radar_search","s125_radar_track","kub_radar_track"}) {
+            const auto& tx=lib.transmitters.at(id);
+            auto match=lib.Match(rx,tx);
+            em::EmitterSignature sig;
+            match.Apply(sig,em::Side::Blue);
+            SC_EXPECT(sig.hostile && sig.library_id=="ambiguous_radar" && sig.library_kind=="track");
+            SC_EXPECT(lib.Recognition(rx,tx)=="Ambiguous radar");
+            SC_EXPECT(lib.Compatible(rx.id,"agm45_class_shrike",id));
+        }
+        std::reverse(book.entries.begin(),book.entries.end());
+    }
+    const auto& tx=lib.transmitters.at("s125_radar_track");
+    const auto base=*lib.Match(rx,tx).entry;
+    for (int mode=0;mode<3;++mode) {
+        auto other=base;
+        other.id="contradiction";
+        if (mode==0) other.kind="missile_guidance";
+        if (mode==1) other.kind="jammer";
+        if (mode==2) other.owner=em::Side::Blue;
+        book.entries={base,other};
+        for (int order=0;order<2;++order) {
+            const auto match=lib.Match(rx,tx);
+            em::EmitterSignature sig;
+            match.Apply(sig,em::Side::Blue);
+            SC_EXPECT(match.conflict && !sig.hostile && sig.library_id=="unresolved" && sig.library_kind.empty());
+            SC_EXPECT(!lib.Compatible(rx.id,"agm88a_class_harm",tx.id));
+            std::reverse(book.entries.begin(),book.entries.end());
+        }
+    }
+}
+
+SC_TEST("ground signals: played and campaign eligibility agree across all game channels and carried fits") {
+    WarningLibrary lib;
+    EmLinkDef defs;
+    std::string error;
+    const bool loaded=lib.Load(data,&error) && LoadEmLinkDef(data,"em/osa_ak.json","osa_ak_soc","osa_ak_ssc",defs,&error,
+        {"em/nato_1985.json","em/pact_1985.json","em/generic.json"});
+    SC_EXPECT(loaded);
+    if (!loaded) return;
+    std::set<std::string> channels;
+    for (auto model:{"p14","p18","p15","prv11","s75_radar","s125_radar","kub_radar","osa_9a33","son9_radar","son30_radar","zsu_23_4"})
+        for (bool lock:{false,true}) channels.insert(GroundSignal(model,lock));
+    SC_EXPECT(channels.size()==18);
+    // The command post's played P-19 is a separate definition, outside the campaign roster.
+    em::EmLibrary post;
+    SC_EXPECT(em::LoadEmLibraryFile(data+"/em/p19.json",post).ok && post.radars.size()==1);
+    if (post.radars.empty()) return;
+    const auto& p19=post.radars.front().emitter;
+    SC_EXPECT(p19.id=="p19");
+    lib.transmitters.emplace(p19.id,p19);
+    channels.insert(p19.id);
+    SC_EXPECT(lib.Compatible("nato_apr38_class_rwr","agm88a_class_harm",p19.id));
+    SC_EXPECT(!lib.Compatible("nato_apr38_class_rwr","agm78b_class_standard_arm",p19.id));
+    const auto compare=[&](const std::string& rx,const std::vector<std::string>& fits) {
+        for (const auto& fit:fits) {
+            const auto& spec=lib.arms.at(fit);
+            const auto& sensor=spec.cue_receiver.empty()?rx:spec.cue_receiver;
+            auto link=std::make_unique<EmSensorLink>(GeoPoint{},nullptr,5u,defs,Vec3{0.,0.,3.});
+            link->SetTargetRwr("t",rx,fit);
+            link->SyncTarget("t",true,{0.,9000.,1500.},{},5.,false);
+            link->Advance(.1);
+            auto& scene=link->World().Scene();
+            em::EsmState* receiver=nullptr;
+            for (auto& slot:scene.esm) if (scene.lib.esm.at(slot.def_index).id==sensor) receiver=&slot;
+            SC_EXPECT(receiver!=nullptr);
+            if (!receiver) return;
+            for (const auto& id:channels) {
+                const auto& wave=lib.transmitters.at(id).waveform;
+                receiver->contacts.clear();
+                em::EsmContact contact;
+                contact.sig.freq_hz=wave.freq_hz;
+                contact.sig.prf_hz=wave.prf_hz;
+                contact.sig.pulse_width_s=wave.pulse_width_s;
+                contact.last_seen_s=link->World().Time();
+                contact.power_dbw=-60.;
+                em::Identify(scene,lib.receivers.at(sensor),em::Side::Blue,contact);
+                if (lib.CanReceive(sensor,id)) receiver->contacts.push_back(contact);
+                SC_EXPECT(!link->WarningOf("t").launch);
+                EmSensorLink::RwrSignal sig;
+                const bool played=link->RwrRadarInBand("t",spec.freq_min_hz,spec.freq_max_hz,0.,kPi,sig);
+                SC_EXPECT(played==(lib.CanReceive(sensor,id) && lib.Covers(fit,id)));
+                SC_EXPECT(played==lib.Compatible(rx,fit,id));
+                if (played) {
+                    const int serial=link->LaunchArmFrom("t",fit,{100.,200.,0.},sig);
+                    SC_EXPECT(serial!=0);
+                    if (!spec.cue_receiver.empty()) {
+                        SC_EXPECT(id==GroundSignal("p15",false));
+                        SC_EXPECT(!lib.CanReceive(rx,id));
+                        SC_EXPECT(!link->WarningOf("t").lock);
+                        link->SetRwrOn("t",false);
+                        SC_EXPECT(!link->RwrRadarInBand("t",spec.freq_min_hz,spec.freq_max_hz,0.,kPi,sig));
+                        link->SetRwrOn("t",true);
+                        receiver->contacts.push_back(contact);
+                        SC_EXPECT(link->RwrRadarInBand("t",spec.freq_min_hz,spec.freq_max_hz,0.,kPi,sig));
+                    }
+                    if (serial) {
+                        const auto& round=scene.arms.back();
+                        SC_EXPECT(round.id==serial && scene.lib.arms.at(round.def_index).id==fit);
+                    }
+                }
+            }
+            if (!spec.cue_receiver.empty()) {
+                em::EsmContact signal;
+                signal.sig.freq_hz=lib.transmitters.at(GroundSignal("p15",false)).waveform.freq_hz;
+                signal.last_seen_s=link->World().Time();
+                signal.power_dbw=-60.;
+                receiver->contacts={signal};
+                EmSensorLink::RwrSignal sample;
+                SC_EXPECT(link->RwrRadarInBand("t",spec.freq_min_hz,spec.freq_max_hz,0.,kPi,sample));
+                link->ExpendArmCue("t");
+                SC_EXPECT(!link->RwrRadarInBand("t",spec.freq_min_hz,spec.freq_max_hz,0.,kPi,sample));
+            }
+        }
+    };
+    compare("nato_alr46_class_rwr",{"agm45_class_shrike","agm45_class_7","agm45_class_ef","agm45_class_g","agm45_class_i"});
+    compare("nato_apr38_class_rwr",{"agm78b_class_standard_arm","agm88a_class_harm","agm88a_class_legacy"});
+    compare("pact_spo10_class_rwr",{"kh58_class","kh58_class_low","kh58_class_high"});
+}
+
+SC_TEST("ground signals: a played mount switches channel without cloning or leaving an emitter on") {
+    EmLinkDef def;
+    std::string error;
+    SC_EXPECT(LoadEmLinkDef(data,"em/osa_ak.json","osa_ak_soc","osa_ak_ssc",def,&error));
+    auto link=std::make_unique<EmSensorLink>(GeoPoint{},nullptr,7u,def,Vec3{});
+    const auto size=link->World().Scene().emitters.size();
+    for (bool tracking:{false,true,false}) {
+        const auto& profile=*GroundProfile("kub_radar",tracking);
+        link->SetForeignEmitter("mount:site/kub/1",{1000.,2000.,0.},profile,true);
+        const auto& tx=link->World().Scene().emitters.back();
+        SC_EXPECT(link->World().Scene().emitters.size()==size+1);
+        SC_EXPECT(tx.InAir() && tx.def.id==GroundSignal("kub_radar",tracking));
+        SC_EXPECT((tx.freq_hz>0.?tx.freq_hz:tx.def.waveform.freq_hz)==profile.waveform.freq_hz);
+    }
+    link->SetForeignEmitter("mount:site/kub/1",{},*GroundProfile("kub_radar",false),false);
+    SC_EXPECT(!link->SiteSearchRadiating("mount:site/kub/1"));
+}
+
 SC_TEST("review: strategic ARM seeker follows emissions and cannot damage an absent platform") {
     WarningLibrary lib;
     std::string error;
@@ -1860,6 +2656,156 @@ SC_TEST("controller: project only fresh observations, retain the reported point"
     different.raid=1;different.subject="other";different.observed=60./3600.;
     different.UpdateMotion(latest);
     SC_EXPECT(different.confidence==0.);
+}
+
+SC_TEST("battery: national roster splits regimental radars, militia teams and shared transport once") {
+    AirWarData d;
+    std::string error;
+    SC_EXPECT(LoadAirWarData(data,theatre,kReviewFaction,d,&error));
+    auto campaign=std::make_unique<AirCampaign>();
+    SC_EXPECT(campaign->Init(d,6,&error));
+    const auto get=[&](const std::string& id) -> const FireUnit& {
+        return campaign->Truth().at(static_cast<std::size_t>(d.theatre.IndexOf(id))).equipment;
+    };
+    const auto& a=get("kesmark_p40");
+    const auto& b=get("ludas_p19");
+    SC_EXPECT(a.Count("search")==1 && b.Count("search")==1);
+    SC_EXPECT(a.parts.front().model=="p40" && b.parts.front().model=="p19");
+    SC_EXPECT(a.Count("support")+b.Count("support")==4 && a.Count("liaison")+b.Count("liaison")==2);
+    SC_EXPECT(a.CanSearch() && b.CanSearch() && !a.CanMeasureHeight() && !b.CanFire());
+    SC_EXPECT(get("dam_manpads").Count("launcher")+get("ps_main_manpads").Count("launcher")==6);
+    SC_EXPECT(get("dam_aaa").Count("gun")==2);
+    SC_EXPECT(get("osa_21").Count("workshop")==1 && get("osa_21").Count("spares")==1);
+    SC_EXPECT(get("s60_3").Count("tow")==8 && get("ks30_east").Count("tow")==4);
+}
+
+SC_TEST("battery: search, height, power and transport fail separately") {
+    command::OobUnit u;
+    u.equipment={{"p14",1},{"p18",1},{"prv11",1},{"diesel_generator",2},{"ural_truck",3}};
+    FireUnit eq;
+    eq.Muster(u,"station","",-1);
+    SC_EXPECT(eq.CanMeasureHeight() && !eq.CanFire() && eq.CanMove());
+    eq.parts[0].DisableFor();
+    eq.parts[3].DisableFor();
+    SC_EXPECT(eq.CanSearch() && eq.CanSense(1) && eq.CanSense(2) && !eq.CanSense(0));
+    eq.parts[2].DisableFor();
+    SC_EXPECT(eq.CanSearch() && !eq.CanMeasureHeight() && eq.Watch(1,1.,false));
+    eq.parts[5].DisableFor();
+    SC_EXPECT(eq.MarchFactor()>1. && eq.CanMove());
+    SC_EXPECT_NEAR(eq.CrewCondition(eq.Capacity()),1.,1.e-8);
+    SC_EXPECT_NEAR(eq.CrewCondition(eq.Capacity()*.6),.6,1.e-8);
+    eq.parts[6].DisableFor();eq.parts[7].DisableFor();
+    SC_EXPECT(!eq.CanMove() && eq.CanSense(1));
+    eq.parts[4].DisableFor();
+    SC_EXPECT(!eq.Powered() && !eq.Watch(1,1.,true) && !eq.InService() && eq.Emitter()==FireUnit::none);
+}
+
+SC_TEST("battery: the height clock survives a newer sweep, expires alone and never jumps to a wingman") {
+    command::AirPicture net;
+    command::AirPlot p;
+    auto& r=p.fix;
+    r.raid=2;r.subject="raid/2/1/member/1";r.source="rc/p18/1";r.controller="sector";r.receiver=1;
+    int expired=0;
+    const auto step=[&](double t) {
+        net.Step(t/3600.,"hq",0.,[](std::size_t){return true;},
+                 [&](const command::AirPlot& row,bool,bool lost){if (row.height_expired && !lost) ++expired;});
+    };
+    const auto send=[&](double obs,double due,double height) {
+        r.observed=obs/3600.;r.due=due/3600.;r.pos={obs,100.,height<0.?0.:3500.};
+        r.height_source=height<0.?"":"rc/prv11/1";r.height_observed_h=height<0.?-1.:height/3600.;
+        net.Send(p);step(due);
+    };
+    const auto current=[&]() -> const command::AirPlot& {return net.National().at("raid/2/1");};
+    send(10.,12.,-1.);
+    send(6.,14.,12.);
+    SC_EXPECT(current().fix.pos.x==10. && current().fix.pos.z==3500.);
+    send(23.,25.,-1.);
+    SC_EXPECT(current().fix.pos.x==23. && current().fix.pos.z==3500.);
+    SC_EXPECT_NEAR(net.NextEvent()*3600.,52.,1.e-6);
+    step(52.);
+    SC_EXPECT(expired==2 && current().height_h<0. && current().fix.height_source.empty());
+    SC_EXPECT(current().fix.pos.z==0. && current().fix.pos.x==23. && current().Usable(52./3600.));
+    send(54.,61.,60.);
+    r.subject="raid/2/1/member/2";
+    send(62.,63.,-1.);
+    SC_EXPECT(current().fix.pos.z==0. && current().height_h<0.);
+}
+
+SC_TEST("battery: launcher damage leaves the controller live, director damage leaves search live") {
+    command::OobUnit u;
+    u.equipment={{"p18",1},{"s75_radar",1},{"s75_launcher",6},{"s75_transloader",2},{"diesel_generator",1}};
+    FireUnit eq;
+    eq.Muster(u,"site","s75",6);
+    int rounds=6;
+    const auto controller=eq.parts[1].id;
+    SC_EXPECT(eq.Fire(6,rounds)==6 && eq.ReloadRoom(6)==6);
+    eq.parts[8].DisableFor();
+    SC_EXPECT(eq.ReloadRoom(6)==3);
+    eq.parts[9].DisableFor();
+    SC_EXPECT(eq.ReloadRoom(6)==0);
+    eq.parts[9].disabled=false;
+    rounds=eq.ReloadRoom(6);eq.Reconcile(rounds);
+    eq.parts[9].DisableFor();
+    SC_EXPECT(eq.Fire(1,rounds)==1 && rounds==2);
+    eq.parts[eq.salvo.front()].DisableFor();
+    SC_EXPECT(eq.Controls(controller) && eq.CanFire());
+    eq.parts[1].DisableFor();
+    SC_EXPECT(!eq.Controls(controller) && !eq.CanFire() && eq.CanSearch() && eq.InService());
+    SC_EXPECT(!eq.Ready(rounds) && eq.Watch(0,0.,false) && eq.AfterLoss(1.,11)>0.);
+    eq.parts[10].DisableFor();
+    SC_EXPECT(!eq.CanSearch() && !eq.InService());
+}
+
+SC_TEST("battery: command loss leaves local TELARs, director loss leaves local sights and tow loss stops movement") {
+    command::OobUnit u;
+    u.equipment={{"pu12m",1},{"osa_9a33",4},{"tzm_9t217",2}};
+    FireUnit eq;
+    eq.Muster(u,"local","osa",24);
+    SC_EXPECT(eq.Linked() && !eq.Watch(2,0.,false));
+    eq.parts[0].DisableFor();
+    SC_EXPECT(!eq.Linked() && eq.Watch(2,0.,false) && eq.Available(24)==24);
+    eq.parts[2].DisableFor();
+    SC_EXPECT(!eq.CanSense(2) && eq.Available(24)==18 && eq.CanSense(1));
+    u.equipment={{"s60_gun",6},{"son9_radar",1},{"ural_truck",2}};
+    eq.Muster(u,"gun","s60",-1);
+    SC_EXPECT(!eq.LocalGuns() && eq.CanFire());
+    eq.parts[0].DisableFor();
+    SC_EXPECT(eq.LocalGuns() && eq.Ready(-1) && eq.Emitter()==FireUnit::none);
+    eq.parts[7].DisableFor();eq.parts[8].DisableFor();
+    SC_EXPECT(!eq.CanMove() && eq.Ready(-1));
+    for (std::size_t i=1;i<=6;++i) eq.parts[i].DisableFor();
+    SC_EXPECT(!eq.CanFire() && !eq.InService());
+}
+
+SC_TEST("battery: played mission search produces no altitude and surviving sensors retain only their own plots") {
+    auto def=std::make_unique<ScenarioDef>();
+    auto console=std::make_unique<ConsoleData>();
+    std::string error;
+    const bool loaded=LoadScenarioFile(data+"/scenarios/osa_emcon_tv.json",data,*def,*console,&error);
+    SC_EXPECT(loaded);
+    if (!loaded) return;
+    auto runner=std::make_unique<ScenarioRunner>(std::move(*def),std::move(*console));
+    runner->Step(.1);
+    command::OobUnit u;
+    u.equipment={{"p14",1},{"p18",1},{"prv11",1},{"diesel_generator",2}};
+    FireUnit eq;
+    eq.Muster(u,"station","",-1);
+    auto& b=runner->BindBattery("station",{},eq);
+    const Vec3 target{12000.,0.,3000.};
+    for (int i=0;i<10;++i) runner->ScanBattery(b,"plane"+std::to_string(i),target,10.,0.);
+    bool search=false,height=false;
+    for (const auto& row:b.picture) {
+        if (row.first.first==2) height=row.second.height_agl>0.;
+        else {search=true;SC_EXPECT(row.second.point.z==0. && row.second.height_agl<0.);}
+    }
+    SC_EXPECT(search && height);
+    b.equipment.parts[2].DisableFor();
+    runner->ScanBattery(b,"plane0",target,10.,0.);
+    SC_EXPECT(!b.picture.empty() && b.radiated.at(2)<0.);
+    for (const auto& row:b.picture) SC_EXPECT(row.first.first<2);
+    b.equipment.parts[3].DisableFor();b.equipment.parts[4].DisableFor();
+    runner->ScanBattery(b,"plane0",target,10.,0.);
+    SC_EXPECT(b.picture.empty() && b.next.empty());
 }
 
 SC_TEST("battery: director, dispersed mounts, disabled receiver and gun section") {

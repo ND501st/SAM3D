@@ -80,6 +80,10 @@ async function parseLog(stream,ticket){
     try{a=JSON.parse(line)}catch(e){if(tail && heartbeat!=null)return;throw Error('Unreadable recording at row '+row+' · '+e.message)}
     if(!Array.isArray(a))throw Error('Expected a .samlog recording.');
     const [,t,id]=a;
+    // Early mixed-load recordings appended the stores verdict to a generic
+    // warning lamp. The separate objective ARM journal still holds it.
+    if(a[0]==='k'&&a[19]==='rwr'&&a[8]?.startsWith('SPO-')&&a[16]?.startsWith(a[8]+' · '+a[10]+' · Radar · '))
+      a[16]=a[8]+' · '+a[10]+' · Radar';
     switch(a[0]){
       case 'm':m=a;start=m[6];break;
       case 'n':objects.set(t,{id:t,layer:id,side:a[3],name:a[4],kind:a[5],parent:a[6],ranges:a.length>7?a.slice(7):null,states:[]});break;
@@ -162,6 +166,12 @@ function reconcileImpacts(raw){
   for(const e of raw.events){
     const id=e[3];
     if(e[2]==='damage'&&e[4].startsWith('Hit · ')){
+      // The recorder titles a site receipt with the package name. Its
+      // first detail field identifies the flight that actually caused it.
+      if(/^raid\/\d+\/\d+$/.test(e[6])&&e[5].includes(' → ')){
+        const flight=e[5].split(' · ')[0],group=e[4].slice('Hit · '.length);
+        if(flight&&flight!==group)e[4]='Hit · '+flight+' · package '+group;
+      }
       hits.set(id,e);
       continue;
     }
@@ -644,6 +654,10 @@ async function loadRecording(i){
     const next=await parseLog(stream,ticket);
     if(ticket!==version)return;
     if(library[i][1].crc&&next.fingerprint!==library[i][1].crc)throw Error('Recording checksum mismatch');
+    // Chapter snapshots can include yesterday's original briefing or a stock
+    // balance last updated several days ago. Keep them for the indices, but
+    // never stretch a day into a mostly empty timeline. Day one keeps mobilisation.
+    if(library[i][1].file&&next.m[6]>0)next.start=next.m[6];
     next.index=i;fingerprints[i]=next.fingerprint;
     log=recording=next;perspective='';pictureLimit=-1;pinAsset('');rangeHeight='auto';
     span=Math.max(1,log.end-log.m[6]);
@@ -862,7 +876,7 @@ async function loadRecording(i){
 }
 function choose(i){
   options('runs',library.map(([label],j)=>[j,runNames[label]||faction[label.replaceAll(' ','_')]||label]),i);
-  loadRecording(i);
+  return loadRecording(i);
 }
 function files(list){
   if(!list.length)return;
@@ -956,14 +970,18 @@ function refresh(){
   const events=auxiliary&&tab==='events'&&k==='contacts'?log.changes:
     auxiliary&&tab==='inspect'&&selected?[...log.events,...log.changes].sort(byTime):log.events;
   const filter=events.filter(e=>{
-    if(knownView()&&e[1]>now)return false;
+    if(e[1]<log.start||knownView()&&e[1]>now)return false;
+    // Keep repeated compatibility checks in the aircraft history, scoped
+    // sorties and searches without flooding the unfiltered event feed.
+    if(tab==='events'&&k==='all'&&!q&&['Incompatible seeker','Compatible weapon expended',
+        'Signal differs from briefing','ARM emission ceased','ARM emission resumed'].includes(e[4]))return false;
     if(knownView()&&!log.obs&&tab==='events'&&k==='all'&&e.quiet&&!q)return false;
     if(!relevant(e)||!isOn('log/'+e[2])||!isOn(log.objects.get(e[3])?.side))return false;
     if(tab==='damage'&&(e[2]!=='damage'||k!=='all'&&k!==damageGroup(e)))return false;
     if(tab==='losses'&&(e[2]!=='kills'||k!=='all'&&k!==lossGroup(e)))return false;
     if(tab==='events'&&k!=='all'&&k!==e[2])return false;
     if(tab==='inspect')return !selected||related(e,selected)||e===focusEvent;
-    return !q||[e[3],e[4],e[5],e[6],e[10],name(e[3]),name(e[6]),e.member&&name(e.member)].join(' ').toLowerCase().includes(q);
+    return !q||[e[3],e[4],e[5],e[5].includes('_class')?armDescription(e[5]):'',e[6],e[10],name(e[3]),name(e[6]),e.member&&name(e.member)].join(' ').toLowerCase().includes(q);
   });
   if(tab==='losses'||tab==='damage')drawBreakdown(filter);
   matches=cause?filter.filter(e=>eventCause(e)===cause):filter;
@@ -1073,7 +1091,7 @@ function details(){
     title.className='airTitle';
     el('span',title,caption(o.side));
   }
-  const actions=showFlight?flightPanel(box,o,s):null;
+  const actions=showFlight?flightPanel(box,o,s,open):null;
   if(showFlight)pilotPanel(box,o,s,open);
   const technical=showFlight?airFold(box,'data','Telemetry & condition',open):box;
   if(o)el('small',technical,[caption(o.side),caption(o.layer),o.kind===o.layer?'':o.kind].filter(Boolean).join('  /  '));
@@ -1288,7 +1306,7 @@ function makeRow(i,before=false){
       else if(detail[0]==='Strike evidence')summary=detail[1];
       else if(detail.some(t=>t.startsWith('Shot down by ')))summary=detail.at(-1);
     }
-    el('small',row,summary);
+    el('small',row,armDescription(summary));
   }else{
     el('b',row,item.name).style.color=color(item);
     el('small',row,caption(item.layer)+'  ·  '+item.id);
@@ -1890,7 +1908,7 @@ function drawMap(){
         label+=' · '+Math.round(s[5])+' m'+(trend&&trend!=='Level'?' '+trend[0]:'');
       }
       if(o.members)label+=' · '+o.members.filter(id=>{const a=sample(log.objects.get(id));return a&&!isDead(a)}).length;
-      if(k==='equipment'&&!chosen)label=({section:'§',support:'Truck ',height:'Height',launcher:'L',telar:'TELAR ',gun:'Gun ',reload:'T',guidance:'Track',search:o.name.split(' ')[0],power:'Power',command:'CP'}[o.role]||'')+
+      if(k==='equipment'&&!chosen)label=({section:'§',support:'Truck ',tow:'Tow ',workshop:'Shop ',spares:'Parts ',fuel:'Fuel ',liaison:'Liaison ',height:'Height',launcher:'L',telar:'TELAR ',gun:'Gun ',reload:'T',guidance:'Track',search:o.name.split(' ')[0],power:'Power',command:'CP'}[o.role]||'')+
         (['section','power','support','launcher','telar','gun','reload'].includes(o.role)?o.number:'');
       if(k==='fields')label=label.replace(/The capital.s/i,'Capital').replace(/ (air base|airfield|heliport|airstrip|strip|airport|grass|helicopter|reserve|dispersal).*/i,'')+(parked.has(o.id)?'  '+parked.get(o.id):'');
       if(!dense&&!chosen&&k==='formations')label=label.replace('Armored Division','AD').replace('Regiment','Rgt');
@@ -2194,6 +2212,17 @@ function drawSignals(c,X,Y,tag){
 /*SENSORS*/
 /*AWARENESS*/
 if(library.length){
-  const day=Number(location.hash.slice(1));
-  choose(library[0][1].file&&Number.isInteger(day)&&day>=0&&day<library.length?day:0);
+  // A local link can identify an existing chapter by its recording fingerprint.
+  // Use the same validation as a pasted code. Never open paths from the URL.
+  const fragment=location.hash.slice(1);
+  const day=Number(fragment);
+  const chapter=library[0][1].file&&Number.isInteger(day)&&day>=0&&day<library.length?day:0;
+  if(fragment.startsWith('PCR1.')&&fragment.length<=65536){
+    const i=fingerprints.indexOf(fragment.split('.',2)[1]);
+    choose(i<0?0:i).then(()=>{if(recording&&$('intro').hidden)restoreInput(fragment)});
+  }else choose(chapter);
+  window.addEventListener('hashchange',()=>{
+    const code=location.hash.slice(1);
+    if(code.startsWith('PCR1.')&&code.length<=65536)restoreInput(code);
+  });
 }

@@ -15,6 +15,48 @@
 
 namespace simcore::airwar {
 
+// Both the local sortie handoff and the strategic controller use the load
+// that was expended. Do not pull an off-centre hit onto the nearest vehicle.
+inline bool SupportStore(groundwar::GroundWar& ground,const AirWarData& d,const std::string& weapon,
+                         Vec3 point,Vec3 direction,double h,const std::string& pilot,int sector,
+                         int identified,bool friendly,ReviewObserver* sink,unsigned seed) {
+    const auto* w=d.Weapon(weapon);
+    if (!w) return false;
+    Rng rolls(seed);
+    const bool pass=w->kind=="gun" || w->kind=="rockets";
+    const SurfacePattern pattern{*w,d.tuning,direction,pass};
+    const auto impact=pass?point:SiteFall(point,d.tuning.Get("delivery.cep_dive_m"),rolls);
+    const bool armed=rolls.Chance(w->reliability);
+    bool hit=false;
+    if (armed && ground.MotorPool().empty()) {
+        // Older campaigns represent only the formation.
+        hit=rolls.Chance(pattern.ChanceAt(TargetClass::Light,pattern.Separation(point,impact))) &&
+            (friendly?ground.FriendlySupportHit(sector,identified):ground.CloseSupport(sector,identified));
+    } else if (armed) {
+        std::set<std::size_t> disrupted;
+        for (const auto& group:ground.MotorPool()) for (const auto& v:group) {
+            if (!v.Operational()) continue;
+            const auto distance=pattern.Separation(impact,ground.VehiclePosition(v,h));
+            const auto& formation=ground.Formations()[v.formation];
+            const auto cls=v.holding<0?TargetClass::Soft:
+                formation.holdings[static_cast<std::size_t>(v.holding)].tank?TargetClass::Armour:TargetClass::Light;
+            const double probability=pattern.ChanceAt(cls,distance,v.moving);
+            if (probability<=0. || !rolls.Chance(probability) ||
+                !ground.StrikeHull(v.id,h,pilot,weapon,rolls.Uniform())) continue;
+            hit=true;
+            if (sink) sink->VehicleChanged(ground,v.id,h);
+            if (disrupted.insert(v.formation).second) {
+                const int fi=static_cast<int>(v.formation);
+                if (v.enemy) ground.CloseSupport(sector,fi);
+                else ground.FriendlySupportHit(sector,fi);
+                if (sink) sink->SupportImpact(h,pilot,v.id,impact,!v.enemy);
+            }
+        }
+    }
+    if (sink) sink->AirDecision(h,pilot,impact,!armed?"Dud · CAS load":hit?"Hit · CAS load":"Miss · CAS load",weapon);
+    return hit;
+}
+
 // Along-track distance on a closed patrol, with tangent joins and no
 // discontinuity at the station gate. Scale is a gameplay estimate.
 inline Vec3 PatrolTrack(double metres,Vec3 axis,double leg) {
@@ -262,7 +304,7 @@ class CampaignFlights {
     Vec3 army_pos_;
     static std::string Tail(std::size_t i) {return "tail/"+std::to_string(i+1);}
     static bool Working(const ObjectState& st) {
-        return !st.overrun && !st.march && st.function>=.3 && st.equipment.Operational();
+        return !st.overrun && !st.march && (st.equipment.Detailed()?st.function>.05 && st.equipment.InService():st.function>=.3);
     }
     static std::string Track(const Plot& p) {
         return "Group "+std::to_string(p.raid)+" · grid "+std::to_string(std::lround(p.pos.x/1000.))+
@@ -1077,6 +1119,7 @@ public:
         if (airborne.empty() && collecting_.empty()) {
             next_watch_scan_h_=std::max(next_watch_scan_h_,(std::floor(until*3600.+1.e-7)+1.)/3600.);
             StepPostSlips(until,d,truth,sink);
+            RadarModes(until,d,truth,sink,false);
             return;
         }
         while (next_watch_scan_h_<=until+1.e-10) {
@@ -1588,7 +1631,11 @@ public:
     template<class Airborne,class Posts>
     void Circuits(double h,const std::vector<Airborne>& airborne,const std::vector<Package>& packages,
                   const AirWarData& d,const Posts& posts,const RearServices& rear,ReviewObserver* sink,double support) {
-        if (outerSites_.empty() && d.OuterAir()) outerSites_=d.OuterSites();
+        if (outerSites_.empty() && d.OuterAir()) {
+            outerSites_=d.OuterSites();
+            for (const auto& post:outerSites_) if (!post.field)
+                outerBatteries_.emplace(post.id,BorderStation(post,d.faction.id=="nato"));
+        }
         auto& nodes=voice_.nodes;
         nodes.clear();
         for (const auto& item:active_) {
@@ -1650,6 +1697,11 @@ public:
         // controlling post. They are not pilot voice receivers themselves.
         for (const auto& watch:outerSites_) {
             if (watch.field) continue;
+            const auto& station=outerBatteries_.at(watch.id);
+            const auto& gear=station.equipment;
+            if (!gear.Watch(0,h*3600.,false)) continue;
+            const auto origin=gear.Place(station.pos,0);
+            const auto& receiver=gear.parts[0];
             std::string postId;
             for (const auto& node:nodes) if (node.second.enemy && !node.second.airborne &&
                 node.second.reach>0. && Dist2d(node.second.point,watch.pos)<=node.second.reach) {
@@ -1657,17 +1709,18 @@ public:
             }
             for (const auto& item:active_) {
                 const auto pos=item.second.pos;
-                const double range=Dist2d(pos,watch.pos);
+                const double range=Dist2d(pos,origin);
                 if (pos.z<50. || range>watch.radius || range>4120.*(4.+std::sqrt(pos.z)) ||
-                    (terrain_ && !terrain_->LineOfSight(watch.pos,16.,pos,pos.z))) continue;
+                    (terrain_ && !terrain_->LineOfSight(origin,16.,pos,pos.z))) continue;
                 const auto tail=Tail(item.first);
                 if (Draw(watch.id+tail)>.90-.40*range/watch.radius) continue;
                 auto measured=pos;
                 measured.x+=1000.*(Draw("x"+watch.id+tail)-.5);
                 measured.y+=1000.*(Draw("y"+watch.id+tail)-.5);
-                if (sink) sink->AirSearch(h,watch.id,tail,measured,true);
-                if (postId.empty()) continue;
-                FlightCue cue{tail,watch.id,measured,h,-1,false,false,true,false};
+                if (receiver.model=="p18" || receiver.model=="hawk_search") measured.z=0.;
+                if (sink) sink->AirSearch(h,receiver.id,tail,measured,true);
+                if (postId.empty() || !gear.Linked()) continue;
+                FlightCue cue{tail,receiver.id,measured,h,-1,false,false,true,false};
                 if (voice_.Report(tick_,postId,cue)) watchReports_[tail]=cue;
             }
         }
@@ -2087,22 +2140,16 @@ public:
                                     rear.ApplyLine(d,truth,i,LineEvent::Expend,0,h);
                                 if (fire && sink) {
                                     sink->AirDecision(h,Tail(i),f.pos,"Ground weapons remaining","CAS load × 0");
-                                    sink->AirDecision(h,Tail(i),f.pos,"Release · CAS load",target_id);
+                                    sink->AirDecision(h,Tail(i),f.pos,"Release · CAS load",target_id+(a.Rotary()?" · s5":" · fab250"));
                                 }
                                 const bool friendly=fire && seen>=0 &&
                                     ground->Formations()[static_cast<std::size_t>(seen)].unit.side==groundwar::Side::Ours;
-                                const bool effect=fire && (friendly?ground->FriendlySupportHit(f.sector,seen):
-                                                                   ground->CloseSupport(f.sector,seen));
-                                bool hullHit=false;
-                                if (fire && target_id.rfind("gv/",0)==0) {
-                                    const auto roll=Draw("CAS impact/"+Tail(i)+"/"+target_id);
-                                    hullHit=roll<.72 && ground->StrikeHull(target_id,h,Tail(i),"CAS · "+a.type,roll/.72);
-                                    if (hullHit && sink)
-                                        sink->VehicleChanged(*ground,target_id,h);
-                                }
-                                if (fire && sink) sink->AirDecision(h,Tail(i),aim,hullHit || (!joint && effect)?"Hit · CAS load":
-                                    effect?"Disrupted · no vehicle hit":"Miss · CAS load",target_id);
-                                if (visual_errors_ && effect && sink && seen>=0)
+                                const auto store=a.Rotary()?"s5":"fab250";
+                                if (fire && seen<0) aim=f.pos;
+                                const bool effect=fire && ground && SupportStore(*ground,d,store,aim,aim-f.pos,h,Tail(i),
+                                    f.sector,seen,friendly,sink,static_cast<unsigned>(em::DrawHash(seed_,em::Stream::Opportunity,
+                                        em::StringKey(Tail(i)),static_cast<unsigned>(tick_),0u)));
+                                if (visual_errors_ && effect && sink && seen>=0 && ground->MotorPool().empty())
                                     sink->SupportImpact(h,Tail(i),target_id,aim,friendly);
                                 if (network_ && !f.wing && !army_.empty())
                                     Call(sink,h,Tail(i),f.pos,army_,army_pos_,"Flight lead · support report",

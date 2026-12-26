@@ -131,6 +131,7 @@ inline json::Value OutcomeJson(const PackageOutcome& o) {
         json::Value x = Obj();
         Put(x, "flight", Num(l.flight));
         Put(x, "by", Str(l.by));
+        Put(x, "slot", Num(l.slot));
         if (!l.mount.empty()) Put(x,"mount",Str(l.mount));
         Put(x, "east_m", Num(l.where.x));
         Put(x, "north_m", Num(l.where.y));
@@ -156,6 +157,9 @@ inline json::Value OutcomeJson(const PackageOutcome& o) {
     Put(v, "destroyed", Strings(o.destroyed));
     Put(v, "decoys_hit", Strings(o.decoys_hit));
     Put(v, "hit_nothing", Bool(o.hit_nothing));
+    if (!o.equipment_minor.empty()) Put(v,"equipment_minor",Strings(o.equipment_minor));
+    if (!o.equipment_heavy.empty()) Put(v,"equipment_heavy",Strings(o.equipment_heavy));
+    if (!o.equipment_disabled.empty()) Put(v,"equipment_disabled",Strings(o.equipment_disabled));
     Put(v, "radars_killed", Strings(o.radars_killed));
     Put(v, "radars_suppressed", Strings(o.radars_suppressed));
     Put(v, "emissions", Pairs(o.emissions));
@@ -169,6 +173,12 @@ inline json::Value OutcomeJson(const PackageOutcome& o) {
     for (const auto& m : o.missiles_by) by.push_back({m.first, static_cast<double>(m.second)});
     Put(v, "missiles_by", Pairs(by));
     Put(v, "arms_fired", Num(o.arms_fired));
+    json::Value uses=Arr();
+    for (const auto& use:o.arm_use) {
+        auto entry=Obj();Put(entry,"flight",Num(use.flight));Put(entry,"slot",Num(use.slot));
+        Put(entry,"station",Num(use.station));Put(entry,"weapon",Str(use.weapon));Push(uses,entry);
+    }
+    Put(v,"arm_use",uses);
     Put(v, "our_fighters_lost", Strings(o.our_fighters_lost));
     Put(v, "air_fights", Num(o.air_fights));
     Put(v, "aborted", Bool(o.aborted));
@@ -381,6 +391,7 @@ public:
                 LossRecord l;
                 l.flight = Int(x, "flight", -1);
                 l.by = String(x, "by");
+                l.slot = Int(x,"slot",0);
                 l.mount=String(x,"mount");
                 l.where = Vec3{Number(x, "east_m"), Number(x, "north_m"), 0.0};
                 l.officer = Boolean(x, "officer");
@@ -403,6 +414,9 @@ public:
         o.destroyed = Strings(v, "destroyed");
         o.decoys_hit = Strings(v, "decoys_hit");
         o.hit_nothing = Boolean(v, "hit_nothing");
+        if (v.Find("equipment_minor")) o.equipment_minor=Strings(v,"equipment_minor");
+        if (v.Find("equipment_heavy")) o.equipment_heavy=Strings(v,"equipment_heavy");
+        if (v.Find("equipment_disabled")) o.equipment_disabled=Strings(v,"equipment_disabled");
         o.radars_killed = Strings(v, "radars_killed");
         o.radars_suppressed = Strings(v, "radars_suppressed");
         o.emissions = Pairs(v, "emissions");
@@ -414,6 +428,8 @@ public:
         o.missiles_spent = Int(v, "missiles_spent");
         for (const auto& m : Pairs(v, "missiles_by")) o.missiles_by.push_back({m.first, static_cast<int>(std::lround(m.second))});
         o.arms_fired = Int(v, "arms_fired");
+        if (const auto* list=v.Find("arm_use")) for (const auto& item:list->items)
+            o.arm_use.push_back({Int(item,"flight",-1),Int(item,"slot",0),Int(item,"station",-1),String(item,"weapon")});
         o.our_fighters_lost = Strings(v, "our_fighters_lost");
         o.air_fights = Int(v, "air_fights");
         o.aborted = Boolean(v, "aborted");
@@ -573,6 +589,7 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
     Put(root,"fighter_coordination",Num(c.Data().fighter_coordination?1:0));
     Put(root,"recurrent_air",Num(c.Data().recurrent_air?1:0));
     Put(root, "reactive_flights", Num(c.Data().reactive_flights ? 1 : 0));
+    Put(root, "arm_manifest_version", Num(c.Data().individual_arms ? 1 : 0));
     Put(root, "ground_paths", Num(c.Data().ground_paths ? 1 : 0));
     Put(root, "combined_arms", Num(c.Data().combined_arms ? 1 : 0));
     Put(root, "ground_frontages", Num(c.Data().ground_frontages ? 1 : 0));
@@ -586,6 +603,9 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
     Put(root, "integrated_air", Num(c.Data().integrated_air ? 1 : 0));
     Put(root, "national_picture", Num(c.Data().national_picture ? 1 : 0));
     Put(root, "corroborate_sightings", Num(c.Data().corroborate_sightings ? 1 : 0));
+    Put(root, "finite_battery_stock", Num(c.Data().finite_battery_stock ? 1 : 0));
+    Put(root, "defence_recovery", Num(c.Data().defence_recovery ? 1 : 0));
+    Put(root, "adaptive_defence", Num(c.Data().adaptive_defence ? 1 : 0));
     Put(root, "outer_air", Num(c.Data().outer_air ? 1 : 0));
     Put(root, "dynamic_identity", Num(c.Data().dynamic_identity ? 1 : 0));
     Put(root, "tactical_handoff", Num(c.Data().tactical_handoff ? 1 : 0));
@@ -666,6 +686,8 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
                 Put(x,"east",Num(a.to.x));Put(x,"north",Num(a.to.y));break;
             case CampaignAction::Kind::SupportPass:
                 Put(x,"kind",Str("support_pass"));
+                Put(x,"weapon",Str(a.what));
+                Put(x,"dx",Num(a.from.x));Put(x,"dy",Num(a.from.y));
                 Put(x,"east",Num(a.to.x));
                 Put(x,"north",Num(a.to.y));
                 Put(x,"by",Str(a.by));
@@ -836,6 +858,8 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
                 a.to={r.Number(x,"east",0.),r.Number(x,"north",0.),0.};
             } else if (kind == "support_pass") {
                 a.kind = CampaignAction::Kind::SupportPass;
+                a.what=r.String(x,"weapon","fab250");
+                a.from={r.Number(x,"dx",0.),r.Number(x,"dy",0.),0.};
                 a.to = {r.Number(x,"east",0.),r.Number(x,"north",0.),0.};
                 a.by = r.String(x,"by");
             } else if (kind == "post_attack") {
@@ -1014,6 +1038,7 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
             type.roles.erase(std::remove(type.roles.begin(),type.roles.end(),FlightRole::Escort),type.roles.end());
     }
     data.reactive_flights = r.Number(root,"reactive_flights",0.)>0.;
+    data.individual_arms = r.Number(root, "arm_manifest_version", 0.) > 0.;
     data.ground_paths = r.Number(root, "ground_paths", 0.) > 0.;
     data.combined_arms = r.Number(root, "combined_arms", 0.) > 0.;
     data.ground_frontages = r.Number(root, "ground_frontages", 0.) > 0.;
@@ -1027,6 +1052,9 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
     data.integrated_air = r.Number(root, "integrated_air", 0.) > 0.;
     data.national_picture = r.Number(root, "national_picture", 0.) > 0.;
     data.corroborate_sightings = r.Number(root, "corroborate_sightings", 0.) > 0.;
+    data.finite_battery_stock = r.Number(root, "finite_battery_stock", 0.) > 0.;
+    data.defence_recovery = r.Number(root, "defence_recovery", 0.) > 0.;
+    data.adaptive_defence = r.Number(root, "adaptive_defence", 0.) > 0.;
     data.outer_air = r.Number(root, "outer_air", 0.) > 0.;
     data.dynamic_identity = r.Number(root, "dynamic_identity", 0.) > 0.;
     data.tactical_handoff = r.Number(root, "tactical_handoff", 0.) > 0.;

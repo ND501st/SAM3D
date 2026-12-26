@@ -39,9 +39,47 @@
 #include "simcore/air_war/route_planner.hpp"
 #include "simcore/air_war/state.hpp"
 #include "simcore/air_war/types.hpp"
+#include "simcore/air_war/arm_inventory.hpp"
 
 namespace simcore {
 namespace airwar {
+
+// A briefing may be wrong. Only use the staff's reported family, never the
+// object id, actual deployed equipment or a later live receiver contact.
+inline void BriefArmFit(Flight& flight,const AircraftType& type,const AirWarData& d,const IntelEntry* report) {
+    const int year=d.theatre.year;
+    flight.AssignArms(type,year);
+    if (!report || !d.warning_library ||
+        (!report->threat_radar && !report->emitter) ||
+        report->exists*report->function*(1.-report->suspected_decoy)<.4) return;
+    const auto& sys=report->system;
+    const std::string model=sys=="s75" || sys=="s75m2"?"s75_radar":
+        sys=="s125" || sys=="s125m1"?"s125_radar":sys=="kub"?"kub_radar":
+        sys=="osa"?"osa_9a33":sys=="s60"?"son9_radar":sys=="ks19"?"son30_radar":sys;
+    // The standard campaign reports the S-125 family, seldom individual
+    // antennas. Some hunter and suppression briefs nominate its expected search component.
+    // The estimate can be wrong. No access to the actual battery roster.
+    const bool searchBrief=model=="s125_radar" && (flight.role==FlightRole::Hunter || flight.role==FlightRole::Sead) &&
+        em::StringKey(flight.callsign+"/"+report->key)%3u==0;
+    for (int choice=0;choice<3;++choice) {
+        if (choice==0 && !searchBrief) continue;
+        const auto channel=choice==0?GroundSignal("p15",false):GroundSignal(model,choice==1);
+        if (channel.empty()) continue;
+        if (flight.arm_report.empty()) {
+            flight.arm_report=channel;
+            if (model=="s125_radar") flight.arm_secondary=searchBrief?GroundSignal(model,true):GroundSignal("p15",false);
+            else if (choice==1 && GroundSignal(model,false)!=channel) flight.arm_secondary=GroundSignal(model,false);
+        }
+        for (const auto& fit:type.arm_seeker_fits) {
+            const auto head=d.warning_library->arms.find(fit);
+            if (head==d.warning_library->arms.end() || year<head->second.available_from) continue;
+            if (d.warning_library->Compatible(type.RwrEm(year),fit,channel)) {
+                flight.arm_fit=fit;
+                return;
+            }
+        }
+    }
+}
 
 struct PlanContext {
     const AirWarData* data = nullptr;
@@ -53,6 +91,7 @@ struct PlanContext {
     double now_h = 0.0;
     int phase = 0;
     double* arm_stock = nullptr;
+    ArmInventory* inventory = nullptr;
     std::map<std::string, double>* missile_stock = nullptr;  // cruise missiles left, by type
     Rng* rng = nullptr;
     int* next_id = nullptr;
@@ -238,17 +277,22 @@ inline double DeliveryCep(const WeaponDef& w, Delivery d, const AircraftType& a,
 // error with this CEP), it goes off, and it does it (the game values of weapons.json). A bomb's footprint grows against
 // soft and light targets (delivery.footprint_soft, footprint_light); a runway is cut by a crater anywhere across its
 // width: there the footprint is at least the strip's (delivery.runway_strip_m).
-inline double WeaponKill(const WeaponDef& w, Delivery d, TargetClass c, double cep, const TuningTable& tune) {
+inline double WeaponFootprint(const WeaponDef& w, TargetClass c, const TuningTable& tune) {
     double footprint = w.footprint_m;
     // A bomb's blast and fragments reach further against people, trucks and stores than against armour or concrete.
-    const bool blast = w.kind == "bomb" || w.kind == "retarded_bomb" || w.kind == "guided_bomb";
+    const bool blast = w.kind == "bomb" || w.kind == "retarded_bomb" || w.kind == "guided_bomb" || w.kind == "cruise";
     if (blast && c == TargetClass::Soft) footprint *= tune.Get("delivery.footprint_soft");
     if (blast && c == TargetClass::Light) footprint *= tune.Get("delivery.footprint_light");
     if (c == TargetClass::Runway) footprint = std::max(footprint, tune.Get("delivery.runway_strip_m"));
-    const double r = footprint / std::max(0.1, cep);
+    return footprint;
+}
+inline double WeaponReliability(const WeaponDef& w, Delivery d) {
+    return d == Delivery::Laydown && w.laydown_reliability >= 0.0 ? w.laydown_reliability : w.reliability;
+}
+inline double WeaponKill(const WeaponDef& w, Delivery d, TargetClass c, double cep, const TuningTable& tune) {
+    const double r = WeaponFootprint(w,c,tune) / std::max(0.1, cep);
     const double inside = 1.0 - std::pow(0.5, r * r);
-    const double rel = d == Delivery::Laydown && w.laydown_reliability >= 0.0 ? w.laydown_reliability : w.reliability;
-    return inside * rel * w.effect[static_cast<int>(c)];
+    return inside * WeaponReliability(w,d) * w.effect[static_cast<int>(c)];
 }
 
 // The expected share of a target's aim points `weapons` such weapons put out of action, spread over its aim points.
@@ -463,6 +507,7 @@ public:
                     if (++rejected >= 2) break;  // the planner stops offering what the commander won't take
                     continue;
                 }
+                if (c.inventory && !c.inventory->Reserve(p,d)) continue;
                 Commit(p);
                 kind_budget -= p.Aircraft();
                 out_.push_back(p);
@@ -470,7 +515,7 @@ public:
                 if (pln->Quirk("double_tap") > 0.0 && (mk == MissionKind::Strike || mk == MissionKind::Dead) &&
                     static_cast<int>(out_.size()) < max_packages + stationCount) {
                     Package second;
-                    if (DoubleTap(out_.back(), second)) {
+                    if (DoubleTap(out_.back(), second) && (!c.inventory || c.inventory->Reserve(second,d))) {
                         Commit(second);
                         kind_budget -= second.Aircraft();
                         out_.push_back(second);
@@ -1437,7 +1482,7 @@ private:
             fl.aircraft = ma.id;
             fl.count = fsize;
             fl.profile = o.profile;
-            fl.arms = main_role == FlightRole::Hunter ? ma.arms * fsize : 0;
+            if (main_role == FlightRole::Hunter) BriefArmFit(fl,ma,d,&e);
             if (wpn.weapon != nullptr) {
                 fl.weapon = wpn.weapon->id;
                 fl.weapons = wpn.count;
@@ -1482,6 +1527,7 @@ private:
         }
         // Threats the planner believes are on the route.
         int radar_threats = 0;
+        std::vector<const IntelEntry*> route_reports;
         for (const IntelEntry* th : c_->intel->Threats()) {
             if (th->key == e.key && mk == MissionKind::Dead) {
                 ++radar_threats;
@@ -1493,7 +1539,10 @@ private:
             for (std::size_t fi = 1; routed && !on && fi < p.flights.size(); ++fi) {
                 on = RouteChord(p.flights[fi].route, th->pos, th->threat_radius_m) > 0.0;
             }
-            if (on) ++radar_threats;
+            if (on) {
+                ++radar_threats;
+                if (!th->system.empty()) route_reports.push_back(th);
+            }
         }
         // SEAD with the package.
         const bool seady = mk == MissionKind::Strike || mk == MissionKind::Dead || mk == MissionKind::Cas ||
@@ -1530,7 +1579,10 @@ private:
                 fl.aircraft = sa.id;
                 fl.count = n;
                 fl.profile = !d.legacy_recce && sa.id == "mig25bm" ? Profile::Medium : sa.helicopter ? Profile::Low : (o.profile == Profile::Low ? Profile::Low : Profile::Medium);
-                fl.arms = sa.arms * n;
+                const IntelEntry* brief=blast_at?c_->intel->Find(blast_at->key):&e;
+                if ((!brief || brief->system.empty()) && !route_reports.empty())
+                    brief=route_reports[static_cast<std::size_t>(p.Count(FlightRole::Sead))/2 % route_reports.size()];
+                BriefArmFit(fl,sa,d,brief);
                 if (routed) {
                     const double lead_h = blast_at != nullptr ? rules_.blast_lead_s / 3600.0 : 0.05;
                     fl.route = FollowRoute(main_pr, sa, fl.profile, o.part, o.tot_h - lead_h);
@@ -2541,7 +2593,8 @@ private:
                 if (fl.squadron == s.id) s.sorties_left -= fl.count;
             }
         }
-        for (const Flight& fl : p.flights) *c_->arm_stock -= fl.arms;
+        if (c_->inventory && c_->inventory->Enabled()) *c_->arm_stock=c_->inventory->Free();
+        else for (const Flight& fl : p.flights) *c_->arm_stock -= fl.arms;
         if (*c_->arm_stock < 0.0) *c_->arm_stock = 0.0;
         if (c_->tanker_receivers != nullptr) *c_->tanker_receivers = std::max(0.0, *c_->tanker_receivers - p.refuelled);
         for (const Flight& fl : p.flights) {

@@ -411,6 +411,10 @@ public:
                 if (r->esm == 0 && !r->esm_def.empty()) {
                     r->esm = world_.AddEsm(pid, r->esm_def);
                     if (!r->on) SetEsmOn(r->esm, false);
+                    if (!r->cue_def.empty()) {
+                        r->cue=world_.AddEsm(pid,r->cue_def);
+                        if (!r->on) SetEsmOn(r->cue,false);
+                    }
                 }
             }
         }
@@ -802,13 +806,24 @@ public:
 
     // ---- A target's radar warning receiver: a library ESM receiver (kind rwr) on the target's platform, made when the
     // target first appears. Its contacts, named through its threat library, tell the pilot what illuminates him.
-    void SetTargetRwr(const std::string& target_id, const std::string& esm_id) {
-        if (Rwr* r = RwrOf(target_id)) {
-            r->esm_def = esm_id;
-            return;
+    void SetTargetRwr(const std::string& target_id, const std::string& esm_id,const std::string& carried={}) {
+        Rwr* r=RwrOf(target_id);
+        if (!r) {
+            rwr_of_[target_id]=rwrs_.size();
+            rwrs_.push_back({target_id,esm_id,0,true,{},0});
+            r=&rwrs_.back();
         }
-        rwr_of_[target_id] = rwrs_.size();
-        rwrs_.push_back({target_id, esm_id, 0, true});
+        if (r->esm) return; // already spawned with a frozen fit
+        r->esm_def=esm_id;
+        const auto& lib=world_.Scene().lib;
+        const auto index=lib.Arm(carried);
+        r->cue_def=index>=0?lib.arms[static_cast<std::size_t>(index)].cue_receiver:std::string{};
+    }
+    void ExpendArmCue(const std::string& target_id) {
+        auto* r=RwrOf(target_id);
+        if (!r || !r->cue) return;
+        SetEsmOn(r->cue,false);
+        r->cue=0;
     }
     // A target's warning receiver switched off and on (roadmap B12: a wingman at A1 keeping his slot hears on his
     // leader's; air_levels.hpp). Off, it hears nothing, says nothing and holds nothing: back on, it starts from what it
@@ -818,10 +833,12 @@ public:
         if (r == nullptr || r->on == on) return;
         r->on = on;
         if (r->esm == 0) return;
-        SetEsmOn(r->esm, on);
-        if (em::EsmState* es = world_.Scene().FindEsm(r->esm); es != nullptr && !on) {
-            es->contacts.clear();
-            es->intercepts.clear();
+        for (int sensor:{r->esm,r->cue}) if (sensor) {
+            SetEsmOn(sensor,on);
+            if (auto* es=world_.Scene().FindEsm(sensor);es && !on) {
+                es->contacts.clear();
+                es->intercepts.clear();
+            }
         }
     }
     // The receivers' bound on a beam that cannot reach them (roadmap S7, em/esm_system.hpp RunEsmSite).
@@ -1010,6 +1027,11 @@ public:
         Site* s = EnsureSite(key, position);
         if (s == nullptr) return;
         if (s->search == 0) s->search = world_.AddEmitter(s->platform, def);
+        else if (auto* tx=world_.Scene().FindEmitter(s->search);tx && tx->def.id!=def.id) {
+            // A combined set can change channel on the same physical mount.
+            tx->def=def;
+            tx->freq_hz=def.waveform.freq_hz;
+        }
         SetSiteEmitter(s->search, on, nullptr);
     }
     std::size_t SiteCount() const { return sites_.size(); }
@@ -1043,17 +1065,19 @@ public:
         std::string name;          // what its threat library calls it ("" unknown)
     };
     bool RwrRadarInBand(const std::string& target_id, double freq_min_hz, double freq_max_hz, double aim_bearing_rad, double bearing_tol_rad,
-                        RwrSignal& out) const {
+                        RwrSignal& out,bool allowCue=true) const {
         double best = -1e300;
         for (const Rwr* rp = RwrOf(target_id); rp != nullptr; rp = nullptr) {
             const Rwr& r = *rp;
             if (r.esm == 0) continue;
-            const em::EsmState* es = world_.Scene().FindEsm(r.esm);
+            const int sensor=(!allowCue || r.cue_def.empty())?r.esm:r.cue;
+            if (!sensor) continue;
+            const em::EsmState* es = world_.Scene().FindEsm(sensor);
             if (es == nullptr || !es->on) continue;
             for (const em::EsmContact& c : es->contacts) {
                 if (world_.Time() - c.last_seen_s > 1.0) continue;
                 const std::string& k = c.sig.library_kind;
-                const bool known_radar = c.sig.hostile && (k == "search" || k == "track" || k == "fire_control");
+                const bool known_radar = c.sig.hostile && em::IsRadarKind(k);
                 if (!known_radar && !c.sig.library_id.empty()) continue;  // a friend, a jammer, a radio: not its target
                 if (std::fabs(std::remainder(c.bearing_rad - aim_bearing_rad, 2.0 * kPi)) > bearing_tol_rad) continue;
                 if (c.sig.freq_hz < freq_min_hz || c.sig.freq_hz > freq_max_hz || c.power_dbw <= best) continue;
@@ -1477,6 +1501,8 @@ private:
         std::string esm_def;
         int esm;
         bool on;  // the receiver switched on (SetRwrOn)
+        std::string cue_def;
+        int cue; // optional missile indication, never part of WarningOf
     };
     std::vector<Rwr> rwrs_;
     std::unordered_map<std::string, std::size_t> rwr_of_;   // a target's receiver (index into rwrs_)

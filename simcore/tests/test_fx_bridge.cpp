@@ -148,6 +148,7 @@ void BuildRaid(Raid& raid) {
     sead.aircraft = "f4g";
     sead.count = 2;
     sead.profile = Profile::Medium;
+    sead.AssignArms(*d.faction.Aircraft(sead.aircraft),d.theatre.year);
     const double sead_t = 2.06;
     const double sead_leg_h = 45000.0 / 230.0 / 3600.0;
     sead.route = {{battery + Vec3{-45000.0, -5000.0, 0.0}, 4000.0, sead_t - sead_leg_h, "entry"}, {battery, 4000.0, sead_t, "target"},
@@ -440,10 +441,10 @@ SC_TEST("fx (bridge): a played raid's neighbours, guns and ARMs in the feed; the
     SC_EXPECT(bursts.size() <= arms.size());
     for (const fx::Event& a : arms) {
         bool carrier = false;
-        for (const RaidAircraft& c : raid.m.aircraft) carrier = carrier || (c.target_id == a.source && c.arms > 0);
+        for (const RaidAircraft& c : raid.m.aircraft) carrier = carrier || (c.target_id == a.source && c.arms > 0 && c.arm_weapon == a.weapon);
         SC_EXPECT(carrier);
         SC_EXPECT((a.aim - antenna).Length() < 1e-6 && a.end_t_s > a.t_s && a.world_id == r.TargetWorldId(a.source));
-        SC_EXPECT(a.weapon == "agm78b_class_standard_arm");  // the F-4G's in a war of 1985 (afmag_1989_slam, agm78_refs)
+        SC_EXPECT(a.weapon == "agm78b_class_standard_arm" || a.weapon == "agm88a_class_harm");
     }
     std::size_t matched = 0;
     for (const fx::Event& b : bursts) {

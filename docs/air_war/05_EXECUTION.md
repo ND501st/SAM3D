@@ -95,12 +95,12 @@ Stepped after every `ScenarioRunner::Step`, from the runner's public state only:
   climb about 1.8 km before the planned toss point, the aim a third farther than the throw (docs/fx/README.md 7); left
   until the toss points are set from the throw, the planner's data unchanged;
 - **ARMs** (A11, 20 Oct 2026): with the EM layer a SEAD or hunter aircraft with a warning receiver carries EM ARMs, the
-  target's `"arms"` written by the generator (its type's `arm_em`, or by the war's year its `arm_em_by_year`, `data/air_war/faction_*.json`: the F-4G's AGM-78B Standard ARM class in a war before 1987, its HARM class after,
-  the F-4E's Shrike class, the MiG-25BM's Kh-58 class; default the HARM class with `arm_memory`, else the Shrike class),
+  target's `"arms"` written by the generator (its type's `arm_em`, or by the war's year its `arm_em_by_year`, `data/air_war/faction_*.json`: the F-4G's [phased transition from AGM-78B to AGM-88A](../campaign/36_RADAR_SIGNALS.md) begins in 1985,
+  the F-4E's Shrike class, the MiG-25BM's per-flight Kh-58 head from `arm_seeker_fits`; default the HARM class with `arm_memory`, else the Shrike class),
   aimed where the enemy's intelligence has the battery, within the type's `arm_range_km`. The runner fires and flies
   them (`docs/EM_ARCHITECTURE.md` §35); the bridge reads their ends from `ScenarioRunner::ArmResults`: one on our vehicle
   kills the radar and puts the vehicle out of action, one on a dummy destroys it, a miss counts the radar suppressed.
-  For an aircraft without (no EM layer, no warning receiver) the gameplay model stays: in ARM range while our search or
+  Where the EM simulation is off, the bridge checks available receiver and missile coverage. Within range while a compatible search or
   tracking transmitter radiates it fires (one per 10 s); the ARM flies at `scenario.arm_speed_mps`; it hits by
   `scenario.arm_pk` if the radar radiates when it arrives, or radiated within `scenario.arm_memory_s` and the seeker has
   memory; otherwise it is logged as lost ("the radar went silent");

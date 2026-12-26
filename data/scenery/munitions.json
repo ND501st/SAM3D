@@ -508,6 +508,7 @@
     {"id": "bk27", "name": "Mauser BK-27 27 mm", "kind": "gun", "calibre_mm": 27, "muzzle_mps": 1025, "rate_rpm": 1700, "barrels": 1, "tracer_s": 3.0, "tracer_colour": "tracer_red", "burst": "contact", "source": "sam3d assumption: the BK-27's rate and velocity as commonly published (no registered source read); the tracer: estimate", "confidence": "estimate"}
   ],
   "weapons": {
+    "kh22m": "kh22m", "tlam_c": "bgm109c", "agm86c": "agm86c",
     "mk82": "mk82", "mk82r": "mk82r", "mk84": "mk84", "uk1000": "uk1000", "rockeye": "rockeye", "cbu87": "cbu87", "bl755": "bl755",
     "jp233": "jp233", "durandal": "durandal", "gbu10": "gbu10", "gbu12": "gbu12", "gbu15": "gbu15", "agm65b": "agm65b", "agm65d": "agm65d",
     "hydra70": "hydra70", "tow": "tow", "gau8": "gau8", "fab250": "fab250", "fab500": "fab500", "fab500sh": "fab500sh", "ofab250": "ofab250",
@@ -524,7 +525,8 @@
     "missile_9m33": "9m33m2", "missile_arm": "agm88a", "kh22m": "kh22m", "tlam_c": "bgm109c", "agm86c": "agm86c"
   },
   "aliases": {
-    "9m33": "9m33m2", "agm45_class_shrike": "agm45", "agm88a_class_harm": "agm88a", "agm78b_class_standard_arm": "agm78b", "kh58_class": "kh58",
+    "9m33": "9m33m2", "agm45_class_shrike": "agm45", "agm45_class_7": "agm45", "agm45_class_ef": "agm45", "agm45_class_g": "agm45", "agm45_class_i": "agm45", "agm88a_class_harm": "agm88a", "agm78b_class_standard_arm": "agm78b",
+    "agm88a_class_legacy": "agm88a", "kh58_class": "kh58", "kh58_class_low": "kh58", "kh58_class_high": "kh58",
     "gsh6_30": "gsh30", "gau8_air": "gau8"
   }
 }

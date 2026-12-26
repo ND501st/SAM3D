@@ -54,6 +54,18 @@ struct Flight {
     Vec3 aim_pos;             // where the weapons are aimed (the believed position)
     int officer = -1;         // a staff officer flying in it (the lead aircraft)
     int arms = 0;             // ARMs carried by the flight
+    std::string arm_fit; // preferred fit for a brief, also the fallback for old saves
+    std::string arm_report,arm_secondary;
+    std::vector<std::vector<std::string>> arm_load; // one-based aircraft, zero-based station
+    bool arms_returned=false;
+    void AssignArms(const AircraftType& type,int year) {
+        arm_load.clear();arm_report.clear();arm_secondary.clear();arms_returned=false;
+        arm_fit=type.ArmEm(year,callsign);
+        arms=arm_fit.empty()?0:type.arms*count;
+    }
+    const std::string& ArmFit(const AircraftType& type,int year) const {
+        return arm_fit.empty()?type.ArmEm(year,callsign):arm_fit;
+    }
     // Its weapons and how it puts them on the target (the planner's weaponeering, docs/air_war/10_WEAPONS.md); no
     // weapon: the flight strikes by its type's strike_power (Delivery::Count: no attack profile).
     std::string weapon;
@@ -102,6 +114,7 @@ struct Flight {
     // one-based and never renumbered after casualties or changes of lead.
     struct GroundStores {
         int antiRadar=0,payload=0;
+        unsigned spent=0;
         bool approaching=false;
         Vec3 releasePoint{};
         double aimError=0.;
@@ -122,7 +135,16 @@ struct Flight {
     };
     std::vector<GroundStores> racks;
     int AssignedArms(int slot) const {
+        if (!arm_load.empty()) return slot>0 && static_cast<std::size_t>(slot)<arm_load.size() ?
+            static_cast<int>(arm_load[slot].size()):0;
         return slot>0 && slot<=count ? arms/count+(slot<=arms%count?1:0) : 0;
+    }
+    const std::string& Round(int slot,int station,const std::string& fallback) const {
+        return arm_load.empty()?fallback:arm_load[slot][station];
+    }
+    bool Aboard(int slot,int station) const {
+        return station>=0 && station<AssignedArms(slot) && station<32 &&
+            (racks.empty() || !(racks[slot].spent & (1u<<station)));
     }
     void IssueStores() {
         racks.assign(static_cast<std::size_t>(std::max(0,count))+1,{});
@@ -153,17 +175,26 @@ struct Flight {
         if (objective || released || aim_key.empty()) return true;
         return directThreat && racks[slot].antiRadar>1;
     }
-    bool SpendArm(int slot,bool defensive=false) {
+    bool SpendArm(int slot,bool defensive=false,int station=-1) {
         if (defensive) {
             if (!DefensiveArm(slot)) return false;
         } else if (racks.empty() || !OnTask(slot) || racks[slot].antiRadar<=0) return false;
+        if (station<0) {
+            station=0;
+            while (station<AssignedArms(slot) && !Aboard(slot,station)) ++station;
+        }
+        if (!Aboard(slot,station)) return false;
+        racks[slot].spent|=1u<<station;
         --racks[slot].antiRadar;
         return true;
     }
     std::string GroundManifest(int slot,const std::string& arm) const {
         if (racks.empty() || slot<=0 || slot>count) return {};
         std::string text;
-        if (AssignedArms(slot)) text=(arm.empty()?"ARM":arm)+" × "+std::to_string(racks[slot].antiRadar);
+        if (!arm_load.empty()) {
+            for (int i=0;i<AssignedArms(slot);++i)
+                text+=(text.empty()?"":" · ")+arm_load[slot][i]+" × "+(Aboard(slot,i)?"1":"0");
+        } else if (AssignedArms(slot)) text=(arm.empty()?"ARM":arm)+" × "+std::to_string(racks[slot].antiRadar);
         if (weapons>0) text+=(text.empty()?"":" · ")+(weapon.empty()?"Payload":weapon)+" × "+std::to_string(racks[slot].payload);
         return text;
     }
@@ -448,6 +479,9 @@ struct PackageOutcome {
     std::vector<std::string> decoys_hit;
     int vehicle_hits=0, vehicle_passes=0;  // separate from theatre-object damage
     bool hit_nothing = false;                             // the aim point was empty (stale or a ghost)
+    // Exact component casualties returned by a played raid, including non-radars.
+    std::vector<std::string> equipment_disabled;
+    std::vector<std::string> equipment_minor, equipment_heavy;
     std::vector<std::string> radars_killed;
     std::vector<std::string> radars_suppressed;           // switched off under ARM attack
     std::vector<std::pair<std::string, double>> emissions;  // truth object id -> seconds it radiated during the raid
@@ -471,6 +505,8 @@ struct PackageOutcome {
     std::vector<std::string> missiles_downed;             // the enemy's cruise missiles shot down: by which defence, one each
     std::vector<std::pair<std::string, int>> missiles_by;  // (a played mission) rounds our other defences spent: the neighbours
     int arms_fired = 0;
+    struct ArmUse {int flight,slot,station;std::string weapon;};
+    std::vector<ArmUse> arm_use;
     // The air battle (roadmap B8, air_fight.hpp): our fighters that met it, one entry per our fighter it shot down (the
     // regiment's id), and the fights it had with them.
     std::vector<std::string> our_fighters_lost;
@@ -646,11 +682,30 @@ struct ObjectState {
     Vec3 works_at;
     double cover = 0., screen = 0.;
     FireUnit equipment;
+    SiteRepair site_work{};
+    double assessed_function=1.;
     double travelling_until_h=0.; // continuous local road movement
     bool InWorks() const { return march==0 && (cover>0. || screen>0.) && (pos-works_at).HorizontalLength()<=15.; }
     double SeenShare() const { return InWorks() ? 1.-screen : 1.; }
     double LossShare() const { return InWorks() ? 1.-cover : 1.; }
 };
+
+// Sim-only border sites keep the previous twelve-round budget. Role counts
+// are game complements. They have no depot or combat service outside the map.
+inline ObjectState BorderStation(const AirWarData::OuterSite& station,bool nato) {
+    ObjectState site;
+    site.id=station.id;site.pos=station.pos;site.missiles=station.battery?12:-1;
+    if (station.field) return site;
+    command::OobUnit manifest;
+    if (!station.battery) {
+        manifest.equipment={{nato?"tps43":"p18",1},{"diesel_generator",1}};
+        site.equipment.Muster(manifest,site.id,"outer_watch",-1);
+    } else if (nato) {
+        manifest.equipment={{"hawk_search",1},{"hawk_director",1},{"hawk_launcher",4},{"diesel_generator",1}};
+        site.equipment.Muster(manifest,site.id,"ihawk",site.missiles);
+    } else site.equipment.Scenario(site.id,"kub",site.missiles,1);
+    return site;
+}
 
 // How the player's battery behaves between and during fights: the commander's choices the enemy reacts to.
 // What the enemy's support squadrons keep up (docs/air_war/11_SUPPORT.md).

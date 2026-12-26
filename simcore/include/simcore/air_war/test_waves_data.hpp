@@ -234,6 +234,9 @@ private:
             out.weapon_kinds.push_back(std::move(k));
         }
         for (const WeaponDef& w : out.weapons.weapons) {
+            // A cruise missile is itself a wave target. Its terminal effect
+            // has no aircraft release geometry or scatter entry.
+            if (w.kind=="cruise") continue;
             if (out.Kind(w.kind) == nullptr) return Fail("weapon_kinds", "no entry for the weapons' kind '" + w.kind + "' (" + w.id + ")");
         }
         return true;

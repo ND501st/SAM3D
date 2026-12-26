@@ -82,10 +82,40 @@ inline int MoveGoods(int& src, int& dst, int count) {
     return amount;
 }
 
+// Absolute, non-replenishing inventory. A dispatch permanently retires the
+// issued items even if a load is later cancelled, captured or destroyed.
+struct BatteryBin {
+    int opening=0,left=0,issued=0,lost=0;
+};
+using BatteryBins=std::map<std::string,BatteryBin>;
 class RearServices {
     friend class CampaignFlights;
 public:
     bool On() const { return !nodes_.empty(); }
+    bool LimitedSpares() const {return !reserve_.empty();}
+    const std::map<std::size_t,BatteryBins>& BatteryStores() const {return reserve_;}
+    int Spares(std::size_t depot,const std::string& item) const {
+        const auto store=reserve_.find(depot);
+        if (store==reserve_.end()) return 0;
+        const auto bin=store->second.find(item);
+        return bin==store->second.end()?0:bin->second.left;
+    }
+    int Remaining(const std::string& item) const {
+        int count=0;
+        for (const auto& store:reserve_) count+=Spares(store.first,item);
+        return count;
+    }
+    bool CanIssue(std::size_t depot,const BatteryStock& manifest) const {
+        for (const auto& row:manifest)
+            if (row.second<=0 || Spares(depot,row.first)<row.second) return false;
+        return true;
+    }
+    bool IssueUnit(std::size_t depot,const std::string& key,int fuel,const std::vector<ObjectState>& truth) {
+        if (key.rfind("unit_",0)!=0 || Spares(depot,key)<1 || !Open(depot,truth) ||
+            !PayTransfer(depot,fuel)) return false;
+        DebitReserve(depot,{{key,1}});
+        return true;
+    }
     const FreightAccount& Account() const { return book_; }
     const std::vector<Airframe>& Fleet() const { return fleet_; }
     const Depot& Node(std::size_t i) const { return nodes_[i]; }
@@ -235,22 +265,35 @@ public:
         return true;
     }
 
+    bool PayTransfer(std::size_t i,int litres) {
+        if (i>=nodes_.size() || nodes_[i].def<0 || litres<=0 || nodes_[i].stock[DieselL]<litres) return false;
+        return MoveGoods(nodes_[i].stock[DieselL],book_.used[DieselL],litres)==litres;
+    }
     // Materials travelling with an engineer team are neither warehouse stock
     // nor consumed until unloading. Diesel is spent on dispatch.
-    bool LoadWorks(std::size_t i, int lots, int litres, const std::vector<ObjectState>& truth) {
-        if (!Open(i,truth) || nodes_[i].stock[Stores] < lots || nodes_[i].stock[DieselL] < litres) return false;
-        MoveGoods(nodes_[i].stock[Stores],works_load_,lots);
+    bool CanSupplyWorks(std::size_t i,int lots,int litres,const std::vector<ObjectState>& truth,Goods goods) const {
+        return i<nodes_.size() && nodes_[i].def>=0 && Open(i,truth) && lots>0 && litres>=0 &&
+            (goods==Stores || goods==Parts) && nodes_[i].stock[goods]>=lots && nodes_[i].stock[DieselL]>=litres;
+    }
+    bool LoadWorks(std::size_t i, int lots, int litres, const std::vector<ObjectState>& truth,Goods goods=Stores,
+                   const BatteryStock& manifest={}) {
+        if (!CanSupplyWorks(i,lots,litres,truth,goods) || !CanIssue(i,manifest)) return false;
+        if (!manifest.empty()) DebitReserve(i,manifest);
+        MoveGoods(nodes_[i].stock[goods],works_load_[goods],lots);
         MoveGoods(nodes_[i].stock[DieselL],book_.used[DieselL],litres);
         return true;
     }
-    void UnloadWorks(int lots, bool lost) {
-        MoveGoods(works_load_,lost ? book_.lost[Stores] : book_.used[Stores],lots);
-        if (!lost) book_.delivered[Stores] += lots;
+    void UnloadWorks(int lots, bool lost,Goods goods=Stores) {
+        const int moved=MoveGoods(works_load_[goods],lost ? book_.lost[goods] : book_.used[goods],lots);
+        if (!lost) book_.delivered[goods] += moved;
     }
-    int WorksLoad() const { return works_load_; }
+    int WorksLoad(Goods goods=Stores) const { return works_load_[goods]; }
     bool Balanced() const {
-        Freight sum{};
-        sum[Stores] = works_load_;
+        for (const auto& store:reserve_) for (const auto& row:store.second) {
+            const auto& bin=row.second;
+            if (bin.left<0 || bin.issued<0 || bin.lost<0 || bin.left+bin.issued+bin.lost!=bin.opening) return false;
+        }
+        Freight sum=works_load_;
         Freight reserved{}, carried{};
         for (std::size_t i = 0; i < nodes_.size(); ++i) {
             const auto& n = nodes_[i];
@@ -282,6 +325,8 @@ public:
             const auto& s = th.stores[k];
             const auto i = static_cast<std::size_t>(th.IndexOf(s.object));
             Depot& n = nodes_[i];
+            if (d.finite_battery_stock) for (const auto& row:s.battery_stock)
+                reserve_[i][row.first]={row.second,row.second,0,0};
             n.def = static_cast<int>(k);
             n.active = s.establish_h == 0;
             n.command = th.IndexOf(s.command);
@@ -393,6 +438,12 @@ public:
             if (drop <= 0.0) continue;
             const bool moving = ob.supply_line >= 0;
             const double loss = moving || truth[i].overrun ? fraction : fraction * (1.0 - 0.8 * ob.hardness);
+            const auto reserve=reserve_.find(i);
+            if (reserve!=reserve_.end()) for (auto& row:reserve->second) {
+                auto& bin=row.second;
+                const int writtenOff=fn<=0.?bin.left:static_cast<int>(std::round(bin.left*loss));
+                MoveGoods(bin.left,bin.lost,writtenOff);
+            }
             for (int g = 0; g < GoodsCount; ++g) {
                 const int amount = MoveGoods(n.stock[g], book_.lost[g], static_cast<int>(std::round(n.stock[g] * loss)));
                 if (moving) nodes_[to_[static_cast<std::size_t>(ob.supply_line)]].incoming[g] -= amount;
@@ -534,17 +585,34 @@ public:
                     }
                     continue;
                 }
+                // The last working generator carries the load. Redundant sets
+                // alternate on the same site bus. Account for consumption once.
+                const bool plant=d.adaptive_defence && st.equipment.Count("power")>0 && s.capacity[DieselL]>0;
+                if (plant) {
+                    const bool running=st.equipment.Supplied("power") && !st.march && st.travelling_until_h<=hour_;
+                    const int cost=st.equipment.watch.mode==WatchOrder::Routine?12:8;
+                    const bool fed=!running || n.stock[DieselL]>=cost;
+                    if (running && fed) MoveGoods(n.stock[DieselL],book_.used[DieselL],cost);
+                    if (events && fed!=st.equipment.generator_fed) events->push_back(ob.name+
+                        (fed?" · generator supply restored":" · generator stopped, diesel unavailable"));
+                    st.equipment.generator_fed=fed;
+                }
                 if (ob.defence.missiles > 0) {
                     const int family = GoodsIndex(ob.defence.system);
-                    if (family >= Osa && st.function > 0.3 && !st.overrun && st.missiles >= 0) {
-                        book_.used[family] += MoveGoods(n.stock[family], st.missiles, ob.defence.missiles - st.missiles);
+                    if (family >= Osa && st.function > 0.3 && !st.overrun && !st.march && st.travelling_until_h<=hour_ && st.missiles >= 0) {
+                        book_.used[family] += MoveGoods(n.stock[family], st.missiles, st.equipment.ReloadRoom(ob.defence.missiles - st.missiles));
                         st.equipment.Reconcile(st.missiles);
                     }
                     const double movement = last_pos_.count(i) ? Dist2d(st.pos, last_pos_.at(i)) : 0.0;
                     last_pos_[i] = st.pos;
-                    const int use_l = 12 + static_cast<int>(std::ceil(movement * 0.004));
+                    const int use_l = (plant?0:12) + static_cast<int>(std::ceil(movement * 0.004));
                     MoveGoods(n.stock[DieselL], book_.used[DieselL], use_l);
                     st.supply = std::min(1.0, n.stock[DieselL] / 600.0);
+                } else if (plant && ob.kind==ObjectKind::EwRadar) {
+                    const double distance=last_pos_.count(i)?Dist2d(st.pos,last_pos_.at(i)):0.;
+                    last_pos_[i]=st.pos;
+                    MoveGoods(n.stock[DieselL],book_.used[DieselL],static_cast<int>(std::ceil(.004*distance)));
+                    st.supply=std::min(1.,n.stock[DieselL]/600.);
                 } else if (ob.kind == ObjectKind::Troops) {
                     const double moved = Dist2d(st.pos, last_pos_.count(i) ? last_pos_.at(i) : st.pos);
                     last_pos_[i] = st.pos;
@@ -633,6 +701,13 @@ public:
     }
 
 private:
+    std::map<std::size_t,BatteryBins> reserve_;
+    void DebitReserve(std::size_t depot,const BatteryStock& manifest) {
+        for (const auto& row:manifest) {
+            auto& b=reserve_.at(depot).at(row.first);
+            MoveGoods(b.left,b.issued,row.second);
+        }
+    }
     const StoreDef& Definition(const AirWarData& d, std::size_t i) const {
         return d.theatre.stores[static_cast<std::size_t>(nodes_[i].def)];
     }
@@ -851,7 +926,7 @@ private:
         return true;
     }
 
-    int works_load_ = 0;
+    Freight works_load_{};
     FreightAccount book_;
     std::vector<Depot> nodes_;
     std::vector<std::size_t> from_, to_, fields_;

@@ -19,6 +19,7 @@ Status belongs in `docs/HANDOFF.md` and `docs/DEVELOPMENT_ROADMAP.md`, rules for
 | [play-art.md](play-art.md) | Check local imports and compiled crew variants in the running checkout |
 | [fleet-geometry-review.md](fleet-geometry-review.md) | Check likeness separately from load, shading and motion |
 | [field-ground.md](field-ground.md) | Check crew and kit against rendered ground on a slope during an actual halt |
+| [flight-weapon-handoff.md](flight-weapon-handoff.md) | Preserve the flight equipment decision across replay, played raids and recorder checks |
 | [campaign-stock-replay.md](campaign-stock-replay.md) | Record depot withdrawals once, at the campaign boundary, and replay with the saved theatre |
 | [air-picture-motion.md](air-picture-motion.md) | Keep the velocity baseline independent of the latest display fix when merging several sensors |
 | [clutter-ring-lighting.md](clutter-ring-lighting.md) | Measure the indirect lighting cost of transient grass and reeds |

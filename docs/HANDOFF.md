@@ -1,5 +1,39 @@
 # SAM3D — Handoff for the next AI model
 
+## Damaged battery assignments
+
+[Finite air defence stores](campaign/41_BATTERY_SPARES.md) lists opening balances and explains how repairs and replacements draw them down. Preserve the separate depot balance and the save flag when changing freight production or replay.
+
+[Battery recovery](campaign/40_BATTERY_RECOVERY.md) covers mobile warning detachments, reserve mounts and replacement journeys. Preserve equipment IDs across transfers. A recorded component’s current parent is its state row’s host, which can change during the campaign. The original name row stays fixed.
+
+## Equipment failures and changes in radar duty
+
+See [Battery equipment](campaign/38_BATTERY_FUNCTIONS.md) and [Defence watch](campaign/39_DEFENCE_WATCH.md). The campaign counts reports of equipment casualties and records orders on receipt. Preserve the shared equipment roster, the original watch epoch and the distinction between an interrupted search and equipment loss when connecting a new mission or viewer.
+
+## Individual ARM stores and seven-day review
+
+See [ARM stores](campaign/37_ARM_STORES.md) and [handoff notes](agents/notes/flight-weapon-handoff.md). Preserve the per-member station list in campaign and played missions. Flight.arm_fit is the briefing preference. The inventory settles once after the complete outcome. Campaign Review reads the individual issue, release events and freight ledger. The week packer carries the active load across day boundaries. Use the existing week builder with an optional named week folder to preserve earlier recordings.
+
+## Shrike -7 and Standard ARM research
+
+See [briefing](campaign/36_RADAR_SIGNALS.md#choosing-a-head-at-briefing) and [Standard ARM evidence](research/AGM_78_SEEKER_HISTORY.md). Keep the optional store indication isolated from ordinary warning reactions. The -7 is issued from the reported family. The -8 is absent. The campaign and played session use the carried ID through expenditure. The compatibility regression covers 11 combinations across 19 signals. The Standard ARM table remains a game estimate.
+
+## Briefed seeker fits and surface damage
+
+See [briefing](campaign/36_RADAR_SIGNALS.md#choosing-a-head-at-briefing) and [strike damage](campaign/35_SITE_IMPACTS.md). Use the reported radar family at planning time. Never resolve a new fit from current truth during a raid. Keep terminal-only cruise profiles out of the aircraft delivery table. Played gun and rocket releases now wait for their arrival before resolving. Test `ground signals`, `site impacts`, `weapons:`, `opportunity (bridge)`, `fx (bridge)`, `munitions:`, the flight line support action save and helper coverage. Review files generated before these changes retain their old events.
+
+## Receiver agreement and seeker allocation · 26 December 2026
+
+See [signal classification and scenario choices](campaign/36_RADAR_SIGNALS.md#interpreting-a-shared-signal). Preserve the distinction between an unrecognised signal and a conflicting identification. The classifier uses measured cues and returns an ambiguous radar on ties within a side. The F-4G has a documented game estimate for HARM coverage including P-15 and P-19 with the former coverage retained for comparison. The MiG-25BM receives one fixed Kh-58 fit per flight. Use `ground signals`, `em guidance:` and `em arm:` for the classification, warning and data checks. Rebuild played binaries from the same headers and data.
+
+## Ground emitters and AGM-88A · 26 December 2026
+
+See [radar signals and Wild Weasel loads](campaign/36_RADAR_SIGNALS.md). The campaign and played neighbours share signal profiles. Inspect RWR details and per-aircraft stores in fresh recordings. The F-4G transition begins in 1985. Use the flight's assigned fit through resolution and handoff. The generic aircraft/year lookup gives the standard issue only.
+
+## Air defence strike damage · 26 December 2026
+
+See [site impacts](campaign/35_SITE_IMPACTS.md) for component aim points, blast checks, played outcomes and review events. Weapon profiles are unchanged. Campaign site repairs require a delivered shipment. Minor damage takes 48 hours after delivery, moderate damage takes 336 hours and heavy damage is permanent. Use new recordings to assess the balance change.
+
 ## Main integration · 26 December 2026
 
 Start with the [project index](../README.md#start-here). Use the same revision for

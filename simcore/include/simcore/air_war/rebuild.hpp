@@ -1,11 +1,8 @@
 #pragma once
 
-// Rebuilding what was wrecked (roadmap 13.5, first form; docs/campaign/02_WHAT_WE_DEFEND.md §3): a wrecked structure is
-// not mended where it lies by its own people. It waits for one of the division's few engineer teams, which takes its
-// materials from a materials depot still standing and drives to the site, and then works for the object's repair_h; a
-// raid that lands on the site while the team is there takes the team with it for a while. The units (batteries, radars,
-// guns, troops, their posts) still come back as replacements (AirCampaign::Repair). Under rebuild.mode 1; the
-// order the sites are taken in and every figure are game values (tuning rebuild.*).
+// AirCampaign uses Service for component and installation repairs. A convoy
+// draws real stock and diesel. Site crews start work when the load arrives.
+// Step remains the standalone construction exercise for legacy fixtures.
 
 #include <algorithm>
 #include "simcore/air_war/unit_moves.hpp"
@@ -58,8 +55,44 @@ inline int RebuildPriority(ObjectKind k) {
     }
 }
 
+struct BatteryLoad {
+    BatteryStock stock;
+    std::map<std::string,RepairGrade> jobs;
+    bool Covers(const std::string& id,RepairGrade grade) const {
+        if (stock.empty()) return true; // ordinary construction and legacy loads
+        const auto found=jobs.find(id);
+        return found!=jobs.end() && found->second==grade;
+    }
+    static int FieldKits(const FireUnit& gear) {
+        return (gear.Supplied("workshop")?0:1)+(gear.Supplied("spares")?0:1);
+    }
+    static BatteryLoad Pack(const ObjectState& target,int extra,std::size_t depot,const RearServices& rear) {
+        BatteryLoad load;
+        const int available=std::min(rear.Spares(depot,"lots"),rear.Node(depot).stock[Parts]);
+        int count=extra;
+        const auto include=[&](const std::string& id,const std::string& model,const SiteRepair& work) {
+            if (!work.Waiting() || count+work.Lots()>available) return;
+            if (BatteryModule(model)) {
+                const auto it=load.stock.find(model);
+                if (rear.Spares(depot,model)<=(it==load.stock.end()?0:it->second)) return;
+                ++load.stock[model];
+            }
+            count+=work.Lots();
+            load.jobs.emplace(id,work.grade);
+        };
+        // A missing component must not hold up unrelated jobs on the same site.
+        if (target.equipment.Detailed()) for (const auto& part:target.equipment.parts)
+            if (part.disabled && !part.vacant) include(part.id,part.model,part.repair);
+        include(target.id,"",target.site_work);
+        if (!load.jobs.empty()) load.stock["lots"]=count;
+        return load;
+    }
+};
+
 struct RebuildTeam {
+    BatteryLoad battery;
     UnitMove haul;
+    Goods goods=Stores;
     int cargo = 0;
     bool delivered = false;
     int materials = -1; // depot of the load in transit
@@ -73,7 +106,7 @@ struct RebuildTeam {
 };
 
 struct RebuildNews {
-    enum class Kind { Sent, Opened, TeamLost };
+    enum class Kind { Sent, Opened, TeamLost, Dispatched, Delivered, Serviced };
     Kind kind = Kind::Sent;
     int object = -1;
     double hours = 0.0;  // Sent: till it opens
@@ -87,12 +120,168 @@ public:
         if (index >= teams_.size()) return false;
         auto& team = teams_[index];
         if (team.site != site || team.delivered || team.cargo <= 0) return false;
-        rear.UnloadWorks(team.cargo,true);
+        rear.UnloadWorks(team.cargo,true,team.goods);
         team.cargo = 0;
         team.site = -1;
         team.placed = false;
         team.free_h = now_h + tune.Get("rebuild.team_lost_h");
         return true;
+    }
+
+    static bool Site(const TheatreObject& o) {
+        return !o.decoy && (NeedsEngineers(o.kind) || IsAirDefence(o.kind) || o.kind==ObjectKind::EwRadar ||
+            o.kind==ObjectKind::CommandPost || o.kind==ObjectKind::Headquarters || o.kind==ObjectKind::Government);
+    }
+
+    // An outage caused by lost channels is not a separate building casualty.
+    // Divide out the surviving roster before grading any aggregate damage.
+    static double Capacity(const FireUnit& eq) {
+        return eq.Capacity();
+    }
+    static void Assess(ObjectState& st) {
+        const double capacity=Capacity(st.equipment);
+        if (capacity>0. && st.function+1.e-8<capacity*st.assessed_function) {
+            st.assessed_function=st.function/capacity;
+            st.site_work={st.assessed_function>=.75?RepairGrade::Minor:
+                          st.assessed_function>=.5?RepairGrade::Moderate:RepairGrade::Heavy,-1.};
+        }
+        if (st.equipment.Detailed()) for (auto& part:st.equipment.parts)
+            if (part.disabled && part.repair.grade==RepairGrade::None) part.DisableFor();
+    }
+
+    static int Needs(const ObjectState& st) {
+        int lots=st.site_work.Waiting()?st.site_work.Lots():0;
+        if (st.equipment.Detailed()) for (const auto& p:st.equipment.parts)
+            if (p.disabled && p.repair.Waiting()) lots+=p.repair.Lots();
+        return lots;
+    }
+
+    // Repair convoys use the existing engineer slots and the mission's HaulHit
+    // path. Local crews work after unloading, releasing the truck for other jobs.
+    void Service(double h,const std::vector<TheatreObject>& objects,std::vector<ObjectState>& truth,
+                 const TuningTable& tune,std::vector<RebuildNews>& news,RearServices& rear,
+                 const std::function<bool(UnitMove&)>& road={}) {
+        if (teams_.empty()) teams_.resize(static_cast<std::size_t>(std::max(0.,tune.Get("rebuild.teams"))));
+        for (std::size_t j=0;j<truth.size();++j) {
+            auto& st=truth[j];
+            if (!Site(objects[j]) || st.overrun || st.function>=1.) continue;
+            Assess(st);
+            bool changed=false;
+            if (st.site_work.Complete(h)) {
+                st.site_work={};
+                st.assessed_function=1.;
+                changed=true;
+            }
+            if (st.equipment.Detailed()) for (auto& part:st.equipment.parts) {
+                if (!part.disabled || !part.repair.Complete(h)) continue;
+                part.disabled=false;
+                part.repair={};
+                changed=true;
+            }
+            if (changed) {
+                st.function=Capacity(st.equipment)*st.assessed_function;
+                if (st.function>0.) st.wrecked_h=-1.;
+                st.equipment.SyncSections(st.function);
+                news.push_back({RebuildNews::Kind::Serviced,static_cast<int>(j),0.});
+            }
+        }
+        if (!rear.On()) return; // No stock ledger means no new repair deliveries.
+        for (auto& team:teams_) {
+            if (team.site<0) continue;
+            auto& st=truth[static_cast<std::size_t>(team.site)];
+            const bool cancelled=st.overrun || st.march==2 || Dist2d(st.pos,team.haul.to)>1. || !Needs(st);
+            if (!cancelled && h<team.start_h) continue;
+            rear.UnloadWorks(team.cargo,cancelled,team.goods);
+            if (!cancelled) {
+                const auto pay=[&](const std::string& id,SiteRepair& work) {
+                    if (!work.Waiting() || team.cargo<work.Lots() || !team.battery.Covers(id,work.grade)) return;
+                    team.cargo-=work.Lots();
+                    work.Deliver(team.start_h);
+                };
+                pay(st.id,st.site_work);
+                if (st.equipment.Detailed()) for (auto& part:st.equipment.parts) if (part.disabled) pay(part.id,part.repair);
+                news.push_back({RebuildNews::Kind::Delivered,team.site,0.});
+                team.placed=true;
+                team.at=team.haul.to;
+            } else team.placed=false;
+            team.delivered=!cancelled;
+            team.cargo=0;
+            team.site=-1;
+        }
+        for (auto& team:teams_) {
+            if (team.site>=0 || team.free_h>h) continue;
+            std::vector<std::size_t> jobs;
+            for (std::size_t j=0;j<truth.size();++j) {
+                const auto& st=truth[j];
+                if (st.function>=1. || st.overrun || st.march || st.travelling_until_h>h ||
+                    !Site(objects[j]) || !Needs(st)) continue;
+                if (std::none_of(teams_.begin(),teams_.end(),[j](const auto& t){return t.site==static_cast<int>(j);}))
+                    jobs.push_back(j);
+            }
+            std::stable_sort(jobs.begin(),jobs.end(),[&](auto x,auto y) {
+                return RebuildPriority(objects[x].kind)<RebuildPriority(objects[y].kind);
+            });
+            bool sent=false;
+            for (auto j:jobs) {
+                const auto& target=truth[j];
+                const auto goods=NeedsEngineers(objects[j].kind)?Stores:Parts;
+                // A missing support vehicle requires a field kit on the same
+                // dispatched load. The material is debited with the repair.
+                const int kits=BatteryLoad::FieldKits(target.equipment);
+                const bool limited=rear.LimitedSpares() &&
+                    (IsAirDefence(objects[j].kind) || objects[j].kind==ObjectKind::EwRadar);
+                const int full=Needs(target)+kits;
+                std::vector<std::size_t> depots;
+                for (std::size_t i=0;i<truth.size();++i) {
+                    const auto kind=objects[i].kind;
+                    if (i==j || (kind!=ObjectKind::Depot && kind!=ObjectKind::MaterialsDepot &&
+                        kind!=ObjectKind::Factory && kind!=ObjectKind::Port)) continue;
+                    if (limited && rear.Spares(i,"lots")<=kits) continue;
+                    if (rear.CanSupplyWorks(i,limited?kits+1:full,250,truth,goods)) depots.push_back(i);
+                }
+                std::stable_sort(depots.begin(),depots.end(),[&](auto x,auto y) {
+                    return Dist2d(truth[x].pos,target.pos)<Dist2d(truth[y].pos,target.pos);
+                });
+                for (auto i:depots) {
+                    BatteryLoad load;
+                    int lots=full;
+                    if (limited) {
+                        load=BatteryLoad::Pack(target,kits,i,rear);
+                        if (load.jobs.empty()) continue;
+                        lots=load.stock.at("lots");
+                    }
+                    UnitMove trip;
+                    trip.from=truth[i].pos;
+                    trip.to=target.pos;
+                    trip.AddPoint(trip.from);
+                    if (road && !road(trip)) continue;
+                    trip.AddPoint(trip.to);
+                    const double speed=std::max(.1,tune.Get("rebuild.road_mps"))*3600.;
+                    const double detour=tune.Get("rebuild.detour");
+                    // Time to assemble an external workshop or spares kit before dispatch.
+                    // All repairs still require the full load and normal on-site work time.
+                    const double prep=(target.equipment.Supplied("workshop")?0.:4.)+
+                                      (target.equipment.Supplied("spares")?0.:2.);
+                    trip.depart_h=h+prep+(team.placed?Dist2d(team.at,trip.from)*detour/speed:0.);
+                    const double distance=trip.on_roads?trip.arc.back():Dist2d(trip.from,trip.to)*detour;
+                    trip.arrive_h=trip.depart_h+std::max(1.,distance)/speed;
+                    if (!rear.LoadWorks(i,lots,250,truth,goods,load.stock)) continue;
+                    team.battery=std::move(load);
+                    team.haul=std::move(trip);
+                    team.cargo=lots;
+                    team.goods=goods;
+                    team.materials=static_cast<int>(i);
+                    team.delivered=false;
+                    team.site=static_cast<int>(j);
+                    team.start_h=team.done_h=team.haul.arrive_h;
+                    news.push_back({RebuildNews::Kind::Dispatched,team.site,team.start_h-h});
+                    sent=true;
+                    break;
+                }
+                if (sent) break;
+            }
+            if (!sent) break;
+        }
     }
 
     // The hour from `now_h`: work done opens its object (restored_function, a makeshift the field repair then
@@ -201,7 +390,7 @@ public:
         for (RebuildTeam& team : teams_) {
             if (team.site != object || tot_h < team.start_h) continue;
             team.site = -1;
-            if (team.cargo && rear) rear->UnloadWorks(team.cargo,true);
+            if (team.cargo && rear) rear->UnloadWorks(team.cargo,true,team.goods);
             team.cargo = 0;
             team.free_h = now_h + tune.Get("rebuild.team_lost_h");
             news.push_back({RebuildNews::Kind::TeamLost, object, 0.0});

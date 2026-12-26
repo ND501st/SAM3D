@@ -291,6 +291,7 @@ class FlightLine {
     }
     static void SupportPass(ScenarioRunner& r, Sortie& s, const Aircraft& a, bool rockets=false) {
         s.stores = 0.;
+        s.support_store=rockets?"s5":"fab250";
         if (!r.FxOn()) return;
         fx::Event ev;
         ev.kind = fx::EventKind::WeaponRelease;
@@ -302,7 +303,7 @@ class FlightLine {
         ev.source = s.Flight();
         ev.world_id = a.id;
         ev.number = 1;
-        ev.weapon = rockets ? "s5" : "fab250";
+        ev.weapon = s.support_store;
         ev.delivery = rockets ? "rockets" : "level";
         r.Fx().Push(ev);
         ev.kind = fx::EventKind::WeaponImpact;

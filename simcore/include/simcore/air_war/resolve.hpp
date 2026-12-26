@@ -28,7 +28,7 @@
 #include "simcore/air_war/hot_phase.hpp"
 #include "simcore/air_war/logistics.hpp"
 #include "simcore/air_war/opportunity.hpp"
-#include "simcore/air_war/planner.hpp"
+#include "simcore/air_war/site_impact.hpp"
 #include "simcore/air_war/state.hpp"
 #include "simcore/air_war/types.hpp"
 
@@ -59,6 +59,9 @@ struct ReviewObserver {
                           const Vec3&,const Vec3&,double,const std::string&) {}
     virtual void AirCasualty(const Package&,const LossRecord&) {}
     virtual void AirBreak(double,const std::string&,const Vec3&,const std::string&,bool) {}
+    virtual void EquipmentTransit(double,const std::string&,const FireEquipment&,const Vec3&,
+                                  const std::string&,const std::string&) {}
+    virtual void DefenceDecision(double,const std::string&,const Vec3&,const std::string&,const std::string&) {}
     virtual void AirDecision(double,const std::string&,const Vec3&,const std::string&,const std::string&) {}
     virtual void GroundBurst(double,const groundwar::VehicleFire&,const std::string&,const Vec3&) {}
     virtual void VehicleChanged(const groundwar::GroundWar&,const std::string&,double) {}
@@ -86,6 +89,8 @@ struct ReviewObserver {
     virtual void Weapons(const Package& p, std::size_t flight, const ObjectState& site, double h, int rounds, bool incoming,
                          const Vec3& aircraft, const std::string& weapon,std::size_t receiver=FireUnit::none) = 0;
     virtual void Wounded(const Package&, std::size_t, int, double, const Vec3&, const std::string&) {}
+    virtual void SiteImpact(const Package&,std::size_t,int,double,const Vec3&,int,const std::string&,
+                            const std::vector<std::string>&,bool,const std::string& = {},bool = false) {}
     virtual void DeliveryEvent(const Package&,std::size_t,int,double,const Vec3&,const std::string&,const std::string&) {}
     virtual void AirGround(const Package&, std::size_t, int, double, int, const Vec3&, const Vec3&) {}
     virtual void Intercept(const Package& p, const RearServices& rear, const ScrambleOffer& offer, const AbstractFightResult& fight, const Vec3& at, double h) = 0;
@@ -96,7 +101,7 @@ struct ReviewObserver {
 };
 
 struct ResolveContext {
-    std::function<bool(const ObjectState&,std::size_t,double)> emitting;
+    std::function<const em::EmitterDef*(const ObjectState&,std::size_t,double)> emission;
     bool continuous_surface=false;
     std::function<groundwar::VehicleFire(const Vec3&,double,bool,std::uint64_t)> defend_pass;
     std::function<std::string(const Vec3&,double,double,const std::string&,const std::string&,double,bool&)> ground_impact;
@@ -241,14 +246,14 @@ struct CampaignSeeker {
     em::EmWorld world;
     Vec3 origin,launch;
     std::string serial,source,target,weapon;
+    bool signal_present=true;
     int station=0;
     explicit CampaignSeeker(unsigned seed):world(GeoPoint{},nullptr,seed) {}
     bool Start(const WarningLibrary& lib,const Vec3& from,const Vec3& to,const std::string& model) {
         const auto spec=lib.arms.find(weapon);
         auto radar=lib.transmitters.find(model);
-        if (spec==lib.arms.end() || radar==lib.transmitters.end()) return false;
+        if (!lib.Covers(weapon,model)) return false;
         const auto& wave=radar->second.waveform;
-        if (wave.freq_hz<spec->second.freq_min_hz || wave.freq_hz>spec->second.freq_max_hz) return false;
         origin=to;launch=from;
         auto& scene=world.Scene();
         scene.lib.arms.push_back(spec->second);
@@ -264,9 +269,19 @@ struct CampaignSeeker {
         const int carrier=world.AddPlatform(plane);
         return em::LaunchArm(scene,carrier,0,{0.,0.,4.},wave.freq_hz,wave.prf_hz)!=0;
     }
-    em::ArmOutcome Advance(bool emitting,bool present,double h,ReviewObserver* review) {
+    em::ArmOutcome Advance(bool emitting,bool present,double h,ReviewObserver* review,const em::EmitterDef* current=nullptr) {
         auto& scene=world.Scene();
-        scene.emitters.front().radiating=emitting && present;
+        auto& tx=scene.emitters.front();
+        if (current && tx.def.id!=current->id) {
+            tx.def=*current;
+            tx.freq_hz=current->waveform.freq_hz;
+        }
+        tx.radiating=emitting && present;
+        if (signal_present!=tx.radiating) {
+            signal_present=tx.radiating;
+            if (review) review->AirDecision(h,source,launch,signal_present?"ARM emission resumed":"ARM emission ceased",
+                serial+" · "+target+" · "+weapon);
+        }
         scene.FindPlatform(station)->alive=present;
         const auto& arm=scene.arms.front();
         for (int i=0;i<20 && arm.outcome==em::ArmOutcome::Flying;++i) {
@@ -291,6 +306,9 @@ struct PendingImpact {
     std::size_t receiver = FireUnit::none;
     std::shared_ptr<CampaignSeeker> seeker{};
     int member = 0;
+    SiteAim assigned{};
+    Vec3 release{};
+    std::string arm_id{};
 };
 
 // Campaign averages in m/s, not a local missile guidance model.
@@ -536,7 +554,7 @@ public:
             Flight& fl = p.flights[fi];
             if (const auto* type = d.faction.Aircraft(fl.aircraft))
                 fl.slot_table = d.faction.FormationsFor(FormationClassOf(type->helicopter, fl.role));
-            fl.IssueStores();
+            if (fl.racks.empty() || !p.played) fl.IssueStores();
             run.arms_left[fi] = fl.AvailableArms();
             if (d.faction.Aircraft(fl.aircraft) == nullptr || fl.count <= 0) run.next_leg[fi] = fl.route.empty() ? 0 : fl.route.size() - 1;
         }
@@ -581,35 +599,63 @@ public:
                     run.out.last_target_impact_h = hit.time;
                     const auto current = fl.aim_pos;
                     fl.aim_pos = hit.aim;
-                    Deliver(p, fl, hit.flight, *a, hit.count, run.airmanship, run.out, hit.time, {}, hit.member, true);
+                    Deliver(p, fl, hit.flight, *a, hit.count, run.airmanship, run.out, hit.time, hit.release, hit.member, true, hit.assigned);
                     fl.aim_pos = current;
                 } else {
                     const auto j = static_cast<std::size_t>(hit.radar);
                     auto& st = (*c.truth)[j];
+                    const double before=st.function;
                     if (hit.seeker) {
                         if (hit.seeker.use_count()>1) hit.seeker=std::make_shared<CampaignSeeker>(*hit.seeker);
                         const bool present=st.function>.05 && hit.receiver<st.equipment.parts.size() &&
                             !st.equipment.parts[hit.receiver].disabled && Dist2d(st.equipment.Place(st.pos,hit.receiver),hit.aim)<=1.;
-                        const bool emitting=present && !st.march && st.travelling_until_h<=hit.time &&
-                            !(c.data->theatre.objects[j].player && c.posture && c.posture->fight_silent) &&
-                            (c.emitting?c.emitting(st,hit.receiver,hit.time):st.equipment.Watch(hit.receiver,hit.time*3600.,false));
-                        const auto outcome=hit.seeker->Advance(emitting,present,hit.time,c.review);
+                        const bool active=present && !st.march && !st.overrun && st.travelling_until_h<=hit.time &&
+                            !(c.data->theatre.objects[j].player && c.posture && c.posture->fight_silent);
+                        const auto* current=active && c.emission?c.emission(st,hit.receiver,hit.time):nullptr;
+                        const bool emitting=active && (c.emission?current!=nullptr:st.equipment.Watch(hit.receiver,hit.time*3600.,false));
+                        const auto outcome=hit.seeker->Advance(emitting,present,hit.time,c.review,current);
                         if (outcome==em::ArmOutcome::Flying) {
                             hit.time+=2./3600.;
                             run.impacts.push_back(std::move(hit));
                             continue;
                         }
-                        if (outcome!=em::ArmOutcome::Hit || !present) continue;
+                        if (before<=0. || st.march==2 || st.travelling_until_h>hit.time) continue;
+                        if (outcome==em::ArmOutcome::Hit && present) {
+                            const auto& terminal=hit.seeker->world.Scene();
+                            FireArms(fl,*a,c.data->theatre.objects[j],st,hit.count,run.out,run.suppressed[j],hit.receiver,true,
+                                SiteRepair::Blast(terminal.arms.front().miss_m,terminal.lib.arms.front().lethal_radius_m));
+                        }
+                        // The seeker scene contains just the nominated emitter.
+                        // Apply the same burst to its neighbours, even on a miss
+                        // of that emitter. Already disabled parts cannot die twice.
+                        const auto& scene=hit.seeker->world.Scene();
+                        const auto& arm=scene.arms.front();
+                        const double radius=scene.lib.arms.front().lethal_radius_m;
+                        const double dz=arm.burst_point.z-4.; // Start's platform height in the local scene
+                        if (arm.burst_s>=0. && std::abs(dz)<=radius) {
+                            const int working=st.equipment.Working();
+                            const auto at=hit.seeker->origin+arm.burst_point;
+                            const auto losses=SiteBurst(st.equipment,st.pos,at,std::sqrt(radius*radius-dz*dz),1.,
+                                [](double){return true;});
+                            if (!losses.empty()) {
+                                const double prior=st.function;
+                                st.function=st.equipment.AfterLoss(prior,working);
+                                if (prior>st.function) run.out.AddDamage(st.id,prior-st.function);
+                                if (prior>0. && st.function<=0.) run.out.destroyed.push_back(st.id);
+                                for (const auto& id:losses) run.out.notes.push_back(fl.callsign+" ARM burst disabled "+id);
+                            }
+                        }
+                        if (st.function>=before) continue;
+                    } else {
+                        if (st.function<=0. || st.march || Dist2d(st.equipment.Place(st.pos,hit.receiver),hit.aim)>1.) continue;
+                        if (hit.receiver!=FireUnit::none && (hit.receiver>=st.equipment.parts.size() || st.equipment.parts[hit.receiver].disabled)) continue;
+                        FireArms(fl,*a,c.data->theatre.objects[j],st,hit.count,run.out,run.suppressed[j],hit.receiver,false,RepairGrade::Moderate,hit.arm_id);
                     }
-                    if (st.function<=0. || (!hit.seeker && st.march) || Dist2d(st.equipment.Place(st.pos,hit.receiver),hit.aim)>1.) continue;
-                    if (hit.receiver!=FireUnit::none && (hit.receiver>=st.equipment.parts.size() || st.equipment.parts[hit.receiver].disabled)) continue;
-                    const double before = st.function;
-                    FireArms(fl, *a, c.data->theatre.objects[j], st, hit.count, run.out, run.suppressed[j],hit.receiver,static_cast<bool>(hit.seeker));
                     if (st.function <= 0.0) st.wrecked_h = hit.time;
                     st.equipment.SyncSections(st.function);
                     if (c.rear) c.rear->Damage(*c.data, *c.truth, hit.radar, hit.time);
                     if (c.review && st.function < before)
-                        c.review->Strike(p, hit.flight, st, hit.time, a->ArmEm(c.data->theatre.year), before);
+                        c.review->Strike(p, hit.flight, st, hit.time, hit.seeker?hit.seeker->weapon:hit.arm_id, before);
                 }
                 continue;
             }
@@ -876,7 +922,8 @@ private:
                 if (!st.equipment.Ready(st.missiles) || (c.rear && def.defence.missiles > 0 && st.supply <= 0.0)) continue;
                 if (def.defence.max_target_mps > 0.0 && a->cruise_mps > def.defence.max_target_mps) continue;  // too fast for it
                 double enter = 0.0, leave = 0.0;
-                double chord = ChordInCircle2d(p0, p1, st.pos, def.defence.radius_m, &enter, &leave);
+                const double effective_radius=st.equipment.LocalGuns()?std::min(9500.,def.defence.radius_m):def.defence.radius_m;
+                double chord = ChordInCircle2d(p0, p1, st.pos, effective_radius, &enter, &leave);
                 // Preserve the actual visible parts before adjacent legs are combined into a single engagement.
                 const bool watch = c.review && chord > 0.0 && alive > 0 && !(def.defence.radar && def.player && c.posture->fight_silent);
                 if (watch) {
@@ -919,7 +966,7 @@ private:
                 double along = 0.0;
                 SegmentDistance2d(st.pos, p0, p1, &along);
                 const double when_h = r0.t_h + (piece.a + along * (piece.b - piece.a)) * (r1.t_h - r0.t_h);
-                const bool radar = def.defence.radar;
+                const bool radar = def.defence.radar && !st.equipment.LocalGuns();
                 const bool emcon = def.player ? c.posture->fight_silent : false;
                 if (st.travelling_until_h>when_h) continue;
                 auto& eq=st.equipment;
@@ -941,10 +988,12 @@ private:
                 auto emitter=rx;
                 if (radar && !emcon && eq.Detailed() && orders.empty()) {
                     for (std::size_t k=0;k<eq.parts.size();++k) {
-                        if (eq.parts[k].role=="search" && !eq.parts[k].disabled) {emitter=k;break;}
+                        if (eq.parts[k].role=="search" && eq.Watch(k,when_h*3600.,false)) {emitter=k;break;}
                     }
                     if (emitter==FireUnit::none) continue;
                 }
+                if (radar && !emcon && emitter!=FireUnit::none && eq.watch.mode!=WatchOrder::Routine &&
+                    !eq.Watch(emitter,when_h*3600.,true)) continue;
                 const auto origin=eq.Place(st.pos,emitter);
                 const auto& source=emitter==FireUnit::none?def.id:eq.parts[emitter].id;
                 // A radar defence radiates while it engages (not under EMCON): ELINT hears it; SEAD fires at it.
@@ -953,25 +1002,32 @@ private:
                     if (arms_left > 0 && (fl.role == FlightRole::Sead || fl.role == FlightRole::Hunter)) {
                         const double dist = arm_dist >= 0.0 ? arm_dist : SegmentDistance2d(st.pos, p0, p1);
                         const double separation=eq.Detailed()?SegmentDistance2d(origin,p0,p1):dist;
-                        double minimum=0.;
-                        const double reach=d.ArmReach(*a,.5*(r0.agl_m+r1.agl_m),&minimum);
-                        if (separation>=minimum && separation<=reach) {
-                            int shots=0;
-                            for (int slot=1;slot<=fl.count && shots<2;++slot)
-                                if (fl.CanSuppress(slot,fl.aim_key==st.id,true) && fl.SpendArm(slot)) ++shots;
-                            arms_left=fl.AvailableArms();
-                            if (shots) {
-                                out.arms_fired += shots;
+                        const auto signal=emitter!=FireUnit::none?GroundSignal(eq.parts[emitter].model,rx!=FireUnit::none):
+                            (def.defence.system=="osa"?GroundSignal("osa_9a33",true):std::string{});
+                        int shots=0;
+                        for (int slot=1;slot<=fl.count && shots<2;++slot) {
+                            if (!fl.CanSuppress(slot,fl.aim_key==st.id,true)) continue;
+                            for (int index=0;index<fl.AssignedArms(slot);++index) {
+                                if (!fl.Aboard(slot,index)) continue;
+                                const auto& weapon=fl.Round(slot,index,fl.ArmFit(*a,d.theatre.year));
+                                double minimum=0.;
+                                const double reach=d.ArmReach(*a,.5*(r0.agl_m+r1.agl_m),&minimum,weapon);
+                                if (d.warning_library && (eq.Detailed() || !signal.empty() || !fl.arm_load.empty()) &&
+                                    !d.warning_library->Compatible(a->RwrEm(d.theatre.year),weapon,signal)) continue;
+                                if (separation<minimum || separation>reach || !fl.SpendArm(slot,false,index)) continue;
+                                ++shots;++out.arms_fired;
                                 const Vec3 launch{r1.pos.x, r1.pos.y, r1.agl_m};
-                                if (legacy_) {
-                                    FireArms(fl, *a, def, st, shots, out, run.suppressed[oj],emitter);
-                                } else {
-                                    const double impact = r1.t_h + FlightHours(launch, origin, 600.0);
-                                    run.impacts.push_back({impact, oi, shots, origin, static_cast<int>(oj),emitter});
-                                    if (c.review) c.review->Weapons(p, oi, st, r1.t_h, shots, true, launch, a->ArmEm(c.data->theatre.year),emitter);
+                                if (legacy_) FireArms(fl,*a,def,st,1,out,run.suppressed[oj],emitter,false,RepairGrade::Moderate,weapon);
+                                else {
+                                    const double impact=r1.t_h+FlightHours(launch,origin,600.);
+                                    run.impacts.push_back({impact,oi,1,origin,static_cast<int>(oj),emitter});
+                                    run.impacts.back().arm_id=weapon;
+                                    if (c.review) c.review->Weapons(p,oi,st,r1.t_h,1,true,launch,weapon,emitter);
                                 }
+                                break;
                             }
                         }
+                        arms_left=fl.AvailableArms();
                     }
                 }
                 if (eq.Detailed() && orders.empty()) continue;
@@ -1000,7 +1056,8 @@ private:
                 if (emcon) env *= tune.Get("attrition.emcon_lethality");
                 double supp = radar && !emcon ? std::max(run.supp_base, run.suppressed[oj]) : 0.0;
                 if (radar && !emcon && run.routed) supp = std::max(supp, run.corridor_supp[oj]);
-                if (st.function < 1.0) env *= st.function;
+                const auto condition=eq.CrewCondition(st.function);
+                env*=condition;
                 if (!p.own_corridor.empty() && p.own_corridor_found) env *= OwnCorridorHold(p, st.pos, when_h);
                 const auto interference = radar && (!emcon || d.legacy_package_jamming)
                     ? PassInterference(d, p, oi, *a, origin, when_h) : RadarInterference{};
@@ -1013,7 +1070,7 @@ private:
                     c.review->SensorJam(p,st,source,origin,when_h,interference);
                 run.engaged[oj] = true;
                 int shots = 0;
-                int targets = EngagedAircraft(def.defence.channels, st.function, alive);
+                int targets = EngagedAircraft(def.defence.channels, condition, alive);
                 if (!orders.empty()) targets=std::min(targets,static_cast<int>(orders.size()));
                 if (available>0) targets=std::min(targets,available);
                 if (orders.empty()) targets=std::min(targets,2);
@@ -1133,11 +1190,15 @@ private:
                             fl.racks[slot].payload=0;
                             if (c.review) c.review->AirDecision(r1.t_h,"raid/"+std::to_string(p.id)+"/"+
                                 std::to_string(oi+1)+"/member/"+std::to_string(slot),fl.FlownAt(r1.t_h,slot),
-                                "Ground weapons remaining",fl.GroundManifest(slot,a->ArmEm(d.theatre.year)));
+                                "Ground weapons remaining",fl.GroundManifest(slot,fl.ArmFit(*a,d.theatre.year)));
                             const auto origin=fl.flown.empty()?fl.MemberPoint(si+1,slot):fl.FlownAt(r1.t_h,slot);
                             Deliver(p,fl,oi,*a,1,run.airmanship,out,r1.t_h,origin,slot);
                         }
-                        if (!fl.weapons) Deliver(p, fl, oi, *a, present, run.airmanship, out, r1.t_h, release);
+                        if (!fl.weapons && a->missile) {
+                            for (int slot=1;slot<=present;++slot)
+                                Deliver(p,fl,oi,*a,1,run.airmanship,out,r1.t_h,release,
+                                    releasing.empty()?slot:releasing.at(static_cast<std::size_t>(slot-1)));
+                        } else if (!fl.weapons) Deliver(p, fl, oi, *a, present, run.airmanship, out, r1.t_h, release);
                     }
                 }
                 alive = fl.count - fl.lost;
@@ -1247,6 +1308,10 @@ private:
             rec.truth = o.id;
             rec.misidentified = dec.misidentified;
             if (dec.act == OppAct::Attack || dec.act == OppAct::GunRun) {
+                const auto* fired=dec.act==OppAct::Attack && rockets?planned:gun;
+                std::vector<int> shooters;
+                for (int slot=1;slot<=fl.count;++slot)
+                    if (fl.OnTask(slot) && (fired!=planned || !rockets || available(slot))) shooters.push_back(slot);
                 if (dec.act==OppAct::Attack && rockets) {
                     alive=loaded;
                     for (int slot=1;slot<=fl.count;++slot) if (available(slot)) {
@@ -1254,7 +1319,7 @@ private:
                         else --fl.racks[slot].payload;
                         if (c.review) c.review->AirDecision(rec.t_h,"raid/"+std::to_string(p.id)+"/"+
                             std::to_string(oi+1)+"/member/"+std::to_string(slot),fl.FlownAt(rec.t_h,slot),
-                            "Ground weapons remaining",fl.GroundManifest(slot,a.ArmEm(d.theatre.year)));
+                            "Ground weapons remaining",fl.GroundManifest(slot,fl.ArmFit(a,d.theatre.year)));
                     }
                 }
                 const double before = st.function;
@@ -1263,14 +1328,28 @@ private:
                 for (int n = 0; !c.continuous_surface && n < alive; ++n) {
                     if (OppDraw(c.opportunity_seed, pkey, i + 1u, 51, static_cast<std::uint64_t>(n)) < tune.Get("opportunity.a0_column_guns")) ++lost;
                 }
-                st.function = std::max(0.0, st.function - tune.Get("opportunity.a0_column_hit") * alive);
+                // A pass is a single burst or salvo per participating aircraft.
+                // The old tuning is the loss from a successful pass, never an automatic hit.
+                int effective=0;
+                if (fired) {
+                    const auto cls=d.TargetOf(o).target_class;
+                    const SurfacePattern pattern{*fired,tune,r1.pos-r0.pos,true,false,s.night&&!a.night};
+                    for (int slot:shooters) {
+                        const auto draw=[&](int cue){return OppDraw(c.opportunity_seed,pkey,i+1u,cue,static_cast<std::uint64_t>(slot));};
+                        const bool armed=draw(56)<fired->reliability;
+                        const bool damaged=armed && draw(57)<pattern.ChanceAt(cls,0.,true)*st.LossShare();
+                        effective+=damaged;
+                        if (c.review) c.review->SiteImpact(p,oi,slot,rec.t_h,st.pos,1,o.id,{},armed,fired->id,damaged);
+                    }
+                }
+                st.function = std::max(0.0, st.function - tune.Get("opportunity.a0_column_hit") * effective);
                 if (st.function <= 0.05) st.function = 0.0;
                 st.equipment.SyncSections(st.function);
                 if (st.function <= 0.0) st.wrecked_h = rec.t_h;
                 if (c.rear) c.rear->Damage(d, *c.truth, static_cast<int>(i), rec.t_h);
                 out.AddDamage(o.id, before - st.function);
                 if (c.review && st.function < before)
-                    c.review->Strike(p, oi, st, rec.t_h, dec.act == OppAct::GunRun ? "gun run" : fl.weapon, before);
+                    c.review->Strike(p, oi, st, rec.t_h, fired?fired->id:fl.weapon, before);
                 if (st.function <= 0.05 && before > 0.05) {
                     st.function = 0.0;
                     out.destroyed.push_back(o.id);
@@ -1365,24 +1444,26 @@ private:
     }
 
     void FireArms(Flight& fl, const AircraftType& a, const TheatreObject& def, ObjectState& st, int shots,
-                  PackageOutcome& out, double& suppression,std::size_t receiver,bool confirmed=false) {
+                  PackageOutcome& out, double& suppression,std::size_t receiver,bool confirmed=false,RepairGrade grade=RepairGrade::Moderate,const std::string& fit={}) {
         const TuningTable& tune = c_->data->tuning;
 
+        const bool memory=c_->data->warning_library && c_->data->warning_library->arms.count(fit)?
+            c_->data->warning_library->arms.at(fit).memory:a.arm_memory;
         // The defenders' discipline: the player's battery by his posture, others by an average crew.
         const double discipline = def.player ? c_->posture->emcon_discipline : 0.5;
         for (int s = 0; s < shots; ++s) {
             const bool switched_off = !confirmed && R().Chance(discipline);
-            const double pk = switched_off ? tune.Get(a.arm_memory ? "attrition.arm_kill_memory_off" : "attrition.arm_kill_no_memory_off")
+            const double pk = switched_off ? tune.Get(memory ? "attrition.arm_kill_memory_off" : "attrition.arm_kill_no_memory_off")
                                            : tune.Get("attrition.arm_kill");
             if (confirmed || R().Chance(pk)) {
                 // One of its fire-control radars is gone; with the last, the battery is out of the fight.
                 const double before = st.function;
                 auto& eq=st.equipment;
                 if (receiver!=FireUnit::none) {
-                    if (!eq.Hit(receiver)) return;
+                    if (!eq.Hit(receiver,grade)) return;
                     st.function*=static_cast<double>(eq.Working())/(eq.Working()+1.);
                 } else st.function=std::max(0.,st.function-1./std::max(1,def.defence.radars));
-                if (st.function <= 0.05 || !st.equipment.Operational()) st.function = 0.0;
+                if (st.function <= 0.05 || !st.equipment.InService()) st.function = 0.0;
                 out.AddDamage(def.id, before - st.function);
                 out.radars_killed.push_back(def.id);
                 if (st.function <= 0.0) {
@@ -1467,7 +1548,7 @@ private:
                 " · "+std::to_string(int(at.z))+" m AGL · planned "+std::to_string(int(rack.releasePoint.z))+" m");
             rack.payload=0;
             if (c_->review) c_->review->AirDecision(pass.time,key,at,"Ground weapons remaining",
-                fl.GroundManifest(pass.slot,a->ArmEm(c_->data->theatre.year)));
+                fl.GroundManifest(pass.slot,fl.ArmFit(*a,c_->data->theatre.year)));
         } else if (!cancelled && pass.time<pass.end) {
             if (rack.extending && (Dist2d(at,rack.outbound)<900. || (pass.end-pass.time)*3600.<65.))
                 rack.extending=false;
@@ -1492,10 +1573,12 @@ private:
     }
 
     void Deliver(Package& p, Flight& fl, std::size_t flight_index, const AircraftType& a, int alive, double airmanship, PackageOutcome& out,
-                 double t_h, const Vec3& release, int member=0, bool impact = false) {
+                 double t_h, const Vec3& release, int member=0, bool impact = false, SiteAim assigned = {}) {
+        if (!impact) assigned=AssignSiteAim(*c_->data,*c_->truth,fl,p.target_object,member);
+        Vec3 resultAt=assigned.point;
         const auto record=[&](const char* result,const std::string& object) {
             if (member && c_->review) c_->review->DeliveryEvent(p,flight_index,member,t_h,
-                std::string(result)=="Release"?release:fl.aim_pos,result,object);
+                std::string(result)=="Release"?release:resultAt,result,object);
         };
         const AirWarData& d = *c_->data;
         const TuningTable& tune = d.tuning;
@@ -1517,7 +1600,9 @@ private:
         double acc = tune.Get("strike.hit_chance") * p.load_factor;
         // Its weapons (docs/air_war/10_WEAPONS.md): how accurately they fall, as delivered now. A guided weapon that
         // can't be guided after all (cloud over the laser spot, darkness for a TV seeker) falls like a bomb from height.
-        const WeaponDef* wd = a.missile ? nullptr : d.Weapon(fl.weapon);
+        const auto& weapon=a.missile?a.id:fl.weapon;
+        const WeaponDef* wd = d.Weapon(weapon);
+        const bool burst=wd && (wd->kind=="gun" || wd->kind=="rockets") && fl.weapons>0;
         const bool guided = wd && (wd->kind == "missile" || wd->kind == "atgm") && fl.weapons > 0;
         // Bombs released alongside an ATGM must not get a zero-time hit by construction.
         const bool falling = wd && fl.weapons > 0 && (wd->kind == "bomb" || wd->kind == "guided_bomb" ||
@@ -1529,20 +1614,27 @@ private:
             }
             if (alive <= 0) return;
             record("Release",p.target_object);
+            if (member && c_->review && !assigned.part.empty())
+                c_->review->AirDecision(t_h,"raid/"+std::to_string(p.id)+"/"+std::to_string(flight_index+1)+
+                    "/member/"+std::to_string(member),assigned.point,"Assigned aim point",assigned.part);
         }
-        if ((guided || falling) && !impact && !legacy_) {
+        if ((guided || falling || burst) && !impact && !legacy_) {
             out.delivered = true;
             const double fall = std::sqrt(2.0 * std::max(1.0, release.z) / 9.81) / 3600.0;
-            const double arrival = t_h + (falling ? fall : FlightHours(release, fl.aim_pos, StoreSpeed(fl.weapon)));
+            const double arrival = t_h + (falling ? fall : FlightHours(release, assigned.point,
+                wd->kind=="gun"?800.:StoreSpeed(fl.weapon)));
             run_->impacts.push_back({arrival, flight_index, alive, fl.aim_pos});
             run_->impacts.back().member=member;
-            if (guided && c_->review) c_->review->AirGround(p, flight_index, member, t_h, alive * fl.weapons, release, fl.aim_pos);
+            run_->impacts.back().assigned=assigned;
+            run_->impacts.back().release=release;
+            if (guided && c_->review) c_->review->AirGround(p, flight_index, member, t_h, alive * fl.weapons, release, assigned.point);
             return;
         }
         out.delivered = true;
         double cep = 0.0;
         if (wd != nullptr) {
-            cep = DeliveryCep(*wd, fl.delivery, a, p.part, c_->weather, airmanship, tune);
+            cep = a.missile?CruiseDispersion(*wd,a.hit_chance>0.?a.hit_chance:acc):
+                DeliveryCep(*wd, fl.delivery, a, p.part, c_->weather, airmanship, tune);
             if (member>0 && static_cast<std::size_t>(member)<fl.racks.size())
                 cep*=1.+fl.racks[member].aimError;
             const bool night = p.part == DayPart::Night;
@@ -1600,13 +1692,15 @@ private:
             record(st.function>0.?"Hit · decoy":"No effect · wreck",o.id);
             if (st.function > 0.0) {
                 st.function = 0.0;
-                if (c_->review) c_->review->Strike(p, flight_index, st, t_h, fl.weapon, 1.0);
+                if (c_->review) c_->review->Strike(p, flight_index, st, t_h, weapon, 1.0);
                 out.decoys_hit.push_back(o.id);
                 out.notes.push_back(fl.callsign + " destroyed a dummy: " + o.name);
             }
             return;
         }
-        if (st.function <= 0.05) {
+        // An offline site can still contain intact equipment. Stores already
+        // released against it finish their flight without a second site kill.
+        if (st.function <= 0.05 && !(wd && st.equipment.Detailed() && st.equipment.Working()>0)) {
             record("No effect · wreck",o.id);
             out.notes.push_back(fl.callsign + " found " + o.name + " already wrecked");
             return;
@@ -1617,27 +1711,62 @@ private:
             // Each weapon on one of the aim points still working; each it puts out of action is gone. Under the fire of
             // a defence that works and isn't suppressed, the aim is worse.
             const TargetProfileDef tp = d.TargetOf(o);
-            if (o.defence.present && st.function > 0.3 && !p.Has(FlightRole::Sead)) cep *= tune.Get("delivery.under_fire_factor");
-            const double kill = WeaponKill(*wd, fl.delivery, tp.target_class, cep, tune);
+            if (!a.missile && o.defence.present && st.function > 0.3 && !p.Has(FlightRole::Sead)) cep *= tune.Get("delivery.under_fire_factor");
             const int aim = std::max(1, tp.aim_points);
-            const bool roster = !st.equipment.parts.empty() && !st.equipment.Segmented();
-            int working = roster ? st.equipment.Working() : static_cast<int>(std::ceil(st.function * aim - 1e-9));
-            double remaining = st.function;
-            const int per_aircraft = std::max(0, static_cast<int>(std::lround(fl.weapons * p.load_factor)));
-            int killed = 0;
+            const int per_aircraft = a.missile?1:std::max(0, static_cast<int>(std::lround(fl.weapons * p.load_factor)));
+            const SurfacePattern pattern{*wd,tune,assigned.point-release,burst,
+                o.defence.present && st.function>.3 && !p.Has(FlightRole::Sead),p.part==DayPart::Night&&!a.night};
             const auto seed=member>0 && static_cast<std::size_t>(member)<fl.racks.size()?fl.racks[member].draw:0;
             Rng personal(seed);
             auto& rolls=seed?personal:R();
-            for (int n = 0; n < alive && working > 0; ++n) {
-                for (int k = 0; k < per_aircraft && working > 0; ++k) {
-                    if (!rolls.Chance(kill*st.LossShare())) continue;
-                    if (roster) remaining = std::min(remaining, st.equipment.Disable(rolls.Index(working)));
-                    --working;
-                    ++killed;
-                    if (roster && remaining <= 0.0) working = 0;
+            if (st.equipment.Detailed()) {
+                const int working=st.equipment.Working();
+                const double radius=WeaponFootprint(*wd,tp.target_class,tune);
+                const double effect=st.LossShare();
+                const auto chance=[&](double odds){ return rolls.Chance(odds); };
+                for (int i=0;i<alive*per_aircraft;++i) {
+                    const auto at=SiteFall(assigned.point,cep,rolls);
+                    const bool armed=chance(WeaponReliability(*wd,fl.delivery));
+                    const bool first=st.equipment.Working()==working;
+                    std::vector<std::string> losses;
+                    if (armed) losses=SiteBurst(st.equipment,st.pos,at,radius,effect,chance,&pattern);
+                    if (!i || (first && !losses.empty())) resultAt=at;
+                    if (c_->review) c_->review->SiteImpact(p,flight_index,member,t_h,at,i+1,assigned.part,losses,armed,weapon);
                 }
+                if (st.equipment.Working()<working) {
+                    if (st.function<=0.) {
+                        record("Hit · site already inactive",o.id);
+                        if (c_->review) c_->review->Strike(p,flight_index,st,t_h,weapon,st.function);
+                        return;
+                    }
+                    removed=st.function-st.equipment.AfterLoss(st.function,working);
+                }
+            } else {
+                const int working=static_cast<int>(std::ceil(st.function*aim-1e-9));
+                int killed=0;
+                for (int i=0;i<alive*per_aircraft;++i) {
+                    const auto at=SiteFall(assigned.point,cep,rolls);
+                    const bool armed=rolls.Chance(WeaponReliability(*wd,fl.delivery));
+                    const auto separation=pattern.Separation(st.pos,at);
+                    const bool damaged=armed && killed<working &&
+                        rolls.Chance(pattern.ChanceAt(tp.target_class,separation,IsColumn(o.kind))*st.LossShare());
+                    if (!i || (damaged && !killed)) resultAt=at;
+                    killed+=damaged;
+                    if (c_->review) c_->review->SiteImpact(p,flight_index,member,t_h,at,i+1,o.id,{},armed,weapon,damaged);
+                }
+                removed=static_cast<double>(killed)/aim;
             }
-            removed = roster ? st.function - remaining : static_cast<double>(killed) / aim;
+        } else if (st.equipment.Detailed() && !assigned.part.empty()) {
+            // Legacy weapons with no footprint retain their direct-hit roll.
+            // They cannot select a support vehicle or jump to another site.
+            const int working=st.equipment.Working();
+            for (int n=0;n<alive;++n) {
+                const auto slot=st.equipment.StrikeSlot(std::max(1,member)+n);
+                if (slot==FireUnit::none || st.equipment.parts[slot].disabled) continue;
+                if (assigned.part.substr(0,assigned.part.find('/'))!=o.id) continue;
+                if (R().Chance(acc*st.LossShare())) st.equipment.parts[slot].DisableFor();
+            }
+            if (st.equipment.Working()<working) removed=st.function-st.equipment.AfterLoss(st.function,working);
         } else {
             for (int n = 0; n < alive; ++n) {
                 if (R().Chance(acc*st.LossShare())) removed += a.strike_power * (1.0 - 0.7 * o.hardness);
@@ -1655,7 +1784,7 @@ private:
         st.equipment.SyncSections(st.function);
         if (st.function <= 0.0) st.wrecked_h = t_h;
         out.AddDamage(o.id, before - st.function);
-        if (c_->review && st.function < before) c_->review->Strike(p, flight_index, st, t_h, fl.weapon, before);
+        if (c_->review && st.function < before) c_->review->Strike(p, flight_index, st, t_h, weapon, before);
         if (st.function <= 0.05 && before > 0.05) {
             out.destroyed.push_back(o.id);
             out.notes.push_back(fl.callsign + " wrecked " + o.name);

@@ -86,6 +86,11 @@ SC_TEST("dynamic campaign: the waves bring every adversary's aircraft type round
     scene.terrain = &ground;
     scene.defences = {Vec3{1000.0, 500.0, 0.0}, Vec3{-3000.0, 2000.0, 0.0}};
     scene.objects = {Vec3{-2000.0, -2000.0, 0.0}};
+    em::EmLibrary signals;
+    SC_EXPECT(em::LoadEmLibraryFile(kData+"/em/nato_1985.json",signals).ok);
+    SC_EXPECT(em::LoadEmLibraryFile(kData+"/em/pact_1985.json",signals).ok);
+    scene.em=&signals;
+    std::map<std::string,std::string> armed;
     TestWaves waves(def, 7);
     SC_EXPECT(!waves.Due(0.0, 0) && waves.Due(def->first_wave_s, 0));
     SC_EXPECT(!waves.Due(def->first_wave_s + 1.0, def->max_airborne));  // the sky is full
@@ -101,6 +106,14 @@ SC_TEST("dynamic campaign: the waves bring every adversary's aircraft type round
             ++aircraft;
             friends += a.friendly ? 1 : 0;
             weapons += a.weapon ? 1 : 0;  // cruise missiles
+            if (a.arms.count>0) {
+                const int index=signals.Arm(a.arms.weapon);
+                SC_EXPECT(index>=0);
+                if (index<0) continue;
+                const auto& spec=signals.arms[static_cast<std::size_t>(index)];
+                SC_EXPECT(a.arms.min_range_m==spec.min_range_m && a.arms.launch_range_m<=spec.max_range_m);
+                SC_EXPECT(armed.emplace(a.flight,a.arms.weapon).first->second==a.arms.weapon);
+            }
             SC_EXPECT(!a.waypoints.empty() && ids.insert(a.id).second);
             SC_EXPECT(a.behaviour.kind == TargetBehaviourDef::Kind::None || a.behaviour.waypoint_agl_m.size() == a.waypoints.size());
             SC_EXPECT(a.appear_at_s >= t);
@@ -109,7 +122,7 @@ SC_TEST("dynamic campaign: the waves bring every adversary's aircraft type round
     }
     SC_EXPECT(waves.EnemyTypesFlown().size() == types);
     SC_EXPECT(waves.FriendlyTypesFlown().size() == def->friendly.size());
-    SC_EXPECT(friends > 0 && friends < aircraft && weapons > 0);
+    SC_EXPECT(friends > 0 && friends < aircraft && weapons > 0 && !armed.empty());
 }
 
 SC_TEST("dynamic campaign S1: the waves' flights are live in the air fight; ours fly on the day's codes, our fighters with a fit") {

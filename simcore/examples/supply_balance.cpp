@@ -18,6 +18,11 @@ bool Number(const char* text, unsigned& value) {
     return result.ec == std::errc{} && result.ptr == end;
 }
 bool Report(const AirCampaign& war) {
+    for (const auto& item:war.ArmStores().stock) {
+        const auto& b=item.second;
+        if (!b.Balanced()) {std::fprintf(stderr,"Unbalanced ARM stock %s\n",item.first.c_str());return false;}
+        std::fprintf(stderr,"ARM,%.2f,%s,%d,%d,%d,%d,%d,%d\n",war.Now(),item.first.c_str(),b.delivered,b.free,b.issued,b.fired,b.lost,b.returned);
+    }
     const auto& supply = war.Supply();
     const auto& rear = supply.Rear();
     const auto& book = rear.Account();
