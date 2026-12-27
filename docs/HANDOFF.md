@@ -1,5 +1,11 @@
 # SAM3D — Handoff for the next AI model
 
+## Workspace maintenance
+
+Run `python -B tools/worktree_report.py` for a private inventory of
+registered checkouts. Follow [the storage checks](agents/notes/worktree-storage.md)
+before removing a local build or worktree. The report makes no changes.
+
 ## Ground relief and movement across a changing front
 
 [Open sectors and relief](fronts/GROUND_MANOEUVRE.md#open-sectors-and-relief)
