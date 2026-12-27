@@ -591,6 +591,8 @@ inline std::string SaveCampaignJson(const AirCampaign& c, const std::string& the
     Put(root, "reactive_flights", Num(c.Data().reactive_flights ? 1 : 0));
     Put(root, "arm_manifest_version", Num(c.Data().individual_arms ? 1 : 0));
     Put(root, "ground_paths", Num(c.Data().ground_paths ? 1 : 0));
+    Put(root, "local_relief", Num(c.Data().local_relief ? 1 : 0));
+    Put(root, "rear_tasking", Num(c.Data().rear_tasking ? 1 : 0));
     Put(root, "field_cycle", Num(c.Data().field_cycle ? 1 : 0));
     Put(root, "support_runs", Num(c.Data().support_runs ? 1 : 0));
     Put(root, "combined_arms", Num(c.Data().combined_arms ? 1 : 0));
@@ -1042,6 +1044,8 @@ inline bool LoadCampaignJson(const std::string& text, const std::string& data_di
     data.reactive_flights = r.Number(root,"reactive_flights",0.)>0.;
     data.individual_arms = r.Number(root, "arm_manifest_version", 0.) > 0.;
     data.ground_paths = r.Number(root, "ground_paths", 0.) > 0.;
+    data.local_relief = r.Number(root, "local_relief", 0.) > 0.;
+    data.rear_tasking = r.Number(root, "rear_tasking", 0.) > 0.;
     data.field_cycle = r.Number(root, "field_cycle", 0.) > 0.;
     data.support_runs = r.Number(root, "support_runs", 0.) > 0.;
     data.combined_arms = r.Number(root, "combined_arms", 0.) > 0.;

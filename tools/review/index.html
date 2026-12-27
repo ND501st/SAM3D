@@ -39,6 +39,14 @@
         <small id="groundCount"></small>
         <button id="groundFit" title="Fit both armies and stop following a single unit">Fit all</button>
       </div>
+      <div id="frontStudy" class="buttons" hidden>
+        <label title="The dashed blue line shows the same seed with damage withheld on designated interdiction hits">
+          <input type="checkbox" id="showControl" checked>Compare fronts
+        </label>
+        <button id="frontPeak" title="Jump to the greatest local difference in this recording">Peak gap</button>
+        <span id="frontLegend"><span>Campaign</span><span>Interdiction damage withheld</span></span>
+        <span id="frontDelta"></span>
+      </div>
       <select id="groundStack" aria-label="Units at this point" hidden></select>
     </div>
     <div id="flash" hidden></div>

@@ -44,6 +44,9 @@ struct PackageRun;
 // Optional synchronous observations of committed steps. No game state or random draws flow back.
 struct ReviewObserver {
     virtual ~ReviewObserver() = default;
+#ifdef SIMCORE_FRONT_STUDY
+    virtual bool Withhold(const Package&,const ObjectState&,double) {return false;}
+#endif
     virtual void SupportDecision(double,const std::string&,const std::string&,double,bool,const Vec3&) {}
     virtual void RadarWarning(double,const std::string&,bool,const std::string&,const WarningIndication&) {}
     virtual void Filed(const Package&,double) {}
@@ -1615,6 +1618,24 @@ private:
                 hit_obj = static_cast<int>(i);
             }
         }
+        // A crew may recognise the assigned site within the existing
+        // search area. Resolve once before release. A stale grid over
+        // empty ground, a different object or a blind attack gets no fix.
+        if (!impact && !p.interdiction.empty() && hit_obj>=0 && !a.missile &&
+            assigned.part.empty() && p.part!=DayPart::Night && c_->weather!=Weather::Poor) {
+            const auto& seen=(*c_->truth)[static_cast<std::size_t>(hit_obj)];
+            if (seen.id==p.target_object && seen.function>0.) {
+                const double visibility=c_->weather==Weather::Clear?.85:.45;
+                auto visual=R().Fork(Fnv1a("recognition/"+std::to_string(p.id)+"/"+std::to_string(flight_index)+"/"+std::to_string(member)));
+                if (visual.Chance(visibility*seen.SeenShare()*(1.-.5*best/stale))) {
+                    // Leave residual observation error and all weapon rolls.
+                    assigned.point=seen.pos+Vec3{visual.Normal(0.,35.),visual.Normal(0.,35.),0.};
+                    resultAt=assigned.point;
+                    if (c_->review) c_->review->AirDecision(t_h,"raid/"+std::to_string(p.id)+"/"+
+                        std::to_string(flight_index+1),assigned.point,"Visual confirmation",p.target_label);
+                }
+            }
+        }
         double acc = tune.Get("strike.hit_chance") * p.load_factor;
         // Its weapons (docs/air_war/10_WEAPONS.md): how accurately they fall, as delivered now. A guided weapon that
         // can't be guided after all (cloud over the laser spot, darkness for a TV seeker) falls like a bomb from height.
@@ -1801,6 +1822,10 @@ private:
             return;
         }
         const double before = st.function;
+#ifdef SIMCORE_FRONT_STUDY
+        // Only front_study.cpp compiles the paired no-damage control.
+        if (!p.interdiction.empty() && p.target_object==o.id && c_->review && c_->review->Withhold(p,st,t_h)) return;
+#endif
         record("Hit",o.id);
         st.function = std::max(0.0, st.function - removed);
         if (st.function <= 0.05) st.function = 0.0;

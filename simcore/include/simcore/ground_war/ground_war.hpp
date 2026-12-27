@@ -783,6 +783,9 @@ public:
                 if (fresh) { hulls_.emplace_back(); Muster(fi); }
                 Reconcile(fi);DeployFleet(fi,line,fresh);
             }
+            if (local_relief_) for (std::size_t fi=0;fi<forms_.size();++fi) {
+                CountAssembly(fi);TallyRegiments(fi);
+            }
             if (manoeuvre_) UpdateTracks();
         }
         env_ = nullptr;
@@ -793,6 +796,7 @@ public:
 #include "simcore/ground_war/terrain_movement.inl"
 #include "simcore/ground_war/vehicle_park.inl"
 #include "simcore/ground_war/field_cycle.inl"
+#include "simcore/ground_war/local_relief.inl"
 
     // ---- reading it
 
@@ -1044,7 +1048,10 @@ public:
     Vec3 TroopsPlace(std::size_t k, const airwar::LineOfContact& line) const {
         const TroopsTie& t = ties_[k];
         const Formation& f = forms_[static_cast<std::size_t>(t.formation)];
-        if (field_cycle_ && (f.spent || f.free || f.unit.state==UnitState::March) &&
+        if (local_relief_ && t.regiment>=0 && static_cast<std::size_t>(t.regiment)<reg_tracks_.size()) {
+            return RegimentTrack(static_cast<std::size_t>(t.regiment)).start;
+        }
+        if (field_cycle_ && (f.spent || f.free || (local_relief_ && AtAssembly(static_cast<std::size_t>(t.formation))) || f.unit.state==UnitState::March) &&
             static_cast<std::size_t>(t.formation)<form_tracks_.size()) {
             return FormationTrack(static_cast<std::size_t>(t.formation)).start;
         }
@@ -2183,6 +2190,7 @@ public:
     void ScheduledRelief(bool enabled) { scheduled_relief_=enabled; }
 private:
     void Rotate(int c, double h, const airwar::LineOfContact& line) {
+        if (local_relief_) return; // both detail levels use the same physical handover
         const int formation = cmdrs_[static_cast<std::size_t>(c)].formation;
         if (formation < 0) return;
         const std::size_t fi = static_cast<std::size_t>(formation);

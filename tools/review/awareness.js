@@ -246,6 +246,7 @@ function personalObject(o){
     // Formation staff know their own state. The shape of the objective
     // front and the opposing commander's movements require reports.
     if(o.layer==='formations')copy[8]=copy[8].split('\nMoving body · ')[0];
+    if(o.layer==='regiments')copy[8]=copy[8].split('\nDivisional rotation · ')[0];
     copy[9]='';copy[10]=0;
     return copy;
   });

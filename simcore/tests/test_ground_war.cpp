@@ -1143,13 +1143,13 @@ struct FieldExercise {
     std::vector<ObjectState> truth;
     std::vector<airwar::Weather> weather=std::vector<airwar::Weather>(30,airwar::Weather::Clear);
     GroundEnv env;
-    bool Init() {
+    bool Init(bool local=false) {
         std::string error;
         if (!LoadAirWarData(kData,"air_war/theatre_pannonia_supply.json","air_war/faction_warsaw_pact.json",data,&error) ||
             !LoadGroundWarData(kData,"warsaw_pact",*tables,&error)) return false;
         line.Build(*data.theatre.FrontFor(data.faction.front),data.tuning.Get("air_front.station_m"));
         if (!game->Build(tables,line,data.theatre,data.country.get(),6,&error)) return false;
-        game->StartVehicles(line,true,true,true,true,true,&data.theatre);
+        game->StartVehicles(line,true,true,true,true,true,&data.theatre,local);
         truth.resize(data.theatre.objects.size());
         env.theatre=&data.theatre;env.truth=&truth;env.weather=&weather;
         return game->FieldCycle();
@@ -1294,6 +1294,16 @@ SC_TEST("field cycle: save flag enables the new rules only for opted in mapped w
     auto snapshot=SaveCampaignJson(*original,map,faction);
     auto fresh=std::make_unique<AirCampaign>();
     SC_EXPECT(LoadCampaignJson(snapshot,kData,*fresh,&error) && fresh->Ground()->FieldCycle());
+    SC_EXPECT(fresh->Ground()->LocalRelief() && fresh->Data().rear_tasking);
+    for (const auto flag:{"\"local_relief\"","\"rear_tasking\""}) {
+        const auto loc=snapshot.find(flag);
+        const auto end=snapshot.find(',',loc);
+        SC_EXPECT(end!=std::string::npos);
+        if (end!=std::string::npos) snapshot.erase(loc,end-loc+1);
+    }
+    auto prior=std::make_unique<AirCampaign>();
+    SC_EXPECT(LoadCampaignJson(snapshot,kData,*prior,&error));
+    SC_EXPECT(prior->Ground()->FieldCycle() && !prior->Ground()->LocalRelief() && !prior->Data().rear_tasking);
     const auto key=snapshot.find("\"field_cycle\"");
     const auto next=snapshot.find(',',key);
     SC_EXPECT(next!=std::string::npos);
@@ -1301,4 +1311,128 @@ SC_TEST("field cycle: save flag enables the new rules only for opted in mapped w
     auto restored=std::make_unique<AirCampaign>();
     SC_EXPECT(LoadCampaignJson(snapshot,kData,*restored,&error));
     SC_EXPECT(restored->Ground() && restored->Ground()->CombinedArms() && !restored->Ground()->FieldCycle());
+}
+
+SC_TEST("local relief: physical handoffs, refit and confined pocket responses") {
+    auto ex=std::make_unique<FieldExercise>();
+    SC_EXPECT(ex->Init(true));
+    auto& war=*ex->game;
+    SC_EXPECT(war.LocalRelief());
+    std::array<int,2> rotations{};
+    int issued=0,retreat=0,gathered=0,surrender=0,returned=0;
+    std::set<std::string> losses;
+    std::set<std::size_t> retiring;
+    for (int h=1;h<=168;++h) {
+        ex->Step(h);
+        for (std::size_t k=0;k<war.Regiments().size();++k) {
+            const auto& reg=war.Regiments()[k];
+            const auto& s=war.Local(k);
+            if (reg.relief_for>=0) {
+                const auto& old=war.Regiments()[static_cast<std::size_t>(reg.relief_for)];
+                SC_EXPECT(!reg.first && old.first && old.formation==reg.formation &&
+                          old.relieved_by==static_cast<int>(k) && !s.returning);
+            }
+            if (s.returning) {
+                SC_EXPECT(!reg.first && reg.rotations>0 && reg.relief_for<0);
+                retiring.insert(k);
+            }
+            if (retiring.count(k) && reg.first && !s.returning) ++returned;
+            if (h==168) {
+                const auto& f=war.Formations()[static_cast<std::size_t>(reg.formation)];
+                rotations[f.unit.side==Side::Enemy?1:0]+=reg.rotations;
+                issued+=s.issued;
+            }
+        }
+        for (std::size_t i=0;i<war.Formations().size();++i) {
+            const auto& rear=war.Field(i);
+            SC_EXPECT(rear.replacements>=-1.e-9 && rear.restored<=.200001*war.Formations()[i].base_establishment);
+            int count=0;
+            for (const auto& v:war.MotorPool()[i]) {
+                if (v.state==HullState::Lost) {
+                    SC_EXPECT(!v.moving && std::string(v.Status())=="Destroyed");
+                    if (v.pocket==PocketAction::Surrendered) {
+                        ++count;
+                        SC_EXPECT(!v.abandoned && v.cause=="Surrendered in pocket" && v.attacker.empty());
+                        if (losses.insert(v.id).second) {
+                            SC_EXPECT(v.changed==h);
+                            if (v.isolated_h<36) ++surrender;
+                        }
+                    }
+                    continue;
+                }
+                SC_EXPECT(!v.abandoned);
+                if (!v.moving) continue;
+                if (v.pocket==PocketAction::FallingBack) ++retreat;
+                if (!v.isolated_h) continue;
+                SC_EXPECT(v.pocket==PocketAction::Gathering);
+                ++gathered;
+                for (int step=0;step<=10;++step) {
+                    const auto pos=war.VehiclePosition(v,h+.1*step);
+                    SC_EXPECT((v.enemy?-1.:1.)*ex->line.DistanceTo(pos)<0.);
+                }
+            }
+            SC_EXPECT(count==rear.surrendered);
+        }
+    }
+    SC_EXPECT(retreat && gathered && surrender);
+    SC_EXPECT(rotations[0] && rotations[1] && issued && returned);
+}
+
+SC_TEST("local relief: a last vehicle lost to a strike is destroyed immediately") {
+    auto ex=std::make_unique<FieldExercise>();
+    SC_EXPECT(ex->Init(true));
+    auto& war=*ex->game;
+    ex->Step(1);
+    for (std::size_t k=0;k<war.Regiments().size();++k) {
+        if (!war.LocalStatus(k) || !war.Local(k).present) continue;
+        const auto i=static_cast<std::size_t>(war.Regiments()[k].formation);
+        for (const auto& v:war.MotorPool()[i]) {
+            if (v.reg!=static_cast<int>(k) || v.holding<0 || !v.Operational()) continue;
+            SC_EXPECT(war.StrikeHull(v.id,1.25,"test","test",.95));
+            SC_EXPECT(!war.StrikeHull(v.id,1.25,"test","test",.95));
+        }
+        SC_EXPECT(war.Local(k).present==0 && std::string(war.LocalStatus(k))=="Destroyed");
+        return;
+    }
+    SC_EXPECT(false);
+}
+
+SC_TEST("local relief: reserve reports need delivery, freshness and political permission") {
+    AirWarData d;std::string error;
+    SC_EXPECT(LoadAirWarData(kData,"air_war/theatre_pannonia_supply.json","air_war/faction_nato.json",d,&error));
+    IntelPicture intel;
+    PoliticsState policy;
+    PlanContext ctx;
+    ctx.data=&d;ctx.intel=&intel;ctx.politics=&policy;ctx.now_h=4.;ctx.rear_tasking=true;
+    Planner planner;
+    auto admitted=[&](){return !planner.CandidatesFor(ctx,MissionKind::Strike).empty();};
+    IntelReport r;
+    r.source=IntelSource::Comint;r.object_id="exercise";r.kind=ObjectKind::Troops;
+    r.observed_h=2.;r.arrive_h=4.;r.reserve=ReserveActivity::Moving;
+    intel.Queue(r);intel.Deliver(3.,.8);
+    SC_EXPECT(!admitted());
+    intel.Deliver(4.,.8);
+    ctx.now_h=8.;
+    SC_EXPECT(admitted());
+    ctx.now_h=8.01;
+    SC_EXPECT(!admitted());
+    ctx.now_h=8.;
+    policy.banned.push_back(ObjectKind::Troops);
+    SC_EXPECT(!admitted());
+    policy.banned.clear();
+    ctx.rear_tasking=false;
+    SC_EXPECT(!admitted());
+    ctx.rear_tasking=true;
+    r.source=IntelSource::AirRecce;r.observed_h=7.;r.arrive_h=8.;r.reserve=ReserveActivity::None;
+    intel.Queue(r);intel.Deliver(8.,.8);
+    SC_EXPECT(!admitted());
+    r.source=IntelSource::Satellite;r.observed_h=5.;r.arrive_h=9.;r.reserve=ReserveActivity::Mustering;
+    intel.Queue(r);intel.Deliver(9.,.8);
+    SC_EXPECT(!admitted());
+    r.source=IntelSource::Humint;r.observed_h=8.;r.arrive_h=10.;
+    intel.Queue(r);intel.Deliver(10.,.8);
+    ctx.now_h=18.;
+    SC_EXPECT(admitted());
+    ctx.now_h=21.;
+    SC_EXPECT(!admitted());
 }

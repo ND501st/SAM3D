@@ -256,6 +256,7 @@ struct Package {
     std::string target_object;  // the real object behind it ("" for a ghost)
     std::string target_label;
     Vec3 target_pos;            // believed
+    std::string interdiction; // reported objective of an assigned strike
     bool support_run=false; // set by the mapped ground support desk at planning time
     double support_observed_h=-1e9;  // reject older changes to a reported grid
     double tot_h = 0.0;

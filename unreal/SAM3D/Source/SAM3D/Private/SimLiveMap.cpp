@@ -429,7 +429,8 @@ void FSimLiveMap::Collect(USimWorldSubsystem& Sim)
 				{
 					const auto& F=Ground->Formations()[J];
 					const bool Friend=F.unit.side==simcore::groundwar::Side::Ours;
-					if ((!Friend && !bAll) || (F.spent && !Moving) || F.unit.strength<=0.) continue;
+					const bool Destroyed=Ground->LocalRelief() && Ground->Field(J).destroyed;
+					if ((!Friend && !bAll) || (F.spent && !Moving) || (F.unit.strength<=0. && !Destroyed)) continue;
 					const FString Detail=Moving ? TextOf(Ground->Movement(J))+TEXT(" | ")+TextOf(F.kind) : TextOf(F.kind);
 					Unit(TEXT("form/")+TextOf(F.unit.id),F.name,Detail,Friend,Ground->FormationTrack(J));
 				}
@@ -439,9 +440,11 @@ void FSimLiveMap::Collect(USimWorldSubsystem& Sim)
 					if (R.formation<0 || static_cast<size_t>(R.formation)>=Ground->Formations().size()) continue;
 					const auto& F=Ground->Formations()[static_cast<size_t>(R.formation)];
 					const bool Friend=F.unit.side==simcore::groundwar::Side::Ours;
-					if ((!Friend && !bAll) || F.unit.strength<=0. || R.part<=0.) continue;
+					if (!Friend && !bAll) continue;
+					const char* Duty=Ground->LocalStatus(J);
+					if (!Duty && (F.unit.strength<=0. || R.part<=0.)) continue;
 					if (!Moving && (F.spent || F.level!=simcore::groundwar::UnitLevel::U1)) continue;
-					const FString Role=R.support?TEXT("Support"):R.first?TEXT("Forward"):TEXT("In depth");
+					const FString Role=Duty?TextOf(Duty):R.support?TEXT("Support"):R.first?TEXT("Forward"):TEXT("In depth");
 					Unit(TEXT("reg/")+TextOf(F.unit.id)+TEXT("/")+TextOf(R.id),R.name,
 						Moving ? Role+TEXT(" | ")+TextOf(Ground->Movement(static_cast<size_t>(R.formation))) : TextOf(R.kind),
 						Friend,Ground->RegimentTrack(J));

@@ -1752,6 +1752,7 @@ private:
         pc.air_front = FrontView();
         if (ground_on_ && ground_war_.CombinedArms()) {
             pc.joint_support=true;
+            pc.rear_tasking=RearTasking();
             const auto& reports=ground_war_.Picture(groundwar::Side::Enemy).units;
             std::set<int> assigned;
             for (const auto& tie:ground_war_.Ties()) {
@@ -2749,6 +2750,32 @@ private:
     }
 
     // A report about a real object, with the believed defence from its type.
+    bool RearTasking() const {
+        return data_.rear_tasking && ground_on_ && ground_war_.FieldCycle() &&
+               (data_.faction.id=="nato" || data_.faction.id=="warsaw_pact");
+    }
+    // Determine activity when the observation is made. Later planning
+    // can see the dated report only, even if the unit has now left.
+    ReserveActivity ActivityAt(std::size_t object) const {
+        if (!RearTasking()) return ReserveActivity::None;
+        const int index=ground_war_.TieOf(object);
+        if (index<0) return ReserveActivity::None;
+        const auto& tie=ground_war_.Ties()[static_cast<std::size_t>(index)];
+        if (tie.artillery) return ReserveActivity::None;
+        const auto& f=ground_war_.Formations()[static_cast<std::size_t>(tie.formation)];
+        if (f.unit.state==groundwar::UnitState::March) return ReserveActivity::Moving;
+        if (f.spent || ((f.second || f.free) && f.task==groundwar::Task::None)) return ReserveActivity::Mustering;
+        if (ground_war_.LocalRelief() && tie.regiment>=0) {
+            const auto k=static_cast<std::size_t>(tie.regiment);
+            const auto& reg=ground_war_.Regiments()[k];
+            const auto& status=ground_war_.Local(k);
+            if (!status.supported) return ReserveActivity::None;
+            if (reg.relief_for>=0) return ReserveActivity::Moving;
+            if (!reg.first && !reg.support) return ReserveActivity::Mustering;
+        }
+        return ReserveActivity::None;
+    }
+
     IntelReport ReportAbout(int i, IntelSource src, double observed_h, double arrive_h, double sigma_m) {
         const TheatreObject& o = data_.theatre.objects[static_cast<std::size_t>(i)];
         const ObjectState& st = truth_[static_cast<std::size_t>(i)];
@@ -2758,6 +2785,9 @@ private:
         r.source = src;
         r.object_id = o.id;
         r.kind = o.decoy ? o.looks_like : o.kind;
+        if (r.kind==ObjectKind::Troops && (src==IntelSource::Satellite || src==IntelSource::AirRecce ||
+            src==IntelSource::Humint || src==IntelSource::PilotReport || src==IntelSource::InFlightReport))
+            r.reserve=ActivityAt(static_cast<std::size_t>(i));
         if (src==IntelSource::Satellite || src==IntelSource::AirRecce) r.photo_cover=1.-st.LossShare();
         r.pos = st.pos + Vec3{rng_.Normal(0.0, sigma_m * 0.7), rng_.Normal(0.0, sigma_m * 0.7), 0.0};
         r.sigma_m = sigma_m;
@@ -2840,7 +2870,7 @@ private:
         ground_on_ = true;
         ground_war_.ScheduledRelief(data_.routine_relief && data_.ground_vehicles);
         if (data_.ground_vehicles) ground_war_.StartVehicles(front_line_,data_.dispersed_fleets,data_.ground_manoeuvre,data_.ground_frontages,data_.ground_paths,data_.combined_arms,
-                                                            data_.field_cycle ? &data_.theatre : nullptr);
+                                                            data_.field_cycle ? &data_.theatre : nullptr, data_.local_relief);
         // The air war follows the units (F3.7): the tied troops at their homes and whole, what the enemy can overrun (ours
         // at home), NATO's FSCL as first drawn.
         const std::vector<groundwar::TroopsTie>& ties = ground_war_.Ties();
@@ -4036,6 +4066,27 @@ private:
                     }
                     intel_.Queue(r);
                 }
+            }
+        }
+        // One simulated transmission opportunity per ground hour per
+        // formation. Keep the draw independent of the air combat stream.
+        if (in.comint && RearTasking() && std::floor(t1)>std::floor(t0)) {
+            const auto hour=static_cast<std::uint64_t>(std::floor(t1));
+            std::set<int> heard;
+            for (const auto& tie:ground_war_.Ties()) {
+                const auto j=static_cast<std::size_t>(tie.object);
+                const auto activity=ActivityAt(j);
+                if (activity==ReserveActivity::None || truth_[j].overrun || truth_[j].function<=.05 ||
+                    !heard.insert(tie.formation).second) continue;
+                auto draw=Rng(seed_).Fork(0xABCD0931ull+hour*65537u+j);
+                if (!draw.Chance(activity==ReserveActivity::Moving?.82:.38)) continue;
+                IntelReport r;
+                r.source=IntelSource::Comint;r.reserve=activity;r.kind=ObjectKind::Troops;
+                r.object_id=data_.theatre.objects[j].id;r.label=Label(tie.object);
+                r.observed_h=t1;r.arrive_h=t1+in.comint_delay_h;
+                r.exists=.72;r.sigma_m=in.comint_sigma_m;
+                r.pos=truth_[j].pos+Vec3{draw.Normal(0.,.7*r.sigma_m),draw.Normal(0.,.7*r.sigma_m),0.};
+                intel_.Queue(r);
             }
         }
         // Agents.

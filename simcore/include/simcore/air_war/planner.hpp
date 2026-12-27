@@ -116,6 +116,7 @@ struct PlanContext {
     // the Pact's helicopter umbrella and the routes' let-down move with it. Off (air_front.mode 0): every depth 0.
     AirFrontView air_front;
     bool joint_support=false;
+    bool rear_tasking=false;
     // Copies visible only to close support desks. Other missions retain
     // their own intelligence and no fix survives into the next cycle.
     std::map<std::string,IntelEntry> support_marks;
@@ -493,6 +494,7 @@ public:
                 if (mk==MissionKind::Cas) s=std::max(c.support_marks.empty()?.10:.20,s*1.45);
             }
             if (mk == MissionKind::HeloRaid) m *= std::max(0.0, 1.0 + 0.5 * cdr->Quirk("helicopter_use"));
+            if (c.rear_tasking && mk==MissionKind::Strike && s>0.) s=std::max(.28,s*1.35);
             share[k] = s * (doctrine_weight + (1.0 - doctrine_weight) * m);
         }
         double total = 0.0;
@@ -1174,6 +1176,26 @@ private:
     }
 
     // Candidates for a mission kind from the intelligence picture.
+    // Classify only the staff picture. An old mobile report can still
+    // cue reconnaissance but cannot nominate a reserve for a strike.
+    const char* RearObjective(const IntelEntry& e) const {
+        if (!c_->rear_tasking || e.ghost) return nullptr;
+        using K=ObjectKind;
+        switch (e.kind) {
+            case K::Bridge:return "Bridge";
+            case K::Depot:case K::MaterialsDepot:case K::Refinery:return "Depot";
+            case K::Headquarters:case K::CommandPost:return "HQ";
+            case K::Factory:case K::PowerPlant:return "Industry";
+            case K::Troops:
+                if (e.object_id.find("barracks")!=std::string::npos) return "Barracks";
+                if (c_->now_h<e.observed_h || e.source==IntelSource::Prior || e.source==IntelSource::None) break;
+                if (e.reserve==ReserveActivity::Moving && c_->now_h-e.observed_h<=6.) return "Moving reserve";
+                if (e.reserve==ReserveActivity::Mustering && c_->now_h-e.observed_h<=12.) return "Mustering reserve";
+                break;
+            default:break;
+        }
+        return nullptr;
+    }
     std::vector<const IntelEntry*> Candidates(MissionKind mk) const {
         std::vector<const IntelEntry*> out;
         const double now = c_->now_h;
@@ -1197,7 +1219,7 @@ private:
             }
             switch (mk) {
                 case MissionKind::Strike:
-                    if (ad || e.kind == ObjectKind::Troops || e.kind == ObjectKind::City) continue;
+                    if (ad || (e.kind == ObjectKind::Troops && !RearObjective(e)) || e.kind == ObjectKind::City) continue;
                     if (NominationWaits(*c_->data, e, to_front, now, front_m, c_->air_front.BaiDepth(e.pos, -1.0))) continue;
                     break;
                 case MissionKind::Dead:
@@ -1389,6 +1411,13 @@ private:
         p.target_object = e.object_id;
         p.target_label = e.label;
         p.target_pos = e.pos;
+        if (mk==MissionKind::Strike) {
+            if (const auto* objective=RearObjective(e)) {
+                p.interdiction=objective;
+                why.push_back("Interdiction · "+p.interdiction+" · "+IntelSourceName(e.source)+
+                              " · "+Num1(c_->now_h-e.observed_h)+" h old at planning");
+            }
+        }
         if (c_->joint_support && (mk==MissionKind::Cas || mk==MissionKind::HeloRaid)) {
             p.support_observed_h=e.observed_h;
             p.support_run=d.support_runs && !fields_.empty();
@@ -2200,7 +2229,7 @@ private:
                 const double v = ValueOf(*e, mk, &vwhy);
                 const double age = c_->now_h - e->observed_h;
                 const double stale = tune.Get("strike.stale_miss_m");
-                double p_loc = e->mobile ? 1.0 / (1.0 + (e->sigma_m / stale) * (e->sigma_m / stale)) : 1.0;
+                double p_loc = e->mobile && p.interdiction!="Barracks" ? 1.0 / (1.0 + (e->sigma_m / stale) * (e->sigma_m / stale)) : 1.0;
                 if (mk == MissionKind::Recce || mk == MissionKind::Bda || mk == MissionKind::Hunter ||
                     mk == MissionKind::Deception) {
                     p_loc = 1.0;
@@ -2275,7 +2304,19 @@ private:
                 // The army values relief of a reported contact independently
                 // of the strategic value of the parent logistics object.
                 const bool requested=p.support_run && c_->support_marks.count(e->key);
-                const double value=requested?v+1.25*Clamp01(1.-age/8.):v;
+                double value=requested?v+1.25*Clamp01(1.-age/8.):v;
+                if (v>0. && !p.interdiction.empty()) {
+                    // Compete inside the normal strike allocation. Spread
+                    // repeat effort and prefer a recent mobile report.
+                    const bool mobile=e->reserve!=ReserveActivity::None;
+                    const auto repeats=std::count_if(out_.begin(),out_.end(),[&](const Package& old) {
+                        return old.interdiction==p.interdiction;
+                    });
+                    const double priority=mobile?(e->reserve==ReserveActivity::Moving?15.:11.):3.;
+                    value+=(priority+v)/(1.+4.*repeats);
+                }
+                if (v>0. && mk==MissionKind::Recce && c_->rear_tasking &&
+                    e->reserve!=ReserveActivity::None && age>=0. && age<24.) value+=2.;
                 const double ev = value * live * p_loc * p_deliver * effect * umbrella;
                 if (requested) why.push_back("Ground contact · reported grid · "+Num1(age)+" h old");
                 double u = tune.Get("utility.value_weight") * ev - tune.Get("utility.loss_cost") * eloss * loss_aversion -

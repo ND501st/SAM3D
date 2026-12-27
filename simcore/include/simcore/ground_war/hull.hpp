@@ -16,6 +16,7 @@ struct HullBend {
     double fraction=0.;
 };
 enum class Shelter { Exposed, Woods, Town, Marsh, Water };
+enum class PocketAction { None, FallingBack, Gathering, Holding, Surrendered };
 struct Hull {
     std::string id, owner, regiment, type, cause, attacker;
     std::size_t formation=0;
@@ -30,11 +31,19 @@ struct Hull {
     double changed=0., fuel=100., ammo=100.;
     double aa_ready_h=0., ground_ready_h=0.;
     bool enemy=false, moving=false, direct=false;
+    PocketAction pocket=PocketAction::None;
+    Vec3 rally_point{};
     int isolated_h=0; // no friendly route out until the line changes
     bool abandoned=false, joining=false;
     bool Operational() const {return state==HullState::Ready || state==HullState::Damaged;}
     const char* Status() const {
+        if (state==HullState::Lost) return "Destroyed";
         if (abandoned) return "Abandoned";
+        if (Operational()) {
+            if (pocket==PocketAction::FallingBack) return "Breaking contact";
+            if (pocket==PocketAction::Gathering) return "Consolidating";
+            if (pocket==PocketAction::Holding) return "Pocket defence";
+        }
         if (isolated_h && Operational()) return "Cut off";
         switch (state) {
         case HullState::Lost:return "Destroyed";

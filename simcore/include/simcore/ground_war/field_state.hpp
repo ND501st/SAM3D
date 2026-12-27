@@ -10,7 +10,8 @@ struct FieldState {
     Vec3 rally;
     std::string anchor;
     int retired_axis=-1, site=-1, tours=0, handovers=0, victories=0, abandoned=0;
-    int separated=0, located=0, present=0;
+    int separated=0, located=0, present=0, surrendered=0;
+    bool destroyed=false;
     double muster=0., work=1., command=1., flow=1., industry=1., camp=1.;
     double initial_people=0., replacements=.20, restored=0., damage=0.;
     double retired_h=-1., request_h=-1., last_turn=0., fatigue=0., delay=0., rebuild_h=0.;
@@ -29,10 +30,10 @@ private:
     static int Cell(double metres) {return static_cast<int>(std::floor(metres/3000.));}
     static long long Key(int x,int y) {return static_cast<long long>(x)*1000000+y;}
 public:
-    void Build(const std::vector<std::vector<Hull>>& fleets) {
+    void Build(const std::vector<std::vector<Hull>>& fleets,bool pockets=false) {
         for (auto& cells:grid_) cells.clear();
         for (const auto& fleet:fleets) for (const auto& v:fleet) {
-            if (!v.Operational() || v.holding<0 || v.isolated_h || v.joining) continue;
+            if (!v.Operational() || v.holding<0 || (!pockets && (v.isolated_h || v.joining))) continue;
             grid_[v.enemy?1:0][Key(Cell(v.pos.x),Cell(v.pos.y))].push_back(
                 {v.pos,v.formation,static_cast<std::size_t>(v.slot),v.ammo>=3.});
         }

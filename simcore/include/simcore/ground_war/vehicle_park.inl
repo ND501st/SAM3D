@@ -59,6 +59,23 @@ private:
             // Whole reinforcements get a new serial. The old wreck stays on the map.
             const int arrivals=need;
             while (need>0) {
+                if (local_relief_) {
+                    // A division may have several regiments equipped alike.
+                    // Restore an actual vacant slot instead of cloning the
+                    // last regiment in the roster on every reinforcement.
+                    std::map<int,int> vacancies;
+                    for (const auto& slot:fleet) if (slot.holding==static_cast<int>(k)) {
+                        if (slot.id.find("gv/replacement/")!=0) ++vacancies[slot.reg];
+                        if (slot.state!=HullState::Lost) --vacancies[slot.reg];
+                    }
+                    int deficit=0;
+                    for (std::size_t j=0;j<fleet.size();++j) {
+                        const auto& slot=fleet[j];
+                        if (slot.holding==static_cast<int>(k) && vacancies[slot.reg]>deficit) {
+                            deficit=vacancies[slot.reg];model=static_cast<int>(j);
+                        }
+                    }
+                }
                 Hull v=fleet[static_cast<std::size_t>(model)];
                 v.id="gv/replacement/"+std::to_string(++replacements_);
                 v.slot=static_cast<int>(fleet.size());v.state=HullState::Ready;v.direct=false;
@@ -66,6 +83,7 @@ private:
                 if (field_cycle_) {
                     v.moving=false;v.abandoned=false;v.isolated_h=0;v.assembled=false;
                     v.ground_ready_h=v.aa_ready_h=0.;v.joining=true;
+                    v.pocket=PocketAction::None;
                     v.travel_m=v.road_m=0.;v.blocked=v.bridge=false;
                     v.pos=AssemblySlot(fi,v);
                 } else if (frontages_ && v.enemy) {
@@ -89,6 +107,7 @@ private:
                 v.state=repair>0?HullState::Workshop:HullState::Lost;
                 if (repair>0) --repair;
                 v.moving=false;v.changed=now_h_;v.direct=false;v.attacker.clear();
+                if (local_relief_) v.pocket=PocketAction::None;
                 v.cause="Formation attrition · individual cause unknown";++need;
             }
         }
@@ -213,9 +232,11 @@ private:
                 v.ammo=std::max(0.,v.ammo-2.);
             if (paths_) {
                 v.bends.clear();v.road_m=v.travel_m=0.;v.bridge=v.blocked=v.moving=false;
-                if (field_cycle_ && v.isolated_h>0) {v.assembled=false;v.blocked=true;continue;}
-                goal=PositionOnLand(goal,v.facing,!column && !f.spent && !AtAssembly(fi),!column && axis,line);
-                if (field_cycle_ && !AtAssembly(fi)) {
+                if (local_relief_) goal=LocalGoal(v,goal);
+                const bool inside=local_relief_ && v.pocket==PocketAction::Gathering;
+                if (field_cycle_ && v.isolated_h>0 && !inside) {v.assembled=false;v.blocked=true;continue;}
+                goal=PositionOnLand(goal,v.facing,!column && !f.spent && !AtAssembly(fi) && !inside,!column && axis,line);
+                if (field_cycle_ && !AtAssembly(fi) && !inside) {
                     // Keep the receiving end of a moving relief on the
                     // friendly bank as the line changes during the march.
                     const double sign=v.enemy?-1.:1.;
@@ -250,7 +271,7 @@ private:
     }
 public:
     void StartVehicles(const airwar::LineOfContact& line,bool dispersed=true,bool manoeuvre=false,bool frontages=true,bool paths=false,bool combined=false,
-                       const airwar::TheatreDef* field_theatre=nullptr) {
+                       const airwar::TheatreDef* field_theatre=nullptr,bool local_relief=false) {
         if (!hulls_.empty()) return;
         dispersed_=dispersed;
         manoeuvre_=manoeuvre && dispersed;
@@ -263,6 +284,7 @@ public:
         }
         if (manoeuvre_) UpdateTracks();
         if (combined_ && field_theatre) StartCycle(line,*field_theatre);
+        if (field_cycle_ && local_relief) StartLocalRelief();
     }
     const std::vector<std::vector<Hull>>& MotorPool() const {return hulls_;}
     const Hull* NearestHull(std::size_t fi,const Vec3& at,double limit,double h=-1.) const {
@@ -316,6 +338,7 @@ public:
             if (manoeuvre_ && !impact) v.pos=VehiclePosition(v,h);
             if (paths_) {v.bends.clear();v.shelter=terrain_->At(v.pos);}
             v.state=draw<.65?HullState::Disabled:HullState::Lost;
+            if (local_relief_) v.pocket=PocketAction::None;
             v.moving=false;
             if (v.holding>=0) {
                 auto& hd=f.holdings[static_cast<std::size_t>(v.holding)];
@@ -334,6 +357,7 @@ public:
                 ++strength_version_;
                 if (!f.spent) WakeAfterReaction(f.cmdr,h,0xA1B0000ull+v.formation);
             }
+            if (local_relief_) {CountAssembly(v.formation);TallyRegiments(v.formation);}
             if (manoeuvre_) UpdateTracks();
             return true;
         }

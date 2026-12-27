@@ -24,6 +24,8 @@
 namespace simcore {
 namespace airwar {
 
+enum class ReserveActivity { None, Mustering, Moving };
+
 struct IntelEntry {
     std::string key;            // the truth object id, or "ghost-<n>" for something that isn't there
     std::string object_id;      // "" for a ghost
@@ -59,6 +61,7 @@ struct IntelEntry {
     double losses_credited = 0.0;       // aircraft the enemy believes it shot down
 
     // Only photo interpretation supplies this. A new location or old image loses its relevance.
+    ReserveActivity reserve=ReserveActivity::None;
     double observed_cover = 0., photo_h = -1e9;
     double ReportedCover(double now) const {
         return observed_cover*std::clamp(1.-(now-photo_h)/12.,0.,1.);
@@ -103,6 +106,7 @@ struct IntelReport {
     std::string label;
     std::string note;
     double move_mps = 0.0;      // how fast it moves (a supply column): the picture spreads with it
+    ReserveActivity reserve=ReserveActivity::None;
 };
 
 class IntelPicture {
@@ -246,6 +250,7 @@ private:
             n.first_h = delivering_h_;
             n.observed_h = r.observed_h;
             n.source = r.source;
+            n.reserve = r.reserve;
             if (r.photo_cover>=0.) { n.observed_cover=r.photo_cover; n.photo_h=r.observed_h; }
             n.mobile = r.kind == ObjectKind::SamSite || r.kind == ObjectKind::Troops || IsColumn(r.kind) || r.ghost;
             n.move_mps = r.move_mps;
@@ -284,6 +289,7 @@ private:
             if (r.photo_cover>=0.) { e->observed_cover=r.photo_cover; e->photo_h=r.observed_h; }
             e->observed_h = r.observed_h;
             e->source = r.source;
+            e->reserve = r.reserve;
         }
         e->exists = Clamp01(std::max(e->exists, r.exists) + 0.1 * (1.0 - e->exists));
         if (r.function >= 0.0) {

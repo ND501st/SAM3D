@@ -38,8 +38,10 @@ Choose **Ground fire** and **Next manoeuvre** in an objective recording.
 The map frames the firing vehicle and wreck together. The dashed line
 identifies the credited pair at the hour of loss. Click **Firing vehicle**
 in the inspector to follow the other end. The option needs both sides,
-ground vehicles and the kills log enabled. **Abandoned vehicles** jumps
-to losses after isolation. **Assembly losses** appears when a recorded
+ground vehicles and the kills log enabled. **Breaking contact** and
+**Consolidating** follow actual vehicle legs. **Surrenders** selects
+the loss at its recorded time. Older campaigns may instead offer
+**Abandoned vehicles**. **Assembly losses** appears when a recorded
 barracks strike destroys equipment that had actually gathered there.
 
 Choose **Relief column**, then follow the replacement to the front.
@@ -47,9 +49,36 @@ The outgoing formation changes to **Withdrawing** on handover.
 **Rebuilding**, **Mustering** and **Rebuilt reserve** show the return
 journey and the preparation for another order. A formation's inspector
 shows its assembly area, the share of its original establishment still
-available, vehicles separated and abandoned, and the remaining pool.
+available, vehicles separated and surrendered, and the remaining pool.
 For Pannonia, check command, freight, industrial capacity and barracks
 condition separately when refit slows. These are objective diagnostics.
+
+For local handovers, follow **Regimental relief**, **Regiment retiring**
+and **Regiment refitting**. Inspect the regiment for its connected
+vehicles, arrival count, time on the line and replacements issued.
+Use **Moving reserve orders** and **Mustering reserve orders** for
+the assigned locations. A reserve may have moved since the report.
+Choose **Interdiction hits** to find actual losses of function. The plan
+lists the objective and the source and age of the report at planning time.
+A mission that missed or turned back has no hit entry. A reserve
+site's impact percentage measures immediate disruption. The next ground
+update applies the configured share to strength and cohesion, then
+synchronises the site with the surviving unit. Check the regiment for
+its actual count of working vehicles.
+
+### Comparing the fronts
+
+The paired Ground Warfare chapters include two recorded lines. Red
+shows the live campaign. Dashed blue shows a control run from the same
+seed with damage withheld on successful interdiction hits against the
+assigned objective. All other combat continues. Toggle **Compare fronts**
+or use **Peak gap** to jump to the largest absolute difference in the
+chapter. The distance compares penetration at the same station and hour.
+The hit count includes successful damage events since the campaign began.
+A package can produce several hits. A wider local gap can favour either
+army. Once damage changes the campaign, later orders, losses, repairs
+and random draws can diverge. The comparison measures the combined
+result and cannot attribute a particular advance to a single bomb.
 
 ### Following a low pass
 
@@ -308,10 +337,16 @@ with combined arms. There is no additional firing loop in Unreal.
   loss debits the holding again. Unmatched aggregate losses retain an
   unknown cause. A wreck keeps its ID and a replacement gets a new one.
 - The line and a local screen of opposing vehicles guard each bend of
-  every driven road or cross-country leg. A vehicle overtaken by the
-  front stays where it is and loses access to servicing. It can reconnect
-  if control returns with a 350 m margin. After 36–59 hours stranded,
-  surviving vehicles are abandoned. A formation with at least half its
+  every driven road or cross-country leg. Exposed vehicles may break
+  contact while a friendly route remains. Once overrun they lose service.
+  Survivors may gather near a friendly group in the same pocket, including
+  one from another regiment. Every bend must stay inside the pocket and
+  clear of enemy vehicles. Pressure, support, fuel, ammunition, strength
+  and cohesion determine whether they hold or surrender. Surrender ends
+  the vehicle immediately with a distinct cause and no shooter credit.
+  A destroyed vehicle stays lost. Surviving vehicles can reconnect when
+  control returns with a 350 m margin. Only older campaigns use timed
+  abandonment. A formation with at least half its
   operational fighting vehicles separated cannot be dispatched.
   The model samples territory along the front and local occupied roads.
   It does not compute a continuous territorial ownership map.
@@ -344,7 +379,79 @@ with combined arms. There is no additional firing loop in Unreal.
   hour without repeating the initial loss. The opposing army uses its
   existing aggregate supplies and individual vehicle losses.
 
+### Local relief and air interdiction
+
+These are gameplay estimates. In both ground detail levels, line duty,
+equipment loss and requests for relief add urgency. A division can
+send a spare regiment with at least 60% connected strength. The old
+regiment holds its assignment until the command delay has elapsed and
+at least half of the incoming operational vehicles have reached the
+handover area. A lost, cut off or overdue relief can fail. The retiring
+regiment has to reach its own refit area. Work uses supply, command,
+freight and industry and takes at least six effective hours. Replacements
+use fresh serials, share the division's finite allowance and exclude
+vehicles already in repair. Orders to move or rebuild the entire formation
+take precedence over local handovers.
+
+NATO and Pact strike plans can nominate known bridges, depots, barracks,
+headquarters and industry. Bridges contribute to the transport capacity
+used for distribution. Only a report can identify moving or mustering
+reserves. The game attaches activity to a dated sighting from reconnaissance,
+satellite imagery, pilot reports, agents or intercepted traffic. It uses
+the existing delivery delays and map uncertainty. Moving reports expire
+for nomination after six hours and muster reports after twelve. Old reports
+may still prompt reconnaissance. Plans compete for available sorties and
+remain subject to political limits, risk and weather. A crew can visually
+recognise the assigned objective in its search area before release.
+Recognition still leaves aim error. A reserve can leave before a raid arrives.
+
+To reproduce a comparison, run the offline target from the repository root.
+The normal run creates one recording per day. Use a fresh file for each
+paired chapter. For the other opponent use `nato` and separate filenames.
+
+```
+front_study warsaw_pact 7 6 out/pact.samlog > out/campaign.csv
+front_study warsaw_pact 7 6 --control > out/control.csv
+python tools/review/compare_fronts.py out/campaign.csv out/control.csv out/pact.samlog.1 out/front-pact-1.gz
+python tools/review/build.py -o out/fronts.html out/front-pact-1.gz
+```
+
+The comparison tool checks for identical plans and front positions before
+the first damage, matching first hits, and agreement between the measured
+line and each hourly replay. Control mode exists only in the offline study.
+The game and the restricted crew views receive no comparison data.
+
+### Seven-day comparison results
+
+All three campaigns used the supply theatre with fronts enabled.
+The controls flew the missions and withheld only the designated
+interdiction damage. The runs matched through the last hourly sample
+before the first such hit. Each row gives the largest local difference
+in penetration. A negative value means the attackers covered less ground
+there than in the control. The final range spans all stations.
+
+| Opponent and seed | Assigned packages | Packages that damaged their target | Damage events | Peak local difference | First peak hour | Final range |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Warsaw Pact 6 | 32 | 2 | 8 | −5.69 km | 75 | −1.29 to +1.21 km |
+| NATO 6 | 27 | 3 | 3 | −93 m | 157 | −93 to +89 m |
+| NATO 13 | 26 | 4 | 5 | −12.18 km | 155 | −5.62 to 0 km |
+
+In the Pact run the central ammunition depot fell from full function
+to 25% around hour 28. The western group was hit while mustering on
+day seven. In NATO seed 13 the 93rd Tank Regiment was struck around
+hour 59. Its operational count went from 94 to 92 at the next ground
+update. Across these runs both factions ordered attacks on moving
+reserves, depots, bridges, headquarters and industry. Confirmed damage
+to assigned objectives was confined to depots and mustering reserves.
+The results show changes in local front positions, with no consistent
+advantage for the attacker. A larger sample is needed to estimate
+the average effect on campaign balance.
+
 ## Save and recording contract
+
+New campaigns enable `local_relief` and `rear_tasking`. Missing keys
+retain earlier rotation, isolation and air planning behaviour.
+
 
 New mapped campaigns store `field_cycle`. Restoring a save without this
 flag keeps its prior loss, movement and reorganisation rules. Start a new

@@ -106,7 +106,9 @@ public:
         const auto& f=forms_[i];
         if (field_cycle_) {
             const auto& body=cycle_[i];
-            if (body.cut) return "Cut off";
+            if (body.destroyed) return "Destroyed";
+            if (local_relief_ && !body.present) return "Out of action";
+            if (body.cut) return local_relief_?"Pocket defence":"Cut off";
             if (f.spent) return body.gathered?"Rebuilding":"Withdrawing";
             if (AtAssembly(i)) return !body.ready?"Mustering":body.tours?"Rebuilt reserve":"Reserve";
         }
@@ -159,6 +161,9 @@ private:
     bool manoeuvre_=false;
     std::vector<Track> form_tracks_,reg_tracks_;
     void UpdateTracks() {
+        // A destroyed marker stays at the last casualty. Falling back to
+        // a nominal station would move the unit at the moment it died.
+        if (local_relief_) ++places_version_;
         form_tracks_.assign(forms_.size(),Track{});
         reg_tracks_.assign(regs_.size(),Track{});
         for (const auto& fleet:hulls_) for (const auto& v:fleet) {
@@ -175,6 +180,24 @@ private:
             body.low.x=std::min(body.low.x,v.pos.x);body.low.y=std::min(body.low.y,v.pos.y);
             body.high.x=std::max(body.high.x,v.pos.x);body.high.y=std::max(body.high.y,v.pos.y);
             if (v.reg>=0) reg_tracks_[static_cast<std::size_t>(v.reg)].Add(v);
+        }
+        if (local_relief_) {
+            for (std::size_t i=0;i<forms_.size();++i) {
+                const auto& f=forms_[i];
+                double last=-1.;
+                Vec3 fallback=f.pos;
+                if (!form_tracks_[i].count) for (const auto& v:hulls_[i])
+                    if (v.changed>last) {last=v.changed;fallback=v.pos;}
+                form_tracks_[i].Finish(fallback);
+                for (int j=0;j<f.regiment_count;++j) {
+                    const auto k=static_cast<std::size_t>(f.first_regiment+j);
+                    last=-1.;fallback=regs_[k].pos;
+                    if (!reg_tracks_[k].count) for (const auto& v:hulls_[i])
+                        if (v.reg==static_cast<int>(k) && v.changed>last) {last=v.changed;fallback=v.pos;}
+                    reg_tracks_[k].Finish(fallback);
+                }
+            }
+            return;
         }
         for (std::size_t i=0;i<forms_.size();++i) form_tracks_[i].Finish(forms_[i].pos);
         for (std::size_t i=0;i<regs_.size();++i) reg_tracks_[i].Finish(regs_[i].pos);

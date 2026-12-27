@@ -36,7 +36,7 @@ int main(int argc,char** argv) {
         std::fprintf(stderr,"%s\n",error.c_str());
         return 1;
     }
-    game->StartVehicles(line,true,true,true,true,true,&data.theatre);
+    game->StartVehicles(line,true,true,true,true,true,&data.theatre,true);
     if (!game->FieldCycle()) return 1;
     std::vector<ObjectState> truth(data.theatre.objects.size());
     std::vector<airwar::Weather> weather(30,airwar::Weather::Clear);
@@ -45,7 +45,7 @@ int main(int argc,char** argv) {
     review::Recorder observer(argv[3],outage?"Ground exercise with simulated rear outage":"Ground exercise");
     if (!observer.Good()) return 1;
     std::vector<std::string> last(game->Formations().size());
-    std::puts("hour,formation,order,strength,capacity,handovers,refits,losses_inflicted,abandoned");
+    std::puts("hour,formation,order,strength,capacity,handovers,refits,losses_inflicted,surrendered");
     for (int h=0;h<=168;++h) {
         // A controlled experiment. Apply one step of damage after the
         // brigade assembles, then restore all providers at the same time.
@@ -67,7 +67,7 @@ int main(int argc,char** argv) {
             const auto& f=game->Formations()[i];
             const auto& r=game->Field(i);
             std::printf("%d,%s,%s,%.4f,%.4f,%d,%d,%d,%d\n",h,f.unit.id.c_str(),last[i].c_str(),
-                        f.unit.Fraction(),r.work,r.handovers,r.tours,r.victories,r.abandoned);
+                        f.unit.Fraction(),r.work,r.handovers,r.tours,r.victories,r.surrendered);
         }
     }
     observer.Close();

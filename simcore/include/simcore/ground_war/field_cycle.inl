@@ -129,6 +129,7 @@ private:
             case K::Headquarters:case K::CommandPost:command.Add(km,value);break;
             case K::Depot:case K::MaterialsDepot:case K::Refinery:depots.Add(km,value);break;
             case K::Factory:works.Add(km,value);break;
+            case K::Bridge:if (local_relief_) transport.Add(km,value);break;
             case K::RailJunction:case K::Port:transport.Add(km,value);break;
             case K::PowerPlant:case K::Substation:case K::Dam:power.Add(km,value);break;
             default:break;
@@ -237,6 +238,10 @@ private:
             const double depth=line.DistanceTo(v.pos)*(v.enemy?-1.:1.);
             // The front passed this vehicle. It can hold out or be relieved
             // in place. A new order, repair or timer cannot move it home.
+            if (local_relief_) {
+                RespondToPocket(v,line,depth);
+                continue;
+            }
             if (depth<0. || (v.isolated_h && depth<350.)) {
                 ++v.isolated_h;
                 v.assembled=false;v.blocked=true;
@@ -265,6 +270,10 @@ private:
             if (v.isolated_h) ++r.separated;
             else if ((v.pos-r.rally).HorizontalLength()<=3500.) ++r.located;
         }
+        r.destroyed=local_relief_ && !r.present && !hulls_[i].empty() &&
+            std::none_of(hulls_[i].begin(),hulls_[i].end(),[&](const Hull& v) {
+                return (support || v.holding>=0) && v.state!=HullState::Lost;
+            });
         r.cut=r.present==0 || 2*r.separated>=r.present;
         r.gathered=!r.cut && r.located*3>=r.present*2;
     }
@@ -422,6 +431,7 @@ private:
         ++places_version_;
         screen_.Build(hulls_);
         Exchanges();
+        if (local_relief_) pocket_screen_.Build(hulls_,true);
         for (std::size_t i=0;i<forms_.size();++i) {
             auto& r=cycle_[i];
             r.fatigue=forms_[i].last_fought_h==now_h_-1.?r.fatigue+1.:std::max(0.,r.fatigue-.35);
@@ -431,5 +441,6 @@ private:
         }
         for (std::size_t i=0;i<forms_.size();++i) RotateLine(i,line);
         screen_.Build(hulls_);
+        if (local_relief_) LocalHour(line);
     }
 public:

@@ -513,7 +513,7 @@ class Recorder final : public Awareness {
         const auto record = [&](const std::string& id, const std::string& label, const std::string& type,
                                 const std::string& parent, const groundwar::GroundWar::Track& track, std::size_t fi,
                                 groundwar::UnitState state, groundwar::Posture posture, double strength,
-                                const std::string& more) {
+                                const std::string& more, const char* duty=nullptr) {
             const auto& f=forms[fi];
             const auto p=track.At(h-g->Now());
             const bool friendly = f.unit.side == groundwar::Side::Ours;
@@ -522,6 +522,7 @@ class Recorder final : public Awareness {
             std::string status = states[static_cast<int>(state)] + std::string(" · ") + groundwar::PostureName(posture);
             if (g->Manoeuvre() && parent.empty())
                 status=g->Movement(fi);
+            if (duty) status=duty;
             const std::string info = "Supply " + Pct(f.unit.supply) + " · cohesion " + Pct(f.unit.cohesion) + more;
             auto& was = manoeuvres_[id];
             if (!was.empty() && was != status) Event(h, "operations", id, status, was + " → " + status + "\n" + info, parent, &p);
@@ -543,7 +544,8 @@ class Recorder final : public Awareness {
                 if (g->FieldCycle()) {
                     const auto& r=g->Field(j);
                     movement+="\nStrength vs establishment "+Pct(f.unit.strength/std::max(.001,f.base_establishment))+
-                        " · ground kills "+N(r.victories)+" · cut off "+N(r.separated)+" · abandoned "+N(r.abandoned);
+                        " · ground kills "+N(r.victories)+" · cut off "+N(r.separated)+
+                        (g->LocalRelief()?" · surrendered "+N(r.surrendered):" · abandoned "+N(r.abandoned));
                     movement+="\nAssembly · "+(r.anchor.empty()?std::string("rear area"):r.anchor)+
                         " · "+N(r.located)+"/"+N(r.present)+" present · muster "+Pct(r.muster);
                     movement+="\nHandovers "+N(r.handovers)+" · refits "+N(r.tours)+
@@ -573,12 +575,25 @@ class Recorder final : public Awareness {
             const auto& r=g->Regiments()[k];
             if (r.formation < 0 || static_cast<std::size_t>(r.formation) >= forms.size()) continue;
             const auto& f = forms[static_cast<std::size_t>(r.formation)];
+            const auto* duty=g->LocalStatus(k);
+            std::string detail="\n" + f.name;
+            double health=f.unit.Fraction() * r.part / std::max(0.0001, r.est_part);
+            if (duty) {
+                const auto& s=g->Local(k);
+                health=static_cast<double>(s.present)/s.establishment;
+                detail+="\nDivisional rotation · "+N(s.present)+"/"+N(s.establishment)+" operational · "+
+                    N(s.supported)+" connected\nLine duty "+N(s.duty)+" h · completed reliefs "+N(r.rotations)+
+                    " · replacements "+N(s.issued);
+                if (s.returning || r.relief_for>=0)
+                    detail+="\nArrived "+N(s.arrived)+" · refit "+N(s.rest)+" effective h";
+                const int other=r.relief_for>=0?r.relief_for:r.relieved_by;
+                if (other>=0) detail+="\nPaired with "+g->Regiments()[static_cast<std::size_t>(other)].name;
+            } else detail+=f.level==groundwar::UnitLevel::U0?" · aggregate strength":" · active regiment";
             record("reg/" + f.unit.id + "/" + r.id, r.name, r.kind, "force/" + f.unit.id,
                    g->RegimentTrack(k), static_cast<std::size_t>(r.formation),
                    g->Manoeuvre() && (f.spent || f.unit.state==groundwar::UnitState::March) ? f.unit.state:r.state,
                    g->Manoeuvre() && f.spent?f.unit.posture:r.posture,
-                   f.unit.Fraction() * r.part / std::max(0.0001, r.est_part),
-                   "\n" + f.name + (f.level == groundwar::UnitLevel::U0 ? " · aggregate strength" : " · active regiment"));
+                   health,detail,duty);
         }
     }
     void Aircraft(std::size_t i, const Plane& f, double h, const Vec3* at = nullptr, const std::string& raid = {}) {
@@ -761,6 +776,18 @@ public:
         Ground(&ground,front,h);
         Mark(h);
     }
+    // Hourly offline comparison. Keep ground legs, actual sites and
+    // orders without recording every aircraft position for a whole week.
+    void FrontFrame(const War& game) {
+        if (closed_) return;
+        const double h=game.Now();
+        Header(game.Data().faction.id,game.Seed(),game.Data().theatre.start_hour,game.Data().theatre.origin,h);
+        Objects(game,h);
+        Ground(game.Ground(),game.FrontLine(),h);
+        Plans(game,h);
+        cause_.clear();attacker_.clear();
+        Mark(h);
+    }
     void Frame(const War& game, bool force) override {
         if (closed_) return;
         const double h = game.Now();
@@ -805,6 +832,9 @@ public:
         const std::string detail = f.callsign + " · " + f.aircraft + " · " +
             (weapon.empty() ? (f.role == airwar::FlightRole::Missile ? "missile" : "munition unspecified") : weapon) +
             " · " + Pct(before) + " → " + Pct(target.function);
+        if (!p.interdiction.empty() && p.target_object==target.id && target.function<before)
+            Event(h,"operations",target.id,"Interdiction hit · "+p.interdiction,
+                  p.target_label+"\n"+detail,id,&target.pos);
         if (target.function > 0.0 && target.function < before)
             Event(h, "damage", target.id, "Hit · " + p.name, detail, id, &target.pos);
         // Commit the objective transition here. The next snapshot compares against this

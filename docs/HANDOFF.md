@@ -1,5 +1,21 @@
 # SAM3D — Handoff for the next AI model
 
+## Divisional relief, pockets and interdiction
+
+[Ground Warfare](fronts/GROUND_MANOEUVRE.md#local-relief-and-air-interdiction)
+now uses physical regimental handovers. Keep the shared division allowance,
+stable vehicle identities and the two save switches for earlier campaigns.
+The air planner receives dated activity reports. Reserve locations can
+be stale when the package arrives. The live F10 map and objective replay
+use the same unit states. Restricted views still use delivered reports.
+
+Use the offline `front_study` executable and
+`tools/review/compare_fronts.py` to verify matched campaigns.
+The comparison shows the accumulated effect of a group of strikes.
+A raid can trigger earlier relief and the attacking side may end up
+behind its control. Test outcomes at several stations and hours.
+Do not interpret a site's immediate loss percentage as a vehicle count.
+
 ## Ground combat and relief
 
 [Ground Warfare](fronts/GROUND_MANOEUVRE.md#losses-isolation-and-reserves)
