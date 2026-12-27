@@ -3466,6 +3466,7 @@ struct AirWarData {
     bool dispersed_fleets = true;
     bool individual_arms = true;
     bool ground_paths = true;  // Route vehicles over the country map in new campaigns.
+    bool gap_response = true; // persistent relief, open-front movement and rear-area routing
     bool local_relief = true; // physical regimental relief and pocket responses
     bool rear_tasking = true; // dated reserve reports and interdiction in mapped campaigns
     bool field_cycle = true; // vehicle combat, pockets and reserve rotation in new mapped campaigns

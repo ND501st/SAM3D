@@ -162,10 +162,19 @@ public:
     // The shortest way from the node nearest `from` to the node nearest `to` (each within `snap_m`), never over a
     // crossing in `cut` (a bridge down). Not found when either end is off the network or every way is cut.
     CountryRoute Route(const MapPoint& from, const MapPoint& to, const std::set<std::string>& cut = {}, double snap_m = 3000.0) const {
+        return RouteIf(from,to,cut,snap_m,[](const MapPoint&,const MapPoint&){return true;});
+    }
+
+    // The caller can exclude individual edges without mutating the shared map.
+    template<class Passable>
+    CountryRoute RouteIf(const MapPoint& from,const MapPoint& to,const std::set<std::string>& cut,
+                         double snap_m,Passable passable) const {
         CountryRoute r;
         const int a = NearestNode(from, snap_m);
         const int b = NearestNode(to, snap_m);
         if (a < 0 || b < 0 || Blocked(a, cut) || Blocked(b, cut)) return r;
+        if (!passable(from,nodes_[static_cast<std::size_t>(a)].at) ||
+            !passable(nodes_[static_cast<std::size_t>(b)].at,to)) return r;
         const double inf = std::numeric_limits<double>::infinity();
         std::vector<double> dist(nodes_.size(), inf);
         std::vector<int> via(nodes_.size(), -1);  // the edge that reached the node
@@ -184,7 +193,8 @@ public:
                 const int v = e.a == u ? e.b : e.a;
                 if (Blocked(v, cut)) continue;
                 const double nd = top.first + e.length_m;
-                if (nd < dist[static_cast<std::size_t>(v)]) {
+                if (nd < dist[static_cast<std::size_t>(v)] &&
+                    passable(nodes_[static_cast<std::size_t>(u)].at,nodes_[static_cast<std::size_t>(v)].at)) {
                     dist[static_cast<std::size_t>(v)] = nd;
                     via[static_cast<std::size_t>(v)] = ei;
                     open.push({nd, v});

@@ -31,7 +31,7 @@ const assert=require('node:assert/strict');
         const kinds=[];
         requireState(Number($('runs').value)===log.index,'Chapter selection out of sync');
         for(const kind of ['Regimental relief','Regiment retiring','Regiment refitting','Breaking contact',
-                           'Consolidating','Pocket defence','Surrenders','Interdiction hits']){
+                           'Consolidating','Pocket defence','Surrenders','Interdiction hits','Exploiting gap','Relief column']){
           if(!Array.from($('movementType').options).some(o=>o.value===kind))continue;
           $('movementType').value=kind;
           $('nextMovement').click();
@@ -54,6 +54,20 @@ const assert=require('node:assert/strict');
                        $('summary').textContent.includes(focusEvent.reportSource),'Strike order missing its evidence');
           kinds.push(kind);
         }
+        const group=log.objects.get('group_southwest'),regiment=log.objects.get('reg/mrd_7/mrr_72');
+        if(group&&regiment)for(let t=log.m[6];t<=log.end;t+=3600000){
+          const a=sample(group,t),b=sample(regiment,t);
+          if(a&&b)requireState(a[3]===b[3]&&a[4]===b[4],'South-western group drifted from 72nd at '+t);
+        }
+        const ids=log.m[2]==='nato'?['force/nato_pzd_5','reg/mrd_7/mrr_72']:['force/mrd_9','force/mrd_7'];
+        for(const id of ids){
+          const unit=log.objects.get(id);
+          if(!unit?.states.length)continue;
+          const t=now;
+          $('groundUnit').value=id;
+          $('groundUnit').dispatchEvent(new Event('change'));
+          requireState(selected===id&&now===t&&visible(unit),'Formation selection lost time or position '+id);
+        }
         return {side:log.m[2],label,shift:peak[3],kinds};
       });
       console.log(chapters[i],proof.label,proof.kinds.join(', '));
@@ -66,7 +80,8 @@ const assert=require('node:assert/strict');
     }
     assert.deepEqual(errors,[]);
     for(const k of ['Regimental relief','Regiment retiring','Regiment refitting','Breaking contact',
-                    'Consolidating','Surrenders','Interdiction hits','Moving reserve orders','Mustering reserve orders'])assert.ok(checked.has(k),k);
+                    'Consolidating','Surrenders','Interdiction hits','Moving reserve orders','Mustering reserve orders',
+                    'Exploiting gap','Relief column'])assert.ok(checked.has(k),k);
     assert.equal(fronts.size,2);
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

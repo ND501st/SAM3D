@@ -26,6 +26,7 @@ public:
 
 private:
     bool field_cycle_=false;
+    bool gap_response_=false;
     std::vector<FieldState> cycle_;
     FieldScreen screen_;
 
@@ -311,7 +312,8 @@ private:
     }
     void Assemble(std::size_t i,const airwar::LineOfContact& line,const GroundEnv& env) {
         auto& f=forms_[i];auto& r=cycle_[i];
-        if (!r.present && f.unit.state==UnitState::March && !f.spent) {
+        if (!f.spent && !r.present && (f.unit.state==UnitState::March ||
+            (gap_response_ && r.destroyed && AxisOfFormation(i)>=0))) {
             // An annihilated column must not hold its predecessor or
             // other counterattack columns waiting for an impossible ETA.
             Disperse(i,now_h_,f.cmdr,1.);
@@ -359,6 +361,61 @@ private:
             if (distance<best) {pick=static_cast<int>(j);best=distance;}
         }
         return pick;
+    }
+    // An unanswered request belongs to the sector even after the last
+    // defender has dispersed. Retry after each muster, ahead of rotations.
+    void FillGaps(const airwar::LineOfContact& line) {
+        const int c=top_[0];
+        if (c<0) return;
+        const auto& pt=data_->tables.picture;
+        for (std::size_t a=0;a<axes_.size();++a) {
+            auto& x=axes_[a];
+            if (x.vacant_h<0.) continue;
+            if (HasDefence(x)) {x.vacant_h=-1.;continue;}
+            if (x.status==AxisStatus::Waiting || x.counter_incoming>0 ||
+                (!pt.truth && now_h_<x.vacant_h+pt.own_delay_h)) continue;
+            const int axis=static_cast<int>(a);
+            if (std::any_of(forms_.begin(),forms_.end(),[axis](const Formation& f) {
+                return !f.spent && f.task_axis==axis && f.task==Task::Relief;
+            })) continue;
+            int spare=Spare(Side::Ours,a,line);
+            int issuer=c;
+            // Escalate a lasting breach to the front commander. Only that
+            // post may commit the national reserve. No strip of a quiet axis.
+            if (spare<0 && front_form_>=0 && front_cdr_>=0 && now_h_-x.vacant_h>=12. &&
+                SeenDepth(Side::Ours,a)>=security_zone_m_) {
+                const auto j=static_cast<std::size_t>(front_form_);
+                const auto& f=forms_[j];
+                if (f.free && !f.spent && f.task==Task::None && CanCommit(j)) {
+                    spare=front_form_;issuer=front_cdr_;
+                }
+            }
+            if (spare<0) continue;
+            const auto i=static_cast<std::size_t>(spare);
+            auto& fresh=forms_[i];
+            StandDown(fresh);
+            fresh.free=false;fresh.task=Task::Relief;fresh.task_axis=axis;
+            // The previous occupant might even be the one returning.
+            fresh.relief_for=-1;fresh.unit.state=UnitState::March;
+            const double plan=issuer==c?PlanningOf(c,0xBA00ull+a):FrontPlanningOf(issuer,0xBA00ull+a);
+            const double at=now_h_+plan/cycle_[i].command+MarchHours(fresh,a,line,now_h_);
+            Push(at,EventKind::Arrive,axis,spare,0,Task::Relief);
+            Order(now_h_,GroundOrder::ReliefOrdered,issuer,spare,axis,at-now_h_);
+            SitOrderTo(now_h_,GroundOrder::ReliefOrdered,issuer,spare,axis,at-now_h_,-1);
+        }
+    }
+    // A neighbouring division on a broad axis is not a replacement on
+    // this frontage. Require its leading packets to be in contact here.
+    bool CoversPosition(std::size_t i,std::size_t j) const {
+        if (!gap_response_) return true;
+        const auto& old=form_tracks_[i];
+        if (!old.count || !form_tracks_[j].count) return false;
+        int available=0,close=0;
+        for (const auto& v:hulls_[j]) if (v.Operational() && v.holding>=0 && !v.isolated_h && !v.joining) {
+            ++available;
+            if ((v.pos-old.start).HorizontalLength()<=kFirstEchelonDepthM) ++close;
+        }
+        return close>0 && 5*close>=available;
     }
     void RotateLine(std::size_t i,const airwar::LineOfContact& line) {
         const auto& f=forms_[i];
@@ -417,7 +474,7 @@ private:
             for (int k:holders) {
                 const auto j=static_cast<std::size_t>(k);
                 if (j!=i && !forms_[j].spent && forms_[j].task==Task::None && CanCommit(j) &&
-                    SeenFraction(side,j)>=SeenFraction(side,i) && RelievedBy(j)<0) {other=k;break;}
+                    SeenFraction(side,j)>=SeenFraction(side,i) && RelievedBy(j)<0 && CoversPosition(i,j)) {other=k;break;}
             }
             if (other<0) return;
             covering=other;
@@ -439,6 +496,7 @@ private:
             ReadRear(i,env);
             Assemble(i,line,env);
         }
+        if (gap_response_) FillGaps(line);
         for (std::size_t i=0;i<forms_.size();++i) RotateLine(i,line);
         screen_.Build(hulls_);
         if (local_relief_) LocalHour(line);

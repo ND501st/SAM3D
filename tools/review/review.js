@@ -233,6 +233,32 @@ $('groundAll').onchange=()=>{
   paintViews();refresh();
 };
 $('groundFit').onclick=fitMap;
+// Follow an individual formation across changes of duty, without jumping to
+// the first event for that movement type or changing the review clock.
+$('groundUnit').onchange=()=>{
+  const unit=log?.objects.get($('groundUnit').value);
+  if(!unit||!groundOverview())return;
+  for(const key of [unit.side,unit.layer,'formations'])disabled.delete(key);
+  filterPanel();inspect(unit.id);
+  z=Math.max(z,fitZoom*3);seek(now,true);
+};
+function groundRoster(){
+  const select=$('groundUnit');
+  select.replaceChildren(new Option('Follow unit…',''));
+  for(const side of ['own','enemy']){
+    const group=document.createElement('optgroup');
+    group.label=side==='own'?'Pannonia':(faction[log.m[2]]||'Opposing forces');
+    const members=Array.from(log.objects.values()).filter(o=>o.side===side&&o.states.length);
+    const parents=members.filter(o=>o.layer==='formations');
+    for(const unit of parents){
+      group.append(new Option(unit.name,unit.id));
+      for(const child of members)if(child.layer==='regiments'&&child.parent===unit.id)
+        group.append(new Option('↳ '+child.name,child.id));
+    }
+    if(parents.length)select.append(group);
+  }
+  select.hidden=select.options.length<2;
+}
 $('showControl').onchange=()=>drawMap();
 function peakGap(){
   if(!groundOverview()||!log.comparison?.length)return;
@@ -497,6 +523,7 @@ $('groundControls').addEventListener('focusin',()=>pause());
 function paintViews(){
   if(log&&!knownView()&&dutyRecording!==log){
     dutyRecording=log;
+    groundRoster();
     log.movements=log.events.filter(e=>e[2]==='operations'&&e[1]<=log.end&&
       ['formations','regiments'].includes(log.objects.get(e[3])?.layer)&&e[5]?.includes(' → '));
     const kinds=[...new Set(log.movements.map(e=>e[4]))].sort();
@@ -669,6 +696,15 @@ function groundLeg(o,s,b){
 function sample(o,t=now){
   if(!o)return;
   const n=upper(o.states,t), s=o.states[n-1], b=o.states[n];
+  // A tied troops marker carries the campaign site's condition but shares
+  // the regiment's physical track, including before the first hourly return.
+  if(s&&o.layer==='army'&&o.kind==='troops'&&groundOverview()){
+    const unit=log.objects.get(geo?.troopTracks?.[o.id]);
+    if(unit?.layer==='regiments'){
+      const at=sample(unit,t);
+      if(at?.[3]!=null)return [...s.slice(0,3),...at.slice(3,6),...s.slice(6)];
+    }
+  }
   // A filed route can diverge kilometres from the aircraft in flight.
   // Follow the first live recorded member, retaining parent state and identity.
   if(s&&o.members&&!knownView()&&airborne(o,s)){
@@ -1694,6 +1730,10 @@ function baseMap(c,w,h,X,Y){
   if(isOn('routes')&&topic('logistics'))for(const r of log.routes.values())line(r[upper(r,now)-1]?.[3],'#f6c27466',1.5);
   const study=groundOverview()&&views.size===1&&isOn('front')&&log.comparison?.length;
   $('frontStudy').hidden=!study;
+  if(groundOverview()&&!$('groundUnit').hidden){
+    const id=['formations','regiments'].includes(log.objects.get(selected)?.layer)?selected:'';
+    if($('groundUnit').value!==id)$('groundUnit').value=id;
+  }
   if(isOn('front')&&(topic('air')||topic('ground'))){
     const p=log.front[upper(log.front,now)-1]?.[2];
     line(p,'#fc776926',10);line(p,'#fb8577',2.3);

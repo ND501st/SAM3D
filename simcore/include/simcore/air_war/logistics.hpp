@@ -39,6 +39,24 @@ struct SupplyPath {
     bool cut = false;                    // no way through: the columns on it wait
 
     double Length() const { return at_m.empty() ? 0.0 : at_m.back(); }
+    bool front_cut=false;
+    bool checked=false;
+    std::uint64_t checked_version=0;
+
+    // Project a real column onto a changed route. The connecting leg is
+    // driven separately and costs distance, including at the last stop.
+    double Nearest(const Vec3& p) const {
+        double best=1.e18,along=0.;
+        for (std::size_t k=1;k<pts.size();++k) {
+            const auto u=pts[k]-pts[k-1],v=p-pts[k-1];
+            const double len=at_m[k]-at_m[k-1];
+            if (len<1.e-6) continue;
+            const double f=std::clamp((v.x*u.x+v.y*u.y)/(len*len),0.,1.);
+            const double distance=(v-u*f).HorizontalLength();
+            if (distance<best) {best=distance;along=at_m[k-1]+f*len;}
+        }
+        return along;
+    }
 
     void Measure() {
         at_m.assign(pts.size(), 0.0);
@@ -90,6 +108,7 @@ inline double RecceNightFactor(bool night, const AircraftType& a, const TuningTa
 
 class SupplyNetwork {
 public:
+    void GuardFront(bool enabled) {guard_=enabled;}
     // The lines' ways at the start, and their columns spread round their rounds so they don't all leave at once.
     void Init(const AirWarData& d, std::vector<ObjectState>& truth) {
         const std::vector<SupplyLineDef>& lines = d.theatre.supply_lines;
@@ -155,6 +174,9 @@ public:
             cut_ = cut;
             for (std::size_t li = 0; li < lines.size(); ++li) Reroute(d, li, truth, events);
         }
+        if (guard_ && front && !front->Empty()) {
+            for (std::size_t li=0;li<paths_.size();++li) CheckFront(d,li,*front,truth);
+        }
         for (const SupplyPath& p : paths_) ledger_.line_hours_cut += p.cut ? dt : 0.0;
         for (std::size_t i = 0; i < truth.size(); ++i) {
             const TheatreObject& o = d.theatre.objects[i];
@@ -182,14 +204,28 @@ public:
                 st.leg = 0;
                 st.wait_h = 0.0;
                 st.along_m = 0.0;
+                if (guard_) st.pos=path.At(0.);
             }
             last_function_[i] = st.function;
-            const bool may_move = !path.cut && !DepotLost(static_cast<std::size_t>(o.supply_line), truth) && (!l.night_only || dark);
-            const double step_m = may_move ? l.speed_mps * 3600.0 * dt : 0.0;
+            const auto join=path.At(st.along_m);
+            const bool blocked=guard_ && front && !front->FriendlyLeg(st.pos,join);
+            const bool may_move = !blocked && !path.cut && !DepotLost(static_cast<std::size_t>(o.supply_line), truth) && (!l.night_only || dark);
+            double step_m = may_move ? l.speed_mps * 3600.0 * dt : 0.0;
             const std::string prior = rear_.On() ? rear_.Node(i).hold : "";
             if (rear_.On()) {
-                rear_.Hold(i, may_move ? "" : path.cut ? "Route cut" : DepotLost(static_cast<std::size_t>(o.supply_line), truth)
+                rear_.Hold(i, may_move ? "" : blocked || path.front_cut ? "Enemy-held route" : path.cut ? "Route cut" : DepotLost(static_cast<std::size_t>(o.supply_line), truth)
                            ? "Depot unavailable" : "Waiting for darkness");
+            }
+            if (guard_) {
+                if (!may_move) {
+                    if (events && rear_.On() && rear_.Node(i).hold!=prior)
+                        events->push_back(o.name+" held · "+rear_.Node(i).hold);
+                    if (st.leg==0) st.wait_h+=dt;
+                    continue;
+                }
+                const double leg=Dist2d(st.pos,join);
+                if (leg>step_m && leg>0.) {st.pos+= (join-st.pos)*(step_m/leg);continue;}
+                step_m-=leg;
             }
             switch (st.leg) {
                 case 0:
@@ -319,12 +355,14 @@ public:
                 }
             } else {
                 np = p;
+                np.checked=false;
                 if (!np.pts.empty()) np.pts.back() = to;
                 np.Measure();
             }
             const double scale = p.Length() > 0.0 ? np.Length() / p.Length() : 0.0;
             for (std::size_t i = 0; i < truth.size(); ++i) {
                 if (d.theatre.objects[i].supply_line != static_cast<int>(li)) continue;
+                if (guard_) {Rejoin(truth[i],np);continue;}
                 truth[i].along_m *= scale;
                 truth[i].pos = np.At(truth[i].along_m);
             }
@@ -376,7 +414,27 @@ private:
         return s;
     }
 
-    SupplyPath Route(const AirWarData& d, std::size_t li, const std::set<std::string>& cut) const {
+    static void Rejoin(ObjectState& st,const SupplyPath& p) {
+        st.along_m=st.leg==0?0.:st.leg==2?p.Length():p.Nearest(st.pos);
+    }
+    void CheckFront(const AirWarData& d,std::size_t li,const LineOfContact& line,std::vector<ObjectState>& truth) {
+        auto& p=paths_[li];
+        if (p.checked && p.checked_version==line.Version()) return;
+        if (p.front_cut || (!p.cut && !line.FriendlyPath(p.pts))) {
+            auto alternate=Route(d,li,cut_,&line);
+            if (!alternate.cut && line.FriendlyPath(alternate.pts)) {
+                for (std::size_t i=0;i<truth.size();++i)
+                    if (d.theatre.objects[i].supply_line==static_cast<int>(li)) Rejoin(truth[i],alternate);
+                p=std::move(alternate);
+                ++ledger_.reroutes;
+            } else {
+                p.cut=true;p.front_cut=true;
+            }
+        }
+        p.checked=true;p.checked_version=line.Version();
+    }
+    SupplyPath Route(const AirWarData& d, std::size_t li, const std::set<std::string>& cut,
+                     const LineOfContact* front=nullptr) const {
         const SupplyLineDef& l = d.theatre.supply_lines[li];
         std::vector<Vec3> way{d.theatre.Find(l.from)->pos};
         for (const std::string& v : l.via) way.push_back(d.theatre.Find(v)->pos);
@@ -422,7 +480,7 @@ private:
                     p.pts.push_back(way[k + 1]);  // off the network: local roads and tracks all the way
                     continue;
                 }
-                const CountryRoute r = net.Route(a, b, cut, snap);
+                const CountryRoute r = front?front->Detour(net,way[k],way[k+1],cut,snap):net.Route(a,b,cut,snap);
                 if (!r.found) {
                     p.cut = true;
                     break;
@@ -474,6 +532,7 @@ private:
         const double scale = op.Length() > 0.0 ? np.Length() / op.Length() : 0.0;
         for (std::size_t i = 0; i < truth.size(); ++i) {
             if (d.theatre.objects[i].supply_line != static_cast<int>(li)) continue;
+            if (guard_) {Rejoin(truth[i],np);continue;}
             truth[i].along_m *= scale;
             truth[i].pos = np.At(truth[i].along_m);
         }
@@ -498,6 +557,7 @@ private:
         }
     }
 
+    bool guard_=false;
     std::vector<SupplyPath> paths_;
     std::vector<Vec3> end_;                                  // per line: where its troops are now (F3.7; has_end_)
     std::vector<Vec3> routed_end_;                           // per line: the end it was last routed to

@@ -1,5 +1,15 @@
 # SAM3D — Handoff for the next AI model
 
+## Ground relief and movement across a changing front
+
+[Open sectors and relief](fronts/GROUND_MANOEUVRE.md#open-sectors-and-relief)
+covers the 9th Division, the NATO 5th Panzer handover and the 72nd's
+campaign marker. Preserve the `gap_response` save flag. An open sector
+owns its relief request until covered. The reserve must arrive on the
+map before its power counts. SAMs and transport recheck routes on a
+moving front. Run the `open front` tests and check the matched chapters
+with `tools/review/relief.cjs` after changing these rules.
+
 ## Divisional relief, pockets and interdiction
 
 [Ground Warfare](fronts/GROUND_MANOEUVRE.md#local-relief-and-air-interdiction)

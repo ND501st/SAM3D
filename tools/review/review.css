@@ -97,6 +97,7 @@ dialog h2{margin-top:0}
 @media(max-width:655px){#views{left:55px;max-width:calc(100% - 65px)}#layers{display:block}#workspace:has(+ aside:not([hidden])) #layers{display:none}#workspace:has(+ aside[hidden]) #views{left:8px;max-width:calc(100% - 160px)}}
 #groundOverview{left:16px;top:60px;max-width:calc(100% - 32px);font-size:12px}
 #groundOverview .buttons{background:#202124ed;border:1px solid #45474a;border-radius:7px;padding:3px 4px 3px 10px;gap:12px;width:max-content}
+#groundUnit{width:clamp(120px,17vw,225px);font-size:12px}
 #groundOverview label{display:flex;align-items:center;gap:7px;cursor:pointer;font-weight:600}
 #frontStudy{margin-top:6px;max-width:min(435px,94vw);flex-wrap:wrap;row-gap:4px!important}
 #frontLegend{display:flex;gap:16px;flex-wrap:wrap;line-height:1.4;width:100%}

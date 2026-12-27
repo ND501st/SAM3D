@@ -421,7 +421,97 @@ the first damage, matching first hits, and agreement between the measured
 line and each hourly replay. Control mode exists only in the offline study.
 The game and the restricted crew views receive no comparison data.
 
-### Seven-day comparison results
+### Open sectors and relief
+
+New mapped field campaigns set `gap_response`. A save without the key
+continues with its original movement and relief rules.
+
+In the earlier Pact seed 6 supply replay, the 9th asked to retire at H+63
+and was told to hold at H+67. It broke at H+69. Its request was lost when
+it left the axis. The 7th became available at H+79. The opposing centre
+then reached its 60.87 km objective at H+80 with the slower flank at
+25.93 km. Use elapsed hours for those figures. The review clock starts
+at 04:00.
+
+A sector now remembers when its last holder left. After the reporting
+delay the army retries following each muster, ahead of routine rotations.
+A counterattack under way or a relief already on the road precludes a
+second dispatch. The national commander can release the national reserve
+after 12 hours if the reported breach has reached the main zone. The
+reserve follows the usual planning, march and assembly checks. Even if
+the old occupant returns, the arrival order only closes the gap.
+
+In the original NATO seed 6 recording the 5th Panzer withdrew at H+152
+because the 1st Armored was on the same axis. The two divisions were
+about 25 km apart. A voluntary handover to a co-holder now needs at least
+a fifth of its available vehicles within one first-echelon depth of the
+old position. A collapse can still force a withdrawal. The south-western
+group is the campaign object for the 72nd Motor Rifle Regiment. It follows
+the regiment's track and cannot make a separate local move. Isolated
+vehicles remain on the map even when their parent group moves away.
+
+On an open axis a supplied attacker can maintain the terrain-adjusted
+pursuit rate even after a poor combat draw. Its wings can close up as
+the centre waits at a river. A stalled force can restart. At the first
+objective the main drive can continue to its next deeper planned goal
+when unopposed. The Pact route continues toward Kesmark. Crossings and
+the final limit still apply. Raids and politically limited drives do
+not acquire additional objectives. All thresholds for these decisions
+are game estimates.
+
+### Movement behind the front
+
+The campaign checks entire route segments against the moving line.
+A road or rail detour excludes cut bridges and edges in enemy territory.
+A convoy holds if no path remains. A changed endpoint or route consumes
+real movement time from the convoy's last position. A mobile site under
+pressure packs, moves and sets up. If the front cuts an active march,
+the unit stops where the column has reached and can try a new route
+or be overrun. Static sites can still be lost. These checks use the
+game's line of contact, sampled at intervals of at most 250 m.
+The player retains control of mission orders.
+
+In Campaign Review, choose **Follow unit** on the Ground map at the
+current time. Use **Exploiting gap** or **Relief column** in the movement
+list to find the events recorded in a chapter. **Peak gap** continues
+to compare interdiction outcomes for the same rules and seed.
+
+### Seven-day checks with open sectors
+
+The supply campaign starts at 04:00. Each row below covers seven
+days. The last column gives the largest signed difference in penetration
+at a sampled station with interdiction damage enabled compared with
+the same seed with that damage withheld. A positive value means the
+attacker went deeper. Changing the route or timing of a relief can
+also reduce penetration. These are individual replays, not averages.
+
+| Campaign | Hits | Largest difference |
+| --- | ---: | ---: |
+| Pact seed 6 | 6 | −8.82 km at H+122 |
+| NATO seed 6 | 11 | +4.10 km at H+168 |
+| NATO seed 13 | 9 | −5.78 km at H+168 |
+
+In the Pact run, the 9th broke at H+66. The centre continued past its
+first goal at H+75. At H+80 the centre was 66.55 km in and the slower
+flank 60.09 km in. The 7th received its relief order at H+88 and took
+up the defence at H+103, 98 km in. Follow the 7th at D04 22:00 and
+D05 12:00 to see the march and the deployment.
+
+In both NATO runs, follow the 5th Panzer at D07 15:00 to see it
+exploiting the opening. At D07 18:00 the 72nd was defending a pocket
+in seed 6 and dispersing in seed 13. The south-western group shared
+its position in both. The regiment marker stayed in place through
+19:00 in both runs. It follows the mean position of surviving combat
+vehicles, so losses in a separated group can still shift the centre.
+Individual vehicles retain their own tracks.
+
+For an example of a mobile site leaving, select the Rava dam S-125
+in the Pact run at D01 19:00 and again at 22:00. The Paksany S-125
+reported a route cut at H+140 and H+143 in the two NATO runs.
+The fourth column on the southern road was held on an enemy-controlled
+route at D06 04:00 in NATO seed 6.
+
+### Seven-day comparison results before open-sector changes
 
 All three campaigns used the supply theatre with fronts enabled.
 The controls flew the missions and withheld only the designated

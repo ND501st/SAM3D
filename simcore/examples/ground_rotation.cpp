@@ -32,7 +32,7 @@ int main(int argc,char** argv) {
     if (!front) return 1;
     line.Build(*front,data.tuning.Get("air_front.station_m"));
     auto game=std::make_unique<GroundWar>();
-    if (!game->Build(tables,line,data.theatre,data.country.get(),seed,&error)) {
+    if (!game->Build(tables,line,data.theatre,data.country.get(),seed,&error,true)) {
         std::fprintf(stderr,"%s\n",error.c_str());
         return 1;
     }

@@ -16,7 +16,7 @@ public:
         const auto& s=local_[k];
         if (!s.establishment) return nullptr;
         if (!s.present) return s.destroyed?"Destroyed":"Out of action";
-        if (!s.supported) return "Pocket defence";
+        if (!s.supported || (gap_response_ && 2*s.supported<=s.present)) return "Pocket defence";
         const auto i=static_cast<std::size_t>(r.formation);
         if (AtAssembly(i) || forms_[i].unit.state==UnitState::March) return nullptr;
         if (r.relief_for>=0) return "Regimental relief";

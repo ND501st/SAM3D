@@ -14,7 +14,9 @@
 // the offset there, an approximation that is exact on a straight line and close on the gentle lines of a front.
 #pragma once
 
+#include <algorithm>
 #include <atomic>
+#include <set>
 #include <cmath>
 #include <cstddef>
 #include <string>
@@ -157,6 +159,30 @@ public:
         if (Empty()) return 1e18;
         if (moved_ == 0) return DistanceToLine(base_, p);
         return std::fabs(DistanceTo(p));
+    }
+
+    // Check the whole leg. Two friendly endpoints can straddle a deep
+    // penetration. Sample more finely than the displayed contact stations.
+    bool FriendlyLeg(const Vec3& a,const Vec3& b) const {
+        if (Empty()) return true;
+        if (DistanceTo(a)<0. || DistanceTo(b)<0.) return false;
+        const auto delta=b-a;
+        const double step=std::clamp(station_m_*.25,25.,250.);
+        const int n=static_cast<int>(std::ceil(delta.HorizontalLength()/step));
+        for (int i=1;i<n;++i) if (DistanceTo(a+delta*(static_cast<double>(i)/n))<0.) return false;
+        return true;
+    }
+    bool FriendlyPath(const std::vector<Vec3>& path) const {
+        if (path.empty() || DistanceTo(path.front())<0.) return false;
+        for (std::size_t k=1;k<path.size();++k) if (!FriendlyLeg(path[k-1],path[k])) return false;
+        return true;
+    }
+    CountryRoute Detour(const CountryNetwork& net,const Vec3& from,const Vec3& to,
+                        const std::set<std::string>& cut,double snap_m) const {
+        if (DistanceTo(from)<0. || DistanceTo(to)<0.) return {};
+        return net.RouteIf({from.x,from.y},{to.x,to.y},cut,snap_m,[this](const MapPoint& a,const MapPoint& b) {
+            return FriendlyLeg({a.east_m,a.north_m,0.},{b.east_m,b.north_m,0.});
+        });
     }
 
     // ---- the line's geometry

@@ -150,6 +150,7 @@
         trip.AddPoint(trip.from);
         trip.arrive_h=trip.depart_h+MarchHours(trip.cls,trip.from,trip.to,trip.depart_h,trip);
         trip.AddPoint(trip.to);
+        if (trip.arrive_h<trip.depart_h) return false;
         trip.ready_h=trip.arrive_h+def.checks_h;
         const int fuel=std::max(1,static_cast<int>(std::ceil((trip.road_km+trip.cross_km)*2.)));
         auto& rear=supply_.Rear();
@@ -206,6 +207,11 @@
             trip.AddPoint(trip.from);
             trip.ready_h=trip.arrive_h=now_h_+MarchHours(cls,trip.from,trip.to,now_h_,trip);
             trip.AddPoint(trip.to);
+            if (trip.arrive_h<trip.depart_h) {
+                trip.to=trip.from;m.stage=EquipmentMove::Parked;
+                WatchNews(st,"Equipment held",m.cargo.id+" · route cut");
+                return;
+            }
             m.stage=EquipmentMove::Returning;
             WatchNews(st,"Delivery diverted",m.cargo.id+" · returning to donor");
         } else {
@@ -239,7 +245,13 @@
             }
             if (it->Active()) {
                 TravelSample(*it);
-                if (now_h_>=it->road.ready_h) {
+                Vec3 at;
+                if (GuardFront() && !OpenAhead(it->road,now_h_,at)) {
+                    it->road.to=at;
+                    it->stage=front_line_.DistanceTo(at)<0.?EquipmentMove::Captured:EquipmentMove::Parked;
+                    if (review_) review_->EquipmentTransit(now_h_,truth_[it->from].id,it->cargo,at,
+                        it->stage==EquipmentMove::Captured?"Overrun":"Route cut",truth_[it->from].id);
+                } else if (now_h_>=it->road.ready_h) {
                     FinishEquipment(*it);
                     if (review_ && (it->stage==EquipmentMove::Captured || it->stage==EquipmentMove::Parked))
                         review_->EquipmentTransit(now_h_,truth_[it->from].id,it->cargo,it->road.to,

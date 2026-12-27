@@ -405,6 +405,11 @@ private:
                 text += ": " + name + " is to withdraw from the line to re-form" + (other.empty() ? std::string() : ", behind " + other) + ".";
                 break;
             case groundwar::GroundOrder::ReliefOrdered:
+                if (o.other<0) {
+                    std::snprintf(buf,sizeof(buf)," for %s to close the gap on %s (due in about %.0f h).",name.c_str(),axis.c_str(),o.value);
+                    text+=buf;
+                    break;
+                }
                 std::snprintf(buf, sizeof(buf), ": %s is to relieve %s%s%s (due in about %.0f h).", name.c_str(), other.c_str(), axis.empty() ? "" : " on the ",
                               axis.empty() ? "" : (axis + " axis").c_str(), o.value);
                 text += buf;

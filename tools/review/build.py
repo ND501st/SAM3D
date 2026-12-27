@@ -116,7 +116,13 @@ def geography():
                     if all(math.hypot(e-i, n-j) > 30 for i, j, _ in decks):
                         decks.append((e, n, math.atan2(dy, dx)))
 
-    return dict(ranges=range_catalog(), land=points(country['outline']), decks=decks,
+    # A troops site and its regiment represent the same body on the ground.
+    # Older chapters start the former at its scenario anchor until the first tick.
+    order = json.loads((ROOT / 'data/command/oob_pannonia.json').read_text(encoding='utf-8-sig'))
+    tracks = {site: f"reg/{unit['parent']}/{unit['id']}" for unit in order['units']
+              if unit['service'] == 'ground_forces' and unit['kind'] == 'regiment' and unit.get('parent')
+              for site in unit.get('objects', [])}
+    return dict(ranges=range_catalog(), troopTracks=tracks, land=points(country['outline']), decks=decks,
                 riverWidths=[r['width_m'] for r in country['rivers']],
                 borders={s['neighbour']: points(s) for s in country['borders']},
                 ridges=[[points(s), s['half_width_km'] * 1000] for s in country['terrain']['ridges']],

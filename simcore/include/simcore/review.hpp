@@ -258,7 +258,7 @@ class Recorder final : public Awareness {
                 if (!known || old.held != path.cut)
                     if (known || path.cut) Event(h, "freight", id, path.cut ? "Route interrupted" : "Route reopened", info, line->to, &st.pos);
                 old.held = path.cut;
-                if (!known || old.leg != st.leg || path.cut) {
+                if (!known || old.leg != st.leg || path.cut || (path.checked && old.sample_h<h)) {
                     std::string route;
                     for (const auto& p : path.pts) {
                         if (!route.empty()) route += ',';

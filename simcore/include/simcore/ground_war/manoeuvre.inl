@@ -128,7 +128,7 @@ public:
         }
         if (x.status!=AxisStatus::Attacking) return "Holding";
         if (f.unit.side==Side::Enemy)
-            return f.attack_stopped?"Holding":x.crossing_until_h>=0.?"Crossing":"Advancing";
+            return f.attack_stopped?"Holding":x.crossing_until_h>=0.?"Crossing":x.pursuit_m>0.?"Exploiting gap":"Advancing";
         if (f.role==DeployRole::FlankScreen) return "Flank screen";
         if (f.role==DeployRole::SecondEchelon && !DepthEngaged(x)) return "In depth";
         return InZone(x)?"Delay":"Defending";
@@ -145,6 +145,12 @@ public:
         bool changed=false;
         for (int j=0;j<2;++j) {
             const double old=x.wing_m[j];
+            if (x.pursuit_m>0. && x.status==AxisStatus::Attacking) {
+                // The wings can catch up while the head waits at the bank.
+                x.wing_m[j]=std::min(x.depth_m,old+x.pursuit_m);
+                changed=changed || old!=x.wing_m[j];
+                continue;
+            }
             const double gain=x.depth_m-prior;
             // Under local opposition the shoulder can give ground even during
             // an advance. A supplied screen can then close the gap on a halt.
@@ -168,18 +174,29 @@ private:
         reg_tracks_.assign(regs_.size(),Track{});
         for (const auto& fleet:hulls_) for (const auto& v:fleet) {
             if (!v.Operational()) continue;
-            if (field_cycle_ && v.isolated_h && !cycle_[v.formation].cut) continue;
+            // A regiment's marker describes its surviving combat vehicles,
+            // including those in pockets. Losing the last radio link cannot
+            // transfer the marker to a support truck at the rear. Keep
+            // historical recordings and support-only regiments unchanged.
+            const bool detached=field_cycle_ && v.isolated_h && (!cycle_[v.formation].cut ||
+                (gap_response_ && cycle_[v.formation].present>cycle_[v.formation].separated));
+            if (v.reg>=0 && (gap_response_ || !detached)) {
+                const auto k=static_cast<std::size_t>(v.reg);
+                if (!gap_response_ || !local_relief_ || !local_[k].establishment || v.holding>=0)
+                    reg_tracks_[k].Add(v);
+            }
+            if (detached) continue;
             form_tracks_[v.formation].Add(v);
-            if (v.reg>=0) reg_tracks_[static_cast<std::size_t>(v.reg)].Add(v);
         }
         // Separated vehicles remain selectable and attackable at their
         // real positions even when the formation centre follows the column.
         if (field_cycle_) for (const auto& fleet:hulls_) for (const auto& v:fleet) {
-            if (!v.Operational() || !v.isolated_h || cycle_[v.formation].cut) continue;
+            if (!v.Operational() || !v.isolated_h || (cycle_[v.formation].cut &&
+                (!gap_response_ || cycle_[v.formation].present<=cycle_[v.formation].separated))) continue;
             auto& body=form_tracks_[v.formation];
             body.low.x=std::min(body.low.x,v.pos.x);body.low.y=std::min(body.low.y,v.pos.y);
             body.high.x=std::max(body.high.x,v.pos.x);body.high.y=std::max(body.high.y,v.pos.y);
-            if (v.reg>=0) reg_tracks_[static_cast<std::size_t>(v.reg)].Add(v);
+            if (!gap_response_ && v.reg>=0) reg_tracks_[static_cast<std::size_t>(v.reg)].Add(v);
         }
         if (local_relief_) {
             for (std::size_t i=0;i<forms_.size();++i) {

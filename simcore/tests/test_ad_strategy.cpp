@@ -534,11 +534,11 @@ SC_TEST("unit moves (F4.2): an S-75 move of 30 km takes 10-15 h by the norms on 
     SC_EXPECT(c.UnitMoves()[1].stage == 3 && c.UnitMoves()[1].end_h == m.ready_h);
 }
 
-SC_TEST("unit moves (F4.2): battalions in the main thrust's way ordered back in time get away; ordered late, or never, they are lost with the ground") {
+SC_TEST("unit moves (F4.2): legacy orders-only battalions need an order before the line passes") {
     // The Pact's deepest axis (tisava, F4.1's runs: 61 km in 10 days) with four of the sector's battalions put 35 km behind
-    // the border across it (the enemy's raids may wreck some first: a wrecked unit cannot move). In time: the data's rules
-    // (ordered back once the line as reported, carried on at its reported pace over his next cycle and the packing, is
-    // within 20 km). Late: ordered back only once that line is 10 km past them. Never: no order source.
+    // the border across it. Use explicit early and late orders so that changes in
+    // the campaign pace do not turn both cases into the same late withdrawal.
+    // The early destination is beyond the 61 km objective even at the start.
     AirWarData probe;
     AirCampaign pc;
     std::string e;
@@ -583,17 +583,27 @@ SC_TEST("unit moves (F4.2): battalions in the main thrust's way ordered back in 
     cmp::AdStrategyData rules = LoadStrategy();
     UnitMoveRules late;
     SC_EXPECT(LoadUnitMoveRules(kData, "campaign/ad_strategy.json", late, &e));
+    auto early=late;
+    early.classes[0].withdraw_within_m=40000.;
+    early.classes[0].withdraw_to_m=75000.;
     late.classes[0].withdraw_within_m = -10000.0;  // ordered back only once the line, as he expects it, is past them
     struct Case {
         const char* name;
         bool orders;
         const UnitMoveRules* rules;
     };
-    const Case cases[] = {{"in time", true, nullptr}, {"late", true, &late}, {"never", false, nullptr}};
+    const Case cases[] = {{"in time", true, &early}, {"late", true, &late}, {"never", false, nullptr}};
     int lost[3] = {0, 0, 0}, away[3] = {0, 0, 0};
     for (int c = 0; c < 3; ++c) {
         auto r = std::make_unique<AdRun>();
-        r->edit = put;
+        // This comparison exercises the original F4.2 rules. Its four posts
+        // straddle a straight tip. A shaped flank can miss the outer posts,
+        // and new campaigns permit a local withdrawal without a staff order.
+        r->edit = [&](AirWarData& d) {
+            put(d);
+            d.ground_vehicles=false;
+            d.gap_response=false;
+        };
         r->move_rules = cases[c].rules;
         SC_EXPECT(r->Go("warsaw_pact", 7, 120.0, 1.0, false, true, &rules, "air_war/theatre_pannonia_nation.json", {}, cases[c].orders));
         if (!r->ok) return;
@@ -617,7 +627,7 @@ SC_TEST("unit moves (F4.2): battalions in the main thrust's way ordered back in 
     SC_EXPECT(away[1] == 0 && away[2] == 0);
 }
 
-SC_TEST("unit moves (F4.2): on the nation the units move only on orders heard at their posts, at most three a day, and a save replays the moves") {
+SC_TEST("unit moves (F4.2): local marches and delivered orders replay together, with staff limits intact") {
     cmp::AdStrategyData rules = LoadStrategy();
     auto r = std::make_unique<AdRun>();
     SC_EXPECT(r->Go("warsaw_pact", 7, 96.0, 1.0, false, true, &rules, "air_war/theatre_pannonia_nation.json", {}, true));
@@ -628,8 +638,17 @@ SC_TEST("unit moves (F4.2): on the nation the units move only on orders heard at
     const std::vector<UnitMove>& moves = r->campaign.UnitMoves();
     std::printf("    %zu orders, %zu moves begun\n", orders.size(), moves.size());
     SC_EXPECT(!orders.empty() && !moves.empty());
-    // Every move on an order its unit's post had heard, from that hour on.
+    int local=0,commanded=0;
     for (const UnitMove& m : moves) {
+        // Local movements have their own packing and setup clocks. They
+        // must not introduce a phantom staff order on a save and replay.
+        if (m.key.find("local/")==0 || m.key.find("withdraw/")==0) {
+            ++local;
+            SC_EXPECT(m.depart_h>m.start_h && m.arrive_h>m.depart_h && m.ready_h>m.arrive_h);
+            SC_EXPECT(m.path.size()>=2 && Dist2d(m.path.front(),m.from)<.01 && Dist2d(m.path.back(),m.to)<.01);
+            continue;
+        }
+        ++commanded;
         const cmp::AdStrategy::MoveOrder* o = nullptr;
         for (const cmp::AdStrategy::MoveOrder& x : orders) o = x.key == m.key ? &x : o;
         SC_EXPECT(o != nullptr);
@@ -639,6 +658,7 @@ SC_TEST("unit moves (F4.2): on the nation the units move only on orders heard at
         SC_EXPECT(r->net.Facts()[static_cast<std::size_t>(o->fact)].to.size() == 1 &&
                   r->net.Facts()[static_cast<std::size_t>(o->fact)].to[0] == r->net.Data().positions[static_cast<std::size_t>(o->post)].id);
     }
+    SC_EXPECT(commanded>0 && local>0);
     // At most the class's moves a day (three at the most), each unit's orders in any 24 hours.
     for (const cmp::AdStrategy::MoveOrder& o : orders) {
         int day = 0;

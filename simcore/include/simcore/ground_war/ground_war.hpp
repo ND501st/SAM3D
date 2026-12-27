@@ -281,6 +281,9 @@ struct Axis {
     bool raid = false;         // a rebel raid axis: attacks for a night, then back to the line
     double along_m = 0.0;      // the penetration's middle along the base line (its border crossing's projection)
     double objective_m = 0.0;  // how deep its objective is (or the plan's political depth)
+    double follow_on_m = 0.;   // next planned objective, available only after a breakthrough
+    double vacant_h = -1.;     // last holder gone, independent of the unit's subsequent refit
+    double pursuit_m = 0.;     // this hour's open-ground allowance, also for trailing wings
     double depth_m = 0.0;      // how far it has pushed the line in
     double half_width_m = 4000.0;
     double taper_m = 12500.0;
@@ -358,8 +361,10 @@ enum class GroundOrder : std::uint8_t {
     RegimentAsked,         // a regiment under its ask line (or past its defence breakpoint) asks to be relieved
     RegimentReliefOrdered, // the formation's commander sends other_regiment to relieve regiment (value: the march's hours)
     RegimentRelieved,      // regiment relieved by other_regiment: they change places
+    GapFilled,             // arrival in a vacated sector, no predecessor to retire
+    FollowOn,              // next objective on an open axis
 };
-constexpr std::size_t kGroundOrderCount = 26;
+constexpr std::size_t kGroundOrderCount = 28;
 
 inline const char* GroundOrderName(GroundOrder o) {
     switch (o) {
@@ -389,6 +394,8 @@ inline const char* GroundOrderName(GroundOrder o) {
         case GroundOrder::RegimentAsked: return "regiment_asked";
         case GroundOrder::RegimentReliefOrdered: return "regiment_relief_ordered";
         case GroundOrder::RegimentRelieved: return "regiment_relieved";
+        case GroundOrder::GapFilled: return "gap_filled";
+        case GroundOrder::FollowOn: return "follow_on";
     }
     return "?";
 }
@@ -566,8 +573,9 @@ public:
     // rivers on the map (`country`, may be null: open ground, no rivers) and queues the plan's start. False with a message
     // when the data name a sector the line lacks.
     bool Build(std::shared_ptr<const GroundWarData> data, const airwar::LineOfContact& line, const airwar::TheatreDef& theatre,
-               const CountryMap* country, unsigned seed, std::string* error = nullptr) {
+               const CountryMap* country, unsigned seed, std::string* error = nullptr, bool gap_response = false) {
         *this = GroundWar();
+        gap_response_ = gap_response;
         data_ = std::move(data);
         if (!data_) return Fail(error, "no ground data");
         const GroundWarData& d = *data_;
@@ -687,7 +695,19 @@ public:
                     if (f.role == DeployRole::SecondEchelon) x.depth_defenders.push_back(static_cast<int>(i));
                 }
             }
-            SampleAxis(x, def, line, theatre, country);
+            // The main drive can continue to the next deeper objective in the
+            // plan. A supporting attack, raid or political limit stays binding.
+            const ObjectiveDef* next=nullptr;
+            if (gap_response_ && def.main && obj && plan.kind==PlanKind::Offensive && plan.max_depth_km<=0.) {
+                for (const auto& o:plan.objectives) {
+                    if (o.by_day<=obj->by_day || (next && next->by_day<=o.by_day)) continue;
+                    const auto pl=line.Place(o.place.pos);
+                    if (pl.side*pl.distance_m<=x.objective_m+1.) continue;
+                    next=&o;
+                    x.follow_on_m=pl.side*pl.distance_m;
+                }
+            }
+            SampleAxis(x, def, line, theatre, country, next);
             // Its route's places as anchors for the marches to it (F3.6), by depth.
             for (const GroundPlace& rp : def.route) {
                 if (rp.at.empty()) continue;
@@ -696,6 +716,11 @@ public:
                 an.id = rp.at;
                 an.pos = rp.pos;
                 an.depth_m = pl.side * pl.distance_m;
+                x.anchors.push_back(an);
+            }
+            if (next) {
+                AxisAnchor an;
+                an.id=next->place.at;an.pos=next->place.pos;an.depth_m=x.follow_on_m;
                 x.anchors.push_back(an);
             }
             // The security zone's lines (our doctrine's spacing), from the forward edge to the main defensive zone.
@@ -2392,10 +2417,12 @@ private:
 
     // The route from the border crossing to the objective, sampled every step: the ground at each depth, and where it
     // crosses a river with the bridge there.
-    void SampleAxis(Axis& x, const AxisDef& def, const airwar::LineOfContact& line, const airwar::TheatreDef& theatre, const CountryMap* country) {
+    void SampleAxis(Axis& x, const AxisDef& def, const airwar::LineOfContact& line, const airwar::TheatreDef& theatre,
+                    const CountryMap* country, const ObjectiveDef* next=nullptr) {
+        const double limit=std::max(x.objective_m,x.follow_on_m);
         const GroundTables& t = data_->tables;
         const double step_m = 1000.0 * t.terrain_step_km;
-        const std::size_t n = static_cast<std::size_t>(std::ceil(x.objective_m / step_m)) + 1;
+        const std::size_t n = static_cast<std::size_t>(std::ceil(limit / step_m)) + 1;
         x.ground.assign(n, Terrain::Open);
         // The route's points from the one nearest the line on; the objective's place ends it if it is not on it.
         std::vector<Vec3> pts;
@@ -2420,6 +2447,8 @@ private:
             pts.push_back(a);
             pts.push_back(a + line.InwardNormal(x.along_m) * x.objective_m);
         }
+        const auto extension=pts.size();
+        if (next) pts.push_back(next->place.pos);
         const auto depth_of = [&line](const Vec3& p) {
             const airwar::FrontPlace pl = line.Place(p);
             return pl.side * pl.distance_m;
@@ -2471,7 +2500,9 @@ private:
             std::stable_sort(found.begin(), found.end(),
                              [](const std::pair<double, RiverOnAxis>& p, const std::pair<double, RiverOnAxis>& q) { return p.first < q.first; });
             for (const auto& fr : found) {
-                if (fr.second.depth_m > 0.0 && fr.second.depth_m < x.objective_m) x.rivers.push_back(fr.second);
+                const bool later=k+1>=extension;
+                if (fr.second.depth_m > (later?x.objective_m:0.) && fr.second.depth_m < (later?limit:x.objective_m))
+                    x.rivers.push_back(fr.second);
             }
         }
         for (std::size_t c = 1; c < n; ++c) {
@@ -2651,6 +2682,16 @@ private:
         }
         // Phase 1: every axis's sides read from the hour's start.
         const std::size_t na = axes_.size();
+        if (gap_response_ && field_cycle_) for (std::size_t a=0;a<na;++a) {
+            auto& x=axes_[a];
+            x.pursuit_m=0.;
+            if (x.raid || x.status!=AxisStatus::Halted || HasDefence(x) || !CanPursue(x)) continue;
+            if (x.halted==HaltReason::Objective) {
+                if (!FollowOn(a,h0)) continue;
+            } else if (x.halted!=HaltReason::Stalled) continue;
+            Resume(a,h0);
+            Order(h0,GroundOrder::AttackResumed,top_[1],-1,static_cast<int>(a),x.depth_m);
+        }
         bool any = false;
         for (const Axis& x : axes_) any = any || x.status == AxisStatus::Attacking || x.status == AxisStatus::Counterattacked;
         if (any) {
@@ -2703,7 +2744,9 @@ private:
             if (x.status!=AxisStatus::Halted || !x.shaped || x.crossing_until_h>=0.) continue;
             for (int j=0;j<2;++j) {
                 if (x.wing_m[j]>=x.depth_m || !CanRegroup(x,j,line)) continue;
-                x.wing_m[j]=std::min(x.depth_m,x.wing_m[j]+140.);
+                const double pace=gap_response_ && field_cycle_ && !HasDefence(x) && CanPursue(x)
+                    ?1000.*data_->enemy.doctrine.caps.broken_km_per_day/24.:140.;
+                x.wing_m[j]=std::min(x.depth_m,x.wing_m[j]+pace);
                 moved_[a]=1;
             }
         }
@@ -2948,6 +2991,14 @@ private:
         c.river_line = ahead_m <= 1000.0 * t.river_line_km;
         c.river_ahead_km = ahead_m / 1000.0;
         results_[a] = ResolveSector(t, att, def, c, data_->enemy.doctrine.caps, DayDraw(x, h0), 1.0);
+        if (gap_response_ && field_cycle_ && results_[a].opposition==Opposition::Unopposed && CanPursue(x)) {
+            // An empty sector does not get a bad combat draw. Retain terrain,
+            // the faction's pursuit cap, actual crossings and supply limits.
+            const double rate=std::min(data_->enemy.doctrine.caps.broken_km_per_day,
+                t.unopposed_km_per_day*t.terrain_advance[static_cast<std::size_t>(c.terrain)]);
+            x.pursuit_m=1000.*std::max(rate,results_[a].advance_km_per_day)/24.;
+            results_[a].advance_km=x.pursuit_m/1000.;
+        }
         if (ahead_m < 1e17) results_[a].advance_km = std::min(results_[a].advance_km, ahead_m / 1000.0);
         x.last_ratio = results_[a].ratio;
         x.last_opposition = results_[a].opposition;
@@ -3172,6 +3223,32 @@ private:
         x.pace_km_day += (adv_m * 24.0 / 1000.0 - x.pace_km_day) / w;
     }
 
+    bool HasDefence(const Axis& x) const {
+        if (DefendersLeft(x) || !x.counter.empty()) return true;
+        if (DepthEngaged(x)) for (int fi:x.depth_defenders) {
+            const auto& f=forms_[static_cast<std::size_t>(fi)];
+            if (!f.spent && f.task!=Task::Counter) return true;
+        }
+        return false;
+    }
+    bool CanPursue(const Axis& x) const {
+        if (x.raid) return false;
+        for (int fi:x.first) {
+            const auto i=static_cast<std::size_t>(fi);
+            const auto& f=forms_[i];
+            if (Attacks(f) && f.unit.supply>=.4 && f.unit.cohesion>=.4 && !cycle_[i].cut &&
+                LocalPower(i,false)>0.) return true;
+        }
+        return false;
+    }
+    bool FollowOn(std::size_t a,double h) {
+        auto& x=axes_[a];
+        if (x.follow_on_m<=x.objective_m) return false;
+        x.objective_m=x.follow_on_m;
+        Order(h,GroundOrder::FollowOn,top_[1],-1,static_cast<int>(a),x.objective_m);
+        return true;
+    }
+
     bool DefendersLeft(const Axis& x) const {
         for (int fi : x.defenders) {
             if (!forms_[static_cast<std::size_t>(fi)].spent) return true;
@@ -3216,7 +3293,7 @@ private:
                 }
                 HaltReason why = HaltReason::None;
                 if (x.depth_m >= x.objective_m - 1.0) {
-                    why = HaltReason::Objective;
+                    if (!(x.pursuit_m>0. && attackers && FollowOn(a,h1))) why = HaltReason::Objective;
                 } else if (!attackers && x.incoming == 0) {
                     why = stopped ? HaltReason::Breakpoint : HaltReason::Spent;
                 }
@@ -3963,7 +4040,8 @@ private:
                 if (std::find(x.defenders.begin(), x.defenders.end(), static_cast<int>(i)) == x.defenders.end() &&
                     std::find(x.depth_defenders.begin(), x.depth_defenders.end(), static_cast<int>(i)) == x.depth_defenders.end()) {
                     x.defenders.push_back(static_cast<int>(i));  // the unit it came for has gone: it holds the axis itself
-                    if (f.first_sector < 0) f.first_sector = f.last_sector = x.sector;
+                    if (f.first_sector < 0 || (gap_response_ && old<0)) f.first_sector = f.last_sector = x.sector;
+                    if (gap_response_ && old<0) Order(h,GroundOrder::GapFilled,f.cmdr,static_cast<int>(i),a,x.depth_m);
                 }
                 break;
             }
@@ -3971,13 +4049,20 @@ private:
     }
 
     // Out of every axis's lists.
-    void LeaveLists(int fi) {
+    void LeaveLists(int fi,double h) {
+        // A relief already travelling keeps its destination but cannot pull
+        // the old formation off a new posting after it has re-formed.
+        const bool track=gap_response_ && field_cycle_ && forms_[static_cast<std::size_t>(fi)].unit.side==Side::Ours;
+        if (track) for (auto& f:forms_) if (f.task==Task::Relief && f.relief_for==fi) f.relief_for=-1;
         for (Axis& x : axes_) {
+            const auto before=x.defenders.size()+x.depth_defenders.size()+x.counter.size();
             x.first.erase(std::remove(x.first.begin(), x.first.end(), fi), x.first.end());
             x.second.erase(std::remove(x.second.begin(), x.second.end(), fi), x.second.end());
             x.defenders.erase(std::remove(x.defenders.begin(), x.defenders.end(), fi), x.defenders.end());
             x.depth_defenders.erase(std::remove(x.depth_defenders.begin(), x.depth_defenders.end(), fi), x.depth_defenders.end());
             x.counter.erase(std::remove(x.counter.begin(), x.counter.end(), fi), x.counter.end());
+            if (track && !x.raid && before>x.defenders.size()+x.depth_defenders.size()+x.counter.size() &&
+                !HasDefence(x)) x.vacant_h=h;
         }
     }
 
@@ -3997,7 +4082,7 @@ private:
         ++f.withdrawals;
         ++places_version_;
         ReportAtOnce(i, h, on, SitCause::Withdrawn);
-        LeaveLists(static_cast<int>(i));
+        LeaveLists(static_cast<int>(i),h);
         const double days = data_->tables.reform_days.At(root_.Fork(0x2EF0000000ull + i * 64 + static_cast<std::size_t>(f.withdrawals)).Uniform());
         Push(h + 24.0 * days, EventKind::Reformed, -1, static_cast<int>(i));
     }
@@ -4022,7 +4107,8 @@ private:
         ++f.dispersals;
         ++places_version_;
         ReportAtOnce(i, h, on, SitCause::Dispersed);
-        LeaveLists(static_cast<int>(i));
+        if (gap_response_ && field_cycle_) {cycle_[i].retired_axis=on;cycle_[i].retired_h=h;}
+        LeaveLists(static_cast<int>(i),h);
         const double days = data_->tables.reassemble_days.At(root_.Fork(0xD15E000000ull + i * 64 + static_cast<std::size_t>(f.dispersals)).Uniform());
         Push(h + 24.0 * days, EventKind::Reformed, -1, static_cast<int>(i));
     }

@@ -356,6 +356,7 @@ public:
         if (!StartUnitMoves(error)) return false;
         if (!StartFighterCover(error)) return false;
         if (!StartGroundWar(error)) return false;
+        supply_.GuardFront(GuardFront());
         day_ = 1;
         Log("career", "staff", StaffLine(), false);
         Log("own_intel", "intelligence", "War with " + data_.faction.name + ". " + data_.faction.description, true);
@@ -1596,7 +1597,8 @@ private:
             marching_ = false;
             MoveBattery(march_to_);
         }
-        if (moves_on_ || fighters_on_) StepUnitMoves();  // our units' moves and fighters on orders: stages, orders heard (F4.2, F4.3)
+        if (moves_on_ || fighters_on_) StepUnitMoves();
+        else if (!active_moves_.empty()) AdvanceMoves();  // our units' moves and fighters on orders: stages, orders heard (F4.2, F4.3)
         return false;
     }
 
@@ -2863,7 +2865,8 @@ private:
         auto gd = std::make_shared<groundwar::GroundWarData>();
         std::string e;
         if (!groundwar::LoadGroundWarData(data_.data_dir, data_.faction.id, *gd, &e) ||
-            !ground_war_.Build(gd, front_line_, data_.theatre, data_.country.get(), seed_, &e)) {
+            !ground_war_.Build(gd, front_line_, data_.theatre, data_.country.get(), seed_, &e,
+                               data_.ground_vehicles && data_.field_cycle && data_.gap_response)) {
             if (error != nullptr) *error = e;
             return false;
         }
@@ -2992,13 +2995,33 @@ private:
                 m.cross_km = cross_km;
                 m.on_roads = true;
                 for (const auto& p : r.path) m.AddPoint({p.east_m, p.north_m, 0.0});
+                if (GuardFront()) {
+                    m.AddPoint(to);
+                    if (!front_line_.FriendlyPath(m.path)) return DetourHours(m,kmh);
+                }
                 return road_km / kmh + cross_km / c.cross_kmh;
             }
         }
+        if (GuardFront() && !front_line_.FriendlyLeg(from,to)) return DetourHours(m,kmh);
         m.road_km = Dist2d(from, to) / 1000.0 * move_rules_.road_factor;
         m.cross_km = 0.0;
         m.on_roads = false;
         return m.road_km / kmh;
+    }
+
+    bool GuardFront() const {return data_.gap_response && ground_on_ && ground_war_.FieldCycle();}
+
+    // A blocked route is a failed order, never a straight-line shortcut.
+    double DetourHours(UnitMove& m,double kmh) const {
+        if (!data_.country) return -1.;
+        const auto way=front_line_.Detour(data_.country->Network(CountryNet::Road),m.from,m.to,
+                                          supply_.Cut(),data_.tuning.Get("logistics.snap_m"));
+        if (!way.found) return -1.;
+        m.path.clear();m.arc.clear();m.AddPoint(m.from);
+        for (const auto& p:way.path) m.AddPoint({p.east_m,p.north_m,0.});
+        m.AddPoint(m.to);
+        m.on_roads=true;m.cross_km=0.;m.road_km=m.arc.back()/1000.;
+        return m.road_km/kmh;
     }
 
     // Explicit campaign orders may also move another mobile Osa battery. Reuse the
@@ -3084,15 +3107,8 @@ private:
         const std::size_t i = static_cast<std::size_t>(idx);
         const int cls = OrderedClass(i);
         ObjectState& st = truth_[i];
-        if (cls < 0 || st.overrun || st.function <= 0.05 || st.march != 0 || !st.equipment.CanMove()) return false;
-        move_keys_.insert(o.key);
-        CampaignAction& a = Record(CampaignAction::Kind::UnitMove);
-        a.what = o.unit;
-        a.by = o.key;
-        a.to = o.to;
-        a.until_h = now_h_;
-        a.observed_h = o.heard_h;
-        a.in_step = in_step;
+        if (cls < 0 || st.overrun || st.function <= 0.05 || st.march != 0 || !st.equipment.CanMove() ||
+            (GuardFront() && ground_war_.TieOf(i)>=0)) return false;
         const MoveClassDef& c = move_rules_.classes[static_cast<std::size_t>(cls)];
         UnitMove m;
         m.key = o.key;
@@ -3115,7 +3131,16 @@ private:
         m.AddPoint(m.from);
         m.arrive_h = m.depart_h + st.equipment.MarchFactor()*MarchHours(cls, m.from, m.to, m.depart_h, m);
         m.AddPoint(m.to);
+        if (m.arrive_h<m.depart_h) return false;
         m.ready_h = m.arrive_h + c.setup_h + c.checks_h;
+        move_keys_.insert(o.key);
+        CampaignAction& a = Record(CampaignAction::Kind::UnitMove);
+        a.what = o.unit;
+        a.by = o.key;
+        a.to = o.to;
+        a.until_h = now_h_;
+        a.observed_h = o.heard_h;
+        a.in_step = in_step;
         st.march = 1;
         moves_.push_back(m);
         active_moves_.push_back(static_cast<int>(moves_.size()) - 1);
@@ -3154,7 +3179,7 @@ private:
                 m.stage = 2;
                 st.march = 1;
                 st.pos = m.to;
-                move_anchor_[i] = m.to;
+                if (i<move_anchor_.size()) move_anchor_[i] = m.to;
             }
             if (m.stage == 2 && now_h_ + 1e-9 >= m.ready_h) {
                 m.stage = 3;
@@ -3426,7 +3451,8 @@ private:
                 const double moved = d.HorizontalLength();
                 if (moved <= 1.0) continue;
                 ObjectState& st = truth_[static_cast<std::size_t>(ties[k].object)];
-                st.pos += Vec3{d.x, d.y, 0.0};
+                if (GuardFront() && ties[k].regiment>=0) st.pos=Vec3{p.x,p.y,st.pos.z};
+                else st.pos += Vec3{d.x, d.y, 0.0};
                 tie_place_[k] = p;
                 ++ground_air_.troop_moves;
                 ground_air_.troops_moved_km += moved / 1000.0;
@@ -3441,6 +3467,7 @@ private:
         if (front_line_.Version() != overrun_line_version_) {
             t0 = GaStart();
             overrun_line_version_ = front_line_.Version();
+            if (GuardFront()) CheckMarches(h);
             Escape();
             Overrun();
             if (moves_on_) MovesEscaped();
@@ -3460,6 +3487,69 @@ private:
         const FrontPlace& pl = place_[i];
         return pl.side * pl.distance_m - front_line_.Offset(pl.along_m);
     }
+    // A local withdrawal is an actual timed move, with the unit unavailable
+    // while packing, driving and setting up. Unclassified sites use game estimates.
+    bool LocalMarch(std::size_t i,Vec3 to,double h,bool emergency) {
+        auto& st=truth_[i];
+        UnitMove m;
+        m.from=st.pos;m.to=to;m.object=static_cast<int>(i);m.cls=OrderedClass(i);
+        if (Dist2d(m.from,to)<1. || front_line_.DistanceTo(to)<8000.) return false;
+        m.start_h=m.heard_h=h;
+        const auto* rules=m.cls>=0?&move_rules_.classes[static_cast<std::size_t>(m.cls)]:nullptr;
+        m.depart_h=h+(rules?rules->pack_h:.25);
+        m.AddPoint(m.from);
+        double duration=0.;
+        if (rules) duration=MarchHours(m.cls,m.from,to,m.depart_h,m);
+        else if (front_line_.FriendlyLeg(m.from,to)) duration=Dist2d(m.from,to)/21600.;
+        else duration=DetourHours(m,21.6);
+        if (duration<=0.) return false;
+        m.AddPoint(to);
+        m.arrive_h=m.depart_h+duration*st.equipment.MarchFactor();
+        m.ready_h=m.arrive_h+(rules?rules->setup_h+rules->checks_h:.25);
+        m.key=(emergency?"withdraw/":"local/")+st.id+"/"+std::to_string(h);
+        st.march=1;
+        next_move_event_h_=std::min(next_move_event_h_,m.depart_h);
+        active_moves_.push_back(static_cast<int>(moves_.size()));
+        moves_.push_back(std::move(m));
+        if (emergency) Log("ground","the ground war",data_.theatre.objects[i].name+" packs up to withdraw from the front.",false);
+        return true;
+    }
+    // Recheck the remaining path when the line moves. Ground already
+    // passed can fall behind the column without cancelling its escape.
+    bool OpenAhead(const UnitMove& m,double h,Vec3& here) const {
+        double heading=0.;
+        here=m.AtHour(h,heading);
+        if (front_line_.DistanceTo(here)<0.) return false;
+        if (h>=m.arrive_h || m.arc.empty()) return true;
+        const double f=std::max(0.,(h-m.depart_h)/(m.arrive_h-m.depart_h));
+        const double along=nav::EaseJourney(f*m.arc.back(),m.arc.back(),30.);
+        Vec3 prev=here;
+        for (std::size_t k=1;k<m.arc.size();++k) {
+            if (m.arc[k]<=along) continue;
+            if (!front_line_.FriendlyLeg(prev,m.path[k])) return false;
+            prev=m.path[k];
+        }
+        return true;
+    }
+    void CheckMarches(double h) {
+        std::size_t kept=0;
+        for (const int index:active_moves_) {
+            auto& m=moves_[static_cast<std::size_t>(index)];
+            const auto i=static_cast<std::size_t>(m.object);
+            auto& st=truth_[i];
+            Vec3 at;
+            if (m.stage>=2 || OpenAhead(m,h,at)) {
+                if (m.stage<2 && h>=m.depart_h) {st.pos=at;st.march=2;}
+                active_moves_[kept++]=index;
+                continue;
+            }
+            st.pos=at;st.march=0;st.last_moved_h=h;
+            m.stage=-3;m.end_h=h;
+            Log("ground","the ground war",data_.theatre.objects[i].name+" stops because the front cut its route.",false);
+        }
+        active_moves_.resize(kept);
+    }
+
     // The relocation rule on the line of contact: our mobile objects (not the player's battery, its dummies, the supply
     // columns or the tied troops) it has come within 8 km of move back at once, to the nearest of their prepared positions
     // 8 km or more behind it, else straight back along the line's normal to 8 km and their relocation distance behind it.
@@ -3469,6 +3559,29 @@ private:
             ObjectState& st = truth_[i];
             if (!o.mobile || home_ours_[i] == 0 || static_cast<int>(i) == player_ || IsDummy(i) || o.supply_line >= 0 ||
                 ground_war_.TieOf(i) >= 0 || st.overrun || st.function <= 0.0) {
+                continue;
+            }
+            if (GuardFront()) {
+                if (st.march || !st.equipment.CanMove() || st.function<=.05) continue;
+                const auto behind=BehindLine(i);
+                const int cls=OrderedClass(i);
+                const auto* c=cls>=0?&move_rules_.classes[static_cast<std::size_t>(cls)]:nullptr;
+                const double trigger=c?std::max(8000.,(c->pack_h+1.)*3000.):8000.;
+                if (behind<0. || behind>=trigger) continue;
+                const double aim=c?std::max(trigger+5000.,c->withdraw_to_m):trigger+std::max(5000.,o.relocate_m);
+                std::vector<Vec3> options;
+                for (const auto& q:o.prepared) if (BehindFront(q)>=trigger+3000.) options.push_back(q);
+                std::stable_sort(options.begin(),options.end(),[&](Vec3 a,Vec3 b){return Dist2d(a,st.pos)<Dist2d(b,st.pos);});
+                const double station=front_line_.Place(st.pos).along_m;
+                for (const double shift:{0.,-6000.,6000.}) {
+                    const double at=std::clamp(station+shift,0.,front_line_.Length());
+                    const auto q=front_line_.PointAt(at)+front_line_.InwardNormal(at)*(front_line_.Offset(at)+aim);
+                    if (!data_.country || data_.country->Inside(q.x,q.y)) options.push_back(q);
+                }
+                for (const auto& q:options) if (LocalMarch(i,q,ground_war_.Now(),true)) {
+                    ++ground_air_.escapes;
+                    break;
+                }
                 continue;
             }
             if (st.march != 0 || !st.equipment.CanMove() || (moves_on_ && move_class_[i] >= 0)) continue;  // it moves on its commander's order, or is lost with the ground (F4.2)
@@ -3579,7 +3692,7 @@ private:
                     const auto& node=rear.Node(j);
                     if (node.def<0 || node.stock[good]<amount || truth_[j].overrun || truth_[j].function<.3) continue;
                     const double range=Dist2d(truth_[j].pos,v.pos);
-                    if (range<distance) {distance=range;best=j;}
+                    if (range<distance && (!GuardFront() || front_line_.FriendlyLeg(truth_[j].pos,v.pos))) {distance=range;best=j;}
                 }
                 return best<truth_.size() && rear.Issue(best,good,amount,truth_);
             });
@@ -3752,7 +3865,15 @@ private:
                             break;
                         case groundwar::GroundOrder::ReliefOrdered:
                             std::snprintf(buf, sizeof buf, " (due in %.0f h).", g.value);
-                            text = by + " sends " + unit + " to relieve " + form_name(g.other) + " on " + axis + buf;
+                            text = by + " sends " + unit + (g.other<0 ? " to close the gap on " : " to relieve " + form_name(g.other) + " on ") + axis + buf;
+                            break;
+                        case groundwar::GroundOrder::GapFilled:
+                            std::snprintf(buf,sizeof buf," %.0f km from the border.",g.value/1000.);
+                            text = unit + " takes up the defence on " + axis + buf;
+                            break;
+                        case groundwar::GroundOrder::FollowOn:
+                            std::snprintf(buf,sizeof buf," continues through the gap toward the next objective %.0f km in.",g.value/1000.);
+                            text = axis + buf;
                             break;
                         case groundwar::GroundOrder::Relieved:
                             text = unit + " is relieved by " + form_name(g.other) + " on " + axis + " and withdraws.";
@@ -4610,6 +4731,10 @@ private:
                     if (!route.found) return false;
                     for (const auto& pt : route.path) trip.AddPoint({pt.east_m,pt.north_m,0.});
                     trip.on_roads = true;
+                    if (GuardFront()) {
+                        trip.AddPoint(trip.to);
+                        if (!front_line_.FriendlyPath(trip.path)) return DetourHours(trip,21.6)>0.;
+                    }
                     return true;
                 });
             TellRebuild(news);
@@ -4703,6 +4828,7 @@ private:
             // inside the sector it stands in and as far from the line as its orders would keep it.
             const int cls = moves_on_ ? move_class_[i] : -1;
             if (st.march != 0 || !st.equipment.CanMove()) continue;
+            if (GuardFront() && !player && BehindFront(st.pos)<8000.) continue;
             // Restricted units use full packing, transit and setup orders.
             if (!player && st.equipment.watch.mode!=WatchOrder::Routine && OrderedClass(i)>=0) continue;
             if (!player && RecoveryOn() && st.equipment.Detailed() &&
@@ -4716,6 +4842,7 @@ private:
             // A tied troops object's prepared positions go with its unit (F3.7): about where its unit has put it as about its
             // home; its new place is where the supply lines to it end.
             const int tie = ground_on_ ? ground_war_.TieOf(i) : -1;
+            if (GuardFront() && tie>=0) continue; // follows its own formation, no independent offset
             if (!player && !o.prepared.empty()) {
                 // To another of its prepared positions, none of them within 8 km of the enemy's front.
                 std::vector<Vec3> options;
@@ -4730,6 +4857,7 @@ private:
                         if (!offered.empty()) options.swap(offered);
                     }
                     const auto& next = options[static_cast<std::size_t>(rng_.Index(static_cast<int>(options.size())))];
+                    if (GuardFront()) {LocalMarch(i,next,now_h_,false);continue;}
                     LocalTrip(i, st.pos, next);
                     st.pos = next;
                     st.last_moved_h = now_h_;
@@ -4744,8 +4872,13 @@ private:
                 if (BehindFront(to) < keep_m) continue;
                 if (cls >= 0 && front_line_.SectorOf(to) != sector_now) continue;
                 if (player) {
+                    if (GuardFront() && !front_line_.FriendlyLeg(st.pos,to)) continue;
                     MoveBattery(to);
                 } else {
+                    if (GuardFront()) {
+                        if (LocalMarch(i,to,now_h_,false)) break;
+                        continue;
+                    }
                     LocalTrip(i, st.pos, to);
                     st.pos = to;
                     st.last_moved_h = now_h_;

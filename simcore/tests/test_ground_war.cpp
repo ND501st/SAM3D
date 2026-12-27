@@ -1143,12 +1143,13 @@ struct FieldExercise {
     std::vector<ObjectState> truth;
     std::vector<airwar::Weather> weather=std::vector<airwar::Weather>(30,airwar::Weather::Clear);
     GroundEnv env;
-    bool Init(bool local=false) {
+    bool Init(bool local=false,bool gaps=false,bool national=true,const std::string& enemy="warsaw_pact") {
         std::string error;
-        if (!LoadAirWarData(kData,"air_war/theatre_pannonia_supply.json","air_war/faction_warsaw_pact.json",data,&error) ||
-            !LoadGroundWarData(kData,"warsaw_pact",*tables,&error)) return false;
+        if (!LoadAirWarData(kData,"air_war/theatre_pannonia_supply.json","air_war/faction_"+enemy+".json",data,&error) ||
+            !LoadGroundWarData(kData,enemy,*tables,&error)) return false;
+        if (!national) tables->ours.front_reserve.present=false;
         line.Build(*data.theatre.FrontFor(data.faction.front),data.tuning.Get("air_front.station_m"));
-        if (!game->Build(tables,line,data.theatre,data.country.get(),6,&error)) return false;
+        if (!game->Build(tables,line,data.theatre,data.country.get(),6,&error,gaps)) return false;
         game->StartVehicles(line,true,true,true,true,true,&data.theatre,local);
         truth.resize(data.theatre.objects.size());
         env.theatre=&data.theatre;env.truth=&truth;env.weather=&weather;
@@ -1164,6 +1165,160 @@ struct FieldExercise {
         return i;
     }
 };
+}
+
+SC_TEST("open front: a column detours round a penetration, holds when cut and rejoins without jumping") {
+    LineOfContact line;
+    line.Build(StraightFront(),1000.);
+    const Vec3 a=Km(40,2),b=Km(60,2);
+    CountryDef country;
+    country.ground.west_m=30000.;country.ground.east_m=70000.;
+    country.ground.south_m=0.;country.ground.north_m=10000.;
+    MapLineDef road;
+    road.id="direct";road.line_class="main";
+    road.points={{40000.,2000.},{60000.,2000.}};
+    country.ground.roads.push_back(road);
+    road.id="bypass";road.points={{40000.,2000.},{40000.,6000.},{60000.,6000.},{60000.,2000.}};
+    country.ground.roads.push_back(road);
+    AirWarData d;
+    d.country=CountryMap::Build(std::move(country));
+    d.tuning.values["logistics.snap_m"]=3000.;
+    auto& objects=d.theatre.objects;objects.resize(3);
+    objects[0].id="home";objects[0].pos=a;objects[1].id="there";objects[1].pos=b;
+    objects[2].id="truck";objects[2].supply_line=0;
+    SupplyLineDef route;
+    route.from="home";route.to="there";route.net="road";route.speed_mps=10.;route.load_h=.1;route.columns=1;
+    d.theatre.supply_lines.push_back(route);
+    std::vector<ObjectState> truth(3);
+    for (std::size_t k=0;k<3;++k) {truth[k].id=objects[k].id;truth[k].pos=objects[k].pos;}
+    SupplyNetwork net;
+    net.Init(d,truth);net.GuardFront(true);
+    auto& truck=truth[2];
+    truck.leg=1;truck.along_m=1000.;truck.pos=net.Path(0).At(truck.along_m);
+    const auto start=truck.pos;
+    line.SetStationOffset(50,5000.);
+    SC_EXPECT(line.DistanceTo(a)>0. && line.DistanceTo(b)>0. && !line.FriendlyLeg(a,b));
+    net.Step(d,truth,.01,true,nullptr,&line);
+    SC_EXPECT(!net.Path(0).cut && net.Path(0).Length()>27000. && line.FriendlyPath(net.Path(0).pts));
+    SC_EXPECT_NEAR((truck.pos-start).HorizontalLength(),360.,.01);
+    const auto held=truck.pos;
+    line.SetStationOffset(50,8000.);
+    net.Step(d,truth,.1,true,nullptr,&line);
+    SC_EXPECT(net.Path(0).cut && truck.leg==1 && net.Ledger().delivered==0.);
+    SC_EXPECT_NEAR((truck.pos-held).HorizontalLength(),0.,.001);
+    line.SetStationOffset(50,0.);
+    net.Step(d,truth,.01,true,nullptr,&line);
+    SC_EXPECT(!net.Path(0).cut && (truck.pos-held).HorizontalLength()<=360.01);
+    net.MoveEnd(d,1,Km(60,5),truth);
+    SC_EXPECT((truck.pos-held).HorizontalLength()<=360.01);
+}
+
+SC_TEST("open front: a blocked SAM order leaves the battery and its order key free to withdraw") {
+    AirWarData d;
+    std::string error;
+    SC_EXPECT(LoadAirWarData(kData,"air_war/theatre_pannonia_supply.json","air_war/faction_warsaw_pact.json",d,&error));
+    d.tuning.values["ground.mode"]=1.;
+    d.tuning.values["ad_strategy.mode"]=1.;
+    auto c=std::make_unique<AirCampaign>();
+    SC_EXPECT(c->Init(d,6,&error) && c->Ground() && c->Ground()->FieldCycle());
+    const auto& line=c->FrontLine();
+    const int id=d.theatre.IndexOf("tiszavar_kub");
+    SC_EXPECT(id>=0);
+    if (id<0) return;
+    const auto& st=c->Truth()[static_cast<std::size_t>(id)];
+    const auto station=line.Place(st.pos).along_m;
+    const auto toward=line.InwardNormal(station);
+    const auto bad=line.PointAt(station)-toward*10000.;
+    SC_EXPECT(line.DistanceTo(bad)<0.);
+    SC_EXPECT(!c->MoveUnit(st.id,bad,"withdraw"));
+    SC_EXPECT(c->UnitMoves().empty() && c->Actions().empty() && !st.march);
+    SC_EXPECT(c->MoveUnit(st.id,st.pos+toward*15000.,"withdraw"));
+    SC_EXPECT(c->UnitMoves().size()==1 && st.march==1);
+    if (c->UnitMoves().empty()) return;
+    const auto& trip=c->UnitMoves().front();
+    SC_EXPECT(trip.depart_h>trip.start_h && trip.arrive_h>trip.depart_h && trip.ready_h>trip.arrive_h);
+    SC_EXPECT(line.FriendlyPath(trip.path));
+}
+
+SC_TEST("open front: the ninth is lost before the reserve musters and nobody defends in transit") {
+    auto ex=std::make_unique<FieldExercise>();
+    SC_EXPECT(ex->Init(true,true,false));
+    auto& war=*ex->game;
+    const auto ninth=ex->Unit("mrd_9");
+    for (const auto& v:war.MotorPool()[ninth]) if (v.holding>=0 && v.Operational())
+        SC_EXPECT(war.StrikeHull(v.id,.1,"test","test",.95));
+    const auto& x=war.Axes()[0];
+    SC_EXPECT(x.follow_on_m>x.objective_m);
+    bool empty=false,marching=false,arrived=false;
+    for (int h=1;h<=60 && !arrived;++h) {
+        ex->Step(h);
+        int incoming=0;
+        for (const auto& f:war.Formations()) if (f.task==Task::Relief && f.task_axis==0) ++incoming;
+        SC_EXPECT(incoming<=1);
+        if (!x.defenders.empty()) {
+            SC_EXPECT(marching && x.defenders.front()!=static_cast<int>(ninth));
+            arrived=true;
+        } else {
+            empty=empty || (incoming==0 && x.vacant_h>=0.);
+            marching=marching || incoming>0;
+            if (h>=4) SC_EXPECT(x.pursuit_m>0.);
+        }
+    }
+    SC_EXPECT(empty && marching && arrived && war.OrderCount(GroundOrder::GapFilled)==1);
+    ex->Step(static_cast<int>(war.Now())+1);
+    SC_EXPECT(x.pursuit_m==0. && x.vacant_h<0.);
+}
+
+SC_TEST("open front: a clean breakthrough continues past the first goal but waits at river banks") {
+    auto ex=std::make_unique<FieldExercise>();
+    SC_EXPECT(ex->Init(true,true,false));
+    auto& war=*ex->game;
+    // Deny relief for the duration to isolate the axis from the reserve test.
+    for (const auto& id:{"mrd_9","tank_brigade"}) {
+        const auto fi=ex->Unit(id);
+        for (const auto& v:war.MotorPool()[fi]) if (v.holding>=0 && v.Operational())
+            SC_EXPECT(war.StrikeHull(v.id,.1,"test","test",.95));
+    }
+    const auto& x=war.Axes()[0];
+    const double goal=x.objective_m,limit=x.follow_on_m;
+    int waiting=0;
+    for (int h=1;h<=96 && x.depth_m<limit-1.;++h) {
+        const double prior=x.depth_m;
+        const bool crossing=x.crossing_until_h>h-1.;
+        ex->Step(h);
+        if (crossing) {++waiting;SC_EXPECT_NEAR(x.depth_m,prior,.01);}
+        SC_EXPECT(x.depth_m<=limit+.01 && x.wing_m[0]<=x.depth_m && x.wing_m[1]<=x.depth_m);
+    }
+    SC_EXPECT(waiting && x.depth_m>goal+10000. && war.OrderCount(GroundOrder::FollowOn)==1);
+}
+
+SC_TEST("open front: NATO cannot rotate the fifth out on the strength of a distant neighbour") {
+    auto ex=std::make_unique<FieldExercise>();
+    SC_EXPECT(ex->Init(true,true,true,"nato"));
+    const auto& war=*ex->game;
+    const auto fifth=ex->Unit("nato_pzd_5");
+    const auto seventh=ex->Unit("mrd_7");
+    bool verified=false;
+    for (int h=1;h<=168;++h) {
+        ex->Step(h);
+        if (h>=148 && h<=160) SC_EXPECT(!war.Formations()[fifth].spent);
+        if (h<144) continue;
+        for (std::size_t k=0;k<war.Regiments().size();++k) {
+            if (war.Regiments()[k].id!="mrr_72") continue;
+            Vec3 total;int combat=0;
+            for (const auto& v:war.MotorPool()[seventh]) {
+                if (!v.Operational() || v.reg!=static_cast<int>(k) || v.holding<0) continue;
+                total+=v.pos;++combat;
+            }
+            const auto marker=war.RegimentTrack(k);
+            SC_EXPECT(marker.count==combat);
+            if (combat) {
+                verified=true;
+                SC_EXPECT_NEAR((marker.start-total*(1./combat)).HorizontalLength(),0.,.001);
+            }
+        }
+    }
+    SC_EXPECT(verified);
 }
 
 SC_TEST("field cycle: a road cannot leave a pocket or cut through an enemy screen") {
@@ -1294,8 +1449,8 @@ SC_TEST("field cycle: save flag enables the new rules only for opted in mapped w
     auto snapshot=SaveCampaignJson(*original,map,faction);
     auto fresh=std::make_unique<AirCampaign>();
     SC_EXPECT(LoadCampaignJson(snapshot,kData,*fresh,&error) && fresh->Ground()->FieldCycle());
-    SC_EXPECT(fresh->Ground()->LocalRelief() && fresh->Data().rear_tasking);
-    for (const auto flag:{"\"local_relief\"","\"rear_tasking\""}) {
+    SC_EXPECT(fresh->Ground()->LocalRelief() && fresh->Data().rear_tasking && fresh->Data().gap_response);
+    for (const auto flag:{"\"local_relief\"","\"rear_tasking\"","\"gap_response\""}) {
         const auto loc=snapshot.find(flag);
         const auto end=snapshot.find(',',loc);
         SC_EXPECT(end!=std::string::npos);
@@ -1303,7 +1458,7 @@ SC_TEST("field cycle: save flag enables the new rules only for opted in mapped w
     }
     auto prior=std::make_unique<AirCampaign>();
     SC_EXPECT(LoadCampaignJson(snapshot,kData,*prior,&error));
-    SC_EXPECT(prior->Ground()->FieldCycle() && !prior->Ground()->LocalRelief() && !prior->Data().rear_tasking);
+    SC_EXPECT(prior->Ground()->FieldCycle() && !prior->Ground()->LocalRelief() && !prior->Data().rear_tasking && !prior->Data().gap_response);
     const auto key=snapshot.find("\"field_cycle\"");
     const auto next=snapshot.find(',',key);
     SC_EXPECT(next!=std::string::npos);
